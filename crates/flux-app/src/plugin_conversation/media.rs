@@ -23,9 +23,9 @@
 //!   A video: its poster with ▶ and the length; a click opens the media viewer
 //!   ([`crate::image_popup`]) among the feed's pictures and videos.
 //! - An animated sticker (`image-spec.animation`, an FXA file): played from its frames, the next
-//!   one read and decompressed off the window's thread; only on screen in the active window,
-//!   [`MAX_ANIMATIONS`] at a time, the others on their first frame (the picture); once or looped
-//!   as its spec says. The panel's items are drawn the same way by their keys
+//!   one read and decompressed off the window's thread (the first one as it opens: no frame without
+//!   it); only on screen, [`MAX_ANIMATIONS`] at a time, the others on their picture; frozen on
+//!   their frame out of sight (another tab, an inactive window); once or looped as its spec says. The panel's items are drawn the same way by their keys
 //!   ([`Media::render_animation`], [`Media::render_gif`]).
 //!
 //! The players live in [`Media`], by key ("<message>/<part>", a panel item's key): each media
@@ -208,6 +208,8 @@ type NextFrame = Result<(u32, Vec<u8>), ()>;
 
 /// An animation of frames playing (an FXA file).
 struct Playing {
+    /// The file.
+    path: PathBuf,
     animation: Arc<Animation>,
     looped: bool,
     /// The frame shown.
@@ -225,17 +227,30 @@ struct Playing {
 
 impl Playing {
     fn open(path: &Path, looped: bool, cx: &App) -> Result<Self, MediaError> {
-        let mut playing = Playing {
-            animation: Arc::new(Animation::open(path)?),
+        let mut playing = Playing::first(path, looped)?;
+        playing.go_on(0, Instant::now(), cx);
+        Ok(playing)
+    }
+
+    /// The player with its first frame: read and decompressed here, on the window's thread (one
+    /// LZ4 block, well under a millisecond), so the frame that starts it draws the animation — not
+    /// the still picture under it, which may not be decoded (an empty box, a blink).
+    fn first(path: &Path, looped: bool) -> Result<Self, MediaError> {
+        let animation = Animation::open(path)?;
+        let mut pixels = Vec::new();
+        animation.read_frame(0, &mut pixels)?;
+        let image = picture(&animation, pixels)
+            .ok_or_else(|| MediaError::Format("FXA: a frame of the wrong size".into()))?;
+        Ok(Playing {
+            path: path.to_path_buf(),
+            animation: Arc::new(animation),
             looped,
-            image: None,
+            image: Some(image),
             due: Instant::now(),
             next: Arc::default(),
             done: false,
             stride: 1,
-        };
-        playing.read(0, cx);
-        Ok(playing)
+        })
     }
 
     /// Reads and decompresses frame `index` on the background executor.
@@ -262,21 +277,27 @@ impl Playing {
         let Some(read) = self.next.lock().unwrap().take() else {
             return false;
         };
-        let (width, height) = (self.animation.width(), self.animation.height());
-        let Some((index, buffer)) = read.ok().and_then(|(index, pixels)| {
-            Some((index, image::RgbaImage::from_raw(width, height, pixels)?))
-        }) else {
+        let Some((index, image)) = read
+            .ok()
+            .and_then(|(index, pixels)| Some((index, picture(&self.animation, pixels)?)))
+        else {
             self.done = true;
             return false;
         };
-        // FXA is BGRA with straight alpha: what gpui's sprites take.
-        let image = Arc::new(RenderImage::new([image::Frame::new(buffer)]));
         if let Some(old) = self.image.replace(image) {
             cx.drop_image(old, None);
         }
+        self.go_on(index, now, cx);
+        true
+    }
+
+    /// Frame `index` is shown from `now`: the next one is due a step later and is read now (none
+    /// after the last of one played once).
+    fn go_on(&mut self, index: u32, now: Instant, cx: &App) {
         let step = self.step();
-        // Behind by more than a frame (a busy moment): the clock starts again from now.
-        self.due = match now.duration_since(self.due) > step {
+        // Behind by more than a frame (a busy moment, a frozen player going on): the clock
+        // starts again from now.
+        self.due = match now.saturating_duration_since(self.due) > step {
             true => now + step,
             false => self.due + step,
         };
@@ -290,7 +311,6 @@ impl Playing {
             };
             self.read(next, cx);
         }
-        true
     }
 
     /// How long a shown frame stays: the file's frame, times the stride.
@@ -303,6 +323,13 @@ impl Playing {
             cx.drop_image(image, None);
         }
     }
+}
+
+/// A frame's pixels as gpui's picture; none — not the animation's size.
+fn picture(animation: &Animation, pixels: Vec<u8>) -> Option<Arc<RenderImage>> {
+    let buffer = image::RgbaImage::from_raw(animation.width(), animation.height(), pixels)?;
+    // FXA is BGRA with straight alpha: what gpui's sprites take.
+    Some(Arc::new(RenderImage::new([image::Frame::new(buffer)])))
 }
 
 /// The viewer opened on a video not downloaded yet: the message put again with its file plays
@@ -331,7 +358,8 @@ pub(crate) struct NowPlaying {
 pub(super) struct Media {
     plugin: SharedString,
     sightings: Rc<Sightings>,
-    /// The conversation was in sight in the active window in the last frame.
+    /// The conversation was in sight in the active window in the last frame (out of it — the
+    /// frames' timer may find it so between frames): the animations play only then.
     in_sight: bool,
     /// The window it was drawn in: the frames' timer checks it is still the active one.
     window: Option<AnyWindowHandle>,
@@ -354,6 +382,10 @@ pub(super) struct Media {
     started: HashSet<String>,
     videos: HashMap<String, Video>,
     animations: HashMap<String, Playing>,
+    /// The players of messages removed from the feed, with the frame they left in: a frame later
+    /// a message put in the place with the same file takes its player (a sent message's temporary
+    /// id becoming the server's: the animation goes on, not from its start), else they go.
+    orphans: Vec<(u64, Playing)>,
     viewer: Option<WaitingViewer>,
     /// The players tell of changes on their threads: the conversation hears them through this.
     changes: Option<mpsc::UnboundedSender<()>>,
@@ -387,6 +419,7 @@ impl Media {
             started: HashSet::new(),
             videos: HashMap::new(),
             animations: HashMap::new(),
+            orphans: Vec::new(),
             viewer: None,
             changes: None,
             _listen: None,
@@ -425,6 +458,25 @@ impl Media {
         for (_, playing) in self.animations.drain() {
             playing.release(cx);
         }
+        for (_, playing) in self.orphans.drain(..) {
+            playing.release(cx);
+        }
+    }
+
+    /// A message left the feed: its animations' players wait for one put in its place.
+    pub(super) fn message_removed(&mut self, message: &str) {
+        let frame = self.sightings.frame.get();
+        let keys: Vec<String> = self
+            .animations
+            .keys()
+            .filter(|key| key.rsplit_once('/').is_some_and(|(of, _)| of == message))
+            .cloned()
+            .collect();
+        for key in keys {
+            if let Some(playing) = self.animations.remove(&key) {
+                self.orphans.push((frame, playing));
+            }
+        }
     }
 
     /// A frame begins (the conversation is drawn): whether it is in sight; the players of what
@@ -459,12 +511,7 @@ impl Media {
                 };
                 (key, (order, want))
             })
-            .filter(|(key, (_, want))| {
-                // A round message with sound plays wherever it is drawn; the rest only on screen.
-                let loud = matches!(want, Want::Video { loud: true, .. });
-                !self.broken.contains(key)
-                    && (loud || (self.in_sight && self.sightings.on_screen(key, last)))
-            })
+            .filter(|(key, (_, want))| self.plays(key, want, last))
             .map(|(key, (order, want))| (order, key, want))
             .collect();
         // The field's panel is over the feed: its items play first.
@@ -520,6 +567,11 @@ impl Media {
                     self.open_video(&key, &path, loud, cx);
                 }
                 Want::Animation { path, looped } if !self.animations.contains_key(&key) => {
+                    if let Some(at) = self.orphans.iter().position(|(_, p)| p.path == path) {
+                        let (_, playing) = self.orphans.swap_remove(at);
+                        self.animations.insert(key, playing);
+                        continue;
+                    }
                     match Playing::open(&path, looped, cx) {
                         Ok(playing) => {
                             self.animations.insert(key, playing);
@@ -533,7 +585,29 @@ impl Media {
                 _ => {}
             }
         }
+        let frame = self.sightings.frame.get();
+        let (orphans, gone) = std::mem::take(&mut self.orphans)
+            .into_iter()
+            .partition(|(left, _)| left + 1 >= frame);
+        self.orphans = orphans;
+        for (_, playing) in gone {
+            playing.release(cx);
+        }
         self.schedule(shown, cx);
+    }
+
+    /// Whether a media element drawn in the last frame (`last`) has its player: a round message
+    /// with sound wherever it is drawn; the rest only on screen — a video while in sight, an
+    /// animation out of sight too (frozen on its frame: dropped, it would start again from the
+    /// picture under it when the window is back).
+    fn plays(&self, key: &str, want: &Want, last: u64) -> bool {
+        let on_screen = || self.sightings.on_screen(key, last);
+        !self.broken.contains(key)
+            && match want {
+                Want::Video { loud: true, .. } => true,
+                Want::Video { .. } => self.in_sight && on_screen(),
+                Want::Animation { .. } => on_screen(),
+            }
     }
 
     /// Opens a video of the feed: without sound and looped, or with sound from the start.
@@ -606,19 +680,8 @@ impl Media {
                 take(video.player.frame_interval() / 2);
             }
         }
-        // Many at once: every other frame each (each frame of an animation is a new texture,
-        // and every tick redraws the window).
-        let playing = self
-            .animations
-            .values()
-            .filter(|playing| !playing.done)
-            .count();
-        let stride = if playing >= CROWD { 2 } else { 1 };
-        for playing in self.animations.values_mut() {
-            playing.stride = stride;
-            if !playing.done {
-                take(playing.step());
-            }
+        if let Some(each) = self.animations_step() {
+            take(each);
         }
         if self
             .voice
@@ -656,6 +719,27 @@ impl Media {
                 }
             }),
         ));
+    }
+
+    /// The step the animations ask the frames' timer for; none — none plays, or they are out of
+    /// sight (frozen on their frames: no ticks, no redraws).
+    fn animations_step(&mut self) -> Option<Duration> {
+        // Many at once: every other frame each (each frame of an animation is a new texture,
+        // and every tick redraws the window).
+        let playing = self
+            .animations
+            .values()
+            .filter(|playing| !playing.done)
+            .count();
+        let stride = if playing >= CROWD { 2 } else { 1 };
+        let mut step: Option<Duration> = None;
+        for playing in self.animations.values_mut() {
+            playing.stride = stride;
+            if self.in_sight && !playing.done {
+                step = Some(step.map_or(playing.step(), |step| step.min(playing.step())));
+            }
+        }
+        step
     }
 
     // --- Drawing ---
@@ -1075,20 +1159,30 @@ impl Media {
         window: &mut Window,
         cx: &mut Context<Conversation>,
     ) -> AnyElement {
-        if let Some(animation) = &spec.animation
-            && let Some(path) = self.allowed(Some(&animation.path), cx)
-        {
+        let path = spec
+            .animation
+            .as_ref()
+            .and_then(|animation| self.allowed(Some(&animation.path), cx));
+        if let (Some(animation), Some(path)) = (&spec.animation, &path) {
             self.sightings.want(
                 key,
                 Want::Animation {
-                    path,
+                    path: path.clone(),
                     looped: animation.looped,
                 },
             );
         }
+        // Until its own player starts, a removed message's one with the same file (the message
+        // sent: its new id).
+        let orphan = || {
+            let path = path.as_ref()?;
+            let (_, playing) = self.orphans.iter().find(|(_, p)| p.path == *path)?;
+            Some(playing)
+        };
         let picture = match self
             .animations
             .get(key)
+            .or_else(orphan)
             .and_then(|playing| playing.image.clone())
         {
             Some(image) => img(image)
@@ -1728,14 +1822,15 @@ impl Conversation {
     }
 
     /// The frames' timer: new frames of the videos and the animations on screen, the voice
-    /// message's place; out of sight (another tab, an inactive or minimized window) what plays
-    /// on screen stops.
+    /// message's place; out of sight (another tab, an inactive or minimized window) the videos
+    /// that play on screen stop, the animations freeze on their frames.
     fn media_tick(&mut self, active: bool, cx: &mut Context<Self>) {
         let shown = self.shown;
         let mut changed = false;
-        if !(shown && active)
-            && (!self.media.videos.is_empty() || !self.media.animations.is_empty())
-        {
+        if !(shown && active) {
+            self.media.in_sight = false;
+        }
+        if !(shown && active) && !self.media.videos.is_empty() {
             let loud = self
                 .media
                 .loud
@@ -1753,9 +1848,6 @@ impl Conversation {
                     video.release(cx);
                 }
             }
-            for (_, playing) in self.media.animations.drain() {
-                playing.release(cx);
-            }
             changed = true;
         }
         for video in self.media.videos.values_mut() {
@@ -1764,9 +1856,11 @@ impl Conversation {
                 changed = true;
             }
         }
-        let now = Instant::now();
-        for playing in self.media.animations.values_mut() {
-            changed |= playing.advance(now, cx);
+        if shown && active {
+            let now = Instant::now();
+            for playing in self.media.animations.values_mut() {
+                changed |= playing.advance(now, cx);
+            }
         }
         if let Some(voice) = &self.media.voice
             && voice.player.state() == Playback::Playing
@@ -2407,6 +2501,74 @@ mod tests {
         assert_eq!(clock(Duration::from_secs(7)), "0:07");
         assert_eq!(clock(Duration::from_secs(84)), "1:24");
         assert_eq!(clock(Duration::from_secs(3723)), "1:02:03");
+    }
+
+    /// An FXA file of `frames` frames, 4×2 pixels, in a fresh folder of the temporary one.
+    fn animation_file(name: &str, frames: u8) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("flux-media-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.fxa");
+        let mut writer = flux_media::fxa::Writer::new(&path, 4, 2, Duration::from_millis(40));
+        for frame in 0..frames {
+            writer.push(&[frame; 32]).unwrap();
+        }
+        writer.finish().unwrap();
+        path
+    }
+
+    #[test]
+    fn an_animation_has_its_first_frame_as_it_opens() {
+        let path = animation_file("first", 3);
+        let playing = Playing::first(&path, true).unwrap();
+        let image = playing
+            .image
+            .as_ref()
+            .expect("the first frame, not the picture");
+        assert_eq!(image.size(0), size(4.into(), 2.into()));
+        assert!(!playing.done);
+        std::fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn animations_out_of_sight_freeze_on_their_frames() {
+        let path = animation_file("frozen", 3);
+        let mut media = Media::new("flux.fluxgram".into());
+        media
+            .animations
+            .insert("m1/0".into(), Playing::first(&path, true).unwrap());
+        assert_eq!(media.animations_step(), Some(Duration::from_millis(40)));
+        media.in_sight = false;
+        assert_eq!(media.animations_step(), None, "no ticks");
+        assert!(media.animations["m1/0"].image.is_some(), "the frame stays");
+        // What is on screen keeps its player out of sight: an animation, not a video.
+        media.sightings.frame.set(1);
+        media.sightings.record("m1/0", true);
+        let animation = Want::Animation {
+            path: path.clone(),
+            looped: true,
+        };
+        let video = Want::Video {
+            path: path.clone(),
+            loud: false,
+        };
+        assert!(media.plays("m1/0", &animation, 1));
+        assert!(!media.plays("m1/0", &video, 1));
+        assert!(!media.plays("m2/0", &animation, 1), "not on screen");
+        std::fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_removed_messages_animations_wait_for_its_successor() {
+        let path = animation_file("orphans", 2);
+        let mut media = Media::new("flux.fluxgram".into());
+        for key in ["m1/0", "m1/2", "m10/0"] {
+            let playing = Playing::first(&path, false).unwrap();
+            media.animations.insert(key.into(), playing);
+        }
+        media.message_removed("m1");
+        assert_eq!(media.orphans.len(), 2);
+        assert_eq!(media.animations.keys().collect::<Vec<_>>(), vec!["m10/0"]);
+        std::fs::remove_dir_all(path.parent().unwrap()).ok();
     }
 
     #[test]

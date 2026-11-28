@@ -709,6 +709,7 @@ impl Conversation {
         };
         self.order.remove(ix);
         self.messages.remove(id);
+        self.media.message_removed(id);
         self.polls.forget(id);
         if let Some(selecting) = self.selecting.as_mut() {
             selecting.forget(id);

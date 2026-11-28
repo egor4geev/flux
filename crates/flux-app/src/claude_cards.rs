@@ -5,8 +5,12 @@
 //! task list and the background tasks.
 //!
 //! The cards are stacked oldest first; the newest has the keyboard: ↑/↓ and the number keys pick
-//! a row, ↵ takes it, Esc denies (keeps planning), ⌘↵ accepts an edit. A text field (what to do
-//! instead, "Other") is outside the rows, so typing in it never picks one.
+//! a row, ↵ takes it, Esc denies (keeps planning), ⌘↵ accepts an edit; space ticks an answer of a
+//! question with several answers. A text field (what to do instead, "Other") is outside the rows,
+//! so typing in it never picks one; a letter typed on the rows goes to the message field.
+//!
+//! A card never answers by accident: for a moment after it appears or its question changes it
+//! ignores picks ([`SETTLE`]), and the click that brings an inactive window forward only does that.
 //!
 //! A plugin's card (API 0.5, `tools.confirm` of a `write` tool) is one of the session's questions
 //! too, drawn as the plugin says: what will be done, its quote, the plugin's buttons — ↵ confirms,
@@ -15,12 +19,14 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use flux_claude::session::{Pending, PendingKind, Question, TaskStatus};
 use flux_claude::{Answer, Session};
 use gpui::{
     Action, AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Focusable, FontWeight,
-    HighlightStyle, KeyBinding, SharedString, StyledText, Window, actions, div, prelude::*, px,
+    HighlightStyle, KeyBinding, KeyDownEvent, Keystroke, SharedString, StyledText, Window, actions,
+    div, prelude::*, px,
 };
 use serde_json::Value;
 
@@ -69,6 +75,12 @@ const FIELD_CONTEXT: &str = "ClaudeCardField";
 const PREVIEW_LINES: usize = 6;
 const PLAN_MAX_HEIGHT: f32 = 280.;
 const PREVIEW_MAX_HEIGHT: f32 = 180.;
+/// How long a card ignores picks (clicks on its rows and buttons, ↵, the number keys, space, Esc)
+/// after it appears, after its question changes and after it gets the keys from an answered card.
+/// A click or a key meant for what was there a moment before — the second click of a double click
+/// on an option, ↵ pressed twice, a space typed as the question pops up under the user's hands —
+/// would answer what has just taken its place (the next question, the card below).
+const SETTLE: Duration = Duration::from_millis(400);
 
 /// What Claude is told when the user denies without saying what to do instead: the turn stops.
 const DENY_AND_STOP: &str =
@@ -121,6 +133,8 @@ struct CardState {
     step: usize,
     chosen: Vec<Vec<usize>>,
     other: Vec<Option<Entity<TextInput>>>,
+    /// When the card (its question on screen) came into view: picks wait [`SETTLE`] after it.
+    shown: Option<Instant>,
 }
 
 /// Focus to the newest card, if there is one: the chat calls it when a question arrives and the
@@ -244,6 +258,13 @@ fn sync(
         // The card with the keys was answered: the newest one left takes them (the chat gives the
         // message field the focus back when nothing is left: `has_focus`).
         state.keyboard = model.pending.last().map(|pending| pending.id.clone());
+        if let Some(card) = state
+            .keyboard
+            .as_ref()
+            .and_then(|id| state.cards.get_mut(id))
+        {
+            card.shown = Some(Instant::now());
+        }
     }
     state.seen = ids;
 }
@@ -267,7 +288,69 @@ fn new_card(pending: &Pending) -> CardState {
         step: 0,
         chosen: vec![Vec::new(); questions],
         other: vec![None; questions],
+        shown: Some(Instant::now()),
     }
+}
+
+/// Whether a card shown at `shown` takes picks at `now`: [`SETTLE`] has passed.
+fn settled(shown: Option<Instant>, now: Instant) -> bool {
+    shown.is_none_or(|shown| now.saturating_duration_since(shown) >= SETTLE)
+}
+
+/// Whether the card `id` takes picks now.
+fn takes_picks(chat: &ClaudeChat, id: &str) -> bool {
+    chat.cards
+        .cards
+        .get(id)
+        .is_none_or(|card| settled(card.shown, Instant::now()))
+}
+
+/// The click that brings an inactive window forward (macOS hands it to the view under the
+/// mouse): it only activates the window, never answers.
+fn activating(event: &ClickEvent) -> bool {
+    event.first_focus()
+}
+
+/// Whether space ticks the highlighted row: only on a question with several answers — on one
+/// with a single answer, or on a permission, an edit or a plan, a space typed as the card appears
+/// would answer it.
+fn space_toggles(pending: &Pending, step: usize) -> bool {
+    match &pending.kind {
+        PendingKind::Questions(questions) => questions
+            .get(step.min(questions.len().saturating_sub(1)))
+            .is_some_and(|question| question.multi_select),
+        _ => false,
+    }
+}
+
+/// The text a key types, if it types any: not with ⌘, ⌃ or fn, not Tab, ⌫ or the arrows.
+fn typed_text(keystroke: &Keystroke) -> Option<&str> {
+    let modifiers = &keystroke.modifiers;
+    if modifiers.platform || modifiers.control || modifiers.function {
+        return None;
+    }
+    keystroke
+        .key_char
+        .as_deref()
+        .filter(|text| !text.is_empty() && !text.chars().any(char::is_control))
+}
+
+/// A key no binding of the rows took — a letter, a sign, in any layout: the user is writing a
+/// message, so the message field takes the keys, this one first.
+fn type_into_message(
+    chat: &mut ClaudeChat,
+    event: &KeyDownEvent,
+    window: &mut Window,
+    cx: &mut Context<ClaudeChat>,
+) {
+    let Some(text) = typed_text(&event.keystroke).map(str::to_string) else {
+        return;
+    };
+    chat.composer()
+        .clone()
+        .update(cx, |composer, cx| composer.type_text(&text, window, cx));
+    cx.stop_propagation();
+    cx.notify();
 }
 
 /// Parses the plan's code blocks' colors off the UI thread.
@@ -578,6 +661,9 @@ fn take_row(
     window: &mut Window,
     cx: &mut Context<ClaudeChat>,
 ) {
+    if !takes_picks(chat, id) {
+        return;
+    }
     let Some(pending) = pending_of(chat, id, cx) else {
         return;
     };
@@ -670,6 +756,9 @@ fn close_field(chat: &mut ClaudeChat, id: &str, window: &mut Window, cx: &mut Co
 
 /// Esc on the rows: deny and stop, decline the questions, keep planning.
 fn dismiss(chat: &mut ClaudeChat, id: &str, cx: &mut Context<ClaudeChat>) {
+    if !takes_picks(chat, id) {
+        return;
+    }
     let Some(pending) = pending_of(chat, id, cx) else {
         return;
     };
@@ -769,6 +858,7 @@ fn next_question(
     if step + 1 < questions.len() {
         card.step = step + 1;
         card.highlighted = 0;
+        card.shown = Some(Instant::now());
         if let Some(focus) = &chat.cards.focus {
             window.focus(focus);
         }
@@ -818,6 +908,9 @@ fn confirm(chat: &mut ClaudeChat, window: &mut Window, cx: &mut Context<ClaudeCh
     let Some(id) = chat.cards.keyboard.clone() else {
         return;
     };
+    if !takes_picks(chat, &id) {
+        return;
+    }
     let Some(pending) = pending_of(chat, &id, cx) else {
         return;
     };
@@ -893,9 +986,14 @@ fn render_card(
                 .on_action(cx.listener(|chat, _: &SelectNext, _, cx| move_highlight(chat, 1, cx)))
                 .on_action(cx.listener(|chat, _: &Confirm, window, cx| confirm(chat, window, cx)))
                 .on_action(cx.listener(|chat, _: &Toggle, window, cx| {
-                    if let Some(id) = chat.cards.keyboard.clone() {
-                        let highlighted =
-                            chat.cards.cards.get(&id).map_or(0, |card| card.highlighted);
+                    let Some(id) = chat.cards.keyboard.clone() else {
+                        return;
+                    };
+                    let Some(card) = chat.cards.cards.get(&id) else {
+                        return;
+                    };
+                    let (highlighted, step) = (card.highlighted, card.step);
+                    if pending_of(chat, &id, cx).is_some_and(|p| space_toggles(&p, step)) {
                         take_row(chat, &id, highlighted, window, cx);
                     }
                 }))
@@ -909,6 +1007,7 @@ fn render_card(
                         dismiss(chat, &id, cx);
                     }
                 }))
+                .on_key_down(cx.listener(type_into_message))
         })
         .child(rows_element);
     let card = state.cards.entry(pending.id.clone()).or_default();
@@ -946,13 +1045,14 @@ fn render_card(
             let id = id.clone();
             cx.listener(move |chat, _, window, cx| {
                 chat.cards.keyboard = Some(id.clone());
-                // A click on a field keeps the focus there (the field takes it itself).
-                let field_focused = chat
-                    .cards
-                    .cards
-                    .get(&id)
-                    .and_then(|card| card.field.as_ref())
-                    .is_some_and(|field| field.focus_handle(cx).is_focused(window));
+                // A click on a field (what to do instead, "Other") keeps the focus there (the
+                // field takes it itself).
+                let field_focused = chat.cards.cards.get(&id).is_some_and(|card| {
+                    card.field
+                        .iter()
+                        .chain(card.other.iter().flatten())
+                        .any(|field| field.focus_handle(cx).is_focused(window))
+                });
                 if !field_focused && let Some(focus) = &chat.cards.focus {
                     window.focus(focus);
                 }
@@ -969,6 +1069,9 @@ fn render_card(
 
 /// The user's choice on a plugin's card: the plugin hears it.
 fn choose(chat: &mut ClaudeChat, id: &str, choice: ConfirmChoice, cx: &mut Context<ClaudeChat>) {
+    if !takes_picks(chat, id) {
+        return;
+    }
     let session = chat.session().clone();
     session.update(cx, |session, cx| session.choose_on_card(id, choice, cx));
 }
@@ -1061,7 +1164,11 @@ fn render_plugin_card(
     let button = |suffix: &str| SharedString::from(format!("claude-plugin-card-{suffix}-{id}"));
     let on = |choice: ConfirmChoice| {
         let id = id.to_string();
-        cx.listener(move |chat, _: &ClickEvent, _, cx| choose(chat, &id, choice, cx))
+        cx.listener(move |chat, event: &ClickEvent, _, cx| {
+            if !activating(event) {
+                choose(chat, &id, choice, cx)
+            }
+        })
     };
     let confirm = ui::primary_button(button("confirm"), card.confirm.clone(), true, ui)
         .gap(px(6.))
@@ -1103,6 +1210,7 @@ fn render_plugin_card(
                         choose(chat, &id, ConfirmChoice::Rejected, cx);
                     }
                 }))
+                .on_key_down(cx.listener(type_into_message))
         })
         .child(confirm)
         .children(edit)
@@ -1579,7 +1687,10 @@ fn render_rows(
                     .child(code_label(&row.label, ui)),
             )
             .children(row.hint.filter(|_| keyboard).map(|hint| ui::keys(hint, ui)))
-            .on_click(cx.listener(move |chat, _: &ClickEvent, window, cx| {
+            .on_click(cx.listener(move |chat, event: &ClickEvent, window, cx| {
+                if activating(event) {
+                    return;
+                }
                 chat.cards.keyboard = Some(id.clone());
                 take_row(chat, &id, index, window, cx);
             }))
@@ -1734,7 +1845,10 @@ fn render_question_options(
                         )
                     }),
             )
-            .on_click(cx.listener(move |chat, _: &ClickEvent, window, cx| {
+            .on_click(cx.listener(move |chat, event: &ClickEvent, window, cx| {
+                if activating(event) {
+                    return;
+                }
                 chat.cards.keyboard = Some(id.clone());
                 take_row(chat, &id, index, window, cx);
             }))
@@ -1766,7 +1880,10 @@ fn render_question_options(
             .into_any_element()
         })
         .child(div().flex_1().text_color(ui.text_muted).child(tr("Other…")))
-        .on_click(cx.listener(move |chat, _: &ClickEvent, window, cx| {
+        .on_click(cx.listener(move |chat, event: &ClickEvent, window, cx| {
+            if activating(event) {
+                return;
+            }
             chat.cards.keyboard = Some(other_id.clone());
             take_row(chat, &other_id, other_index, window, cx);
         }))
@@ -1844,16 +1961,22 @@ fn render_question_footer(
                     false,
                     ui,
                 )
-                .on_click(cx.listener(move |chat, _: &ClickEvent, window, cx| {
-                    if let Some(card) = chat.cards.cards.get_mut(&back_id) {
-                        card.step = card.step.saturating_sub(1);
-                        card.highlighted = 0;
-                    }
-                    if let Some(focus) = &chat.cards.focus {
-                        window.focus(focus);
-                    }
-                    cx.notify();
-                })),
+                .on_click(cx.listener(
+                    move |chat, event: &ClickEvent, window, cx| {
+                        if activating(event) {
+                            return;
+                        }
+                        if let Some(card) = chat.cards.cards.get_mut(&back_id) {
+                            card.step = card.step.saturating_sub(1);
+                            card.highlighted = 0;
+                            card.shown = Some(Instant::now());
+                        }
+                        if let Some(focus) = &chat.cards.focus {
+                            window.focus(focus);
+                        }
+                        cx.notify();
+                    },
+                )),
             )
         })
         .child(
@@ -1863,7 +1986,10 @@ fn render_question_footer(
                 answered,
                 ui,
             )
-            .on_click(cx.listener(move |chat, _: &ClickEvent, window, cx| {
+            .on_click(cx.listener(move |chat, event: &ClickEvent, window, cx| {
+                if activating(event) || !takes_picks(chat, &next_id) {
+                    return;
+                }
                 let Some(pending) = pending_of(chat, &next_id, cx) else {
                     return;
                 };
@@ -1917,9 +2043,13 @@ fn render_field(
                     danger,
                     ui,
                 )
-                .on_click(cx.listener(move |chat, _: &ClickEvent, window, cx| {
-                    submit_field(chat, &submit_id, window, cx)
-                }))
+                .on_click(cx.listener(
+                    move |chat, event: &ClickEvent, window, cx| {
+                        if !activating(event) {
+                            submit_field(chat, &submit_id, window, cx)
+                        }
+                    },
+                ))
             }))
             .into_any_element(),
     )
@@ -2373,6 +2503,85 @@ mod tests {
                 ("Sizes?".to_string(), "S, L, XL".to_string()),
             ]
         );
+    }
+
+    #[test]
+    fn a_card_takes_picks_once_settled() {
+        let shown = Instant::now();
+        assert!(!settled(Some(shown), shown));
+        assert!(!settled(Some(shown), shown + SETTLE / 2));
+        assert!(settled(Some(shown), shown + SETTLE));
+        // A clock read before the card was shown doesn't count as settled time.
+        assert!(!settled(Some(shown + SETTLE), shown));
+        assert!(settled(None, shown));
+    }
+
+    #[test]
+    fn space_ticks_only_questions_with_several_answers() {
+        let question = |multi_select: bool| Question {
+            question: "?".into(),
+            header: String::new(),
+            options: Vec::new(),
+            multi_select,
+        };
+        let questions = pending(
+            "AskUserQuestion",
+            PendingKind::Questions(vec![question(false), question(true)]),
+            Vec::new(),
+        );
+        assert!(!space_toggles(&questions, 0));
+        assert!(space_toggles(&questions, 1));
+        assert!(
+            space_toggles(&questions, 5),
+            "past the last: the last question"
+        );
+        assert!(!space_toggles(
+            &pending("Bash", PendingKind::Tool, Vec::new()),
+            0
+        ));
+        let plan = PendingKind::Plan {
+            plan: "Plan".into(),
+            path: None,
+        };
+        assert!(!space_toggles(
+            &pending("ExitPlanMode", plan, Vec::new()),
+            0
+        ));
+    }
+
+    #[test]
+    fn typed_keys_are_printable_characters() {
+        let key = |source: &str| Keystroke::parse(source).unwrap().with_simulated_ime();
+        assert_eq!(typed_text(&key("a")), Some("a"));
+        assert_eq!(typed_text(&key("shift-a")), Some("A"));
+        assert_eq!(typed_text(&key("a->п")), Some("п"));
+        assert_eq!(typed_text(&key(",")), Some(","));
+        for source in [
+            "cmd-a",
+            "ctrl-a",
+            "fn-a",
+            "tab",
+            "enter",
+            "backspace",
+            "left",
+        ] {
+            assert_eq!(typed_text(&key(source)), None, "{source}");
+        }
+    }
+
+    #[test]
+    fn the_activating_click_is_only_that() {
+        let click = |first_mouse: bool| {
+            ClickEvent::Mouse(gpui::MouseClickEvent {
+                down: gpui::MouseDownEvent {
+                    first_mouse,
+                    ..Default::default()
+                },
+                up: Default::default(),
+            })
+        };
+        assert!(activating(&click(true)));
+        assert!(!activating(&click(false)));
     }
 
     #[test]

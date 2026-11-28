@@ -8,12 +8,15 @@
 //!    renamed aside into `.flux-old-<pid>` — Windows lets the files of a running program be renamed,
 //!    not overwritten or deleted — and the new one renamed into its place. A failure renames
 //!    everything back. Then the new `Flux.exe` starts with [`WAIT_PID`] (the old one, if the swap
-//!    failed): the projects reopen as on any start.
+//!    failed), detached from the quitting Flux and allowed to take the foreground from it
+//!    (`flux_platform::process::spawn_detached`): the projects reopen as on any start.
 //! 3. [`finish`], first thing in the new Flux: it waits for the previous process to exit (its
-//!    session saved, its log closed), then deletes the `.flux-old-*` and `.flux-new-*` folders.
+//!    session saved, its log closed) — 20 s at most (`WAIT`), then ends it: a Flux still running
+//!    would take the new one's launch (`second_launch` in Flux) and no window would open — and
+//!    deletes the `.flux-old-*` and `.flux-new-*` folders. Flux then brings its window to the front.
 //!
 //! No helper process, unlike macOS: the swap needs nothing but renames. Every step is logged to
-//! `update.log` in Flux's logs folder.
+//! `update.log` in Flux's logs folder, by both processes ([`log_line`] after [`finish`]).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -35,8 +38,18 @@ pub const WAIT_PID: &str = "FLUX_UPDATE_WAIT_PID";
 const NEW_PREFIX: &str = ".flux-new-";
 const OLD_PREFIX: &str = ".flux-old-";
 
-/// How long the new Flux waits for the old one to exit.
-const WAIT: Duration = Duration::from_secs(120);
+/// How long the new Flux waits for the old one to exit before ending it. The old Flux starts the
+/// new one as gpui shuts down, past its quit questions and with its session saved: all it has left
+/// is giving its language servers a moment and exiting, well under a second. 20 s leave room for a
+/// slow disk or an antivirus looking at the exit; a Flux still there after them hangs. (0.6.2
+/// waited two minutes with no window, then handed its launch to the old Flux if it still ran.)
+const WAIT: Duration = Duration::from_secs(20);
+
+/// How long an ended process may take to be gone (`TerminateProcess` returns before).
+const ENDING: Duration = Duration::from_secs(3);
+
+/// How often the new Flux looks at the old one.
+const POLL: Duration = Duration::from_millis(50);
 
 /// The folder of Flux's files when `exe` is `Flux.exe`.
 pub fn folder_of(exe: &Path) -> Option<PathBuf> {
@@ -114,16 +127,22 @@ pub fn install(
     }
     if helper.relaunch {
         let exe = target.join(EXE);
-        let started = Command::new(&exe)
-            .args(relaunch)
-            .envs(helper.env.iter().map(|(name, value)| (name, value)))
-            .env(WAIT_PID, pid.to_string())
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
+        // Its working folder is Flux's: the quitting one's may be any (System32, a project's).
+        let started = flux_platform::process::spawn_detached(
+            Command::new(&exe)
+                .args(relaunch)
+                .envs(helper.env.iter().map(|(name, value)| (name, value)))
+                .env(WAIT_PID, pid.to_string())
+                .current_dir(target)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null()),
+        );
         match started {
-            Ok(_) => log(helper, &format!("started {}", exe.display())),
+            Ok(child) => log(
+                helper,
+                &format!("started {} (pid {})", exe.display(), child.id()),
+            ),
             Err(err) => log(helper, &format!("{} can't start: {err}", exe.display())),
         }
     } else {
@@ -206,34 +225,135 @@ pub(crate) fn remove_leftovers(folder: &Path) -> Vec<String> {
 }
 
 /// The end of an update, first thing in `main` (see the module): with [`WAIT_PID`] — this Flux
-/// was started by its update — waits up to two minutes for the previous one to exit; then deletes
-/// the previous version's files. Does nothing outside Windows.
+/// was started by its update — waits up to 20 s (`WAIT`) for the previous one to exit and ends it
+/// if it doesn't; then deletes the previous version's files. Logs each step to `update.log` (Flux's
+/// own log starts after it). Returns whether this Flux was started by its update; does nothing
+/// outside Windows.
 ///
 /// # Safety
 ///
 /// Removes [`WAIT_PID`] from the environment (Flux's terminals and programs mustn't inherit it):
 /// call it before any other thread runs.
-pub unsafe fn finish() {
+pub unsafe fn finish() -> bool {
     if !cfg!(windows) {
-        return;
+        return false;
     }
+    let helper = Helper::user();
+    let mut updated = false;
     if let Some(pid) = std::env::var_os(WAIT_PID) {
         // SAFETY: the caller's promise — no other thread yet.
         unsafe { std::env::remove_var(WAIT_PID) };
-        if let Some(pid) = pid.to_str().and_then(|pid| pid.parse::<u32>().ok()) {
-            let start = Instant::now();
-            while flux_platform::process::alive(pid) && start.elapsed() < WAIT {
-                std::thread::sleep(Duration::from_millis(50));
+        updated = true;
+        match pid.to_str().and_then(|pid| pid.parse::<u32>().ok()) {
+            Some(pid) => {
+                log(
+                    &helper,
+                    &format!(
+                        "Flux {} (pid {}) started by the update of pid {pid}: waiting for it to exit",
+                        crate::current_version(),
+                        std::process::id()
+                    ),
+                );
+                let ended = wait_for_exit(
+                    || previous_running(pid),
+                    || flux_platform::process::terminate(pid),
+                    WAIT,
+                    POLL,
+                );
+                log(&helper, &ended.line(pid));
             }
+            None => log(
+                &helper,
+                &format!("started by an update with {WAIT_PID}={pid:?}: not a process id"),
+            ),
         }
     }
     let Some(folder) = super::current_bundle() else {
-        return;
+        return updated;
     };
-    let helper = Helper::user();
     for failed in remove_leftovers(&folder) {
         log(&helper, &format!("left for the next start: {failed}"));
     }
+    updated
+}
+
+/// Whether the process `pid` is still the Flux an update replaced: it runs and started before this
+/// one — Windows gives the ids of ended processes to new ones, which start later.
+fn previous_running(pid: u32) -> bool {
+    use flux_platform::process::alive;
+    #[cfg(windows)]
+    {
+        use flux_platform::process::started;
+        alive(pid)
+            && match (started(pid), started(std::process::id())) {
+                (Some(previous), Some(this)) => previous <= this,
+                _ => true,
+            }
+    }
+    #[cfg(not(windows))]
+    alive(pid)
+}
+
+/// How the previous Flux was gone, and after how long.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Ended {
+    /// It exited by itself.
+    Exited(Duration),
+    /// It still ran after the wait and was ended.
+    Terminated(Duration),
+    /// It still runs: it couldn't be ended, or isn't gone after [`ENDING`].
+    Running(Duration),
+}
+
+impl Ended {
+    /// Its line in the update's log.
+    pub(crate) fn line(self, pid: u32) -> String {
+        match self {
+            Ended::Exited(after) => format!("pid {pid} exited after {:.1} s", after.as_secs_f64()),
+            Ended::Terminated(after) => format!(
+                "pid {pid} still running after {:.1} s: terminated",
+                after.as_secs_f64()
+            ),
+            Ended::Running(after) => format!(
+                "pid {pid} still running after {:.1} s, couldn't be terminated: going on",
+                after.as_secs_f64()
+            ),
+        }
+    }
+}
+
+/// Waits up to `wait` while `running` says the previous Flux runs, looking every `poll`; ends it
+/// with `terminate` if it still does, then waits up to [`ENDING`] for it to be gone.
+pub(crate) fn wait_for_exit(
+    running: impl Fn() -> bool,
+    terminate: impl FnOnce() -> bool,
+    wait: Duration,
+    poll: Duration,
+) -> Ended {
+    let start = Instant::now();
+    while running() {
+        if start.elapsed() >= wait {
+            let after = start.elapsed();
+            if !terminate() {
+                return Ended::Running(after);
+            }
+            let ending = Instant::now();
+            while running() {
+                if ending.elapsed() >= ENDING {
+                    return Ended::Running(after);
+                }
+                std::thread::sleep(poll);
+            }
+            return Ended::Terminated(after);
+        }
+        std::thread::sleep(poll);
+    }
+    Ended::Exited(start.elapsed())
+}
+
+/// A line in the user's `update.log`: what the new Flux does with its launch after [`finish`].
+pub fn log_line(line: &str) {
+    log(&Helper::user(), line);
 }
 
 /// A line in the update's log, as the macOS helper writes it.
@@ -283,6 +403,54 @@ mod tests {
         // cargo's build.
         assert_eq!(folder_of(Path::new("/x/target/release/flux.exe")), None);
         assert_eq!(folder_of(Path::new("/x/Flux/other.exe")), None);
+    }
+
+    #[test]
+    fn waits_for_the_previous_flux_then_ends_it() {
+        use std::cell::Cell;
+        let poll = Duration::from_millis(1);
+        // Gone after a few looks.
+        let looks = Cell::new(0);
+        let ended = wait_for_exit(
+            || {
+                looks.set(looks.get() + 1);
+                looks.get() < 4
+            },
+            || panic!("ended a Flux that exited"),
+            Duration::from_secs(10),
+            poll,
+        );
+        assert!(matches!(ended, Ended::Exited(after) if after < Duration::from_secs(10)));
+        // Still there after the wait: ended, then gone.
+        let ended_it = Cell::new(false);
+        let ended = wait_for_exit(
+            || !ended_it.get(),
+            || {
+                ended_it.set(true);
+                true
+            },
+            Duration::from_millis(20),
+            poll,
+        );
+        assert!(ended_it.get());
+        assert!(matches!(ended, Ended::Terminated(after) if after >= Duration::from_millis(20)));
+        // Can't be ended.
+        let ended = wait_for_exit(|| true, || false, Duration::from_millis(20), poll);
+        assert!(matches!(ended, Ended::Running(_)));
+    }
+
+    #[test]
+    fn log_lines_of_the_wait() {
+        let after = Duration::from_millis(1234);
+        assert_eq!(Ended::Exited(after).line(42), "pid 42 exited after 1.2 s");
+        assert_eq!(
+            Ended::Terminated(Duration::from_secs(20)).line(42),
+            "pid 42 still running after 20.0 s: terminated"
+        );
+        assert_eq!(
+            Ended::Running(Duration::from_secs(20)).line(42),
+            "pid 42 still running after 20.0 s, couldn't be terminated: going on"
+        );
     }
 
     #[test]
