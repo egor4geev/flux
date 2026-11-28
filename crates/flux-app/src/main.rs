@@ -166,13 +166,11 @@ use gpui::{App, Application};
 use theme::Theme;
 
 fn main() {
-    // Windows: a Flux started by its update waits for the one it replaces to quit, then deletes
-    // its files (flux-update's `install::folder`).
+    // Windows: a Flux started by its update waits for the one it replaces to quit (ends it if it
+    // doesn't), then deletes its files (flux-update's `install::folder`).
     #[cfg(windows)]
     // SAFETY: the first thing: no other thread reads the environment yet.
-    unsafe {
-        flux_update::install::folder::finish();
-    }
+    let updated = unsafe { flux_update::install::folder::finish() };
     // Flux's log and crash reports (part 10.6), before anything can print or panic.
     app_log::start();
     #[cfg(unix)]
@@ -212,9 +210,22 @@ fn main() {
     let (dirs, paths): (Vec<_>, Vec<_>) = args.into_iter().partition(|path| path.is_dir());
     // Windows (part 10.9): with Flux already running, this launch hands it the folders and files
     // and ends, as macOS sends them to the running app.
+    // After an update the old Flux is gone by now: a Flux that takes the launch is one the user
+    // started meanwhile. The update's log says which way it went.
     #[cfg(windows)]
-    if second_launch::hand_over(&dirs.iter().chain(&paths).cloned().collect::<Vec<_>>()) {
-        return;
+    {
+        let handed =
+            second_launch::hand_over(&dirs.iter().chain(&paths).cloned().collect::<Vec<_>>());
+        if updated {
+            flux_update::install::folder::log_line(if handed {
+                "handed the launch to a running Flux: this one ends"
+            } else {
+                "no other Flux running: opening the windows"
+            });
+        }
+        if handed {
+            return;
+        }
     }
     let root = project_root(dirs);
     i18n::init();
@@ -321,6 +332,16 @@ fn main() {
         // on the first launch the welcome guide — alone when started from the Dock — and after
         // an update What's New (part 10.7).
         let _window = welcome::startup(root, paths, cx).expect("failed to open window");
+        // Windows: a Flux started by its update brings its window to the front — the Flux that
+        // started it has exited, and the system leaves a window nobody clicked behind the others;
+        // `cx.activate` below does nothing there, the window's activation pushes through.
+        #[cfg(windows)]
+        if updated {
+            _window
+                .update(cx, |_, window, _| window.activate_window())
+                .ok();
+            flux_update::install::folder::log_line("the window is open: brought to the front");
+        }
         open_urls::run(urls, cx);
         // The recent projects for the Dock menu, also those opened before Flux reported them.
         recent::tell_the_system(cx);
