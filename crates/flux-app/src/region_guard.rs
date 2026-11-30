@@ -294,12 +294,6 @@ pub fn gate_for(agent_id: &str, fresh: bool, cx: &mut App) -> Gate {
     }
 }
 
-/// Whether the default agent may go now.
-pub fn gate(fresh: bool, cx: &mut App) -> Gate {
-    let id = default_agent_id(cx);
-    gate_for(id.as_str(), fresh, cx)
-}
-
 /// `then` runs on the next answer for `agent_id` (after [`Gate::Wait`]).
 pub fn wait_for(
     agent_id: &str,
@@ -316,12 +310,6 @@ pub fn wait_for(
         }),
         None => then(Ok(()), cx),
     }
-}
-
-/// `then` runs on the next answer for the default agent (after [`Gate::Wait`]).
-pub fn wait(cx: &mut App, then: impl FnOnce(Result<(), Refusal>, &mut App) + 'static) {
-    let id = default_agent_id(cx);
-    wait_for(id.as_str(), cx, then);
 }
 
 /// Runs `then` once `agent_id` may go — always deferred so `then` may update the caller's entity.
@@ -440,14 +428,6 @@ impl RegionGuard {
     pub fn countries_for(&self, agent_id: &str) -> &[String] {
         self.agents
             .get(agent_id)
-            .map_or(&[], |state| state.rules.countries.as_slice())
-    }
-
-    /// Blocked countries list for the default agent (`"claude"` fallback).
-    pub fn countries(&self) -> &[String] {
-        self.agents
-            .get("claude")
-            .or_else(|| self.agents.values().next())
             .map_or(&[], |state| state.rules.countries.as_slice())
     }
 

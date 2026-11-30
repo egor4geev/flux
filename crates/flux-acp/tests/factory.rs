@@ -99,7 +99,12 @@ fn probe_ready_and_limits_and_one_shot_ask() {
     };
     assert_eq!(version, "1.5.20");
     assert!(models.iter().any(|m| m.id == "gemini-4-neon"));
-    assert_eq!(modes.len(), 4);
+    assert_eq!(modes.len(), 5);
+    assert!(
+        modes
+            .iter()
+            .any(|m| m.role == flux_agent::ModeRole::BypassPermissions)
+    );
     assert_eq!(efforts.len(), 4);
 
     // Limits via `agy -p /usage --output-format json`.

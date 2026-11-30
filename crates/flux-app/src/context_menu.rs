@@ -89,11 +89,14 @@ enum Item {
         /// A switch's state, shown with a check mark (the editor's Soft-Wrap); `None` — not a
         /// switch.
         checked: Option<bool>,
+        /// Optional leading icon with color (e.g. agent glyphs in menus).
+        icon: Option<(IconName, gpui::Hsla)>,
     },
     Separator,
     Submenu {
         label: SharedString,
         items: Vec<Item>,
+        icon: Option<(IconName, gpui::Hsla)>,
     },
 }
 
@@ -154,6 +157,25 @@ impl Submenu {
             action,
             enabled,
             checked: None,
+            icon: None,
+        });
+        self
+    }
+
+    /// An entry with a leading icon and color.
+    pub fn entry_with_icon(
+        mut self,
+        label: impl Into<SharedString>,
+        glyph: IconName,
+        color: gpui::Hsla,
+        action: impl Action,
+    ) -> Self {
+        self.items.push(Item::Entry {
+            label: label.into(),
+            action: Box::new(action),
+            enabled: true,
+            checked: None,
+            icon: Some((glyph, color)),
         });
         self
     }
@@ -262,6 +284,25 @@ impl ContextMenu {
             action: Box::new(action),
             enabled,
             checked: None,
+            icon: None,
+        });
+        self
+    }
+
+    /// An entry with a leading icon and color.
+    pub fn entry_with_icon(
+        mut self,
+        label: impl Into<SharedString>,
+        glyph: IconName,
+        color: gpui::Hsla,
+        action: impl Action,
+    ) -> Self {
+        self.items.push(Item::Entry {
+            label: label.into(),
+            action: Box::new(action),
+            enabled: true,
+            checked: None,
+            icon: Some((glyph, color)),
         });
         self
     }
@@ -278,6 +319,7 @@ impl ContextMenu {
             action: Box::new(action),
             enabled: true,
             checked: Some(checked),
+            icon: None,
         });
         self
     }
@@ -291,8 +333,28 @@ impl ContextMenu {
     /// An item with ▸ and a child menu: `menu.submenu("Git", |git| git.entry(…).entry(…))`. A
     /// submenu without items is left out.
     pub fn submenu(
+        self,
+        label: impl Into<SharedString>,
+        build: impl FnOnce(Submenu) -> Submenu,
+    ) -> Self {
+        self.submenu_inner(label, None, build)
+    }
+
+    /// Same as [`Self::submenu`], with a leading icon and color.
+    pub fn submenu_with_icon(
+        self,
+        label: impl Into<SharedString>,
+        glyph: IconName,
+        color: gpui::Hsla,
+        build: impl FnOnce(Submenu) -> Submenu,
+    ) -> Self {
+        self.submenu_inner(label, Some((glyph, color)), build)
+    }
+
+    fn submenu_inner(
         mut self,
         label: impl Into<SharedString>,
+        icon: Option<(IconName, gpui::Hsla)>,
         build: impl FnOnce(Submenu) -> Submenu,
     ) -> Self {
         let mut items = build(Submenu::default()).items;
@@ -303,6 +365,7 @@ impl ContextMenu {
             self.items.push(Item::Submenu {
                 label: label.into(),
                 items,
+                icon,
             });
         }
         self
@@ -554,6 +617,7 @@ impl ContextMenu {
         action: &dyn Action,
         enabled: bool,
         checked: Option<bool>,
+        glyph: Option<(IconName, gpui::Hsla)>,
         check_room: bool,
         window: &Window,
         cx: &App,
@@ -571,8 +635,20 @@ impl ContextMenu {
                         .w(px(14.))
                         .when(checked == Some(true), |slot| {
                             slot.child(icon(IconName::Check, ui.accent_text).size(px(14.)))
+                        })
+                        .when(checked.is_none() && glyph.is_some(), |slot| {
+                            let (name, color) = glyph.unwrap();
+                            slot.child(icon(name, color).size(px(13.)))
                         }),
                 )
+                .child(label.clone())
+                .into_any_element()
+        } else if let Some((name, color)) = glyph {
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(icon(name, color).size(px(13.)).flex_none())
                 .child(label.clone())
                 .into_any_element()
         } else {
@@ -614,6 +690,7 @@ impl ContextMenu {
                     action,
                     enabled,
                     checked,
+                    icon: glyph,
                 } => self
                     .render_entry(
                         item_row((id, child), *enabled, selected == Some(child), cx),
@@ -621,6 +698,7 @@ impl ContextMenu {
                         action.as_ref(),
                         *enabled,
                         *checked,
+                        *glyph,
                         check_room,
                         window,
                         cx,
@@ -980,6 +1058,7 @@ impl Render for ContextMenu {
                     action,
                     enabled,
                     checked,
+                    icon: glyph,
                 } => self
                     .render_entry(
                         item_row(
@@ -992,6 +1071,7 @@ impl Render for ContextMenu {
                         action.as_ref(),
                         *enabled,
                         *checked,
+                        *glyph,
                         check_room,
                         window,
                         cx,
@@ -1005,7 +1085,9 @@ impl Render for ContextMenu {
                         }))
                     })
                     .into_any_element(),
-                Item::Submenu { label, .. } => {
+                Item::Submenu {
+                    label, icon: glyph, ..
+                } => {
                     let recorded = self.geometry.clone();
                     let highlighted = open == Some(index) || self.selected == Some(index);
                     item_row(("context-item", index), true, highlighted, cx)
@@ -1027,15 +1109,34 @@ impl Render for ContextMenu {
                             .absolute()
                             .size_full(),
                         )
-                        .child(match check_room {
-                            true => div()
+                        .child(match (check_room, *glyph) {
+                            (true, Some((name, color))) => div()
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .w(px(14.))
+                                        .child(icon(name, color).size(px(13.))),
+                                )
+                                .child(label.clone())
+                                .into_any_element(),
+                            (true, None) => div()
                                 .flex()
                                 .items_center()
                                 .gap_1p5()
                                 .child(div().flex_none().w(px(14.)))
                                 .child(label.clone())
                                 .into_any_element(),
-                            false => label.clone().into_any_element(),
+                            (false, Some((name, color))) => div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(icon(name, color).size(px(13.)).flex_none())
+                                .child(label.clone())
+                                .into_any_element(),
+                            (false, None) => label.clone().into_any_element(),
                         })
                         .child(icon(IconName::ChevronRight, ui.dim).size(px(12.)))
                         .into_any_element()
@@ -1110,6 +1211,7 @@ mod tests {
                     action: Box::new(Cancel),
                     enabled: !label.starts_with('-'),
                     checked: None,
+                    icon: None,
                 },
                 None => Item::Separator,
             })

@@ -383,23 +383,37 @@ fn show(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspa
         None
     };
     let mut claude_rows = Vec::new();
-    if crate::claude::enabled(cx) {
-        if has_problems {
+    match crate::agent_registry::default_enabled_factory(cx) {
+        Some(factory) => {
+            let name = factory.descriptor().name.clone();
+            if has_problems {
+                claude_rows.push(Row {
+                    title: crate::claude_actions::label_for(crate::claude_actions::Ask::Fix, &name)
+                        .into(),
+                    group: Group::Claude,
+                    disabled: None,
+                    action: RowAction::Dispatch(Box::new(crate::claude_actions::FixWithClaude)),
+                    arrived: None,
+                });
+            }
             claude_rows.push(Row {
-                title: tr("Fix with Claude").into(),
+                title: crate::claude_actions::label_for(crate::claude_actions::Ask::Explain, &name)
+                    .into(),
                 group: Group::Claude,
                 disabled: None,
-                action: RowAction::Dispatch(Box::new(crate::claude_actions::FixWithClaude)),
+                action: RowAction::Dispatch(Box::new(crate::claude_actions::ExplainWithClaude)),
                 arrived: None,
             });
         }
-        claude_rows.push(Row {
-            title: tr("Explain with Claude").into(),
-            group: Group::Claude,
-            disabled: None,
-            action: RowAction::Dispatch(Box::new(crate::claude_actions::ExplainWithClaude)),
-            arrived: None,
-        });
+        None => {
+            claude_rows.push(Row {
+                title: tr("Connect an agent…").into(),
+                group: Group::Claude,
+                disabled: None,
+                action: RowAction::Dispatch(Box::new(crate::claude::OpenSettings)),
+                arrived: None,
+            });
+        }
     }
     let anchor = popup::caret_point(workspace, window, cx);
     let this = cx.entity().downgrade();
@@ -679,7 +693,16 @@ impl Render for ContextActions {
             let fade = fade(row.arrived);
             let (glyph, color) = match row.group {
                 Group::PreferredFix | Group::QuickFix => (IconName::Bulb, ui.error),
-                Group::Claude => (IconName::Claude, ui.accent_text),
+                Group::Claude => match crate::agent_registry::default_enabled_factory(cx) {
+                    Some(factory) => {
+                        let desc = factory.descriptor();
+                        (
+                            crate::icons::agent_icon_name(&desc.icon),
+                            crate::icons::agent_brand_color(desc.brand_color),
+                        )
+                    }
+                    None => (IconName::Agents, ui.text_muted),
+                },
                 _ => (IconName::Bulb, ui.warning),
             };
             let enabled = row.disabled.is_none();

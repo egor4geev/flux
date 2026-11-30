@@ -38,12 +38,18 @@ actions!(
 );
 
 /// Files and folders go into the current chat's message as mentions (`@src/main.rs`,
-/// `@src/ui/`): "Send to Claude" of the tree and the tabs.
+/// `@src/ui/`): "Send to <agent>" of the tree and the tabs.
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = claude, no_json)]
 pub struct SendPathsToClaude(pub Vec<PathBuf>);
 
-/// Problems picked in the editor (the hover, F2) fixed by Claude, in a new session.
+/// Starts a new session with a specific agent (`agent_id`) and pre-fills the selection (or file)
+/// mention in its composer ("Run in <Agent>…").
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = claude, no_json)]
+pub struct SendSelectionToAgent(pub String);
+
+/// Problems picked in the editor (the hover, F2) fixed by the default agent, in a new session.
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = claude, no_json)]
 pub struct FixProblemsWithClaude {
@@ -321,6 +327,11 @@ pub fn actions(root: Div, cx: &mut Context<Workspace>) -> Div {
             .collect();
         this.send_mentions_to_claude(mentions, window, cx);
     }))
+    .on_action(
+        cx.listener(|this, action: &SendSelectionToAgent, window, cx| {
+            this.send_selection_to_agent(&action.0, window, cx);
+        }),
+    )
 }
 
 /// `@src/main.rs`, `@src/ui/` (a folder), `@"My Notes/a.md"` (with spaces).
@@ -350,8 +361,14 @@ fn ask_about_editor(
     let request = {
         let editor = editor.read(cx);
         let Some(path) = editor.document.path() else {
+            let agent_name = crate::agent_registry::default_agent_name(cx)
+                .unwrap_or_else(|| tr("the agent").to_string());
             workspace.show_message(
-                tr("Save the file first: Claude reads it from the disk").into(),
+                trf(
+                    "Save the file first: {0} reads it from the disk",
+                    &[&agent_name],
+                )
+                .into(),
                 cx,
             );
             return;
@@ -417,14 +434,34 @@ pub fn action_of(ask: Ask) -> Box<dyn Action> {
     }
 }
 
-/// The menu label of a ready request.
-pub fn label_of(ask: Ask) -> &'static str {
+/// The short menu label of a ready request (inside the default agent's submenu).
+pub fn short_label_of(ask: Ask) -> &'static str {
     match ask {
-        Ask::Explain => tr("Explain with Claude"),
-        Ask::Fix => tr("Fix with Claude"),
-        Ask::FindProblems => tr("Find Problems with Claude"),
-        Ask::WriteTests => tr("Write Tests with Claude"),
-        Ask::Document => tr("Add Documentation with Claude"),
+        Ask::Explain => tr("Explain"),
+        Ask::Fix => tr("Fix"),
+        Ask::FindProblems => tr("Find Problems"),
+        Ask::WriteTests => tr("Write Tests"),
+        Ask::Document => tr("Add Documentation"),
+    }
+}
+
+/// The menu/button label of a ready request naming `agent_name` (outside the submenu: ⌥↵, hover,
+/// command palette).
+pub fn label_for(ask: Ask, agent_name: &str) -> String {
+    match ask {
+        Ask::Explain => trf("Explain with {0}", &[&agent_name]),
+        Ask::Fix => trf("Fix with {0}", &[&agent_name]),
+        Ask::FindProblems => trf("Find Problems with {0}", &[&agent_name]),
+        Ask::WriteTests => trf("Write Tests with {0}", &[&agent_name]),
+        Ask::Document => trf("Add Documentation with {0}", &[&agent_name]),
+    }
+}
+
+/// Label for sending a file or folder to the default agent (tree & tab context menus).
+pub fn send_to_default_label(cx: &App) -> String {
+    match crate::agent_registry::default_agent_name(cx) {
+        Some(name) => trf("Send to {0}", &[&name]),
+        None => tr("Connect an agent…").to_string(),
     }
 }
 

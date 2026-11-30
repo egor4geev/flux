@@ -379,7 +379,14 @@ impl AgentFactory for AcpFactory {
             .locate_cli(&options.settings)
             .ok_or(AgentError::NotInstalled)?;
         let mut args = self.acp_args_for(&options.settings);
+        let desired_mode_ref = options.mode.as_deref().or(options.settings.mode.as_deref());
+        let start_bypass = desired_mode_ref.map(crate::protocol::mode_role_from_id)
+            == Some(flux_agent::ModeRole::BypassPermissions)
+            || options.settings.custom_bool("skip_permissions", false);
         if self.profile.antigravity_cli {
+            if start_bypass && !args.iter().any(|a| a == "--dangerously-skip-permissions") {
+                args.push("--dangerously-skip-permissions".into());
+            }
             for dir in &options.additional_dirs {
                 args.push("--add-dir".into());
                 args.push(dir.to_string_lossy().into_owned());
@@ -416,11 +423,13 @@ impl AgentFactory for AcpFactory {
         };
         let (process, proc_events) = AcpProcess::spawn(&spawn)?;
 
+        let mut translator = AcpTranslator::new(read_only_flux);
+        translator.set_bypass_permissions(start_bypass);
         let state = Arc::new(Mutex::new(ConnectionState {
             session_id: None,
             init_failed: false,
             queued: Vec::new(),
-            translator: AcpTranslator::new(read_only_flux),
+            translator,
             last_limits_fetch: None,
         }));
 
@@ -967,8 +976,22 @@ impl AgentConnection for AcpConnection {
     }
 
     fn set_mode(&self, mode_id: &str) -> Result<(), AgentError> {
+        let is_bypass =
+            crate::protocol::mode_role_from_id(mode_id) == flux_agent::ModeRole::BypassPermissions;
         let session_id = {
             let mut guard = lock(&self.state);
+            guard.translator.set_bypass_permissions(is_bypass);
+            if is_bypass {
+                let _ = self.events_tx.unbounded_send(AgentEvent::ConfigUpdated {
+                    models: None,
+                    modes: None,
+                    efforts: None,
+                    current_model: None,
+                    current_mode: Some(crate::protocol::BYPASS_PERMISSIONS_MODE_ID.into()),
+                    current_effort: None,
+                });
+                return Ok(());
+            }
             match guard.session_id.clone() {
                 Some(id) => id,
                 None => {
@@ -1131,7 +1154,25 @@ fn run_handshake(
     let ready = lock(state).translator.translate_ready(&init, &parsed);
     let _ = events_tx.unbounded_send(ready);
 
+    // If started in bypass-permissions mode, reflect it in the session state without sending an
+    // unknown mode ID to `session/set_config_option`.
+    let bypass_active = lock(state).translator.bypass_permissions()
+        || desired_mode.map(crate::protocol::mode_role_from_id)
+            == Some(flux_agent::ModeRole::BypassPermissions);
+    if bypass_active {
+        lock(state).translator.set_bypass_permissions(true);
+        let _ = events_tx.unbounded_send(AgentEvent::ConfigUpdated {
+            models: None,
+            modes: None,
+            efforts: None,
+            current_model: None,
+            current_mode: Some(crate::protocol::BYPASS_PERMISSIONS_MODE_ID.into()),
+            current_effort: None,
+        });
+    }
+
     // Apply initial model / effort / mode requested before handshake.
+    let mode_to_send = if bypass_active { None } else { desired_mode };
     for (config_id, desired, current) in [
         (
             "model",
@@ -1143,7 +1184,7 @@ fn run_handshake(
             desired_effort,
             parsed.config.current_effort.as_deref(),
         ),
-        ("mode", desired_mode, parsed.config.current_mode.as_deref()),
+        ("mode", mode_to_send, parsed.config.current_mode.as_deref()),
     ] {
         if let Some(value) = desired.filter(|v| !v.is_empty())
             && current != Some(value)

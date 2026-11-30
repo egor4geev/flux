@@ -96,6 +96,13 @@ pub struct ChooseMode {
     pub mode: SharedString,
 }
 
+/// Switches a pre-start draft session to another registered agent (`"claude"`, `"gemini"`, …).
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = claude_composer, no_json)]
+pub struct ChooseAgent {
+    pub agent_id: SharedString,
+}
+
 const CONTEXT: &str = "ClaudeComposer";
 /// The field grows up to this many rows, then scrolls.
 const MESSAGE_ROWS: usize = 10;
@@ -240,29 +247,41 @@ fn token_at(text: &str, caret: usize) -> Option<Token> {
 }
 
 /// A model id as people say it: "claude-opus-5-5" → "Opus 5.5", "claude-haiku-4-5-20251001" →
-/// "Haiku 4.5".
-fn model_label(id: &str) -> String {
+/// "Haiku 4.5", "gemini-4-neon" → "Gemini 4 Neon".
+pub(crate) fn model_label(id: &str) -> String {
     let id = id.strip_prefix("claude-").unwrap_or(id);
-    let mut parts = id
+    let parts: Vec<&str> = id
         .split('-')
-        .filter(|part| !(part.len() == 8 && part.chars().all(|c| c.is_ascii_digit())));
-    let Some(family) = parts.next() else {
+        .filter(|part| !part.is_empty())
+        .filter(|part| !(part.len() == 8 && part.chars().all(|c| c.is_ascii_digit())))
+        .collect();
+    if parts.is_empty() {
         return id.to_string();
-    };
-    let mut chars = family.chars();
-    let family: String = chars
-        .next()
-        .map(|first| first.to_uppercase().chain(chars).collect())
-        .unwrap_or_default();
-    let version: Vec<&str> = parts.collect();
-    if version.is_empty() {
-        family
-    } else {
-        format!("{family} {}", version.join("."))
     }
+    let title_case = |word: &str| -> String {
+        let mut chars = word.chars();
+        chars
+            .next()
+            .map(|first| first.to_uppercase().chain(chars).collect())
+            .unwrap_or_default()
+    };
+    let mut out = title_case(parts[0]);
+    for pair in parts.windows(2) {
+        let (prev, next) = (pair[0], pair[1]);
+        let both_numeric =
+            prev.chars().all(|c| c.is_ascii_digit()) && next.chars().all(|c| c.is_ascii_digit());
+        if both_numeric {
+            out.push('.');
+            out.push_str(next);
+        } else {
+            out.push(' ');
+            out.push_str(&title_case(next));
+        }
+    }
+    out
 }
 
-fn mode_role_label(role: ModeRole, fallback: &str) -> String {
+pub(crate) fn mode_role_label(role: ModeRole, fallback: &str) -> String {
     match role {
         ModeRole::Default => tr("Ask before edits").to_string(),
         ModeRole::AcceptEdits => tr("Accept edits").to_string(),
@@ -311,8 +330,8 @@ fn effort_label(effort: &EffortOption) -> String {
     }
 }
 
-/// Effort as the footer shows it.
-fn effort_short(effort: &str, available: &[EffortOption]) -> String {
+/// Effort as the footer and settings show it.
+pub(crate) fn effort_short(effort: &str, available: &[EffortOption]) -> String {
     match effort {
         "low" => tr("Low").to_string(),
         "medium" => tr("Medium").to_string(),
@@ -521,6 +540,7 @@ impl<T: Clone + PartialEq> Choice<T> {
 /// The pickers under the field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Picker {
+    Agent,
     Model,
     Effort,
     Mode,
@@ -686,8 +706,10 @@ impl Composer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let agent_name = session.read(cx).descriptor().name.clone();
+        let placeholder = trf("Ask {0}… @ for files, / for commands", &[&agent_name]);
         let input = cx.new(|cx| {
-            PromptInput::new(tr("Ask Claude… @ for files, / for commands"), cx)
+            PromptInput::new(placeholder, cx)
                 .max_rows(MESSAGE_ROWS)
                 .takes_files()
         });
@@ -823,6 +845,7 @@ impl Composer {
         let text = self.input.read(cx).text();
         let was_empty = std::mem::replace(&mut self.was_empty, text.is_empty());
         if self.shell_mode
+            || !settings::agents(cx).shell_commands
             || self.editing.is_some()
             || self.agent.is_some()
             || !was_empty
@@ -1561,7 +1584,8 @@ impl Composer {
         if let Some(id) = &reported {
             // Several aliases may resolve to the same id ("default" and "opus"): the settings'
             // choice wins, then the first.
-            let preferred = settings::claude(cx).model;
+            let preferred =
+                settings::agent_config(self.session.read(cx).agent_id().as_str(), cx).model;
             let resolving: Vec<&ModelOption> = models
                 .iter()
                 .filter(|model| model.resolved.as_deref() == Some(id.as_str()))
@@ -1576,14 +1600,14 @@ impl Composer {
             let name = model_label(id);
             return models.iter().find(|model| model.display_name == name);
         }
-        let value = settings::claude(cx)
+        let value = settings::agent_config(self.session.read(cx).agent_id().as_str(), cx)
             .model
             .unwrap_or_else(|| "default".to_string());
         models.iter().find(|model| model.id == value)
     }
 
-    /// The model as the footer names it: "Opus 5.5" (the default entry names its model in the
-    /// description: "Opus 5.5 · Best for everyday, complex tasks").
+    /// The model as the footer names it: prefers `ModelOption::display_name` from the agent's
+    /// advertised list (e.g. "Gemini 4 Neon", "Opus 5.5"), falling back to [`model_label`].
     fn model_name(&self, models: &[ModelOption], cx: &App) -> SharedString {
         let reported = self.session.read(cx).model().info.model.clone();
         let picked = self
@@ -1591,6 +1615,22 @@ impl Composer {
             .as_ref()
             .is_some_and(|choice| choice.reported == reported);
         if !picked && let Some(id) = &reported {
+            if let Some(info) = models
+                .iter()
+                .find(|m| m.id == *id || m.resolved.as_deref() == Some(id.as_str()))
+            {
+                return if info.id == "default" {
+                    info.description
+                        .split(" · ")
+                        .next()
+                        .filter(|name| !name.is_empty() && name.len() < 24)
+                        .map(str::to_string)
+                        .unwrap_or_else(|| info.display_name.clone())
+                        .into()
+                } else {
+                    info.display_name.clone().into()
+                };
+            }
             return model_label(id).into();
         }
         match self.current_model(models, cx) {
@@ -1603,7 +1643,7 @@ impl Composer {
                 .unwrap_or_else(|| info.display_name.clone())
                 .into(),
             Some(info) => info.display_name.clone().into(),
-            None => settings::claude(cx)
+            None => settings::agent_config(self.session.read(cx).agent_id().as_str(), cx)
                 .model
                 .map(|value| model_label(&value))
                 .unwrap_or_else(|| tr("Model").to_string())
@@ -1660,6 +1700,25 @@ impl Composer {
             }
         };
         let menu = match picker {
+            Picker::Agent => {
+                let current_id = self.session.read(cx).agent_id().as_str().to_string();
+                let factories = crate::agent_registry::enabled_factories(cx);
+                cx.new(|cx| {
+                    let mut menu = ContextMenu::new(window, cx).title(tr("Agent"));
+                    for factory in &factories {
+                        let desc = factory.descriptor();
+                        menu = menu.entry_with_icon(
+                            mark(current_id == desc.id.as_str(), &desc.name),
+                            crate::icons::agent_icon_name(&desc.icon),
+                            crate::icons::agent_brand_color(desc.brand_color),
+                            ChooseAgent {
+                                agent_id: desc.id.as_str().to_string().into(),
+                            },
+                        );
+                    }
+                    menu
+                })
+            }
             Picker::Model => {
                 let models = model.models.clone();
                 let current = self.current_model(&models, cx).map(|m| m.id.clone());
@@ -1955,9 +2014,11 @@ impl Composer {
             .is_some_and(|bounds| bounds.size.width < px(NARROW_CARD))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn render_picker(
         &self,
         picker: Picker,
+        glyph: Option<(IconName, Hsla)>,
         label: SharedString,
         color: Hsla,
         tooltip: SharedString,
@@ -1973,13 +2034,17 @@ impl Composer {
                 .zip(self.menu.as_ref())
                 .is_some_and(|(bounds, menu)| *bounds == menu.anchor);
         let id = match picker {
+            Picker::Agent => "claude-agent-picker",
             Picker::Model => "claude-model",
             Picker::Effort => "claude-effort",
             Picker::Mode => "claude-mode",
         };
+        let pill = picker == Picker::Agent;
         // Its backdrop crossfades as its menu opens and closes.
         let backdrop = if open {
             ui.pressed
+        } else if pill {
+            ui.accent_soft
         } else {
             gpui::transparent_black()
         };
@@ -1987,13 +2052,26 @@ impl Composer {
             .id(id)
             .relative()
             .h(px(22.))
-            .px(px(if self.narrow() { 4. } else { 6. }))
+            .px(px(if self.narrow() {
+                4.
+            } else if pill {
+                8.
+            } else {
+                6.
+            }))
             .flex()
             .when(shrink, |button| button.min_w_0())
             .when(!shrink, |button| button.flex_none())
             .items_center()
-            .gap(px(3.))
+            .gap(px(4.))
             .rounded(px(RADIUS_SM))
+            .when(pill, |button| {
+                button
+                    .mr_1()
+                    .border_1()
+                    .border_color(UiColors::tint(ui.accent, 0.35))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+            })
             .text_size(px(theme::TEXT_SM))
             .text_color(color)
             .whitespace_nowrap()
@@ -2004,6 +2082,7 @@ impl Composer {
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.open_menu(picker, window, cx)
             }))
+            .children(glyph.map(|(name, c)| icon(name, c).size(px(12.)).flex_none()))
             .child(div().min_w_0().truncate().child(label))
             .child(
                 icon(IconName::ChevronDown, ui.dim)
@@ -2047,15 +2126,16 @@ impl Composer {
         if self.shell_mode {
             // What ↵ does with the output, and how ⌘↵ runs it the other way.
             let answer = settings::claude(cx).answer_commands;
+            let agent_name = self.session.read(cx).descriptor().name.clone();
             let other_keys = ui::shortcut_for(&SendNow, cx).unwrap_or_default();
             let (note, other) = if answer {
                 (
-                    tr("Claude answers the output"),
+                    trf("{0} answers the output", &[&agent_name]),
                     trf("{0} without an answer", &[&other_keys]),
                 )
             } else {
                 (
-                    tr("Claude only reads the output"),
+                    trf("{0} only reads the output", &[&agent_name]),
                     trf("{0} with an answer", &[&other_keys]),
                 )
             };
@@ -2081,7 +2161,7 @@ impl Composer {
                         .text_size(px(theme::TEXT_SM))
                         .text_color(ui.dim)
                         .child(if self.narrow() {
-                            note.to_string()
+                            note
                         } else {
                             format!("· {note} · {other}")
                         }),
@@ -2089,7 +2169,7 @@ impl Composer {
                 .child(div().flex_1())
                 .child(send);
         }
-        let (models, available_modes, context, caps) = {
+        let (models, available_modes, context, caps, desc, is_draft) = {
             let session = self.session.read(cx);
             let model = session.model();
             (
@@ -2097,8 +2177,26 @@ impl Composer {
                 model.info.available_modes.clone(),
                 model.context,
                 *session.capabilities(),
+                session.descriptor().clone(),
+                session.is_draft(),
             )
         };
+        let agent_glyph = (
+            crate::icons::agent_icon_name(&desc.icon),
+            crate::icons::agent_brand_color(desc.brand_color),
+        );
+        let agent_picker = (is_draft && crate::agent_registry::enabled_factories(cx).len() > 1)
+            .then(|| {
+                self.render_picker(
+                    Picker::Agent,
+                    Some(agent_glyph),
+                    desc.name.clone().into(),
+                    ui.foreground,
+                    tr("Switch Agent").into(),
+                    false,
+                    cx,
+                )
+            });
         let narrow = self.narrow();
         let mut model_name = self.model_name(&models, cx);
         // "Opus 5.5" → "Opus": the version is in the menu.
@@ -2124,6 +2222,7 @@ impl Composer {
             };
             self.render_picker(
                 Picker::Effort,
+                None,
                 label.into(),
                 ui.text_muted,
                 tr("Effort").into(),
@@ -2171,39 +2270,42 @@ impl Composer {
                     cx.listener(|this, _: &ClickEvent, window, cx| this.choose_files(window, cx)),
                 )
         });
-        row.child(self.render_picker(
-            Picker::Model,
-            model_name,
-            ui.text_muted,
-            tr("Model").into(),
-            false,
-            cx,
-        ))
-        .children(effort_picker)
-        .when(!available_modes.is_empty(), |row| {
-            row.child(
-                self.render_picker(
-                    Picker::Mode,
-                    mode_label(&available_modes, &mode).into(),
-                    mode_color(role, &ui),
-                    trf(
-                        "Permission mode ({0})",
-                        &[&crate::keymap::shortcut(
-                            "claude_composer::CycleMode",
-                            "shift-tab",
-                        )],
-                    )
-                    .into(),
-                    true,
-                    cx,
-                ),
-            )
-        })
-        .child(div().flex_1())
-        .children(checking)
-        .children(ring)
-        .children(attach)
-        .child(send)
+        row.children(agent_picker)
+            .child(self.render_picker(
+                Picker::Model,
+                (!is_draft).then_some(agent_glyph),
+                model_name,
+                ui.text_muted,
+                tr("Model").into(),
+                false,
+                cx,
+            ))
+            .children(effort_picker)
+            .when(!available_modes.is_empty(), |row| {
+                row.child(
+                    self.render_picker(
+                        Picker::Mode,
+                        None,
+                        mode_label(&available_modes, &mode).into(),
+                        mode_color(role, &ui),
+                        trf(
+                            "Permission mode ({0})",
+                            &[&crate::keymap::shortcut(
+                                "claude_composer::CycleMode",
+                                "shift-tab",
+                            )],
+                        )
+                        .into(),
+                        true,
+                        cx,
+                    ),
+                )
+            })
+            .child(div().flex_1())
+            .children(checking)
+            .children(ring)
+            .children(attach)
+            .child(send)
     }
 
     fn render_list(&mut self, ui: UiColors, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -2446,17 +2548,24 @@ impl Composer {
         let send = (has_message || stop.is_none()).then(|| {
             let send = button("claude-send", IconName::ArrowUp, Some(ui.accent), !off)
                 .when(!has_message, |button| button.cursor_default())
-                .tooltip(if off {
-                    ui::tooltip(tr("Claude is blocked by the country check"), None)
-                } else {
-                    ui::tooltip(
-                        if working {
-                            tr("Send after the turn")
-                        } else {
-                            tr("Send")
-                        },
-                        Some("↵".into()),
-                    )
+                .tooltip({
+                    let (label, keys) = if off {
+                        let agent_name = self.session.read(cx).descriptor().name.clone();
+                        (
+                            trf("{0} is blocked by the country check", &[&agent_name]),
+                            None,
+                        )
+                    } else {
+                        (
+                            if working {
+                                tr("Send after the turn").to_string()
+                            } else {
+                                tr("Send").to_string()
+                            },
+                            Some("↵".into()),
+                        )
+                    };
+                    ui::tooltip(label, keys)
                 })
                 .on_click(
                     cx.listener(|this, _: &ClickEvent, window, cx| this.send(None, window, cx)),
@@ -2617,28 +2726,45 @@ impl Render for Composer {
                 matches!(model.status, Status::Exited { .. }),
             )
         };
-        // The country check: the banner keeps its refusal while the country is checked again.
-        let verdict = region_guard::verdict(cx);
+        // The country check: per-agent verdict, keeping its refusal while checking again.
+        let (agent_id, agent_name) = {
+            let s = self.session.read(cx);
+            (
+                s.agent_id().as_str().to_string(),
+                s.descriptor().name.clone(),
+            )
+        };
+        let verdict = region_guard::verdict_for(&agent_id, cx);
         let blocked = verdict.blocks();
         let rechecking = self.region_refusal.is_some() && verdict == Verdict::Checking;
-        let placeholder = if (blocked || rechecking) && !self.shell_mode {
-            tr("The text stays here until Claude is unblocked")
+        let placeholder: SharedString = if (blocked || rechecking) && !self.shell_mode {
+            trf("The text stays here until {0} is unblocked", &[&agent_name]).into()
         } else if let Some(agent) = &self.agent {
             if agent.waits {
-                tr("Delivered when the agent is done")
+                tr("Delivered when the agent is done").into()
             } else {
-                tr("A message for the agent")
+                tr("A message for the agent").into()
             }
         } else if self.shell_mode {
-            tr("A command, e.g. git status")
+            tr("A command, e.g. git status").into()
         } else if waiting {
-            tr("Answer Claude above, or write here")
+            trf("Answer {0} above, or write here", &[&agent_name]).into()
         } else if working {
-            tr("Claude is working — your message will wait")
+            trf("{0} is working — your message will wait", &[&agent_name]).into()
         } else if exited {
-            tr("Claude stopped — a message resumes the session")
+            trf(
+                "{0} stopped — a message resumes the session",
+                &[&agent_name],
+            )
+            .into()
+        } else if settings::agents(cx).shell_commands {
+            trf(
+                "Write to {0}… (@ — file, / — commands, ! — shell command)",
+                &[&agent_name],
+            )
+            .into()
         } else {
-            tr("Ask Claude… @ for files, / for commands")
+            trf("Write to {0}… (@ — file, / — commands)", &[&agent_name]).into()
         };
         self.input
             .update(cx, |input, _| input.set_placeholder(placeholder));
@@ -3060,6 +3186,8 @@ mod tests {
         assert_eq!(model_label("claude-opus-5-5"), "Opus 5.5");
         assert_eq!(model_label("claude-haiku-4-5-20251001"), "Haiku 4.5");
         assert_eq!(model_label("claude-sonnet-5"), "Sonnet 5");
+        assert_eq!(model_label("gemini-4-neon"), "Gemini 4 Neon");
+        assert_eq!(model_label("gemini-4-hydrogen"), "Gemini 4 Hydrogen");
         assert_eq!(model_label("opus"), "Opus");
     }
 

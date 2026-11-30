@@ -79,7 +79,7 @@ impl Tool {
             Tool::FindInFiles => IconName::FindInFiles,
             Tool::Terminal => IconName::Terminal,
             Tool::Git => IconName::GitLog,
-            Tool::Claude => IconName::Claude,
+            Tool::Claude => IconName::Agents,
             Tool::Notifications => IconName::Bell,
         }
     }
@@ -91,7 +91,7 @@ impl Tool {
             Tool::FindInFiles => tr("Find in Files"),
             Tool::Terminal => tr("Terminal"),
             Tool::Git => tr("Git"),
-            Tool::Claude => tr("Claude"),
+            Tool::Claude => tr("Agents"),
             Tool::Notifications => tr("Notifications"),
         }
     }

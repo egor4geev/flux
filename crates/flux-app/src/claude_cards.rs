@@ -692,6 +692,7 @@ fn open_field(chat: &mut ClaudeChat, id: &str, window: &mut Window, cx: &mut Con
         pending_of(chat, id, cx).map(|pending| pending.kind),
         Some(PendingKind::Plan { .. })
     );
+    let agent_name = chat.session().read(cx).descriptor().name.clone();
     let Some(card) = chat.cards.cards.get_mut(id) else {
         return;
     };
@@ -699,9 +700,9 @@ fn open_field(chat: &mut ClaudeChat, id: &str, window: &mut Window, cx: &mut Con
         .field
         .get_or_insert_with(|| {
             let placeholder = if plan {
-                tr("What should change in the plan?")
+                tr("What should change in the plan?").to_string()
             } else {
-                tr("Tell Claude what to do instead (optional)")
+                trf("Tell {0} what to do instead (optional)", &[&agent_name])
             };
             cx.new(|cx| TextInput::new(placeholder, cx))
         })
@@ -949,7 +950,8 @@ fn render_card(
 ) -> AnyElement {
     let cwd = model.info.cwd.clone();
     let id = pending.id.clone();
-    let header = render_header(pending, &cwd, ui, cx);
+    let agent_name = session.read(cx).descriptor().name.clone();
+    let header = render_header(pending, &agent_name, &cwd, ui, cx);
     let body: Option<AnyElement> = match &pending.kind {
         PendingKind::Tool => render_tool_details(pending, &cwd, ui),
         PendingKind::Edit(proposal) => Some(render_edit_preview(proposal, ui)),
@@ -1263,6 +1265,7 @@ fn render_plugin_card(
 /// The card's title row: the tool's icon, what it asks, a "Subagent" chip; Open Diff on edits.
 fn render_header(
     pending: &Pending,
+    agent_name: &str,
     cwd: &Path,
     ui: UiColors,
     cx: &mut Context<ClaudeChat>,
@@ -1282,10 +1285,10 @@ fn render_header(
             };
             (icon_name, title, folder)
         }
-        PendingKind::Plan { .. } => (IconName::Plan, tr("Claude's plan").into(), None),
+        PendingKind::Plan { .. } => (IconName::Plan, trf("{0}'s plan", &[&agent_name]), None),
         PendingKind::Questions(questions) => (
             IconName::Question,
-            tr("Claude asks").into(),
+            trf("{0} asks", &[&agent_name]),
             (questions.len() > 1).then(|| trf("{0} questions", &[&questions.len()])),
         ),
         PendingKind::Tool => {

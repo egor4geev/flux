@@ -279,20 +279,23 @@ pub(crate) struct ClaudeFile {
     pub changed_at: SystemTime,
 }
 
-/// A Claude session with the files it changed: one changelist.
+/// An agent session with the files it changed: one changelist.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ClaudeList {
     pub session: EntityId,
+    pub agent_id: String,
+    pub agent_name: String,
     pub title: String,
     pub files: Vec<ClaudeFile>,
 }
 
-/// The Claude changelists as the tree uses them: the sessions in order and the session that owns
+/// The agent changelists as the tree uses them: the sessions in order and the session that owns
 /// each file — the one that changed it last.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct ClaudeGroups {
-    pub sessions: Vec<(EntityId, String)>,
-    /// A file (canonical, and as Claude wrote it) → its session.
+    /// `(session_id, agent_id, agent_name, title)`.
+    pub sessions: Vec<(EntityId, String, String, String)>,
+    /// A file (canonical, and as the agent wrote it) → its session.
     owners: HashMap<PathBuf, (EntityId, SystemTime)>,
 }
 
@@ -314,7 +317,14 @@ impl ClaudeGroups {
         ClaudeGroups {
             sessions: lists
                 .iter()
-                .map(|list| (list.session, list.title.clone()))
+                .map(|list| {
+                    (
+                        list.session,
+                        list.agent_id.clone(),
+                        list.agent_name.clone(),
+                        list.title.clone(),
+                    )
+                })
                 .collect(),
             owners,
         }
@@ -331,8 +341,15 @@ impl ClaudeGroups {
     pub fn title(&self, session: EntityId) -> Option<&str> {
         self.sessions
             .iter()
-            .find(|(id, _)| *id == session)
-            .map(|(_, title)| title.as_str())
+            .find(|(id, _, _, _)| *id == session)
+            .map(|(_, _, _, title)| title.as_str())
+    }
+
+    pub fn agent(&self, session: EntityId) -> Option<(&str, &str)> {
+        self.sessions
+            .iter()
+            .find(|(id, _, _, _)| *id == session)
+            .map(|(_, agent_id, agent_name, _)| (agent_id.as_str(), agent_name.as_str()))
     }
 
     /// The group of a change.
@@ -349,7 +366,7 @@ impl ClaudeGroups {
         groups.extend(
             self.sessions
                 .iter()
-                .map(|(session, _)| GroupKind::Claude(*session)),
+                .map(|(session, _, _, _)| GroupKind::Claude(*session)),
         );
         groups.extend([GroupKind::Changes, GroupKind::Unversioned]);
         groups
@@ -1005,6 +1022,8 @@ impl CommitPanel {
                     .collect();
                 (!files.is_empty()).then(|| ClaudeList {
                     session: session.entity_id(),
+                    agent_id: model.descriptor().id.to_string(),
+                    agent_name: model.descriptor().name.clone(),
                     title: model.title().to_string(),
                     files,
                 })
@@ -1492,21 +1511,34 @@ impl CommitPanel {
             return;
         }
         let created = targets.iter().any(|target| target.original.is_none());
+        let agent_name = targets
+            .first()
+            .and_then(|t| self.claude_groups.agent(t.session))
+            .map(|(_, name)| name.to_string())
+            .unwrap_or_else(|| tr("agent").to_string());
         let question = match targets.as_slice() {
             [target] => trf(
-                "Roll back Claude's changes in “{0}”?",
-                &[&file_name(&target.change.path)],
+                "Roll back {0}'s changes in “{1}”?",
+                &[&agent_name, &file_name(&target.change.path)],
             ),
             _ => trf(
-                "Roll back Claude's changes {0}?",
-                &[&trn(targets.len(), "in {n} file", "in {n} files")],
+                "Roll back {0}'s changes {1}?",
+                &[
+                    &agent_name,
+                    &trn(targets.len(), "in {n} file", "in {n} files"),
+                ],
             ),
         };
-        let mut message =
-            tr("The files get back their text from before Claude changed them.").to_string();
+        let mut message = trf(
+            "The files get back their text from before {0} changed them.",
+            &[&agent_name],
+        );
         if created {
             message.push(' ');
-            message.push_str(tr("Files Claude created are moved to the Trash."));
+            message.push_str(&trf(
+                "Files {0} created are moved to the Trash.",
+                &[&agent_name],
+            ));
         }
         let mut files = targets
             .iter()
@@ -1553,16 +1585,16 @@ impl CommitPanel {
                 let notification = if errors.is_empty() {
                     Notification::success(match changes.as_slice() {
                         [change] => trf(
-                            "Rolled back Claude's changes: {0}",
-                            &[&file_name(&change.path)],
+                            "Rolled back {0}'s changes: {1}",
+                            &[&agent_name, &file_name(&change.path)],
                         ),
                         _ => trf(
-                            "Rolled back Claude's changes in {0}",
-                            &[&trn(changes.len(), "{n} file", "{n} files")],
+                            "Rolled back {0}'s changes in {1}",
+                            &[&agent_name, &trn(changes.len(), "{n} file", "{n} files")],
                         ),
                     })
                 } else {
-                    Notification::error(tr("Couldn't roll back Claude's changes"))
+                    Notification::error(trf("Couldn't roll back {0}'s changes", &[&agent_name]))
                         .body(errors.join("\n"))
                 };
                 this.git.update(cx, |git, cx| git.notify(notification, cx));
@@ -1917,6 +1949,11 @@ impl CommitPanel {
             self.selected_row().map(|row| &row.key),
             Some(RowKey::Group(..))
         );
+        let agent_name = self
+            .claude_groups
+            .agent(session)
+            .map(|(_, name)| name.to_string())
+            .unwrap_or_else(|| tr("agent").to_string());
         let menu = cx.new(|cx| {
             ContextMenu::new(window, cx)
                 .entry_if(file.is_some(), tr("Show Diff"), ShowDiff)
@@ -1930,9 +1967,9 @@ impl CommitPanel {
                 .separator()
                 .entry(
                     if group {
-                        tr("Rollback All Claude Changes…")
+                        trf("Rollback All {0} Changes…", &[&agent_name])
                     } else {
-                        tr("Rollback to Before Claude…")
+                        trf("Rollback to Before {0}…", &[&agent_name])
                     },
                     Rollback,
                 )
@@ -2183,18 +2220,18 @@ impl CommitPanel {
         .detach();
     }
 
-    // --- The message Claude writes ---
+    // --- The message an agent writes ---
 
-    /// Whether Claude can write the message: Claude Code is on and the agent is ready.
+    /// Whether the default enabled agent can write a commit message.
     fn can_generate(&self, cx: &App) -> bool {
         let store = self.claude.read(cx);
         claude::enabled(cx) && store.is_ready() && store.factory().capabilities().one_shot_ask
     }
 
-    /// "Generate Commit Message with Claude" (as JetBrains AI Assistant's): the checked changes as
-    /// they would be committed (partly checked files with their checked hunks, open documents with
-    /// their unsaved text) and the repository's recent subjects go to `claude -p` (Haiku); the
-    /// answer replaces the message, one undoable edit. A second click stops it.
+    /// "Write with <Agent>": the checked changes as they would be committed (partly checked files
+    /// with their checked hunks, open documents with their unsaved text) and the repository's
+    /// recent subjects go to the default agent's one-shot ask; the answer replaces the message,
+    /// one undoable edit. A second click stops it.
     fn generate_message(&mut self, cx: &mut Context<Self>) {
         if self.generating.take().is_some() {
             if let Some(stop) = self.generating_stop.take() {
@@ -2202,32 +2239,32 @@ impl CommitPanel {
             }
             return cx.notify();
         }
-        // Part «Флаг страны»: only where the country check allows Claude.
-        match crate::region_guard::gate(true, cx) {
+        let factory = self.claude.read(cx).factory().clone();
+        let agent_id = factory.descriptor().id.to_string();
+        let agent_name = factory.descriptor().name.clone();
+        // Country check: only where the policy allows this agent.
+        match crate::region_guard::gate_for(&agent_id, true, cx) {
             crate::region_guard::Gate::Go => {}
             crate::region_guard::Gate::Wait => {
                 let this = cx.weak_entity();
-                return crate::region_guard::wait(cx, move |outcome, cx| {
+                let name = agent_name.clone();
+                return crate::region_guard::wait_for(&agent_id, cx, move |outcome, cx| {
                     this.update(cx, |this, cx| match outcome {
                         Ok(()) => this.generate_message(cx),
-                        Err(refusal) => this.message_refused(&refusal, cx),
+                        Err(refusal) => this.message_refused(&name, &refusal, cx),
                     })
                     .ok();
                 });
             }
             crate::region_guard::Gate::Refuse(refusal) => {
-                return self.message_refused(&refusal, cx);
+                return self.message_refused(&agent_name, &refusal, cx);
             }
         }
-        let factory = self
-            .can_generate(cx)
-            .then(|| self.claude.read(cx).factory().clone());
-        let Some(factory) = factory else {
-            let message = tr("Claude Code isn't ready");
+        if !self.can_generate(cx) {
+            let message = trf("{0} isn't ready", &[&agent_name]);
             return self.report(GitEvent::Message(message.into()), cx);
-        };
-        let agent_settings =
-            crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
+        }
+        let agent_settings = crate::agent_registry::agent_settings(&agent_id, cx);
         let items: Vec<(Change, bool)> = {
             let git = self.git.read(cx);
             self.changes
@@ -2306,23 +2343,19 @@ impl CommitPanel {
                     let subjects =
                         flux_git::recent_messages(&repo, MESSAGE_EXAMPLES).unwrap_or_default();
                     let prompt = message_prompt(&files, &subjects);
-                    factory.ask(
-                        &agent_settings,
-                        &repo.work_dir,
-                        &prompt,
-                        Some(MESSAGE_MODEL),
-                        &stop,
-                    )
+                    let model =
+                        (factory.descriptor().id.as_str() == "claude").then_some(MESSAGE_MODEL);
+                    factory.ask(&agent_settings, &repo.work_dir, &prompt, model, &stop)
                 })
                 .await;
             this.update(cx, |this, cx| {
                 this.generating = None;
                 this.generating_stop = None;
                 // Stopped by the country check: it tells why itself.
-                if let Some(refusal) = crate::region_guard::verdict(cx).refusal()
+                if let Some(refusal) = crate::region_guard::verdict_for(&agent_id, cx).refusal()
                     && matches!(answer, Err(flux_agent::AgentError::Stopped))
                 {
-                    return this.message_refused(&refusal, cx);
+                    return this.message_refused(&agent_name, &refusal, cx);
                 }
                 let failure = match answer.map(|text| clean_message(&text)) {
                     Ok(message) if !message.is_empty() => {
@@ -2330,13 +2363,15 @@ impl CommitPanel {
                         this.set_message(&message, cx);
                         None
                     }
-                    Ok(_) => Some(tr("Claude's answer was empty").to_string()),
+                    Ok(_) => Some(trf("{0}'s answer was empty", &[&agent_name])),
                     Err(err) => Some(err.to_string()),
                 };
                 if let Some(failure) = failure {
-                    let notification =
-                        Notification::error(tr("Claude couldn't write the commit message"))
-                            .body(failure);
+                    let notification = Notification::error(trf(
+                        "{0} couldn't write the commit message",
+                        &[&agent_name],
+                    ))
+                    .body(failure);
                     this.git.update(cx, |git, cx| git.notify(notification, cx));
                 }
                 cx.notify();
@@ -2346,11 +2381,17 @@ impl CommitPanel {
         cx.notify();
     }
 
-    /// The country check blocks Claude: no commit message (part «Флаг страны»).
-    fn message_refused(&mut self, refusal: &crate::region_guard::Refusal, cx: &mut Context<Self>) {
-        let notification = Notification::error(tr("Claude couldn't write the commit message"))
-            .body(refusal.message())
-            .action(tr("Check Again"), crate::region_guard::CheckCountry);
+    /// The country check blocks the agent: no commit message.
+    fn message_refused(
+        &mut self,
+        agent_name: &str,
+        refusal: &crate::region_guard::Refusal,
+        cx: &mut Context<Self>,
+    ) {
+        let notification =
+            Notification::error(trf("{0} couldn't write the commit message", &[&agent_name]))
+                .body(refusal.message())
+                .action(tr("Check Again"), crate::region_guard::CheckCountry);
         self.git.update(cx, |git, cx| git.notify(notification, cx));
         cx.notify();
     }
@@ -2795,19 +2836,29 @@ impl CommitPanel {
             ),
             // The count is a bare number: "Unversioned Files 2 files" doesn't fit the island in
             // Russian («Неотслеживаемые файлы 2 файла»).
-            // A Claude changelist: Claude's mark and the session's title.
-            RowKind::Group(GroupKind::Claude(session)) => (
-                icon(IconName::Claude, ui.accent_text)
-                    .size(px(13.))
-                    .into_any_element(),
-                format!(
-                    "Claude · {}",
-                    self.claude_groups.title(*session).unwrap_or_default()
-                ),
-                ui.foreground,
-                Some(row.files.len().to_string()),
-                false,
-            ),
+            // An agent changelist: session's agent icon and title ("Gemini · Refactoring…").
+            RowKind::Group(GroupKind::Claude(session)) => {
+                let (agent_id, agent_name) = self
+                    .claude_groups
+                    .agent(*session)
+                    .unwrap_or(("claude", "Claude"));
+                let glyph = match crate::agent_registry::descriptor(agent_id, cx) {
+                    Some(desc) => crate::icons::agent_brand_icon(&desc, 13.).into_any_element(),
+                    None => icon(IconName::Agents, ui.accent_text)
+                        .size(px(13.))
+                        .into_any_element(),
+                };
+                (
+                    glyph,
+                    format!(
+                        "{agent_name} · {}",
+                        self.claude_groups.title(*session).unwrap_or_default()
+                    ),
+                    ui.foreground,
+                    Some(row.files.len().to_string()),
+                    false,
+                )
+            }
             RowKind::Group(group) => (
                 div().into_any_element(),
                 group.label().to_string(),
@@ -2977,78 +3028,140 @@ impl CommitPanel {
     }
 
     /// The message field: its focus ring comes and goes (`ui::focus_field`); a message put into it
-    /// fades in.
+    /// fades in. The bottom-right carries the signed agent button ("Write with Gemini") or
+    /// "Connect an agent…" when none is connected.
     fn render_message(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let ui = Theme::ui(cx);
         let focused = self.message.focus_handle(cx).is_focused(window);
         let generate = self.can_generate(cx);
-        // The text keeps clear of the buttons in the corner.
-        let buttons = if generate { 2. } else { 1. };
+        let no_agent = crate::agent_registry::default_enabled_factory(cx).is_none();
         let shown = self
             .message_replaced
             .map_or(1., |since| motion::animate(since, motion::FADE, window));
+        let action_button = if generate {
+            Some(self.render_generate_button(cx))
+        } else if no_agent {
+            Some(
+                div()
+                    .id("commit-connect-agent")
+                    .h(px(22.))
+                    .px_2()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .rounded(px(RADIUS_SM))
+                    .border_1()
+                    .border_color(ui.input_border)
+                    .text_size(px(theme::TEXT_XS))
+                    .text_color(ui.text_muted)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(ui.hover).text_color(ui.foreground))
+                    .child(icon(IconName::Agents, ui.text_muted).size(px(12.)))
+                    .child(tr("Connect an agent…"))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(|_, window, cx| {
+                        cx.stop_propagation();
+                        window.dispatch_action(Box::new(claude::OpenSettings), cx);
+                    })
+                    .into_any_element(),
+            )
+        } else {
+            None
+        };
         let field = div()
             .flex_none()
             .relative()
-            .h(px(MESSAGE_HEIGHT))
+            .min_h(px(MESSAGE_HEIGHT))
             .mx_2()
-            .pl_1()
-            .pt_1()
-            .pr(px(buttons * (ui::ICON_BUTTON_SIZE + 2.) + 4.))
+            .flex()
+            .flex_col()
             .rounded(px(RADIUS_MD))
             .bg(ui.input_background)
             .border_1()
             .child(
                 div()
-                    .size_full()
-                    .when(shown < 1., |text| text.opacity(shown))
-                    .child(self.message.clone()),
+                    .relative()
+                    .flex_1()
+                    .min_h(px(MESSAGE_HEIGHT - 28.))
+                    .pl_1()
+                    .pt_1()
+                    .pr(px(ui::ICON_BUTTON_SIZE + 6.))
+                    .child(
+                        div()
+                            .size_full()
+                            .when(shown < 1., |text| text.opacity(shown))
+                            .child(self.message.clone()),
+                    )
+                    .child(
+                        div().absolute().top(px(3.)).right(px(3.)).child(
+                            ui::icon_button("commit-history", IconName::History, ui)
+                                .tooltip(ui::tooltip(tr("Commit Message History"), None))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                                        cx.stop_propagation();
+                                        this.show_history(event.position, window, cx)
+                                    }),
+                                ),
+                        ),
+                    ),
             )
-            .child(
+            .children(action_button.map(|btn| {
                 div()
-                    .absolute()
-                    .top(px(3.))
-                    .right(px(3.))
+                    .px_1p5()
+                    .pb_1p5()
+                    .pt_0p5()
                     .flex()
                     .items_center()
-                    .gap_0p5()
-                    .children(generate.then(|| self.render_generate_button(cx)))
-                    .child(
-                        ui::icon_button("commit-history", IconName::History, ui)
-                            .tooltip(ui::tooltip(tr("Commit Message History"), None))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                                    cx.stop_propagation();
-                                    this.show_history(event.position, window, cx)
-                                }),
-                            ),
-                    ),
-            );
+                    .justify_end()
+                    .child(btn)
+            }));
         ui::focus_field(field, "commit-message-field", focused, ui)
     }
 
-    /// Claude's mark in the message field: writes the message; while it does, the mark is a toggle
-    /// that is on (its backdrop and color crossfade in), it pulses, and a click stops it. With
-    /// motion off it doesn't pulse: the toggle alone shows it.
+    /// Signed button in the message field: "Write with <Agent>"; while generating, it pulses and a
+    /// click stops it.
     fn render_generate_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let ui = Theme::ui(cx);
         let generating = self.generating.is_some();
-        let tooltip = if generating {
-            tr("Stop Generating")
+        let desc = self.claude.read(cx).factory().descriptor().clone();
+        let brand = crate::icons::agent_brand_color(desc.brand_color);
+        let label = if generating {
+            tr("Stop Generating").to_string()
         } else {
-            tr("Generate Commit Message with Claude")
+            trf("Write with {0}", &[&desc.name])
         };
-        let button = ui::toggle_button("commit-generate", IconName::Claude, generating, ui)
-            .tooltip(ui::tooltip(tooltip, None))
+        let button = div()
+            .id("commit-generate")
+            .h(px(22.))
+            .px_2()
+            .flex()
+            .items_center()
+            .gap_1()
+            .rounded(px(RADIUS_SM))
+            .border_1()
+            .border_color(if generating {
+                UiColors::tint(brand, 0.65)
+            } else {
+                UiColors::tint(brand, 0.35)
+            })
+            .bg(if generating {
+                UiColors::tint(brand, 0.24)
+            } else {
+                UiColors::tint(brand, 0.12)
+            })
+            .text_size(px(theme::TEXT_XS))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(ui.foreground)
+            .cursor_pointer()
+            .hover(move |s| s.bg(UiColors::tint(brand, 0.22)))
+            .child(crate::icons::agent_brand_icon(&desc, 12.))
+            .child(label)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.generate_message(cx)
             }));
-        // The pulse breathes from full, from when Claude started, on the 30 fps grid of repeating
-        // animations. Otherwise the animation ends at once (it asks for no frames): it only keeps
-        // the button in the same place among the elements, so its crossfade carries over.
         let pulse = self
             .generating_since
             .filter(|_| generating && motion::enabled());
@@ -4309,6 +4422,8 @@ mod tests {
         let lists = vec![
             ClaudeList {
                 session: first,
+                agent_id: "claude".into(),
+                agent_name: "Claude".into(),
                 title: "Fix login".into(),
                 files: vec![
                     claude_file("/r0/src/auth.rs", 10),
@@ -4318,6 +4433,8 @@ mod tests {
             },
             ClaudeList {
                 session: second,
+                agent_id: "gemini".into(),
+                agent_name: "Gemini".into(),
                 title: "Docs".into(),
                 files: vec![
                     claude_file("/r0/README.md", 20),

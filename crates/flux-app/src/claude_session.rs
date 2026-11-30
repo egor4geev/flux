@@ -309,6 +309,10 @@ impl ClaudeSession {
         &self.factory
     }
 
+    pub fn descriptor(&self) -> &flux_agent::AgentDescriptor {
+        self.factory.descriptor()
+    }
+
     pub fn capabilities(&self) -> &Capabilities {
         self.factory.capabilities()
     }
@@ -317,10 +321,102 @@ impl ClaudeSession {
         &self.factory.descriptor().id
     }
 
-    /// Pre-populates available models probed from the agent CLI before a draft session starts.
-    pub fn set_initial_models(&mut self, models: Vec<flux_agent::ModelOption>) {
+    /// True while this session is still a pre-start draft (no process spawned, no messages sent).
+    pub fn is_draft(&self) -> bool {
+        self.model.status == Status::Draft
+            && self.connection.is_none()
+            && self.model.entries.is_empty()
+    }
+
+    /// Pre-populates available models, modes, and efforts probed from the agent CLI before a draft
+    /// session starts.
+    pub fn set_initial_probe(
+        &mut self,
+        models: Vec<flux_agent::ModelOption>,
+        modes: Vec<flux_agent::ModeOption>,
+        efforts: Vec<flux_agent::EffortOption>,
+    ) {
         if self.model.models.is_empty() && !models.is_empty() {
             self.model.models = models;
+        }
+        if !modes.is_empty() {
+            self.model.info.available_modes = modes;
+        }
+        if !efforts.is_empty() {
+            self.model.info.available_efforts = efforts;
+        }
+    }
+
+    /// Switches a draft session (before its first message) to another registered agent factory.
+    /// Returns `false` if the session has already started.
+    pub fn switch_agent(
+        &mut self,
+        factory: Arc<dyn AgentFactory>,
+        mut options: SessionStartOptions,
+        probed_models: Vec<flux_agent::ModelOption>,
+        probed_modes: Vec<flux_agent::ModeOption>,
+        probed_efforts: Vec<flux_agent::EffortOption>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.is_draft() {
+            return false;
+        }
+        if !options.resume && options.session_id.is_none() {
+            options.session_id = factory.new_session_id();
+        }
+        let mut model = Session::draft(factory.descriptor().id.clone(), options.cwd.clone());
+        model.info.available_modes = if probed_modes.is_empty() {
+            factory.default_modes()
+        } else {
+            probed_modes
+        };
+        model.info.available_efforts = if probed_efforts.is_empty() {
+            factory.default_efforts()
+        } else {
+            probed_efforts
+        };
+        model.models = probed_models;
+        model.info.model = options
+            .model
+            .as_ref()
+            .or(options.settings.model.as_ref())
+            .cloned();
+        if let Some(mode) = options
+            .mode
+            .as_ref()
+            .or(options.settings.mode.as_ref())
+            .cloned()
+        {
+            model.info.mode = mode;
+        }
+        model.info.effort = options
+            .effort
+            .as_ref()
+            .or(options.settings.effort.as_ref())
+            .cloned();
+        self.factory = factory;
+        self.options = options;
+        self.model = model;
+        cx.emit(SessionEvent::Status);
+        cx.emit(SessionEvent::Changed);
+        cx.notify();
+        true
+    }
+
+    /// Records the LSP diagnostic error count for the most recent finished turn so the chat's
+    /// "Done" summary card can display "0 new LSP errors" (or how many errors remain).
+    pub fn set_last_turn_lsp_errors(&mut self, count: usize, cx: &mut Context<Self>) {
+        if let Some(entry) = self
+            .model
+            .entries
+            .iter_mut()
+            .rev()
+            .find(|e| matches!(e.kind, EntryKind::TurnEnd(_)))
+            && let EntryKind::TurnEnd(summary) = &mut entry.kind
+        {
+            summary.new_lsp_errors = Some(count);
+            cx.emit(SessionEvent::Changed);
+            cx.notify();
         }
     }
 

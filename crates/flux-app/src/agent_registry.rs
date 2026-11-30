@@ -48,9 +48,58 @@ pub fn all_factories(cx: &App) -> Vec<Arc<dyn AgentFactory>> {
         .unwrap_or_else(|| vec![Arc::new(flux_claude::ClaudeFactory::new())])
 }
 
+/// Returns the descriptor of `agent_id`, if registered.
+pub fn descriptor(agent_id: &str, cx: &App) -> Option<flux_agent::AgentDescriptor> {
+    factory(agent_id, cx).map(|f| f.descriptor().clone())
+}
+
+/// Returns all factories currently enabled in Settings → Agents.
+pub fn enabled_factories(cx: &App) -> Vec<Arc<dyn AgentFactory>> {
+    all_factories(cx)
+        .into_iter()
+        .filter(|f| agent_settings(f.descriptor().id.as_str(), cx).enabled)
+        .collect()
+}
+
+/// Whether at least one registered agent is enabled in Settings → Agents.
+pub fn has_enabled_agent(cx: &App) -> bool {
+    !enabled_factories(cx).is_empty()
+}
+
+/// Returns the preferred default agent factory if at least one agent is enabled.
+///
+/// Honors `FLUX_DEFAULT_AGENT` and `settings.json`'s `agents.default` when that agent is enabled;
+/// otherwise falls back to the first enabled registered agent. Returns `None` when every agent is
+/// turned off.
+pub fn default_enabled_factory(cx: &App) -> Option<Arc<dyn AgentFactory>> {
+    let enabled = enabled_factories(cx);
+    if enabled.is_empty() {
+        return None;
+    }
+    let preferred = std::env::var(DEFAULT_AGENT_ENV)
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| settings::agents(cx).default);
+    if let Some(id) = preferred.as_deref()
+        && let Some(found) = enabled.iter().find(|f| f.descriptor().id.as_str() == id)
+    {
+        return Some(found.clone());
+    }
+    enabled.into_iter().next()
+}
+
+/// Returns the short display name of the active default agent (`"Gemini"`, `"Claude"`), or `None`
+/// when no agent is enabled.
+pub fn default_agent_name(cx: &App) -> Option<String> {
+    default_enabled_factory(cx).map(|f| f.descriptor().name.clone())
+}
+
 /// Returns the user's preferred default agent factory (overridable via `FLUX_DEFAULT_AGENT` or
-/// `settings.json`'s `agents.default`; defaults to Claude).
+/// `settings.json`'s `agents.default`; defaults to the first enabled agent or Claude).
 pub fn default_factory(cx: &App) -> Arc<dyn AgentFactory> {
+    if let Some(enabled) = default_enabled_factory(cx) {
+        return enabled;
+    }
     let preferred = std::env::var(DEFAULT_AGENT_ENV)
         .ok()
         .filter(|value| !value.trim().is_empty())

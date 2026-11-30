@@ -95,7 +95,7 @@ impl NotificationGroup {
             NotificationGroup::Files => tr("Files").into(),
             NotificationGroup::Editor => tr("Editor").into(),
             NotificationGroup::Plugins => tr("Plugins").into(),
-            NotificationGroup::Claude => tr("Claude Code").into(),
+            NotificationGroup::Claude => tr("Agents").into(),
             NotificationGroup::Updates => tr("Updates").into(),
             NotificationGroup::Plugin(id) => id.clone(),
         }

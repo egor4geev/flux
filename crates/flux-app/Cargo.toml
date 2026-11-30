@@ -47,7 +47,8 @@ image = "0.25"
 resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
 # The plugins' link patterns (`plugin_links.rs`, part 10.3); already in the tree through the search.
 regex = "1"
-# Settings file (`settings.json`).
+# Settings file (`settings.json`) and agent probe cache (`agent-probe-cache.json`).
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Theme files (`theme.rs`, stage 8.3).
 toml = "1"

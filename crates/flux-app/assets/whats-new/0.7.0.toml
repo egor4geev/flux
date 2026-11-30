@@ -1,0 +1,29 @@
+# What's New in Flux 0.7: Multi-Agent Architecture — Claude Code & Google Gemini.
+version = "0.7.0"
+date = "2026-11-30"
+
+[[items]]
+icon = "agents"
+color = "violet"
+action = "claude::ToggleClaude"
+title = "Agents Console: Claude Code & Google Gemini"
+text = "Run Claude Code and Google Gemini side by side in the same project. Filter sessions by agent, switch agents in a new draft before the first message, answer permission prompts right from the console, and see each agent's limits at a glance."
+ru.title = "Окно «Агенты»: Claude Code и Google Gemini"
+ru.text = "Работайте с Claude Code и Google Gemini рядом в одном проекте. Фильтруйте сессии по агенту, выбирайте агента в черновике до первого сообщения, отвечайте на запросы разрешений прямо в пульте и следите за лимитами каждого агента."
+
+[[items]]
+icon = "gemini"
+color = "blue"
+action = "claude::OpenSettings"
+title = "Settings → Agents & Dynamic Buttons"
+text = "Pick your default agent in Settings → Agents and every button across the editor, Commit panel, hover popup, and command palette updates to its name and icon. Drill into any agent for its own CLI path, model list, proxy, and country check."
+ru.title = "Настройки → «Агенты» и живые кнопки"
+ru.text = "Выберите основного агента в «Настройки → Агенты» — кнопки в редакторе, окне коммита, подсказке ошибок и палитре сразу обновят название и значок. Внутри карточки агента — путь к CLI, модели, прокси и своя проверка страны."
+
+[[items]]
+icon = "shield"
+color = "green"
+title = "Per-Agent Country Check & Proxy"
+text = "Each agent can use its own proxy route and blocked country list. The status bar shows how many agents are available from your current IP, and clicking the flag opens the per-agent breakdown."
+ru.title = "Проверка страны и прокси для каждого агента"
+ru.text = "У каждого агента может быть свой прокси-маршрут и свой список заблокированных стран. Статус-бар показывает, сколько агентов доступно с текущего IP, а клик по флагу открывает подробную разбивку."

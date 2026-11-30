@@ -378,6 +378,12 @@ pub fn parse_session_config(value: &Value) -> ParsedConfig {
         }
     }
 
+    // Always expose Flux's client-supported `bypass-permissions` autopilot mode alongside server
+    // modes when the agent advertises a mode list without one.
+    if !modes.is_empty() && !modes.iter().any(|m| m.role == ModeRole::BypassPermissions) {
+        modes.push(bypass_permissions_mode());
+    }
+
     // Collect combined model IDs from `models.availableModels` so we know which effort levels each
     // base model actually supports (e.g. `gemini-4-neon` has `xhigh`, `gemini-4-carbon` does not,
     // `gemini-pro-orchestrator-neon` has no separate effort selector).
@@ -675,6 +681,19 @@ pub fn mode_role_from_id(id: &str) -> ModeRole {
     }
 }
 
+/// Mode identifier for full autopilot (passes `--dangerously-skip-permissions` on launch and
+/// auto-approves `session/request_permission` when toggled live).
+pub const BYPASS_PERMISSIONS_MODE_ID: &str = "bypass-permissions";
+
+pub fn bypass_permissions_mode() -> ModeOption {
+    ModeOption {
+        id: BYPASS_PERMISSIONS_MODE_ID.into(),
+        name: "Bypass permissions".into(),
+        description: "Approve edits and commands automatically without asking.".into(),
+        role: ModeRole::BypassPermissions,
+    }
+}
+
 /// Default permission modes advertised by `agy acp` before a session starts.
 pub fn gemini_default_modes() -> Vec<ModeOption> {
     vec![
@@ -702,6 +721,7 @@ pub fn gemini_default_modes() -> Vec<ModeOption> {
             description: "Plan carefully before executing a task.".into(),
             role: ModeRole::Plan,
         },
+        bypass_permissions_mode(),
     ]
 }
 

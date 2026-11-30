@@ -169,7 +169,7 @@ pub fn render(
                 .line_height(px(21.))
                 .text_color(ui.text_muted)
                 .child(trf(
-                    "Open a project folder — Flux finds its git, languages and Claude sessions by itself. The guide is always at hand: Help → Welcome Guide, or {0}.",
+                    "Open a project folder — Flux finds its git, languages and agent sessions by itself. The guide is always at hand: Help → Welcome Guide, or {0}.",
                     &[&palette],
                 )),
         )

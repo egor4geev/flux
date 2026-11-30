@@ -3128,7 +3128,7 @@ impl Workspace {
                     path.clone(),
                     *repo,
                     DiffSide::Text {
-                        label: tr("Before Claude").to_string(),
+                        label: tr("Before agent").to_string(),
                         text: original.clone(),
                     },
                     DiffSide::WorkingCopy,
@@ -6286,7 +6286,6 @@ impl Workspace {
             loading: self.loading > 0,
         };
         div()
-            .track_focus(&self.focus_handle)
             .flex_1()
             .min_h_0()
             .child(start_screen::render(screen, cx))
@@ -6309,6 +6308,7 @@ impl Render for Workspace {
         let root =
             div()
                 .key_context("Workspace")
+                .track_focus(&self.focus_handle)
                 .relative()
                 .size_full()
                 .flex()
@@ -7042,8 +7042,6 @@ async fn confirm_windows(windows: Vec<WindowHandle<Workspace>>, cx: &mut AsyncAp
     true
 }
 
-const LEFTOVERS_MESSAGE: &str = "{0} started from Flux and will keep running after it quits. Until they end, the Dock shows Flux as open.";
-
 /// Processes started from Flux that have left it (a daemon a terminal command started: a container
 /// VM manager, a build daemon) keep running after Flux quits, and macOS shows Flux in the Dock as
 /// open until they end ([`crate::leftovers`]): the user decides whether they end with Flux.
@@ -7052,7 +7050,11 @@ async fn confirm_leftovers(windows: &[WindowHandle<Workspace>], cx: &mut AsyncAp
     if leftovers.is_empty() {
         return true;
     }
-    let names = names_with_counts(&crate::leftovers::names(&leftovers));
+    let message = trn(
+        leftovers.len(),
+        "{n} background process started from Flux is still running. Until it ends, the Dock shows Flux as open.",
+        "{n} background processes started from Flux are still running. Until they end, the Dock shows Flux as open.",
+    );
     // The window in front, if it is a project window.
     let active = cx
         .update(|cx| {
@@ -7067,7 +7069,7 @@ async fn confirm_leftovers(windows: &[WindowHandle<Workspace>], cx: &mut AsyncAp
     let answer = handle.update(cx, |_, window, cx| {
         window.activate_window();
         Dialog::warning(tr("Leave processes running?"))
-            .message(trf(LEFTOVERS_MESSAGE, &[&names]))
+            .message(message)
             .danger(tr("Terminate"))
             .normal(tr("Leave Running"))
             .cancel(tr("Cancel"))
@@ -7558,11 +7560,27 @@ fn tab_face(
             view.read(cx).title().to_string(),
             None,
         ),
-        TabItem::Claude(chat) => (
-            FaceIcon::Glyph(IconName::Claude, ui.accent_text),
-            chat.read(cx).session().read(cx).title().to_string(),
-            None,
-        ),
+        TabItem::Claude(chat) => {
+            let session = chat.read(cx).session().read(cx);
+            let desc = session.descriptor();
+            let color = if active {
+                crate::icons::agent_brand_color(desc.brand_color)
+            } else {
+                ui.dim
+            };
+            let is_draft = session.is_draft();
+            let title = if is_draft {
+                tr("New session").to_string()
+            } else {
+                session.title().to_string()
+            };
+            let kind = is_draft.then(|| desc.name.clone());
+            (
+                FaceIcon::Glyph(crate::icons::agent_icon_name(&desc.icon), color),
+                title,
+                kind,
+            )
+        }
         TabItem::Image(view) => {
             let title = view.read(cx).title().to_string();
             (FaceIcon::File(file_icon(&title, &ui)), title, None)
@@ -7706,25 +7724,6 @@ fn terminal_details(terminals: &[Option<(SharedString, Option<PathBuf>)>]) -> Ve
         .collect()
 }
 
-/// "cargo, node ×2": process names in the order first seen, repeats counted.
-fn names_with_counts(names: &[String]) -> String {
-    let mut counted: Vec<(&str, usize)> = Vec::new();
-    for name in names {
-        match counted.iter_mut().find(|(seen, _)| seen == name) {
-            Some((_, count)) => *count += 1,
-            None => counted.push((name, 1)),
-        }
-    }
-    counted
-        .iter()
-        .map(|(name, count)| match count {
-            1 => name.to_string(),
-            count => format!("{name} ×{count}"),
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
 impl Render for DraggedEditorTab {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
@@ -7758,31 +7757,35 @@ impl Workspace {
     /// The Claude actions of the window. Those of a session are there only while one is current
     /// (the palette lists what can run); with Claude Code off in the settings, none are.
     fn claude_actions(root: gpui::Div, has_chat: bool, cx: &mut Context<Self>) -> gpui::Div {
+        let root = root
+            .on_action(cx.listener(|this, _: &claude::ToggleClaude, window, cx| {
+                this.toggle_claude(window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &launchpad::ToggleClaude, window, cx| {
+                    this.toggle_claude_icon(window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &claude::OpenSettings, window, cx| {
+                crate::settings_view::open(this, crate::settings_view::Section::Claude, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &claude::CheckAgain, _, cx| {
+                this.claude.update(cx, |store, cx| store.check(cx))
+            }));
         if !claude::enabled(cx) {
             return root;
         }
-        root.on_action(
-            cx.listener(|this, _: &claude::ToggleClaude, window, cx| {
-                this.toggle_claude(window, cx)
-            }),
-        )
-        .on_action(
-            cx.listener(|this, _: &launchpad::ToggleClaude, window, cx| {
-                this.toggle_claude_icon(window, cx)
-            }),
-        )
-        .on_action(cx.listener(|this, _: &claude::NewSession, window, cx| {
+        root.on_action(cx.listener(|this, _: &claude::NewSession, window, cx| {
             this.new_claude_session(window, cx)
         }))
-        .on_action(cx.listener(|this, _: &claude::CheckAgain, _, cx| {
-            this.claude.update(cx, |store, cx| store.check(cx))
-        }))
+        .on_action(
+            cx.listener(|this, action: &claude::NewSessionWithAgent, window, cx| {
+                this.new_agent_session(&action.0, window, cx)
+            }),
+        )
         .on_action(
             cx.listener(|this, _: &claude::SignIn, window, cx| this.claude_sign_in(window, cx)),
         )
-        .on_action(cx.listener(|this, _: &claude::OpenSettings, window, cx| {
-            crate::settings_view::open(this, crate::settings_view::Section::Claude, window, cx)
-        }))
         .on_action(
             cx.listener(|this, _: &claude::AddSelectionToClaude, window, cx| {
                 this.add_selection_to_claude(window, cx)
@@ -7910,6 +7913,7 @@ impl Workspace {
             self.left_before_console = (self.tree_open, self.commit_open);
             self.tree_open = false;
             self.commit_open = false;
+            self.left_plugin = None;
             self.console_open = true;
             self.claude.update(cx, |store, cx| store.refresh_saved(cx));
         }
@@ -7966,10 +7970,19 @@ impl Workspace {
         }
     }
 
-    /// "+", "New Session": a session in a new tab; while `claude` isn't ready, the console says
-    /// why.
+    /// "+", "New Session": a session in a new tab; while no agent is ready, the console says why.
     fn new_claude_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let started = self.claude.update(cx, |store, cx| store.new_session(cx));
+        if started.is_none() {
+            self.show_console(window, cx);
+        }
+    }
+
+    /// Starts a new draft session for a specific agent ID (`"claude"`, `"gemini"`, …).
+    fn new_agent_session(&mut self, agent_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let started = self.claude.update(cx, |store, cx| {
+            store.new_session_for(Some(agent_id), None, cx)
+        });
         if started.is_none() {
             self.show_console(window, cx);
         }
@@ -8152,6 +8165,7 @@ impl Workspace {
                     .card(&pending.id)
                     .map(|(_, card)| card.title.clone())
                     .filter(|title| !title.trim().is_empty());
+                let agent_name = session.read(cx).descriptor().name.clone();
                 let (heading, body) = match card_title {
                     Some(card_title) => {
                         let body = match &pending.description {
@@ -8160,11 +8174,15 @@ impl Workspace {
                         };
                         (SharedString::from(card_title), body)
                     }
-                    None => (claude::attention_title(&pending.kind).into(), body),
+                    None => (
+                        claude::attention_title_for(&agent_name, &pending.kind).into(),
+                        body,
+                    ),
                 };
                 let mut notification = Notification::info(heading)
                     .body(body)
-                    .action(tr("Show"), claude::ShowSession(session.entity_id()))
+                    .action(tr("Open chat"), claude::ShowSession(session.entity_id()))
+                    .action(tr("Configure"), claude::OpenSettings)
                     .group(NotificationGroup::Claude);
                 // Claude waits until the user answers: the card waits too.
                 notification.sticky = true;
@@ -8184,19 +8202,48 @@ impl Workspace {
                 }
             }
             ClaudeStoreEvent::Finished { session, is_error } => {
+                // Attach LSP error count for files edited during the finished turn.
+                let changed: Vec<PathBuf> = {
+                    let s = session.read(cx);
+                    s.model()
+                        .entries
+                        .iter()
+                        .rev()
+                        .find(|e| matches!(e.kind, flux_agent::EntryKind::TurnEnd(_)))
+                        .map(|e| {
+                            s.model()
+                                .turn_changes(e.id)
+                                .into_iter()
+                                .map(|c| c.path)
+                                .collect()
+                        })
+                        .unwrap_or_default()
+                };
+                if !changed.is_empty()
+                    && let Some(errors) =
+                        crate::claude_tools::count_errors_in_files(self, &changed, cx)
+                {
+                    session.update(cx, |s, cx| s.set_last_turn_lsp_errors(errors, cx));
+                }
                 if self.claude_session_in_sight(session, window, cx) {
                     let id = session.entity_id();
                     self.claude.update(cx, |store, cx| store.mark_seen(id, cx));
                     return;
                 }
-                let title = session.read(cx).title();
+                let (title, agent_name) = {
+                    let s = session.read(cx);
+                    (s.title(), s.descriptor().name.clone())
+                };
                 let notification = if *is_error {
-                    Notification::warning(trf("Claude stopped with an error: {0}", &[&title]))
-                        .transient()
+                    Notification::warning(trf(
+                        "{0} stopped with an error: {1}",
+                        &[&agent_name, &title],
+                    ))
+                    .transient()
                 } else {
-                    Notification::success(trf("Claude finished: {0}", &[&title]))
+                    Notification::success(trf("{0} finished: {1}", &[&agent_name, &title]))
                 }
-                .action(tr("Show"), claude::ShowSession(session.entity_id()))
+                .action(tr("Open chat"), claude::ShowSession(session.entity_id()))
                 .group(NotificationGroup::Claude);
                 self.notify(notification, cx);
             }
@@ -8208,7 +8255,11 @@ impl Workspace {
                 if self.claude_session_in_sight(session, window, cx) {
                     return;
                 }
-                let title = trf("Claude stopped: {0}", &[&session.read(cx).title()]);
+                let (session_title, agent_name) = {
+                    let s = session.read(cx);
+                    (s.title(), s.descriptor().name.clone())
+                };
+                let title = trf("{0} stopped: {1}", &[&agent_name, &session_title]);
                 let body = stderr.last().cloned().unwrap_or_else(|| match code {
                     Some(code) => trf("The process exited with code {0}.", &[code]),
                     None => tr("The process ended unexpectedly.").to_string(),
@@ -8226,7 +8277,7 @@ impl Workspace {
                     );
                 }
                 notification =
-                    notification.action(tr("Show"), claude::ShowSession(session.entity_id()));
+                    notification.action(tr("Open chat"), claude::ShowSession(session.entity_id()));
                 self.notify(notification, cx);
             }
             ClaudeStoreEvent::FilesChanged(paths) => self.sync_documents(Some(paths.clone()), cx),
@@ -8337,6 +8388,14 @@ impl Workspace {
         let mut open = OpenSessions::default();
         for chat in self.tabs.iter().filter_map(|tab| tab.item.claude()) {
             if let Some(id) = id_of(chat, cx) {
+                let agent_id = chat
+                    .read(cx)
+                    .session()
+                    .read(cx)
+                    .agent_id()
+                    .as_str()
+                    .to_string();
+                open.agents.insert(id.clone(), agent_id);
                 open.sessions.push((id, SessionPlace::Editor));
             }
         }
@@ -8386,6 +8445,15 @@ impl Workspace {
                     .group(crate::notification_center::NotificationGroup::Claude),
                 cx,
             ),
+            ClaudeChatEvent::SwitchAgent(agent_id) => {
+                let session = chat.read(cx).session().clone();
+                let switched = self.claude.update(cx, |store, cx| {
+                    store.switch_draft_agent(&session, agent_id, cx)
+                });
+                if switched {
+                    cx.notify();
+                }
+            }
         }
     }
 
@@ -8398,6 +8466,9 @@ impl Workspace {
     ) {
         match event {
             ClaudeConsoleEvent::NewSession => self.new_claude_session(window, cx),
+            ClaudeConsoleEvent::ToggleRegionPopover(position) => {
+                crate::region_status::toggle_popover_at(self, *position, window, cx);
+            }
             ClaudeConsoleEvent::Open(target) => self.open_session_ref(target, window, cx),
             ClaudeConsoleEvent::Show(target) => {
                 // A saved session resumes later ([`ClaudeStoreEvent::SessionAdded`]).
@@ -8493,10 +8564,14 @@ impl Workspace {
         if !ClaudeStore::keeps_running(session.read(cx)) {
             return self.unload_and_archive(&session, window, cx);
         }
-        let title = session.read(cx).title();
+        let (title, agent_name) = {
+            let s = session.read(cx);
+            (s.title(), s.descriptor().name.clone())
+        };
         let answer = Dialog::warning(trf("Archive “{0}”?", &[&title]))
-            .message(tr(
-                "Claude is working in this session. Archiving it stops Claude. Its changes stay.",
+            .message(trf(
+                "{0} is working in this session. Archiving it stops {0}. Its changes stay.",
+                &[&agent_name],
             ))
             .danger(tr("Stop and Archive"))
             .cancel(tr("Cancel"))
@@ -8531,10 +8606,14 @@ impl Workspace {
         if !ClaudeStore::keeps_running(session.read(cx)) {
             return self.end_from_console(&session, window, cx);
         }
-        let title = session.read(cx).title();
+        let (title, agent_name) = {
+            let s = session.read(cx);
+            (s.title(), s.descriptor().name.clone())
+        };
         let answer = Dialog::warning(trf("Stop “{0}”?", &[&title]))
-            .message(tr(
-                "Claude is working in this session. Closing it stops Claude. Its changes stay.",
+            .message(trf(
+                "{0} is working in this session. Closing it stops {0}. Its changes stay.",
+                &[&agent_name],
             ))
             .danger(tr("Stop and Close"))
             .cancel(tr("Cancel"))
@@ -8710,6 +8789,25 @@ impl Workspace {
         chat.update(cx, |chat, cx| chat.insert(&text, window, cx));
     }
 
+    /// Starts a new session with `agent_id` and puts the editor's selection (or file) mention into
+    /// its prompt ("Run in <Agent>…").
+    pub(crate) fn send_selection_to_agent(
+        &mut self,
+        agent_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(editor) = self.active_editor() else {
+            return;
+        };
+        let Some(context) = self.editor_context_of(&editor, cx) else {
+            return;
+        };
+        let mention = format!("{} ", claude::mention(&context.path, context.lines));
+        self.claude_pending_mention = Some(mention);
+        self.new_agent_session(agent_id, window, cx);
+    }
+
     /// A ready request (Explain, Fix…) in a new session: its chat comes into sight in a tab and the
     /// request goes at once; while `claude` isn't ready, the console says why.
     pub(crate) fn ask_claude(
@@ -8763,12 +8861,27 @@ impl Workspace {
                 })
                 .entry(tr("Reveal in Finder"), crate::editor_menu::RevealInFinder);
             let menu = if claude {
-                menu.separator().entry(
-                    tr("Send to Claude"),
-                    crate::claude_actions::SendPathsToClaude(vec![path]),
-                )
+                let default_agent = crate::agent_registry::default_enabled_factory(cx);
+                match default_agent {
+                    Some(factory) => {
+                        let desc = factory.descriptor();
+                        menu.separator().entry_with_icon(
+                            trf("Send to {0}", &[&desc.name]),
+                            crate::icons::agent_icon_name(&desc.icon),
+                            crate::icons::agent_brand_color(desc.brand_color),
+                            crate::claude_actions::SendPathsToClaude(vec![path]),
+                        )
+                    }
+                    None => menu,
+                }
             } else {
-                menu
+                let ui = Theme::ui(cx);
+                menu.separator().entry_with_icon(
+                    tr("Connect an agent…"),
+                    IconName::Agents,
+                    ui.text_muted,
+                    claude::OpenSettings,
+                )
             };
             crate::plugin_menus::append(menu, &plugins, &target, cx)
         });
@@ -9059,7 +9172,8 @@ impl Workspace {
 
     // --- Drawing ---
 
-    /// A Claude chat in the editor's tabs: ✳, the session's title, its status dot in place of ×.
+    /// An agent chat in the editor's tabs: its agent glyph, title (or "New session [Agent]" for
+    /// a draft), status dot, and close button.
     fn render_claude_tab(
         &self,
         index: usize,
@@ -9070,7 +9184,13 @@ impl Workspace {
         let active = index == self.active;
         let session_entity = chat.read(cx).session().clone();
         let session = session_entity.read(cx);
-        let title = session.title();
+        let desc = session.descriptor().clone();
+        let is_draft = session.is_draft();
+        let title: SharedString = if is_draft {
+            tr("New session").into()
+        } else {
+            session.title()
+        };
         let glance = crate::claude_status::glance(session.model());
         let finished = self.claude.read(cx).finished_at(session_entity.entity_id());
         let status_tooltip = crate::claude_status::tooltip(session_entity.clone(), finished, true);
@@ -9081,8 +9201,27 @@ impl Workspace {
             title: title.clone(),
         };
         let (activate, middle_close) = (chat.clone(), chat.clone());
+        let glyph_color = if active {
+            crate::icons::agent_brand_color(desc.brand_color)
+        } else {
+            ui.dim
+        };
+        let draft_badge = is_draft.then(|| {
+            div()
+                .flex_none()
+                .px(px(6.))
+                .py(px(1.))
+                .rounded(px(RADIUS_SM))
+                .bg(UiColors::tint(
+                    crate::icons::agent_brand_color(desc.brand_color),
+                    0.16,
+                ))
+                .text_size(px(theme::TEXT_XS))
+                .text_color(crate::icons::agent_brand_color(desc.brand_color))
+                .child(desc.name.clone())
+        });
         // The session's status (part 10.2): what works or waits; a click shows it in the chat.
-        let status = {
+        let status = (!is_draft).then(|| {
             let chat = chat.clone();
             let target = glance.target;
             div()
@@ -9111,7 +9250,7 @@ impl Workspace {
                         }),
                     )
                 })
-        };
+        });
         tab_shell(chat.entity_id(), active, ui)
             .tooltip(tab_tooltip)
             .on_mouse_down(
@@ -9139,61 +9278,126 @@ impl Workspace {
                 }),
             )
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-            .child(icon(IconName::Claude, ui.accent_text).size(px(14.)))
+            .child(if active {
+                crate::icons::agent_brand_icon(&desc, 14.)
+            } else {
+                crate::icons::agent_icon(&desc, glyph_color, 14.).into_any_element()
+            })
             .child(label(&title))
-            .child(status)
+            .children(draft_badge)
+            .children(status)
             .child(close)
     }
 
-    /// The status bar's Claude item: what the sessions do (working, waiting for you) and the
-    /// subscription's limits; a click shows the session that needs the user (or works).
+    /// The status bar's agent item: active chat's agent (or waiting/working/default agent), its
+    /// state, context usage, and 5-hour/weekly limits (mockup `01`).
     fn render_claude_status(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
         if !claude::enabled(cx) {
             return None;
         }
         let ui = Theme::ui(cx);
         let store = self.claude.read(cx);
-        let activity = store.activity(cx);
-        let limits = claude::limits(cx)
-            .filter(|_| crate::settings::claude(cx).show_limits)
-            .cloned();
-        // The state as a key too: a new one fades in (`crate::motion`).
-        let state = match activity {
-            claude::Activity::Working => Some((tr("Working…"), ui.accent_text, 0usize)),
-            claude::Activity::Waiting => Some((tr("Waiting for you"), ui.warning, 1)),
-            _ => None,
-        };
-        if state.is_none() && limits.is_none() {
-            return None;
-        }
-        // The session to show: the one that waits, else one that works.
-        let target = store
-            .sessions()
-            .iter()
-            .find(|session| session.read(cx).model().status == flux_agent::Status::WaitingForUser)
+        let active_chat_session = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| tab.item.claude())
+            .map(|chat| chat.read(cx).session().clone());
+        let focus_session = active_chat_session
+            .or_else(|| {
+                store
+                    .sessions()
+                    .iter()
+                    .find(|session| {
+                        session.read(cx).model().status == flux_agent::Status::WaitingForUser
+                    })
+                    .cloned()
+            })
             .or_else(|| {
                 store
                     .sessions()
                     .iter()
                     .find(|session| session.read(cx).model().is_working())
-            })
-            .map(|session| session.entity_id());
+                    .cloned()
+            });
+        let desc = focus_session
+            .as_ref()
+            .map(|s| s.read(cx).descriptor().clone())
+            .unwrap_or_else(|| {
+                crate::agent_registry::default_factory(cx)
+                    .descriptor()
+                    .clone()
+            });
+        let agent_id = desc.id.as_str().to_string();
+        let show_limits = agent_id != "claude" || crate::settings::claude(cx).show_limits;
+        let limits = claude::limits_for(&agent_id, cx)
+            .filter(|_| show_limits)
+            .cloned();
+        let (state, context_pct) = if let Some(session) = &focus_session {
+            let s = session.read(cx);
+            let model = s.model();
+            let st = match model.status {
+                flux_agent::Status::WaitingForUser => {
+                    Some((tr("Waiting for you"), ui.warning, 1usize))
+                }
+                flux_agent::Status::Working { .. } | flux_agent::Status::Starting => {
+                    Some((tr("Working…"), ui.accent_text, 0))
+                }
+                flux_agent::Status::Idle if !model.entries.is_empty() => {
+                    Some((tr("Done"), ui.text_muted, 2))
+                }
+                _ => None,
+            };
+            let ctx = model
+                .context
+                .filter(|_| s.capabilities().context_usage)
+                .map(|u| (u.fraction() * 100.).round() as u32);
+            (st, ctx)
+        } else {
+            let st = match store.activity(cx) {
+                claude::Activity::Working => Some((tr("Working…"), ui.accent_text, 0usize)),
+                claude::Activity::Waiting => Some((tr("Waiting for you"), ui.warning, 1)),
+                _ => None,
+            };
+            (st, None)
+        };
+        if state.is_none() && limits.is_none() && context_pct.is_none() {
+            return None;
+        }
+        let target = focus_session.as_ref().map(|s| s.entity_id()).or_else(|| {
+            store
+                .sessions()
+                .iter()
+                .find(|session| {
+                    session.read(cx).model().status == flux_agent::Status::WaitingForUser
+                })
+                .or_else(|| {
+                    store
+                        .sessions()
+                        .iter()
+                        .find(|session| session.read(cx).model().is_working())
+                })
+                .map(|session| session.entity_id())
+        });
         let now = std::time::SystemTime::now();
         let level_color = |utilization: f32| match claude::limit_level(utilization) {
             claude::LimitLevel::Normal => ui.text_muted,
             claude::LimitLevel::Warning => ui.warning,
             claude::LimitLevel::Critical => ui.error,
         };
-        let mut tooltip = String::from(tr("Claude Code"));
+        let mut tooltip = desc.full_name.clone();
         if let Some((label, ..)) = &state {
             tooltip.push_str(" — ");
             tooltip.push_str(label);
         }
+        if let Some(pct) = context_pct {
+            tooltip.push('\n');
+            tooltip.push_str(&trf("Context {0}%", &[&pct]));
+        }
         let mut windows: Vec<AnyElement> = Vec::new();
         if let Some(limits) = &limits {
             for (short, long, window) in [
-                ("5h", tr("5-hour limit"), limits.five_hour),
-                ("7d", tr("Weekly limit"), limits.seven_day),
+                (tr("5h"), tr("5-hour limit"), limits.five_hour),
+                (tr("7d"), tr("Weekly limit"), limits.seven_day),
             ] {
                 let Some(window) = window else {
                     continue;
@@ -9207,7 +9411,10 @@ impl Workspace {
                         &claude::resets_in(window.resets_at, now),
                     ],
                 ));
-                // A new share fades in, its color glides to the new level (`crate::motion`).
+                // Keep the status bar compact: show 5h inline, weekly in tooltip when context is shown.
+                if short == tr("7d") && context_pct.is_some() {
+                    continue;
+                }
                 let percent = format!("{}%", claude::percent(window.utilization));
                 windows.push(
                     div()
@@ -9215,7 +9422,7 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .gap_1()
-                        .child(div().text_color(ui.dim).child(short))
+                        .child(div().text_color(ui.dim).child(format!("· {short}")))
                         .child(
                             div()
                                 .child(crate::motion::Appear::fade().apply(
@@ -9241,7 +9448,7 @@ impl Workspace {
                     .px_1p5()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap_1p5()
                     .rounded(px(RADIUS_SM))
                     .cursor_pointer()
                     .text_size(px(theme::TEXT_SM))
@@ -9251,19 +9458,18 @@ impl Workspace {
                         Some(id) => window.dispatch_action(Box::new(claude::ShowSession(id)), cx),
                         None => window.dispatch_action(Box::new(claude::ToggleClaude), cx),
                     })
-                    .child(
-                        icon(IconName::Claude, ui.text_muted)
-                            .size(px(13.))
-                            .with_transition(
-                                "icon",
-                                state.as_ref().map_or(ui.text_muted, |(_, color, _)| *color),
-                                crate::motion::FADE,
-                                |icon, color| icon.text_color(color),
-                            ),
-                    )
+                    .child(crate::icons::agent_brand_icon(&desc, 13.))
+                    .child(div().text_color(ui.foreground).child(desc.name))
                     .children(state.map(|(label, color, key)| {
-                        crate::motion::Appear::fade()
-                            .apply(("state", key), div().text_color(color).child(label))
+                        crate::motion::Appear::fade().apply(
+                            ("state", key),
+                            div().text_color(color).child(format!("· {label}")),
+                        )
+                    }))
+                    .children(context_pct.map(|pct| {
+                        div()
+                            .text_color(ui.text_muted)
+                            .child(format!("· {}", trf("Context {0}%", &[&pct])))
                     }))
                     .children(windows),
             ),
@@ -9355,16 +9561,6 @@ mod tests {
         assert_eq!(
             terminal_details(&terminals),
             vec![Some("flux".into()), None, Some("crates".into()), None]
-        );
-    }
-
-    #[test]
-    fn running_commands_are_named_once_with_a_count() {
-        assert_eq!(names_with_counts(&[]), "");
-        assert_eq!(names_with_counts(&["cargo".into()]), "cargo");
-        assert_eq!(
-            names_with_counts(&["cargo".into(), "vim".into(), "cargo".into()]),
-            "cargo ×2, vim"
         );
     }
 

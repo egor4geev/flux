@@ -1009,22 +1009,42 @@ fn problem_actions(
             .text_color(ui.accent_text)
             .hover(move |style| style.bg(ui.hover))
     };
-    let fix = (crate::claude_actions::offered(cx))
-        .then(|| editor.document.path().map(|path| path.to_path_buf()))
-        .flatten()
-        .map(|path| {
-            let action = crate::claude_actions::FixProblemsWithClaude {
-                path,
-                problems: problems
-                    .iter()
-                    .map(|d| crate::claude_actions::Problem::of(d, editor))
-                    .collect(),
-            };
-            link("hover-fix-with-claude")
-                .child(icon(IconName::Claude, ui.accent_text).size(px(13.)))
-                .child(tr("Fix with Claude"))
-                .on_click(move |_, window, cx| window.dispatch_action(Box::new(action.clone()), cx))
-        });
+    let fix = editor
+        .document
+        .path()
+        .map(|path| path.to_path_buf())
+        .map(
+            |path| match crate::agent_registry::default_enabled_factory(cx) {
+                Some(factory) => {
+                    let desc = factory.descriptor();
+                    let glyph = crate::icons::agent_icon_name(&desc.icon);
+                    let brand = crate::icons::agent_brand_color(desc.brand_color);
+                    let label = crate::claude_actions::label_for(
+                        crate::claude_actions::Ask::Fix,
+                        &desc.name,
+                    );
+                    let action = crate::claude_actions::FixProblemsWithClaude {
+                        path,
+                        problems: problems
+                            .iter()
+                            .map(|d| crate::claude_actions::Problem::of(d, editor))
+                            .collect(),
+                    };
+                    link("hover-fix-with-claude")
+                        .child(icon(glyph, brand).size(px(13.)))
+                        .child(label)
+                        .on_click(move |_, window, cx| {
+                            window.dispatch_action(Box::new(action.clone()), cx)
+                        })
+                }
+                None => link("hover-fix-with-claude")
+                    .child(icon(IconName::Agents, ui.text_muted).size(px(13.)))
+                    .child(tr("Connect an agent…"))
+                    .on_click(move |_, window, cx| {
+                        window.dispatch_action(Box::new(crate::claude::OpenSettings), cx)
+                    }),
+            },
+        );
     let start = first.range.start;
     let more = link("hover-more-actions")
         .child(tr("More actions…"))

@@ -1633,12 +1633,28 @@ impl FileTreePanel {
                 None => menu,
             };
             let menu = menu.entry(tr("Reveal in Finder"), RevealInFinder);
-            // Claude: the file or the folder as a mention in the current chat's message.
-            let menu = match path.filter(|_| crate::claude_actions::offered(cx)) {
-                Some(path) => menu.separator().entry(
-                    tr("Send to Claude"),
-                    crate::claude_actions::SendPathsToClaude(vec![path]),
-                ),
+            // Agent: the file or the folder as a mention in the current chat's message.
+            let menu = match path {
+                Some(path) => {
+                    let ui = Theme::ui(cx);
+                    match crate::agent_registry::default_enabled_factory(cx) {
+                        Some(factory) => {
+                            let desc = factory.descriptor();
+                            menu.separator().entry_with_icon(
+                                crate::claude_actions::send_to_default_label(cx),
+                                crate::icons::agent_icon_name(&desc.icon),
+                                crate::icons::agent_brand_color(desc.brand_color),
+                                crate::claude_actions::SendPathsToClaude(vec![path]),
+                            )
+                        }
+                        None => menu.separator().entry_with_icon(
+                            tr("Connect an agent…"),
+                            IconName::Agents,
+                            ui.text_muted,
+                            crate::claude::OpenSettings,
+                        ),
+                    }
+                }
                 None => menu,
             };
             match &plugins {

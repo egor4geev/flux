@@ -499,19 +499,37 @@ const PHRASE_COMMAND_CHARS: usize = 40;
 /// the result isn't seen yet: it reads "Done · N files". An idle session seen since has no phrase
 /// (the console tells when it last worked); one that never worked reads "Ready".
 pub fn phrase(model: &Session, finished: Option<Instant>) -> Phrase {
+    phrase_for(model, "Claude", finished)
+}
+
+/// Same as [`phrase`], naming `agent_name` in permission/plan prompts (e.g. "Claude wants to run
+/// a command", "Gemini's plan is ready") and including the last turn's duration when finished.
+pub fn phrase_for(model: &Session, agent_name: &str, finished: Option<Instant>) -> Phrase {
     let glance = glance(model);
     let phrase = |text: String, tone| Phrase { text, tone };
     match glance.state {
         GlanceState::Waiting => {
-            let text = match model.pending.first().map(|pending| &pending.kind) {
-                Some(PendingKind::Questions(questions)) => match questions.first() {
-                    Some(question) => trf("Asks: {0}", &[&question.question]),
-                    None => tr("Waiting for your answer").to_string(),
-                },
-                Some(PendingKind::Plan { .. }) => tr("Waits for the plan's approval").to_string(),
-                Some(_) => match &glance.waiting {
-                    Some(what) => trf("Asks permission: {0}", &[what]),
-                    None => tr("Waiting for your answer").to_string(),
+            let text = match model.pending.first() {
+                Some(pending) => match &pending.kind {
+                    PendingKind::Questions(questions) => match questions.first() {
+                        Some(question) => trf("Asks: {0}", &[&question.question]),
+                        None => tr("Waiting for your answer").to_string(),
+                    },
+                    PendingKind::Plan { .. } => trf("{0}'s plan is ready", &[&agent_name]),
+                    PendingKind::Edit(_) => trf("{0} wants to edit a file", &[&agent_name]),
+                    PendingKind::Tool => {
+                        let is_cmd = pending.input.get("command").is_some()
+                            || pending.tool.eq_ignore_ascii_case("bash")
+                            || pending.tool.eq_ignore_ascii_case("run_command");
+                        if is_cmd {
+                            trf("{0} wants to run a command", &[&agent_name])
+                        } else {
+                            trf(
+                                "{0} asks permission: {1}",
+                                &[&agent_name, &pending.display_name],
+                            )
+                        }
+                    }
                 },
                 None => tr("Waiting for your answer").to_string(),
             };
@@ -529,12 +547,24 @@ pub fn phrase(model: &Session, finished: Option<Instant>) -> Phrase {
         GlanceState::Idle => {
             if finished.is_some() {
                 let files = model.changed_files.len();
-                let text = if files == 0 {
-                    tr("Done").to_string()
-                } else {
-                    format!("{} · {}", tr("Done"), trn(files, "{n} file", "{n} files"))
-                };
-                return phrase(text, Tone::Success);
+                let dur = model
+                    .entries
+                    .iter()
+                    .rev()
+                    .find_map(|entry| match &entry.kind {
+                        EntryKind::TurnEnd(s) if !s.duration.is_zero() => {
+                            Some(compact_elapsed(s.duration))
+                        }
+                        _ => None,
+                    });
+                let mut parts = vec![tr("Done").to_string()];
+                if files > 0 {
+                    parts.push(trn(files, "{n} file", "{n} files"));
+                }
+                if let Some(dur) = dur {
+                    parts.push(dur);
+                }
+                return phrase(parts.join(" · "), Tone::Success);
             }
             let worked = model
                 .entries

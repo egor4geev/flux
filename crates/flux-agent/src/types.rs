@@ -137,7 +137,9 @@ pub struct Capabilities {
 
 /// Semantic role of a permission/execution mode. UI actions and plugins ("Plan with {agent}",
 /// "Accept edits") look up a mode by role instead of hardcoding agent-specific mode IDs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
 pub enum ModeRole {
     /// Ask before edits and commands.
     #[default]
@@ -157,7 +159,7 @@ pub enum ModeRole {
 }
 
 /// A mode offered by an agent.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ModeOption {
     /// Wire identifier sent back to the agent (`"acceptEdits"`, `"accept-edits"`, `"plan"`, …).
     pub id: String,
@@ -172,7 +174,7 @@ pub fn find_mode_by_role(modes: &[ModeOption], role: ModeRole) -> Option<&ModeOp
 }
 
 /// A thinking / reasoning effort level offered by an agent or model.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct EffortOption {
     /// Wire identifier (`"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"`).
     pub id: String,
@@ -181,7 +183,7 @@ pub struct EffortOption {
 }
 
 /// A model offered by an agent.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ModelOption {
     /// Wire identifier (`"opus"`, `"gemini-4-neon"`, …).
     pub id: String,
@@ -212,7 +214,7 @@ pub struct SlashCommand {
 /// Primary windows (`five_hour` and `seven_day`) represent the active/default quota group for
 /// compact status-bar and console display. Agents with multiple quota groups (such as Gemini's
 /// `"Gemini Models"` and `"Claude and GPT models"`) also populate `groups`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RateLimits {
     pub status: LimitStatus,
     pub five_hour: Option<LimitWindow>,
@@ -221,7 +223,7 @@ pub struct RateLimits {
 }
 
 /// One quota group when an agent tracks separate pools for different model families.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LimitGroup {
     pub name: String,
     pub description: Option<String>,
@@ -229,7 +231,7 @@ pub struct LimitGroup {
     pub seven_day: Option<LimitWindow>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum LimitStatus {
     #[default]
     Allowed,
@@ -239,7 +241,7 @@ pub enum LimitStatus {
     Rejected,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LimitWindow {
     /// Used fraction in `0.0..=1.0` (`1.0 - remaining_fraction` for APIs reporting remaining quota).
     pub utilization: f32,

@@ -81,9 +81,7 @@ const PAGE_RISE: f32 = 8.;
 /// About: the logo tile and the column of row labels.
 const ABOUT_LOGO_SIZE: f32 = 64.;
 const ABOUT_LABEL_WIDTH: f32 = 120.;
-/// Claude Code: the column of the CLI's facts (Executable, Version, Account).
-const CLAUDE_LABEL_WIDTH: f32 = 150.;
-/// Claude Code → Country Check: "checked 5 s ago" counts on this often while the page shows.
+/// Agents → Country Check: "checked 5 s ago" counts on this often while the page shows.
 const CLOCK_TICK: Duration = Duration::from_secs(1);
 
 /// The developer and the repository, for About.
@@ -164,7 +162,7 @@ impl Section {
             Section::VersionControl => tr("Version Control"),
             Section::Notifications => tr("Notifications"),
             Section::Plugins | Section::Plugin(_) => tr("Plugins"),
-            Section::Claude => tr("Claude Code"),
+            Section::Claude => tr("Agents"),
             Section::About => tr("About"),
         }
     }
@@ -181,7 +179,7 @@ impl Section {
             Section::VersionControl => IconName::Branch,
             Section::Notifications => IconName::Bell,
             Section::Plugins | Section::Plugin(_) => IconName::Puzzle,
-            Section::Claude => IconName::Claude,
+            Section::Claude => IconName::Agents,
             Section::About => IconName::Info,
         }
     }
@@ -298,7 +296,7 @@ fn scenario_section() -> Option<Section> {
         "plugins" => Section::Plugins,
         "notifications" => Section::Notifications,
         "version-control" => Section::VersionControl,
-        "claude" => Section::Claude,
+        "claude" | "agents" => Section::Claude,
         "about" => Section::About,
         other => Section::Plugin(other.strip_prefix("plugin:")?.to_string().into()),
     })
@@ -356,13 +354,16 @@ pub struct SettingsView {
     jobs: HashMap<String, Job>,
     /// The user's settings of servers the rows were made with (`lsp` in `settings.json`).
     user_servers: serde_json::Map<String, serde_json::Value>,
-    /// The window's Claude Code.
+    /// The window's agents store.
     claude: Entity<ClaudeStore>,
-    /// Claude Code's additional arguments, as the user types them.
+    /// Currently drilled-in agent ID inside Settings → Agents (`None` = Agents overview).
+    selected_agent: Option<String>,
+    /// Selected agent's additional CLI arguments, as the user types them.
     claude_args: Entity<TextInput>,
-    /// The countries Claude is blocked in, as the user types them: saved once every word is a
-    /// country code.
+    /// Selected agent's blocked countries, as the user types them.
     countries: Entity<TextInput>,
+    /// Selected agent's custom proxy URL, as the user types it.
+    agent_proxy: Entity<TextInput>,
     /// When About → Copy was last clicked: it says «Copied» for a moment.
     about_copied: ui::Copied,
     /// Where the segments of each segmented choice were drawn — a notification group's display, a
@@ -431,6 +432,7 @@ impl SettingsView {
             input.set_text(&settings::claude(cx).blocked_countries.join(", "), cx);
             input
         });
+        let agent_proxy = cx.new(|cx| TextInput::new("http://127.0.0.1:7890", cx).code());
         // A plugin turned off takes its page with it.
         let mut subscriptions = vec![
             cx.observe(&handles.plugins, |this, _, cx| {
@@ -453,20 +455,40 @@ impl SettingsView {
                 }
             }),
             cx.subscribe(&claude_args, |this, input, _: &InputEvent, cx| {
+                let Some(agent_id) = this.selected_agent.clone() else {
+                    return;
+                };
                 let args = input.read(cx).text();
                 let args: Vec<String> = args.split_whitespace().map(str::to_string).collect();
-                settings::update_claude(cx, |claude| claude.extra_args = args);
+                settings::update_agent_config(&agent_id, cx, |cfg| cfg.extra_args = args);
                 this.claude.update(cx, |_, cx| cx.notify());
             }),
             // A typo doesn't change the list: it stays as it was until every word is a code (a
             // half-typed code would unblock a country for a moment).
-            cx.subscribe(&countries, |_, input, _: &InputEvent, cx| {
+            cx.subscribe(&countries, |this, input, _: &InputEvent, cx| {
+                let Some(agent_id) = this.selected_agent.clone() else {
+                    return;
+                };
                 let text = input.read(cx).text();
                 if flux_agent::region::invalid_codes(&text).is_empty() {
                     let codes = flux_agent::region::parse_codes(&text);
-                    if codes != settings::claude(cx).blocked_countries {
-                        settings::update_claude(cx, |claude| claude.blocked_countries = codes);
+                    if codes != settings::agent_config(&agent_id, cx).blocked_countries {
+                        settings::update_agent_config(&agent_id, cx, |cfg| {
+                            cfg.blocked_countries = codes
+                        });
                     }
+                }
+                cx.notify();
+            }),
+            cx.subscribe(&agent_proxy, |this, input, _: &InputEvent, cx| {
+                let Some(agent_id) = this.selected_agent.clone() else {
+                    return;
+                };
+                let url = input.read(cx).text().trim().to_string();
+                if !url.is_empty() {
+                    settings::update_agent_config(&agent_id, cx, |cfg| {
+                        cfg.proxy = flux_agent::ProxyConfig::Custom(url);
+                    });
                 }
                 cx.notify();
             }),
@@ -508,8 +530,10 @@ impl SettingsView {
             jobs: HashMap::new(),
             user_servers: settings::lsp(cx),
             claude: handles.claude,
+            selected_agent: None,
             claude_args,
             countries,
+            agent_proxy,
             about_copied: ui::Copied::default(),
             display_choices: RefCell::default(),
             _tasks: Vec::new(),
@@ -873,6 +897,9 @@ impl SettingsView {
             && let Some(page) = self.plugin_pages.get(id)
         {
             page.update(cx, |page, cx| page.set_in_sight(false, cx));
+        }
+        if section == Section::Claude {
+            self.selected_agent = None;
         }
         match &section {
             Section::Plugins => {
@@ -1672,18 +1699,67 @@ impl SettingsView {
     }
 
     /// Claude Code: on or off, the CLI, the defaults of new sessions, the chat's switches, more
-    /// arguments for the CLI.
+    /// Drills into Settings → Agents → `<Agent>` and syncs the text inputs to that agent's config.
+    fn open_agent_detail(&mut self, agent_id: &str, cx: &mut Context<Self>) {
+        let cfg = settings::agent_config(agent_id, cx);
+        let args = cfg.extra_args.join(" ");
+        let countries = cfg.blocked_countries.join(", ");
+        let proxy = match &cfg.proxy {
+            flux_agent::ProxyConfig::Custom(url) => url.clone(),
+            _ => String::new(),
+        };
+        // Set `selected_agent` to `None` while populating fields so InputEvent subscribers don't
+        // overwrite the previous agent's config during sync.
+        self.selected_agent = None;
+        self.claude_args
+            .update(cx, |input, cx| input.set_text(&args, cx));
+        self.countries
+            .update(cx, |input, cx| input.set_text(&countries, cx));
+        self.agent_proxy
+            .update(cx, |input, cx| input.set_text(&proxy, cx));
+        self.selected_agent = Some(agent_id.to_string());
+        cx.notify();
+    }
+
+    /// Settings → Agents: overview of connected agents + shared settings (`03`), or drill-down
+    /// page for a single agent with breadcrumbs (`03b`).
     fn render_claude(&self, cx: &mut Context<Self>) -> Div {
+        if let Some(agent_id) = self.selected_agent.clone() {
+            return self.render_agent_detail(&agent_id, cx);
+        }
         let ui = Theme::ui(cx);
-        let current = settings::claude(cx);
+        let agents_cfg = settings::agents(cx);
+        let factories = crate::agent_registry::all_factories(cx);
+        let enabled_factories = crate::agent_registry::enabled_factories(cx);
+        let default_factory = crate::agent_registry::default_factory(cx);
+        let default_id = default_factory.descriptor().id.as_str().to_string();
+        let default_name = default_factory.descriptor().name.clone();
         let store = self.claude.read(cx);
-        let state = store.cli().clone();
-        let switch_row = |id: &'static str,
-                          title: &'static str,
-                          detail: SharedString,
-                          on: bool,
-                          change: fn(&mut settings::ClaudeSettings, bool),
-                          cx: &mut Context<Self>| {
+
+        let card = |label: SharedString| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_0p5()
+                .p_1()
+                .rounded(px(ui::RADIUS_MD))
+                .border_1()
+                .border_color(ui.island_border)
+                .child(
+                    div()
+                        .px_3()
+                        .pt_2()
+                        .pb_1()
+                        .child(ui::section_label(label, ui)),
+                )
+        };
+
+        let shared_switch = |id: &'static str,
+                             title: &'static str,
+                             detail: &'static str,
+                             on: bool,
+                             change: fn(&mut settings::AgentsSettings, bool),
+                             cx: &mut Context<Self>| {
             div()
                 .id(id)
                 .flex()
@@ -1695,7 +1771,7 @@ impl SettingsView {
                 .cursor_pointer()
                 .hover(move |style| style.bg(ui.hover))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    settings::update_claude(cx, |claude| change(claude, !on));
+                    settings::update_agents(cx, |a| change(a, !on));
                     this.claude.update(cx, |_, cx| cx.notify());
                     cx.notify();
                 }))
@@ -1720,7 +1796,319 @@ impl SettingsView {
                     ui,
                 ))
         };
-        let card = |label: &'static str| {
+
+        // Default agent picker row (segmented pills of enabled agents).
+        let default_picker = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_1()
+            .p_0p5()
+            .rounded(px(ui::RADIUS_MD))
+            .bg(ui.input_background)
+            .border_1()
+            .border_color(ui.input_border)
+            .children(enabled_factories.iter().map(|f| {
+                let desc = f.descriptor();
+                let id = desc.id.as_str().to_string();
+                let chosen = id == default_id;
+                let id_click = id.clone();
+                div()
+                    .id(SharedString::from(format!("default-agent-{id}")))
+                    .h(px(26.))
+                    .px(px(9.))
+                    .rounded(px(ui::RADIUS_SM))
+                    .cursor_pointer()
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .text_size(px(theme::TEXT_SM))
+                    .when(chosen, |p| {
+                        p.bg(ui.list_selected)
+                            .text_color(ui.foreground)
+                            .font_weight(FontWeight::MEDIUM)
+                    })
+                    .when(!chosen, |p| {
+                        p.text_color(ui.text_muted).hover(move |s| s.bg(ui.hover))
+                    })
+                    .child(crate::icons::agent_brand_icon(desc, 12.))
+                    .child(desc.name.clone())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let id = id_click.clone();
+                        settings::update_agents(cx, |a| a.default = Some(id));
+                        this.claude
+                            .update(cx, |store, cx| store.refresh_default_factory(cx));
+                        cx.notify();
+                    }))
+            }));
+
+        let default_row = div()
+            .px_3()
+            .py_2()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(180.))
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .child(tr("Default agent"))
+                    .child(
+                        div()
+                            .text_size(px(theme::TEXT_SM))
+                            .text_color(ui.dim)
+                            .child(if enabled_factories.is_empty() {
+                                tr("No agent enabled — buttons show «Connect an agent…»")
+                                    .to_string()
+                            } else {
+                                trf(
+                                    "On buttons: «Explain with {0}», «Reply with {0}»",
+                                    &[&default_name],
+                                )
+                            }),
+                    ),
+            )
+            .when(!enabled_factories.is_empty(), |row| {
+                row.child(default_picker)
+            });
+
+        let mut connected_card = card(tr("Connected Agents").into()).child(default_row);
+
+        for factory in &factories {
+            let desc = factory.descriptor().clone();
+            let id = desc.id.as_str().to_string();
+            let cfg = crate::agent_registry::agent_settings(&id, cx);
+            let runtime = store.agent_state(&id);
+            let is_default = id == default_id && cfg.enabled;
+            let verdict = region_guard::verdict_for(&id, cx);
+
+            // Build concise metadata line: version · tier · account · model · 5h limit.
+            let mut meta: Vec<String> = Vec::new();
+            match runtime.map(|r| &r.cli) {
+                Some(CliState::Ready {
+                    version, account, ..
+                }) => {
+                    meta.push(version.clone());
+                    if let Some(tier) = runtime.and_then(|r| r.tier.as_ref()) {
+                        meta.push(tier.clone());
+                    }
+                    if let Some(acct) = account {
+                        meta.push(acct.clone());
+                    }
+                }
+                Some(CliState::SignedOut { version, .. }) => {
+                    if let Some(v) = version {
+                        meta.push(v.clone());
+                    }
+                    meta.push(tr("Sign in required").to_string());
+                }
+                Some(CliState::Missing) => meta.push(tr("Not installed").to_string()),
+                Some(CliState::Failed(_)) => meta.push(tr("Doesn't respond").to_string()),
+                Some(CliState::NoGitBash) => meta.push(tr("Needs Git for Windows").to_string()),
+                Some(CliState::Checking) | None => meta.push(tr("Checking…").to_string()),
+            }
+            if let Some(model_id) = &cfg.model {
+                let model_name = runtime
+                    .and_then(|r| {
+                        r.models
+                            .iter()
+                            .find(|m| {
+                                m.id == *model_id
+                                    || m.resolved.as_deref() == Some(model_id.as_str())
+                            })
+                            .map(|m| m.display_name.clone())
+                    })
+                    .unwrap_or_else(|| crate::claude_composer::model_label(model_id));
+                if let Some(effort_id) = &cfg.effort {
+                    let efforts_list = runtime.map(|r| r.efforts.as_slice()).unwrap_or(&[]);
+                    let effort_name = crate::claude_composer::effort_short(effort_id, efforts_list);
+                    meta.push(format!("{model_name} ({effort_name})"));
+                } else {
+                    meta.push(model_name);
+                }
+            }
+            if let Some(w) = claude::limits_for(&id, cx).and_then(|l| l.five_hour) {
+                meta.push(format!("{} {}%", tr("5h"), claude::percent(w.utilization)));
+            }
+
+            let id_for_open = id.clone();
+            let id_for_toggle = id.clone();
+            let enabled_now = cfg.enabled;
+
+            connected_card = connected_card.child(ui::divider(ui).mx_3()).child(
+                div()
+                    .id(SharedString::from(format!("settings-agent-row-{id}")))
+                    .px_3()
+                    .py(px(10.))
+                    .rounded(px(ui::RADIUS_MD))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(ui.hover))
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_agent_detail(&id_for_open, cx);
+                    }))
+                    .child(crate::icons::agent_avatar_tile(&desc, 34., 16., 8.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(
+                                        div()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(ui.foreground)
+                                            .child(desc.full_name.clone()),
+                                    )
+                                    .when(is_default, |r| {
+                                        r.child(
+                                            div()
+                                                .px(px(6.))
+                                                .py(px(1.))
+                                                .rounded(px(ui::RADIUS_SM))
+                                                .bg(ui.accent_soft)
+                                                .text_size(px(theme::TEXT_XS))
+                                                .text_color(ui.accent_text)
+                                                .child(tr("Default")),
+                                        )
+                                    })
+                                    .children(region_status::flag_chip(&verdict, ui)),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(theme::TEXT_SM))
+                                    .text_color(ui.dim)
+                                    .child(meta.join(" · ")),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("settings-agent-toggle-{id}")))
+                            .flex_none()
+                            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                cx.stop_propagation()
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                let id = id_for_toggle.clone();
+                                settings::update_agent_config(&id, cx, |c| {
+                                    c.enabled = !enabled_now
+                                });
+                                this.claude.update(cx, |store, cx| {
+                                    store.refresh_default_factory(cx);
+                                });
+                                cx.notify();
+                            }))
+                            .child(ui::switch(
+                                SharedString::from(format!("agent-enabled-{id}")),
+                                enabled_now,
+                                ui,
+                            )),
+                    )
+                    .child(icon(IconName::ChevronRight, ui.dim).size(px(14.))),
+            );
+        }
+
+        let shared_card = card(tr("Shared for All Agents").into())
+            .child(shared_switch(
+                "agents-diff-tabs",
+                tr("Open edits in a diff tab"),
+                tr("Show proposed changes side-by-side with the source before accepting"),
+                agents_cfg.diff_tabs,
+                |a, on| a.diff_tabs = on,
+                cx,
+            ))
+            .child(shared_switch(
+                "agents-flux-tools",
+                tr("Flux and plugin tools (MCP)"),
+                tr("Give agents LSP diagnostics, navigation, open files, and plugin tools"),
+                agents_cfg.flux_tools,
+                |a, on| a.flux_tools = on,
+                cx,
+            ))
+            .child(shared_switch(
+                "agents-share-selection",
+                tr("Attach editor selection"),
+                tr("Automatically add the selected code as a chip on new messages"),
+                agents_cfg.share_selection,
+                |a, on| a.share_selection = on,
+                cx,
+            ))
+            .child(shared_switch(
+                "agents-restore-sessions",
+                tr("Restore open project sessions"),
+                tr("Restore chat tabs without starting processes until your first message"),
+                agents_cfg.restore_sessions,
+                |a, on| a.restore_sessions = on,
+                cx,
+            ))
+            .child(shared_switch(
+                "agents-shell-commands",
+                tr("Shell commands via !"),
+                tr("Run commands in the project root and pass output to the agent"),
+                agents_cfg.shell_commands,
+                |a, on| a.shell_commands = on,
+                cx,
+            ))
+            .child(shared_switch(
+                "agents-system-notifications",
+                tr("System notifications"),
+                tr("Notify when an agent finishes a turn or waits for an answer in the background"),
+                agents_cfg.system_notifications,
+                |a, on| a.system_notifications = on,
+                cx,
+            ));
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(section_header(
+                tr("Agents"),
+                tr("Connected agents and shared rules. The default agent's name appears on editor and plugin buttons."),
+                ui,
+            ))
+            .child(connected_card)
+            .child(shared_card)
+    }
+
+    /// Drill-down page for one agent: breadcrumbs `‹ Agents › <Agent>`, CLI header, executable,
+    /// probed models/effort/modes, country check + proxy, declarative schema fields, and
+    /// capabilities checklist (`03b-settings-gemini.png`).
+    fn render_agent_detail(&self, agent_id: &str, cx: &mut Context<Self>) -> Div {
+        let ui = Theme::ui(cx);
+        let Some(factory) = crate::agent_registry::factory(agent_id, cx) else {
+            return div().child(tr("Agent not found"));
+        };
+        let desc = factory.descriptor().clone();
+        let caps = *factory.capabilities();
+        let cfg = crate::agent_registry::agent_settings(agent_id, cx);
+        let store = self.claude.read(cx);
+        let runtime = store.agent_state(agent_id).cloned().unwrap_or_default();
+        let default_id = crate::agent_registry::default_factory(cx)
+            .descriptor()
+            .id
+            .as_str()
+            .to_string();
+        let is_default = default_id == agent_id && cfg.enabled;
+        let verdict = region_guard::verdict_for(agent_id, cx);
+
+        let card = |label: SharedString| {
             div()
                 .flex()
                 .flex_col()
@@ -1737,408 +2125,764 @@ impl SettingsView {
                         .child(ui::section_label(label, ui)),
                 )
         };
-        // A row with a label on the left and a value (text, buttons) on the right.
-        let fact = |label: &'static str, value: AnyElement| {
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .px_3()
-                .py_1p5()
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(CLAUDE_LABEL_WIDTH))
-                        .text_color(ui.text_muted)
-                        .child(label),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(value),
-                )
-        };
-        // The CLI: where it is, its version and account.
-        // A long path is shortened in the middle: the file name stays.
-        let path_label = |path: &std::path::Path| crate::claude::shorten(&tilde(path), 56);
-        let (path_text, path_color) = match (&current.path, state.executable()) {
-            (Some(path), _) => (path_label(path), ui.foreground),
-            (None, Some(executable)) => (path_label(executable), ui.foreground),
-            (None, None) if state == CliState::Checking => (tr("Looking…").to_string(), ui.dim),
-            (None, None) => (tr("Not found").to_string(), ui.warning),
-        };
-        let custom = current.path.is_some();
-        let path_value = div()
+
+        // Breadcrumb: ‹ Agents › Google Gemini
+        let breadcrumb = div()
             .flex()
             .items_center()
-            .gap_2()
-            .min_w_0()
+            .gap_1p5()
+            .text_size(px(theme::TEXT_SM))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .font_family(theme::code_font())
-                    .text_size(px(theme::TEXT_SM))
-                    .text_color(path_color)
-                    .child(path_text),
+                    .id("settings-agents-back")
+                    .cursor_pointer()
+                    .text_color(ui.accent_text)
+                    .hover(|s| s.underline())
+                    .flex()
+                    .items_center()
+                    .gap_0p5()
+                    .child(icon(IconName::ArrowLeft, ui.accent_text).size(px(12.)))
+                    .child(tr("Agents"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.selected_agent = None;
+                        cx.notify();
+                    })),
             )
-            .when(!custom && state.executable().is_some(), |row| {
-                row.child(ui::badge(tr("found"), ui.dim))
-            })
+            .child(icon(IconName::ChevronRight, ui.dim).size(px(12.)))
             .child(
-                ui::text_button("claude-path-choose", tr("Choose…"), false, ui)
-                    .on_click(cx.listener(|this, _, window, cx| this.choose_claude(window, cx))),
-            )
-            .when(custom, |row| {
-                row.child(
-                    ui::text_button("claude-path-reset", tr("Reset"), false, ui).on_click(
-                        cx.listener(|this, _, _, cx| {
-                            settings::update_claude(cx, |claude| claude.path = None);
-                            this.claude.update(cx, |store, cx| store.check(cx));
-                        }),
-                    ),
-                )
-            })
-            .into_any_element();
-        let (version, account): (SharedString, SharedString) = match &state {
-            CliState::Checking => (tr("Checking…").into(), "".into()),
-            CliState::Missing => ("—".into(), "—".into()),
-            CliState::SignedOut { version, .. } => (
-                version.clone().unwrap_or_else(|| "—".to_string()).into(),
-                tr("Signed out").into(),
-            ),
-            CliState::Ready {
-                version, account, ..
-            } => (
-                version.clone().into(),
-                account
-                    .clone()
-                    .unwrap_or_else(|| tr("Signed in").to_string())
-                    .into(),
-            ),
-            CliState::Failed(error) => (error.clone().into(), "—".into()),
-            CliState::NoGitBash => (tr("Claude Code needs Git for Windows").into(), "—".into()),
-        };
-        let signed_out = matches!(state, CliState::SignedOut { .. });
-        let account_value = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(div().min_w_0().truncate().child(account))
-            .when(signed_out, |row| {
-                row.child(
-                    ui::text_button("claude-sign-in", tr("Sign In"), false, ui).on_click(
-                        |_, window, cx| window.dispatch_action(Box::new(claude::SignIn), cx),
-                    ),
-                )
-            })
-            .into_any_element();
-        let cli_card = card(tr("Command Line Tool"))
-            .child(fact(tr("Executable"), path_value))
-            .child(fact(
-                tr("Version"),
-                div().min_w_0().truncate().child(version).into_any_element(),
-            ))
-            .child(fact(tr("Account"), account_value))
-            .child(div().px_3().pt_1().pb_2().flex().child(
-                ui::text_button("claude-check-again", tr("Check Again"), false, ui).on_click(
-                    cx.listener(|this, _, _, cx| {
-                        this.claude.update(cx, |store, cx| store.check(cx))
-                    }),
-                ),
-            ));
-        // The defaults of new sessions: segmented choices.
-        let choice_row = |id: &'static str,
-                          label: &'static str,
-                          options: Vec<(Option<&'static str>, &'static str)>,
-                          selected: Option<String>,
-                          set: fn(&mut settings::ClaudeSettings, Option<String>),
-                          cx: &mut Context<Self>| {
-            // The chosen one's pill glides to the next one chosen.
-            let segments = self
-                .display_choices
-                .borrow_mut()
-                .entry(id.to_string())
-                .or_default()
-                .clone();
-            let pill = segments.pill(
-                options
-                    .iter()
-                    .position(|(value, _)| selected.as_deref() == *value),
-                "pill",
-                ui,
+                div()
+                    .text_color(ui.foreground)
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(desc.full_name.clone()),
             );
-            let own_backdrop = pill.is_none();
-            let choices = options
-                .into_iter()
-                .enumerate()
-                .map(|(index, (value, title))| {
-                    let chosen = selected.as_deref() == value;
-                    div()
-                        .id(SharedString::from(format!("{id}-{index}")))
-                        .px_2()
-                        .h(px(24.))
-                        .flex()
-                        .items_center()
-                        .rounded(px(ui::RADIUS_SM))
-                        .text_size(px(theme::TEXT_SM))
-                        .cursor_pointer()
-                        .when(chosen, |choice| choice.text_color(ui.foreground))
-                        .when(chosen && own_backdrop, |choice| choice.bg(ui.list_selected))
-                        .when(!chosen, |choice| {
-                            choice
-                                .text_color(ui.text_muted)
-                                .hover(move |style| style.bg(ui.hover).text_color(ui.foreground))
-                        })
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            settings::update_claude(cx, |claude| {
-                                set(claude, value.map(str::to_string))
-                            });
-                            cx.notify();
-                        }))
-                        .child(segments.measure(index))
-                        .child(title)
-                });
+
+        // Header card: tile, CLI label, version badge, default badge, account/limits, action buttons, executable path.
+        let version_badge = match &runtime.cli {
+            CliState::Ready { version, .. } => Some(version.clone()),
+            CliState::SignedOut { version, .. } => version.clone(),
+            _ => None,
+        };
+        let mut status_parts: Vec<String> = Vec::new();
+        match &runtime.cli {
+            CliState::Ready { account, .. } => {
+                if let Some(acct) = account {
+                    status_parts.push(trf("Account: {0}", &[acct]));
+                } else {
+                    status_parts.push(tr("Signed in").to_string());
+                }
+                if let Some(tier) = &runtime.tier {
+                    status_parts.push(tier.clone());
+                }
+                if let Some(lim) = claude::limits_for(agent_id, cx) {
+                    if let Some(w) = lim.five_hour {
+                        status_parts.push(format!(
+                            "{} {}%",
+                            tr("5h"),
+                            claude::percent(w.utilization)
+                        ));
+                    }
+                    if let Some(w) = lim.seven_day {
+                        status_parts.push(format!(
+                            "{} {}%",
+                            tr("7d"),
+                            claude::percent(w.utilization)
+                        ));
+                    }
+                }
+            }
+            CliState::SignedOut { .. } => status_parts.push(tr("Sign in required").to_string()),
+            CliState::Missing => status_parts.push(tr("Not installed").to_string()),
+            CliState::Failed(err) => status_parts.push(err.clone()),
+            CliState::NoGitBash => status_parts.push(tr("Needs Git for Windows").to_string()),
+            CliState::Checking => status_parts.push(tr("Checking…").to_string()),
+        }
+
+        let id_check = agent_id.to_string();
+        let id_default = agent_id.to_string();
+        let login_cmd = factory.login_command(&cfg);
+        let is_signed_out = matches!(runtime.cli, CliState::SignedOut { .. });
+        let id_path_choose = agent_id.to_string();
+        let id_path_reset = agent_id.to_string();
+        let path_label = |path: &std::path::Path| crate::claude::shorten(&tilde(path), 44);
+        let (path_text, path_color) = match (&cfg.executable, runtime.cli.executable()) {
+            (Some(path), _) => (path_label(path), ui.foreground),
+            (None, Some(executable)) => (path_label(executable), ui.foreground),
+            (None, None) if runtime.cli == CliState::Checking => {
+                (tr("Looking…").to_string(), ui.dim)
+            }
+            (None, None) => (tr("Not found").to_string(), ui.warning),
+        };
+        let has_custom_path = cfg.executable.is_some();
+
+        let header_card = div()
+            .rounded(px(ui::RADIUS_MD))
+            .border_1()
+            .border_color(ui.island_border)
+            .p_3()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .min_w(px(200.))
+                            .flex_1()
+                            .child(crate::icons::agent_avatar_tile(&desc, 40., 18., 10.))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_wrap()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .child(
+                                                div()
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(ui.foreground)
+                                                    .child(desc.full_name.clone()),
+                                            )
+                                            .children(version_badge.map(|v| {
+                                                div()
+                                                    .px(px(6.))
+                                                    .py(px(1.))
+                                                    .rounded(px(ui::RADIUS_SM))
+                                                    .bg(UiColors::tint(ui.success, 0.16))
+                                                    .text_size(px(theme::TEXT_XS))
+                                                    .text_color(ui.success)
+                                                    .child(v)
+                                            }))
+                                            .when(is_default, |r| {
+                                                r.child(
+                                                    div()
+                                                        .px(px(6.))
+                                                        .py(px(1.))
+                                                        .rounded(px(ui::RADIUS_SM))
+                                                        .bg(ui.accent_soft)
+                                                        .text_size(px(theme::TEXT_XS))
+                                                        .text_color(ui.accent_text)
+                                                        .child(tr("Default")),
+                                                )
+                                            }),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(theme::TEXT_SM))
+                                            .text_color(ui.dim)
+                                            .child(status_parts.join(" · ")),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                ui::text_button("agent-detail-check", tr("Check"), false, ui)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.claude
+                                            .update(cx, |s, cx| s.check_agent(&id_check, cx));
+                                    })),
+                            )
+                            .when(!is_default && cfg.enabled, |bar| {
+                                bar.child(
+                                    ui::text_button(
+                                        "agent-detail-make-default",
+                                        tr("Make Default"),
+                                        false,
+                                        ui,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            let id = id_default.clone();
+                                            settings::update_agents(cx, |a| a.default = Some(id));
+                                            this.claude
+                                                .update(cx, |s, cx| s.refresh_default_factory(cx));
+                                            cx.notify();
+                                        },
+                                    )),
+                                )
+                            })
+                            .children(login_cmd.map(|cmd| {
+                                let label = if is_signed_out {
+                                    tr("Sign In")
+                                } else {
+                                    tr("In Terminal")
+                                };
+                                let formatted = claude::format_terminal_command(&cmd);
+                                let id_watch = agent_id.to_string();
+                                let btn = if is_signed_out {
+                                    ui::primary_button("agent-detail-login", label, true, ui)
+                                } else {
+                                    ui::text_button("agent-detail-login", label, false, ui)
+                                };
+                                btn.on_click(cx.listener(move |this, _, window, cx| {
+                                    this.claude.update(cx, |s, cx| {
+                                        s.watch_sign_in_for(&id_watch, cx);
+                                    });
+                                    window.dispatch_action(
+                                        Box::new(claude::TypeInTerminal(formatted.clone())),
+                                        cx,
+                                    );
+                                }))
+                            })),
+                    ),
+            )
+            .child(ui::divider(ui))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .child(tr("Executable"))
+                            .child(
+                                div()
+                                    .text_size(px(theme::TEXT_SM))
+                                    .text_color(ui.dim)
+                                    .child(tr("Empty — search PATH")),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .px_2()
+                                    .py_1()
+                                    .rounded(px(ui::RADIUS_SM))
+                                    .bg(ui.input_background)
+                                    .border_1()
+                                    .border_color(ui.input_border)
+                                    .font_family(theme::code_font())
+                                    .text_size(px(theme::TEXT_SM))
+                                    .text_color(path_color)
+                                    .child(path_text),
+                            )
+                            .child(
+                                ui::text_button("agent-path-choose", tr("Choose…"), false, ui)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.choose_agent_executable(
+                                            id_path_choose.clone(),
+                                            window,
+                                            cx,
+                                        )
+                                    })),
+                            )
+                            .when(has_custom_path, |r| {
+                                r.child(
+                                    ui::text_button("agent-path-reset", tr("Reset"), false, ui)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            settings::update_agent_config(
+                                                &id_path_reset,
+                                                cx,
+                                                |c| c.path = None,
+                                            );
+                                            this.claude.update(cx, |s, cx| {
+                                                s.check_agent(&id_path_reset, cx)
+                                            });
+                                        })),
+                                )
+                            }),
+                    ),
+            );
+
+        // New Sessions card: dynamic models, efforts, and modes from the agent factory/probe.
+        let model_options: Vec<(Option<String>, String)> =
+            std::iter::once((None, tr("Default").to_string()))
+                .chain(
+                    runtime
+                        .models
+                        .iter()
+                        .map(|m| (Some(m.id.clone()), m.display_name.clone())),
+                )
+                .collect();
+        let efforts_src = if runtime.efforts.is_empty() {
+            factory.default_efforts()
+        } else {
+            runtime.efforts.clone()
+        };
+        let effort_options: Vec<(Option<String>, String)> =
+            std::iter::once((None, tr("Default").to_string()))
+                .chain(efforts_src.iter().map(|e| {
+                    (
+                        Some(e.id.clone()),
+                        crate::claude_composer::effort_short(&e.id, &efforts_src),
+                    )
+                }))
+                .collect();
+        let modes_src = if runtime.modes.is_empty() {
+            factory.default_modes()
+        } else {
+            runtime.modes.clone()
+        };
+        let mode_options: Vec<(Option<String>, String)> =
+            std::iter::once((None, tr("Default").to_string()))
+                .chain(modes_src.iter().map(|m| {
+                    (
+                        Some(m.id.clone()),
+                        crate::claude_composer::mode_role_label(m.role, &m.name),
+                    )
+                }))
+                .collect();
+
+        let render_pills = |row_id: String,
+                            label: &'static str,
+                            options: Vec<(Option<String>, String)>,
+                            selected: Option<String>,
+                            aid: String,
+                            setter: fn(&mut settings::AgentConfig, Option<String>),
+                            cx: &mut Context<Self>| {
             div()
                 .flex()
                 .flex_col()
-                .items_start()
                 .gap_1p5()
                 .px_3()
                 .py_1p5()
                 .child(div().text_color(ui.text_muted).child(label))
-                .child(
-                    div()
-                        // The id scopes the pill's glide.
-                        .id(id)
-                        .flex_none()
-                        .relative()
-                        .flex()
-                        .gap_0p5()
-                        .p_0p5()
-                        .rounded(px(ui::RADIUS_MD))
-                        .bg(ui.input_background)
-                        .border_1()
-                        .border_color(ui.input_border)
-                        .child(segments.measure_origin())
-                        .children(pill)
-                        .children(choices),
-                )
+                .child(div().flex().flex_wrap().gap_1().children(
+                    options.into_iter().enumerate().map(|(i, (val, title))| {
+                        let chosen = selected == val;
+                        let aid = aid.clone();
+                        div()
+                            .id(SharedString::from(format!("{row_id}-{i}")))
+                            .h(px(26.))
+                            .px(px(9.))
+                            .rounded(px(ui::RADIUS_SM))
+                            .border_1()
+                            .border_color(if chosen {
+                                UiColors::tint(ui.accent, 0.45)
+                            } else {
+                                ui.input_border
+                            })
+                            .bg(if chosen {
+                                ui.accent_soft
+                            } else {
+                                ui.input_background
+                            })
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(ui.hover))
+                            .flex()
+                            .items_center()
+                            .text_size(px(theme::TEXT_SM))
+                            .text_color(if chosen { ui.foreground } else { ui.text_muted })
+                            .child(title)
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                let val = val.clone();
+                                settings::update_agent_config(&aid, cx, |c| setter(c, val));
+                                cx.notify();
+                            }))
+                    }),
+                ))
         };
-        let defaults_card = card(tr("New Sessions"))
-            .child(choice_row(
-                "claude-model",
+
+        let mut defaults_card =
+            card(tr("New Sessions · Lists from Agent").into()).child(render_pills(
+                format!("agent-{agent_id}-model"),
                 tr("Model"),
-                vec![
-                    (None, tr("Default")),
-                    (Some("opus"), "Opus"),
-                    (Some("sonnet"), "Sonnet"),
-                    (Some("haiku"), "Haiku"),
-                    (Some("fable"), "Fable"),
-                ],
-                current.model.clone(),
-                |claude, value| claude.model = value,
+                model_options,
+                cfg.model.clone(),
+                agent_id.to_string(),
+                |c, v| c.model = v,
                 cx,
-            ))
-            .child(choice_row(
-                "claude-effort",
+            ));
+        if effort_options.len() > 1 {
+            defaults_card = defaults_card.child(render_pills(
+                format!("agent-{agent_id}-effort"),
                 tr("Effort"),
-                vec![
-                    (None, tr("Default")),
-                    (Some("low"), tr("Low")),
-                    (Some("medium"), tr("Medium")),
-                    (Some("high"), tr("High")),
-                    (Some("xhigh"), tr("Extra high")),
-                    (Some("max"), tr("Max")),
-                ],
-                current.effort.clone(),
-                |claude, value| claude.effort = value,
+                effort_options,
+                cfg.effort.clone(),
+                agent_id.to_string(),
+                |c, v| c.effort = v,
                 cx,
-            ))
-            .child(choice_row(
-                "claude-mode",
+            ));
+        }
+        if mode_options.len() > 1 {
+            defaults_card = defaults_card.child(render_pills(
+                format!("agent-{agent_id}-mode"),
                 tr("Permissions"),
-                vec![
-                    (None, tr("Ask Before Edits")),
-                    (Some("acceptEdits"), tr("Accept Edits")),
-                    (Some("plan"), tr("Plan")),
-                    (Some("auto"), tr("Auto")),
-                    (Some("bypassPermissions"), tr("Bypass Permissions")),
-                ],
-                current.permission_mode.clone(),
-                |claude, value| claude.permission_mode = value,
+                mode_options,
+                cfg.mode.clone(),
+                agent_id.to_string(),
+                |c, v| c.mode = v,
                 cx,
-            ))
+            ));
+        }
+
+        // Country Check + Proxy card.
+        let id_country_toggle = agent_id.to_string();
+        let country_on = cfg.country_check;
+        let is_custom_proxy = matches!(cfg.proxy, flux_agent::ProxyConfig::Custom(_));
+        let proxy_choice = match &cfg.proxy {
+            flux_agent::ProxyConfig::System => 0,
+            flux_agent::ProxyConfig::Direct => 1,
+            flux_agent::ProxyConfig::Custom(_) => 2,
+        };
+        let proxy_pills = div().flex().flex_wrap().gap_1().children(
+            [(0usize, tr("System")), (1, tr("Direct")), (2, tr("Custom"))]
+                .into_iter()
+                .map(|(idx, label)| {
+                    let chosen = proxy_choice == idx;
+                    let aid = agent_id.to_string();
+                    div()
+                        .id(SharedString::from(format!("agent-proxy-{agent_id}-{idx}")))
+                        .h(px(26.))
+                        .px(px(10.))
+                        .rounded(px(ui::RADIUS_SM))
+                        .border_1()
+                        .border_color(if chosen {
+                            UiColors::tint(ui.accent, 0.45)
+                        } else {
+                            ui.input_border
+                        })
+                        .bg(if chosen {
+                            ui.accent_soft
+                        } else {
+                            ui.input_background
+                        })
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(ui.hover))
+                        .flex()
+                        .items_center()
+                        .text_size(px(theme::TEXT_SM))
+                        .text_color(if chosen { ui.foreground } else { ui.text_muted })
+                        .child(label)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let new_proxy = match idx {
+                                0 => flux_agent::ProxyConfig::System,
+                                1 => flux_agent::ProxyConfig::Direct,
+                                _ => {
+                                    let text = this.agent_proxy.read(cx).text().trim().to_string();
+                                    flux_agent::ProxyConfig::Custom(text)
+                                }
+                            };
+                            settings::update_agent_config(&aid, cx, |c| c.proxy = new_proxy);
+                            cx.notify();
+                        }))
+                }),
+        );
+
+        let country_card = card(tr("Country Check").into())
+            .child(
+                div()
+                    .id(SharedString::from(format!("agent-country-check-{agent_id}")))
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .px_3()
+                    .py_2()
+                    .rounded(px(ui::RADIUS_MD))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(ui.hover))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        settings::update_agent_config(&id_country_toggle, cx, |c| {
+                            c.country_check = !country_on
+                        });
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(trf("Block {0} by IP country", &[&desc.name]))
+                                    .children(region_status::flag_chip(&verdict, ui)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(theme::TEXT_SM))
+                                    .text_color(ui.dim)
+                                    .child(trf(
+                                        "Stops only {0} sessions and processes.",
+                                        &[&desc.name],
+                                    )),
+                            ),
+                    )
+                    .child(ui::switch(
+                        SharedString::from(format!("agent-country-switch-{agent_id}")),
+                        country_on,
+                        ui,
+                    )),
+            )
+            .child(self.render_countries_for(agent_id, &desc.name, country_on, cx))
+            .child(self.render_region_now_for(agent_id, cx))
             .child(
                 div()
                     .px_3()
-                    .pt_0p5()
-                    .pb_2()
-                    .text_size(px(theme::TEXT_SM))
-                    .text_color(ui.dim)
-                    .child(tr(
-                        "A session can change them in the chat; these are what a new one starts with.",
-                    )),
+                    .py_2()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_0p5()
+                                    .child(tr("Proxy for check and launch"))
+                                    .child(
+                                        div()
+                                            .text_size(px(theme::TEXT_SM))
+                                            .text_color(ui.dim)
+                                            .child(tr(
+                                                "A custom proxy applies to both the agent process and its country check.",
+                                            )),
+                                    ),
+                            )
+                            .child(proxy_pills),
+                    )
+                    .when(is_custom_proxy, |box_div| {
+                        box_div.child(self.agent_proxy.clone())
+                    }),
             );
-        let chat_card = card(tr("Chat"))
-            .child(switch_row(
-                "claude-diff-tabs",
-                tr("Show proposed edits in a diff tab"),
-                tr("An edit Claude asks about also opens next to your tabs, where hunks can be taken one by one.").into(),
-                current.diff_tabs,
-                |claude, on| claude.diff_tabs = on,
-                cx,
-            ))
-            .child(switch_row(
-                "claude-share-selection",
-                tr("Share the editor's selection"),
-                tr("The file and the selected lines go along with a message as a mention.").into(),
-                current.share_selection,
-                |claude, on| claude.share_selection = on,
-                cx,
-            ))
-            .child(switch_row(
-                "claude-show-limits",
-                tr("Show subscription limits in the status bar"),
-                tr("How much of the 5-hour and the weekly limits is used.").into(),
-                current.show_limits,
-                |claude, on| claude.show_limits = on,
-                cx,
-            ))
-            .child(switch_row(
-                "claude-restore-sessions",
-                tr("Reopen sessions with the project"),
-                tr("The sessions open when the project closed come back, their history read from Claude Code's transcripts.").into(),
-                current.restore_sessions,
-                |claude, on| claude.restore_sessions = on,
-                cx,
-            ))
-            .child(switch_row(
-                "claude-respond-to-commands",
-                tr("Claude answers the output of ! commands"),
-                trf("A command typed after ! runs in the project's root; its output goes to Claude. On — Claude answers it at once; off — it sees the output with your next message. {0} runs a command the other way.", &[&crate::keymap::shortcut("claude_composer::SendNow", "cmd-enter")]).into(),
-                current.answer_commands,
-                |claude, on| claude.answer_commands = on,
-                cx,
-            ))
-            .child(switch_row(
-                "claude-system-notifications",
-                tr("Notify when a session finishes or waits"),
-                tr("A macOS notification while Flux isn't the active app.").into(),
-                current.system_notifications,
-                |claude, on| claude.system_notifications = on,
-                cx,
-            ));
-        let tools_card = card(tr("Flux Tools for Claude"))
-            .child(switch_row(
-                "claude-flux-tools",
-                tr("Give Claude the tools of Flux"),
-                tr("Problems the language servers find, definitions, usages and symbols, the open files. Takes effect in new sessions.").into(),
-                current.flux_tools,
-                |claude, on| claude.flux_tools = on,
-                cx,
-            ))
-            .child(switch_row(
-                "claude-report-problems",
-                tr("Tell Claude about new problems after its edits"),
-                tr("After an edit, the errors the language server finds in the file go back to Claude, so it fixes them at once.").into(),
-                current.report_problems,
-                |claude, on| claude.report_problems = on,
-                cx,
-            ));
-        let args_card = card(tr("Additional Arguments")).child(
+
+        // Declarative agent-specific settings from `factory.settings_schema()` + extra args.
+        let mut specific_card = card(trf("{0} Settings", &[&desc.name]).into());
+        for field in factory.settings_schema().to_vec() {
+            let field_label = tr(&field.label).to_string();
+            let field_desc = field.description.as_deref().map(|d| tr(d).to_string());
+            match &field.kind {
+                flux_agent::SettingKind::Bool { default } => {
+                    let on = cfg
+                        .custom
+                        .get(&field.key)
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(*default);
+                    let aid = agent_id.to_string();
+                    let key = field.key.clone();
+                    specific_card = specific_card.child(
+                        div()
+                            .id(SharedString::from(format!(
+                                "agent-schema-{agent_id}-{}",
+                                field.key
+                            )))
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .px_3()
+                            .py_2()
+                            .rounded(px(ui::RADIUS_MD))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(ui.hover))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                settings::update_agent_config(&aid, cx, |c| {
+                                    c.custom.insert(key.clone(), serde_json::json!(!on));
+                                });
+                                this.claude.update(cx, |_, cx| cx.notify());
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_0p5()
+                                    .child(field_label)
+                                    .children(field_desc.map(|d| {
+                                        div()
+                                            .text_size(px(theme::TEXT_SM))
+                                            .text_color(ui.dim)
+                                            .child(d)
+                                    })),
+                            )
+                            .child(ui::switch(
+                                SharedString::from(format!(
+                                    "agent-schema-switch-{agent_id}-{}",
+                                    field.key
+                                )),
+                                on,
+                                ui,
+                            )),
+                    );
+                }
+                flux_agent::SettingKind::Select { default, options } => {
+                    let current = cfg
+                        .custom
+                        .get(&field.key)
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(default.as_str())
+                        .to_string();
+                    let aid = agent_id.to_string();
+                    let key = field.key.clone();
+                    specific_card = specific_card.child(
+                        div()
+                            .px_3()
+                            .py_2()
+                            .flex()
+                            .flex_col()
+                            .gap_1p5()
+                            .child(field_label)
+                            .child(div().flex().flex_wrap().gap_1().children(
+                                options.iter().enumerate().map(|(i, opt)| {
+                                    let chosen = current == opt.value;
+                                    let aid = aid.clone();
+                                    let key = key.clone();
+                                    let val = opt.value.clone();
+                                    let opt_label = tr(&opt.label).to_string();
+                                    div()
+                                        .id(SharedString::from(format!(
+                                            "agent-schema-sel-{agent_id}-{key}-{i}"
+                                        )))
+                                        .h(px(26.))
+                                        .px(px(9.))
+                                        .rounded(px(ui::RADIUS_SM))
+                                        .border_1()
+                                        .border_color(if chosen {
+                                            UiColors::tint(ui.accent, 0.45)
+                                        } else {
+                                            ui.input_border
+                                        })
+                                        .bg(if chosen {
+                                            ui.accent_soft
+                                        } else {
+                                            ui.input_background
+                                        })
+                                        .cursor_pointer()
+                                        .flex()
+                                        .items_center()
+                                        .text_size(px(theme::TEXT_SM))
+                                        .text_color(if chosen {
+                                            ui.foreground
+                                        } else {
+                                            ui.text_muted
+                                        })
+                                        .child(opt_label)
+                                        .on_click(cx.listener(move |_, _, _, cx| {
+                                            settings::update_agent_config(&aid, cx, |c| {
+                                                c.custom
+                                                    .insert(key.clone(), serde_json::json!(val));
+                                            });
+                                            cx.notify();
+                                        }))
+                                }),
+                            )),
+                    );
+                }
+                flux_agent::SettingKind::Text { .. }
+                | flux_agent::SettingKind::StringList { .. } => {}
+            }
+        }
+        specific_card = specific_card.child(
             div()
                 .px_3()
-                .pb_2()
+                .py_2()
                 .flex()
                 .flex_col()
                 .gap_1p5()
-                .child(self.claude_args.clone())
                 .child(
                     div()
-                        .text_size(px(theme::TEXT_SM))
-                        .text_color(ui.dim)
-                        .child(tr(
-                            "Given to claude when a session starts, after the ones Flux uses: --add-dir, --mcp-config, --settings…",
-                        )),
-                ),
+                        .text_color(ui.text_muted)
+                        .child(tr("Additional arguments")),
+                )
+                .child(self.claude_args.clone()),
         );
-        let country_card = card(tr("Country Check"))
-            .child(switch_row(
-                "claude-country-check",
-                tr("Block Claude by the country of the IP address"),
-                tr("Flux finds out which country the network shows for this Mac and stops Claude while that country is on the list below or can't be found out.").into(),
-                current.country_check,
-                |claude, on| claude.country_check = on,
-                cx,
-            ))
-            .child(self.render_countries(current.country_check, cx))
-            .child(self.render_region_now(cx))
-            .child(
-                div()
-                    .px_3()
-                    .pt_1()
-                    .pb_2()
-                    .text_size(px(theme::TEXT_SM))
-                    .text_color(ui.dim)
-                    .child(tr(
-                        "The stop is at once: running sessions end, and nothing is sent to Claude until the country changes. Flux checks as it starts, every minute (every 10 s while Claude works), when the network changes and before a new request. It asks a neutral service, never Claude's servers.",
-                    )),
-            );
-        let enabled = current.enabled;
+
+        // Capabilities summary card: "What <Agent> can do in Flux".
+        let cap_rows: Vec<(bool, &'static str)> = vec![
+            (caps.file_rollback, tr("Edits with diff, review & rollback")),
+            (
+                caps.questions || caps.plan_approval,
+                tr("Multiple-choice questions & plan"),
+            ),
+            (caps.mcp_tools, tr("Flux and plugin tools")),
+            (caps.history, tr("Session history & resume")),
+            (
+                caps.images || caps.context_usage,
+                tr("Images & context usage"),
+            ),
+            (caps.rate_limits, tr("Subscription limits (5 h & weekly)")),
+            (
+                caps.edit_diff_before_accept,
+                tr("Edit proposed diff before accepting"),
+            ),
+            (caps.live_subagents, tr("Live subagent progress")),
+        ];
+        let caps_card = card(trf("What {0} can do in Flux", &[&desc.name]).into()).child(
+            div()
+                .px_3()
+                .pb_2()
+                .pt_1()
+                .flex()
+                .flex_wrap()
+                .gap_x_4()
+                .gap_y_1p5()
+                .children(cap_rows.into_iter().map(|(ok, label)| {
+                    div()
+                        .min_w(px(210.))
+                        .flex_1()
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .text_size(px(theme::TEXT_SM))
+                        .text_color(if ok { ui.text_muted } else { ui.dim })
+                        .child(if ok {
+                            icon(IconName::Check, ui.success).size(px(12.))
+                        } else {
+                            icon(IconName::Minus, ui.dim).size(px(12.))
+                        })
+                        .child(label)
+                })),
+        );
+
         div()
             .flex()
             .flex_col()
             .gap_3()
-            .child(section_header(
-                tr("Claude Code"),
-                trf(
-                    "Claude Code in Flux: chats in editor tabs, the console on the left ({0}). Flux runs your claude command line tool, signed in with your Claude subscription.",
-                    &[&crate::keymap::shortcut("claude::ToggleClaude", "cmd-escape")],
-                ),
-                ui,
-            ))
-            .child(
-                div()
-                    .rounded(px(ui::RADIUS_MD))
-                    .border_1()
-                    .border_color(ui.island_border)
-                    .p_1()
-                    .child(switch_row(
-                        "claude-enabled",
-                        tr("Enable Claude Code"),
-                        trf(
-                            "The Claude console in the launchpad, {0} and {1}.",
-                            &[&crate::keymap::shortcut("claude::ToggleClaude", "cmd-escape"), &crate::keymap::shortcut("claude::AddSelectionToClaude", "alt-cmd-k")],
-                        )
-                        .into(),
-                        enabled,
-                        |claude, on| claude.enabled = on,
-                        cx,
-                    )),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .when(!enabled, |cards| cards.opacity(0.6))
-                    .child(country_card)
-                    .child(cli_card)
-                    .child(defaults_card)
-                    .child(chat_card)
-                    .child(tools_card)
-                    .child(args_card),
-            )
+            .child(breadcrumb)
+            .child(header_card)
+            .child(defaults_card)
+            .child(country_card)
+            .child(specific_card)
+            .child(caps_card)
     }
 
-    /// "Choose…": the `claude` executable from a file panel; Flux looks for it again.
-    fn choose_claude(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// "Choose…": picks an agent executable from a file panel and re-probes that agent.
+    fn choose_agent_executable(
+        &mut self,
+        agent_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -2155,25 +2899,28 @@ impl SettingsView {
                     return;
                 };
                 cx.update(|_, cx| {
-                    settings::update_claude(cx, |claude| claude.path = Some(path));
-                    store.update(cx, |store, cx| store.check(cx)).ok();
+                    settings::update_agent_config(&agent_id, cx, |c| c.path = Some(path));
+                    store
+                        .update(cx, |store, cx| store.check_agent(&agent_id, cx))
+                        .ok();
                 })
                 .ok();
             })
             .detach();
     }
 
-    /// Country Check: the field of the blocked countries with its hint, the countries it holds as
-    /// chips (flag and name), and what in it isn't a code. `on` — the check is on (dimmed when not).
-    fn render_countries(&self, on: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// Country Check: blocked countries input and chips for `agent_id`.
+    fn render_countries_for(
+        &self,
+        agent_id: &str,
+        agent_name: &str,
+        on: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let ui = Theme::ui(cx);
         let text = self.countries.read(cx).text();
         let invalid = flux_agent::region::invalid_codes(&text);
-        // The list in effect (a typo keeps the previous one).
-        let codes: Vec<String> = match region_guard::global(cx) {
-            Some(guard) => guard.read(cx).countries().to_vec(),
-            None => settings::claude(cx).blocked_countries,
-        };
+        let codes = settings::agent_config(agent_id, cx).blocked_countries;
         let chips = codes.iter().map(|code| {
             let name = region_guard::country_name(code);
             div()
@@ -2203,8 +2950,9 @@ impl SettingsView {
             div()
                 .text_size(px(theme::TEXT_SM))
                 .text_color(ui.warning)
-                .child(tr(
-                    "No countries on the list: Claude is blocked only when the country can't be found out.",
+                .child(trf(
+                    "No countries on the list: {0} is blocked only when the country can't be found out.",
+                    &[&agent_name],
                 ))
         });
         let typos = (!invalid.is_empty()).then(|| {
@@ -2258,7 +3006,6 @@ impl SettingsView {
             })
             .children(note)
             .children(typos)
-            // It depends on the Country Check switch: dims and comes back with a fade.
             .with_transition(
                 "countries-dim",
                 if on { 1. } else { 0.6 },
@@ -2267,11 +3014,10 @@ impl SettingsView {
             )
     }
 
-    /// Country Check: where the network sees this Mac now, what that means for Claude, when it was
-    /// checked, and Check Again.
-    fn render_region_now(&self, cx: &mut Context<Self>) -> Div {
+    /// Country Check status box for a specific `agent_id`.
+    fn render_region_now_for(&self, agent_id: &str, cx: &mut Context<Self>) -> Div {
         let ui = Theme::ui(cx);
-        let verdict = region_guard::verdict(cx);
+        let verdict = region_guard::verdict_for(agent_id, cx);
         let asking = region_guard::global(cx).is_some_and(|guard| guard.read(cx).is_checking());
         let place = match &verdict {
             Verdict::Off => tr("Not checked").to_string(),

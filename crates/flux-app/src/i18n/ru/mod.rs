@@ -1,5 +1,6 @@
 //! Russian translations: English source string → Russian, one table per area of the UI.
 
+mod agents;
 mod app_log;
 mod appearance;
 mod appearance_common;
@@ -106,6 +107,7 @@ mod workspace;
 /// Tables of plain strings and templates (`tr`, `trf`).
 pub(super) const STRINGS: &[&[(&str, &str)]] = &[
     common::STRINGS,
+    agents::STRINGS,
     workspace::STRINGS,
     start::STRINGS,
     tree::STRINGS,
@@ -213,6 +215,7 @@ pub(super) const STRINGS: &[&[(&str, &str)]] = &[
 /// area, as the strings.
 pub(super) const PLURALS: &[&[(&str, [&str; 3])]] = &[
     common::PLURALS,
+    agents::PLURALS,
     git::PLURALS,
     branches::PLURALS,
     sync::PLURALS,

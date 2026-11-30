@@ -407,7 +407,12 @@ mod kept {
 
     fn read() -> VecDeque<(String, PluginOutput)> {
         crate::claude_history::plugin_steps_path()
-            .and_then(|file| std::fs::read_to_string(file).ok())
+            .and_then(|file| {
+                std::fs::read_to_string(&file).ok().or_else(|| {
+                    crate::claude_history::legacy_plugin_steps_path()
+                        .and_then(|legacy| std::fs::read_to_string(legacy).ok())
+                })
+            })
             .map(|text| parse(&text))
             .unwrap_or_default()
     }

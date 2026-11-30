@@ -1175,10 +1175,12 @@ pub fn render(chat: &ClaudeChat, window: &mut Window, cx: &mut Context<ClaudeCha
     }
     state.frame.set(state.frame.get() + 1);
     claude_select::prune(&state.drawn, state.frame.get(), state.selection.as_ref());
-    let model = chat.session().read(cx).model();
+    let session = chat.session().read(cx);
+    let model = session.model();
+    let descriptor = session.descriptor();
     let agent = state.scope.and_then(|tool| find_tool(&model.entries, tool));
     let activity = match agent {
-        None => activity_line(model, ui),
+        None => activity_line(model, descriptor, ui),
         Some(tool) => agent_activity_line(tool, ui),
     };
     if let Some(tool) = agent
@@ -1202,7 +1204,7 @@ pub fn render(chat: &ClaudeChat, window: &mut Window, cx: &mut Context<ClaudeCha
             .min_h_0()
             .flex()
             .flex_col()
-            .child(empty_state(starting, ui))
+            .child(empty_state(descriptor, starting, ui))
             .children(activity)
             .into_any_element();
     }
@@ -1324,20 +1326,24 @@ fn item_element(
         return (div().into_any_element(), Redraw::None, pending);
     };
     let theme = Theme::get(cx);
+    let session_ref = session.read(cx);
     let renderer = Renderer {
         ui: theme.ui,
         theme,
         state,
         chat: chat.clone(),
         session: &session,
+        descriptor: session_ref.descriptor(),
+        can_rollback: session_ref.capabilities().file_rollback,
         model,
-        plugin_tools: session.read(cx).plugin_tools(),
+        plugin_tools: session_ref.plugin_tools(),
         root: &model.info.cwd,
         tasks: &model.tasks,
         agent: agent.is_some(),
         block: chat_view.region_refusal().map(|refusal| LiveBlock {
             refusal: refusal.clone(),
-            checking: region_guard::verdict(cx) == Verdict::Checking,
+            checking: region_guard::verdict_for(session_ref.agent_id().as_str(), cx)
+                == Verdict::Checking,
         }),
         marks: RefCell::new(HashMap::new()),
         redraw: Cell::new(Redraw::None),
@@ -1406,6 +1412,8 @@ struct Renderer<'a> {
     state: &'a TranscriptState,
     chat: WeakEntity<ClaudeChat>,
     session: &'a Entity<ClaudeSession>,
+    descriptor: &'a flux_agent::AgentDescriptor,
+    can_rollback: bool,
     model: &'a Session,
     /// The window's plugins' tools in the session: their steps' titles, icons and answers.
     plugin_tools: &'a SessionTools,
@@ -1528,7 +1536,7 @@ impl Renderer<'_> {
                 if self.agent {
                     agent_avatar(self.ui)
                 } else {
-                    avatar(self.ui)
+                    avatar(self.descriptor, self.ui)
                 }
             })))
             .child(div().flex_1().min_w_0().child(content))
@@ -2657,12 +2665,29 @@ impl Renderer<'_> {
                 .into_any_element(),
         ];
         header.extend(state_mark(tool.state, ui));
-        // Icons, not labels: every edit has them, and the island is narrow.
+        // Compact labeled Diff and Rollback buttons on completed edits (mockup `01`).
         if tool.state == ToolState::Done && tool.call_path().is_some() {
             let chat = self.chat.clone();
             header.push(
-                small_button(("claude-edit-diff", id), IconName::Diff, ui)
+                div()
+                    .id(("claude-edit-diff", id))
+                    .h(px(22.))
+                    .px(px(7.))
+                    .rounded(px(RADIUS_SM))
+                    .bg(UiColors::tint(ui.foreground, 0.06))
+                    .border_1()
+                    .border_color(ui.island_border)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(ui.hover))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_1()
+                    .text_size(px(theme::TEXT_XS))
+                    .text_color(ui.text_muted)
                     .tooltip(ui::tooltip(tr("Show Diff"), None))
+                    .child(icon(IconName::Diff, ui.text_muted).size(px(12.)))
+                    .child(tr("Diff"))
                     .on_click(move |_, window, cx| {
                         cx.stop_propagation();
                         chat.update(cx, |chat, cx| chat.diff_edit(id, window, cx))
@@ -2670,17 +2695,36 @@ impl Renderer<'_> {
                     })
                     .into_any_element(),
             );
-            let chat = self.chat.clone();
-            header.push(
-                small_button(("claude-edit-rollback", id), IconName::Rollback, ui)
-                    .tooltip(ui::tooltip(tr("Rollback"), None))
-                    .on_click(move |_, window, cx| {
-                        cx.stop_propagation();
-                        chat.update(cx, |chat, cx| chat.rollback_edit(id, window, cx))
-                            .ok();
-                    })
-                    .into_any_element(),
-            );
+            if self.can_rollback {
+                let chat = self.chat.clone();
+                header.push(
+                    div()
+                        .id(("claude-edit-rollback", id))
+                        .h(px(22.))
+                        .px(px(7.))
+                        .rounded(px(RADIUS_SM))
+                        .bg(UiColors::tint(ui.foreground, 0.06))
+                        .border_1()
+                        .border_color(ui.island_border)
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(ui.hover))
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap_1()
+                        .text_size(px(theme::TEXT_XS))
+                        .text_color(ui.text_muted)
+                        .tooltip(ui::tooltip(tr("Rollback"), None))
+                        .child(icon(IconName::Rollback, ui.text_muted).size(px(12.)))
+                        .child(tr("Rollback"))
+                        .on_click(move |_, window, cx| {
+                            cx.stop_propagation();
+                            chat.update(cx, |chat, cx| chat.rollback_edit(id, window, cx))
+                                .ok();
+                        })
+                        .into_any_element(),
+                );
+            }
         }
         let body = self
             .edit_body(id, tool, structured)
@@ -3817,25 +3861,67 @@ impl Renderer<'_> {
         } else {
             trf("Done in {0}", &[&format_duration(summary.duration)])
         };
-        // Links, as the "Done" card of JetBrains has them: room for the title in a narrow island.
         let chat = self.chat.clone();
-        let review =
-            link(("claude-done-review", id), tr("Review"), ui).on_click(move |_, window, cx| {
+        let review = div()
+            .id(("claude-done-review", id))
+            .h(px(24.))
+            .px(px(9.))
+            .rounded(px(RADIUS_SM))
+            .bg(UiColors::tint(ui.foreground, 0.06))
+            .border_1()
+            .border_color(ui.island_border)
+            .cursor_pointer()
+            .hover(move |s| s.bg(ui.hover))
+            .flex()
+            .flex_none()
+            .items_center()
+            .text_size(px(theme::TEXT_XS + 0.5))
+            .text_color(ui.foreground)
+            .child(tr("Review"))
+            .on_click(move |_, window, cx| {
                 chat.update(cx, |chat, cx| chat.review_turn(id, None, window, cx))
                     .ok();
             });
-        let chat = self.chat.clone();
-        let rollback = link(("claude-done-rollback", id), tr("Rollback"), ui).on_click(
-            move |_, window, cx| {
-                chat.update(cx, |chat, cx| chat.rollback_turn(id, None, window, cx))
-                    .ok();
-            },
-        );
+        let rollback = self.can_rollback.then(|| {
+            let chat = self.chat.clone();
+            div()
+                .id(("claude-done-rollback", id))
+                .h(px(24.))
+                .px(px(9.))
+                .rounded(px(RADIUS_SM))
+                .bg(UiColors::tint(ui.foreground, 0.06))
+                .border_1()
+                .border_color(ui.island_border)
+                .cursor_pointer()
+                .hover(move |s| s.bg(ui.hover))
+                .flex()
+                .flex_none()
+                .items_center()
+                .text_size(px(theme::TEXT_XS + 0.5))
+                .text_color(ui.foreground)
+                .child(tr("Rollback"))
+                .on_click(move |_, window, cx| {
+                    chat.update(cx, |chat, cx| chat.rollback_turn(id, None, window, cx))
+                        .ok();
+                })
+        });
+        let files_meta = trn(files.len(), "{n} changed file", "{n} changed files");
+        let lsp_meta = summary.new_lsp_errors.map(|count| {
+            let text = if count == 0 {
+                tr("0 new LSP errors").to_string()
+            } else {
+                trn(count, "{n} new LSP error", "{n} new LSP errors")
+            };
+            let fg = if count == 0 { ui.text_muted } else { ui.error };
+            (text, fg)
+        });
         let header = div()
             .id(("claude-done", id))
-            .h(px(34.))
+            .min_h(px(36.))
             .px(px(10.))
+            .py(px(4.))
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(8.))
             .text_size(px(theme::TEXT_SM))
@@ -3847,12 +3933,26 @@ impl Renderer<'_> {
                     .text_color(ui.foreground)
                     .child(title),
             )
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(theme::TEXT_XS + 0.5))
+                    .text_color(ui.text_muted)
+                    .child(files_meta),
+            )
+            .children(lsp_meta.map(|(text, fg)| {
+                div()
+                    .flex_none()
+                    .text_size(px(theme::TEXT_XS + 0.5))
+                    .text_color(fg)
+                    .child(format!("· {text}"))
+            }))
             .when_some(turn_cost(summary), |row, cost| {
                 row.tooltip(ui::tooltip(cost, None))
             })
             .child(div().flex_1())
             .child(review)
-            .child(rollback);
+            .children(rollback);
         let section = |label: SharedString, files: Vec<(usize, &TurnFile)>| {
             (!files.is_empty()).then(|| {
                 div()
@@ -4245,6 +4345,7 @@ pub(crate) fn group_summary(entries: &[&Entry]) -> String {
     let mut streaming = false;
     let mut files: HashSet<&Path> = HashSet::new();
     let (mut searches, mut web, mut pages, mut tasks, mut tools) = (0, 0, 0, 0, 0);
+    let mut single_flux_tool: Option<&str> = None;
     for entry in entries {
         match &entry.kind {
             EntryKind::Thinking {
@@ -4268,7 +4369,18 @@ pub(crate) fn group_summary(entries: &[&Entry]) -> String {
                 ToolCall::TaskCreate { .. }
                 | ToolCall::TaskUpdate { .. }
                 | ToolCall::TodoWrite { .. } => tasks += 1,
-                _ => tools += 1,
+                _ => {
+                    tools += 1;
+                    if let Some(short) = tool
+                        .name
+                        .strip_prefix("mcp__flux__")
+                        .or_else(|| tool.name.strip_prefix("mcp_flux_"))
+                    {
+                        single_flux_tool = if tools == 1 { Some(short) } else { None };
+                    } else {
+                        single_flux_tool = None;
+                    }
+                }
             },
             _ => {}
         }
@@ -4300,7 +4412,9 @@ pub(crate) fn group_summary(entries: &[&Entry]) -> String {
     if tasks > 0 {
         parts.push(tr("updated the tasks").to_string());
     }
-    if tools > 0 {
+    if let Some(short) = single_flux_tool {
+        parts.push(trf("called flux:{0}", &[&short]));
+    } else if tools > 0 {
         parts.push(trn(tools, "used {n} tool", "used {n} tools"));
     }
     capitalized(&parts.join(" · "))
@@ -4494,12 +4608,13 @@ impl CallPath for ToolEntry {
 
 // --- Small elements ---
 
-/// Claude's avatar: its spark on a circle of its own orange (the author: unmistakably Claude),
-/// a shade deeper towards the corner.
-fn avatar(ui: UiColors) -> AnyElement {
+/// The session's agent avatar: its glyph on a circle of its brand color, slightly deeper toward
+/// the bottom-right corner.
+fn avatar(descriptor: &flux_agent::AgentDescriptor, ui: UiColors) -> AnyElement {
+    let brand = crate::icons::agent_brand_color(descriptor.brand_color);
     let deeper = gpui::Hsla {
-        l: (ui.claude.l - 0.08).max(0.),
-        ..ui.claude
+        l: (brand.l - 0.08).max(0.),
+        ..brand
     };
     div()
         .size(px(AVATAR))
@@ -4509,16 +4624,16 @@ fn avatar(ui: UiColors) -> AnyElement {
         .justify_center()
         .bg(linear_gradient(
             135.,
-            linear_color_stop(ui.claude, 0.),
+            linear_color_stop(brand, 0.),
             linear_color_stop(deeper, 1.),
         ))
         .shadow(vec![BoxShadow {
-            color: UiColors::tint(ui.claude, 0.35),
+            color: UiColors::tint(brand, 0.35),
             offset: point(px(0.), px(2.)),
             blur_radius: px(8.),
             spread_radius: px(0.),
         }])
-        .child(icon(IconName::Claude, ui.on_accent).size(px(14.)))
+        .child(crate::icons::agent_icon(descriptor, ui.on_accent, 14.))
         .into_any_element()
 }
 
@@ -4649,22 +4764,6 @@ fn copy_icon(copied: bool, size: f32, idle: Hsla, done: Hsla) -> AnyElement {
             ),
         ))
         .into_any_element()
-}
-
-/// A link in the accent color (a card's action).
-fn link(
-    id: impl Into<gpui::ElementId>,
-    label: impl Into<SharedString>,
-    ui: UiColors,
-) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex_none()
-        .text_size(px(theme::TEXT_SM))
-        .text_color(ui.accent_text)
-        .cursor_pointer()
-        .hover(|style| style.underline())
-        .child(label.into())
 }
 
 /// A pulsing dot: something runs. With animations off it shows steady.
@@ -4866,7 +4965,11 @@ fn callout_box(
 
 /// The line under the conversation while Claude works: what it does, for how long, Esc to stop;
 /// while a question waits — that it waits for the user. It keeps to Claude's side of the column.
-fn activity_line(model: &Session, ui: UiColors) -> Option<AnyElement> {
+fn activity_line(
+    model: &Session,
+    descriptor: &flux_agent::AgentDescriptor,
+    ui: UiColors,
+) -> Option<AnyElement> {
     let row = || {
         div()
             .flex_1()
@@ -4914,7 +5017,7 @@ fn activity_line(model: &Session, ui: UiColors) -> Option<AnyElement> {
             ),
         Status::Starting if !model.entries.is_empty() => row()
             .child(pulse("claude-starting", ui))
-            .child(tr("Starting Claude…")),
+            .child(trf("Starting {0}…", &[&descriptor.name])),
         _ => return None,
     };
     Some(
@@ -5030,7 +5133,11 @@ fn activity_label(activity: &Activity, model: &Session) -> (String, Option<u64>)
 }
 
 /// An empty session: what to ask, and how.
-fn empty_state(starting: bool, ui: UiColors) -> AnyElement {
+fn empty_state(
+    descriptor: &flux_agent::AgentDescriptor,
+    starting: bool,
+    ui: UiColors,
+) -> AnyElement {
     let tip = |keys: AnyElement, text: &str| {
         div()
             .flex()
@@ -5056,21 +5163,19 @@ fn empty_state(starting: bool, ui: UiColors) -> AnyElement {
         .gap(px(14.))
         .px(px(24.))
         .text_size(px(theme::TEXT_SM))
-        .child(
-            icon(
-                IconName::Claude,
-                if starting { ui.dim } else { ui.accent_text },
-            )
-            .size(px(28.)),
-        )
+        .child(if starting {
+            crate::icons::agent_icon(descriptor, ui.dim, 28.).into_any_element()
+        } else {
+            crate::icons::agent_brand_icon(descriptor, 28.)
+        })
         .child(
             div()
                 .text_size(px(theme::TEXT_LG))
                 .text_color(ui.foreground)
                 .child(if starting {
-                    tr("Starting Claude…")
+                    trf("Starting {0}…", &[&descriptor.name])
                 } else {
-                    tr("Ask Claude about this project")
+                    trf("Ask {0} about this project", &[&descriptor.name])
                 }),
         )
         .child(

@@ -13,6 +13,7 @@
 #[derive(Debug, Clone, PartialEq)]
 pub struct Leftover {
     pub pid: i32,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub name: String,
     /// When it started (seconds, microseconds): the pid is checked again before a signal, it may have
     /// been reused.
@@ -20,8 +21,15 @@ pub struct Leftover {
 }
 
 /// The processes of Flux's coalition whose parent is launchd, Flux itself excepted.
+///
+/// Only runs when Flux is launched from a `.app` bundle (which has its own LaunchServices
+/// coalition); a standalone binary started from a terminal shares the terminal's coalition and
+/// must not enumerate or terminate unrelated daemons.
 #[cfg(target_os = "macos")]
 pub fn detached() -> Vec<Leftover> {
+    if !in_app_bundle() {
+        return Vec::new();
+    }
     let me = std::process::id() as i32;
     let Some(coalition) = coalition_of(me) else {
         return Vec::new();
@@ -34,6 +42,13 @@ pub fn detached() -> Vec<Leftover> {
         .filter(|(_, parent)| *parent == 1)
         .map(|(leftover, _)| leftover)
         .collect()
+}
+
+#[cfg(target_os = "macos")]
+fn in_app_bundle() -> bool {
+    std::env::current_exe()
+        .ok()
+        .is_some_and(|path| path.to_string_lossy().contains(".app/Contents/MacOS/"))
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -58,14 +73,6 @@ pub fn terminate(leftovers: &[Leftover]) {
 /// Elsewhere none are found ([`detached`]).
 #[cfg(not(target_os = "macos"))]
 pub fn terminate(_leftovers: &[Leftover]) {}
-
-/// The process names, for a dialog.
-pub fn names(leftovers: &[Leftover]) -> Vec<String> {
-    leftovers
-        .iter()
-        .map(|leftover| leftover.name.clone())
-        .collect()
-}
 
 /// `proc_pidinfo` flavor `PROC_PIDCOALITIONINFO` (`sys/proc_info.h` of xnu, not in the SDK's
 /// headers): the ids of the coalitions the process belongs to, by coalition type.

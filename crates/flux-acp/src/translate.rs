@@ -69,6 +69,8 @@ pub struct AcpTranslator {
     /// Read-only Flux MCP tool names (bare names without `mcp_flux_` prefix) that should be
     /// auto-approved on `session/request_permission`.
     read_only_flux_tools: HashSet<String>,
+    /// Full-autopilot bypass mode: auto-approve tool and edit permission requests without asking.
+    bypass_permissions: bool,
     /// Active pending `session/request_permission` requests keyed by synthetic request ID.
     permissions: HashMap<String, PendingPermission>,
     /// Active pending `elicitation/create` requests keyed by synthetic request ID.
@@ -89,6 +91,14 @@ impl AcpTranslator {
             read_only_flux_tools,
             ..Self::default()
         }
+    }
+
+    pub fn set_bypass_permissions(&mut self, on: bool) {
+        self.bypass_permissions = on;
+    }
+
+    pub fn bypass_permissions(&self) -> bool {
+        self.bypass_permissions
     }
 
     /// Translates `initialize` + `session/new|load|resume` into [`AgentEvent::Ready`].
@@ -250,15 +260,9 @@ impl AcpTranslator {
                 }
             }
             "session_info_update" => {
-                if let Some(title) = update["title"]
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                {
-                    vec![AgentEvent::TitleUpdated(title.to_string())]
-                } else {
-                    Vec::new()
-                }
+                // Do not let the agent auto-rename sessions behind the user's back; Flux keeps
+                // the title derived from the user's prompt or explicit rename.
+                Vec::new()
             }
             "available_commands_update" => {
                 vec![AgentEvent::CommandsUpdated(parse_available_commands(
@@ -327,6 +331,10 @@ impl AcpTranslator {
     }
 
     fn translate_config_delta(&mut self, mut parsed: ParsedConfig) -> Vec<AgentEvent> {
+        // Preserve local `bypass-permissions` mode against server config echoes.
+        if self.bypass_permissions {
+            parsed.current_mode = Some(crate::protocol::BYPASS_PERMISSIONS_MODE_ID.to_string());
+        }
         // `config_option_update` does not repeat `models.availableModels`, so preserve per-model
         // effort lists from the initial `session/new` / `session/load` response when model IDs match.
         if !self.last_config.models.is_empty() && !parsed.models.is_empty() {
@@ -428,6 +436,16 @@ impl AcpTranslator {
         let tool_call = &params["toolCall"];
         let options = parse_permission_options(&params["options"]);
         let raw_name = tool_name(tool_call);
+
+        // Full autopilot (`Bypass permissions`): auto-approve tool/edit permission requests.
+        if self.bypass_permissions
+            && let Some(allow) = pick_allow_option(&options, false)
+        {
+            return RequestAction::AutoRespond {
+                rpc_id,
+                result: crate::protocol::permission_selected_response(&allow.option_id),
+            };
+        }
 
         // `agy acp` requests permission even for read-only MCP tools (`PROTOCOL.md` §7).
         // Auto-approve our own read-only `mcp_flux_*` tools transparently.
@@ -1393,7 +1411,14 @@ mod tests {
         assert_eq!(session.info.version.as_deref(), Some("1.5.20"));
         assert_eq!(session.info.tier.as_deref(), Some("Google AI Pro"));
         assert!(!session.models.is_empty());
-        assert_eq!(session.info.available_modes.len(), 4);
+        assert_eq!(session.info.available_modes.len(), 5);
+        assert!(
+            session
+                .info
+                .available_modes
+                .iter()
+                .any(|m| m.role == flux_agent::ModeRole::BypassPermissions)
+        );
         assert_eq!(session.commands.len(), 13);
         assert!(session.context.is_some());
     }

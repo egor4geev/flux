@@ -249,6 +249,10 @@ const WINDOWS_WORDS: &[(&str, &str)] = &[
         "Files Claude created are moved to the Recycle Bin.",
     ),
     (
+        "Files {0} created are moved to the Trash.",
+        "Files {0} created are moved to the Recycle Bin.",
+    ),
+    (
         "Its transcript goes to the Trash.",
         "Its transcript goes to the Recycle Bin.",
     ),
