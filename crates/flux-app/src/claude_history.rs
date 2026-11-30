@@ -246,15 +246,17 @@ impl PickerDelegate for HistoryDelegate {
             });
         let agent_glyph = crate::agent_registry::descriptor(session.agent_id.as_str(), cx)
             .map(|desc| {
-                let color = if open || selected {
-                    crate::icons::agent_brand_color(desc.brand_color)
-                } else {
-                    ui.dim
-                };
-                crate::icons::agent_icon(&desc, color, 14.)
+                div()
+                    .flex_none()
+                    .when(!(open || selected), |d| d.opacity(0.65))
+                    .child(crate::icons::agent_brand_icon(&desc, 14.))
+                    .into_any_element()
             })
             .unwrap_or_else(|| {
-                icon(IconName::Agents, if open { ui.accent_text } else { ui.dim }).size(px(14.))
+                icon(IconName::Agents, if open { ui.accent_text } else { ui.dim })
+                    .size(px(14.))
+                    .flex_none()
+                    .into_any_element()
             });
         div()
             .group("history-row")
@@ -263,7 +265,7 @@ impl PickerDelegate for HistoryDelegate {
             .flex()
             .items_center()
             .gap_2()
-            .child(agent_glyph.flex_none())
+            .child(agent_glyph)
             .child(
                 div()
                     .min_w(px(96.))

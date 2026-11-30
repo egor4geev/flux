@@ -9201,11 +9201,6 @@ impl Workspace {
             title: title.clone(),
         };
         let (activate, middle_close) = (chat.clone(), chat.clone());
-        let glyph_color = if active {
-            crate::icons::agent_brand_color(desc.brand_color)
-        } else {
-            ui.dim
-        };
         let draft_badge = is_draft.then(|| {
             div()
                 .flex_none()
@@ -9281,7 +9276,11 @@ impl Workspace {
             .child(if active {
                 crate::icons::agent_brand_icon(&desc, 14.)
             } else {
-                crate::icons::agent_icon(&desc, glyph_color, 14.).into_any_element()
+                div()
+                    .flex_none()
+                    .opacity(0.7)
+                    .child(crate::icons::agent_brand_icon(&desc, 14.))
+                    .into_any_element()
             })
             .child(label(&title))
             .children(draft_badge)

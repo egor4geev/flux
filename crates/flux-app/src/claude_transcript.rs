@@ -4609,8 +4609,12 @@ impl CallPath for ToolEntry {
 // --- Small elements ---
 
 /// The session's agent avatar: its glyph on a circle of its brand color, slightly deeper toward
-/// the bottom-right corner.
+/// the bottom-right corner (or a tinted circular badge with the full-color brand mark for Gemini).
 fn avatar(descriptor: &flux_agent::AgentDescriptor, ui: UiColors) -> AnyElement {
+    if matches!(descriptor.icon, flux_agent::AgentIcon::Gemini) {
+        return crate::icons::agent_avatar_tile(descriptor, AVATAR, 15., AVATAR / 2.)
+            .into_any_element();
+    }
     let brand = crate::icons::agent_brand_color(descriptor.brand_color);
     let deeper = gpui::Hsla {
         l: (brand.l - 0.08).max(0.),
@@ -5164,7 +5168,10 @@ fn empty_state(
         .px(px(24.))
         .text_size(px(theme::TEXT_SM))
         .child(if starting {
-            crate::icons::agent_icon(descriptor, ui.dim, 28.).into_any_element()
+            div()
+                .opacity(0.55)
+                .child(crate::icons::agent_brand_icon(descriptor, 28.))
+                .into_any_element()
         } else {
             crate::icons::agent_brand_icon(descriptor, 28.)
         })
