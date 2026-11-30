@@ -16,7 +16,7 @@ use gpui::{
     div, prelude::*, px,
 };
 
-use flux_claude::{Session, Status, UserInput};
+use flux_agent::{Session, Status, UserInput};
 
 use crate::claude_agent_view::{self, AgentView};
 use crate::claude_cards::{self, CardsState};
@@ -303,7 +303,7 @@ fn next_tick(status: &Status) -> Duration {
 /// What the cards need of the session: everything but the conversation. Copying a long
 /// conversation (tool results hold whole files) on every frame would be too slow.
 fn without_entries(model: &Session) -> Session {
-    let mut light = Session::new(model.info.cwd.clone());
+    let mut light = Session::new(model.info.agent_id.clone(), model.info.cwd.clone());
     light.info = model.info.clone();
     light.status = model.status.clone();
     light.pending = model.pending.clone();

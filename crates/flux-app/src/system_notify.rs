@@ -13,7 +13,7 @@
 use futures::StreamExt;
 use gpui::{App, Entity, EntityId};
 
-use flux_claude::{EntryKind, Session};
+use flux_agent::{EntryKind, Session};
 
 use crate::claude_session::ClaudeSession;
 use crate::claude_status::{self, GlanceState};
@@ -498,7 +498,7 @@ mod platform {
 mod tests {
     use std::path::PathBuf;
 
-    use flux_claude::Entry;
+    use flux_agent::{AgentId, Entry};
 
     use super::*;
 
@@ -523,7 +523,7 @@ mod tests {
 
     #[test]
     fn the_done_notification_says_the_answer_s_first_line() {
-        let mut model = Session::new(PathBuf::from("/project"));
+        let mut model = Session::new(AgentId::from("claude"), PathBuf::from("/project"));
         model.entries = vec![text(1, "## Fixed\n\nThe test passes now.")];
         assert_eq!(last_answer(&model).as_deref(), Some("Fixed"));
         model.entries.push(text(2, "\n  All green.  \nMore."));

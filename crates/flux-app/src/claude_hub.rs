@@ -23,10 +23,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant, SystemTime};
 
-use flux_claude::{
-    Answer, Cli, EntryId, EntryKind, HostRequest, ImageAttachment, LaunchOptions, LimitStatus,
-    Notice, Pending, PendingKind, PermissionMode, Process, RateLimits, SavedSession, Session,
-    Status, ToolEntry, UserInput,
+use flux_agent::{
+    Answer, EntryId, EntryKind, ImageAttachment, LimitStatus, ModeRole, Notice, Pending,
+    PendingKind, RateLimits, SavedSession, Session, Status, ToolEntry, UserInput,
 };
 use flux_plugin::claude_remote::{
     self as remote, AwakeMode, Limits, NewSession, PermissionRequest, RegionState, RemoteAnswer,
@@ -34,9 +33,7 @@ use flux_plugin::claude_remote::{
     RemoteSession, RemoteSteps, RequestKind, RollbackCheck, SessionState, TranscriptItem, TurnFile,
     TurnSummary,
 };
-use gpui::{
-    App, AppContext, AsyncApp, Context, Entity, EntityId, Global, Subscription, Task, WeakEntity,
-};
+use gpui::{App, AppContext, Context, Entity, EntityId, Global, Subscription, Task, WeakEntity};
 
 use crate::claude::{self, ClaudeStore, ClaudeStoreEvent, CliState, ConsoleItem, LatestLimits};
 use crate::claude_console::SessionRef;
@@ -53,11 +50,6 @@ const TEXT_PACE: Duration = Duration::from_millis(250);
 /// they change with no session of Flux running (Claude elsewhere, a window that reset), and a
 /// session reports them only when a share moves.
 const LIMITS_FRESH: Duration = Duration::from_secs(60);
-/// How long the probe of the limits waits for the CLI, and how often it asks again while the CLI
-/// hasn't fetched them yet (it answers `rate_limits: null` right after it starts).
-const PROBE_WAIT: Duration = Duration::from_secs(20);
-const PROBE_ATTEMPTS: usize = 4;
-const PROBE_RETRY: Duration = Duration::from_secs(3);
 /// An edit's diff in a request, at most: a phone shows the start, the chat has the rest.
 const REQUEST_DIFF_LINES: usize = 40;
 /// A picture larger than this isn't sent (as the chat's field: the CLI scales the rest).
@@ -331,7 +323,7 @@ impl ClaudeHub {
             // redraw): a new one goes at once.
             SessionEvent::Changed => {
                 self.stream(key, cx);
-                let mode = remote_mode(session.read(cx).model().info.permission_mode);
+                let mode = remote_mode(session.read(cx).model().info.current_mode_role());
                 let posted = self.posted.get(&id).map(|(_, posted)| posted.mode);
                 if posted.is_none_or(|posted| posted == mode) {
                     return;
@@ -462,14 +454,14 @@ impl ClaudeHub {
             project: model.info.cwd.to_string_lossy().into_owned(),
             title: model.info.title.clone().unwrap_or_default(),
             state: match model.status {
+                Status::Draft | Status::Idle => SessionState::Idle,
                 Status::Starting => SessionState::Starting,
                 Status::Working { .. } => SessionState::Working,
                 Status::WaitingForUser => SessionState::Waiting,
-                Status::Idle => SessionState::Idle,
                 Status::Exited { .. } => SessionState::Unloaded,
             },
             activity: crate::claude_status::activity(model),
-            mode: remote_mode(model.info.permission_mode),
+            mode: remote_mode(model.info.current_mode_role()),
             window,
             updated,
             request,
@@ -722,16 +714,16 @@ impl ClaudeHub {
         if self.probe.is_some() {
             return;
         }
-        let cli = self
-            .live_stores()
-            .iter()
-            .find_map(|store| match store.read(cx).cli() {
-                CliState::Ready { cli, .. } => Some(cli.clone()),
-                _ => None,
-            });
-        let Some(cli) = cli else {
+        let factory = self.live_stores().iter().find_map(|store| {
+            let store = store.read(cx);
+            (store.is_ready() && store.factory().capabilities().rate_limits)
+                .then(|| store.factory().clone())
+        });
+        let Some(factory) = factory else {
             return self.probed(Err("Claude Code isn't ready".into()), cx);
         };
+        let agent_settings =
+            crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
         // Nothing goes to Anthropic unless the country check allows it.
         self.probe = Some(Task::ready(()));
         region_guard::when_allowed(cx, move |outcome, cx| {
@@ -741,7 +733,17 @@ impl ClaudeHub {
             hub.update(cx, |hub, cx| match outcome {
                 Ok(()) => {
                     hub.probe = Some(cx.spawn(async move |hub, cx| {
-                        let limits = probe_limits(cli, cx).await;
+                        let limits = cx
+                            .background_spawn(async move {
+                                match factory.fetch_limits(&agent_settings) {
+                                    Ok(Some(limits)) => Ok(limits),
+                                    Ok(None) => {
+                                        Err("Claude Code doesn't know the limits yet".to_string())
+                                    }
+                                    Err(err) => Err(err.to_string()),
+                                }
+                            })
+                            .await;
                         hub.update(cx, |hub, cx| hub.probed(limits, cx)).ok();
                     }))
                 }
@@ -835,13 +837,18 @@ impl ClaudeHub {
             }
             // Read from its transcript file, in the background.
             Some(Found::Unloaded(saved, store)) => {
-                let cwd = store
-                    .read(cx)
-                    .root()
-                    .map(Path::to_path_buf)
-                    .unwrap_or_default();
+                let (factory, cwd, agent_settings) = {
+                    let store = store.read(cx);
+                    let factory = store.factory().clone();
+                    let cwd = store.root().map(Path::to_path_buf).unwrap_or_default();
+                    let agent_settings =
+                        crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
+                    (factory, cwd, agent_settings)
+                };
+                let saved_id = saved.id.clone();
                 let read = cx.background_spawn(async move {
-                    flux_claude::transcript::load(&saved.path, cwd)
+                    factory
+                        .load_session(&agent_settings, &cwd, &saved_id)
                         .map(|model| transcript_items(&model.entries, count))
                         .map_err(|err| err.to_string())
                 });
@@ -909,10 +916,9 @@ impl ClaudeHub {
         mode: RemoteMode,
         cx: &mut Context<Self>,
     ) -> Result<RemoteReply, String> {
-        let mode =
-            permission_mode(mode).ok_or_else(|| "This mode isn't set remotely".to_string())?;
+        let role = mode_role(mode).ok_or_else(|| "This mode isn't set remotely".to_string())?;
         let session = self.live_or_resume(id, cx)?;
-        session.update(cx, |session, cx| session.set_permission_mode(mode, cx));
+        session.update(cx, |session, cx| session.set_mode_role(role, cx));
         Ok(RemoteReply::Done)
     }
 
@@ -1109,7 +1115,7 @@ fn start_new(
             return;
         }
     };
-    let mode = permission_mode(new.mode);
+    let mode = mode_role(new.mode);
     let Some(session) = store.update(cx, |store, cx| store.remote_session(None, mode, cx)) else {
         let _ = reply.send(RemoteReply::Failed("Claude Code isn't ready".into()));
         return;
@@ -1166,23 +1172,23 @@ fn relative(path: &Path, root: &Path) -> String {
         .into_owned()
 }
 
-fn remote_mode(mode: PermissionMode) -> RemoteMode {
-    match mode {
-        PermissionMode::Default => RemoteMode::Ask,
-        PermissionMode::AcceptEdits => RemoteMode::AcceptEdits,
-        PermissionMode::Plan => RemoteMode::Plan,
-        PermissionMode::BypassPermissions => RemoteMode::Bypass,
-        PermissionMode::DontAsk | PermissionMode::Auto => RemoteMode::Other,
+fn remote_mode(role: ModeRole) -> RemoteMode {
+    match role {
+        ModeRole::Default => RemoteMode::Ask,
+        ModeRole::AcceptEdits => RemoteMode::AcceptEdits,
+        ModeRole::Plan => RemoteMode::Plan,
+        ModeRole::BypassPermissions => RemoteMode::Bypass,
+        ModeRole::DontAsk | ModeRole::Auto | ModeRole::Custom => RemoteMode::Other,
     }
 }
 
-/// The CLI's mode of a plugin's; `Other` isn't set remotely.
-fn permission_mode(mode: RemoteMode) -> Option<PermissionMode> {
+/// The agent mode role of a plugin's remote mode; `Other` isn't set remotely.
+fn mode_role(mode: RemoteMode) -> Option<ModeRole> {
     match mode {
-        RemoteMode::Ask => Some(PermissionMode::Default),
-        RemoteMode::AcceptEdits => Some(PermissionMode::AcceptEdits),
-        RemoteMode::Plan => Some(PermissionMode::Plan),
-        RemoteMode::Bypass => Some(PermissionMode::BypassPermissions),
+        RemoteMode::Ask => Some(ModeRole::Default),
+        RemoteMode::AcceptEdits => Some(ModeRole::AcceptEdits),
+        RemoteMode::Plan => Some(ModeRole::Plan),
+        RemoteMode::Bypass => Some(ModeRole::BypassPermissions),
         RemoteMode::Other => None,
     }
 }
@@ -1474,7 +1480,7 @@ fn group_steps(
 ) -> Option<(EntryId, RemoteSteps)> {
     let entries = &model.entries;
     let tools = session.plugin_tools();
-    let owner = |entry: &flux_claude::Entry| match &entry.kind {
+    let owner = |entry: &flux_agent::Entry| match &entry.kind {
         EntryKind::Tool(tool) => tools.of_step(&tool.name).map(|tool| tool.plugin.clone()),
         _ => None,
     };
@@ -1493,7 +1499,7 @@ fn group_steps(
             .filter_map(span)
             .find(|(start, _)| entries[*start].id == at)?,
     };
-    let group: Vec<&flux_claude::Entry> = entries[start..end].iter().collect();
+    let group: Vec<&flux_agent::Entry> = entries[start..end].iter().collect();
     let lines: Vec<String> = group
         .iter()
         .filter_map(|entry| match &entry.kind {
@@ -1516,7 +1522,7 @@ fn group_steps(
 }
 
 /// A step as the chat's row says it: «Read src/config.rs».
-fn step_line(tool: &ToolEntry, root: &Path, tasks: &[flux_claude::TaskItem]) -> String {
+fn step_line(tool: &ToolEntry, root: &Path, tasks: &[flux_agent::TaskItem]) -> String {
     let summary = crate::claude_transcript::tool_summary(tool, root, tasks);
     let mut line = summary.title.to_string();
     if !summary.detail.is_empty() {
@@ -1531,7 +1537,7 @@ fn step_line(tool: &ToolEntry, root: &Path, tasks: &[flux_claude::TaskItem]) -> 
 }
 
 /// The last `count` messages of the conversation, the user's and Claude's, as Markdown.
-fn transcript_items(entries: &[flux_claude::Entry], count: usize) -> Vec<TranscriptItem> {
+fn transcript_items(entries: &[flux_agent::Entry], count: usize) -> Vec<TranscriptItem> {
     let mut items: Vec<TranscriptItem> = entries
         .iter()
         .filter_map(|entry| match &entry.kind {
@@ -1576,7 +1582,7 @@ fn read_image(path: &Path) -> Result<ImageAttachment, String> {
 }
 
 pub(crate) fn remote_limits(limits: &RateLimits) -> Limits {
-    let window = |window: &Option<flux_claude::LimitWindow>| {
+    let window = |window: &Option<flux_agent::LimitWindow>| {
         window.map(|window| {
             (
                 crate::claude::percent(window.utilization).min(100) as u8,
@@ -1641,43 +1647,6 @@ fn projects(cx: &App) -> Vec<RemoteProject> {
     list
 }
 
-/// Asks the CLI for the limits without a session: a short process in host mode — `initialize`,
-/// then `get_usage` (again while it says it has none yet) — and no model turn.
-async fn probe_limits(cli: Cli, cx: &mut AsyncApp) -> Result<RateLimits, String> {
-    let cwd = flux_platform::paths::home().unwrap_or_else(std::env::temp_dir);
-    let options = LaunchOptions {
-        cwd,
-        ..LaunchOptions::default()
-    };
-    let (process, _events) = Process::spawn(&cli, &options).map_err(|err| err.to_string())?;
-    let ask = async {
-        process
-            .request(&HostRequest::Initialize(serde_json::json!({})))
-            .await
-            .map_err(|_| "Claude Code stopped".to_string())??;
-        for attempt in 0..PROBE_ATTEMPTS {
-            if attempt > 0 {
-                cx.background_executor().timer(PROBE_RETRY).await;
-            }
-            let response = process
-                .request(&HostRequest::GetUsage)
-                .await
-                .map_err(|_| "Claude Code stopped".to_string())??;
-            if let Some(limits) = RateLimits::from_usage(&response) {
-                return Ok(limits);
-            }
-        }
-        Err("Claude Code doesn't know the limits yet".to_string())
-    };
-    let timeout = cx.background_executor().timer(PROBE_WAIT);
-    let result = futures::select_biased! {
-        result = futures::FutureExt::fuse(Box::pin(ask)) => result,
-        _ = futures::FutureExt::fuse(timeout) => Err("Claude Code didn't answer".to_string()),
-    };
-    process.close();
-    result
-}
-
 // --- Scenarios ---
 
 /// `FLUX_HUB_LOG=<file>`: every event the hub posts, a line each after the milliseconds since the
@@ -1718,7 +1687,7 @@ pub(crate) fn scenario_call(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flux_claude::session::{Question, QuestionOption};
+    use flux_agent::session::{Question, QuestionOption};
     use serde_json::json;
 
     fn pending(tool: &str, kind: PendingKind, suggestions: Vec<serde_json::Value>) -> Pending {
@@ -1731,6 +1700,7 @@ mod tests {
             input: json!({ "command": "git push", "description": "Push" }),
             kind,
             suggestions,
+            permission_options: Vec::new(),
             blocked_path: None,
             reason: None,
             default_to_no: false,
@@ -1801,11 +1771,13 @@ mod tests {
             header: "Pick".into(),
             options: vec![
                 QuestionOption {
+                    value: "A".into(),
                     label: "A".into(),
                     description: String::new(),
                     preview: None,
                 },
                 QuestionOption {
+                    value: "B".into(),
                     label: "B".into(),
                     description: String::new(),
                     preview: None,
@@ -1848,10 +1820,10 @@ mod tests {
             RemoteMode::Plan,
             RemoteMode::Bypass,
         ] {
-            assert_eq!(remote_mode(permission_mode(mode).unwrap()), mode);
+            assert_eq!(remote_mode(mode_role(mode).unwrap()), mode);
         }
-        assert_eq!(permission_mode(RemoteMode::Other), None);
-        assert_eq!(remote_mode(PermissionMode::DontAsk), RemoteMode::Other);
+        assert_eq!(mode_role(RemoteMode::Other), None);
+        assert_eq!(remote_mode(ModeRole::DontAsk), RemoteMode::Other);
     }
 
     #[test]
@@ -1868,11 +1840,12 @@ mod tests {
         let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_900_000_000);
         let limits = RateLimits {
             status: LimitStatus::Rejected,
-            five_hour: Some(flux_claude::LimitWindow {
+            five_hour: Some(flux_agent::LimitWindow {
                 utilization: 0.494,
                 resets_at: at,
             }),
             seven_day: None,
+            groups: Vec::new(),
         };
         assert_eq!(
             remote_limits(&limits),

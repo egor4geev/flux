@@ -1,5 +1,5 @@
 //! The country check of Claude (part «Флаг страны», wiki ADR-041). Flux finds out the country of
-//! the public IP address ([`flux_claude::region`]) and keeps Claude's requests from leaving while
+//! the public IP address ([`flux_agent::region`]) and keeps Claude's requests from leaving while
 //! it is on the user's list (Settings → Claude Code → Country Check; Russia by default) or can't be
 //! told. The flag shows in the status bar and the console ([`crate::region_status`]). When the
 //! country becomes a blocked one, everything of Claude stops at once: the sessions kill their
@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, AppContext as _, Context, Entity, EntityId, EventEmitter, Global, Task, actions};
 
-use flux_claude::region::{self, Location};
+use flux_agent::region::{self, Location, RouteKey};
 
 use crate::i18n::{tr, trf};
 use crate::notification_center::NotificationGroup;
@@ -288,7 +288,7 @@ pub fn notification(refusal: &Refusal) -> Notification {
         .group(NotificationGroup::Claude)
 }
 
-/// A flag for a `claude -p` run ([`flux_claude::Cli::ask`]): set — and the run killed — when
+/// A flag for a one-shot agent run ([`flux_agent::AgentFactory::ask`]): set — and the run killed — when
 /// Claude becomes blocked.
 pub fn stop_flag(cx: &mut App) -> Arc<AtomicBool> {
     let flag = Arc::new(AtomicBool::new(false));
@@ -450,11 +450,20 @@ impl RegionGuard {
         }
         self.generation += 1;
         let generation = self.generation;
+        let factory = crate::agent_registry::default_factory(cx);
+        let agent_settings =
+            crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
         self.check = Some(cx.spawn(async move |this, cx| {
-            let mut result = cx.background_spawn(async { locate() }).await;
+            let route = factory.effective_route(&agent_settings);
+            let mut result = cx
+                .background_spawn({
+                    let route = route.clone();
+                    async move { locate(&route) }
+                })
+                .await;
             if result.is_err() {
                 cx.background_executor().timer(RETRY).await;
-                result = cx.background_spawn(async { locate() }).await;
+                result = cx.background_spawn(async move { locate(&route) }).await;
             }
             this.update(cx, |this, cx| {
                 if this.generation == generation {
@@ -588,8 +597,8 @@ impl RegionGuard {
 static OVERRIDE: Mutex<Option<String>> = Mutex::new(None);
 
 /// Where the network sees this computer: what a scenario or `FLUX_REGION_FILE` says, else the
-/// services of [`flux_claude::region`] through the proxy `claude` uses. Blocks.
-fn locate() -> Result<Location, String> {
+/// services of [`flux_agent::region`] through `route`. Blocks.
+fn locate(route: &RouteKey) -> Result<Location, String> {
     let set = OVERRIDE
         .lock()
         .unwrap_or_else(|err| err.into_inner())
@@ -604,7 +613,7 @@ fn locate() -> Result<Location, String> {
     if std::env::var_os("FLUX_SCENARIO").is_some() {
         return pretend("FI 203.0.113.7");
     }
-    region::detect(region::claude_proxy().as_deref())
+    region::detect(route)
 }
 
 /// A country as scenarios give it: "FI", "RU 203.0.113.7"; anything else — the check failed.

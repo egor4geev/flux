@@ -35,14 +35,15 @@ pub use factory::{
 pub use mcp::{McpReply, McpServer, ToolOutput, ToolSpec};
 pub use region::{Location, RouteKey};
 pub use session::{
-    Activity, Answer, Change, ChangedFile, Entry, EntryId, EntryKind, FileRestore, Notice, Pending,
-    PendingKind, PermissionOption, PermissionOptionKind, Question, QuestionOption, SavedSession,
-    Session, SessionInfo, ShellEntry, ShellState, Status, TaskItem, TaskProgress, TaskStatus,
-    ToolCall, ToolEntry, ToolResult, ToolState, TurnFile, TurnSummary, UserEntry,
+    Activity, Answer, Change, ChangedFile, Entry, EntryId, EntryKind, FileDiff, FileRestore,
+    Notice, Pending, PendingKind, PermissionOption, PermissionOptionKind, Question, QuestionOption,
+    SavedSession, Session, SessionInfo, ShellEntry, ShellState, Status, TaskItem, TaskProgress,
+    TaskStatus, ToolCall, ToolEntry, ToolResult, ToolState, TurnFile, TurnSummary, UserEntry,
 };
 pub use shell::{ShellCommand, ShellEvent};
 pub use types::{
     AgentDescriptor, AgentIcon, AgentId, BackgroundTask, Capabilities, ContextUsage, EffortOption,
-    ImageAttachment, InstallOption, LimitGroup, LimitStatus, LimitWindow, ModeOption, ModeRole,
-    ModelOption, Priority, RateLimits, SlashCommand, UserInput,
+    ImageAttachment, InstallOption, LimitGroup, LimitStatus, LimitWindow, MessageLifecycle,
+    ModeOption, ModeRole, ModelOption, Priority, RateLimits, SlashCommand, UserInput,
+    find_mode_by_role,
 };

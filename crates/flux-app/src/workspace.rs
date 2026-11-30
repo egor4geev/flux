@@ -8113,7 +8113,7 @@ impl Workspace {
                 let Some(pending) = session.read(cx).model().pending(request).cloned() else {
                     return;
                 };
-                let is_edit = matches!(pending.kind, flux_claude::PendingKind::Edit(_));
+                let is_edit = matches!(pending.kind, flux_agent::PendingKind::Edit(_));
                 if is_edit && crate::settings::claude(cx).diff_tabs {
                     crate::claude_diff::open(
                         self,
@@ -8130,11 +8130,11 @@ impl Workspace {
                 }
                 let title = session.read(cx).title();
                 let body = match &pending.kind {
-                    flux_claude::PendingKind::Questions(questions) => questions
+                    flux_agent::PendingKind::Questions(questions) => questions
                         .first()
                         .map(|question| question.question.clone())
                         .unwrap_or_default(),
-                    flux_claude::PendingKind::Plan { .. } => String::new(),
+                    flux_agent::PendingKind::Plan { .. } => String::new(),
                     _ => match &pending.description {
                         Some(description) => format!("{}: {description}", pending.display_name),
                         None => pending.display_name.clone(),
@@ -8414,9 +8414,23 @@ impl Workspace {
             ClaudeConsoleEvent::OpenInTerminal(target) => match target {
                 SessionRef::Live(session) => self.session_in_terminal(session.clone(), window, cx),
                 SessionRef::Saved(saved) => {
-                    if let Some(cli) = self.claude.read(cx).cli().cli().cloned() {
-                        let command = claude::resume_command(&cli, Some(&saved.id));
-                        self.claude_in_terminal(command, window, cx);
+                    let store = self.claude.read(cx);
+                    if store.cli().executable().is_some() {
+                        let factory = store.factory().clone();
+                        let cwd = store.root().map(Path::to_path_buf).unwrap_or_default();
+                        let settings = crate::agent_registry::agent_settings(
+                            factory.descriptor().id.as_str(),
+                            cx,
+                        );
+                        if let Some(cmd) =
+                            factory.terminal_resume_command(&settings, &cwd, Some(&saved.id))
+                        {
+                            self.claude_in_terminal(
+                                claude::format_terminal_command(&cmd),
+                                window,
+                                cx,
+                            );
+                        }
                     }
                 }
             },
@@ -8445,14 +8459,14 @@ impl Workspace {
         session: &Entity<crate::claude_session::ClaudeSession>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<(Entity<ClaudeChat>, flux_claude::EntryId)> {
+    ) -> Option<(Entity<ClaudeChat>, flux_agent::EntryId)> {
         let turn = session
             .read(cx)
             .model()
             .entries
             .iter()
             .rev()
-            .find(|entry| matches!(entry.kind, flux_claude::EntryKind::TurnEnd(_)))
+            .find(|entry| matches!(entry.kind, flux_agent::EntryKind::TurnEnd(_)))
             .map(|entry| entry.id)?;
         let chat = match self.claude_chat(session, cx) {
             Some(chat) => chat,
@@ -8700,7 +8714,7 @@ impl Workspace {
     /// request goes at once; while `claude` isn't ready, the console says why.
     pub(crate) fn ask_claude(
         &mut self,
-        input: flux_claude::UserInput,
+        input: flux_agent::UserInput,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Entity<crate::claude_session::ClaudeSession>> {
@@ -8952,26 +8966,42 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(cli) = self.claude.read(cx).cli().cli().cloned() else {
+        if self.claude.read(cx).cli().executable().is_none() {
+            return;
+        }
+        let (factory, cwd, id) = {
+            let session = session.read(cx);
+            (
+                session.factory().clone(),
+                session.model().info.cwd.clone(),
+                session.session_id().map(str::to_string),
+            )
+        };
+        let settings = crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
+        let Some(cmd) = factory.terminal_resume_command(&settings, &cwd, id.as_deref()) else {
             return;
         };
-        let id = session.read(cx).session_id().map(str::to_string);
         session.update(cx, |session, cx| {
             session.shutdown();
             cx.notify();
         });
         self.claude.update(cx, |_, cx| cx.notify());
-        let command = claude::resume_command(&cli, id.as_deref());
+        let command = claude::format_terminal_command(&cmd);
         self.claude_in_terminal(command, window, cx);
     }
 
     /// "Sign In": `claude auth login` in a new terminal (it opens the browser); Flux checks the
     /// sign-in until it is there.
     fn claude_sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(cli) = self.claude.read(cx).cli().cli().cloned() else {
+        if self.claude.read(cx).cli().executable().is_none() {
+            return self.claude.update(cx, |store, cx| store.check(cx));
+        }
+        let factory = self.claude.read(cx).factory().clone();
+        let settings = crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
+        let Some(cmd) = factory.login_command(&settings) else {
             return self.claude.update(cx, |store, cx| store.check(cx));
         };
-        let command = claude::terminal_command(&cli.path.to_string_lossy(), &["auth", "login"]);
+        let command = claude::format_terminal_command(&cmd);
         let this = cx.weak_entity();
         let handle = window.window_handle();
         // Part «Флаг страны»: signing in talks to Anthropic too.
@@ -9140,7 +9170,7 @@ impl Workspace {
         let target = store
             .sessions()
             .iter()
-            .find(|session| session.read(cx).model().status == flux_claude::Status::WaitingForUser)
+            .find(|session| session.read(cx).model().status == flux_agent::Status::WaitingForUser)
             .or_else(|| {
                 store
                     .sessions()

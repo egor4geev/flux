@@ -11,7 +11,7 @@
 
 use std::path::{Path, PathBuf};
 
-use flux_claude::UserInput;
+use flux_agent::UserInput;
 use gpui::{Action, App, Context, Div, Entity, InteractiveElement, Window, actions};
 
 use crate::claude;

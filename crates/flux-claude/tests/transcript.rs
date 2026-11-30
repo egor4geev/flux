@@ -143,7 +143,10 @@ fn tool_results_keep_their_structure_and_files_their_originals() {
 
 #[test]
 fn a_session_that_went_on_keeps_its_own_entries_after_the_saved_ones() {
-    let mut live = Session::new(PathBuf::from("/project/sample"));
+    let mut live = Session::new(
+        flux_agent::AgentId::from(flux_claude::AGENT_ID),
+        PathBuf::from("/project/sample"),
+    );
     live.push_user(
         Some("u-live".into()),
         &flux_claude::UserInput {
@@ -273,7 +276,7 @@ fn the_history_lists_sessions_from_their_head_and_tail() {
             ),
         ]
     );
-    assert!(sessions[0].size > 1_000_000);
+    assert!(sessions[0].size.unwrap_or(0) > 1_000_000);
     assert_eq!(transcript::list(projects.path(), Path::new("/nowhere")), []);
 }
 

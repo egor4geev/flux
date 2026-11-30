@@ -970,11 +970,11 @@ impl DiffView {
             return self.answer_plugin(plugin, Some(text), cx);
         }
         let answer = if text == proposal.proposed {
-            flux_claude::Answer::Allow {
+            flux_agent::Answer::Allow {
                 remember: Vec::new(),
             }
         } else {
-            flux_claude::Answer::Edit {
+            flux_agent::Answer::Edit {
                 text,
                 remember: Vec::new(),
             }
@@ -992,7 +992,7 @@ impl DiffView {
             return self.answer_plugin(plugin, None, cx);
         }
         self.answer_proposal(
-            flux_claude::Answer::Deny {
+            flux_agent::Answer::Deny {
                 message: REJECTED.to_string(),
                 interrupt: true,
             },
@@ -1000,7 +1000,7 @@ impl DiffView {
         );
     }
 
-    fn answer_proposal(&mut self, answer: flux_claude::Answer, cx: &mut Context<Self>) {
+    fn answer_proposal(&mut self, answer: flux_agent::Answer, cx: &mut Context<Self>) {
         let Some(proposal) = &self.proposal else {
             return;
         };

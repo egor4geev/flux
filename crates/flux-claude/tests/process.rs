@@ -3,10 +3,13 @@
 
 use std::path::PathBuf;
 
+use flux_agent::AgentId;
 use flux_claude::process::ProcessEvent;
 use flux_claude::protocol::Incoming;
-use flux_claude::session::{PendingKind, ToolState};
-use flux_claude::{Answer, Cli, LaunchOptions, Process, Session, Status, UserInput};
+use flux_claude::session::{PendingKind, ToolState, initialize_request, permission_response};
+use flux_claude::{
+    AGENT_ID, Answer, ClaudeTranslator, Cli, LaunchOptions, Process, Session, Status, UserInput,
+};
 use futures::StreamExt;
 use futures::executor::block_on;
 
@@ -54,16 +57,19 @@ fn a_question_round_trip_through_the_process() {
     let Some((process, mut events)) = fake("h_ask", dir.path().to_path_buf()) else {
         return;
     };
-    let mut session = Session::new(dir.path().to_path_buf());
+    let mut session = Session::new(AgentId::from(AGENT_ID), dir.path().to_path_buf());
+    let mut translator = ClaudeTranslator::new();
     block_on(async {
-        let initialized = process.request(&Session::initialize_request());
+        let initialized = process.request(&initialize_request(false));
         let response = initialized.await.unwrap().unwrap();
-        session.initialized(&response);
+        let ready = translator.translate_initialized(&response);
+        session.apply_event(ready);
         assert!(!session.commands.is_empty());
         let uuid = process.send_user(&UserInput {
             text: "Ask me a color".into(),
             ..UserInput::default()
         });
+        translator.note_user_sent(&uuid, false);
         session.push_user(Some(uuid), &UserInput::default());
         while let Some(event) = events.next().await {
             let request = match &event {
@@ -74,7 +80,9 @@ fn a_question_round_trip_through_the_process() {
                 _ => None,
             };
             let is_result = matches!(&event, ProcessEvent::Frame(frame) if matches!(frame.as_ref(), Incoming::Result(_)));
-            session.apply(&event);
+            for agent_event in translator.translate(&event) {
+                session.apply_event(agent_event);
+            }
             if let Some(id) = request {
                 let pending = session
                     .pending(&id)
@@ -84,7 +92,10 @@ fn a_question_round_trip_through_the_process() {
                     panic!("questions expected");
                 };
                 let answer = Answer::Answers(vec![(questions[0].question.clone(), "Green".into())]);
-                process.respond(&id, Session::response(&pending, &answer));
+                let payload = translator
+                    .answer_pending(&id, &answer)
+                    .unwrap_or_else(|| permission_response(&pending, &answer));
+                process.respond(&id, payload);
                 session.resolve(&id, &answer);
             }
             if is_result {
@@ -116,7 +127,9 @@ fn a_question_round_trip_through_the_process() {
         // stdin closed: the process exits and says so last.
         let exited = loop {
             let event = events.next().await.expect("the events end with an exit");
-            session.apply(&event);
+            for agent_event in translator.translate(&event) {
+                session.apply_event(agent_event);
+            }
             if let ProcessEvent::Exited { code, .. } = event {
                 break code;
             }
@@ -159,7 +172,7 @@ fn fake_with(
     ignore = "hangs on Windows CI with the fake CLI under cmd.exe: the host's answer to a hook never reaches it"
 )]
 fn a_flux_tool_call_waits_for_the_host() {
-    use flux_claude::mcp::{self, McpReply, McpServer, ToolOutput, ToolSpec};
+    use flux_claude::mcp::{McpReply, McpServer, ToolOutput, ToolSpec};
     use flux_claude::protocol::CliRequest;
 
     let dir = tempfile::tempdir().unwrap();
@@ -174,19 +187,12 @@ fn a_flux_tool_call_waits_for_the_host() {
         input_schema: serde_json::json!({ "type": "object" }),
         read_only: true,
     }]);
-    let mut session = Session::new(dir.path().to_path_buf());
+    let mut session = Session::new(AgentId::from(AGENT_ID), dir.path().to_path_buf());
+    let mut translator = ClaudeTranslator::new();
     let mut hooks_allowed = 0;
     let mut call = None;
     block_on(async {
-        let flux_claude::HostRequest::Initialize(mut fields) = Session::initialize_request() else {
-            unreachable!()
-        };
-        fields["sdkMcpServers"] = serde_json::json!([mcp::SERVER]);
-        fields["hooks"]["PreToolUse"] = serde_json::json!([{
-            "matcher": "mcp__flux__.*",
-            "hookCallbackIds": ["flux-tools"],
-        }]);
-        let initialized = process.request(&flux_claude::HostRequest::Initialize(fields));
+        let initialized = process.request(&initialize_request(true));
         process.send_user(&UserInput {
             text: "What does the language server say?".into(),
             ..UserInput::default()
@@ -200,6 +206,12 @@ fn a_flux_tool_call_waits_for_the_host() {
                     CliRequest::McpMessage { message, .. } => match server.handle(message) {
                         McpReply::Respond(response) => {
                             process.respond(id, serde_json::json!({ "mcp_response": response }))
+                        }
+                        McpReply::Notification => {
+                            process.respond(
+                                id,
+                                serde_json::json!({ "mcp_response": { "jsonrpc": "2.0", "result": {}, "id": 0 } }),
+                            )
                         }
                         McpReply::Call {
                             id: rpc,
@@ -230,7 +242,9 @@ fn a_flux_tool_call_waits_for_the_host() {
                 }
             }
             let is_result = matches!(&event, ProcessEvent::Frame(frame) if matches!(frame.as_ref(), Incoming::Result(_)));
-            session.apply(&event);
+            for agent_event in translator.translate(&event) {
+                session.apply_event(agent_event);
+            }
             if is_result {
                 break;
             }
@@ -279,14 +293,16 @@ fn an_allowed_edit_asks_the_edit_hook() {
     ) else {
         return;
     };
-    let mut session = Session::new(dir.path().to_path_buf());
+    let mut session = Session::new(AgentId::from(AGENT_ID), dir.path().to_path_buf());
+    let mut translator = ClaudeTranslator::new();
     let mut hook_input = None;
     block_on(async {
-        let initialized = process.request(&Session::initialize_request());
+        let initialized = process.request(&initialize_request(false));
         let uuid = process.send_user(&UserInput {
             text: "Edit it".into(),
             ..UserInput::default()
         });
+        translator.note_user_sent(&uuid, false);
         session.push_user(Some(uuid), &UserInput::default());
         while let Some(event) = events.next().await {
             let request = match &event {
@@ -297,14 +313,19 @@ fn an_allowed_edit_asks_the_edit_hook() {
                 _ => None,
             };
             let is_result = matches!(&event, ProcessEvent::Frame(frame) if matches!(frame.as_ref(), Incoming::Result(_)));
-            session.apply(&event);
+            for agent_event in translator.translate(&event) {
+                session.apply_event(agent_event);
+            }
             match request {
                 Some((id, flux_claude::protocol::CliRequest::CanUseTool(_))) => {
                     let pending = session.pending(&id).cloned().unwrap();
                     let answer = Answer::Allow {
                         remember: Vec::new(),
                     };
-                    process.respond(&id, Session::response(&pending, &answer));
+                    let payload = translator
+                        .answer_pending(&id, &answer)
+                        .unwrap_or_else(|| permission_response(&pending, &answer));
+                    process.respond(&id, payload);
                     session.resolve(&id, &answer);
                 }
                 Some((

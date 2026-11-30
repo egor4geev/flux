@@ -29,8 +29,8 @@ use gpui::{
     Window, actions, div, point, prelude::*, px,
 };
 
-use flux_claude::session::Question;
-use flux_claude::{Answer, PendingKind, SavedSession};
+use flux_agent::session::Question;
+use flux_agent::{Answer, PendingKind, SavedSession};
 
 use crate::claude::{self, ClaudeStore, CliState, ConsoleItem};
 use crate::claude_history;
@@ -2431,12 +2431,13 @@ mod tests {
     fn saved(id: &str, hours_ago: u64, now: SystemTime) -> SavedSession {
         SavedSession {
             id: id.to_string(),
+            agent_id: flux_agent::AgentId::from("claude"),
             title: format!("Session {id}"),
             prompt: Some(format!("Prompt of {id}")),
             branch: None,
             modified: now - Duration::from_secs(hours_ago * 3600),
-            size: 0,
-            path: PathBuf::from(format!("/tmp/{id}.jsonl")),
+            size: Some(0),
+            path: Some(PathBuf::from(format!("/tmp/{id}.jsonl"))),
         }
     }
 

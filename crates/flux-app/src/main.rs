@@ -2,6 +2,7 @@
 // echoes there.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod agent_registry;
 mod app_log;
 mod app_menu;
 mod appearance_settings;
@@ -293,6 +294,7 @@ fn main() {
         plugin_services::init(cx);
         plugin_view::init(cx);
         plugin_dialog::init(cx);
+        agent_registry::init(cx);
         claude::init(cx);
         region_guard::init(cx);
         claude_hub::init(cx);

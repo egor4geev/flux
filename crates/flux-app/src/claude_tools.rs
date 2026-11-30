@@ -21,7 +21,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use flux_claude::{ToolOutput, ToolSpec};
+use flux_agent::{ToolOutput, ToolSpec};
 use flux_core::Rope;
 use flux_core::text::{CharClass, char_class, line_start};
 use flux_lsp::lsp_types::request::{

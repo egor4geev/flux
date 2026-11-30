@@ -13,15 +13,16 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
+use flux_agent::{
+    AgentFactory, AgentId, AgentSettings, AgentStatus, EntryKind, ModeRole, Notice, PendingKind,
+    RateLimits, SavedSession, SessionStartOptions, Status, TerminalCommand, find_mode_by_role,
+};
 use gpui::{
     Action, App, AppContext, Context, Entity, EntityId, EventEmitter, Global, KeyBinding,
     Subscription, Task, WeakEntity, actions,
-};
-
-use flux_claude::{
-    Cli, EntryKind, LaunchOptions, Notice, PendingKind, RateLimits, SavedSession, Status,
 };
 
 use crate::claude_console::SessionRef;
@@ -124,7 +125,7 @@ pub fn enabled(cx: &App) -> bool {
     settings::claude(cx).enabled
 }
 
-/// Where `claude` stands for this window.
+/// Where the default agent's CLI stands for this window (mapped from [`AgentStatus`]).
 #[derive(Debug, Clone, PartialEq)]
 pub enum CliState {
     /// Looking for it, asking its version and the sign-in.
@@ -132,26 +133,56 @@ pub enum CliState {
     /// Not installed (nowhere on the search path).
     Missing,
     /// Installed, signed out.
-    SignedOut { cli: Cli, version: Option<String> },
+    SignedOut {
+        executable: PathBuf,
+        version: Option<String>,
+    },
     Ready {
-        cli: Cli,
+        executable: PathBuf,
         version: String,
         /// The account's email.
         account: Option<String>,
     },
     /// It is there but doesn't answer as expected.
     Failed(String),
-    /// Windows: installed, but Git for Windows isn't — the CLI runs its commands in Git Bash and
-    /// doesn't start without it.
+    /// Windows: installed, but a runtime dependency (e.g. Git Bash) is missing.
     NoGitBash,
 }
 
 impl CliState {
-    /// The executable, when one was found.
-    pub fn cli(&self) -> Option<&Cli> {
+    /// The executable path, when one was found.
+    pub fn executable(&self) -> Option<&Path> {
         match self {
-            CliState::SignedOut { cli, .. } | CliState::Ready { cli, .. } => Some(cli),
+            CliState::SignedOut { executable, .. } | CliState::Ready { executable, .. } => {
+                Some(executable.as_path())
+            }
             _ => None,
+        }
+    }
+
+    pub fn from_status(status: AgentStatus) -> Self {
+        match status {
+            AgentStatus::Missing => CliState::Missing,
+            AgentStatus::SignedOut {
+                executable,
+                version,
+                ..
+            } => CliState::SignedOut {
+                executable,
+                version,
+            },
+            AgentStatus::Ready {
+                executable,
+                version,
+                account,
+                ..
+            } => CliState::Ready {
+                executable,
+                version,
+                account,
+            },
+            AgentStatus::NeedsDependency { .. } => CliState::NoGitBash,
+            AgentStatus::Failed(err) => CliState::Failed(err),
         }
     }
 }
@@ -242,6 +273,7 @@ enum Restore {
 }
 
 pub struct ClaudeStore {
+    factory: Arc<dyn AgentFactory>,
     root: Option<PathBuf>,
     cli: CliState,
     sessions: Vec<Entity<ClaudeSession>>,
@@ -290,7 +322,9 @@ impl EventEmitter<ClaudeStoreEvent> for ClaudeStore {}
 
 impl ClaudeStore {
     pub fn new(root: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
+        let factory = crate::agent_registry::default_factory(cx);
         let mut store = Self {
+            factory,
             root,
             cli: CliState::Checking,
             sessions: Vec::new(),
@@ -321,6 +355,10 @@ impl ClaudeStore {
         store.refresh_saved(cx);
         store.check(cx);
         store
+    }
+
+    pub fn factory(&self) -> &Arc<dyn AgentFactory> {
+        &self.factory
     }
 
     pub fn cli(&self) -> &CliState {
@@ -522,12 +560,12 @@ impl ClaudeStore {
     /// A session's tab closed while it is idle: its process stops and it stays in "Now" unloaded
     /// (opening it resumes it). One without an id yet (nothing was said) just ends.
     pub fn unload(&mut self, session: &Entity<ClaudeSession>, cx: &mut Context<Self>) {
-        let (id, title, cwd) = {
+        let (id, title, agent_id) = {
             let session = session.read(cx);
             (
                 session.session_id().map(str::to_string),
                 session.title().to_string(),
-                session.model().info.cwd.clone(),
+                session.agent_id().clone(),
             )
         };
         // It keeps its place in "Now": closing the session takes it out of the order first.
@@ -539,17 +577,17 @@ impl ClaudeStore {
         let Some(id) = id else {
             return;
         };
-        let path = flux_claude::transcript::transcript_path(&cwd, &id).unwrap_or_default();
         self.placeholders.insert(
             id.clone(),
             SavedSession {
+                agent_id,
                 id: id.clone(),
                 title,
                 prompt: None,
                 branch: None,
                 modified: SystemTime::now(),
-                size: 0,
-                path,
+                size: None,
+                path: None,
             },
         );
         self.archived.retain(|known| known != &id);
@@ -718,34 +756,38 @@ impl ClaudeStore {
         activity
     }
 
-    /// Looks for `claude` again (after installing, signing in, changing the path in the settings).
+    /// Looks for the agent CLI again (after installing, signing in, changing the path in settings).
     pub fn check(&mut self, cx: &mut Context<Self>) {
         self.cli = CliState::Checking;
         cx.emit(ClaudeStoreEvent::Changed);
         cx.notify();
-        let preferred = settings::claude(cx).path;
-        let check = cx.background_spawn(async move { check_cli(preferred.as_deref()) });
+        let factory = self.factory.clone();
+        let agent_settings =
+            crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
+        let check = cx.background_spawn(async move { check_cli(&*factory, &agent_settings) });
         self._check = Some(cx.spawn(async move |this, cx| {
             let state = check.await;
             this.update(cx, |this, cx| this.set_cli(state, cx)).ok();
         }));
     }
 
-    /// "Sign In" started `claude auth login` in a terminal: the sign-in is checked every few
-    /// seconds until it is there (or for a few minutes).
+    /// "Sign In" started login in a terminal: the sign-in is checked every few seconds until it is
+    /// there (or for a few minutes).
     pub fn watch_sign_in(&mut self, cx: &mut Context<Self>) {
-        let preferred = settings::claude(cx).path;
+        let factory = self.factory.clone();
+        let agent_settings =
+            crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
         self._sign_in = Some(cx.spawn(async move |this, cx| {
             let started = SystemTime::now();
             loop {
                 cx.background_executor().timer(SIGN_IN_POLL).await;
-                let preferred = preferred.clone();
+                let factory = factory.clone();
+                let agent_settings = agent_settings.clone();
                 let state = cx
-                    .background_spawn(async move { check_cli(preferred.as_deref()) })
+                    .background_spawn(async move { check_cli(&*factory, &agent_settings) })
                     .await;
                 let ready = matches!(state, CliState::Ready { .. });
                 let still_watched = this.update(cx, |this, cx| {
-                    // Another check found it first, or the user changed the path meanwhile.
                     if ready || !this.is_ready() {
                         this.set_cli(state, cx);
                     }
@@ -771,7 +813,7 @@ impl ClaudeStore {
     }
 
     /// Starts a session in the project root (the home folder without a project) with the defaults
-    /// of the settings; `None` while `claude` isn't ready.
+    /// of the settings; `None` while the agent isn't ready.
     pub fn new_session(&mut self, cx: &mut Context<Self>) -> Option<Entity<ClaudeSession>> {
         self.new_session_in_mode(None, cx)
     }
@@ -780,45 +822,43 @@ impl ClaudeStore {
     /// Claude" starts in plan mode).
     pub fn new_session_in_mode(
         &mut self,
-        mode: Option<flux_claude::PermissionMode>,
+        mode: Option<ModeRole>,
         cx: &mut Context<Self>,
     ) -> Option<Entity<ClaudeSession>> {
-        let CliState::Ready { cli, .. } = &self.cli else {
+        if !self.is_ready() {
             return None;
-        };
-        let cli = cli.clone();
-        let mut options = self.launch_options(cx);
-        if mode.is_some() {
-            options.permission_mode = mode;
+        }
+        let factory = self.factory.clone();
+        let mut options = self.start_options(cx);
+        if let Some(role) = mode
+            && let Some(found) = find_mode_by_role(&factory.default_modes(), role)
+        {
+            options.mode = Some(found.id.clone());
         }
         let plugins = self.plugins.clone();
-        let session = cx.new(|cx| ClaudeSession::new(cli, options, plugins, cx));
+        let session = cx.new(|cx| ClaudeSession::new(factory, options, plugins, cx));
         self.add(session.clone(), cx);
         Some(session)
     }
 
     /// How a session of this window starts: in the project root (the home folder without a
     /// project), with the defaults of the settings.
-    fn launch_options(&self, cx: &App) -> LaunchOptions {
-        let defaults = settings::claude(cx);
+    fn start_options(&self, cx: &App) -> SessionStartOptions {
+        let agent_settings =
+            crate::agent_registry::agent_settings(self.factory.descriptor().id.as_str(), cx);
         let cwd = self
             .root
             .clone()
             .or_else(flux_platform::paths::home)
             .unwrap_or_else(|| PathBuf::from("/"));
-        LaunchOptions {
+        SessionStartOptions {
             cwd,
-            model: defaults.model.clone(),
-            permission_mode: defaults
-                .permission_mode
-                .as_deref()
-                .and_then(flux_claude::PermissionMode::from_wire),
-            effort: defaults
-                .effort
-                .as_deref()
-                .and_then(flux_claude::Effort::from_wire),
-            extra_args: defaults.extra_args.clone(),
-            ..LaunchOptions::default()
+            model: agent_settings.model.clone(),
+            effort: agent_settings.effort.clone(),
+            mode: agent_settings.mode.clone(),
+            report_edit_problems: settings::claude(cx).report_problems,
+            settings: agent_settings,
+            ..SessionStartOptions::default()
         }
     }
 
@@ -841,9 +881,12 @@ impl ClaudeStore {
         let Some(root) = self.root.clone() else {
             return Task::ready(Vec::new());
         };
+        let factory = self.factory.clone();
+        let agent_settings =
+            crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
         cx.background_spawn(async move {
-            flux_claude::transcript::projects_dir()
-                .map(|projects| flux_claude::transcript::list(&projects, &root))
+            factory
+                .list_sessions(&agent_settings, &root)
                 .unwrap_or_default()
         })
     }
@@ -896,7 +939,7 @@ impl ClaudeStore {
     pub(crate) fn remote_session(
         &mut self,
         saved: Option<&SavedSession>,
-        mode: Option<flux_claude::PermissionMode>,
+        mode: Option<ModeRole>,
         cx: &mut Context<Self>,
     ) -> Option<Entity<ClaudeSession>> {
         let session = match saved {
@@ -907,16 +950,18 @@ impl ClaudeStore {
                 self.resumed_session(saved, cx)?
             }
             None => {
-                let CliState::Ready { cli, .. } = &self.cli else {
+                if !self.is_ready() {
                     return None;
-                };
-                let cli = cli.clone();
-                let mut options = self.launch_options(cx);
-                if mode.is_some() {
-                    options.permission_mode = mode;
+                }
+                let factory = self.factory.clone();
+                let mut options = self.start_options(cx);
+                if let Some(role) = mode
+                    && let Some(found) = find_mode_by_role(&factory.default_modes(), role)
+                {
+                    options.mode = Some(found.id.clone());
                 }
                 let plugins = self.plugins.clone();
-                cx.new(|cx| ClaudeSession::new(cli, options, plugins, cx))
+                cx.new(|cx| ClaudeSession::new(factory, options, plugins, cx))
             }
         };
         self.track(session.clone(), cx);
@@ -954,25 +999,24 @@ impl ClaudeStore {
         saved: &SavedSession,
         cx: &mut Context<Self>,
     ) -> Option<Entity<ClaudeSession>> {
-        let CliState::Ready { cli, .. } = &self.cli else {
+        if !self.is_ready() {
             return None;
-        };
-        let cli = cli.clone();
-        let mut options = self.launch_options(cx);
-        options.resume = Some(saved.id.clone());
-        let path = saved.path.clone();
+        }
+        let factory = crate::agent_registry::factory(saved.agent_id.as_str(), cx)
+            .unwrap_or_else(|| self.factory.clone());
+        let mut options = self.start_options(cx);
+        options.session_id = Some(saved.id.clone());
+        options.resume = true;
         let title = saved.title.clone();
         let plugins = self.plugins.clone();
         Some(cx.new(|cx| {
-            let mut session = ClaudeSession::resumed(cli, options, path, plugins, cx);
+            let mut session = ClaudeSession::resumed(factory, options, plugins, cx);
             session.set_title_hint(title);
             session
         }))
     }
 
-    /// Brings back the sessions the root had open when it last closed, once `claude` is ready
-    /// (Settings → Claude Code → "Reopen sessions with the project"). The transcripts are listed
-    /// in the background; an id whose transcript is gone is dropped.
+    /// Brings back the sessions the root had open when it last closed, once the agent is ready.
     fn restore(&mut self, cx: &mut Context<Self>) {
         if self.restore != Restore::Pending || !self.is_ready() {
             return;
@@ -987,11 +1031,7 @@ impl ClaudeStore {
             return;
         }
         self.restore = Restore::Running;
-        let list = cx.background_spawn(async move {
-            flux_claude::transcript::projects_dir()
-                .map(|projects| flux_claude::transcript::list(&projects, &root))
-                .unwrap_or_default()
-        });
+        let list = self.history(cx);
         self._restore = Some(cx.spawn(async move |this, cx| {
             let saved = list.await;
             this.update(cx, |this, cx| this.bring_back(open, saved, cx))
@@ -1105,8 +1145,12 @@ impl ClaudeStore {
             }
             // Every window shows them: each store follows `LatestLimits`.
             SessionEvent::Limits => {
-                if let Some(limits) = session.read(cx).model().limits.clone() {
-                    report_limits(limits, cx);
+                let (agent_id, limits) = {
+                    let s = session.read(cx);
+                    (s.agent_id().clone(), s.model().limits.clone())
+                };
+                if let Some(limits) = limits {
+                    report_limits_for(agent_id, limits, cx);
                 }
             }
             SessionEvent::Exited => {
@@ -1190,40 +1234,15 @@ pub fn git_bash_note() -> &'static str {
     )
 }
 
-/// Finds `claude`, asks its version and the sign-in (on a background thread: each is a process).
-pub(crate) fn check_cli(preferred: Option<&Path>) -> CliState {
+/// Probes an agent factory on a background thread and maps its [`AgentStatus`] to [`CliState`].
+pub(crate) fn check_cli(factory: &dyn AgentFactory, settings: &AgentSettings) -> CliState {
     // Scenarios can't uninstall `claude`: `FLUX_SCENARIO_CLAUDE_MISSING` shows the window without
     // it.
     #[cfg(feature = "scenario")]
     if std::env::var_os("FLUX_SCENARIO_CLAUDE_MISSING").is_some() {
         return CliState::Missing;
     }
-    let Some(cli) = Cli::locate(preferred) else {
-        return CliState::Missing;
-    };
-    // The fake CLI of the tests needs no Git Bash.
-    if cfg!(windows)
-        && std::env::var_os("FLUX_CLAUDE_PATH").is_none()
-        && flux_claude::cli::git_bash().is_none()
-    {
-        return CliState::NoGitBash;
-    }
-    let version = match cli.version() {
-        Ok(version) => version,
-        Err(err) => return CliState::Failed(err),
-    };
-    match cli.auth_status() {
-        Ok(status) if status.logged_in => CliState::Ready {
-            cli,
-            version,
-            account: status.email,
-        },
-        Ok(_) => CliState::SignedOut {
-            cli,
-            version: Some(version),
-        },
-        Err(err) => CliState::Failed(err),
-    }
+    CliState::from_status(factory.probe(settings))
 }
 
 /// What a question for the user is, for its notification's title.
@@ -1245,27 +1264,58 @@ pub fn mention(path: &str, lines: Option<(usize, usize)>) -> String {
     }
 }
 
-/// The subscription's limits, and when they came: one account behind every window, so the newest
-/// report wins — a session of any window, or the CLI asked by the hub of remote work
-/// ([`crate::claude_hub`]). A window where Claude last answered long ago shows them too.
-pub(crate) struct LatestLimits(Option<(Instant, RateLimits)>);
+/// Subscription limits per agent, and when they arrived: one global map across all windows.
+#[derive(Default)]
+pub(crate) struct LatestLimits(HashMap<AgentId, (Instant, RateLimits)>);
 
 impl Global for LatestLimits {}
 
-/// The subscription's newest limits.
+/// The default agent's newest limits.
 pub fn limits(cx: &App) -> Option<&RateLimits> {
     latest_limits(cx).map(|(_, limits)| limits)
 }
 
-/// The subscription's newest limits and when they came.
+/// Newest limits for a specific agent.
+#[allow(dead_code)]
+pub fn limits_for<'a>(agent_id: &str, cx: &'a App) -> Option<&'a RateLimits> {
+    latest_limits_for(agent_id, cx).map(|(_, limits)| limits)
+}
+
+/// The default agent's newest limits and when they came.
 pub(crate) fn latest_limits(cx: &App) -> Option<(Instant, &RateLimits)> {
-    let (at, limits) = cx.try_global::<LatestLimits>()?.0.as_ref()?;
+    let default_id = crate::agent_registry::default_factory(cx)
+        .descriptor()
+        .id
+        .clone();
+    latest_limits_for(default_id.as_str(), cx)
+}
+
+/// Newest limits for `agent_id` and when they came.
+pub(crate) fn latest_limits_for<'a>(
+    agent_id: &str,
+    cx: &'a App,
+) -> Option<(Instant, &'a RateLimits)> {
+    let (at, limits) = cx.try_global::<LatestLimits>()?.0.get(agent_id)?;
     Some((*at, limits))
 }
 
-/// New limits: every window shows them, the plugins hear them.
+/// Publishes new limits for the default agent.
 pub(crate) fn report_limits(limits: RateLimits, cx: &mut App) {
-    cx.set_global(LatestLimits(Some((Instant::now(), limits))));
+    let default_id = crate::agent_registry::default_factory(cx)
+        .descriptor()
+        .id
+        .clone();
+    report_limits_for(default_id, limits, cx);
+}
+
+/// Publishes new limits for `agent_id`: every window and remote plugin sees them.
+pub(crate) fn report_limits_for(agent_id: AgentId, limits: RateLimits, cx: &mut App) {
+    let mut map = cx
+        .try_global::<LatestLimits>()
+        .map(|g| g.0.clone())
+        .unwrap_or_default();
+    map.insert(agent_id, (Instant::now(), limits));
+    cx.set_global(LatestLimits(map));
 }
 
 /// How full a limit window is, for its color in the status bar.
@@ -1339,14 +1389,11 @@ pub fn shell_quote(text: &str) -> String {
     }
 }
 
-/// The command that continues a session in the terminal: `claude --resume <id>` (or a new
-/// session when it has no id yet).
-pub fn resume_command(cli: &Cli, session_id: Option<&str>) -> String {
-    let program = cli.path.to_string_lossy();
-    match session_id {
-        Some(id) => terminal_command(&program, &["--resume", id]),
-        None => terminal_command(&program, &[]),
-    }
+/// Formats a [`TerminalCommand`] for the terminal's shell.
+pub fn format_terminal_command(cmd: &TerminalCommand) -> String {
+    let program = cmd.program.to_string_lossy();
+    let args: Vec<&str> = cmd.args.iter().map(String::as_str).collect();
+    terminal_command(&program, &args)
 }
 
 /// A command line for the terminal's shell that runs `program` with `args`: POSIX quoting for the
@@ -1465,17 +1512,21 @@ mod tests {
             "'/Users/me/My Tools/claude'"
         );
         assert_eq!(shell_quote("it's"), "'it'\\''s'");
-        let cli = Cli {
-            path: PathBuf::from("/opt/homebrew/bin/claude"),
-        };
-        // The terminal's shell: on Windows PowerShell, which runs a program after `&`.
         let call = if cfg!(windows) { "& " } else { "" };
         assert_eq!(
-            resume_command(&cli, Some("3615c7de-b3bc")),
+            format_terminal_command(&TerminalCommand {
+                program: PathBuf::from("/opt/homebrew/bin/claude"),
+                args: vec!["--resume".into(), "3615c7de-b3bc".into()],
+                env: Vec::new(),
+            }),
             format!("{call}/opt/homebrew/bin/claude --resume 3615c7de-b3bc")
         );
         assert_eq!(
-            resume_command(&cli, None),
+            format_terminal_command(&TerminalCommand {
+                program: PathBuf::from("/opt/homebrew/bin/claude"),
+                args: Vec::new(),
+                env: Vec::new(),
+            }),
             format!("{call}/opt/homebrew/bin/claude")
         );
     }

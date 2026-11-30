@@ -23,7 +23,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use flux_claude::mcp::{self, ToolSpec};
+use flux_agent::mcp::{self, ToolSpec};
 use flux_plugin::api::events::Event;
 use flux_plugin::api::tools::{ConfirmChoice, Confirmation, ToolCall, ToolOutput as PluginOutput};
 use flux_plugin::log::Level;
@@ -230,7 +230,7 @@ impl SessionTools {
         let replaced = pending.card.replace(card.clone()).is_some();
         Some(CardShown {
             request: pending.request.clone(),
-            tool_name: mcp::tool_name(&pending.tool.name),
+            tool_name: mcp::claude_tool_name(&pending.tool.name),
             tool_use_id: pending.tool_use_id.clone().unwrap_or_default(),
             input: pending.input.clone(),
             title: card.title,
@@ -643,7 +643,7 @@ fn prefixes(ids: &[&str]) -> Vec<String> {
 /// A tool's name in the server: `<prefix>_<name>`, the prefix cut so that Claude's whole name
 /// (`mcp__flux__…`) stays within the API's limit.
 fn server_name(prefix: &str, tool: &str) -> String {
-    let room = mcp::MAX_TOOL_NAME - mcp::tool_name("").len();
+    let room = mcp::MAX_TOOL_NAME - mcp::claude_tool_name("").len();
     let keep = room.saturating_sub(tool.len() + 1).max(1);
     let prefix: String = prefix.chars().take(keep).collect();
     format!("{prefix}_{tool}")
@@ -721,7 +721,7 @@ mod tests {
         assert_eq!(server_name("fluxgram", "read_chat"), "fluxgram_read_chat");
         let long_tool = "a".repeat(40);
         let name = server_name("a_very_long_plugin_prefix", &long_tool);
-        assert!(mcp::tool_name(&name).len() <= mcp::MAX_TOOL_NAME);
+        assert!(mcp::claude_tool_name(&name).len() <= mcp::MAX_TOOL_NAME);
         assert!(name.ends_with(&format!("_{long_tool}")));
         assert_eq!(&name[..12], "a_very_long_");
     }

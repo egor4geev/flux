@@ -103,8 +103,11 @@ impl ClaudeStep {
 
     /// Asks again where `claude` is and whether it is signed in (in the background).
     fn check(&mut self, cx: &mut Context<Self>) {
-        let preferred = settings::claude(cx).path;
-        let check = cx.background_spawn(async move { claude::check_cli(preferred.as_deref()) });
+        let factory = crate::agent_registry::default_factory(cx);
+        let agent_settings =
+            crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
+        let check =
+            cx.background_spawn(async move { claude::check_cli(&*factory, &agent_settings) });
         self._check = Some(cx.spawn(async move |this, cx| {
             let state = check.await;
             this.update(cx, |this, cx| this.set_state(state, cx)).ok();
@@ -134,9 +137,9 @@ impl ClaudeStep {
     /// Sign In: `claude auth login` in a terminal on the slide — it opens the browser, and the user
     /// can answer it there if it asks — and the sign-in is checked until it is there.
     fn sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(cli) = self.state.cli().cloned() else {
+        if self.state.executable().is_none() {
             return self.check(cx);
-        };
+        }
         // Part «Флаг страны»: signing in talks to Anthropic too.
         match crate::region_guard::gate(true, cx) {
             crate::region_guard::Gate::Go => self.region_refusal = None,
@@ -162,13 +165,17 @@ impl ClaudeStep {
                 return cx.notify();
             }
         }
-        let (program, args) = cli.login_command();
+        let factory = crate::agent_registry::default_factory(cx);
+        let agent_settings =
+            crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
+        let Some(cmd) = factory.login_command(&agent_settings) else {
+            return self.check(cx);
+        };
         let spec = SpawnSpec {
-            command: Some((program.to_string_lossy().into_owned(), args)),
+            command: Some((cmd.program.to_string_lossy().into_owned(), cmd.args)),
             cwd: flux_platform::paths::home(),
             title: Some("claude auth login".into()),
-            // Windows: the Git Bash Flux found, should the CLI not find it by itself.
-            env: flux_claude::cli::terminal_env(),
+            env: cmd.env,
             keep_on_exit: true,
             ..SpawnSpec::default()
         };
@@ -220,14 +227,17 @@ impl ClaudeStep {
 
     /// Checks the sign-in every few seconds until it is there, or for a few minutes.
     fn watch_sign_in(&mut self, cx: &mut Context<Self>) {
-        let preferred = settings::claude(cx).path;
+        let factory = crate::agent_registry::default_factory(cx);
+        let agent_settings =
+            crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
         self._sign_in = Some(cx.spawn(async move |this, cx| {
             let started = SystemTime::now();
             loop {
                 cx.background_executor().timer(SIGN_IN_POLL).await;
-                let preferred = preferred.clone();
+                let factory = factory.clone();
+                let agent_settings = agent_settings.clone();
                 let state = cx
-                    .background_spawn(async move { claude::check_cli(preferred.as_deref()) })
+                    .background_spawn(async move { claude::check_cli(&*factory, &agent_settings) })
                     .await;
                 let ready = matches!(state, CliState::Ready { .. });
                 if ready
@@ -305,7 +315,7 @@ impl ClaudeStep {
                     ),
             ),
             CliState::Ready {
-                cli,
+                executable,
                 version,
                 account,
             } => {
@@ -328,7 +338,7 @@ impl ClaudeStep {
                     vec![
                         (
                             tr("Executable"),
-                            mono(shorten_path(&tilde(&cli.path), PATH_CHARS), ui),
+                            mono(shorten_path(&tilde(executable), PATH_CHARS), ui),
                         ),
                         (tr("Version"), text(version.clone())),
                         (tr("Account"), text(account)),
@@ -344,7 +354,10 @@ impl ClaudeStep {
                     )
                 })
             }
-            CliState::SignedOut { cli, version } => {
+            CliState::SignedOut {
+                executable,
+                version,
+            } => {
                 let waiting = self.signing_in;
                 card.child(head(
                     IconName::Warning,
@@ -357,7 +370,7 @@ impl ClaudeStep {
                     vec![
                         (
                             tr("Executable"),
-                            mono(shorten_path(&tilde(&cli.path), PATH_CHARS), ui),
+                            mono(shorten_path(&tilde(executable), PATH_CHARS), ui),
                         ),
                         (
                             tr("Version"),

@@ -19,10 +19,12 @@ use std::time::{Duration, SystemTime};
 use base64::Engine;
 use serde_json::{Value, json};
 
-use crate::process::ProcessEvent;
+use flux_agent::session::{Change, EntryKind, Notice, SavedSession, Session, TurnSummary};
+use flux_agent::types::{AgentId, ImageAttachment, parse_time};
+
+use crate::factory::AGENT_ID;
 use crate::protocol;
-use crate::session::{Change, EntryKind, Notice, Session, TurnSummary};
-use crate::types::{ImageAttachment, parse_time};
+use crate::translate::ClaudeTranslator;
 
 /// How much of a transcript's beginning and end the history reads: a long one is tens of
 /// megabytes, while the first prompt is near the start and the title is written after every turn.
@@ -33,24 +35,6 @@ const TITLE_CHARS: usize = 80;
 /// A subagent's transcript larger than this isn't read into the conversation (its call still
 /// shows its result).
 const SUBAGENT_LIMIT: u64 = 8 * 1024 * 1024;
-
-/// A saved session, as the history lists it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SavedSession {
-    pub id: String,
-    /// The title the user gave (`custom-title`), else the CLI's (`ai-title`, `summary`), else the
-    /// first prompt, shortened.
-    pub title: String,
-    /// The first thing the user wrote (not a command, not a tool result).
-    pub prompt: Option<String>,
-    /// The git branch the session started on.
-    pub branch: Option<String>,
-    /// When the transcript was last written.
-    pub modified: SystemTime,
-    /// The transcript's size in bytes (long sessions are many megabytes).
-    pub size: u64,
-    pub path: PathBuf,
-}
 
 /// The folder of the CLI's transcripts: `$CLAUDE_CONFIG_DIR/projects`, by default
 /// `~/.claude/projects`.
@@ -138,7 +122,7 @@ fn summary(path: &Path) -> Option<SavedSession> {
     let modified = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
     if let Ok(summaries) = summaries.lock()
         && let Some(saved) = summaries.get(path)
-        && saved.size == metadata.len()
+        && saved.size == Some(metadata.len())
         && saved.modified == modified
     {
         return Some(saved.clone());
@@ -192,13 +176,14 @@ fn summarize(path: &Path) -> Option<SavedSession> {
     let prompt = prompt.or(last_prompt);
     let title = titles.best().or_else(|| prompt.as_deref().map(shorten))?;
     Some(SavedSession {
+        agent_id: AgentId::from(AGENT_ID),
         id,
         title,
         prompt,
         branch,
         modified,
-        size,
-        path: path.to_path_buf(),
+        size: Some(size),
+        path: Some(path.to_path_buf()),
     })
 }
 
@@ -437,7 +422,7 @@ pub fn load(path: &Path, cwd: PathBuf) -> io::Result<Session> {
     for line in &lines {
         titles.read(line);
     }
-    let mut reader = Reader::new(Session::new(cwd));
+    let mut reader = Reader::new(Session::new(AgentId::from(AGENT_ID), cwd));
     // The file's name is the id `--resume` takes (a forked session's lines may carry the id of
     // the one it came from).
     reader.session.info.session_id = path
@@ -523,6 +508,7 @@ fn active_chain(lines: &[Value]) -> Vec<usize> {
 /// Turns transcript lines into the session model, the way the live frames do.
 struct Reader {
     session: Session,
+    translator: ClaudeTranslator,
     /// The model of the last answer.
     model: Option<String>,
     first_prompt: Option<String>,
@@ -544,6 +530,7 @@ impl Reader {
     fn new(session: Session) -> Self {
         Reader {
             session,
+            translator: ClaudeTranslator::new(),
             model: None,
             first_prompt: None,
             turn: None,
@@ -682,15 +669,16 @@ impl Reader {
         if let Some(result) = line.get("toolUseResult").filter(|result| !result.is_null()) {
             frame["tool_use_result"] = result.clone();
         }
-        let changes = self
-            .session
-            .apply(&ProcessEvent::Frame(Box::new(protocol::parse(frame))));
-        for change in changes {
-            if let Change::FilesChanged(paths) = change
-                && let Some(at) = at
-            {
-                for path in paths {
-                    self.session.restore_changed_at(&path, at);
+        let events = self.translator.translate_frame(&protocol::parse(frame));
+        for event in events {
+            let changes = self.session.apply_event(event);
+            for change in changes {
+                if let Change::FilesChanged(paths) = change
+                    && let Some(at) = at
+                {
+                    for path in paths {
+                        self.session.restore_changed_at(&path, at);
+                    }
                 }
             }
         }
@@ -793,6 +781,7 @@ impl Reader {
             is_error: turn.interrupted,
             reason: turn.interrupted.then(|| "aborted_streaming".to_string()),
             errors: Vec::new(),
+            new_lsp_errors: None,
         }));
     }
 }

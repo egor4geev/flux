@@ -3,17 +3,19 @@
 
 use std::path::PathBuf;
 
+use flux_agent::AgentId;
 use flux_claude::process::ProcessEvent;
 use flux_claude::protocol::{self, Incoming};
 use flux_claude::session::EntryKind;
-use flux_claude::{Session, Status, UserInput};
+use flux_claude::{AGENT_ID, ClaudeTranslator, Session, Status, UserInput};
 
 /// A recorded session after a message of the user (the CLI doesn't echo it).
 fn replay_after_prompt(name: &str) -> (Session, u64) {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures")
         .join(format!("{name}.jsonl"));
-    let mut session = Session::new(PathBuf::from("/project"));
+    let mut session = Session::new(AgentId::from(AGENT_ID), PathBuf::from("/project"));
+    let mut translator = ClaudeTranslator::new();
     session.push_user(
         Some("u1".into()),
         &UserInput {
@@ -21,6 +23,7 @@ fn replay_after_prompt(name: &str) -> (Session, u64) {
             ..UserInput::default()
         },
     );
+    translator.note_user_sent("u1", false);
     let prompt = session.entries[0].id;
     for frame in std::fs::read_to_string(&path)
         .unwrap_or_else(|err| panic!("{}: {err}", path.display()))
@@ -33,10 +36,13 @@ fn replay_after_prompt(name: &str) -> (Session, u64) {
         } = &frame
             && response.get("commands").is_some()
         {
-            session.initialized(response);
+            let ready = translator.translate_initialized(response);
+            session.apply_event(ready);
             continue;
         }
-        session.apply(&ProcessEvent::Frame(Box::new(frame)));
+        for event in translator.translate(&ProcessEvent::Frame(Box::new(frame))) {
+            session.apply_event(event);
+        }
     }
     (session, prompt)
 }

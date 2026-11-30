@@ -2111,6 +2111,7 @@ dependencies = [
  "core-foundation 0.10.0",
  "core-foundation-sys",
  "embed-resource",
+ "flux-agent",
  "flux-claude",
  "flux-core",
  "flux-fs",
@@ -2143,12 +2144,12 @@ name = "flux-claude"
 version = "0.6.3"
 dependencies = [
  "base64 0.22.1",
+ "flux-agent",
+ "flux-fs",
  "flux-platform",
  "futures",
- "libc",
  "serde_json",
  "tempfile",
- "ureq",
 ]
 
 [[package]]

@@ -1189,7 +1189,7 @@ fn parse_claude(value: &Value) -> ClaudeSettings {
             .map(|codes| {
                 codes
                     .iter()
-                    .filter_map(|code| flux_claude::region::normalize(code.as_str()?))
+                    .filter_map(|code| flux_agent::region::normalize(code.as_str()?))
                     .collect()
             })
             .unwrap_or(defaults.blocked_countries),

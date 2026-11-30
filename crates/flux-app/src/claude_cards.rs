@@ -21,8 +21,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use flux_claude::session::{Pending, PendingKind, Question, TaskStatus};
-use flux_claude::{Answer, Session};
+use flux_agent::session::{Pending, PendingKind, Question, TaskStatus};
+use flux_agent::{Answer, Session};
 use gpui::{
     Action, AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Focusable, FontWeight,
     HighlightStyle, KeyBinding, KeyDownEvent, Keystroke, SharedString, StyledText, Window, actions,
@@ -1508,7 +1508,7 @@ fn code_box(code: String, ui: UiColors) -> impl IntoElement {
 }
 
 /// An edit's first changed block, as in a unified diff; or why the edit doesn't apply.
-fn render_edit_preview(proposal: &flux_claude::edits::EditProposal, ui: UiColors) -> AnyElement {
+fn render_edit_preview(proposal: &flux_agent::edits::EditProposal, ui: UiColors) -> AnyElement {
     let proposed = match &proposal.proposed {
         Ok(text) => text,
         Err(reason) => {
@@ -2327,22 +2327,22 @@ impl ClaudeChat {
 /// subagent started), and whether it is an Agent call.
 fn task_call(
     model: &Session,
-    entries: &[flux_claude::Entry],
+    entries: &[flux_agent::Entry],
     task_id: &str,
-) -> Option<(flux_claude::EntryId, bool)> {
+) -> Option<(flux_agent::EntryId, bool)> {
     entries.iter().find_map(|entry| match &entry.kind {
-        flux_claude::EntryKind::Tool(tool) if model.task_id(&tool.tool_use_id) == Some(task_id) => {
+        flux_agent::EntryKind::Tool(tool) if model.task_id(&tool.tool_use_id) == Some(task_id) => {
             Some((
                 entry.id,
-                matches!(tool.call, flux_claude::ToolCall::Agent { .. }),
+                matches!(tool.call, flux_agent::ToolCall::Subagent { .. }),
             ))
         }
-        flux_claude::EntryKind::Tool(tool) => task_call(model, &tool.children, task_id),
+        flux_agent::EntryKind::Tool(tool) => task_call(model, &tool.children, task_id),
         _ => None,
     })
 }
 
-/// Why an edit doesn't apply, in the interface language (the reasons of `flux_claude::edits`).
+/// Why an edit doesn't apply, in the interface language (the reasons of `flux_agent::edits`).
 fn reason_text(reason: &str) -> String {
     match reason {
         "The file doesn't exist" => tr("The file doesn't exist").to_string(),
@@ -2366,7 +2366,7 @@ fn file_name(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flux_claude::session::QuestionOption;
+    use flux_agent::session::QuestionOption;
     use serde_json::json;
     use std::path::PathBuf;
 
@@ -2380,6 +2380,7 @@ mod tests {
             input: json!({}),
             kind,
             suggestions,
+            permission_options: Vec::new(),
             blocked_path: None,
             reason: None,
             default_to_no: false,
@@ -2473,6 +2474,7 @@ mod tests {
     #[test]
     fn answers_join_several_labels() {
         let option = |label: &str| QuestionOption {
+            value: label.into(),
             label: label.into(),
             description: String::new(),
             preview: None,
@@ -2628,34 +2630,69 @@ mod tests {
         assert_eq!(rule_path("src/**", Path::new("/p")), "src/**");
     }
 
-    /// `j_background` (claude 2.1.285) up to the start of its subagent's task: a command and an
-    /// agent run in the background.
+    /// A session with a background command and a background subagent running.
     fn both_in_the_background() -> Session {
-        use flux_claude::process::ProcessEvent;
-        use flux_claude::protocol::{self, Incoming};
+        use flux_agent::session::TaskProgress;
+        use flux_agent::{AgentEvent, AgentId, BackgroundTask, ToolCall, ToolState};
 
-        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../flux-claude/tests/fixtures/j_background.jsonl");
-        let mut session = Session::new(PathBuf::from("/project"));
-        for line in std::fs::read_to_string(path).unwrap().lines() {
-            let Some(frame) = protocol::parse_line(line) else {
-                continue;
-            };
-            match &frame {
-                Incoming::Response {
-                    result: Ok(response),
-                    ..
-                } if response.get("commands").is_some() => {
-                    session.initialized(response);
-                }
-                _ => {
-                    session.apply(&ProcessEvent::Frame(Box::new(frame)));
-                }
-            }
-            if line.contains("\"task_started\"") && line.contains("\"local_agent\"") {
-                break;
-            }
-        }
+        let mut session = Session::new(AgentId::from("claude"), PathBuf::from("/project"));
+        session.apply_event(AgentEvent::ToolStart {
+            tool_use_id: "toolu_01LNr7KzigqJ84jnT4vDKUYs".into(),
+            parent: None,
+            name: "Bash".into(),
+            call: ToolCall::Command {
+                command: "sleep 30".into(),
+                description: Some("Wait in background".into()),
+                background: true,
+            },
+            input: json!({"command": "sleep 30", "run_in_background": true}),
+            state: ToolState::Running,
+            activity_label: None,
+        });
+        session.apply_event(AgentEvent::ToolTaskProgress {
+            task_id: "b4e752g0b".into(),
+            tool_use_id: Some("toolu_01LNr7KzigqJ84jnT4vDKUYs".into()),
+            progress: TaskProgress {
+                background: true,
+                status: Some("running".into()),
+                ..Default::default()
+            },
+        });
+        session.apply_event(AgentEvent::ToolStart {
+            tool_use_id: "toolu_01S794YQDpAcvdg1Mq21yzH8".into(),
+            parent: None,
+            name: "Agent".into(),
+            call: ToolCall::Subagent {
+                description: "Explore codebase".into(),
+                subagent_type: Some("Explore".into()),
+                prompt: "Find files".into(),
+                background: true,
+            },
+            input: json!({"description": "Explore codebase", "run_in_background": true}),
+            state: ToolState::Running,
+            activity_label: None,
+        });
+        session.apply_event(AgentEvent::ToolTaskProgress {
+            task_id: "a344fb693c7c029ca".into(),
+            tool_use_id: Some("toolu_01S794YQDpAcvdg1Mq21yzH8".into()),
+            progress: TaskProgress {
+                background: true,
+                status: Some("running".into()),
+                ..Default::default()
+            },
+        });
+        session.apply_event(AgentEvent::BackgroundTasksUpdated(vec![
+            BackgroundTask {
+                task_id: "b4e752g0b".into(),
+                description: "Wait in background".into(),
+                task_type: "local_bash".into(),
+            },
+            BackgroundTask {
+                task_id: "a344fb693c7c029ca".into(),
+                description: "Explore codebase".into(),
+                task_type: "local_agent".into(),
+            },
+        ]));
         session
     }
 

@@ -21,7 +21,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use flux_claude::SavedSession;
+use flux_agent::SavedSession;
 use flux_search::{FuzzyMatch, match_list};
 use gpui::{
     Action, AnyElement, App, Context, DismissEvent, Div, Entity, KeyBinding, MouseButton, Pixels,
@@ -348,6 +348,14 @@ impl PickerDelegate for HistoryDelegate {
         };
         let answer = dialog.show(window, cx);
         let store = self.store.clone();
+        let (factory, cwd, agent_settings) = {
+            let store = store.read(cx);
+            let factory = store.factory().clone();
+            let cwd = store.root().map(Path::to_path_buf).unwrap_or_default();
+            let agent_settings =
+                crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
+            (factory, cwd, agent_settings)
+        };
         cx.spawn_in(window, async move |picker, cx| {
             let confirmed = answer.await == Some(0);
             if confirmed {
@@ -356,9 +364,11 @@ impl PickerDelegate for HistoryDelegate {
                         .update(cx, |store, cx| store.close_session(session, cx))
                         .ok();
                 }
-                let paths = transcript_files(&saved.path);
+                let id = saved.id.clone();
                 let trashed = cx
-                    .background_spawn(async move { flux_fs::trash(&paths) })
+                    .background_spawn(
+                        async move { factory.delete_session(&agent_settings, &cwd, &id) },
+                    )
                     .await;
                 if let Err(error) = trashed {
                     let shown = cx.update(|window, cx| {
@@ -396,18 +406,6 @@ impl PickerDelegate for HistoryDelegate {
         })
         .detach();
     }
-}
-
-/// What deleting a session moves to the Trash: its transcript and, if it has one, its folder of
-/// subagents and tool results (`<id>/` next to `<id>.jsonl`).
-fn transcript_files(transcript: &Path) -> Vec<PathBuf> {
-    let mut paths = vec![transcript.to_path_buf()];
-    let folder = transcript.with_extension("");
-    if folder.is_dir() {
-        paths.push(folder);
-    }
-    paths.retain(|path| path.symlink_metadata().is_ok());
-    paths
 }
 
 /// What the search matches: the title, then the first prompt when it says more.
@@ -822,12 +820,13 @@ mod tests {
     fn saved(title: &str, prompt: Option<&str>) -> SavedSession {
         SavedSession {
             id: "id".into(),
+            agent_id: flux_agent::AgentId::from("claude"),
             title: title.into(),
             prompt: prompt.map(str::to_string),
             branch: None,
             modified: UNIX_EPOCH,
-            size: 0,
-            path: PathBuf::from("/p/id.jsonl"),
+            size: Some(0),
+            path: Some(PathBuf::from("/p/id.jsonl")),
         }
     }
 

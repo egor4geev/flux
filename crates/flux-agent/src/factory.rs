@@ -10,6 +10,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::time::SystemTime;
 
 use futures::channel::mpsc::UnboundedReceiver;
 use serde_json::Value;
@@ -18,12 +19,13 @@ use crate::config::{AgentSettings, SettingField};
 use crate::mcp::{ToolOutput, ToolSpec};
 use crate::region::RouteKey;
 use crate::session::{
-    Answer, Notice, Pending, SavedSession, Session, TaskItem, TaskProgress, ToolCall, ToolResult,
-    ToolState, TurnSummary,
+    Activity, Answer, Notice, Pending, SavedSession, Session, TaskItem, TaskProgress, TaskStatus,
+    ToolCall, ToolResult, ToolState, TurnSummary,
 };
 use crate::types::{
     AgentDescriptor, AgentId, BackgroundTask, Capabilities, ContextUsage, EffortOption,
-    ImageAttachment, ModeOption, ModelOption, RateLimits, SlashCommand, UserInput,
+    ImageAttachment, MessageLifecycle, ModeOption, ModelOption, RateLimits, SlashCommand,
+    UserInput,
 };
 
 /// Errors returned by [`AgentFactory`] and [`AgentConnection`] operations.
@@ -136,7 +138,7 @@ pub struct TerminalCommand {
 }
 
 /// Parameters for starting or resuming a live session via [`AgentFactory::start_session`].
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct SessionStartOptions {
     pub cwd: PathBuf,
     /// Existing session ID to resume, or pre-allocated ID for a new session (Claude `--session-id`).
@@ -154,8 +156,11 @@ pub struct SessionStartOptions {
     /// Initial mode ID override.
     pub mode: Option<String>,
     pub additional_dirs: Vec<PathBuf>,
-    /// Flux and plugin tools to expose over MCP when enabled.
+    /// Flux and plugin tools to expose over MCP (empty disables the Flux MCP server).
     pub mcp_tools: Vec<ToolSpec>,
+    /// Whether the post-edit hook should pause and emit [`AgentEvent::EditHook`] for LSP
+    /// diagnostics.
+    pub report_edit_problems: bool,
     pub settings: AgentSettings,
     /// Additional environment variables (e.g. resolved proxy vars).
     pub extra_env: Vec<(String, String)>,
@@ -176,19 +181,62 @@ pub enum AgentEvent {
         current_model: Option<String>,
         current_mode: Option<String>,
         current_effort: Option<String>,
+        commands: Vec<SlashCommand>,
     },
+    /// Runtime session metadata announced by the agent (e.g. Claude `system/init` on first turn).
+    SessionInit {
+        session_id: Option<String>,
+        model: Option<String>,
+        mode: Option<String>,
+        effort: Option<String>,
+        version: Option<String>,
+        tools: Vec<String>,
+        terminal_commands: Vec<String>,
+        mcp_servers: Vec<(String, String)>,
+    },
+    /// A new assistant message is starting: any previously open streaming blocks finish.
+    MessageStart,
     /// Replayed user message (e.g. during ACP `session/load`).
     UserReplay {
+        uuid: Option<String>,
         text: String,
         images: Vec<ImageAttachment>,
+        at: Option<SystemTime>,
     },
+    /// Lifecycle update for a queued/sent user message.
+    UserLifecycle {
+        uuid: String,
+        state: MessageLifecycle,
+    },
+    /// Streamed assistant text block started.
+    TextStart,
     /// Streamed assistant text chunk.
     TextDelta(String),
+    /// Finalized assistant text block (replaces active stream, or appends in `parent`).
+    TextCommit {
+        text: String,
+        parent: Option<String>,
+    },
+    /// Drops the currently streaming text block (e.g. replaced by an error notice).
+    DropStreamedText,
+    /// Streamed assistant thinking block started (continues immediately preceding thinking entry).
+    ThinkingStart,
     /// Streamed assistant thinking / reasoning chunk.
     ThinkingDelta { text: String, tokens: Option<u64> },
+    /// Updated thinking token count for the active thinking block.
+    ThinkingTokens(u64),
+    /// Finalized assistant thinking block (replaces active stream, or merges into preceding
+    /// thinking entry in `parent`).
+    ThinkingCommit {
+        text: String,
+        parent: Option<String>,
+    },
+    /// Marks any open streaming blocks/tools as finished (e.g. aborted assistant message).
+    FinishStreaming,
     /// A tool call started.
     ToolStart {
         tool_use_id: String,
+        parent: Option<String>,
         name: String,
         input: Value,
         call: ToolCall,
@@ -204,14 +252,38 @@ pub enum AgentEvent {
         result: Option<ToolResult>,
         task: Option<TaskProgress>,
     },
+    /// Live progress update for a subagent or background tool call (also links `task_id` to
+    /// `tool_use_id` for `stop_task`).
+    ToolTaskProgress {
+        task_id: String,
+        tool_use_id: Option<String>,
+        progress: TaskProgress,
+    },
     /// Blocking interaction waiting for the user (permission, edit, question, plan approval).
     PendingRequest(Pending),
     /// A previously added pending request was cancelled or resolved server-side.
-    PendingResolved { request_id: String },
+    PendingResolved {
+        request_id: String,
+        interrupted: bool,
+    },
     /// Full replacement of the agent's task checklist.
     TasksUpdated(Vec<TaskItem>),
+    /// Incremental addition of one task item.
+    TaskCreated(TaskItem),
+    /// Incremental update or deletion of one task item.
+    TaskUpdated {
+        id: String,
+        status: Option<TaskStatus>,
+        deleted: bool,
+        subject: Option<String>,
+        active_form: Option<String>,
+    },
     /// Full replacement of background tasks.
     BackgroundTasksUpdated(Vec<BackgroundTask>),
+    /// Session activity or working state updated.
+    Working(Activity),
+    /// Waiting for user action (explicit session state transition).
+    WaitingForUser,
     /// Updated context window usage.
     ContextUpdated(ContextUsage),
     /// Updated subscription rate limits.
@@ -231,6 +303,9 @@ pub enum AgentEvent {
     CommandsUpdated(Vec<SlashCommand>),
     /// Informational, warning, error, or interruption notice.
     Notice(Notice),
+    /// Active turn was interrupted by the user: stops streams, marks running tools interrupted,
+    /// appends `Notice::Interrupted`.
+    Interrupted,
     /// One turn completed.
     TurnFinished(TurnSummary),
     /// No turns or background tasks remain active.
@@ -242,6 +317,8 @@ pub enum AgentEvent {
         arguments: Value,
         tool_use_id: Option<String>,
     },
+    /// A previously emitted [`AgentEvent::McpToolCall`] was cancelled by the agent.
+    McpCallCancelled { request_id: String },
     /// Post-edit hook asking for new LSP diagnostics on `path`; reply via
     /// [`AgentConnection::answer_edit_hook`].
     EditHook { request_id: String, path: PathBuf },
@@ -262,10 +339,12 @@ pub trait AgentConnection: Send {
     /// OS process ID of the agent child process, if any (used for diagnostics and force-stop).
     fn pid(&self) -> Option<u32>;
 
-    /// Sends a user message (text and/or image attachments).
-    fn send(&self, input: UserInput) -> Result<(), AgentError>;
+    /// Sends a user message (text and/or image attachments). Returns the message UUID when the
+    /// agent tracks individual user messages (used for queue lifecycle and edit-and-resend).
+    fn send(&self, input: UserInput) -> Result<Option<String>, AgentError>;
 
-    /// Delivers `!` shell command output as quiet context without starting a turn.
+    /// Delivers `!` shell command output as quiet context without starting a turn (when `answer`
+    /// is `false`) or asks the agent to respond to it (when `answer` is `true`).
     /// Agents where `Capabilities::shell_context_without_turn` is false return
     /// [`AgentError::Unsupported`].
     fn send_shell_context(
@@ -274,12 +353,18 @@ pub trait AgentConnection: Send {
         _stdout: &str,
         _stderr: &str,
         _exit_code: Option<i32>,
+        _answer: bool,
     ) -> Result<(), AgentError> {
         Err(AgentError::Unsupported("shell_context_without_turn"))
     }
 
     /// Stops the active turn without tearing down the session.
     fn interrupt(&self) -> Result<(), AgentError>;
+
+    /// Cancels a queued user message by its UUID (returned from [`Self::send`]).
+    fn cancel_queued(&self, _uuid: &str) -> Result<(), AgentError> {
+        Err(AgentError::Unsupported("cancel_queued"))
+    }
 
     /// Answers a [`Pending`] request previously delivered via [`AgentEvent::PendingRequest`].
     fn answer(&self, request_id: &str, answer: Answer) -> Result<(), AgentError>;
@@ -299,14 +384,27 @@ pub trait AgentConnection: Send {
     }
 
     fn set_mode(&self, mode_id: &str) -> Result<(), AgentError>;
-    fn set_model(&self, model_id: &str) -> Result<(), AgentError>;
 
-    fn set_effort(&self, _effort_id: &str) -> Result<(), AgentError> {
+    /// Selects a model (`None` resets to the account/agent default).
+    fn set_model(&self, model_id: Option<&str>) -> Result<(), AgentError>;
+
+    /// Selects a thinking/effort level (`None` resets to the model default).
+    fn set_effort(&self, _effort_id: Option<&str>) -> Result<(), AgentError> {
         Err(AgentError::Unsupported("effort"))
     }
 
     fn rename(&self, _title: &str) -> Result<(), AgentError> {
         Err(AgentError::Unsupported("rename_session"))
+    }
+
+    /// Stops a running background command or subagent task.
+    fn stop_task(&self, _task_id: &str) -> Result<(), AgentError> {
+        Err(AgentError::Unsupported("background_tasks"))
+    }
+
+    /// Triggers an asynchronous refresh of context window usage, if supported.
+    fn refresh_context(&self) -> Result<(), AgentError> {
+        Ok(())
     }
 
     /// Triggers an asynchronous refresh of subscription limits if supported on a live session.
@@ -316,12 +414,18 @@ pub trait AgentConnection: Send {
 
     /// Gracefully closes the session and stops its background process.
     fn close(&self);
+
+    /// Immediately terminates the session process (e.g. country guard block). Defaults to
+    /// [`Self::close`].
+    fn kill(&self) {
+        self.close();
+    }
 }
 
 /// Factory for one agent integration (e.g. Claude Code, Google Gemini via `agy acp`).
 ///
 /// Blocking methods (`probe`, `list_sessions`, `load_session`, `delete_session`, `ask`,
-/// `fetch_limits`) are called on background threads by Flux.
+/// `fetch_limits`, `message_parent`) are called on background threads by Flux.
 pub trait AgentFactory: Send + Sync {
     /// Static metadata (ID, names, icon, brand color, install commands, process names).
     fn descriptor(&self) -> &AgentDescriptor;
@@ -331,6 +435,28 @@ pub trait AgentFactory: Send + Sync {
 
     /// Agent-specific settings rendered in Settings -> Agents -> `<Agent>`.
     fn settings_schema(&self) -> &[SettingField];
+
+    /// Default modes known statically for this agent before a session handshake arrives.
+    fn default_modes(&self) -> Vec<ModeOption> {
+        Vec::new()
+    }
+
+    /// Default effort levels known statically for this agent.
+    fn default_efforts(&self) -> Vec<EffortOption> {
+        Vec::new()
+    }
+
+    /// Allocates a client-side session ID before spawning a new session when supported (e.g.
+    /// Claude's `--session-id <uuid>` so remote plugins can address the session before turn 1).
+    fn new_session_id(&self) -> Option<String> {
+        None
+    }
+
+    /// Preferred shell executable for `!` commands run in this agent's sessions (`None` uses the
+    /// platform default [`crate::shell::user_shell`]).
+    fn shell_program(&self) -> Option<String> {
+        None
+    }
 
     /// Checks whether the CLI is installed, its version, authentication state, and available
     /// models/modes.
@@ -348,12 +474,13 @@ pub trait AgentFactory: Send + Sync {
         Err(AgentError::Unsupported("logout"))
     }
 
-    /// Command to reopen `session_id` in Flux's integrated terminal, if supported.
+    /// Command to reopen `session_id` (or start a fresh interactive session when `None`) in Flux's
+    /// integrated terminal, if supported.
     fn terminal_resume_command(
         &self,
         _settings: &AgentSettings,
         _cwd: &Path,
-        _session_id: &str,
+        _session_id: Option<&str>,
     ) -> Option<TerminalCommand> {
         None
     }
@@ -393,7 +520,21 @@ pub trait AgentFactory: Send + Sync {
         Err(AgentError::Unsupported("delete_session"))
     }
 
+    /// Looks up the parent entry UUID of `message_uuid` in a saved session for edit-and-resend:
+    /// `Ok(Some(Some(parent)))` — resume at `parent`, `Ok(Some(None))` — message opened the
+    /// conversation, `Ok(None)` — message not found in the saved record.
+    fn message_parent(
+        &self,
+        _settings: &AgentSettings,
+        _cwd: &Path,
+        _session_id: &str,
+        _message_uuid: &str,
+    ) -> Result<Option<Option<String>>, AgentError> {
+        Err(AgentError::Unsupported("edit_and_resend"))
+    }
+
     /// One-shot prompt with no tools and no persisted history (e.g. commit message generation).
+    /// When `model` is `None`, the factory picks its fast model suitable for short utility prompts.
     /// Must terminate promptly when `stop` becomes `true`.
     fn ask(
         &self,

@@ -569,7 +569,7 @@ fn stopped(refusal: &Refusal) -> Notification {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flux_claude::region::Location;
+    use flux_agent::region::Location;
     use region_guard::{Check, Failure};
 
     fn check(country: &str, ip: Option<&str>) -> Check {

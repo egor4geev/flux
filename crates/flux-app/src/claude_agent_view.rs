@@ -9,7 +9,7 @@
 //! Under it, a message field of its own: the CLI takes no message for a subagent, so it goes to
 //! Claude, who passes it on with SendMessage (`claude_composer::AgentTarget`, `PROTOCOL.md` §10.1).
 
-use flux_claude::{EntryId, ToolCall, ToolEntry, ToolState};
+use flux_agent::{EntryId, ToolCall, ToolEntry, ToolState};
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, KeyBinding, SharedString, Window, actions, div,
     prelude::*, px,
@@ -87,7 +87,7 @@ impl ClaudeChat {
         let known = {
             let model = self.session().read(cx).model();
             claude_transcript::find_tool(&model.entries, tool)
-                .is_some_and(|call| matches!(call.call, ToolCall::Agent { .. }))
+                .is_some_and(|call| matches!(call.call, ToolCall::Subagent { .. }))
         };
         if !known || self.agents.last().is_some_and(|agent| agent.tool == tool) {
             return;
@@ -108,8 +108,8 @@ impl ClaudeChat {
             let model = self.session().read(cx).model();
             let entries = claude_transcript::scope_entries(model, self.shown_transcript().scope);
             entries.iter().rev().find_map(|entry| match &entry.kind {
-                flux_claude::EntryKind::Tool(tool)
-                    if matches!(tool.call, ToolCall::Agent { .. }) =>
+                flux_agent::EntryKind::Tool(tool)
+                    if matches!(tool.call, ToolCall::Subagent { .. }) =>
                 {
                     Some(entry.id)
                 }
@@ -317,7 +317,7 @@ pub fn render_footer(chat: &ClaudeChat, cx: &mut Context<ClaudeChat>) -> Option<
     let tool = claude_transcript::find_tool(&model.entries, current.tool)?;
     let background = matches!(
         tool.call,
-        ToolCall::Agent {
+        ToolCall::Subagent {
             background: true,
             ..
         }
@@ -398,7 +398,7 @@ pub fn render_footer(chat: &ClaudeChat, cx: &mut Context<ClaudeChat>) -> Option<
 /// The crumb of the subagent in sight: its icon, «Agent · its task», its kind and model.
 fn current_crumb(tool: &ToolEntry, description: &str, ui: UiColors) -> AnyElement {
     let (kind, model) = match &tool.call {
-        ToolCall::Agent { subagent_type, .. } => (
+        ToolCall::Subagent { subagent_type, .. } => (
             subagent_type.clone(),
             tool.input["model"].as_str().map(str::to_string),
         ),
@@ -453,7 +453,7 @@ fn agent_target(tool: &ToolEntry, task_id: Option<&str>) -> AgentTarget {
         .and_then(|structured| structured["agentId"].as_str());
     let background = matches!(
         tool.call,
-        ToolCall::Agent {
+        ToolCall::Subagent {
             background: true,
             ..
         }
@@ -467,7 +467,7 @@ fn agent_target(tool: &ToolEntry, task_id: Option<&str>) -> AgentTarget {
 
 fn agent_description(tool: &ToolEntry) -> String {
     match &tool.call {
-        ToolCall::Agent { description, .. } if !description.trim().is_empty() => {
+        ToolCall::Subagent { description, .. } if !description.trim().is_empty() => {
             description.clone()
         }
         _ => tr("Agent").to_string(),

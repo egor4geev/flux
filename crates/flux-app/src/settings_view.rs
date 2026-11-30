@@ -462,8 +462,8 @@ impl SettingsView {
             // half-typed code would unblock a country for a moment).
             cx.subscribe(&countries, |_, input, _: &InputEvent, cx| {
                 let text = input.read(cx).text();
-                if flux_claude::region::invalid_codes(&text).is_empty() {
-                    let codes = flux_claude::region::parse_codes(&text);
+                if flux_agent::region::invalid_codes(&text).is_empty() {
+                    let codes = flux_agent::region::parse_codes(&text);
                     if codes != settings::claude(cx).blocked_countries {
                         settings::update_claude(cx, |claude| claude.blocked_countries = codes);
                     }
@@ -1765,9 +1765,9 @@ impl SettingsView {
         // The CLI: where it is, its version and account.
         // A long path is shortened in the middle: the file name stays.
         let path_label = |path: &std::path::Path| crate::claude::shorten(&tilde(path), 56);
-        let (path_text, path_color) = match (&current.path, state.cli()) {
+        let (path_text, path_color) = match (&current.path, state.executable()) {
             (Some(path), _) => (path_label(path), ui.foreground),
-            (None, Some(cli)) => (path_label(&cli.path), ui.foreground),
+            (None, Some(executable)) => (path_label(executable), ui.foreground),
             (None, None) if state == CliState::Checking => (tr("Looking…").to_string(), ui.dim),
             (None, None) => (tr("Not found").to_string(), ui.warning),
         };
@@ -1787,7 +1787,7 @@ impl SettingsView {
                     .text_color(path_color)
                     .child(path_text),
             )
-            .when(!custom && state.cli().is_some(), |row| {
+            .when(!custom && state.executable().is_some(), |row| {
                 row.child(ui::badge(tr("found"), ui.dim))
             })
             .child(
@@ -2168,7 +2168,7 @@ impl SettingsView {
     fn render_countries(&self, on: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let ui = Theme::ui(cx);
         let text = self.countries.read(cx).text();
-        let invalid = flux_claude::region::invalid_codes(&text);
+        let invalid = flux_agent::region::invalid_codes(&text);
         // The list in effect (a typo keeps the previous one).
         let codes: Vec<String> = match region_guard::global(cx) {
             Some(guard) => guard.read(cx).countries().to_vec(),

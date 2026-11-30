@@ -1,25 +1,20 @@
-//! Claude Code without UI (stage 9): Flux drives the user's own `claude` CLI in host mode — JSON
-//! lines in both directions, the same protocol the Agent SDK uses — and the window draws the chat
-//! itself. The CLI signs in as the user does (a claude.ai subscription); Flux never asks for an API
-//! key. Decision: wiki ADR-030; protocol reference with recorded examples: `PROTOCOL.md` next to
-//! this crate.
+//! Claude Code agent factory without UI (ADR-030, multi-agent factory): Flux drives the user's
+//! own `claude` CLI in host mode — JSON lines in both directions, the same protocol the Agent SDK
+//! uses — and adapts it to [`flux_agent::AgentFactory`] and [`flux_agent::AgentConnection`].
 //!
+//! - [`factory`]: [`ClaudeFactory`] and [`ClaudeConnection`] implementing the `flux-agent` traits.
 //! - [`cli`]: where `claude` is, its version, whether the user is signed in, the launch arguments.
 //! - [`protocol`]: the frames on the wire (tolerant parsing) and the frames Flux writes.
 //! - [`process`]: one `claude` process — reader and writer threads, control requests and answers.
-//! - [`session`]: the conversation as the chat shows it — entries, status, the user's pending
-//!   questions, tasks, limits; built from the frames, no I/O.
-//! - [`edits`]: what an edit Claude proposes would make of a file, and the answer for the user's
-//!   (possibly changed) version.
-//! - [`transcript`]: past sessions of a project from `~/.claude/projects` (part 9.2).
-//! - [`mcp`]: Flux's own MCP server for Claude — the tools of the window (part 9.2).
-//! - [`shell`]: `!` commands — run by the host in the project's root, their output for Claude in
-//!   the records of the terminal CLI's bash mode (part 10.2).
-//! - [`region`]: the country of the public IP address — Flux blocks Claude in the countries the
-//!   user lists (part «Флаг страны»).
+//! - [`translate`]: pure translation from Claude frames into [`flux_agent::AgentEvent`]s.
+//! - [`transcript`]: past sessions of a project from `~/.claude/projects`.
+//! - [`shell`]: Claude's `<bash-input>` / `<bash-stdout>` records over [`flux_agent::shell`].
+//! - [`region`]: Claude's `~/.claude/settings.json` proxy lookup over [`flux_agent::region`].
+//! - [`edits`], [`mcp`], [`session`]: re-exports of the shared [`flux_agent`] modules.
 
 pub mod cli;
 pub mod edits;
+pub mod factory;
 pub mod mcp;
 pub mod process;
 pub mod protocol;
@@ -27,19 +22,22 @@ pub mod region;
 pub mod session;
 pub mod shell;
 pub mod transcript;
+pub mod translate;
 mod types;
 
 pub use cli::{AuthStatus, Cli, LaunchOptions};
+pub use factory::{AGENT_ID, ClaudeConnection, ClaudeFactory};
 pub use mcp::{McpReply, McpServer, ToolOutput, ToolSpec};
 pub use process::{Process, ProcessEvent};
 pub use protocol::{CliRequest, HostRequest, Incoming};
 pub use session::{
     Activity, Answer, Change, ChangedFile, Entry, EntryId, EntryKind, FileRestore, Notice, Pending,
-    PendingKind, Session, SessionInfo, ShellEntry, ShellState, Status, TaskItem, TaskStatus,
-    ToolCall, ToolEntry, ToolResult, ToolState, TurnFile,
+    PendingKind, SavedSession, Session, SessionInfo, ShellEntry, ShellState, Status, TaskItem,
+    TaskStatus, ToolCall, ToolEntry, ToolResult, ToolState, TurnFile,
 };
-pub use transcript::SavedSession;
+pub use translate::ClaudeTranslator;
 pub use types::{
-    BackgroundTask, ContextUsage, Effort, ImageAttachment, LimitStatus, LimitWindow, ModelInfo,
-    PermissionMode, Priority, RateLimits, SlashCommand, UserInput,
+    BackgroundTask, ContextUsage, Effort, EffortOption, ImageAttachment, LimitStatus, LimitWindow,
+    ModeOption, ModeRole, ModelOption, PermissionMode, Priority, RateLimits, SlashCommand,
+    UserInput, claude_efforts, claude_modes,
 };

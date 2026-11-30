@@ -7,7 +7,7 @@
 //! starts — the one remote work names it by, so a task's action run from the phone answers with
 //! it. The `claude` permission is checked by `flux-plugin`.
 
-use flux_claude::{PermissionMode, UserInput};
+use flux_agent::{ModeRole, UserInput};
 use flux_plugin::api::claude::SessionSpec;
 use gpui::{Context, Window};
 
@@ -28,7 +28,7 @@ pub(crate) fn new_session(
     if !claude::enabled(cx) {
         return Err("Claude Code is turned off in Settings → Claude Code".into());
     }
-    let mode = spec.plan_mode.then_some(PermissionMode::Plan);
+    let mode = spec.plan_mode.then_some(ModeRole::Plan);
     let session = workspace
         .claude
         .update(cx, |store, cx| store.new_session_in_mode(mode, cx));

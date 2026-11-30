@@ -10,7 +10,8 @@ use base64::Engine;
 use serde_json::{Value, json};
 
 use crate::types::{
-    BackgroundTask, Effort, ModelInfo, PermissionMode, RateLimits, SlashCommand, UserInput,
+    BackgroundTask, Effort, ModelOption, PermissionMode, RateLimits, SlashCommand, UserInput,
+    command_from_json, model_from_json, rate_limits_from_event,
 };
 
 /// A frame from the CLI's stdout.
@@ -419,7 +420,7 @@ pub fn parse(value: Value) -> Incoming {
         "user" => Incoming::User(parse_message(&value)),
         "result" => Incoming::Result(parse_result(&value)),
         "rate_limit_event" => {
-            Incoming::RateLimit(RateLimits::from_event(&value["rate_limit_info"]))
+            Incoming::RateLimit(rate_limits_from_event(&value["rate_limit_info"]))
         }
         "command_lifecycle" => match lifecycle(value["state"].as_str()) {
             Some(state) => Incoming::Lifecycle {
@@ -578,20 +579,15 @@ fn other(subtype: &str, value: &Value) -> System {
 pub fn commands(value: &Value) -> Vec<SlashCommand> {
     value
         .as_array()
-        .map(|commands| {
-            commands
-                .iter()
-                .filter_map(SlashCommand::from_json)
-                .collect()
-        })
+        .map(|commands| commands.iter().filter_map(command_from_json).collect())
         .unwrap_or_default()
 }
 
 /// The models of `initialize` or `list_models`.
-pub fn models(value: &Value) -> Vec<ModelInfo> {
+pub fn models(value: &Value) -> Vec<ModelOption> {
     value
         .as_array()
-        .map(|models| models.iter().filter_map(ModelInfo::from_json).collect())
+        .map(|models| models.iter().filter_map(model_from_json).collect())
         .unwrap_or_default()
 }
 

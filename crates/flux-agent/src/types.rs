@@ -306,6 +306,15 @@ impl Priority {
     }
 }
 
+/// Lifecycle state of a user message sent while a turn is running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MessageLifecycle {
+    Queued,
+    Started,
+    Completed,
+    Cancelled,
+}
+
 /// Parses an ISO 8601 / RFC 3339 timestamp (`"2026-11-30T15:10:37Z"`,
 /// `"2026-10-10T04:10:00.5+03:00"`).
 pub fn parse_time(text: &str) -> Option<SystemTime> {

@@ -216,6 +216,10 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Interrupt", "Прервать"),
     ("Open In Terminal", "Открыть в терминале"),
     ("Open Settings", "Открыть настройки"),
+    (
+        "Editing messages isn't supported by this agent",
+        "Этот агент не поддерживает правку сообщений",
+    ),
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[];

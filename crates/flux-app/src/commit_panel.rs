@@ -2185,9 +2185,10 @@ impl CommitPanel {
 
     // --- The message Claude writes ---
 
-    /// Whether Claude can write the message: Claude Code is on and `claude` is ready.
+    /// Whether Claude can write the message: Claude Code is on and the agent is ready.
     fn can_generate(&self, cx: &App) -> bool {
-        claude::enabled(cx) && self.claude.read(cx).is_ready()
+        let store = self.claude.read(cx);
+        claude::enabled(cx) && store.is_ready() && store.factory().capabilities().one_shot_ask
     }
 
     /// "Generate Commit Message with Claude" (as JetBrains AI Assistant's): the checked changes as
@@ -2218,17 +2219,15 @@ impl CommitPanel {
                 return self.message_refused(&refusal, cx);
             }
         }
-        let cli = self
-            .claude
-            .read(cx)
-            .cli()
-            .cli()
-            .cloned()
-            .filter(|_| self.can_generate(cx));
-        let Some(cli) = cli else {
+        let factory = self
+            .can_generate(cx)
+            .then(|| self.claude.read(cx).factory().clone());
+        let Some(factory) = factory else {
             let message = tr("Claude Code isn't ready");
             return self.report(GitEvent::Message(message.into()), cx);
         };
+        let agent_settings =
+            crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
         let items: Vec<(Change, bool)> = {
             let git = self.git.read(cx);
             self.changes
@@ -2307,7 +2306,13 @@ impl CommitPanel {
                     let subjects =
                         flux_git::recent_messages(&repo, MESSAGE_EXAMPLES).unwrap_or_default();
                     let prompt = message_prompt(&files, &subjects);
-                    cli.ask(&repo.work_dir, &prompt, Some(MESSAGE_MODEL), &stop)
+                    factory.ask(
+                        &agent_settings,
+                        &repo.work_dir,
+                        &prompt,
+                        Some(MESSAGE_MODEL),
+                        &stop,
+                    )
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -2315,9 +2320,7 @@ impl CommitPanel {
                 this.generating_stop = None;
                 // Stopped by the country check: it tells why itself.
                 if let Some(refusal) = crate::region_guard::verdict(cx).refusal()
-                    && answer
-                        .as_ref()
-                        .is_err_and(|err| err == flux_claude::cli::ASK_STOPPED)
+                    && matches!(answer, Err(flux_agent::AgentError::Stopped))
                 {
                     return this.message_refused(&refusal, cx);
                 }
@@ -2328,7 +2331,7 @@ impl CommitPanel {
                         None
                     }
                     Ok(_) => Some(tr("Claude's answer was empty").to_string()),
-                    Err(err) => Some(err),
+                    Err(err) => Some(err.to_string()),
                 };
                 if let Some(failure) = failure {
                     let notification =
