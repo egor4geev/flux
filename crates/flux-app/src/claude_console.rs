@@ -266,9 +266,9 @@ impl ClaudeConsole {
         ];
         // The console may be drawn from its cache: it follows the country check itself.
         if let Some(guard) = region_guard::global(cx) {
-            subscriptions.push(cx.observe(&guard, |this, guard, cx| {
-                let verdict = guard.read(cx).verdict();
-                if *verdict != Verdict::Checking {
+            subscriptions.push(cx.observe(&guard, |this, _, cx| {
+                let verdict = region_guard::verdict(cx);
+                if verdict != Verdict::Checking {
                     this.region_blocked = verdict.blocks();
                 }
                 cx.notify()

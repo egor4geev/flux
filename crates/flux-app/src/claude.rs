@@ -17,8 +17,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use flux_agent::{
-    AgentFactory, AgentId, AgentSettings, AgentStatus, EntryKind, ModeRole, Notice, PendingKind,
-    RateLimits, SavedSession, SessionStartOptions, Status, TerminalCommand, find_mode_by_role,
+    AgentFactory, AgentId, AgentSettings, AgentStatus, EntryKind, ModeRole, ModelOption, Notice,
+    PendingKind, RateLimits, SavedSession, SessionStartOptions, Status, TerminalCommand,
+    find_mode_by_role,
 };
 use gpui::{
     Action, App, AppContext, Context, Entity, EntityId, EventEmitter, Global, KeyBinding,
@@ -276,6 +277,10 @@ pub struct ClaudeStore {
     factory: Arc<dyn AgentFactory>,
     root: Option<PathBuf>,
     cli: CliState,
+    /// Models discovered during [`AgentFactory::probe`] so draft sessions can populate their model
+    /// picker before the first turn starts a backend process.
+    probed_models: Vec<ModelOption>,
+    _limits_fetch: Option<Task<()>>,
     sessions: Vec<Entity<ClaudeSession>>,
     /// The subscription's limits changed (a session of any window reported them, the CLI was
     /// asked): the window shows them.
@@ -327,6 +332,8 @@ impl ClaudeStore {
             factory,
             root,
             cli: CliState::Checking,
+            probed_models: Vec::new(),
+            _limits_fetch: None,
             sessions: Vec::new(),
             _limits: cx.observe_global::<LatestLimits>(|_, cx| {
                 cx.emit(ClaudeStoreEvent::Changed);
@@ -764,10 +771,16 @@ impl ClaudeStore {
         let factory = self.factory.clone();
         let agent_settings =
             crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
-        let check = cx.background_spawn(async move { check_cli(&*factory, &agent_settings) });
+        let check = cx.background_spawn(async move { probe_cli(&*factory, &agent_settings) });
         self._check = Some(cx.spawn(async move |this, cx| {
-            let state = check.await;
-            this.update(cx, |this, cx| this.set_cli(state, cx)).ok();
+            let (state, models) = check.await;
+            this.update(cx, |this, cx| {
+                if !models.is_empty() {
+                    this.probed_models = models;
+                }
+                this.set_cli(state, cx);
+            })
+            .ok();
         }));
     }
 
@@ -783,11 +796,14 @@ impl ClaudeStore {
                 cx.background_executor().timer(SIGN_IN_POLL).await;
                 let factory = factory.clone();
                 let agent_settings = agent_settings.clone();
-                let state = cx
-                    .background_spawn(async move { check_cli(&*factory, &agent_settings) })
+                let (state, models) = cx
+                    .background_spawn(async move { probe_cli(&*factory, &agent_settings) })
                     .await;
                 let ready = matches!(state, CliState::Ready { .. });
                 let still_watched = this.update(cx, |this, cx| {
+                    if !models.is_empty() {
+                        this.probed_models = models;
+                    }
                     if ready || !this.is_ready() {
                         this.set_cli(state, cx);
                     }
@@ -801,7 +817,8 @@ impl ClaudeStore {
     }
 
     fn set_cli(&mut self, state: CliState, cx: &mut Context<Self>) {
-        if matches!(state, CliState::Ready { .. }) {
+        let now_ready = matches!(state, CliState::Ready { .. });
+        if now_ready {
             self._sign_in = None;
         }
         if self.cli != state {
@@ -809,7 +826,37 @@ impl ClaudeStore {
             cx.emit(ClaudeStoreEvent::Changed);
             cx.notify();
         }
+        if now_ready {
+            self.maybe_fetch_limits(cx);
+        }
         self.restore(cx);
+    }
+
+    /// Refreshes subscription limits in the background when the active agent supports standalone
+    /// quota queries (e.g. Gemini `agy -p /usage`) and no fresh limits are cached yet.
+    fn maybe_fetch_limits(&mut self, cx: &mut Context<Self>) {
+        if !self.factory.capabilities().rate_limits {
+            return;
+        }
+        let agent_id = self.factory.descriptor().id.clone();
+        if !crate::region_guard::verdict_for(agent_id.as_str(), cx).allows() {
+            return;
+        }
+        let fresh = latest_limits_for(agent_id.as_str(), cx)
+            .is_some_and(|(at, _)| at.elapsed() < Duration::from_secs(60));
+        if fresh {
+            return;
+        }
+        let factory = self.factory.clone();
+        let agent_settings = crate::agent_registry::agent_settings(agent_id.as_str(), cx);
+        self._limits_fetch = Some(cx.spawn(async move |_, cx| {
+            let fetched = cx
+                .background_spawn(async move { factory.fetch_limits(&agent_settings) })
+                .await;
+            if let Ok(Some(limits)) = fetched {
+                let _ = cx.update(|cx| report_limits_for(agent_id, limits, cx));
+            }
+        }));
     }
 
     /// Starts a session in the project root (the home folder without a project) with the defaults
@@ -836,7 +883,12 @@ impl ClaudeStore {
             options.mode = Some(found.id.clone());
         }
         let plugins = self.plugins.clone();
-        let session = cx.new(|cx| ClaudeSession::new(factory, options, plugins, cx));
+        let probed_models = self.probed_models.clone();
+        let session = cx.new(|cx| {
+            let mut s = ClaudeSession::new(factory, options, plugins, cx);
+            s.set_initial_models(probed_models);
+            s
+        });
         self.add(session.clone(), cx);
         Some(session)
     }
@@ -961,7 +1013,12 @@ impl ClaudeStore {
                     options.mode = Some(found.id.clone());
                 }
                 let plugins = self.plugins.clone();
-                cx.new(|cx| ClaudeSession::new(factory, options, plugins, cx))
+                let probed_models = self.probed_models.clone();
+                cx.new(|cx| {
+                    let mut s = ClaudeSession::new(factory, options, plugins, cx);
+                    s.set_initial_models(probed_models);
+                    s
+                })
             }
         };
         self.track(session.clone(), cx);
@@ -1082,7 +1139,8 @@ impl ClaudeStore {
             session.end_plugin_calls_on_close(cx);
             session.shutdown();
         });
-        crate::region_guard::note_working(session.entity_id(), false, cx);
+        let agent_id = session.read(cx).agent_id().clone();
+        crate::region_guard::note_working_for(agent_id.as_str(), session.entity_id(), false, cx);
         self.sessions.retain(|known| known != session);
         self.subscriptions.retain(|(known, _)| known != session);
         self.busy.remove(&session.entity_id());
@@ -1234,15 +1292,24 @@ pub fn git_bash_note() -> &'static str {
     )
 }
 
-/// Probes an agent factory on a background thread and maps its [`AgentStatus`] to [`CliState`].
-pub(crate) fn check_cli(factory: &dyn AgentFactory, settings: &AgentSettings) -> CliState {
-    // Scenarios can't uninstall `claude`: `FLUX_SCENARIO_CLAUDE_MISSING` shows the window without
-    // it.
+/// Probes an agent factory on a background thread and returns its [`CliState`] plus any
+/// advertised models (for populating draft sessions before their first turn).
+fn probe_cli(factory: &dyn AgentFactory, settings: &AgentSettings) -> (CliState, Vec<ModelOption>) {
     #[cfg(feature = "scenario")]
     if std::env::var_os("FLUX_SCENARIO_CLAUDE_MISSING").is_some() {
-        return CliState::Missing;
+        return (CliState::Missing, Vec::new());
     }
-    CliState::from_status(factory.probe(settings))
+    let status = factory.probe(settings);
+    let models = match &status {
+        AgentStatus::Ready { models, .. } => models.clone(),
+        _ => Vec::new(),
+    };
+    (CliState::from_status(status), models)
+}
+
+/// Probes an agent factory on a background thread and maps its [`AgentStatus`] to [`CliState`].
+pub(crate) fn check_cli(factory: &dyn AgentFactory, settings: &AgentSettings) -> CliState {
+    probe_cli(factory, settings).0
 }
 
 /// What a question for the user is, for its notification's title.

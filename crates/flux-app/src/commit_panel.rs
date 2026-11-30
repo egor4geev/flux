@@ -2267,7 +2267,7 @@ impl CommitPanel {
                 }
             })
             .collect();
-        let stop = crate::region_guard::stop_flag(cx);
+        let stop = crate::region_guard::stop_flag_for(factory.descriptor().id.as_str(), cx);
         self.generating_stop = Some(stop.clone());
         self.generating_since = Some(Instant::now());
         self.generating = Some(cx.spawn(async move |this, cx| {

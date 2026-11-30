@@ -2084,10 +2084,12 @@ dependencies = [
 name = "flux-acp"
 version = "0.6.3"
 dependencies = [
+ "base64 0.22.1",
  "flux-agent",
  "flux-platform",
  "futures",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -2111,6 +2113,7 @@ dependencies = [
  "core-foundation 0.10.0",
  "core-foundation-sys",
  "embed-resource",
+ "flux-acp",
  "flux-agent",
  "flux-claude",
  "flux-core",

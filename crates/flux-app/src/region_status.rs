@@ -527,15 +527,19 @@ impl Render for RegionPopover {
 pub fn on_event(workspace: &mut Workspace, event: &RegionEvent, cx: &mut Context<Workspace>) {
     // The cards of an earlier block (and of what it refused) give way to the news.
     let earlier = [CheckCountry.name()];
+    let default_id = crate::agent_registry::default_factory(cx)
+        .descriptor()
+        .id
+        .clone();
     match event {
         RegionEvent::Changed => {}
-        RegionEvent::Blocked(refusal) => {
+        RegionEvent::Blocked { agent_id, refusal } if *agent_id == default_id => {
             workspace.dismiss_notifications(&earlier, cx);
             workspace.notify(stopped(refusal), cx);
         }
-        RegionEvent::Unblocked => {
+        RegionEvent::Unblocked { agent_id } if *agent_id == default_id => {
             workspace.dismiss_notifications(&earlier, cx);
-            let verdict = region_guard::verdict(cx);
+            let verdict = region_guard::verdict_for(agent_id.as_str(), cx);
             let title = match verdict.location() {
                 Some(location) => trf(
                     "Claude is available again · {0}",
@@ -550,6 +554,7 @@ pub fn on_event(workspace: &mut Workspace, event: &RegionEvent, cx: &mut Context
                 cx,
             );
         }
+        RegionEvent::Blocked { .. } | RegionEvent::Unblocked { .. } => {}
     }
 }
 

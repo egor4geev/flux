@@ -163,17 +163,25 @@ impl ClaudeChat {
         // by themselves (part «Флаг страны»).
         let mut subscriptions = subscriptions;
         let mut region_refusal = None;
-        follow_block(&mut region_refusal, &region_guard::verdict(cx));
+        let session_agent_id = session.read(cx).agent_id().clone();
+        follow_block(
+            &mut region_refusal,
+            &region_guard::verdict_for(session_agent_id.as_str(), cx),
+        );
         if let Some(guard) = region_guard::global(cx) {
-            subscriptions.push(cx.observe(&guard, |this: &mut Self, _, cx| {
-                follow_block(&mut this.region_refusal, &region_guard::verdict(cx));
+            let agent_id = session_agent_id.clone();
+            subscriptions.push(cx.observe(&guard, move |this: &mut Self, _, cx| {
+                follow_block(
+                    &mut this.region_refusal,
+                    &region_guard::verdict_for(agent_id.as_str(), cx),
+                );
                 cx.notify();
             }));
         }
-        // A saved session back without a process (a new one that failed to start has no id).
+        // A saved session back without a process (draft tabs start lazily on the first message).
         let start_in_sight = {
             let session = session.read(cx);
-            !session.is_started() && session.session_id().is_some()
+            !session.is_started() && !session.model().is_draft() && session.session_id().is_some()
         };
         let mut chat = Self {
             session,

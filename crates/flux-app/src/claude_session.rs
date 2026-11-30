@@ -200,7 +200,9 @@ struct ShellRun {
 impl EventEmitter<SessionEvent> for ClaudeSession {}
 
 impl ClaudeSession {
-    /// Starts a new live session via `factory`.
+    /// Creates a new draft session via `factory` without spawning the agent process yet.
+    /// The backend starts lazily on the first message ([`Self::send`]) so empty tabs do not
+    /// create persisted conversations on disk (important for ACP / `agy`).
     pub fn new(
         factory: Arc<dyn AgentFactory>,
         mut options: SessionStartOptions,
@@ -210,10 +212,9 @@ impl ClaudeSession {
         if !options.resume && options.session_id.is_none() {
             options.session_id = factory.new_session_id();
         }
-        let mut session = Self::idle(factory, options, plugins);
+        let mut session = Self::idle(factory, options, plugins, true);
         session.watch_region(cx);
         session.watch_plugins(cx);
-        session.start(cx);
         session
     }
 
@@ -225,7 +226,7 @@ impl ClaudeSession {
         plugins: Option<WeakEntity<PluginStore>>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut session = Self::idle(factory.clone(), options, plugins);
+        let mut session = Self::idle(factory.clone(), options, plugins, false);
         session.watch_region(cx);
         session.watch_plugins(cx);
         session.model.info.session_id = session.options.session_id.clone();
@@ -250,10 +251,23 @@ impl ClaudeSession {
         factory: Arc<dyn AgentFactory>,
         options: SessionStartOptions,
         plugins: Option<WeakEntity<PluginStore>>,
+        draft: bool,
     ) -> Self {
-        let mut model = Session::new(factory.descriptor().id.clone(), options.cwd.clone());
+        let mut model = if draft {
+            Session::draft(factory.descriptor().id.clone(), options.cwd.clone())
+        } else {
+            Session::new(factory.descriptor().id.clone(), options.cwd.clone())
+        };
         model.info.available_modes = factory.default_modes();
         model.info.available_efforts = factory.default_efforts();
+        if let Some(model_id) = options
+            .model
+            .as_ref()
+            .or(options.settings.model.as_ref())
+            .cloned()
+        {
+            model.info.model = Some(model_id);
+        }
         if let Some(mode) = options
             .mode
             .as_ref()
@@ -301,6 +315,13 @@ impl ClaudeSession {
 
     pub fn agent_id(&self) -> &AgentId {
         &self.factory.descriptor().id
+    }
+
+    /// Pre-populates available models probed from the agent CLI before a draft session starts.
+    pub fn set_initial_models(&mut self, models: Vec<flux_agent::ModelOption>) {
+        if self.model.models.is_empty() && !models.is_empty() {
+            self.model.models = models;
+        }
     }
 
     /// What the chat's field starts with (part 10.3), set before the chat is made.
@@ -559,7 +580,8 @@ impl ClaudeSession {
             return;
         }
         let fresh = self.connection.is_none() || !self.model.is_working();
-        match region_guard::gate(fresh, cx) {
+        let agent_id = self.agent_id().clone();
+        match region_guard::gate_for(agent_id.as_str(), fresh, cx) {
             Gate::Go => {}
             Gate::Wait => {
                 self.region_wait.inputs.push(input);
@@ -975,18 +997,26 @@ impl ClaudeSession {
     }
 
     /// `None` — the account's default model.
-    pub fn set_model(&mut self, model: Option<String>, _cx: &mut Context<Self>) {
+    pub fn set_model(&mut self, model: Option<String>, cx: &mut Context<Self>) {
         self.options.model = model.clone();
         if let Some(conn) = &self.connection {
             let _ = conn.set_model(model.as_deref());
+        } else {
+            self.model.info.model = model;
+            cx.emit(SessionEvent::Changed);
+            cx.notify();
         }
     }
 
     /// Sets the active mode by wire ID (`"acceptEdits"`, `"plan"`, …).
-    pub fn set_mode(&mut self, mode_id: String, _cx: &mut Context<Self>) {
+    pub fn set_mode(&mut self, mode_id: String, cx: &mut Context<Self>) {
         self.options.mode = Some(mode_id.clone());
         if let Some(conn) = &self.connection {
             let _ = conn.set_mode(&mode_id);
+        } else {
+            self.model.info.mode = mode_id;
+            cx.emit(SessionEvent::Changed);
+            cx.notify();
         }
     }
 
@@ -1003,10 +1033,14 @@ impl ClaudeSession {
     }
 
     /// `None` — the model's default effort.
-    pub fn set_effort(&mut self, effort: Option<String>, _cx: &mut Context<Self>) {
+    pub fn set_effort(&mut self, effort: Option<String>, cx: &mut Context<Self>) {
         self.options.effort = effort.clone();
         if let Some(conn) = &self.connection {
             let _ = conn.set_effort(effort.as_deref());
+        } else {
+            self.model.info.effort = effort;
+            cx.emit(SessionEvent::Changed);
+            cx.notify();
         }
     }
 
@@ -1051,13 +1085,22 @@ impl ClaudeSession {
     }
 
     fn start(&mut self, cx: &mut Context<Self>) {
-        match region_guard::gate(true, cx) {
+        let agent_id = self.agent_id().clone();
+        match region_guard::gate_for(agent_id.as_str(), true, cx) {
             Gate::Go => {}
             Gate::Wait => {
                 self.region_wait.start = true;
                 return self.wait_for_region(cx);
             }
             Gate::Refuse(refusal) => return self.refused(&refusal, cx),
+        }
+        if matches!(
+            self.model.status,
+            Status::Draft | Status::Idle | Status::Exited { .. }
+        ) {
+            self.model.status = Status::Starting;
+            cx.emit(SessionEvent::Status);
+            cx.notify();
         }
         let claude_settings = crate::settings::claude(cx);
         let mut options = self.options.clone();
@@ -1188,7 +1231,9 @@ impl ClaudeSession {
             return;
         };
         self._region = Some(cx.subscribe(&guard, |this, _, event, cx| {
-            if let RegionEvent::Blocked(refusal) = event {
+            if let RegionEvent::Blocked { agent_id, refusal } = event
+                && agent_id == this.agent_id()
+            {
                 this.stop_for_region(refusal, cx);
             }
         }));
@@ -1202,7 +1247,8 @@ impl ClaudeSession {
         }
         self.region_wait.waiting = true;
         let this = cx.weak_entity();
-        region_guard::wait(cx, move |outcome, cx| {
+        let agent_id = self.agent_id().clone();
+        region_guard::wait_for(agent_id.as_str(), cx, move |outcome, cx| {
             this.update(cx, |this, cx| this.region_answered(outcome, cx))
                 .ok();
         });
@@ -1339,7 +1385,13 @@ impl ClaudeSession {
         }
         cx.notify();
         if status {
-            region_guard::note_working(cx.entity_id(), self.model.is_working(), cx);
+            let agent_id = self.agent_id().clone();
+            region_guard::note_working_for(
+                agent_id.as_str(),
+                cx.entity_id(),
+                self.model.is_working(),
+                cx,
+            );
         }
         if status && !self.held.is_empty() {
             self.deliver_when_idle(cx);

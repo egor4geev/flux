@@ -63,6 +63,9 @@ pub struct Settings {
     /// `settings.json` (`lsp`): `settings`, `initialization_options`, the command and its arguments
     /// over what the language plugin brings ([`crate::lsp_settings`]).
     pub lsp: serde_json::Map<String, Value>,
+    /// Multi-agent settings (`agents` in `settings.json`): default agent ID and per-agent
+    /// overrides (path, model, effort, mode, country check, proxy, agent-specific custom keys).
+    pub agents: AgentsSettings,
     /// Keys of the file this Flux doesn't know (a newer Flux's, the user's own), kept as written
     /// (part 10.5): top-level keys, and keys inside the objects Flux reads (`appearance`…). The
     /// file is written from the struct, which would lose them.
@@ -335,6 +338,8 @@ pub struct ClaudeSettings {
     pub country_check: bool,
     /// ISO 3166-1 alpha-2 codes, upper case; Russia by default.
     pub blocked_countries: Vec<String>,
+    /// Outbound proxy routing for Claude's processes and country check.
+    pub proxy: flux_agent::ProxyConfig,
 }
 
 impl Default for ClaudeSettings {
@@ -356,6 +361,48 @@ impl Default for ClaudeSettings {
             system_notifications: true,
             country_check: true,
             blocked_countries: vec!["RU".to_string()],
+            proxy: flux_agent::ProxyConfig::System,
+        }
+    }
+}
+
+/// Multi-agent configuration (`agents` in `settings.json`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AgentsSettings {
+    /// Preferred default agent ID (`"claude"`, `"gemini"`, …); `None` uses the registry default.
+    pub default: Option<String>,
+    /// Per-agent configuration keyed by agent ID.
+    pub overrides: BTreeMap<String, AgentConfig>,
+}
+
+/// Persisted configuration for one agent under `agents.<id>`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentConfig {
+    pub enabled: bool,
+    pub path: Option<PathBuf>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub mode: Option<String>,
+    pub country_check: bool,
+    pub blocked_countries: Vec<String>,
+    pub proxy: flux_agent::ProxyConfig,
+    pub extra_args: Vec<String>,
+    pub custom: BTreeMap<String, Value>,
+}
+
+impl Default for AgentConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            path: None,
+            model: None,
+            effort: None,
+            mode: None,
+            country_check: true,
+            blocked_countries: vec!["RU".to_string()],
+            proxy: flux_agent::ProxyConfig::System,
+            extra_args: Vec::new(),
+            custom: BTreeMap::new(),
         }
     }
 }
@@ -458,6 +505,7 @@ impl Default for Settings {
             welcome: WelcomeSettings::default(),
             updates: UpdateSettings::default(),
             lsp: serde_json::Map::new(),
+            agents: AgentsSettings::default(),
             unknown: serde_json::Map::new(),
             error: None,
             path: None,
@@ -812,6 +860,21 @@ pub fn update_updates(cx: &mut App, change: impl FnOnce(&mut UpdateSettings)) {
     save(settings);
 }
 
+/// Multi-agent settings (`agents`).
+pub fn agents(cx: &App) -> AgentsSettings {
+    cx.try_global::<Settings>()
+        .map(|settings| settings.agents.clone())
+        .unwrap_or_default()
+}
+
+/// Changes multi-agent settings and saves them.
+#[allow(dead_code)]
+pub fn update_agents(cx: &mut App, change: impl FnOnce(&mut AgentsSettings)) {
+    let settings = cx.default_global::<Settings>();
+    change(&mut settings.agents);
+    save(settings);
+}
+
 /// The user's settings of the language server `name` (part 10.5), as written under `lsp` in
 /// `settings.json`; `None` — the language plugin's.
 pub fn lsp_server(name: &str, cx: &App) -> Option<Value> {
@@ -1019,6 +1082,7 @@ fn parse_value(value: &Value) -> Settings {
                 .unwrap_or(defaults.updates.channel),
         },
         lsp: value["lsp"].as_object().cloned().unwrap_or_default(),
+        agents: parse_agents(&value["agents"]),
         ..defaults
     };
     settings.unknown = unknown_keys(value, &known_json(&settings));
@@ -1193,7 +1257,113 @@ fn parse_claude(value: &Value) -> ClaudeSettings {
                     .collect()
             })
             .unwrap_or(defaults.blocked_countries),
+        proxy: parse_proxy(&value["proxy"]),
     }
+}
+
+fn parse_proxy(value: &Value) -> flux_agent::ProxyConfig {
+    match value.as_str().map(str::trim) {
+        None | Some("") | Some("system") => flux_agent::ProxyConfig::System,
+        Some("direct") => flux_agent::ProxyConfig::Direct,
+        Some(url) => flux_agent::ProxyConfig::Custom(url.to_string()),
+    }
+}
+
+fn proxy_json(proxy: &flux_agent::ProxyConfig) -> Value {
+    match proxy {
+        flux_agent::ProxyConfig::System => Value::from("system"),
+        flux_agent::ProxyConfig::Direct => Value::from("direct"),
+        flux_agent::ProxyConfig::Custom(url) => Value::from(url.as_str()),
+    }
+}
+
+fn parse_agents(value: &Value) -> AgentsSettings {
+    let Some(obj) = value.as_object() else {
+        return AgentsSettings::default();
+    };
+    let default = obj
+        .get("default")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let mut overrides = BTreeMap::new();
+    for (key, entry) in obj {
+        if key == "default" {
+            continue;
+        }
+        if entry.is_object() {
+            overrides.insert(key.clone(), parse_agent_config(entry));
+        }
+    }
+    AgentsSettings { default, overrides }
+}
+
+fn parse_agent_config(value: &Value) -> AgentConfig {
+    let defaults = AgentConfig::default();
+    let text = |key: &str| {
+        value[key]
+            .as_str()
+            .filter(|text| !text.is_empty())
+            .map(str::to_string)
+    };
+    AgentConfig {
+        enabled: value["enabled"].as_bool().unwrap_or(defaults.enabled),
+        path: text("path").map(PathBuf::from),
+        model: text("model"),
+        effort: text("effort"),
+        mode: text("mode").or_else(|| text("permission_mode")),
+        country_check: value["country_check"]
+            .as_bool()
+            .unwrap_or(defaults.country_check),
+        blocked_countries: value["blocked_countries"]
+            .as_array()
+            .map(|codes| {
+                codes
+                    .iter()
+                    .filter_map(|code| flux_agent::region::normalize(code.as_str()?))
+                    .collect()
+            })
+            .unwrap_or(defaults.blocked_countries),
+        proxy: parse_proxy(&value["proxy"]),
+        extra_args: value["extra_args"]
+            .as_array()
+            .map(|args| {
+                args.iter()
+                    .filter_map(|arg| Some(arg.as_str()?.to_string()))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        custom: value["custom"]
+            .as_object()
+            .map(|map| map.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+            .unwrap_or_default(),
+    }
+}
+
+fn agents_json(agents: &AgentsSettings) -> Value {
+    let mut map = serde_json::Map::new();
+    if let Some(default) = &agents.default {
+        map.insert("default".into(), Value::from(default.as_str()));
+    }
+    for (id, cfg) in &agents.overrides {
+        map.insert(
+            id.clone(),
+            json!({
+                "enabled": cfg.enabled,
+                "path": cfg.path.as_ref().map(|p| p.to_string_lossy()),
+                "model": cfg.model,
+                "effort": cfg.effort,
+                "mode": cfg.mode,
+                "country_check": cfg.country_check,
+                "blocked_countries": cfg.blocked_countries,
+                "proxy": proxy_json(&cfg.proxy),
+                "extra_args": cfg.extra_args,
+                "custom": cfg.custom,
+            }),
+        );
+    }
+    Value::Object(map)
 }
 
 fn to_json(settings: &Settings) -> String {
@@ -1256,7 +1426,9 @@ fn known_json(settings: &Settings) -> Value {
             "system_notifications": settings.claude.system_notifications,
             "country_check": settings.claude.country_check,
             "blocked_countries": settings.claude.blocked_countries,
+            "proxy": proxy_json(&settings.claude.proxy),
         },
+        "agents": agents_json(&settings.agents),
         "projects": {
             "open_in": settings.projects.open_in.key(),
             "reopen": settings.projects.reopen,
@@ -1322,6 +1494,7 @@ mod tests {
                 system_notifications: false,
                 country_check: false,
                 blocked_countries: vec!["RU".to_string(), "BY".to_string()],
+                proxy: flux_agent::ProxyConfig::Custom("http://127.0.0.1:7890".to_string()),
             },
             appearance: AppearanceSettings {
                 theme: Some("Flux Day".to_string()),
@@ -1356,6 +1529,24 @@ mod tests {
                 "rust-analyzer".to_string(),
                 json!({ "settings": { "rust-analyzer": { "check": { "command": "clippy" } } } }),
             )]),
+            agents: AgentsSettings {
+                default: Some("gemini".to_string()),
+                overrides: BTreeMap::from([(
+                    "gemini".to_string(),
+                    AgentConfig {
+                        enabled: true,
+                        path: Some(PathBuf::from("/Users/me/.local/bin/agy")),
+                        model: Some("gemini-4-neon".to_string()),
+                        effort: Some("high".to_string()),
+                        mode: Some("accept-edits".to_string()),
+                        country_check: true,
+                        blocked_countries: vec!["RU".to_string()],
+                        proxy: flux_agent::ProxyConfig::Direct,
+                        extra_args: vec!["--sandbox".to_string()],
+                        custom: BTreeMap::from([("disable_telemetry".to_string(), json!(true))]),
+                    },
+                )]),
+            },
             unknown: serde_json::Map::new(),
             error: None,
             path: None,

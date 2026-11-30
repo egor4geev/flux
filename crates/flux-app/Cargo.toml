@@ -17,6 +17,7 @@ scenario = []
 flux-media.workspace = true
 flux-platform.workspace = true
 anyhow = "1.0.104"
+flux-acp.workspace = true
 flux-agent.workspace = true
 flux-claude.workspace = true
 flux-core.workspace = true
