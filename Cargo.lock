@@ -2081,6 +2081,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "flux-acp"
+version = "0.6.3"
+dependencies = [
+ "flux-agent",
+ "flux-platform",
+ "futures",
+ "serde_json",
+]
+
+[[package]]
+name = "flux-agent"
+version = "0.6.3"
+dependencies = [
+ "flux-platform",
+ "futures",
+ "libc",
+ "serde_json",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
 name = "flux-app"
 version = "0.6.3"
 dependencies = [

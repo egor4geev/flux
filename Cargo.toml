@@ -10,6 +10,8 @@ edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
+flux-acp = { path = "crates/flux-acp" }
+flux-agent = { path = "crates/flux-agent" }
 flux-claude = { path = "crates/flux-claude" }
 flux-core = { path = "crates/flux-core" }
 flux-fs = { path = "crates/flux-fs" }
