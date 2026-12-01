@@ -14,19 +14,20 @@ A plugin without code can add languages, their grammars and language servers: [L
 color themes: [Themes](themes.md); sets of file icons: [File icon sets](icon-themes.md).
 
 > [!NOTE]
-> The plugin API is version **0.6**. A manifest names the version it is built for; Flux keeps
-> running plugins built for **0.5**, **0.4**, **0.3** and **0.2**, the version the
-> [catalog](catalog.md) opened with ([From 0.5 to 0.6](#from-05-to-06), [From 0.4 to 0.5](#from-04-to-05),
+> The plugin API is version **0.7**. A manifest names the version it is built for; Flux keeps
+> running plugins built for **0.6**, **0.5**, **0.4**, **0.3** and **0.2**, the version the
+> [catalog](catalog.md) opened with ([From 0.6 to 0.7](#from-06-to-07),
+> [From 0.5 to 0.6](#from-05-to-06), [From 0.4 to 0.5](#from-04-to-05),
 > [From 0.3 to 0.4](#from-03-to-04), [From 0.2 to 0.3](#from-02-to-03)).
 
 ## How plugins run
 
 A plugin is a **WebAssembly component** of the `flux:plugin` world, run by
 [wasmtime](https://wasmtime.dev) inside Flux. The API is described in WIT —
-[`crates/flux-plugin/wit/v0.6/flux-plugin.wit`](../crates/flux-plugin/wit/v0.6/flux-plugin.wit) is
-the reference (`wit/v0.5`, `wit/v0.3` and `wit/v0.2` — the previous interfaces, which Flux still
-runs; API 0.4 kept the 0.3 interfaces and added keys of the manifest only); this guide summarizes
-it.
+[`crates/flux-plugin/wit/v0.7/flux-plugin.wit`](../crates/flux-plugin/wit/v0.7/flux-plugin.wit) is
+the reference (`wit/v0.6`, `wit/v0.5`, `wit/v0.3` and `wit/v0.2` — the previous interfaces, which
+Flux still runs; API 0.4 kept the 0.3 interfaces and added keys of the manifest only); this guide
+summarizes it.
 Plugins are written in Rust with the SDK ([`crates/flux-plugin-api`](../crates/flux-plugin-api)) and
 built for the `wasm32-wasip2` target.
 
@@ -245,7 +246,7 @@ default = "Hello!"
 | `id` | required | Lowercase letters and digits, words joined by `.` or `-`: `someone.hello-world`. The plugin's key everywhere: its folder, settings, notification group, secrets. |
 | `name` | required | Shown in the manager, the palette's chips, Settings. |
 | `version` | required | The plugin's version. |
-| `api` | required | The plugin API it is built for: `"0.6"`. Flux runs 0.6, 0.5, 0.4, 0.3 and 0.2 ([From 0.5 to 0.6](#from-05-to-06), [From 0.4 to 0.5](#from-04-to-05), [From 0.3 to 0.4](#from-03-to-04), [From 0.2 to 0.3](#from-02-to-03)); a plugin with code names the version of the SDK it was built with — Flux checks it against the component (a 0.4 plugin's component imports the 0.3 interfaces). |
+| `api` | required | The plugin API it is built for: `"0.7"`. Flux runs 0.7, 0.6, 0.5, 0.4, 0.3 and 0.2 ([From 0.6 to 0.7](#from-06-to-07), [From 0.5 to 0.6](#from-05-to-06), [From 0.4 to 0.5](#from-04-to-05), [From 0.3 to 0.4](#from-03-to-04), [From 0.2 to 0.3](#from-02-to-03)); a plugin with code names the version of the SDK it was built with — Flux checks it against the component (a 0.4 plugin's component imports the 0.3 interfaces). |
 | `authors` | `[]` | |
 | `description` | `""` | Shown in the manager. |
 | `repository` | — | A link for the manager. |
@@ -268,8 +269,8 @@ missing permission. Ask for what the plugin needs, no more: the user decides by 
 | `processes` | `[]` | Programs by name ([Programs](#programs)): `["git", "gh"]`; `["*"]` — any, which the install question warns about. A program runs with the user's rights: it can do whatever the user can. |
 | `terminal` | `false` | Terminal tabs ([Terminals](#terminals)): open them with a command or the user's shell, type into them. A shell runs whatever is typed into it, so this is as strong as any program — but the user sees every tab. |
 | `folders` | `[]` | Folders outside the project in the plugin's file system, at their real paths: `[{ path = "~/.config/gh", access = "read" }]`. `~` is the home folder ([`system.home-dir`](#secrets-timers-and-the-system)); `access` is `"read"` (the default) or `"write"`. A folder that doesn't exist is skipped. |
-| `claude` | `false` | Claude Code sessions the plugin opens with its own context and requests ([Claude sessions](#claude-sessions)). A session runs with the rights the user gave Claude Code — it can edit files and run commands — so the install question warns about it. |
-| `claude-remote` | `false` | API 0.6: every Claude session of Flux, for remote work ([Claude for remote work](#claude-for-remote-work)): the plugin reads them, writes to them, answers Claude's questions and permissions for the user, rolls turns back, keeps the computer awake. The install question warns about it. |
+| `agent` (`claude`) | `false` | Coding agent sessions the plugin opens with its own context and requests ([From 0.6 to 0.7](#from-06-to-07), [Claude sessions](#claude-sessions)). `agent = true` (API 0.7) is preferred; `claude = true` remains accepted as an alias. A session runs with the rights the user gave the agent, so the install question warns about it. |
+| `agent-remote` (`claude-remote`) | `false` | API 0.7 (alias `claude-remote` from 0.6): every coding agent session of Flux, for remote work ([From 0.6 to 0.7](#from-06-to-07), [Claude for remote work](#claude-for-remote-work)): the plugin reads them, writes to them, answers requests for the user, rolls turns back, keeps the computer awake. The install question warns about it. |
 | `tasks` | `false` | API 0.6: the user's tasks other plugins give ([Tasks between plugins](#tasks-between-plugins)): `tasks::mine`, `search`, `get`, and `run` — a source's action on a task. |
 
 **`[notifications]`** — `display`: how the plugin's notifications show until the user changes it in
@@ -1089,6 +1090,65 @@ Yandex Tracker and Calendar — is built of these pieces:
    ([Tasks between plugins](#tasks-between-plugins)), the actions of item 6 as the task's
    `actions`, and a run of one in the project's window: item 3 asking nothing (the defaults of its
    form, Git's quiet calls), then item 6 — answered with `tasks::started`.
+
+## From 0.6 to 0.7
+
+API 0.7 (`wit/v0.7`) brings multi-agent support (Claude Code, Google Gemini, and future coding
+agents) to plugins. Plugins built for **0.2–0.6** keep working unchanged — Flux bridges 0.6
+components through `compat/v06` (`claude` → `agent`, `claude-remote` → `agent-remote`, filtering
+out 0.7-only events like `agents-changed`). The SDK builds 0.7: a plugin built with it declares
+`api = "0.7"`.
+
+### Discovering agents (`agents`) and `{agent}` substitution
+
+Every plugin (no extra permission required; available in windows and services alike) can inspect
+connected coding agents via `flux_plugin_api::agents`:
+
+- `agents::default() -> Option<AgentInfo>` — the current default enabled agent (`id`, `name`,
+  `full_name`, `icon`, `enabled`, `ready`, `is_default`, `supports_limits`), or `None` when no
+  agent is enabled.
+- `agents::list() -> Vec<AgentInfo>` — every registered coding agent in Flux.
+- `agents::open_settings()` — opens **Settings → Agents** (used by a fallback «Connect an
+  agent…» button when no agent is enabled).
+- `Event::AgentsChanged` — delivered whenever the default agent, enabled flags, or readiness
+  change, so plugins can re-render dynamic buttons immediately.
+
+In `flux-plugin.toml`, **`{agent}`** in command titles, menu items, settings labels/descriptions,
+tool titles, and `[[agent-actions]]` titles is substituted automatically by Flux with the default
+agent's short name (e.g. `"Discuss Task with {agent}"` → `"Discuss Task with Gemini"`, or
+`"Discuss Task with an agent"` / `"Обсудить задачу с агентом"` when no agent is enabled).
+
+### Opening sessions (`agent`), `type = "agent"` settings, and `[[agent-actions]]`
+
+- `[permissions] agent = true` (alias `claude = true`) grants `flux_plugin_api::agent::session()`
+  (alias `claude::session()`). Call `.agent("gemini")` to target a specific agent; omit it to use
+  Flux's current default agent.
+- `[[settings.fields]]` inside a `type = "records"` setting accepts **`type = "agent"`** (API 0.7).
+  Flux renders a selector with «Default (<agent>)» (stored as `""`) plus every registered agent by
+  its id (`"claude"`, `"gemini"`, …).
+- `[[agent-actions]]` (API 0.7; `[[claude-actions]]` remains an alias) adds an action to every
+  session in the Agents console regardless of agent; Flux delivers `Event::AgentAction((session, id))`.
+- `[[tools]]` (including `write = true` confirmation cards via `tools::confirm`) work across every
+  agent that supports Flux MCP tools (both Claude Code and Gemini/ACP, without double-prompting).
+
+### Multi-agent remote work (`agent-remote`) and `tasks`
+
+- `[permissions] agent-remote = true` (alias `claude-remote = true`) exposes sessions of every
+  agent:
+  - `Session` adds `agent: String`, `agent_name: String`, `context: Option<ContextUsage>`
+    (`used`, `max`, `percent`), and `model: Option<String>`.
+  - `TurnSummary` adds `context: Option<ContextUsage>`.
+  - `remote::new_session(project).agent(id)` starts a session on a specific agent (waiting for ACP
+    session ID assignment automatically).
+  - `UsageLimits` adds `agent`, `agent_name`, and `groups: Vec<UsageGroup>` (for agents with
+    per-model quota pools like Gemini). Use `remote::limits(agent)` or `remote::all_limits()`.
+  - Region checks are per agent: `remote::region(agent, check_again)`,
+    `remote::all_regions(check_again)`, and `Event::AgentRegion(AgentRegion)`.
+  - All remote events are renamed `agent-*` (`Event::AgentSession`, `AgentSessionGone`,
+    `AgentText`, `AgentSteps`, `AgentRequest`, `AgentResolved`, `AgentTurnEnded`, `AgentFailed`,
+    `AgentLimits`, `AgentRegion`, `AgentAction`).
+- `tasks`: `TaskAction` carries an optional `agent` (configured on the tracker's action), and
+  `TaskRun` / `tasks::run_for_agent` carries an optional `agent` override from the caller.
 
 ## From 0.5 to 0.6
 

@@ -169,6 +169,18 @@ pub(crate) fn settings_changed(plugin: &str, values: Map<String, Value>, cx: &mu
     }
 }
 
+/// Broadcasts `Event::AgentsChanged` to every running plugin service (API 0.7).
+pub(crate) fn broadcast_agents_changed(cx: &App) {
+    let Some(services) = services(cx) else {
+        return;
+    };
+    for service in services.read(cx).services.values() {
+        if let Some(instance) = &service.instance {
+            instance.send_event(Event::AgentsChanged);
+        }
+    }
+}
+
 /// Why the plugin's service stopped by itself: the line and the whole story.
 pub(crate) fn stop_reason(plugin: &str, cx: &App) -> Option<(SharedString, SharedString)> {
     services(cx)?.read(cx).services.get(plugin)?.stopped.clone()
@@ -314,6 +326,7 @@ impl PluginServices {
                 crate::settings::set_plugin_value(&plugin, &key, value, cx);
             }
             HostCall::Claude { call, reply } => crate::claude_hub::handle(&plugin, call, reply, cx),
+            HostCall::Agents { call, reply } => crate::claude_hub::handle_agents(call, reply, cx),
             HostCall::ProjectWindow { project, reply } => {
                 crate::plugin_tasks::project_window(&project, reply, cx)
             }

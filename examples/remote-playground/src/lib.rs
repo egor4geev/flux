@@ -178,8 +178,8 @@ impl RemotePlayground {
         if let Ok(sessions) = remote::sessions() {
             self.shared.sessions = sessions;
         }
-        self.shared.limits = remote::limits().ok();
-        self.shared.region = remote::region(false).ok();
+        self.shared.limits = remote::limits(None).ok();
+        self.shared.region = remote::region(None, false).ok();
         self.shared.system = remote::system_status().ok();
     }
 
@@ -211,7 +211,7 @@ impl RemotePlayground {
 
     fn service_event(&mut self, event: Event) {
         match event {
-            Event::ClaudeSession(session) => {
+            Event::AgentSession(session) => {
                 let old = self.shared.sessions.iter().position(|s| s.id == session.id);
                 let changed = old.is_none_or(|at| self.shared.sessions[at].state != session.state);
                 if changed {
@@ -223,16 +223,16 @@ impl RemotePlayground {
                     None => self.shared.sessions.insert(0, session),
                 }
             }
-            Event::ClaudeSessionGone(id) => {
+            Event::AgentSessionGone(id) => {
                 self.shared.sessions.retain(|session| session.id != id);
                 self.shared.logs.remove(&id);
             }
-            Event::ClaudeText(text) => {
+            Event::AgentText(text) => {
                 let mark = if text.done { "" } else { " …" };
-                let line = format!("Claude: {}{mark}", text.text);
+                let line = format!("Agent: {}{mark}", text.text);
                 self.log(&text.session, &format!("text-{}", text.message), line);
             }
-            Event::ClaudeSteps((session, steps)) => {
+            Event::AgentSteps((session, steps)) => {
                 let count = steps.lines.len().to_string();
                 let mut line = trf("Steps: {0} ({1})", &[&steps.summary, &count]);
                 if steps.done {
@@ -240,25 +240,25 @@ impl RemotePlayground {
                 }
                 self.log(&session, &format!("steps-{}", steps.group), line);
             }
-            Event::ClaudeRequest((session, request)) => {
+            Event::AgentRequest((session, request)) => {
                 let line = trf("Asks: {0}", &[&request_line(&request)]);
                 self.log(&session, &format!("request-{}", request.id), line);
             }
-            Event::ClaudeResolved((session, request)) => {
+            Event::AgentResolved((session, request)) => {
                 self.log(
                     &session,
                     &format!("request-{request}"),
                     tr("The request is answered"),
                 );
             }
-            Event::ClaudeTurnEnded((session, summary)) => {
+            Event::AgentTurnEnded((session, summary)) => {
                 self.log(&session, "", turn_line(&summary));
             }
-            Event::ClaudeFailed((session, error)) => {
+            Event::AgentFailed((session, error)) => {
                 self.log(&session, "", trf("Failed: {0}", &[&error]));
             }
-            Event::ClaudeLimits(limits) => self.shared.limits = Some(limits),
-            Event::ClaudeRegion(region) => self.shared.region = Some(region),
+            Event::AgentLimits(limits) => self.shared.limits = Some(limits),
+            Event::AgentRegion(region) => self.shared.region = Some(region.state),
             Event::SystemChanged(change) => {
                 let system = self.shared.system.get_or_insert(SystemState {
                     screen_locked: false,
@@ -273,7 +273,7 @@ impl RemotePlayground {
                 }
                 self.note(system_word(change));
             }
-            Event::ClaudeAction((session, action)) => {
+            Event::AgentAction((session, action)) => {
                 let count = self.shared.show.as_ref().map_or(0, |(count, _)| *count) + 1;
                 self.shared.show = Some((count, session.clone()));
                 let title = self.title_of(&session);
@@ -609,14 +609,14 @@ impl RemotePlayground {
                 view::open_tab(TAB, NEW, &tr("New session"), true);
                 self.new_tab = true;
             }
-            "limits" => match remote::limits() {
+            "limits" => match remote::limits(None) {
                 Ok(limits) => {
                     self.shared.limits = Some(limits);
                     self.result = tr("The limits are fresh");
                 }
                 Err(err) => self.result = trf("Failed: {0}", &[&err]),
             },
-            "region" => match remote::region(true) {
+            "region" => match remote::region(None, true) {
                 Ok(region) => {
                     self.result = trf("Country: {0}", &[&region_word(&region)]);
                     self.shared.region = Some(region);

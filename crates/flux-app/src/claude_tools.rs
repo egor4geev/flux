@@ -21,7 +21,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use flux_claude::{ToolOutput, ToolSpec};
+use flux_agent::{ToolOutput, ToolSpec};
 use flux_core::Rope;
 use flux_core::text::{CharClass, char_class, line_start};
 use flux_lsp::lsp_types::request::{
@@ -91,6 +91,7 @@ pub fn specs() -> Vec<ToolSpec> {
                 },
             }),
             read_only: true,
+            self_confirm: false,
         },
         ToolSpec {
             name: "open_file".into(),
@@ -109,6 +110,7 @@ pub fn specs() -> Vec<ToolSpec> {
                 "required": ["path"],
             }),
             read_only: true,
+            self_confirm: false,
         },
         ToolSpec {
             name: "get_open_files".into(),
@@ -117,6 +119,7 @@ pub fn specs() -> Vec<ToolSpec> {
                 they have unsaved changes, the caret and the selection.".into(),
             input_schema: json!({ "type": "object", "properties": {} }),
             read_only: true,
+            self_confirm: false,
         },
         ToolSpec {
             name: "find_definition".into(),
@@ -125,6 +128,7 @@ pub fn specs() -> Vec<ToolSpec> {
                 guesses (same names, re-exports, generated code, dependencies).".into(),
             input_schema: position("to look up"),
             read_only: true,
+            self_confirm: false,
         },
         ToolSpec {
             name: "find_usages".into(),
@@ -133,6 +137,7 @@ pub fn specs() -> Vec<ToolSpec> {
                 (the declaration itself is not listed).".into(),
             input_schema: position("to find"),
             read_only: true,
+            self_confirm: false,
         },
         ToolSpec {
             name: "symbol_info".into(),
@@ -141,6 +146,7 @@ pub fn specs() -> Vec<ToolSpec> {
                 language server.".into(),
             input_schema: position("to describe"),
             read_only: true,
+            self_confirm: false,
         },
         ToolSpec {
             name: "search_symbols".into(),
@@ -153,6 +159,7 @@ pub fn specs() -> Vec<ToolSpec> {
                 "required": ["query"],
             }),
             read_only: true,
+            self_confirm: false,
         },
     ]
 }
@@ -1105,6 +1112,29 @@ fn kind_name(kind: SymbolKind) -> &'static str {
 /// After an edit of Claude to `path`: the errors its language server now reports there that weren't
 /// there before, as a note for Claude; `None` — none, no server, the document has unsaved changes of
 /// the user, or the setting is off.
+/// Counts current LSP errors across `paths` when at least one file is served by an active LSP.
+pub fn count_errors_in_files(workspace: &Workspace, paths: &[PathBuf], cx: &App) -> Option<usize> {
+    let lsp = &workspace.lsp;
+    let mut served_any = false;
+    let mut errors = 0usize;
+    for path in paths {
+        if !lsp.read(cx).serves(path) {
+            continue;
+        }
+        served_any = true;
+        let norm = normalized(path);
+        let problems = match editor_for(workspace, &norm, cx) {
+            Some(editor) => editor_problems(editor.read(cx)),
+            None => known_problems(lsp, &norm, cx),
+        };
+        errors += problems
+            .into_iter()
+            .filter(|p| p.severity == Severity::Error)
+            .count();
+    }
+    served_any.then_some(errors)
+}
+
 pub fn after_edit(
     workspace: &mut Workspace,
     path: &Path,

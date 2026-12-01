@@ -82,7 +82,9 @@ pub(crate) fn project_window(project: &str, reply: Sender<Result<u64, String>>, 
     .detach();
 }
 
-/// The window is ready for a task's action: its repositories found, Claude's check done.
+/// The window is ready for a task's action: its repositories found, enabled agents probed.
 fn ready(git: &Entity<GitStore>, claude: &Entity<ClaudeStore>, cx: &App) -> bool {
-    !git.read(cx).is_discovering() && !matches!(claude.read(cx).cli(), CliState::Checking)
+    !git.read(cx).is_discovering()
+        && (!claude.read(cx).any_enabled_agent_checking(cx)
+            || !matches!(claude.read(cx).cli(), CliState::Checking))
 }

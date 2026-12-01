@@ -31,6 +31,12 @@ mod tests {
             assert_eq!(entry.problem, None, "{}", entry.id());
             if entry.manifest.wasm.is_some() {
                 assert!(entry.wasm().is_some_and(|wasm| wasm.starts_with(b"\0asm")));
+                assert_eq!(
+                    entry.manifest.api,
+                    flux_plugin::API_VERSION,
+                    "{}: bundled wasm plugins are built against workspace flux-plugin-api",
+                    entry.id()
+                );
             }
             for file in entry.manifest.named_files() {
                 assert!(entry.files.read(file).is_some(), "{}: {file}", entry.id());

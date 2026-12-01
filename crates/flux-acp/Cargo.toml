@@ -1,0 +1,15 @@
+[package]
+name = "flux-acp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+base64 = "0.22"
+flux-agent.workspace = true
+flux-platform.workspace = true
+futures = "0.3.34"
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"

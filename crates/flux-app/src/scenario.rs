@@ -1190,6 +1190,7 @@ fn hub_step(step: &str, cx: &mut AsyncApp) -> Duration {
                 .rsplit_once(':')
                 .unwrap_or((&step["new:".len()..], ""));
             RemoteCall::NewSession(NewSession {
+                agent: None,
                 project: project.to_string(),
                 title: None,
                 prompt: (!prompt.is_empty()).then(|| words(prompt)),
@@ -1201,8 +1202,9 @@ fn hub_step(step: &str, cx: &mut AsyncApp) -> Duration {
         "diff" => RemoteCall::TurnDiff { session: id, turn },
         "check-rollback" => RemoteCall::CheckRollback { session: id, turn },
         "rollback" => RemoteCall::Rollback { session: id, turn },
-        "limits" => RemoteCall::Limits,
+        "limits" => RemoteCall::Limits { agent: None },
         "region" => RemoteCall::Region {
+            agent: None,
             again: arg(1) == "again",
         },
         "projects" => RemoteCall::Projects,

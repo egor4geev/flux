@@ -13,12 +13,12 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     // The notes of the conversation.
     (
-        "Claude was blocked: the IP address was in {0}.",
-        "Claude был заблокирован: IP-адрес — {0}.",
+        "{0} was blocked: the IP address was in {1}.",
+        "{0} был заблокирован: IP-адрес — {1}.",
     ),
     (
-        "Claude was blocked: Flux couldn't find out the country of the IP address.",
-        "Claude был заблокирован: Flux не смог определить страну IP-адреса.",
+        "{0} was blocked: Flux couldn't find out the country of the IP address.",
+        "{0} был заблокирован: Flux не смог определить страну IP-адреса.",
     ),
 ];
 

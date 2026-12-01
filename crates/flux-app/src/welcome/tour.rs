@@ -189,15 +189,21 @@ fn copy(tour: Tour, cx: &App) -> Copy {
             done: tr("{0} opens the commit window with the focus in the message."),
         },
         Tour::Claude => Copy {
-            title: tr("Claude Code Beside Your Code"),
+            title: tr("Agents Beside Your Code"),
             lead: tr(
                 "Sessions in tabs, edits as cards with their diff, and at the end of a turn — a summary with review and rollback. Subagents are seen live.",
             )
             .into(),
             keys: vec![
                 (Box::new(claude::ToggleClaude), tr("Open the Chat")),
-                (Box::new(claude::AddSelectionToClaude), tr("Selection to the Chat")),
-                (Box::new(code_actions::ShowContextActions), tr("Fix with Claude")),
+                (
+                    Box::new(claude::AddSelectionToClaude),
+                    tr("Selection to the Chat"),
+                ),
+                (
+                    Box::new(code_actions::ShowContextActions),
+                    tr("Fix with Agent"),
+                ),
             ],
             done: tr("{0} opens the chat, and takes you back to the editor."),
         },

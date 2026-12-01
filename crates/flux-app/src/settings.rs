@@ -63,6 +63,9 @@ pub struct Settings {
     /// `settings.json` (`lsp`): `settings`, `initialization_options`, the command and its arguments
     /// over what the language plugin brings ([`crate::lsp_settings`]).
     pub lsp: serde_json::Map<String, Value>,
+    /// Multi-agent settings (`agents` in `settings.json`): default agent ID and per-agent
+    /// overrides (path, model, effort, mode, country check, proxy, agent-specific custom keys).
+    pub agents: AgentsSettings,
     /// Keys of the file this Flux doesn't know (a newer Flux's, the user's own), kept as written
     /// (part 10.5): top-level keys, and keys inside the objects Flux reads (`appearance`…). The
     /// file is written from the struct, which would lose them.
@@ -335,6 +338,8 @@ pub struct ClaudeSettings {
     pub country_check: bool,
     /// ISO 3166-1 alpha-2 codes, upper case; Russia by default.
     pub blocked_countries: Vec<String>,
+    /// Outbound proxy routing for Claude's processes and country check.
+    pub proxy: flux_agent::ProxyConfig,
 }
 
 impl Default for ClaudeSettings {
@@ -356,6 +361,75 @@ impl Default for ClaudeSettings {
             system_notifications: true,
             country_check: true,
             blocked_countries: vec!["RU".to_string()],
+            proxy: flux_agent::ProxyConfig::System,
+        }
+    }
+}
+
+/// Multi-agent configuration (`agents` in `settings.json`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentsSettings {
+    /// Preferred default agent ID (`"claude"`, `"gemini"`, …); `None` uses the registry default.
+    pub default: Option<String>,
+    /// Open proposed file edits in a diff tab alongside the chat card.
+    pub diff_tabs: bool,
+    /// Expose Flux LSP/navigation tools and plugin tools to agents over MCP.
+    pub flux_tools: bool,
+    /// Attach the active editor selection as a chip above the message field.
+    pub share_selection: bool,
+    /// Restore open project chat tabs on reopen (without starting agent processes until send).
+    pub restore_sessions: bool,
+    /// Allow `!` shell commands from the chat composer.
+    pub shell_commands: bool,
+    /// Show OS notifications when an agent finishes or waits for input in the background.
+    pub system_notifications: bool,
+    /// Per-agent configuration keyed by agent ID.
+    pub overrides: BTreeMap<String, AgentConfig>,
+}
+
+impl Default for AgentsSettings {
+    fn default() -> Self {
+        Self {
+            default: None,
+            diff_tabs: true,
+            flux_tools: true,
+            share_selection: true,
+            restore_sessions: true,
+            shell_commands: true,
+            system_notifications: true,
+            overrides: BTreeMap::new(),
+        }
+    }
+}
+
+/// Persisted configuration for one agent under `agents.<id>`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentConfig {
+    pub enabled: bool,
+    pub path: Option<PathBuf>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub mode: Option<String>,
+    pub country_check: bool,
+    pub blocked_countries: Vec<String>,
+    pub proxy: flux_agent::ProxyConfig,
+    pub extra_args: Vec<String>,
+    pub custom: BTreeMap<String, Value>,
+}
+
+impl Default for AgentConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            path: None,
+            model: None,
+            effort: None,
+            mode: None,
+            country_check: true,
+            blocked_countries: vec!["RU".to_string()],
+            proxy: flux_agent::ProxyConfig::System,
+            extra_args: Vec::new(),
+            custom: BTreeMap::new(),
         }
     }
 }
@@ -458,6 +532,7 @@ impl Default for Settings {
             welcome: WelcomeSettings::default(),
             updates: UpdateSettings::default(),
             lsp: serde_json::Map::new(),
+            agents: AgentsSettings::default(),
             unknown: serde_json::Map::new(),
             error: None,
             path: None,
@@ -683,18 +758,87 @@ pub fn set_plugin_value(id: &str, key: &str, value: Option<Value>, cx: &mut App)
     save(settings);
 }
 
-/// Claude Code's settings.
+/// Claude Code's settings (kept in sync with [`AgentsSettings`] for legacy callers).
 pub fn claude(cx: &App) -> ClaudeSettings {
     cx.try_global::<Settings>()
-        .map(|settings| settings.claude.clone())
+        .map(effective_claude_settings)
         .unwrap_or_default()
 }
 
-/// Changes Claude Code's settings and saves them.
-pub fn update_claude(cx: &mut App, change: impl FnOnce(&mut ClaudeSettings)) {
-    let settings = cx.default_global::<Settings>();
-    change(&mut settings.claude);
-    save(settings);
+fn effective_claude_settings(settings: &Settings) -> ClaudeSettings {
+    let mut out = settings.claude.clone();
+    out.diff_tabs = settings.agents.diff_tabs;
+    out.flux_tools = settings.agents.flux_tools;
+    out.share_selection = settings.agents.share_selection;
+    out.restore_sessions = settings.agents.restore_sessions;
+    out.system_notifications = settings.agents.system_notifications;
+    if let Some(cfg) = settings.agents.overrides.get("claude") {
+        out.enabled = cfg.enabled;
+        out.path = cfg.path.clone();
+        out.model = cfg.model.clone();
+        out.effort = cfg.effort.clone();
+        out.permission_mode = cfg.mode.clone();
+        out.country_check = cfg.country_check;
+        out.blocked_countries = cfg.blocked_countries.clone();
+        out.proxy = cfg.proxy.clone();
+        out.extra_args = cfg.extra_args.clone();
+        if let Some(v) = cfg.custom.get("show_limits").and_then(Value::as_bool) {
+            out.show_limits = v;
+        }
+        if let Some(v) = cfg.custom.get("report_problems").and_then(Value::as_bool) {
+            out.report_problems = v;
+        }
+        if let Some(v) = cfg.custom.get("answer_commands").and_then(Value::as_bool) {
+            out.answer_commands = v;
+        }
+    }
+    out
+}
+
+fn claude_to_agent_config(claude: &ClaudeSettings) -> AgentConfig {
+    let mut custom = BTreeMap::new();
+    custom.insert("show_limits".into(), json!(claude.show_limits));
+    custom.insert("report_problems".into(), json!(claude.report_problems));
+    custom.insert("answer_commands".into(), json!(claude.answer_commands));
+    AgentConfig {
+        enabled: claude.enabled,
+        path: claude.path.clone(),
+        model: claude.model.clone(),
+        effort: claude.effort.clone(),
+        mode: claude.permission_mode.clone(),
+        country_check: claude.country_check,
+        blocked_countries: claude.blocked_countries.clone(),
+        proxy: claude.proxy.clone(),
+        extra_args: claude.extra_args.clone(),
+        custom,
+    }
+}
+
+fn sync_claude_into_agents(claude: &ClaudeSettings, agents: &mut AgentsSettings) {
+    agents.diff_tabs = claude.diff_tabs;
+    agents.flux_tools = claude.flux_tools;
+    agents.share_selection = claude.share_selection;
+    agents.restore_sessions = claude.restore_sessions;
+    agents.system_notifications = claude.system_notifications;
+    let entry = agents.overrides.entry("claude".to_string()).or_default();
+    entry.enabled = claude.enabled;
+    entry.path = claude.path.clone();
+    entry.model = claude.model.clone();
+    entry.effort = claude.effort.clone();
+    entry.mode = claude.permission_mode.clone();
+    entry.country_check = claude.country_check;
+    entry.blocked_countries = claude.blocked_countries.clone();
+    entry.proxy = claude.proxy.clone();
+    entry.extra_args = claude.extra_args.clone();
+    entry
+        .custom
+        .insert("show_limits".into(), json!(claude.show_limits));
+    entry
+        .custom
+        .insert("report_problems".into(), json!(claude.report_problems));
+    entry
+        .custom
+        .insert("answer_commands".into(), json!(claude.answer_commands));
 }
 
 /// Settings → Appearance.
@@ -809,6 +953,52 @@ pub fn updates(cx: &App) -> UpdateSettings {
 pub fn update_updates(cx: &mut App, change: impl FnOnce(&mut UpdateSettings)) {
     let settings = cx.default_global::<Settings>();
     change(&mut settings.updates);
+    save(settings);
+}
+
+/// Multi-agent settings (`agents`).
+pub fn agents(cx: &App) -> AgentsSettings {
+    cx.try_global::<Settings>()
+        .map(|settings| settings.agents.clone())
+        .unwrap_or_default()
+}
+
+/// Changes multi-agent settings and saves them, keeping legacy `claude` fields synced.
+pub fn update_agents(cx: &mut App, change: impl FnOnce(&mut AgentsSettings)) {
+    let settings = cx.default_global::<Settings>();
+    change(&mut settings.agents);
+    settings.claude = effective_claude_settings(settings);
+    save(settings);
+}
+
+/// Returns the persisted [`AgentConfig`] for `agent_id`, falling back to defaults.
+pub fn agent_config(agent_id: &str, cx: &App) -> AgentConfig {
+    let Some(settings) = cx.try_global::<Settings>() else {
+        return AgentConfig::default();
+    };
+    if let Some(cfg) = settings.agents.overrides.get(agent_id) {
+        return cfg.clone();
+    }
+    if agent_id == "claude" {
+        return claude_to_agent_config(&effective_claude_settings(settings));
+    }
+    AgentConfig::default()
+}
+
+/// Updates the persisted [`AgentConfig`] for `agent_id` and saves settings.
+pub fn update_agent_config(agent_id: &str, cx: &mut App, change: impl FnOnce(&mut AgentConfig)) {
+    let settings = cx.default_global::<Settings>();
+    if agent_id == "claude" && !settings.agents.overrides.contains_key("claude") {
+        let initial = claude_to_agent_config(&effective_claude_settings(settings));
+        settings.agents.overrides.insert("claude".into(), initial);
+    }
+    let entry = settings
+        .agents
+        .overrides
+        .entry(agent_id.to_string())
+        .or_default();
+    change(entry);
+    settings.claude = effective_claude_settings(settings);
     save(settings);
 }
 
@@ -1019,6 +1209,7 @@ fn parse_value(value: &Value) -> Settings {
                 .unwrap_or(defaults.updates.channel),
         },
         lsp: value["lsp"].as_object().cloned().unwrap_or_default(),
+        agents: parse_agents(&value["agents"], &value["claude"]),
         ..defaults
     };
     settings.unknown = unknown_keys(value, &known_json(&settings));
@@ -1189,11 +1380,196 @@ fn parse_claude(value: &Value) -> ClaudeSettings {
             .map(|codes| {
                 codes
                     .iter()
-                    .filter_map(|code| flux_claude::region::normalize(code.as_str()?))
+                    .filter_map(|code| flux_agent::region::normalize(code.as_str()?))
                     .collect()
             })
             .unwrap_or(defaults.blocked_countries),
+        proxy: parse_proxy(&value["proxy"]),
     }
+}
+
+fn parse_proxy(value: &Value) -> flux_agent::ProxyConfig {
+    match value.as_str().map(str::trim) {
+        None | Some("") | Some("system") => flux_agent::ProxyConfig::System,
+        Some("direct") => flux_agent::ProxyConfig::Direct,
+        Some(url) => flux_agent::ProxyConfig::Custom(url.to_string()),
+    }
+}
+
+fn proxy_json(proxy: &flux_agent::ProxyConfig) -> Value {
+    match proxy {
+        flux_agent::ProxyConfig::System => Value::from("system"),
+        flux_agent::ProxyConfig::Direct => Value::from("direct"),
+        flux_agent::ProxyConfig::Custom(url) => Value::from(url.as_str()),
+    }
+}
+
+const SHARED_AGENT_KEYS: &[&str] = &[
+    "default",
+    "diff_tabs",
+    "flux_tools",
+    "share_selection",
+    "restore_sessions",
+    "shell_commands",
+    "system_notifications",
+];
+
+fn parse_agents(value: &Value, legacy_claude: &Value) -> AgentsSettings {
+    let defaults = AgentsSettings::default();
+    let Some(obj) = value.as_object() else {
+        // One-time migration from pre-multi-agent settings that only had `"claude"`.
+        if legacy_claude.is_object() {
+            let claude = parse_claude(legacy_claude);
+            let mut migrated = defaults;
+            sync_claude_into_agents(&claude, &mut migrated);
+            return migrated;
+        }
+        return defaults;
+    };
+    let default = obj
+        .get("default")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let legacy = legacy_claude
+        .is_object()
+        .then(|| parse_claude(legacy_claude));
+    let mut overrides = BTreeMap::new();
+    for (key, entry) in obj {
+        if SHARED_AGENT_KEYS.contains(&key.as_str()) {
+            continue;
+        }
+        if entry.is_object() {
+            overrides.insert(key.clone(), parse_agent_config(entry));
+        }
+    }
+    AgentsSettings {
+        default,
+        diff_tabs: obj
+            .get("diff_tabs")
+            .and_then(Value::as_bool)
+            .unwrap_or_else(|| legacy.as_ref().map_or(defaults.diff_tabs, |c| c.diff_tabs)),
+        flux_tools: obj
+            .get("flux_tools")
+            .and_then(Value::as_bool)
+            .unwrap_or_else(|| {
+                legacy
+                    .as_ref()
+                    .map_or(defaults.flux_tools, |c| c.flux_tools)
+            }),
+        share_selection: obj
+            .get("share_selection")
+            .and_then(Value::as_bool)
+            .unwrap_or_else(|| {
+                legacy
+                    .as_ref()
+                    .map_or(defaults.share_selection, |c| c.share_selection)
+            }),
+        restore_sessions: obj
+            .get("restore_sessions")
+            .and_then(Value::as_bool)
+            .unwrap_or_else(|| {
+                legacy
+                    .as_ref()
+                    .map_or(defaults.restore_sessions, |c| c.restore_sessions)
+            }),
+        shell_commands: obj
+            .get("shell_commands")
+            .and_then(Value::as_bool)
+            .unwrap_or(defaults.shell_commands),
+        system_notifications: obj
+            .get("system_notifications")
+            .and_then(Value::as_bool)
+            .unwrap_or_else(|| {
+                legacy
+                    .as_ref()
+                    .map_or(defaults.system_notifications, |c| c.system_notifications)
+            }),
+        overrides,
+    }
+}
+
+fn parse_agent_config(value: &Value) -> AgentConfig {
+    let defaults = AgentConfig::default();
+    let text = |key: &str| {
+        value[key]
+            .as_str()
+            .filter(|text| !text.is_empty())
+            .map(str::to_string)
+    };
+    AgentConfig {
+        enabled: value["enabled"].as_bool().unwrap_or(defaults.enabled),
+        path: text("path").map(PathBuf::from),
+        model: text("model"),
+        effort: text("effort"),
+        mode: text("mode").or_else(|| text("permission_mode")),
+        country_check: value["country_check"]
+            .as_bool()
+            .unwrap_or(defaults.country_check),
+        blocked_countries: value["blocked_countries"]
+            .as_array()
+            .map(|codes| {
+                codes
+                    .iter()
+                    .filter_map(|code| flux_agent::region::normalize(code.as_str()?))
+                    .collect()
+            })
+            .unwrap_or(defaults.blocked_countries),
+        proxy: parse_proxy(&value["proxy"]),
+        extra_args: value["extra_args"]
+            .as_array()
+            .map(|args| {
+                args.iter()
+                    .filter_map(|arg| Some(arg.as_str()?.to_string()))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        custom: value["custom"]
+            .as_object()
+            .map(|map| map.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+            .unwrap_or_default(),
+    }
+}
+
+fn agents_json(agents: &AgentsSettings) -> Value {
+    let mut map = serde_json::Map::new();
+    if let Some(default) = &agents.default {
+        map.insert("default".into(), Value::from(default.as_str()));
+    }
+    map.insert("diff_tabs".into(), Value::from(agents.diff_tabs));
+    map.insert("flux_tools".into(), Value::from(agents.flux_tools));
+    map.insert(
+        "share_selection".into(),
+        Value::from(agents.share_selection),
+    );
+    map.insert(
+        "restore_sessions".into(),
+        Value::from(agents.restore_sessions),
+    );
+    map.insert("shell_commands".into(), Value::from(agents.shell_commands));
+    map.insert(
+        "system_notifications".into(),
+        Value::from(agents.system_notifications),
+    );
+    for (id, cfg) in &agents.overrides {
+        map.insert(
+            id.clone(),
+            json!({
+                "enabled": cfg.enabled,
+                "path": cfg.path.as_ref().map(|p| p.to_string_lossy()),
+                "model": cfg.model,
+                "effort": cfg.effort,
+                "mode": cfg.mode,
+                "country_check": cfg.country_check,
+                "blocked_countries": cfg.blocked_countries,
+                "proxy": proxy_json(&cfg.proxy),
+                "extra_args": cfg.extra_args,
+                "custom": cfg.custom,
+            }),
+        );
+    }
+    Value::Object(map)
 }
 
 fn to_json(settings: &Settings) -> String {
@@ -1256,7 +1632,9 @@ fn known_json(settings: &Settings) -> Value {
             "system_notifications": settings.claude.system_notifications,
             "country_check": settings.claude.country_check,
             "blocked_countries": settings.claude.blocked_countries,
+            "proxy": proxy_json(&settings.claude.proxy),
         },
+        "agents": agents_json(&settings.agents),
         "projects": {
             "open_in": settings.projects.open_in.key(),
             "reopen": settings.projects.reopen,
@@ -1322,6 +1700,7 @@ mod tests {
                 system_notifications: false,
                 country_check: false,
                 blocked_countries: vec!["RU".to_string(), "BY".to_string()],
+                proxy: flux_agent::ProxyConfig::Custom("http://127.0.0.1:7890".to_string()),
             },
             appearance: AppearanceSettings {
                 theme: Some("Flux Day".to_string()),
@@ -1356,6 +1735,30 @@ mod tests {
                 "rust-analyzer".to_string(),
                 json!({ "settings": { "rust-analyzer": { "check": { "command": "clippy" } } } }),
             )]),
+            agents: AgentsSettings {
+                default: Some("gemini".to_string()),
+                diff_tabs: false,
+                flux_tools: false,
+                share_selection: false,
+                restore_sessions: false,
+                shell_commands: false,
+                system_notifications: false,
+                overrides: BTreeMap::from([(
+                    "gemini".to_string(),
+                    AgentConfig {
+                        enabled: true,
+                        path: Some(PathBuf::from("/Users/me/.local/bin/agy")),
+                        model: Some("gemini-4-neon".to_string()),
+                        effort: Some("high".to_string()),
+                        mode: Some("accept-edits".to_string()),
+                        country_check: true,
+                        blocked_countries: vec!["RU".to_string()],
+                        proxy: flux_agent::ProxyConfig::Direct,
+                        extra_args: vec!["--sandbox".to_string()],
+                        custom: BTreeMap::from([("disable_telemetry".to_string(), json!(true))]),
+                    },
+                )]),
+            },
             unknown: serde_json::Map::new(),
             error: None,
             path: None,
@@ -1479,5 +1882,49 @@ mod tests {
             Settings::default()
         );
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn migrates_legacy_claude_section_into_agents() {
+        let legacy = r#"{
+            "claude": {
+                "enabled": false,
+                "path": "/opt/bin/claude",
+                "model": "opus",
+                "effort": "high",
+                "permission_mode": "plan",
+                "diff_tabs": false,
+                "flux_tools": false,
+                "share_selection": false,
+                "restore_sessions": false,
+                "system_notifications": false,
+                "show_limits": false,
+                "report_problems": false,
+                "answer_commands": false,
+                "blocked_countries": ["RU", "BY"],
+                "proxy": "direct"
+            }
+        }"#;
+        let parsed = parse_file(legacy).unwrap();
+        assert!(!parsed.agents.diff_tabs);
+        assert!(!parsed.agents.flux_tools);
+        assert!(!parsed.agents.share_selection);
+        assert!(!parsed.agents.restore_sessions);
+        assert!(!parsed.agents.system_notifications);
+        let claude = parsed
+            .agents
+            .overrides
+            .get("claude")
+            .expect("claude migrated");
+        assert!(!claude.enabled);
+        assert_eq!(claude.path, Some(PathBuf::from("/opt/bin/claude")));
+        assert_eq!(claude.model.as_deref(), Some("opus"));
+        assert_eq!(claude.effort.as_deref(), Some("high"));
+        assert_eq!(claude.mode.as_deref(), Some("plan"));
+        assert_eq!(claude.blocked_countries, vec!["RU", "BY"]);
+        assert_eq!(claude.proxy, flux_agent::ProxyConfig::Direct);
+        assert_eq!(claude.custom.get("show_limits"), Some(&json!(false)));
+        assert_eq!(claude.custom.get("report_problems"), Some(&json!(false)));
+        assert_eq!(claude.custom.get("answer_commands"), Some(&json!(false)));
     }
 }

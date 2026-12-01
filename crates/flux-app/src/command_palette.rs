@@ -18,7 +18,7 @@ use gpui::{
 };
 
 use crate::command_usage;
-use crate::i18n::{tr, trn};
+use crate::i18n::{tr, trf, trn};
 use crate::keymap::KeyOs;
 use crate::picker::{Picker, PickerDelegate, highlighted_text};
 use crate::plugins::{PaletteCommand, PaletteToolWindow};
@@ -40,7 +40,7 @@ pub fn init(cx: &mut App) {
 
 pub fn toggle(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
     let plugins = workspace.plugins.read(cx);
-    let plugin_commands = plugins.palette_commands();
+    let plugin_commands = plugins.palette_commands(cx);
     let plugin_windows = plugins.palette_tool_windows();
     workspace.toggle_modal(window, cx, |window, cx| {
         let palette = CommandPalette::new(plugin_commands, plugin_windows, window, cx);
@@ -108,10 +108,17 @@ impl CommandPalette {
                 let humanized = humanize_action_name(action.name());
                 let (namespace, title) = humanized.split_once(": ").unwrap_or(("", &humanized));
                 // The chip and the title are looked up as «Editor» and «Move Word Left».
-                let chip = tr(&title_case(namespace)).to_string();
-                let title = match own_title(action.name()) {
-                    Some(title) => tr(title).to_string(),
-                    None => tr(&title_case(title)).to_string(),
+                let chip = if matches!(namespace, "claude" | "claude composer" | "claude panel") {
+                    tr("Agents").to_string()
+                } else {
+                    tr(&title_case(namespace)).to_string()
+                };
+                let title = match own_title_for(action.name(), cx) {
+                    Some(title) => title,
+                    None => match own_title(action.name()) {
+                        Some(title) => tr(title).to_string(),
+                        None => tr(&title_case(title)).to_string(),
+                    },
                 };
                 let label = if chip.is_empty() {
                     title
@@ -462,6 +469,48 @@ fn namespace_color(namespace: &str, ui: &UiColors) -> Hsla {
         PLUGIN_NAMESPACE | "plugins" => ui.pink,
         "claude" | "claude composer" | "claude panel" => ui.orange,
         _ => ui.indigo,
+    }
+}
+
+/// Dynamic palette titles that follow the active default agent (part 3 — Multi-Agent UI).
+fn own_title_for(action: &str, cx: &App) -> Option<String> {
+    let default_name = crate::agent_registry::default_agent_name(cx);
+    match action {
+        "claude::ToggleClaude" => Some(tr("Open Agents").to_string()),
+        "claude::OpenSettings" => Some(tr("Agents Settings…").to_string()),
+        "claude::AddSelectionToClaude" => Some(match &default_name {
+            Some(name) => trf("Send Selection to {0}", &[&name]),
+            None => tr("Connect an agent…").to_string(),
+        }),
+        "claude::ExplainWithClaude" => Some(match &default_name {
+            Some(name) => {
+                crate::claude_actions::label_for(crate::claude_actions::Ask::Explain, name)
+            }
+            None => tr("Connect an agent…").to_string(),
+        }),
+        "claude::FixWithClaude" => Some(match &default_name {
+            Some(name) => crate::claude_actions::label_for(crate::claude_actions::Ask::Fix, name),
+            None => tr("Connect an agent…").to_string(),
+        }),
+        "claude::FindProblemsWithClaude" => Some(match &default_name {
+            Some(name) => {
+                crate::claude_actions::label_for(crate::claude_actions::Ask::FindProblems, name)
+            }
+            None => tr("Connect an agent…").to_string(),
+        }),
+        "claude::WriteTestsWithClaude" => Some(match &default_name {
+            Some(name) => {
+                crate::claude_actions::label_for(crate::claude_actions::Ask::WriteTests, name)
+            }
+            None => tr("Connect an agent…").to_string(),
+        }),
+        "claude::DocumentWithClaude" => Some(match &default_name {
+            Some(name) => {
+                crate::claude_actions::label_for(crate::claude_actions::Ask::Document, name)
+            }
+            None => tr("Connect an agent…").to_string(),
+        }),
+        _ => None,
     }
 }
 

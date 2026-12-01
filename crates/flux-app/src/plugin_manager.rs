@@ -344,16 +344,15 @@ fn permission_lines(permissions: &Permissions) -> Vec<PermissionLine> {
     }
     if permissions.claude {
         lines.push(line(
-            IconName::Claude,
-            tr("Open Claude Code sessions with its own requests").to_string(),
+            IconName::Agents,
+            tr("Open agent sessions with its own requests").to_string(),
             true,
         ));
     }
     if permissions.claude_remote {
         lines.push(line(
-            IconName::Claude,
-            tr("Read and write in every Claude session and answer Claude's requests for you")
-                .to_string(),
+            IconName::Agents,
+            tr("Read and write in every agent session and answer requests for you").to_string(),
             true,
         ));
     }
@@ -427,8 +426,8 @@ fn manifest_lines(manifest: &Manifest, translate: &dyn Fn(&str) -> String) -> Ve
             .collect::<Vec<_>>()
             .join(", ");
         lines.push(PermissionLine {
-            icon: IconName::Claude,
-            text: trf("Add to the sessions in the Claude console: {0}", &[&titles]),
+            icon: IconName::Agents,
+            text: trf("Add to the sessions in the Agents console: {0}", &[&titles]),
             broad: false,
         });
     }
@@ -444,16 +443,16 @@ fn manifest_lines(manifest: &Manifest, translate: &dyn Fn(&str) -> String) -> Ve
     let (reading, changing) = (titles(false), titles(true));
     if !reading.is_empty() {
         lines.push(PermissionLine {
-            icon: IconName::Claude,
-            text: trf("Give Claude tools: {0}", &[&reading]),
+            icon: IconName::Agents,
+            text: trf("Give agents tools: {0}", &[&reading]),
             broad: false,
         });
     }
     if !changing.is_empty() {
         lines.push(PermissionLine {
-            icon: IconName::Claude,
+            icon: IconName::Agents,
             text: trf(
-                "Give Claude tools that ask you before acting: {0}",
+                "Give agents tools that ask you before acting: {0}",
                 &[&changing],
             ),
             broad: false,
@@ -1905,7 +1904,13 @@ impl PluginManager {
                 .collect(),
             problems: crate::contributions::problems(&plugin.id, cx),
         };
-        let translate = move |text: &str| translated(&entry, text).to_string();
+        let default_agent = crate::agent_registry::default_agent_name(cx);
+        let translate = move |text: &str| {
+            crate::claude_actions::substitute_agent_name(
+                translated(&entry, text),
+                default_agent.as_deref(),
+            )
+        };
         let mut sections = contribution_sections(manifest, &translate, names, ui);
         if !manifest.settings.is_empty() {
             let count = manifest.settings.len();
@@ -2566,8 +2571,8 @@ mod tests {
             rest,
             [
                 expected("Keep working in the background while Flux is open", false),
-                expected("Give Claude tools: Read a chat", false),
-                expected("Give Claude tools that ask you before acting: Reply", false),
+                expected("Give agents tools: Read a chat", false),
+                expected("Give agents tools that ask you before acting: Reply", false),
             ]
         );
     }
@@ -2655,10 +2660,7 @@ authors = ["Someone", "Another"]
                 ("Connect to any server on the internet".into(), true),
                 ("Run any program with your rights".into(), true),
                 ("Open terminals and type commands into them".into(), true),
-                (
-                    "Open Claude Code sessions with its own requests".into(),
-                    true
-                ),
+                ("Open agent sessions with its own requests".into(), true),
             ]
         );
         // A shell runs anything; so does a whole home folder.

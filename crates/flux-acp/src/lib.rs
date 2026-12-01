@@ -1,0 +1,25 @@
+//! Agent Client Protocol (ACP v1) client and Google Gemini (`agy acp`) factory for Flux.
+//!
+//! Protocol reference verified against live recordings of `agy 1.5.20`: `PROTOCOL.md` next to this
+//! crate.
+//!
+//! - [`cli`]: CLI discovery, proxy environment application, `--version`, `models`, conversation
+//!   deletion.
+//! - [`process`]: JSON-RPC 2.0 stdio transport on `std::thread` (no async runtime).
+//! - [`protocol`]: tolerant ACP v1 request builders and response parsers.
+//! - [`translate`]: pure stateful translator from ACP updates/requests to [`flux_agent::AgentEvent`].
+//! - [`mcp_bridge`]: stdio-to-local-IPC MCP bridge (`flux --mcp-bridge <endpoint>`).
+//! - [`usage`]: subscription quota retrieval via `agy -p /usage --output-format json`.
+//! - [`factory`]: generic [`AcpFactory`] and built-in [`AcpProfile::gemini`].
+
+pub mod cli;
+pub mod factory;
+pub mod mcp_bridge;
+pub mod process;
+pub mod protocol;
+pub mod translate;
+pub mod usage;
+
+pub use cli::AGY_PATH_ENV;
+pub use factory::{AcpFactory, AcpProfile, GEMINI_AGENT_ID};
+pub use mcp_bridge::{MCP_BRIDGE_FLAG, MCP_BRIDGE_TOKEN_ENV, run_stdio_bridge};

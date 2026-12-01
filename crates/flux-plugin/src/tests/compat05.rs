@@ -7,7 +7,7 @@ use std::sync::Arc;
 use serde_json::Map;
 
 use super::{Probe, palette, plugin_folder, start};
-use crate::api::claude_remote::{Session, SessionState, SystemEvent};
+use crate::api::agent_remote::{Session, SessionState, SystemEvent};
 use crate::api::events::Event;
 use crate::api::tasks::{Query, TaskQuery};
 use crate::api::tools::ToolCall;
@@ -38,17 +38,21 @@ fn a_plugin_built_for_0_5_runs_and_hears_only_what_it_knows() {
     probe
         .instance
         .send_event(Event::SystemChanged(SystemEvent::WillSleep));
-    probe.instance.send_event(Event::ClaudeSession(Session {
+    probe.instance.send_event(Event::AgentSession(Session {
         id: "s1".into(),
+        agent: "claude".into(),
+        agent_name: "Claude".into(),
         project: "/p".into(),
         title: String::new(),
         state: SessionState::Working,
         activity: String::new(),
-        mode: crate::api::claude_remote::Mode::Ask,
+        mode: crate::api::agent_remote::Mode::Ask,
         window: Some(1),
         updated: 0,
         request: None,
         unseen: false,
+        context: None,
+        model: None,
     }));
     probe.instance.send_event(Event::TaskQuery(TaskQuery {
         id: 1,
@@ -56,7 +60,8 @@ fn a_plugin_built_for_0_5_runs_and_hears_only_what_it_knows() {
     }));
     probe
         .instance
-        .send_event(Event::ClaudeAction(("s1".into(), "telegram".into())));
+        .send_event(Event::AgentAction(("s1".into(), "telegram".into())));
+    probe.instance.send_event(Event::AgentsChanged);
     // 0.5's calls and events go through: the service, Claude's tools, a 0.3 form.
     assert_eq!(probe.run("svc:is-service"), "is-service: false");
     probe.instance.send_event(Event::ToolCalled(ToolCall {
@@ -120,6 +125,9 @@ fn a_component_must_be_built_for_the_api_its_manifest_names() {
     let (error, _) = probe.stopped();
     assert_eq!(
         error,
-        "The component is built for plugin API 0.5, but flux-plugin.toml says api = \"0.6\""
+        format!(
+            "The component is built for plugin API 0.5, but flux-plugin.toml says api = \"{}\"",
+            crate::API_VERSION
+        )
     );
 }

@@ -110,17 +110,18 @@ pub(crate) fn add_to_linker(linker: &mut Linker<State>) -> wasmtime::Result<()> 
 
 impl v5::claude::Host for State {
     fn new_session(&mut self, spec: v5::claude::SessionSpec) -> Result<(), String> {
-        current::claude::Host::new_session(self, from_v5_session(spec)).map(drop)
+        current::agent::Host::new_session(self, from_v5_session(spec)).map(drop)
     }
 }
 
-fn from_v5_session(spec: v5::claude::SessionSpec) -> current::claude::SessionSpec {
-    current::claude::SessionSpec {
+fn from_v5_session(spec: v5::claude::SessionSpec) -> current::agent::SessionSpec {
+    current::agent::SessionSpec {
+        agent: None,
         title: spec.title,
         attachments: spec
             .attachments
             .into_iter()
-            .map(|attachment| current::claude::Attachment {
+            .map(|attachment| current::agent::Attachment {
                 label: attachment.label,
                 markdown: attachment.markdown,
             })
@@ -180,19 +181,20 @@ pub(crate) fn event(event: &Event) -> Option<v5::events::Event> {
         Event::ToolCalled(value) => Old::ToolCalled(value.clone()),
         Event::ToolConfirmed(value) => Old::ToolConfirmed(*value),
         Event::ToolCancelled(value) => Old::ToolCancelled(*value),
-        // 0.6: what a 0.5 plugin can't have asked for.
-        Event::ClaudeSession(_)
-        | Event::ClaudeSessionGone(_)
-        | Event::ClaudeText(_)
-        | Event::ClaudeSteps(_)
-        | Event::ClaudeRequest(_)
-        | Event::ClaudeResolved(_)
-        | Event::ClaudeTurnEnded(_)
-        | Event::ClaudeFailed(_)
-        | Event::ClaudeLimits(_)
-        | Event::ClaudeRegion(_)
+        // 0.6 and 0.7: what a 0.5 plugin can't have asked for.
+        Event::AgentsChanged
+        | Event::AgentSession(_)
+        | Event::AgentSessionGone(_)
+        | Event::AgentText(_)
+        | Event::AgentSteps(_)
+        | Event::AgentRequest(_)
+        | Event::AgentResolved(_)
+        | Event::AgentTurnEnded(_)
+        | Event::AgentFailed(_)
+        | Event::AgentLimits(_)
+        | Event::AgentRegion(_)
         | Event::SystemChanged(_)
-        | Event::ClaudeAction(_)
+        | Event::AgentAction(_)
         | Event::TaskQuery(_) => return None,
     })
 }
@@ -253,18 +255,22 @@ fn ui_input(input: &UiInput) -> v5::events::UiInput {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::claude_remote::{SystemEvent, UsageLimits};
+    use crate::api::agent_remote::{SystemEvent, UsageLimits};
     use crate::api::tasks::{Query, TaskQuery};
 
     #[test]
     fn events_of_0_6_dont_reach_a_0_5_plugin() {
         assert!(event(&Event::SystemChanged(SystemEvent::WillSleep)).is_none());
-        assert!(event(&Event::ClaudeSessionGone("s".into())).is_none());
+        assert!(event(&Event::AgentSessionGone("s".into())).is_none());
+        assert!(event(&Event::AgentsChanged).is_none());
         assert!(
-            event(&Event::ClaudeLimits(UsageLimits {
+            event(&Event::AgentLimits(UsageLimits {
+                agent: "claude".into(),
+                agent_name: "Claude".into(),
                 five_hour: None,
                 seven_day: None,
                 rejected: false,
+                groups: Vec::new(),
             }))
             .is_none()
         );

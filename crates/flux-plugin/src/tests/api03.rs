@@ -7,7 +7,7 @@ use std::sync::mpsc::Sender;
 use serde_json::{Map, json};
 
 use super::{Probe, probe_manifest, start, temp_dir};
-use crate::api::claude::{Attachment, SessionSpec};
+use crate::api::agent::{Attachment, SessionSpec};
 use crate::api::contexts::ContextRef;
 use crate::api::events::Event;
 use crate::api::git::{Branch, CommitTemplate};
@@ -379,10 +379,10 @@ fn links_claude_and_contexts() {
         .send_event(Event::LinkActivated(("task".into(), "TRACK-5".into())));
     assert_eq!(probe.notification(), "link task: TRACK-5");
 
-    // Claude needs its permission.
+    // Agent needs its permission.
     assert_eq!(
         probe.run("v3:claude"),
-        "claude failed: The plugin may not open Claude Code sessions: no `claude = true` in the \
+        "claude failed: The plugin may not open agent sessions: no `agent = true` in the \
          permissions of flux-plugin.toml"
     );
 
@@ -418,6 +418,7 @@ fn links_claude_and_contexts() {
             assert_eq!(
                 spec,
                 SessionSpec {
+                    agent: None,
                     title: Some("TRACK-1".into()),
                     attachments: vec![Attachment {
                         label: "TRACK-1".into(),

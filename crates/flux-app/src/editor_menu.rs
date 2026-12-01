@@ -21,8 +21,10 @@ use flux_plugin::manifest::MenuLocation;
 use crate::claude_actions::{self, Ask};
 use crate::context_menu::ContextMenu;
 use crate::editor::{self, Editor};
-use crate::i18n::tr;
+use crate::i18n::{tr, trf};
+use crate::icons::{self, IconName};
 use crate::plugin_menus::MenuTarget;
+use crate::theme::{Theme, UiColors};
 use crate::workspace::Workspace;
 
 actions!(
@@ -78,7 +80,11 @@ struct Facts {
     message: bool,
     file: bool,
     claude: bool,
-    /// Problems in the selection or on the caret's line: Fix with Claude.
+    /// Default enabled agent descriptor; `None` shows "Connect an agent…".
+    default_agent: Option<flux_agent::AgentDescriptor>,
+    /// Other enabled agents offered at the bottom of the submenu.
+    other_agents: Vec<flux_agent::AgentDescriptor>,
+    /// Problems in the selection or on the caret's line: Fix with agent.
     problems: bool,
     /// The file is in a repository, with a version in HEAD.
     tracked: bool,
@@ -134,6 +140,15 @@ fn facts(editor: &Editor, cx: &App) -> Facts {
         .min(text.len_chars());
     let line = text.char_to_line(head) as u32;
     let file = editor.document.path().is_some();
+    let default_factory = crate::agent_registry::default_enabled_factory(cx);
+    let default_agent = default_factory.as_ref().map(|f| f.descriptor().clone());
+    let default_id = default_agent.as_ref().map(|d| d.id.as_str());
+    let other_agents: Vec<flux_agent::AgentDescriptor> =
+        crate::agent_registry::enabled_factories(cx)
+            .into_iter()
+            .filter(|f| Some(f.descriptor().id.as_str()) != default_id)
+            .map(|f| f.descriptor().clone())
+            .collect();
     Facts {
         selection: editor
             .document
@@ -144,7 +159,9 @@ fn facts(editor: &Editor, cx: &App) -> Facts {
         read_only: editor.read_only,
         message: editor.message.is_some(),
         file,
-        claude: file && claude_actions::offered(cx),
+        claude: file,
+        default_agent,
+        other_agents,
         problems: !claude_actions::problems_here(editor).is_empty(),
         tracked: editor.git.base.is_some(),
         change_at_caret: editor.git.hunks.iter().any(|hunk| {
@@ -156,7 +173,7 @@ fn facts(editor: &Editor, cx: &App) -> Facts {
     }
 }
 
-fn build(mut menu: ContextMenu, facts: &Facts) -> ContextMenu {
+fn build(mut menu: ContextMenu, facts: &Facts, ui: UiColors) -> ContextMenu {
     for group in groups(facts) {
         menu = match group {
             Group::ContextActions => menu.entry(
@@ -201,31 +218,55 @@ fn build(mut menu: ContextMenu, facts: &Facts) -> ContextMenu {
                 })
             }
             Group::Reformat => menu.entry(tr("Reformat Code"), crate::navigation::ReformatCode),
-            Group::Claude => menu.submenu("Claude", |claude| {
-                let send = if facts.selection {
-                    tr("Send Selection to Claude")
-                } else {
-                    tr("Send File to Claude")
-                };
-                let mut claude = claude
-                    .entry(send, crate::claude::AddSelectionToClaude)
-                    .separator();
-                for ask in [
-                    Ask::Explain,
-                    Ask::Fix,
-                    Ask::FindProblems,
-                    Ask::WriteTests,
-                    Ask::Document,
-                ] {
-                    let enabled = ask != Ask::Fix || facts.problems;
-                    claude = claude.boxed_entry_if(
-                        enabled,
-                        claude_actions::label_of(ask),
-                        claude_actions::action_of(ask),
-                    );
+            Group::Claude => match &facts.default_agent {
+                Some(default) => {
+                    let glyph = icons::agent_icon_name(&default.icon);
+                    let brand = icons::agent_brand_color(default.brand_color);
+                    let others = facts.other_agents.clone();
+                    menu.submenu_with_icon(default.name.clone(), glyph, brand, move |mut sub| {
+                        for ask in [
+                            Ask::Explain,
+                            Ask::Fix,
+                            Ask::FindProblems,
+                            Ask::WriteTests,
+                            Ask::Document,
+                        ] {
+                            let enabled = ask != Ask::Fix || facts.problems;
+                            sub = sub.boxed_entry_if(
+                                enabled,
+                                claude_actions::short_label_of(ask),
+                                claude_actions::action_of(ask),
+                            );
+                        }
+                        let send = if facts.selection {
+                            tr("Send Selection")
+                        } else {
+                            tr("Send File")
+                        };
+                        sub = sub
+                            .separator()
+                            .entry(send, crate::claude::AddSelectionToClaude);
+                        if !others.is_empty() {
+                            sub = sub.separator();
+                            for other in others {
+                                sub = sub.entry_with_icon(
+                                    trf("Run in {0}…", &[&other.name]),
+                                    icons::agent_icon_name(&other.icon),
+                                    icons::agent_brand_color(other.brand_color),
+                                    claude_actions::SendSelectionToAgent(other.id.to_string()),
+                                );
+                            }
+                        }
+                        sub
+                    })
                 }
-                claude
-            }),
+                None => menu.entry_with_icon(
+                    tr("Connect an agent…"),
+                    IconName::Agents,
+                    ui.text_muted,
+                    crate::claude::OpenSettings,
+                ),
+            },
             Group::Git => menu.submenu("Git", |git| {
                 git.entry(tr("Annotate with Git Blame"), crate::git::Annotate)
                     .entry(tr("Show Diff"), crate::git::ShowDiff)
@@ -329,8 +370,9 @@ fn open(
             .into_iter()
             .collect(),
     };
+    let ui = Theme::ui(cx);
     let menu = cx.new(|cx| {
-        let menu = build(ContextMenu::new(window, cx), &facts);
+        let menu = build(ContextMenu::new(window, cx), &facts, ui);
         match &plugins {
             Some(plugins) => crate::plugin_menus::append(menu, plugins, &target, cx),
             None => menu,

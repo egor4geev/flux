@@ -10,7 +10,7 @@ use gpui::{
     Render, Window, div, prelude::*, px,
 };
 
-use flux_claude::{Entry, EntryId, EntryKind, PendingKind, Session, Status, ToolCall, ToolState};
+use flux_agent::{Entry, EntryId, EntryKind, PendingKind, Session, Status, ToolCall, ToolState};
 
 use crate::claude_chat::ClaudeChat;
 use crate::claude_session::ClaudeSession;
@@ -74,11 +74,11 @@ impl Glance {
 /// The session's status from its model.
 pub fn glance(model: &Session) -> Glance {
     let state = match &model.status {
+        Status::Draft | Status::Idle => GlanceState::Idle,
         Status::Starting => GlanceState::Starting,
         Status::Working { .. } if !model.pending.is_empty() => GlanceState::Waiting,
         Status::Working { .. } => GlanceState::Working,
         Status::WaitingForUser => GlanceState::Waiting,
-        Status::Idle => GlanceState::Idle,
         Status::Exited { code } if *code != Some(0) && code.is_some() => GlanceState::Failed,
         Status::Exited { .. } => GlanceState::Stopped,
     };
@@ -94,7 +94,7 @@ pub fn glance(model: &Session) -> Glance {
         .filter(running)
         .find_map(|entry| match &entry.kind {
             EntryKind::Tool(tool) => match &tool.call {
-                ToolCall::Bash { command, .. } => Some(Running {
+                ToolCall::Command { command, .. } => Some(Running {
                     entry: entry.id,
                     label: clip(&first_line(command), COMMAND_MAX_CHARS),
                     detail: None,
@@ -109,7 +109,7 @@ pub fn glance(model: &Session) -> Glance {
         .filter(running)
         .filter_map(|entry| match &entry.kind {
             EntryKind::Tool(tool) => match &tool.call {
-                ToolCall::Agent { description, .. } => Some(Running {
+                ToolCall::Subagent { description, .. } => Some(Running {
                     entry: entry.id,
                     label: description.clone(),
                     detail: tool
@@ -499,19 +499,37 @@ const PHRASE_COMMAND_CHARS: usize = 40;
 /// the result isn't seen yet: it reads "Done · N files". An idle session seen since has no phrase
 /// (the console tells when it last worked); one that never worked reads "Ready".
 pub fn phrase(model: &Session, finished: Option<Instant>) -> Phrase {
+    phrase_for(model, "Claude", finished)
+}
+
+/// Same as [`phrase`], naming `agent_name` in permission/plan prompts (e.g. "Claude wants to run
+/// a command", "Gemini's plan is ready") and including the last turn's duration when finished.
+pub fn phrase_for(model: &Session, agent_name: &str, finished: Option<Instant>) -> Phrase {
     let glance = glance(model);
     let phrase = |text: String, tone| Phrase { text, tone };
     match glance.state {
         GlanceState::Waiting => {
-            let text = match model.pending.first().map(|pending| &pending.kind) {
-                Some(PendingKind::Questions(questions)) => match questions.first() {
-                    Some(question) => trf("Asks: {0}", &[&question.question]),
-                    None => tr("Waiting for your answer").to_string(),
-                },
-                Some(PendingKind::Plan { .. }) => tr("Waits for the plan's approval").to_string(),
-                Some(_) => match &glance.waiting {
-                    Some(what) => trf("Asks permission: {0}", &[what]),
-                    None => tr("Waiting for your answer").to_string(),
+            let text = match model.pending.first() {
+                Some(pending) => match &pending.kind {
+                    PendingKind::Questions(questions) => match questions.first() {
+                        Some(question) => trf("Asks: {0}", &[&question.question]),
+                        None => tr("Waiting for your answer").to_string(),
+                    },
+                    PendingKind::Plan { .. } => trf("{0}'s plan is ready", &[&agent_name]),
+                    PendingKind::Edit(_) => trf("{0} wants to edit a file", &[&agent_name]),
+                    PendingKind::Tool => {
+                        let is_cmd = pending.input.get("command").is_some()
+                            || pending.tool.eq_ignore_ascii_case("bash")
+                            || pending.tool.eq_ignore_ascii_case("run_command");
+                        if is_cmd {
+                            trf("{0} wants to run a command", &[&agent_name])
+                        } else {
+                            trf(
+                                "{0} asks permission: {1}",
+                                &[&agent_name, &pending.display_name],
+                            )
+                        }
+                    }
                 },
                 None => tr("Waiting for your answer").to_string(),
             };
@@ -529,12 +547,24 @@ pub fn phrase(model: &Session, finished: Option<Instant>) -> Phrase {
         GlanceState::Idle => {
             if finished.is_some() {
                 let files = model.changed_files.len();
-                let text = if files == 0 {
-                    tr("Done").to_string()
-                } else {
-                    format!("{} · {}", tr("Done"), trn(files, "{n} file", "{n} files"))
-                };
-                return phrase(text, Tone::Success);
+                let dur = model
+                    .entries
+                    .iter()
+                    .rev()
+                    .find_map(|entry| match &entry.kind {
+                        EntryKind::TurnEnd(s) if !s.duration.is_zero() => {
+                            Some(compact_elapsed(s.duration))
+                        }
+                        _ => None,
+                    });
+                let mut parts = vec![tr("Done").to_string()];
+                if files > 0 {
+                    parts.push(trn(files, "{n} file", "{n} files"));
+                }
+                if let Some(dur) = dur {
+                    parts.push(dur);
+                }
+                return phrase(parts.join(" · "), Tone::Success);
             }
             let worked = model
                 .entries
@@ -580,11 +610,11 @@ fn doing(model: &Session) -> String {
                 .unwrap_or_else(|| path.to_string_lossy().into_owned())
         };
         return match &tool.call {
-            ToolCall::Bash {
+            ToolCall::Command {
                 description: Some(description),
                 ..
             } if !description.trim().is_empty() => description.trim().to_string(),
-            ToolCall::Bash { command, .. } => trf(
+            ToolCall::Command { command, .. } => trf(
                 "Running {0}",
                 &[&clip(&first_line(command), PHRASE_COMMAND_CHARS)],
             ),
@@ -592,10 +622,10 @@ fn doing(model: &Session) -> String {
             ToolCall::Edit { path, .. }
             | ToolCall::Write { path, .. }
             | ToolCall::NotebookEdit { path } => trf("Editing {0}", &[&file(path)]),
-            ToolCall::Grep { .. } | ToolCall::Glob { .. } => tr("Searching").to_string(),
+            ToolCall::Search { .. } | ToolCall::Glob { .. } => tr("Searching").to_string(),
             ToolCall::WebSearch { .. } => tr("Searching the web").to_string(),
             ToolCall::WebFetch { url } => trf("Reading {0}", &[&host(url)]),
-            ToolCall::Agent { description, .. } => trf("Agent: {0}", &[description]),
+            ToolCall::Subagent { description, .. } => trf("Agent: {0}", &[description]),
             _ => trf("Running {0}", &[&tool.name]),
         };
     }
@@ -722,19 +752,23 @@ impl ClaudeChat {
 mod tests {
     use std::path::PathBuf;
 
-    use flux_claude::{Activity, ToolEntry};
+    use flux_agent::{Activity, AgentId, ToolEntry};
     use serde_json::json;
 
     use super::*;
 
-    fn tool(id: EntryId, name: &str, input: serde_json::Value, state: ToolState) -> Entry {
+    fn test_session() -> Session {
+        Session::new(AgentId::from("claude"), PathBuf::from("/project"))
+    }
+
+    fn tool(id: EntryId, name: &str, call: ToolCall, state: ToolState) -> Entry {
         Entry {
             id,
             kind: EntryKind::Tool(Box::new(ToolEntry {
                 tool_use_id: format!("toolu_{id}"),
                 name: name.to_string(),
-                call: ToolCall::parse(name, &input),
-                input,
+                call,
+                input: json!({}),
                 state,
                 result: None,
                 children: Vec::new(),
@@ -745,7 +779,7 @@ mod tests {
 
     #[test]
     fn a_running_command_and_subagents_show() {
-        let mut model = Session::new(PathBuf::from("/project"));
+        let mut model = test_session();
         model.status = Status::Working {
             since: Instant::now(),
             activity: Activity::Tool("Bash".into()),
@@ -754,25 +788,43 @@ mod tests {
             tool(
                 1,
                 "Read",
-                json!({"file_path": "/project/a.rs"}),
+                ToolCall::Read {
+                    path: PathBuf::from("/project/a.rs"),
+                    offset: None,
+                    limit: None,
+                },
                 ToolState::Done,
             ),
             tool(
                 2,
                 "Bash",
-                json!({"command": "cargo test\n--quiet"}),
+                ToolCall::Command {
+                    command: "cargo test\n--quiet".into(),
+                    description: None,
+                    background: false,
+                },
                 ToolState::Running,
             ),
             tool(
                 3,
                 "Agent",
-                json!({"description": "Find calls", "prompt": "…"}),
+                ToolCall::Subagent {
+                    description: "Find calls".into(),
+                    subagent_type: None,
+                    prompt: "…".into(),
+                    background: false,
+                },
                 ToolState::Running,
             ),
             tool(
                 4,
                 "Agent",
-                json!({"description": "Old", "prompt": "…"}),
+                ToolCall::Subagent {
+                    description: "Old".into(),
+                    subagent_type: None,
+                    prompt: "…".into(),
+                    background: false,
+                },
                 ToolState::Done,
             ),
         ];
@@ -791,9 +843,18 @@ mod tests {
 
     #[test]
     fn an_idle_session_has_nothing_to_show() {
-        let mut model = Session::new(PathBuf::from("/project"));
+        let mut model = test_session();
         model.status = Status::Idle;
-        model.entries = vec![tool(1, "Bash", json!({"command": "ls"}), ToolState::Done)];
+        model.entries = vec![tool(
+            1,
+            "Bash",
+            ToolCall::Command {
+                command: "ls".into(),
+                description: None,
+                background: false,
+            },
+            ToolState::Done,
+        )];
         let glance = glance(&model);
         assert_eq!(glance.state, GlanceState::Idle);
         assert_eq!(glance.command, None);
@@ -814,7 +875,7 @@ mod tests {
 
     #[test]
     fn the_phrase_tells_what_runs_now() {
-        let mut model = Session::new(PathBuf::from("/project"));
+        let mut model = test_session();
         model.status = Status::Working {
             since: Instant::now(),
             activity: Activity::Tool("Read".into()),
@@ -822,7 +883,11 @@ mod tests {
         model.entries = vec![tool(
             1,
             "Read",
-            json!({"file_path": "/project/src/config.rs"}),
+            ToolCall::Read {
+                path: PathBuf::from("/project/src/config.rs"),
+                offset: None,
+                limit: None,
+            },
             ToolState::Running,
         )];
         let reading = phrase(&model, None);
@@ -835,7 +900,11 @@ mod tests {
         model.entries.push(tool(
             2,
             "Bash",
-            json!({"command": "cargo test parse_config", "description": "Run the config tests"}),
+            ToolCall::Command {
+                command: "cargo test parse_config".into(),
+                description: Some("Run the config tests".into()),
+                background: false,
+            },
             ToolState::Running,
         ));
         assert!(
@@ -846,7 +915,11 @@ mod tests {
         model.entries[1] = tool(
             2,
             "Bash",
-            json!({"command": "cargo test parse_config\n--quiet"}),
+            ToolCall::Command {
+                command: "cargo test parse_config\n--quiet".into(),
+                description: None,
+                background: false,
+            },
             ToolState::Running,
         );
         assert!(
@@ -857,14 +930,24 @@ mod tests {
         model.entries.push(tool(
             3,
             "Agent",
-            json!({"description": "Find calls", "prompt": "…"}),
+            ToolCall::Subagent {
+                description: "Find calls".into(),
+                subagent_type: None,
+                prompt: "…".into(),
+                background: false,
+            },
             ToolState::Running,
         ));
         assert!(phrase(&model, None).text.starts_with("Agent: Find calls"));
         model.entries.push(tool(
             4,
             "Edit",
-            json!({"file_path": "/project/src/main.rs", "old_string": "a", "new_string": "b"}),
+            ToolCall::Edit {
+                path: PathBuf::from("/project/src/main.rs"),
+                old: "a".into(),
+                new: "b".into(),
+                replace_all: false,
+            },
             ToolState::Running,
         ));
         assert!(phrase(&model, None).text.starts_with("Editing main.rs"));
@@ -872,19 +955,20 @@ mod tests {
 
     #[test]
     fn an_idle_session_reads_ready_or_done() {
-        let mut model = Session::new(PathBuf::from("/project"));
+        let mut model = test_session();
         model.status = Status::Idle;
         assert_eq!(phrase(&model, None).text, "Ready");
         let done = phrase(&model, Some(Instant::now()));
         assert_eq!((done.text.as_str(), done.tone), ("Done", Tone::Success));
         model.entries.push(Entry {
             id: 9,
-            kind: EntryKind::TurnEnd(flux_claude::session::TurnSummary {
+            kind: EntryKind::TurnEnd(flux_agent::session::TurnSummary {
                 duration: Duration::from_secs(1),
                 cost_usd: 0.,
                 is_error: false,
                 reason: None,
                 errors: Vec::new(),
+                new_lsp_errors: None,
             }),
         });
         assert_eq!(phrase(&model, None).text, "");

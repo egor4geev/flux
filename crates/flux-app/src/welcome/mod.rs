@@ -224,6 +224,9 @@ impl Slide {
 
     #[cfg(feature = "scenario")]
     pub fn from_id(id: &str) -> Option<Slide> {
+        if id == "agents" {
+            return Some(Slide::Claude);
+        }
         SLIDES.into_iter().find(|slide| slide.id() == id)
     }
 }

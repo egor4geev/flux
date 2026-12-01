@@ -16,20 +16,19 @@ use gpui::{
     div, prelude::*, px,
 };
 
-use flux_claude::{Session, Status, UserInput};
+use flux_agent::{Session, Status, UserInput};
 
 use crate::claude_agent_view::{self, AgentView};
 use crate::claude_cards::{self, CardsState};
-use crate::claude_composer::{Composer, Returned, follow_block};
+use crate::claude_composer::{ChooseAgent, Composer, Returned, follow_block};
 use crate::claude_search::{self, ChatSearch, SearchSlide};
 use crate::claude_session::{ClaudeSession, SessionEvent};
 use crate::claude_transcript::{self, TranscriptState};
-use crate::i18n::tr;
-use crate::icons::{IconName, icon};
+use crate::i18n::{tr, trf};
 use crate::motion::Appear;
-use crate::region_guard::{self, Refusal};
+use crate::region_guard::{self, Refusal, Verdict};
 use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, RADIUS_MD};
+use crate::ui::{self, RADIUS_MD, RADIUS_SM};
 
 /// Long session titles are shortened in the middle in a dragged tab's label.
 const DRAG_LABEL_MAX_CHARS: usize = 24;
@@ -44,6 +43,7 @@ pub struct DraggedClaudeChat {
 impl Render for DraggedClaudeChat {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
+        let desc = self.chat.read(cx).session().read(cx).descriptor().clone();
         let label = div()
             .flex()
             .items_center()
@@ -60,7 +60,7 @@ impl Render for DraggedClaudeChat {
             .font_family(theme::UI_FONT)
             .text_size(px(theme::TEXT_MD))
             .text_color(ui.foreground)
-            .child(icon(IconName::Claude, ui.accent_text).size(px(13.)))
+            .child(crate::icons::agent_brand_icon(&desc, 13.))
             .child(crate::claude::shorten(&self.title, DRAG_LABEL_MAX_CHARS));
         // Lifted off the tabs: it grows out of its middle as the drag starts (each drag is a new
         // view). Dropped, it is simply gone — the tab is already in its place.
@@ -92,9 +92,11 @@ pub enum ClaudeChatEvent {
         left: crate::diff_view::DiffSide,
         right: crate::diff_view::DiffSide,
     },
-    /// What came of an action on the conversation (a rollback): the notification center, Claude's
+    /// What came of an action on the conversation (a rollback): the notification center, Agents
     /// group.
     Notify(crate::notifications::Notification),
+    /// User picked a different agent on a pre-start draft session.
+    SwitchAgent(String),
 }
 
 pub struct ClaudeChat {
@@ -138,6 +140,11 @@ impl ClaudeChat {
             |this: &mut Self, session, event: &SessionEvent, window, cx| {
                 this.invalidate_transcripts();
                 this.update_ticker(cx);
+                let agent_id = session.read(cx).agent_id().clone();
+                follow_block(
+                    &mut this.region_refusal,
+                    &region_guard::verdict_for(agent_id.as_str(), cx),
+                );
                 match event {
                     // A question takes the keyboard, unless the user is typing a message. Not
                     // in a subagent's view: the questions aren't drawn there.
@@ -163,17 +170,25 @@ impl ClaudeChat {
         // by themselves (part «Флаг страны»).
         let mut subscriptions = subscriptions;
         let mut region_refusal = None;
-        follow_block(&mut region_refusal, &region_guard::verdict(cx));
+        let session_agent_id = session.read(cx).agent_id().clone();
+        follow_block(
+            &mut region_refusal,
+            &region_guard::verdict_for(session_agent_id.as_str(), cx),
+        );
         if let Some(guard) = region_guard::global(cx) {
-            subscriptions.push(cx.observe(&guard, |this: &mut Self, _, cx| {
-                follow_block(&mut this.region_refusal, &region_guard::verdict(cx));
+            subscriptions.push(cx.observe(&guard, move |this: &mut Self, _, cx| {
+                let agent_id = this.session.read(cx).agent_id().clone();
+                follow_block(
+                    &mut this.region_refusal,
+                    &region_guard::verdict_for(agent_id.as_str(), cx),
+                );
                 cx.notify();
             }));
         }
-        // A saved session back without a process (a new one that failed to start has no id).
+        // A saved session back without a process (draft tabs start lazily on the first message).
         let start_in_sight = {
             let session = session.read(cx);
-            !session.is_started() && session.session_id().is_some()
+            !session.is_started() && !session.model().is_draft() && session.session_id().is_some()
         };
         let mut chat = Self {
             session,
@@ -254,6 +269,219 @@ impl ClaudeChat {
         self.focus_composer(window, cx);
     }
 
+    /// Pre-start draft screen ("Choose an agent before starting", mockup `01b`).
+    fn render_draft(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let ui = Theme::ui(cx);
+        let session = self.session.read(cx);
+        let current_id = session.agent_id().as_str().to_string();
+        let caps = *session.capabilities();
+        let default_id = crate::agent_registry::default_factory(cx)
+            .descriptor()
+            .id
+            .as_str()
+            .to_string();
+        let factories = crate::agent_registry::enabled_factories(cx);
+
+        let mut switcher = div()
+            .p(px(4.))
+            .rounded(px(ui::RADIUS_LG))
+            .bg(ui.input_background)
+            .border_1()
+            .border_color(ui.island_border)
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_center()
+            .gap(px(4.));
+
+        for factory in &factories {
+            let desc = factory.descriptor().clone();
+            let id = desc.id.as_str().to_string();
+            let selected = id == current_id;
+            let is_default = id == default_id;
+            let five_h = crate::claude::limits_for(&id, cx)
+                .and_then(|l| l.five_hour)
+                .map(|w| format!("{} {}%", tr("5h"), crate::claude::percent(w.utilization)));
+            let id_for_click = id.clone();
+            switcher = switcher.child(
+                div()
+                    .id(gpui::SharedString::from(format!("draft-agent-{id}")))
+                    .h(px(34.))
+                    .px(px(12.))
+                    .rounded(px(RADIUS_MD))
+                    .cursor_pointer()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .when(selected, |btn| {
+                        btn.bg(ui.accent_soft)
+                            .border_1()
+                            .border_color(UiColors::tint(ui.accent, 0.45))
+                            .text_color(ui.foreground)
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                    })
+                    .when(!selected, |btn| {
+                        btn.border_1()
+                            .border_color(gpui::transparent_black())
+                            .text_color(ui.text_muted)
+                            .hover(move |s| s.bg(ui.hover))
+                    })
+                    .child(crate::icons::agent_brand_icon(&desc, 14.))
+                    .child(desc.name.clone())
+                    .when(is_default, |btn| {
+                        btn.child(
+                            div()
+                                .px(px(6.))
+                                .py(px(1.))
+                                .rounded(px(RADIUS_SM))
+                                .bg(UiColors::tint(ui.accent, 0.2))
+                                .text_size(px(theme::TEXT_XS))
+                                .text_color(ui.accent_text)
+                                .child(tr("Default")),
+                        )
+                    })
+                    .children(five_h.map(|text| {
+                        div()
+                            .px(px(6.))
+                            .py(px(1.))
+                            .rounded(px(RADIUS_SM))
+                            .bg(UiColors::tint(ui.foreground, 0.06))
+                            .text_size(px(theme::TEXT_XS))
+                            .text_color(ui.dim)
+                            .child(text)
+                    }))
+                    .on_click(cx.listener(move |this, _: &gpui::ClickEvent, window, cx| {
+                        cx.emit(ClaudeChatEvent::SwitchAgent(id_for_click.clone()));
+                        this.focus_composer(window, cx);
+                    })),
+            );
+        }
+
+        // Capability & region status chips for the currently chosen agent.
+        let chip = |text: String, bg: gpui::Hsla, border: gpui::Hsla, fg: gpui::Hsla| {
+            div()
+                .px(px(9.))
+                .py(px(4.))
+                .rounded(px(RADIUS_SM))
+                .bg(bg)
+                .border_1()
+                .border_color(border)
+                .text_size(px(theme::TEXT_XS))
+                .text_color(fg)
+                .child(text)
+        };
+        let neutral_bg = UiColors::tint(ui.foreground, 0.05);
+        let mut info_chips: Vec<gpui::AnyElement> = Vec::new();
+        if crate::settings::agents(cx).flux_tools && caps.mcp_tools {
+            info_chips.push(
+                chip(
+                    tr("Flux tools").to_string(),
+                    neutral_bg,
+                    ui.island_border,
+                    ui.text_muted,
+                )
+                .into_any_element(),
+            );
+        }
+        if caps.images || caps.context_usage {
+            info_chips.push(
+                chip(
+                    tr("Images & context").to_string(),
+                    neutral_bg,
+                    ui.island_border,
+                    ui.text_muted,
+                )
+                .into_any_element(),
+            );
+        }
+        let verdict = region_guard::verdict_for(&current_id, cx);
+        match &verdict {
+            Verdict::Allowed(check) => {
+                info_chips.push(
+                    chip(
+                        trf("Region {0} ✓", &[&check.location.country]),
+                        UiColors::tint(ui.success, 0.14),
+                        UiColors::tint(ui.success, 0.3),
+                        ui.success,
+                    )
+                    .into_any_element(),
+                );
+            }
+            Verdict::Blocked(check) => {
+                info_chips.push(
+                    chip(
+                        trf("Region {0} — blocked", &[&check.location.country]),
+                        UiColors::tint(ui.error, 0.16),
+                        UiColors::tint(ui.error, 0.34),
+                        ui.error,
+                    )
+                    .into_any_element(),
+                );
+            }
+            Verdict::Unknown(_) => {
+                info_chips.push(
+                    chip(
+                        tr("Region unknown").to_string(),
+                        UiColors::tint(ui.error, 0.16),
+                        UiColors::tint(ui.error, 0.34),
+                        ui.error,
+                    )
+                    .into_any_element(),
+                );
+            }
+            Verdict::Checking | Verdict::Off => {}
+        }
+
+        div()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .px_6()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_3()
+            .child(
+                div()
+                    .text_size(px(theme::TEXT_XS))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(ui.dim)
+                    .child(tr("NEW SESSION · DRAFT")),
+            )
+            .child(
+                div()
+                    .text_size(px(theme::TEXT_XL))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(ui.foreground)
+                    .text_center()
+                    .child(tr("Choose an agent before starting")),
+            )
+            .child(
+                div()
+                    .max_w(px(460.))
+                    .text_size(px(theme::TEXT_SM))
+                    .text_color(ui.text_muted)
+                    .text_center()
+                    .line_height(px(20.))
+                    .child(tr(
+                        "The process and history entry appear only on your first message — you can switch agents freely here.",
+                    )),
+            )
+            .child(div().mt_2().child(switcher))
+            .child(
+                div()
+                    .mt_1()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_center()
+                    .gap_1p5()
+                    .children(info_chips),
+            )
+            .into_any_element()
+    }
+
     pub fn contains_focus(&self, window: &Window, cx: &App) -> bool {
         self.focus_handle.contains_focused(window, cx)
     }
@@ -303,7 +531,7 @@ fn next_tick(status: &Status) -> Duration {
 /// What the cards need of the session: everything but the conversation. Copying a long
 /// conversation (tool results hold whole files) on every frame would be too slow.
 fn without_entries(model: &Session) -> Session {
-    let mut light = Session::new(model.info.cwd.clone());
+    let mut light = Session::new(model.info.agent_id.clone(), model.info.cwd.clone());
     light.info = model.info.clone();
     light.status = model.status.clone();
     light.pending = model.pending.clone();
@@ -335,6 +563,7 @@ impl Render for ClaudeChat {
         self.refresh_search(cx);
         let session = self.session.clone();
         claude_transcript::sync(self.shown_transcript_mut(), &session, cx);
+        let is_draft = session.read(cx).is_draft();
         let transcript = if loading {
             div()
                 .flex_1()
@@ -346,6 +575,8 @@ impl Render for ClaudeChat {
                 .text_color(ui.dim)
                 .child(tr("Loading…"))
                 .into_any_element()
+        } else if is_draft && self.agents.is_empty() {
+            self.render_draft(cx)
         } else {
             claude_transcript::render(self, window, cx)
         };
@@ -416,7 +647,10 @@ impl Render for ClaudeChat {
                 cx.listener(|this, _: &claude_agent_view::OpenLatest, window, cx| {
                     this.open_latest_agent(window, cx)
                 }),
-            );
+            )
+            .on_action(cx.listener(|_, action: &ChooseAgent, _, cx| {
+                cx.emit(ClaudeChatEvent::SwitchAgent(action.agent_id.to_string()));
+            }));
         let root = crate::claude_select::actions(root, cx);
         claude_search::actions(root, cx)
             .children(agent_header)

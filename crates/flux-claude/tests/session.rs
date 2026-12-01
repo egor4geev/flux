@@ -5,12 +5,13 @@
 
 use std::path::PathBuf;
 
+use flux_agent::{AgentId, ModeRole};
 use flux_claude::process::ProcessEvent;
 use flux_claude::protocol::{self, CliRequest, Incoming};
 use flux_claude::session::{
-    EntryKind, Notice, PendingKind, TaskStatus, ToolCall, ToolEntry, ToolState,
+    EntryKind, Notice, PendingKind, TaskStatus, ToolCall, ToolEntry, ToolState, permission_response,
 };
-use flux_claude::{Answer, PermissionMode, Session, Status, UserInput};
+use flux_claude::{AGENT_ID, Answer, ClaudeTranslator, Session, Status, UserInput};
 
 fn frames(name: &str) -> Vec<Incoming> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -23,39 +24,65 @@ fn frames(name: &str) -> Vec<Incoming> {
         .collect()
 }
 
-/// Applies a frame as the window does (the initialize answer through `initialized`).
-fn feed(session: &mut Session, frame: Incoming) {
-    if let Incoming::Response {
-        result: Ok(response),
-        ..
-    } = &frame
-        && response.get("commands").is_some()
-    {
-        session.initialized(response);
-        return;
+struct Harness {
+    session: Session,
+    translator: ClaudeTranslator,
+}
+
+impl Harness {
+    fn new() -> Self {
+        Self {
+            session: Session::new(AgentId::from(AGENT_ID), PathBuf::from("/project")),
+            translator: ClaudeTranslator::new(),
+        }
     }
-    session.apply(&ProcessEvent::Frame(Box::new(frame)));
+
+    fn feed(&mut self, frame: Incoming) -> Vec<flux_claude::Change> {
+        if let Incoming::Response {
+            result: Ok(response),
+            ..
+        } = &frame
+            && response.get("commands").is_some()
+        {
+            let ready = self.translator.translate_initialized(response);
+            return self.session.apply_event(ready);
+        }
+        let mut changes = Vec::new();
+        for event in self
+            .translator
+            .translate(&ProcessEvent::Frame(Box::new(frame)))
+        {
+            changes.extend(self.session.apply_event(event));
+        }
+        changes
+    }
+
+    fn feed_all(&mut self, frames: Vec<Incoming>) {
+        for frame in frames {
+            self.feed(frame);
+        }
+    }
 }
 
 fn replay(name: &str) -> Session {
-    let mut session = Session::new(PathBuf::from("/project"));
+    let mut harness = Harness::new();
     for frame in frames(name) {
-        feed(&mut session, frame);
+        harness.feed(frame);
     }
-    session
+    harness.session
 }
 
 /// Replays up to and including the first frame `stop` accepts.
 fn replay_until(name: &str, stop: impl Fn(&Incoming) -> bool) -> Session {
-    let mut session = Session::new(PathBuf::from("/project"));
+    let mut harness = Harness::new();
     for frame in frames(name) {
         let last = stop(&frame);
-        feed(&mut session, frame);
+        harness.feed(frame);
         if last {
             break;
         }
     }
-    session
+    harness.session
 }
 
 fn is_request(frame: &Incoming, tool: &str) -> bool {
@@ -273,7 +300,7 @@ fn claude_s_question_waits_then_runs_with_the_answer() {
         panic!("questions expected, got {:?}", pending.kind);
     };
     assert_eq!(questions[0].options.len(), 3);
-    let response = Session::response(
+    let response = permission_response(
         pending,
         &Answer::Answers(vec![(questions[0].question.clone(), "Green".into())]),
     );
@@ -290,13 +317,13 @@ fn the_plan_waits_for_approval() {
     let session = replay_until("i_plan", |frame| is_request(frame, "ExitPlanMode"));
     let pending = session.pending.last().expect("the plan");
     assert!(matches!(&pending.kind, PendingKind::Plan { plan, .. } if !plan.is_empty()));
-    assert_eq!(session.info.permission_mode, PermissionMode::Plan);
-    let approve = Session::response(pending, &Answer::ApprovePlan { accept_edits: true });
+    assert_eq!(session.info.current_mode_role(), ModeRole::Plan);
+    let approve = permission_response(pending, &Answer::ApprovePlan { accept_edits: true });
     assert_eq!(approve["updatedPermissions"][0]["mode"], "acceptEdits");
-    let keep = Session::response(pending, &Answer::KeepPlanning("more".into()));
+    let keep = permission_response(pending, &Answer::KeepPlanning("more".into()));
     assert_eq!(keep["behavior"], "deny");
     let session = replay("i_plan");
-    assert_ne!(session.info.permission_mode, PermissionMode::Plan);
+    assert_ne!(session.info.current_mode_role(), ModeRole::Plan);
 }
 
 #[test]
@@ -314,7 +341,7 @@ fn a_subagent_s_messages_nest_in_its_call() {
         .entries
         .iter()
         .find_map(|entry| match &entry.kind {
-            EntryKind::Tool(tool) if matches!(tool.call, ToolCall::Agent { .. }) => Some(tool),
+            EntryKind::Tool(tool) if matches!(tool.call, ToolCall::Subagent { .. }) => Some(tool),
             _ => None,
         })
         .expect("an Agent call");
@@ -331,15 +358,16 @@ fn a_subagent_s_messages_nest_in_its_call() {
 
 #[test]
 fn background_work_keeps_the_session_busy_until_idle() {
-    let mut session = Session::new(PathBuf::from("/project"));
+    let mut harness = Harness::new();
     let mut busy_after_result = false;
     for frame in frames("j_background") {
         let result = matches!(frame, Incoming::Result(_));
-        feed(&mut session, frame);
-        if result && turn_ends(&session) == 1 {
-            busy_after_result = session.is_working();
+        harness.feed(frame);
+        if result && turn_ends(&harness.session) == 1 {
+            busy_after_result = harness.session.is_working();
         }
     }
+    let session = harness.session;
     assert!(
         busy_after_result,
         "the first result isn't the end: background work goes on"
@@ -425,39 +453,35 @@ fn a_resumed_session_keeps_its_id() {
 
 #[test]
 fn queued_messages_stay_below_the_running_turn() {
-    let mut session = Session::new(PathBuf::from("/project"));
+    let mut harness = Harness::new();
     for frame in frames("o_queue").into_iter().take(1) {
-        feed(&mut session, frame);
+        harness.feed(frame);
     }
     let first = UserInput {
         text: "count to 30".into(),
         ..UserInput::default()
     };
-    session.push_user(Some("u1".into()), &first);
+    harness.session.push_user(Some("u1".into()), &first);
+    harness.translator.note_user_sent("u1", false);
     let second = UserInput {
         text: "then say 4".into(),
         ..UserInput::default()
     };
-    session.push_user(Some("u2".into()), &second);
+    harness.session.push_user(Some("u2".into()), &second);
+    harness.translator.note_user_sent("u2", false);
     // Claude's answer to the first message goes above the queued second one.
     let text = |json: &str| protocol::parse_line(json).unwrap();
-    feed(
-        &mut session,
-        text(r#"{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1"}}}"#),
-    );
-    feed(
-        &mut session,
-        text(
-            r#"{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}"#,
-        ),
-    );
-    feed(
-        &mut session,
-        text(
-            r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"1 2 3"}}}"#,
-        ),
-    );
-    let kinds: Vec<&str> = session
+    harness.feed(text(
+        r#"{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1"}}}"#,
+    ));
+    harness.feed(text(
+        r#"{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}"#,
+    ));
+    harness.feed(text(
+        r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"1 2 3"}}}"#,
+    ));
+    let kinds: Vec<&str> = harness
+        .session
         .entries
         .iter()
         .map(|entry| match &entry.kind {
@@ -469,21 +493,19 @@ fn queued_messages_stay_below_the_running_turn() {
         .collect();
     assert_eq!(kinds, ["user", "text", "queued"]);
     // Its turn starts: the message is no longer queued and stays after the answer.
-    feed(
-        &mut session,
-        text(r#"{"type":"command_lifecycle","command_uuid":"u2","state":"started"}"#),
-    );
-    let last = session.entries.last().unwrap();
+    harness.feed(text(
+        r#"{"type":"command_lifecycle","command_uuid":"u2","state":"started"}"#,
+    ));
+    let last = harness.session.entries.last().unwrap();
     assert!(
         matches!(&last.kind, EntryKind::User(user) if !user.queued && user.text == "then say 4")
     );
     // A started message that ends "cancelled" (its turn was interrupted) isn't taken back.
-    feed(
-        &mut session,
-        text(r#"{"type":"command_lifecycle","command_uuid":"u2","state":"cancelled"}"#),
-    );
+    harness.feed(text(
+        r#"{"type":"command_lifecycle","command_uuid":"u2","state":"cancelled"}"#,
+    ));
     assert!(
-        matches!(&session.entries.last().unwrap().kind, EntryKind::User(user) if !user.cancelled)
+        matches!(&harness.session.entries.last().unwrap().kind, EntryKind::User(user) if !user.cancelled)
     );
 }
 
@@ -576,75 +598,60 @@ fn thoughts(session: &Session) -> Vec<(String, Option<std::time::Duration>)> {
         .collect()
 }
 
-fn feed_all(session: &mut Session, frames: Vec<Incoming>) {
-    for frame in frames {
-        feed(session, frame);
-    }
-}
-
 #[test]
 fn split_thinking_is_one_thought_that_took_the_whole_time() {
-    let mut session = Session::new(PathBuf::from("/project"));
+    let mut harness = Harness::new();
     // The model thinks in the first block (only token counts come), then the summary follows in
     // a second block a few milliseconds later.
-    feed_all(
-        &mut session,
-        vec![wire::message_start(), wire::block_start(0, "thinking")],
-    );
+    harness.feed_all(vec![
+        wire::message_start(),
+        wire::block_start(0, "thinking"),
+    ]);
     std::thread::sleep(std::time::Duration::from_millis(40));
-    feed_all(
-        &mut session,
-        vec![
-            wire::assistant(wire::thinking(""), None),
-            wire::block_stop(0),
-            wire::block_start(1, "thinking"),
-            wire::thinking_delta(1, "Checked the tests."),
-            wire::assistant(wire::thinking("Checked the tests."), None),
-            wire::block_stop(1),
-            wire::block_start(2, "text"),
-            wire::text_delta(2, "Done."),
-            wire::assistant(wire::text("Done."), None),
-            wire::block_stop(2),
-        ],
-    );
-    let thoughts = thoughts(&session);
+    harness.feed_all(vec![
+        wire::assistant(wire::thinking(""), None),
+        wire::block_stop(0),
+        wire::block_start(1, "thinking"),
+        wire::thinking_delta(1, "Checked the tests."),
+        wire::assistant(wire::thinking("Checked the tests."), None),
+        wire::block_stop(1),
+        wire::block_start(2, "text"),
+        wire::text_delta(2, "Done."),
+        wire::assistant(wire::text("Done."), None),
+        wire::block_stop(2),
+    ]);
+    let thoughts = thoughts(&harness.session);
     assert_eq!(thoughts.len(), 1, "{thoughts:?}");
     let (text, duration) = &thoughts[0];
     assert_eq!(text, "Checked the tests.");
     assert!(duration.unwrap() >= std::time::Duration::from_millis(40));
-    assert_eq!(texts(&session), ["Done."]);
+    assert_eq!(texts(&harness.session), ["Done."]);
 }
 
 #[test]
 fn two_summaries_in_a_row_read_as_one_thought() {
-    let mut session = Session::new(PathBuf::from("/project"));
-    feed_all(
-        &mut session,
-        vec![
-            wire::message_start(),
-            wire::block_start(0, "thinking"),
-            wire::thinking_delta(0, "First part."),
-            wire::assistant(wire::thinking("First part."), None),
-            wire::block_stop(0),
-            wire::block_start(1, "thinking"),
-            wire::thinking_delta(1, "Second"),
-        ],
-    );
+    let mut harness = Harness::new();
+    harness.feed_all(vec![
+        wire::message_start(),
+        wire::block_start(0, "thinking"),
+        wire::thinking_delta(0, "First part."),
+        wire::assistant(wire::thinking("First part."), None),
+        wire::block_stop(0),
+        wire::block_start(1, "thinking"),
+        wire::thinking_delta(1, "Second"),
+    ]);
     // While the second block streams, the thought streams again after a paragraph break.
     assert!(matches!(
-        &session.entries[..],
+        &harness.session.entries[..],
         [flux_claude::Entry { kind: EntryKind::Thinking { text, streaming: true, .. }, .. }]
             if text == "First part.\n\nSecond"
     ));
     // The block's final text replaces only what streamed of it.
-    feed_all(
-        &mut session,
-        vec![
-            wire::assistant(wire::thinking("Second part."), None),
-            wire::block_stop(1),
-        ],
-    );
-    let thoughts = thoughts(&session);
+    harness.feed_all(vec![
+        wire::assistant(wire::thinking("Second part."), None),
+        wire::block_stop(1),
+    ]);
+    let thoughts = thoughts(&harness.session);
     assert_eq!(thoughts.len(), 1);
     assert_eq!(thoughts[0].0, "First part.\n\nSecond part.");
     assert!(thoughts[0].1.is_some());
@@ -652,59 +659,50 @@ fn two_summaries_in_a_row_read_as_one_thought() {
 
 #[test]
 fn an_empty_last_block_leaves_no_paragraph_break() {
-    let mut session = Session::new(PathBuf::from("/project"));
-    feed_all(
-        &mut session,
-        vec![
-            wire::message_start(),
-            wire::block_start(0, "thinking"),
-            wire::thinking_delta(0, "A plan."),
-            wire::assistant(wire::thinking("A plan."), None),
-            wire::block_stop(0),
-            wire::block_start(1, "thinking"),
-            wire::assistant(wire::thinking(""), None),
-            wire::block_stop(1),
-        ],
-    );
-    assert_eq!(thoughts(&session)[0].0, "A plan.");
+    let mut harness = Harness::new();
+    harness.feed_all(vec![
+        wire::message_start(),
+        wire::block_start(0, "thinking"),
+        wire::thinking_delta(0, "A plan."),
+        wire::assistant(wire::thinking("A plan."), None),
+        wire::block_stop(0),
+        wire::block_start(1, "thinking"),
+        wire::assistant(wire::thinking(""), None),
+        wire::block_stop(1),
+    ]);
+    assert_eq!(thoughts(&harness.session)[0].0, "A plan.");
     // Cut off before the block's message: the turn's end drops the break as well.
-    let mut session = Session::new(PathBuf::from("/project"));
-    feed_all(
-        &mut session,
-        vec![
-            wire::message_start(),
-            wire::block_start(0, "thinking"),
-            wire::assistant(wire::thinking("A plan."), None),
-            wire::block_stop(0),
-            wire::block_start(1, "thinking"),
-            wire::message_start(),
-        ],
-    );
-    let thoughts = thoughts(&session);
+    let mut harness = Harness::new();
+    harness.feed_all(vec![
+        wire::message_start(),
+        wire::block_start(0, "thinking"),
+        wire::assistant(wire::thinking("A plan."), None),
+        wire::block_stop(0),
+        wire::block_start(1, "thinking"),
+        wire::message_start(),
+    ]);
+    let thoughts = thoughts(&harness.session);
     assert_eq!(thoughts.len(), 1);
     assert_eq!(thoughts[0].0, "A plan.");
 }
 
 #[test]
 fn thoughts_with_something_between_stay_apart() {
-    let mut session = Session::new(PathBuf::from("/project"));
-    feed_all(
-        &mut session,
-        vec![
-            wire::message_start(),
-            wire::block_start(0, "thinking"),
-            wire::assistant(wire::thinking("First."), None),
-            wire::block_stop(0),
-            wire::block_start(1, "text"),
-            wire::assistant(wire::text("Looking."), None),
-            wire::block_stop(1),
-            wire::message_start(),
-            wire::block_start(0, "thinking"),
-            wire::assistant(wire::thinking("Second."), None),
-            wire::block_stop(0),
-        ],
-    );
-    let thoughts: Vec<String> = thoughts(&session)
+    let mut harness = Harness::new();
+    harness.feed_all(vec![
+        wire::message_start(),
+        wire::block_start(0, "thinking"),
+        wire::assistant(wire::thinking("First."), None),
+        wire::block_stop(0),
+        wire::block_start(1, "text"),
+        wire::assistant(wire::text("Looking."), None),
+        wire::block_stop(1),
+        wire::message_start(),
+        wire::block_start(0, "thinking"),
+        wire::assistant(wire::thinking("Second."), None),
+        wire::block_stop(0),
+    ]);
+    let thoughts: Vec<String> = thoughts(&harness.session)
         .into_iter()
         .map(|(text, _)| text)
         .collect();
@@ -715,35 +713,29 @@ fn thoughts_with_something_between_stay_apart() {
 fn a_thought_that_came_whole_has_no_time() {
     // No stream (a saved conversation is read this way): the empty block and the summary make one
     // thought, and nothing says how long it took.
-    let mut session = Session::new(PathBuf::from("/project"));
-    feed_all(
-        &mut session,
-        vec![
-            wire::assistant(wire::thinking(""), None),
-            wire::assistant(wire::thinking("Summary."), None),
-        ],
-    );
-    assert_eq!(thoughts(&session), [("Summary.".to_string(), None)]);
+    let mut harness = Harness::new();
+    harness.feed_all(vec![
+        wire::assistant(wire::thinking(""), None),
+        wire::assistant(wire::thinking("Summary."), None),
+    ]);
+    assert_eq!(thoughts(&harness.session), [("Summary.".to_string(), None)]);
 }
 
 #[test]
 fn a_subagent_s_split_thinking_is_one_thought_too() {
-    let mut session = Session::new(PathBuf::from("/project"));
+    let mut harness = Harness::new();
     let call = serde_json::json!({
         "type": "tool_use",
         "id": "toolu_agent",
         "name": "Agent",
         "input": { "description": "Review", "prompt": "Review the change" },
     });
-    feed_all(
-        &mut session,
-        vec![
-            wire::assistant(call, None),
-            wire::assistant(wire::thinking(""), Some("toolu_agent")),
-            wire::assistant(wire::thinking("Reading the diff."), Some("toolu_agent")),
-        ],
-    );
-    let agent = tools(&session, "Agent")[0];
+    harness.feed_all(vec![
+        wire::assistant(call, None),
+        wire::assistant(wire::thinking(""), Some("toolu_agent")),
+        wire::assistant(wire::thinking("Reading the diff."), Some("toolu_agent")),
+    ]);
+    let agent = tools(&harness.session, "Agent")[0];
     let children: Vec<_> = agent
         .children
         .iter()
@@ -799,21 +791,21 @@ fn context_taken(uuid: &str) -> Vec<Incoming> {
 fn a_shell_command_s_records_are_context_not_a_turn() {
     use flux_claude::Change;
     use flux_claude::session::ShellState;
-    let mut session = Session::new(PathBuf::from("/project"));
-    feed(
-        &mut session,
-        wire(r#"{"type":"system","subtype":"session_state_changed","state":"idle"}"#),
-    );
-    let (id, _) = session.start_shell("cargo test".into());
-    session.shell_output(id, "running 3 tests\n");
-    session.shell_output(id, "10%\r50%\r100%\n");
-    session.shell_ended(
+    let mut harness = Harness::new();
+    harness.feed(wire(
+        r#"{"type":"system","subtype":"session_state_changed","state":"idle"}"#,
+    ));
+    let (id, _) = harness.session.start_shell("cargo test".into());
+    harness.session.shell_output(id, "running 3 tests\n");
+    harness.session.shell_output(id, "10%\r50%\r100%\n");
+    harness.session.shell_ended(
         id,
         ShellState::Done,
         Some(101),
         Some(std::time::Duration::from_secs(2)),
     );
-    session.shell_delivered(id, 2);
+    harness.session.shell_delivered(id);
+    harness.translator.record_quiet(2);
     let mut changes = Vec::new();
     let mut frames = vec![wire(
         r#"{"type":"system","subtype":"session_state_changed","state":"running"}"#,
@@ -824,11 +816,11 @@ fn a_shell_command_s_records_are_context_not_a_turn() {
         r#"{"type":"system","subtype":"session_state_changed","state":"idle"}"#,
     ));
     for frame in frames {
-        changes.extend(session.apply(&ProcessEvent::Frame(Box::new(frame))));
+        changes.extend(harness.feed(frame));
     }
     // Claude didn't work: no line of a turn's end, no "finished", the status never moved.
-    assert_eq!(turn_ends(&session), 0);
-    assert_eq!(session.status, Status::Idle);
+    assert_eq!(turn_ends(&harness.session), 0);
+    assert_eq!(harness.session.status, Status::Idle);
     assert!(
         !changes.iter().any(|change| matches!(
             change,
@@ -836,8 +828,8 @@ fn a_shell_command_s_records_are_context_not_a_turn() {
         )),
         "{changes:?}"
     );
-    let EntryKind::Shell(shell) = &session.entries[0].kind else {
-        panic!("{:?}", session.entries[0].kind);
+    let EntryKind::Shell(shell) = &harness.session.entries[0].kind else {
+        panic!("{:?}", harness.session.entries[0].kind);
     };
     assert_eq!(shell.output, "running 3 tests\n100%\n");
     assert_eq!(
@@ -846,13 +838,14 @@ fn a_shell_command_s_records_are_context_not_a_turn() {
     );
 
     // The next message is a turn as always.
-    session.push_user(
+    harness.session.push_user(
         Some("u1".into()),
         &UserInput {
             text: "Fix the failing test".into(),
             ..UserInput::default()
         },
     );
+    harness.translator.note_user_sent("u1", false);
     let mut changes = Vec::new();
     for frame in [
         r#"{"type":"system","subtype":"session_state_changed","state":"running"}"#,
@@ -861,15 +854,15 @@ fn a_shell_command_s_records_are_context_not_a_turn() {
         r#"{"type":"result","subtype":"success","is_error":false,"duration_ms":900,"num_turns":1,"result":"Done.","total_cost_usd":0.01}"#,
         r#"{"type":"system","subtype":"session_state_changed","state":"idle"}"#,
     ] {
-        changes.extend(session.apply(&ProcessEvent::Frame(Box::new(wire(frame)))));
+        changes.extend(harness.feed(wire(frame)));
     }
-    assert_eq!(turn_ends(&session), 1);
+    assert_eq!(turn_ends(&harness.session), 1);
     assert!(changes.contains(&Change::Idle));
 }
 
 #[test]
 fn a_long_shell_output_keeps_its_end() {
-    let mut session = Session::new(PathBuf::from("/project"));
+    let mut session = Session::new(AgentId::from(AGENT_ID), PathBuf::from("/project"));
     let (id, _) = session.start_shell("yes".into());
     let line = "y".repeat(99) + "\n";
     for _ in 0..4000 {

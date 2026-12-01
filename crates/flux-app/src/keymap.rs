@@ -183,8 +183,9 @@ pub const WINDOWS_KEYS: &[(&str, &str, &[&str])] = &[
     // A picker's entry: Shift+Delete, as a suggestion is removed on Windows; the picker's input
     // keeps Delete for its text.
     ("picker::DeleteSelected", "cmd-backspace", &["shift-delete"]),
-    // The Claude console: Ctrl+Esc is the Start menu (Ctrl+Shift+Esc the Task Manager, Alt+Esc
-    // switches windows); C for Claude.
+    // Agents console: ⇧⌘1 (macOS, delivered as cmd-!) → Alt+Shift+1 (Windows); keep legacy ⌘Esc → Ctrl+Alt+C alias.
+    ("claude::ToggleClaude", "cmd-shift-1", &["alt-shift-1"]),
+    ("claude::ToggleClaude", "cmd-!", &[]),
     ("claude::ToggleClaude", "cmd-escape", &["ctrl-alt-c"]),
     // Diff and merge: accept a change (⌃⌘→ / ⌃⌘←). The rule would give Ctrl+→ — a word.
     (
