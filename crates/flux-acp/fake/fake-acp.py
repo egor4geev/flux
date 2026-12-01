@@ -397,7 +397,7 @@ class AcpServer:
                 target = os.path.join(sess["cwd"], "hello.txt")
                 old_full = ""
                 if os.path.exists(target):
-                    with open(target, "r", encoding="utf-8") as f:
+                    with open(target, "r", encoding="utf-8", newline="") as f:
                         old_full = f.read()
                 new_full = old_full.replace("line 2", "line TWO") if "line 2" in old_full else old_full + "edited\n"
                 call_id = f"call_{uuid.uuid4().hex[:8]}"
@@ -431,7 +431,7 @@ class AcpServer:
                 }, cancel_ev)
                 opt = (reply or {}).get("outcome", {}).get("optionId")
                 if opt == "allow":
-                    with open(target, "w", encoding="utf-8") as f:
+                    with open(target, "w", encoding="utf-8", newline="") as f:
                         f.write(new_full)
                     diff_block = {"type": "diff", "path": target, "oldText": old_full, "newText": new_full}
                     self.send_update(sid, {
