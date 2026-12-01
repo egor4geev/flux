@@ -357,6 +357,26 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Open a project folder — Flux finds its git, languages and agent sessions by itself. The guide is always at hand: Help → Welcome Guide, or {0}.",
         "Откройте папку проекта — Flux сам найдёт его git, языки и сессии агентов. Гид всегда под рукой: «Справка → Гид по Flux» или {0}.",
     ),
+    // --- Plugin API 0.7 & multi-agent permissions / settings ---
+    ("an agent", "агентом"),
+    ("Default ({0})", "Основной ({0})"),
+    (
+        "Open agent sessions with its own requests",
+        "Открывать сессии агентов со своими запросами",
+    ),
+    (
+        "Read and write in every agent session and answer requests for you",
+        "Читать и писать во все сессии агентов и отвечать на запросы за вас",
+    ),
+    (
+        "Add to the sessions in the Agents console: {0}",
+        "Добавлять к сессиям в пульте агентов: {0}",
+    ),
+    ("Give agents tools: {0}", "Давать агентам инструменты: {0}"),
+    (
+        "Give agents tools that ask you before acting: {0}",
+        "Давать агентам инструменты, которые спрашивают перед действием: {0}",
+    ),
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[

@@ -1140,7 +1140,12 @@ impl PluginCatalog {
                                 plugin_manager::contributions_list(
                                     plugin_manager::contribution_sections(
                                         manifest,
-                                        &|text| entry.translate(lang_code(), text).to_string(),
+                                        &|text| {
+                                            crate::claude_actions::substitute_agent(
+                                                entry.translate(lang_code(), text),
+                                                cx,
+                                            )
+                                        },
                                         names,
                                         ui,
                                     ),

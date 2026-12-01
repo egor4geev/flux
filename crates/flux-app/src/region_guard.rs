@@ -142,15 +142,17 @@ impl Refusal {
         }
     }
 
-    /// One sentence for a banner or a note in the chat.
-    pub fn message(&self) -> String {
+    /// One sentence for a banner or a note in the chat, naming `agent_name`.
+    pub fn message_for(&self, agent_name: &str) -> String {
         match &self.country {
             Some(code) => trf(
-                "Claude is blocked: the IP address is in {0}.",
-                &[&country_label(code)],
+                "{0} is blocked: the IP address is in {1}.",
+                &[&agent_name, &country_label(code)],
             ),
-            None => tr("Claude is blocked: Flux couldn't find out the country of the IP address.")
-                .to_string(),
+            None => trf(
+                "{0} is blocked: Flux couldn't find out the country of the IP address.",
+                &[&agent_name],
+            ),
         }
     }
 }
@@ -313,7 +315,6 @@ pub fn wait_for(
 }
 
 /// Runs `then` once `agent_id` may go — always deferred so `then` may update the caller's entity.
-#[allow(dead_code)]
 pub fn when_allowed_for(
     agent_id: &str,
     cx: &mut App,
@@ -326,15 +327,9 @@ pub fn when_allowed_for(
     }
 }
 
-/// Runs `then` once the default agent may go.
-pub fn when_allowed(cx: &mut App, then: impl FnOnce(Result<(), Refusal>, &mut App) + 'static) {
-    let id = default_agent_id(cx);
-    when_allowed_for(id.as_str(), cx, then);
-}
-
-/// "Claude is blocked" notification with the reason and "Check Again".
-pub fn notification(refusal: &Refusal) -> Notification {
-    Notification::error(tr("Claude is blocked"))
+/// "{agent_name} is blocked" notification with the reason and "Check Again".
+pub fn notification_for(agent_name: &str, refusal: &Refusal) -> Notification {
+    Notification::error(trf("{0} is blocked", &[&agent_name]))
         .body(refusal.reason())
         .action(tr("Check Again"), CheckCountry)
         .group(NotificationGroup::Claude)

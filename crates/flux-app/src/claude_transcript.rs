@@ -3649,16 +3649,17 @@ impl Renderer<'_> {
             .rev()
             .find(|entry| matches!(entry.kind, EntryKind::Notice(Notice::Blocked { .. })))
             .map(|entry| entry.id);
+        let agent_name = self.descriptor.name.as_str();
         let Some(live) = self.block.as_ref().filter(|_| latest == Some(id)) else {
             let label = match country {
                 Some(code) => trf(
-                    "Claude was blocked: the IP address was in {0}.",
-                    &[&region_guard::country_label(code)],
+                    "{0} was blocked: the IP address was in {1}.",
+                    &[&agent_name, &region_guard::country_label(code)],
                 ),
-                None => {
-                    tr("Claude was blocked: Flux couldn't find out the country of the IP address.")
-                        .to_string()
-                }
+                None => trf(
+                    "{0} was blocked: Flux couldn't find out the country of the IP address.",
+                    &[&agent_name],
+                ),
             };
             return div()
                 .min_h(px(ROW_HEIGHT))
@@ -3691,7 +3692,7 @@ impl Renderer<'_> {
         };
         callout_box(
             lead(live.refusal.country.as_ref(), 14.),
-            tr("Claude is blocked").to_string(),
+            trf("{0} is blocked", &[&agent_name]),
             Some(live.refusal.reason().into()),
             None,
             ui.warning,
@@ -3702,15 +3703,16 @@ impl Renderer<'_> {
 
     fn error(&self, kind: &str, text: &str) -> AnyElement {
         let ui = self.ui;
+        let agent_name = self.descriptor.name.as_str();
         let (title, action): (SharedString, NoticeAction) = match kind {
             "authentication_failed" | "oauth_org_not_allowed" => (
-                tr("Claude needs you to sign in again").into(),
+                trf("{0} needs you to sign in again", &[&agent_name]).into(),
                 Some((tr("Sign In").into(), Box::new(crate::claude::SignIn))),
             ),
             "rate_limit" => (tr("Usage limit reached").into(), None),
             "billing_error" => (tr("A billing problem stopped the request").into(), None),
             "overloaded" => (
-                tr("Claude is overloaded — try again in a moment").into(),
+                trf("{0} is overloaded — try again in a moment", &[&agent_name]).into(),
                 None,
             ),
             "max_output_tokens" => (tr("The answer hit the output limit").into(), None),

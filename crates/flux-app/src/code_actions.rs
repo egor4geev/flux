@@ -729,11 +729,11 @@ impl Render for ContextActions {
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.run(index, window, cx)
                     }))
-                    .child(
-                        icon(glyph, if enabled { color } else { ui.text_disabled })
-                            .flex_none()
-                            .size(px(14.)),
-                    )
+                    .child(crate::icons::glyph(
+                        glyph,
+                        if enabled { color } else { ui.text_disabled },
+                        14.,
+                    ))
                     .child(div().flex_1().min_w_0().truncate().child(row.title.clone()))
                     .children(row.disabled.clone().map(|reason| {
                         div()

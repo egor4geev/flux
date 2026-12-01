@@ -346,6 +346,7 @@ fn mcp_bridge_roundtrip_auto_approves_read_only_and_prompts_write() {
                     description: "Reads LSP diagnostics.".into(),
                     input_schema: json!({"type": "object", "properties": {}}),
                     read_only: true,
+                    self_confirm: false,
                 },
                 ToolSpec {
                     name: "write_note".into(),
@@ -353,6 +354,7 @@ fn mcp_bridge_roundtrip_auto_approves_read_only_and_prompts_write() {
                     description: "Writes a note.".into(),
                     input_schema: json!({"type": "object", "properties": {"text": {"type": "string"}}}),
                     read_only: false,
+                    self_confirm: false,
                 },
             ],
             settings,
@@ -606,4 +608,54 @@ fn signed_out_probe_and_history_list_load_delete() {
         .unwrap();
     let after_delete = factory.list_sessions(&settings, &project_a).unwrap();
     assert!(after_delete.is_empty());
+}
+
+#[test]
+fn queued_messages_during_handshake_and_turn_clear_when_handled() {
+    let dir = tempfile::tempdir().unwrap();
+    let factory = factory_with_fake_bridge();
+    let settings = AgentSettings {
+        executable: Some(fake_agy_path()),
+        ..AgentSettings::default()
+    };
+
+    let (conn, mut rx) = factory
+        .start_session(SessionStartOptions {
+            cwd: dir.path().to_path_buf(),
+            effort: Some("low".into()),
+            settings,
+            ..SessionStartOptions::default()
+        })
+        .expect("start session");
+    let mut session = Session::new("gemini".into(), dir.path().to_path_buf());
+
+    // Two messages sent immediately (the second arrives while working / handshaking).
+    let first = UserInput {
+        text: "first hello".into(),
+        ..UserInput::default()
+    };
+    let uuid1 = conn.send(first.clone()).expect("send first");
+    assert!(uuid1.is_some());
+    session.push_user(uuid1, &first);
+
+    let second = UserInput {
+        text: "second follow-up".into(),
+        ..UserInput::default()
+    };
+    let uuid2 = conn.send(second.clone()).expect("send second");
+    assert!(uuid2.is_some());
+    session.push_user(uuid2, &second);
+
+    wait_idle(&mut rx, &mut session);
+
+    assert_eq!(session.status, Status::Idle);
+    assert!(
+        session
+            .entries
+            .iter()
+            .all(|e| !matches!(&e.kind, EntryKind::User(user) if user.queued)),
+        "no user message may stay visually queued after ACP finishes: {:?}",
+        session.entries
+    );
+    conn.close();
 }

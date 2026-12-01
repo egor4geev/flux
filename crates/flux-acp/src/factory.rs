@@ -17,8 +17,8 @@ use flux_agent::mcp::ToolOutput;
 use flux_agent::region::RouteKey;
 use flux_agent::session::{Answer, SavedSession, Session};
 use flux_agent::types::{
-    AgentDescriptor, AgentIcon, AgentId, Capabilities, EffortOption, InstallOption, ModeOption,
-    RateLimits, UserInput,
+    AgentDescriptor, AgentIcon, AgentId, Capabilities, EffortOption, InstallOption,
+    MessageLifecycle, ModeOption, RateLimits, UserInput,
 };
 use futures::StreamExt;
 use futures::channel::mpsc as async_mpsc;
@@ -395,10 +395,10 @@ impl AgentFactory for AcpFactory {
 
         let (events_tx, events_rx) = async_mpsc::unbounded();
 
-        let read_only_flux: HashSet<String> = options
+        let auto_approve_flux: HashSet<String> = options
             .mcp_tools
             .iter()
-            .filter(|spec| spec.read_only)
+            .filter(|spec| spec.read_only || spec.self_confirm)
             .map(|spec| spec.name.clone())
             .collect();
 
@@ -423,11 +423,12 @@ impl AgentFactory for AcpFactory {
         };
         let (process, proc_events) = AcpProcess::spawn(&spawn)?;
 
-        let mut translator = AcpTranslator::new(read_only_flux);
+        let mut translator = AcpTranslator::new(auto_approve_flux);
         translator.set_bypass_permissions(start_bypass);
         let state = Arc::new(Mutex::new(ConnectionState {
             session_id: None,
             init_failed: false,
+            next_msg_id: 1,
             queued: Vec::new(),
             translator,
             last_limits_fetch: None,
@@ -877,7 +878,7 @@ impl AcpFactory {
 // --- Live session connection ---
 
 enum QueuedCommand {
-    Send(UserInput),
+    Send { uuid: String, input: UserInput },
     SetMode(String),
     SetModel(String),
     SetEffort(String),
@@ -886,6 +887,7 @@ enum QueuedCommand {
 struct ConnectionState {
     session_id: Option<String>,
     init_failed: bool,
+    next_msg_id: u64,
     queued: Vec<QueuedCommand>,
     translator: AcpTranslator,
     last_limits_fetch: Option<Instant>,
@@ -912,18 +914,23 @@ impl AgentConnection for AcpConnection {
     }
 
     fn send(&self, input: UserInput) -> Result<Option<String>, AgentError> {
-        let session_id = {
+        let (session_id, uuid) = {
             let mut guard = lock(&self.state);
             if guard.init_failed {
                 return Err(AgentError::Protocol(
                     "ACP session failed to initialize".into(),
                 ));
             }
+            let uuid = format!("acp-msg-{}", guard.next_msg_id);
+            guard.next_msg_id += 1;
             match guard.session_id.clone() {
-                Some(id) => id,
+                Some(id) => (id, uuid),
                 None => {
-                    guard.queued.push(QueuedCommand::Send(input));
-                    return Ok(None);
+                    guard.queued.push(QueuedCommand::Send {
+                        uuid: uuid.clone(),
+                        input,
+                    });
+                    return Ok(Some(uuid));
                 }
             }
         };
@@ -935,17 +942,28 @@ impl AgentConnection for AcpConnection {
             &self.proxy,
             self.antigravity_cli,
             &session_id,
+            uuid.clone(),
             input,
         )?;
-        Ok(None)
+        Ok(Some(uuid))
     }
 
     fn interrupt(&self) -> Result<(), AgentError> {
         let session_id = {
             let mut guard = lock(&self.state);
-            guard
-                .queued
-                .retain(|cmd| !matches!(cmd, QueuedCommand::Send(_)));
+            let mut remaining = Vec::with_capacity(guard.queued.len());
+            for cmd in guard.queued.drain(..) {
+                match cmd {
+                    QueuedCommand::Send { uuid, .. } => {
+                        let _ = self.events_tx.unbounded_send(AgentEvent::UserLifecycle {
+                            uuid,
+                            state: MessageLifecycle::Cancelled,
+                        });
+                    }
+                    other => remaining.push(other),
+                }
+            }
+            guard.queued = remaining;
             for ev in guard.translator.clear_pending_on_cancel() {
                 let _ = self.events_tx.unbounded_send(ev);
             }
@@ -954,6 +972,21 @@ impl AgentConnection for AcpConnection {
         if let Some(session_id) = session_id {
             self.process
                 .notify("session/cancel", session_cancel_params(&session_id))?;
+        }
+        Ok(())
+    }
+
+    fn cancel_queued(&self, uuid: &str) -> Result<(), AgentError> {
+        let mut guard = lock(&self.state);
+        let before = guard.queued.len();
+        guard.queued.retain(
+            |cmd| !matches!(cmd, QueuedCommand::Send { uuid: queued_id, .. } if queued_id == uuid),
+        );
+        if guard.queued.len() < before {
+            let _ = self.events_tx.unbounded_send(AgentEvent::UserLifecycle {
+                uuid: uuid.to_string(),
+                state: MessageLifecycle::Cancelled,
+            });
         }
         Ok(())
     }
@@ -1227,8 +1260,8 @@ fn run_handshake(
                     &effort,
                 );
             }
-            QueuedCommand::Send(input) => {
-                let _ = dispatch_prompt(
+            QueuedCommand::Send { uuid, input } => {
+                if dispatch_prompt(
                     process,
                     state,
                     events_tx,
@@ -1236,8 +1269,16 @@ fn run_handshake(
                     proxy,
                     antigravity_cli,
                     &session_id,
+                    uuid.clone(),
                     input,
-                );
+                )
+                .is_err()
+                {
+                    let _ = events_tx.unbounded_send(AgentEvent::UserLifecycle {
+                        uuid,
+                        state: MessageLifecycle::Cancelled,
+                    });
+                }
             }
         }
     }
@@ -1261,7 +1302,14 @@ fn fail_handshake(
 ) {
     let mut guard = lock(state);
     guard.init_failed = true;
-    guard.queued.clear();
+    for cmd in guard.queued.drain(..) {
+        if let QueuedCommand::Send { uuid, .. } = cmd {
+            let _ = events_tx.unbounded_send(AgentEvent::UserLifecycle {
+                uuid,
+                state: MessageLifecycle::Cancelled,
+            });
+        }
+    }
     let _ = events_tx.unbounded_send(AgentEvent::Notice(flux_agent::Notice::Error {
         kind: "acp_init_failed".into(),
         text: message,
@@ -1278,10 +1326,15 @@ fn dispatch_prompt(
     proxy: &flux_agent::ProxyConfig,
     antigravity_cli: bool,
     session_id: &str,
+    uuid: String,
     input: UserInput,
 ) -> Result<(), AgentError> {
     let (req_id, rx) = process.request("session/prompt", prompt_params(session_id, &input))?;
     lock(state).translator.note_prompt_sent(req_id);
+    let _ = events_tx.unbounded_send(AgentEvent::UserLifecycle {
+        uuid: uuid.clone(),
+        state: MessageLifecycle::Started,
+    });
 
     let state = state.clone();
     let events_tx = events_tx.clone();
@@ -1295,6 +1348,14 @@ fn dispatch_prompt(
                 Ok(Err(rpc)) => Err(rpc.to_string()),
                 Err(_) => Err("ACP process closed before finishing the turn".into()),
             };
+            let lifecycle = match &outcome {
+                Ok(done) if done.stop_reason == "cancelled" => MessageLifecycle::Cancelled,
+                _ => MessageLifecycle::Completed,
+            };
+            let _ = events_tx.unbounded_send(AgentEvent::UserLifecycle {
+                uuid,
+                state: lifecycle,
+            });
             let events = lock(&state)
                 .translator
                 .translate_prompt_finished(req_id, outcome);

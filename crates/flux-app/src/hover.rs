@@ -1031,7 +1031,7 @@ fn problem_actions(
                             .collect(),
                     };
                     link("hover-fix-with-claude")
-                        .child(icon(glyph, brand).size(px(13.)))
+                        .child(crate::icons::glyph(glyph, brand, 13.))
                         .child(label)
                         .on_click(move |_, window, cx| {
                             window.dispatch_action(Box::new(action.clone()), cx)

@@ -91,6 +91,7 @@ pub fn specs() -> Vec<ToolSpec> {
                 },
             }),
             read_only: true,
+            self_confirm: false,
         },
         ToolSpec {
             name: "open_file".into(),
@@ -109,6 +110,7 @@ pub fn specs() -> Vec<ToolSpec> {
                 "required": ["path"],
             }),
             read_only: true,
+            self_confirm: false,
         },
         ToolSpec {
             name: "get_open_files".into(),
@@ -117,6 +119,7 @@ pub fn specs() -> Vec<ToolSpec> {
                 they have unsaved changes, the caret and the selection.".into(),
             input_schema: json!({ "type": "object", "properties": {} }),
             read_only: true,
+            self_confirm: false,
         },
         ToolSpec {
             name: "find_definition".into(),
@@ -125,6 +128,7 @@ pub fn specs() -> Vec<ToolSpec> {
                 guesses (same names, re-exports, generated code, dependencies).".into(),
             input_schema: position("to look up"),
             read_only: true,
+            self_confirm: false,
         },
         ToolSpec {
             name: "find_usages".into(),
@@ -133,6 +137,7 @@ pub fn specs() -> Vec<ToolSpec> {
                 (the declaration itself is not listed).".into(),
             input_schema: position("to find"),
             read_only: true,
+            self_confirm: false,
         },
         ToolSpec {
             name: "symbol_info".into(),
@@ -141,6 +146,7 @@ pub fn specs() -> Vec<ToolSpec> {
                 language server.".into(),
             input_schema: position("to describe"),
             read_only: true,
+            self_confirm: false,
         },
         ToolSpec {
             name: "search_symbols".into(),
@@ -153,6 +159,7 @@ pub fn specs() -> Vec<ToolSpec> {
                 "required": ["query"],
             }),
             read_only: true,
+            self_confirm: false,
         },
     ]
 }

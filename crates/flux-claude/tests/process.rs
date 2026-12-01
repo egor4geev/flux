@@ -186,6 +186,7 @@ fn a_flux_tool_call_waits_for_the_host() {
         description: "Problems.".into(),
         input_schema: serde_json::json!({ "type": "object" }),
         read_only: true,
+        self_confirm: false,
     }]);
     let mut session = Session::new(AgentId::from(AGENT_ID), dir.path().to_path_buf());
     let mut translator = ClaudeTranslator::new();

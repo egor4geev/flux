@@ -40,7 +40,7 @@ pub fn init(cx: &mut App) {
 
 pub fn toggle(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
     let plugins = workspace.plugins.read(cx);
-    let plugin_commands = plugins.palette_commands();
+    let plugin_commands = plugins.palette_commands(cx);
     let plugin_windows = plugins.palette_tool_windows();
     workspace.toggle_modal(window, cx, |window, cx| {
         let palette = CommandPalette::new(plugin_commands, plugin_windows, window, cx);

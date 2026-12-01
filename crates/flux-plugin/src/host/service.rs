@@ -57,6 +57,7 @@ impl HostState {
             | HostCall::SetSettingStatus { .. }
             | HostCall::HelperProgress { .. }
             | HostCall::Claude { .. }
+            | HostCall::Agents { .. }
             | HostCall::ProjectWindow { .. }
             | HostCall::Window {
                 call: WindowCall::OpenUrl(_) | WindowCall::CopyText(_) | WindowCall::OpenFile { .. },

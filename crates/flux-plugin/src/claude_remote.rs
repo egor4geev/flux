@@ -23,14 +23,56 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::runtime::EventSender;
 
+/// Context window utilization for a live session (API 0.7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RemoteContext {
+    pub used: u64,
+    pub max: u64,
+    pub percent: u8,
+}
+
+/// A coding agent configured in Flux (API 0.7, `agents`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentInfo {
+    pub id: String,
+    pub name: String,
+    pub full_name: String,
+    pub icon: String,
+    pub enabled: bool,
+    pub ready: bool,
+    pub is_default: bool,
+    pub supports_limits: bool,
+}
+
+/// Calls of the `agents` interface (API 0.7): available in window instances and services alike,
+/// with no special permission.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AgentsCall {
+    Default,
+    List,
+    OpenSettings,
+}
+
+/// Replies to [`AgentsCall`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AgentsReply {
+    Default(Option<AgentInfo>),
+    List(Vec<AgentInfo>),
+    Done,
+}
+
 /// A session, as the plugin sees it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RemoteSession {
-    /// The CLI's session id.
+    /// The agent's session id.
     pub id: String,
+    /// Which agent owns this session: "claude", "gemini", … (API 0.7).
+    pub agent: String,
+    /// The agent's short display name: "Claude", "Gemini" (API 0.7).
+    pub agent_name: String,
     /// The project's folder, absolute.
     pub project: String,
-    /// Claude's title or the user's; empty until there is one.
+    /// The agent's title or the user's; empty until there is one.
     pub title: String,
     pub state: SessionState,
     /// One line on what it does now, as the pult's row says it: "Читает 6 файлов…"; empty when
@@ -45,6 +87,10 @@ pub struct RemoteSession {
     pub request: Option<RemoteRequest>,
     /// It finished a turn the user hasn't looked at yet: the pult's green «Готово».
     pub unseen: bool,
+    /// Context window usage when known (API 0.7).
+    pub context: Option<RemoteContext>,
+    /// Active model display name when known (API 0.7).
+    pub model: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,10 +188,12 @@ pub struct TurnSummary {
     pub files: Vec<TurnFile>,
     /// The turn ended with an error: an API error, a limit, an interrupt.
     pub failed: bool,
-    /// Claude's last message of the turn: Markdown.
+    /// The agent's last message of the turn: Markdown.
     pub text: String,
     /// How long it took, in seconds.
     pub seconds: u32,
+    /// Context window usage at the end of the turn, when known (API 0.7).
+    pub context: Option<RemoteContext>,
 }
 
 /// A file a turn changed.
@@ -191,27 +239,49 @@ pub struct RollbackCheck {
     pub created: Vec<String>,
 }
 
-/// The subscription's usage.
+/// One quota group when an agent tracks separate pools for different model families (API 0.7).
+#[derive(Debug, Clone, PartialEq)]
+pub struct UsageGroup {
+    pub name: String,
+    pub five_hour: Option<(u8, i64)>,
+    pub seven_day: Option<(u8, i64)>,
+}
+
+/// One agent's subscription usage.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Limits {
+    /// Agent id: "claude", "gemini", … (API 0.7).
+    pub agent: String,
+    /// Short display name: "Claude", "Gemini" (API 0.7).
+    pub agent_name: String,
     /// The 5-hour window: percent used (0–100), and when it resets (seconds since 1970-01-01 UTC).
     pub five_hour: Option<(u8, i64)>,
     /// The 7-day window, the same way.
     pub seven_day: Option<(u8, i64)>,
-    /// A limit is reached: Claude's requests fail until it resets.
+    /// A limit is reached: requests fail until it resets.
     pub rejected: bool,
+    /// Separate quota pools when the agent reports them (API 0.7).
+    pub groups: Vec<UsageGroup>,
 }
 
 /// The country check (Flux's region guard, ADR-041).
 #[derive(Debug, Clone, PartialEq)]
 pub enum RegionState {
-    /// Claude goes: the country is allowed, or the check is off.
+    /// Allowed: the country is allowed, or the check is off.
     Allowed,
     /// The check runs: nothing new starts meanwhile.
     Checking,
-    /// Claude is blocked: the country (its ISO code; empty — it couldn't be told) and the sentence
+    /// Blocked: the country (its ISO code; empty — it couldn't be told) and the sentence
     /// Flux shows the user.
     Blocked { country: String, message: String },
+}
+
+/// One agent's country check state (API 0.7).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentRegion {
+    pub agent: String,
+    pub agent_name: String,
+    pub state: RegionState,
 }
 
 /// The computer, as remote work needs it.
@@ -249,12 +319,14 @@ pub enum AwakeMode {
 /// A new session.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewSession {
+    /// Which agent to start (by id: "claude", "gemini", …); none — the default agent (API 0.7).
+    pub agent: Option<String>,
     /// The project's folder, absolute: its window opens in the background when none has it.
     pub project: String,
     pub title: Option<String>,
     /// The first message, sent at once with the attachments and images; none — nothing is sent.
     pub prompt: Option<String>,
-    /// Chips, by (label, Markdown Claude reads) — as `claude.new-session`'s attachments.
+    /// Chips, by (label, Markdown the agent reads) — as `agent.new-session`'s attachments.
     pub attachments: Vec<(String, String)>,
     /// Pictures: absolute paths (in the plugin's data folder).
     pub images: Vec<String>,
@@ -311,10 +383,14 @@ pub enum RemoteCall {
     CheckRollback { session: String, turn: Option<u32> },
     /// Rolls the turn back without asking — the plugin has asked the user → `Done`.
     Rollback { session: String, turn: Option<u32> },
-    /// → `Limits`: the CLI is asked when no session runs.
-    Limits,
-    /// → `Region`; `again` — check the country again first (the user changed the network).
-    Region { again: bool },
+    /// → `Limits`: the agent is asked when stale (none — default agent).
+    Limits { agent: Option<String> },
+    /// → `AllLimits`: limits for every enabled agent that supports them (API 0.7).
+    AllLimits,
+    /// → `Region`; `again` — check the country again first (none — default agent).
+    Region { agent: Option<String>, again: bool },
+    /// → `AllRegions`: country check for every enabled agent (API 0.7).
+    AllRegions { again: bool },
     /// The recent projects and the open ones → `Projects`.
     Projects,
     /// → `Done`.
@@ -336,7 +412,9 @@ pub enum RemoteReply {
     Text(String),
     Rollback(RollbackCheck),
     Limits(Limits),
+    AllLimits(Vec<Limits>),
     Region(RegionState),
+    AllRegions(Vec<AgentRegion>),
     Projects(Vec<RemoteProject>),
     System(SystemState),
 }
@@ -345,7 +423,7 @@ pub enum RemoteReply {
 #[derive(Debug, Clone, PartialEq)]
 pub enum RemoteEvent {
     /// A session appeared or changed: its state, title, mode, activity, request, `unseen`.
-    Session(RemoteSession),
+    Session(Box<RemoteSession>),
     /// A session left the pult: closed, archived.
     SessionGone(String),
     /// Claude's message as it is written: the whole text so far, about four times a second at
@@ -381,10 +459,10 @@ pub enum RemoteEvent {
         error: String,
     },
     Limits(Limits),
-    Region(RegionState),
+    Region(AgentRegion),
     System(SystemEvent),
-    /// The user chose the plugin's action at a session in the pult (its `[[claude-actions]]` id).
-    /// Only the plugin that declared the action gets it ([`send_to`]).
+    /// The user chose the plugin's action at a session in the pult (its `[[agent-actions]]` /
+    /// `[[claude-actions]]` id). Only the plugin that declared the action gets it ([`send_to`]).
     Action {
         session: String,
         action: String,

@@ -743,17 +743,36 @@ impl Composer {
                     PromptInputEvent::BackspaceAtStart | PromptInputEvent::UpWhenEmpty => {}
                 },
             ),
-            // The session refreshes the context meter after each turn itself.
-            cx.subscribe(&session, |_, _, _: &SessionEvent, cx| cx.notify()),
+            // The session refreshes the context meter after each turn itself; also re-sync the
+            // per-agent country block when switching agents in a draft.
+            cx.subscribe(
+                &session,
+                |this: &mut Self, session, _: &SessionEvent, cx| {
+                    let agent_id = session.read(cx).agent_id().clone();
+                    follow_block(
+                        &mut this.region_refusal,
+                        &region_guard::verdict_for(agent_id.as_str(), cx),
+                    );
+                    cx.notify();
+                },
+            ),
         ];
-        // The banner and Send follow the country check: the chat's tab is a cached view, it isn't
-        // drawn again with the window.
+        // The banner and Send follow this session's agent country check: the chat's tab is a
+        // cached view, it isn't drawn again with the window.
         let mut subscriptions = subscriptions;
         let mut region_refusal = None;
-        follow_block(&mut region_refusal, &region_guard::verdict(cx));
+        let initial_agent_id = session.read(cx).agent_id().clone();
+        follow_block(
+            &mut region_refusal,
+            &region_guard::verdict_for(initial_agent_id.as_str(), cx),
+        );
         if let Some(guard) = region_guard::global(cx) {
             subscriptions.push(cx.observe(&guard, |this: &mut Self, _, cx| {
-                follow_block(&mut this.region_refusal, &region_guard::verdict(cx));
+                let agent_id = this.session.read(cx).agent_id().clone();
+                follow_block(
+                    &mut this.region_refusal,
+                    &region_guard::verdict_for(agent_id.as_str(), cx),
+                );
                 cx.notify();
             }));
         }
@@ -1063,8 +1082,10 @@ impl Composer {
             window.dispatch_action(Box::new(crate::claude::ResumeSession), cx);
             return;
         }
-        // The country check blocks Claude: the message stays in the field, the banner says why.
-        if region_guard::verdict(cx).blocks() {
+        // The country check blocks this session's agent: the message stays in the field, the banner
+        // says why.
+        let agent_id = self.session.read(cx).agent_id().clone();
+        if region_guard::verdict_for(agent_id.as_str(), cx).blocks() {
             return;
         }
         // A slash command must stay first: no mention in front of it.
@@ -1268,6 +1289,7 @@ impl Composer {
     /// again after the block — that it is.
     fn render_region_banner(
         &self,
+        agent_name: &str,
         checking: bool,
         ui: UiColors,
         cx: &mut Context<Self>,
@@ -1290,7 +1312,7 @@ impl Composer {
         let (text, color) = if checking {
             (tr("Checking the country…").to_string(), ui.text_muted)
         } else {
-            (refusal.message(), ui.foreground)
+            (refusal.message_for(agent_name), ui.foreground)
         };
         let check_again = (!checking).then(|| {
             div()
@@ -2082,7 +2104,7 @@ impl Composer {
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.open_menu(picker, window, cx)
             }))
-            .children(glyph.map(|(name, c)| icon(name, c).size(px(12.)).flex_none()))
+            .children(glyph.map(|(name, c)| crate::icons::glyph(name, c, 12.)))
             .child(div().min_w_0().truncate().child(label))
             .child(
                 icon(IconName::ChevronDown, ui.dim)
@@ -2735,6 +2757,7 @@ impl Render for Composer {
             )
         };
         let verdict = region_guard::verdict_for(&agent_id, cx);
+        follow_block(&mut self.region_refusal, &verdict);
         let blocked = verdict.blocks();
         let rechecking = self.region_refusal.is_some() && verdict == Verdict::Checking;
         let placeholder: SharedString = if (blocked || rechecking) && !self.shell_mode {
@@ -2822,7 +2845,7 @@ impl Render for Composer {
             (None, None) => None,
         };
         let footer = self.render_footer(has_message, blocked, cx);
-        let region_banner = self.render_region_banner(rechecking, ui, cx);
+        let region_banner = self.render_region_banner(&agent_name, rechecking, ui, cx);
         // The `!` of shell mode: a badge in front of the command.
         let badge = self.shell_mode.then(|| {
             div()

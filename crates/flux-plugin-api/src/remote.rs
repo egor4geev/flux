@@ -36,13 +36,14 @@
 //!     .start()?;
 //! ```
 
-pub use crate::host::claude_remote::{
-    Awake, Mode, NewSessionSpec, PermissionRequest, Project, Question, QuestionOption, RegionState,
-    Request, RequestKind, Response, RollbackCheck, Session, SessionState, Steps, SystemEvent,
-    SystemState, TextUpdate, TranscriptItem, TurnFile, TurnSummary, UsageLimits, UsageWindow,
+pub use crate::host::agent_remote::{
+    AgentRegion, Awake, ContextUsage, Mode, NewSessionSpec, PermissionRequest, Project, Question,
+    QuestionOption, RegionState, Request, RequestKind, Response, RollbackCheck, Session,
+    SessionState, Steps, SystemEvent, SystemState, TextUpdate, TranscriptItem, TurnFile,
+    TurnSummary, UsageGroup, UsageLimits, UsageWindow,
 };
 
-use crate::host::claude_remote as raw;
+use crate::host::agent_remote as raw;
 
 /// Starts the events for this instance.
 pub fn watch() -> Result<(), String> {
@@ -131,14 +132,25 @@ pub fn rollback(session: &str, turn: Option<u32>) -> Result<(), String> {
     raw::rollback(session, turn)
 }
 
-/// The subscription's usage; Flux asks Claude when no session runs.
-pub fn limits() -> Result<UsageLimits, String> {
-    raw::limits()
+/// Subscription usage for one agent (or the default agent when `agent` is `None`).
+pub fn limits(agent: Option<&str>) -> Result<UsageLimits, String> {
+    raw::limits(agent)
 }
 
-/// The country check; `check_again` — after the user changed the network.
-pub fn region(check_again: bool) -> Result<RegionState, String> {
-    raw::region(check_again)
+/// Subscription usage across every enabled agent that supports limits.
+pub fn all_limits() -> Result<Vec<UsageLimits>, String> {
+    raw::all_limits()
+}
+
+/// The country check for one agent (or the default agent when `agent` is `None`); `check_again` —
+/// after the user changed the network.
+pub fn region(agent: Option<&str>, check_again: bool) -> Result<RegionState, String> {
+    raw::region(agent, check_again)
+}
+
+/// The country check across every enabled agent.
+pub fn all_regions(check_again: bool) -> Result<Vec<AgentRegion>, String> {
+    raw::all_regions(check_again)
 }
 
 /// The recent projects and the open ones.
@@ -164,6 +176,7 @@ pub struct NewSession(NewSessionSpec);
 /// window opens in the background when none has it.
 pub fn new_session(project: &str) -> NewSession {
     NewSession(NewSessionSpec {
+        agent: None,
         project: project.to_string(),
         title: None,
         prompt: None,
@@ -174,6 +187,13 @@ pub fn new_session(project: &str) -> NewSession {
 }
 
 impl NewSession {
+    /// Picks a specific agent by id (`"claude"`, `"gemini"`, …); omit for the default agent.
+    pub fn agent(mut self, agent_id: &str) -> Self {
+        let trimmed = agent_id.trim();
+        self.0.agent = (!trimmed.is_empty()).then(|| trimmed.to_string());
+        self
+    }
+
     /// The session's title: "TRACK-142: Fix the sign-in".
     pub fn title(mut self, title: &str) -> Self {
         self.0.title = Some(title.to_string());

@@ -638,7 +638,7 @@ impl ContextMenu {
                         })
                         .when(checked.is_none() && glyph.is_some(), |slot| {
                             let (name, color) = glyph.unwrap();
-                            slot.child(icon(name, color).size(px(13.)))
+                            slot.child(crate::icons::glyph(name, color, 13.))
                         }),
                 )
                 .child(label.clone())
@@ -648,7 +648,7 @@ impl ContextMenu {
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(icon(name, color).size(px(13.)).flex_none())
+                .child(crate::icons::glyph(name, color, 13.))
                 .child(label.clone())
                 .into_any_element()
         } else {
@@ -1118,7 +1118,7 @@ impl Render for ContextMenu {
                                     div()
                                         .flex_none()
                                         .w(px(14.))
-                                        .child(icon(name, color).size(px(13.))),
+                                        .child(crate::icons::glyph(name, color, 13.)),
                                 )
                                 .child(label.clone())
                                 .into_any_element(),
@@ -1133,7 +1133,7 @@ impl Render for ContextMenu {
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .child(icon(name, color).size(px(13.)).flex_none())
+                                .child(crate::icons::glyph(name, color, 13.))
                                 .child(label.clone())
                                 .into_any_element(),
                             (false, None) => label.clone().into_any_element(),

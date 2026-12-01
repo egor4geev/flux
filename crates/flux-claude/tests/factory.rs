@@ -154,6 +154,7 @@ fn factory_session_routes_mcp_tools_and_edit_hooks() {
             description: "Problems.".into(),
             input_schema: serde_json::json!({ "type": "object" }),
             read_only: true,
+            self_confirm: false,
         }],
         settings: settings_for(exe, "s_flux_tool"),
         ..SessionStartOptions::default()

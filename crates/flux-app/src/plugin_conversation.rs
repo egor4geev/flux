@@ -605,9 +605,9 @@ impl Conversation {
                         self.emit(UiEvent::ReplyCancelled, cx);
                     }
                     self.draft_timer = None;
-                    self.input
-                        .update(cx, |input, cx| input.set_text(&edit.text, cx));
+                    let text = edit.text.clone();
                     self.editing = Some(edit);
+                    self.input.update(cx, |input, cx| input.set_text(&text, cx));
                     self.take_keyboard = true;
                 }
                 // Flux has left the mode itself on ↵, Esc or ×: a late `None` finds nothing to do
@@ -2866,6 +2866,8 @@ impl Conversation {
                         .children(chips)
                         .child(
                             div()
+                                .w_full()
+                                .min_w_0()
                                 .flex()
                                 .items_end()
                                 .gap(px(8.))
@@ -2882,6 +2884,8 @@ impl Conversation {
                                 })
                                 .child(
                                     div()
+                                        .flex()
+                                        .flex_col()
                                         .flex_1()
                                         .min_w_0()
                                         .py(px(4.))

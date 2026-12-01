@@ -12,8 +12,8 @@ use serde_json::Map;
 
 use super::{Probe, probe_manifest, start, start_as, with_argument};
 use crate::claude_remote::{
-    RemoteCall, RemoteEvent, RemoteMode, RemoteReply, RemoteSession, SessionState, SystemEvent,
-    broadcast, send_to,
+    AgentInfo, AgentsCall, AgentsReply, RemoteCall, RemoteEvent, RemoteMode, RemoteReply,
+    RemoteSession, SessionState, SystemEvent, broadcast, send_to,
 };
 use crate::registry::{PluginEntry, PluginSource, load_dir};
 use crate::runtime::{HostCall, InstanceRole, MessageKind};
@@ -25,6 +25,9 @@ const COMMANDS: &[&str] = &[
     "remote:find",
     "remote:run",
     "remote:started",
+    "remote:agents",
+    "remote:claude",
+    "remote:open-agent-settings",
 ];
 
 /// The probe with `permissions` and, when `source`, `task-source = true`.
@@ -82,7 +85,7 @@ fn claude_remote_needs_its_permission() {
     let mut probe = start(entry, None, Map::new());
     assert_eq!(
         probe.run("remote:sessions"),
-        "sessions failed: The plugin may not work with Claude's sessions: no `claude-remote = \
+        "sessions failed: The plugin may not work with agent sessions: no `agent-remote = \
          true` in the permissions of flux-plugin.toml"
     );
     assert_eq!(
@@ -129,6 +132,8 @@ fn a_watching_instance_hears_the_sessions() {
         .run_command("remote:sessions", super::palette());
     let session = RemoteSession {
         id: "s1".into(),
+        agent: "gemini".into(),
+        agent_name: "Gemini".into(),
         project: "/p".into(),
         title: "Fix".into(),
         state: SessionState::Idle,
@@ -138,10 +143,77 @@ fn a_watching_instance_hears_the_sessions() {
         updated: 0,
         request: None,
         unseen: true,
+        context: None,
+        model: Some("Gemini 4".into()),
     };
     let sessions = RemoteReply::Sessions(vec![session]);
     assert_eq!(probe.remote_call(sessions), RemoteCall::Sessions);
-    assert_eq!(probe.notification(), "sessions: s1");
+    assert_eq!(probe.notification(), "sessions: gemini:s1");
+
+    // `agents` works with no special permission and delivers `AgentsChanged`.
+    probe
+        .instance
+        .run_command("remote:agents", super::palette());
+    match probe.next() {
+        MessageKind::Call(HostCall::Agents {
+            call: AgentsCall::Default,
+            reply,
+        }) => {
+            reply
+                .send(AgentsReply::Default(Some(AgentInfo {
+                    id: "gemini".into(),
+                    name: "Gemini".into(),
+                    full_name: "Google Gemini".into(),
+                    icon: "gemini".into(),
+                    enabled: true,
+                    ready: true,
+                    is_default: true,
+                    supports_limits: true,
+                })))
+                .unwrap();
+        }
+        other => panic!("expected AgentsCall::Default, got {other:?}"),
+    }
+    match probe.next() {
+        MessageKind::Call(HostCall::Agents {
+            call: AgentsCall::List,
+            reply,
+        }) => {
+            reply
+                .send(AgentsReply::List(vec![
+                    AgentInfo {
+                        id: "claude".into(),
+                        name: "Claude".into(),
+                        full_name: "Claude Code".into(),
+                        icon: "claude".into(),
+                        enabled: true,
+                        ready: true,
+                        is_default: false,
+                        supports_limits: true,
+                    },
+                    AgentInfo {
+                        id: "gemini".into(),
+                        name: "Gemini".into(),
+                        full_name: "Google Gemini".into(),
+                        icon: "gemini".into(),
+                        enabled: true,
+                        ready: true,
+                        is_default: true,
+                        supports_limits: true,
+                    },
+                ]))
+                .unwrap();
+        }
+        other => panic!("expected AgentsCall::List, got {other:?}"),
+    }
+    assert_eq!(
+        probe.notification(),
+        "agents: default=gemini all=claude,gemini"
+    );
+    probe
+        .instance
+        .send_event(crate::api::events::Event::AgentsChanged);
+    assert_eq!(probe.notification(), "agents changed");
 
     probe
         .instance

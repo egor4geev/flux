@@ -118,7 +118,7 @@ impl SessionTools {
             self.tools.clear();
             return Vec::new();
         };
-        let (tools, specs) = list(store.read(cx), taken);
+        let (tools, specs) = list(store.read(cx), taken, cx);
         self.tools = tools;
         specs
     }
@@ -545,7 +545,7 @@ pub(crate) fn confirm(
 /// The tools of the plugins running (or starting) in the window, with their specs: names unique
 /// among the plugins and apart from `taken`; a schema that can't be read is logged and replaced
 /// by "any object".
-fn list(store: &PluginStore, taken: &[String]) -> (Vec<PluginTool>, Vec<ToolSpec>) {
+fn list(store: &PluginStore, taken: &[String], cx: &App) -> (Vec<PluginTool>, Vec<ToolSpec>) {
     let plugins: Vec<_> = store
         .plugins()
         .iter()
@@ -603,12 +603,13 @@ fn list(store: &PluginStore, taken: &[String]) -> (Vec<PluginTool>, Vec<ToolSpec
                 description: spec.description.clone(),
                 input_schema: schema,
                 read_only: !spec.write,
+                self_confirm: spec.write,
             });
             tools.push(PluginTool {
                 name,
                 plugin: Arc::from(plugin.id()),
                 tool: spec.name.clone(),
-                title: plugin.tr(&spec.title).to_string().into(),
+                title: crate::claude_actions::substitute_agent(plugin.tr(&spec.title), cx).into(),
                 plugin_name: plugin.name().to_string().into(),
                 icon: icon.clone(),
             });

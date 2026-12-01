@@ -17,6 +17,8 @@
 pub(crate) mod v03;
 /// Plugins built for the API 0.5.
 pub(crate) mod v05;
+/// Plugins built for the API 0.6.
+pub(crate) mod v06;
 
 use wasmtime::component::{HasSelf, Linker};
 
@@ -83,7 +85,8 @@ pub(crate) fn add_to_linker(linker: &mut Linker<State>) -> wasmtime::Result<()> 
     v2::notifications::add_to_linker::<State, HasSelf<State>>(linker, |state| state)?;
     v2::ui::add_to_linker::<State, HasSelf<State>>(linker, |state| state)?;
     v03::add_to_linker(linker)?;
-    v05::add_to_linker(linker)
+    v05::add_to_linker(linker)?;
+    v06::add_to_linker(linker)
 }
 
 /// The API version a component was built for, by the names of its imports
@@ -335,7 +338,7 @@ pub(crate) fn event(event: &Event) -> Option<v2::events::Event> {
         }
         Event::GitChanged => Old::GitChanged,
         Event::DiagnosticsChanged(paths) => Old::DiagnosticsChanged(paths.clone()),
-        // 0.3, 0.5 and 0.6: what a 0.2 plugin can't have asked for.
+        // 0.3, 0.5, 0.6 and 0.7: what a 0.2 plugin can't have asked for.
         Event::FormAnswered(_)
         | Event::PickerQuery(_)
         | Event::PickerChosen(_)
@@ -351,18 +354,19 @@ pub(crate) fn event(event: &Event) -> Option<v2::events::Event> {
         | Event::ToolCalled(_)
         | Event::ToolConfirmed(_)
         | Event::ToolCancelled(_)
-        | Event::ClaudeSession(_)
-        | Event::ClaudeSessionGone(_)
-        | Event::ClaudeText(_)
-        | Event::ClaudeSteps(_)
-        | Event::ClaudeRequest(_)
-        | Event::ClaudeResolved(_)
-        | Event::ClaudeTurnEnded(_)
-        | Event::ClaudeFailed(_)
-        | Event::ClaudeLimits(_)
-        | Event::ClaudeRegion(_)
+        | Event::AgentsChanged
+        | Event::AgentSession(_)
+        | Event::AgentSessionGone(_)
+        | Event::AgentText(_)
+        | Event::AgentSteps(_)
+        | Event::AgentRequest(_)
+        | Event::AgentResolved(_)
+        | Event::AgentTurnEnded(_)
+        | Event::AgentFailed(_)
+        | Event::AgentLimits(_)
+        | Event::AgentRegion(_)
         | Event::SystemChanged(_)
-        | Event::ClaudeAction(_)
+        | Event::AgentAction(_)
         | Event::TaskQuery(_) => return None,
     })
 }

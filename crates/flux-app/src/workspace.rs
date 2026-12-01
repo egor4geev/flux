@@ -7592,7 +7592,13 @@ fn tab_face(
     std::rc::Rc::new(move || {
         let glyph = match &*glyph {
             FaceIcon::File(file) => file.render().size(px(14.)).into_any_element(),
-            FaceIcon::Glyph(name, color) => icon(*name, *color).size(px(14.)).into_any_element(),
+            FaceIcon::Glyph(name, color) => div()
+                .flex_none()
+                .when(!active && *name == IconName::Gemini, |slot| {
+                    slot.opacity(0.65)
+                })
+                .child(crate::icons::glyph(*name, *color, 14.))
+                .into_any_element(),
             FaceIcon::Blank => div().flex_none().size(px(14.)).into_any_element(),
         };
         div()
@@ -8466,9 +8472,6 @@ impl Workspace {
     ) {
         match event {
             ClaudeConsoleEvent::NewSession => self.new_claude_session(window, cx),
-            ClaudeConsoleEvent::ToggleRegionPopover(position) => {
-                crate::region_status::toggle_popover_at(self, *position, window, cx);
-            }
             ClaudeConsoleEvent::Open(target) => self.open_session_ref(target, window, cx),
             ClaudeConsoleEvent::Show(target) => {
                 // A saved session resumes later ([`ClaudeStoreEvent::SessionAdded`]).
@@ -9114,44 +9117,57 @@ impl Workspace {
         let Some(cmd) = factory.login_command(&settings) else {
             return self.claude.update(cx, |store, cx| store.check(cx));
         };
+        let agent_name = factory.descriptor().name.clone();
         let command = claude::format_terminal_command(&cmd);
         let this = cx.weak_entity();
         let handle = window.window_handle();
-        // Part «Флаг страны»: signing in talks to Anthropic too.
-        crate::region_guard::when_allowed(cx, move |outcome, cx| {
-            handle
-                .update(cx, |_, window, cx| {
-                    this.update(cx, |this, cx| match outcome {
-                        Ok(()) => {
-                            this.type_in_terminal(command, true, window, cx);
-                            this.claude.update(cx, |store, cx| store.watch_sign_in(cx));
-                        }
-                        Err(refusal) => {
-                            this.notify(crate::region_guard::notification(&refusal), cx)
-                        }
+        // Part «Флаг страны»: signing in talks to the agent's backend too.
+        crate::region_guard::when_allowed_for(
+            factory.descriptor().id.as_str(),
+            cx,
+            move |outcome, cx| {
+                handle
+                    .update(cx, |_, window, cx| {
+                        this.update(cx, |this, cx| match outcome {
+                            Ok(()) => {
+                                this.type_in_terminal(command, true, window, cx);
+                                this.claude.update(cx, |store, cx| store.watch_sign_in(cx));
+                            }
+                            Err(refusal) => this.notify(
+                                crate::region_guard::notification_for(&agent_name, &refusal),
+                                cx,
+                            ),
+                        })
                     })
-                })
-                .ok();
-        });
+                    .ok();
+            },
+        );
     }
 
-    /// `claude` in a new terminal (the terminal CLI of a session), once the country check allows
-    /// it (part «Флаг страны»); blocked — a notification says why.
+    /// Runs a session's terminal CLI once the country check allows it (part «Флаг страны»);
+    /// blocked — a notification says why.
     fn claude_in_terminal(&mut self, command: String, window: &mut Window, cx: &mut Context<Self>) {
+        let factory = self.claude.read(cx).factory().clone();
+        let agent_name = factory.descriptor().name.clone();
         let this = cx.weak_entity();
         let handle = window.window_handle();
-        crate::region_guard::when_allowed(cx, move |outcome, cx| {
-            handle
-                .update(cx, |_, window, cx| {
-                    this.update(cx, |this, cx| match outcome {
-                        Ok(()) => this.type_in_terminal(command, true, window, cx),
-                        Err(refusal) => {
-                            this.notify(crate::region_guard::notification(&refusal), cx)
-                        }
+        crate::region_guard::when_allowed_for(
+            factory.descriptor().id.as_str(),
+            cx,
+            move |outcome, cx| {
+                handle
+                    .update(cx, |_, window, cx| {
+                        this.update(cx, |this, cx| match outcome {
+                            Ok(()) => this.type_in_terminal(command, true, window, cx),
+                            Err(refusal) => this.notify(
+                                crate::region_guard::notification_for(&agent_name, &refusal),
+                                cx,
+                            ),
+                        })
                     })
-                })
-                .ok();
-        });
+                    .ok();
+            },
+        );
     }
 
     /// A new terminal in the panel with `text` typed at its prompt (`run` — and run).
@@ -9288,8 +9304,8 @@ impl Workspace {
             .child(close)
     }
 
-    /// The status bar's agent item: active chat's agent (or waiting/working/default agent), its
-    /// state, context usage, and 5-hour/weekly limits (mockup `01`).
+    /// The status bar's agent item: active chat's agent (or waiting/working/default agent) with
+    /// icon, name, and subscription limits inline; state and context stay in the tooltip.
     fn render_claude_status(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
         if !claude::enabled(cx) {
             return None;
@@ -9331,19 +9347,15 @@ impl Workspace {
         let limits = claude::limits_for(&agent_id, cx)
             .filter(|_| show_limits)
             .cloned();
-        let (state, context_pct) = if let Some(session) = &focus_session {
+        let (state_label, context_pct) = if let Some(session) = &focus_session {
             let s = session.read(cx);
             let model = s.model();
             let st = match model.status {
-                flux_agent::Status::WaitingForUser => {
-                    Some((tr("Waiting for you"), ui.warning, 1usize))
-                }
+                flux_agent::Status::WaitingForUser => Some(tr("Waiting for you")),
                 flux_agent::Status::Working { .. } | flux_agent::Status::Starting => {
-                    Some((tr("Working…"), ui.accent_text, 0))
+                    Some(tr("Working…"))
                 }
-                flux_agent::Status::Idle if !model.entries.is_empty() => {
-                    Some((tr("Done"), ui.text_muted, 2))
-                }
+                flux_agent::Status::Idle if !model.entries.is_empty() => Some(tr("Done")),
                 _ => None,
             };
             let ctx = model
@@ -9353,13 +9365,13 @@ impl Workspace {
             (st, ctx)
         } else {
             let st = match store.activity(cx) {
-                claude::Activity::Working => Some((tr("Working…"), ui.accent_text, 0usize)),
-                claude::Activity::Waiting => Some((tr("Waiting for you"), ui.warning, 1)),
+                claude::Activity::Working => Some(tr("Working…")),
+                claude::Activity::Waiting => Some(tr("Waiting for you")),
                 _ => None,
             };
             (st, None)
         };
-        if state.is_none() && limits.is_none() && context_pct.is_none() {
+        if focus_session.is_none() && state_label.is_none() && limits.is_none() {
             return None;
         }
         let target = focus_session.as_ref().map(|s| s.entity_id()).or_else(|| {
@@ -9384,7 +9396,7 @@ impl Workspace {
             claude::LimitLevel::Critical => ui.error,
         };
         let mut tooltip = desc.full_name.clone();
-        if let Some((label, ..)) = &state {
+        if let Some(label) = state_label {
             tooltip.push_str(" — ");
             tooltip.push_str(label);
         }
@@ -9410,10 +9422,6 @@ impl Workspace {
                         &claude::resets_in(window.resets_at, now),
                     ],
                 ));
-                // Keep the status bar compact: show 5h inline, weekly in tooltip when context is shown.
-                if short == tr("7d") && context_pct.is_some() {
-                    continue;
-                }
                 let percent = format!("{}%", claude::percent(window.utilization));
                 windows.push(
                     div()
@@ -9459,17 +9467,6 @@ impl Workspace {
                     })
                     .child(crate::icons::agent_brand_icon(&desc, 13.))
                     .child(div().text_color(ui.foreground).child(desc.name))
-                    .children(state.map(|(label, color, key)| {
-                        crate::motion::Appear::fade().apply(
-                            ("state", key),
-                            div().text_color(color).child(format!("· {label}")),
-                        )
-                    }))
-                    .children(context_pct.map(|pct| {
-                        div()
-                            .text_color(ui.text_muted)
-                            .child(format!("· {}", trf("Context {0}%", &[&pct])))
-                    }))
                     .children(windows),
             ),
         )

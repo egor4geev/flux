@@ -418,6 +418,20 @@ pub fn icon_button_at(
         .child(button_icon(crate::icons::icon_at(path, ui.text_muted), ui))
 }
 
+/// [`icon_button`] with a resolved [`PluginIcon`] (preserves full-color brand icons).
+pub fn icon_button_plugin(
+    id: impl Into<ElementId>,
+    glyph: &crate::icons::PluginIcon,
+    ui: UiColors,
+) -> Stateful<Div> {
+    if matches!(glyph, crate::icons::PluginIcon::Brand(_)) {
+        return button_base(id, ui)
+            .hover(move |style| style.bg(ui.hover))
+            .child(glyph.render(ui.text_muted));
+    }
+    icon_button_at(id, glyph.path(), ui)
+}
+
 /// [`toggle_button`] with an icon by its asset path: a plugin's tool window in the launchpad.
 pub fn toggle_button_at(
     id: impl Into<ElementId>,

@@ -4,7 +4,7 @@
 id = "flux.remote-playground"
 name = "Remote Playground"
 version = "0.1.0"
-api = "0.6"
+api = "0.7"
 authors = ["Egor Ageev"]
 description = "Every Claude session of Flux in one window, with a button for every call of the remote-work API; tasks between plugins and their actions."
 repository = "https://github.com/egor4geev/flux"
@@ -17,10 +17,10 @@ service = true
 task-source = true
 
 [permissions]
-claude-remote = true
+agent-remote = true
 tasks = true
 project = "write"
-claude = true
+agent = true
 
 [[commands]]
 id = "open"
@@ -43,6 +43,6 @@ tabs = true
 
 # An action at a session in the Claude console: the choice comes to the service as
 # `claude-action`, and the windows show the session.
-[[claude-actions]]
+[[agent-actions]]
 id = "show"
 title = "Show in the Plugin's Console"

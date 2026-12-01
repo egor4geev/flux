@@ -89,12 +89,13 @@ pub(crate) fn add_to_linker(linker: &mut Linker<State>) -> wasmtime::Result<()> 
 
 impl v3::claude::Host for State {
     fn new_session(&mut self, spec: v3::claude::SessionSpec) -> Result<(), String> {
-        let spec = current::claude::SessionSpec {
+        let spec = current::agent::SessionSpec {
+            agent: None,
             title: spec.title,
             attachments: spec
                 .attachments
                 .into_iter()
-                .map(|attachment| current::claude::Attachment {
+                .map(|attachment| current::agent::Attachment {
                     label: attachment.label,
                     markdown: attachment.markdown,
                 })
@@ -103,7 +104,7 @@ impl v3::claude::Host for State {
             send: spec.send,
             plan_mode: spec.plan_mode,
         };
-        current::claude::Host::new_session(self, spec).map(drop)
+        current::agent::Host::new_session(self, spec).map(drop)
     }
 }
 
@@ -374,7 +375,7 @@ pub(crate) fn event(event: &Event) -> Option<v3::events::Event> {
         Event::LinkActivated(link) => Old::LinkActivated(link.clone()),
         Event::LinkHovered(link) => Old::LinkHovered(link.clone()),
         Event::GitDone(done) => Old::GitDone(done.clone()),
-        // 0.5 and 0.6: what a 0.3 plugin can't have asked for.
+        // 0.5, 0.6 and 0.7: what a 0.3 plugin can't have asked for.
         Event::TabClosed(_)
         | Event::FilesPicked(_)
         | Event::ServiceMessage(_)
@@ -384,18 +385,19 @@ pub(crate) fn event(event: &Event) -> Option<v3::events::Event> {
         | Event::ToolCalled(_)
         | Event::ToolConfirmed(_)
         | Event::ToolCancelled(_)
-        | Event::ClaudeSession(_)
-        | Event::ClaudeSessionGone(_)
-        | Event::ClaudeText(_)
-        | Event::ClaudeSteps(_)
-        | Event::ClaudeRequest(_)
-        | Event::ClaudeResolved(_)
-        | Event::ClaudeTurnEnded(_)
-        | Event::ClaudeFailed(_)
-        | Event::ClaudeLimits(_)
-        | Event::ClaudeRegion(_)
+        | Event::AgentsChanged
+        | Event::AgentSession(_)
+        | Event::AgentSessionGone(_)
+        | Event::AgentText(_)
+        | Event::AgentSteps(_)
+        | Event::AgentRequest(_)
+        | Event::AgentResolved(_)
+        | Event::AgentTurnEnded(_)
+        | Event::AgentFailed(_)
+        | Event::AgentLimits(_)
+        | Event::AgentRegion(_)
         | Event::SystemChanged(_)
-        | Event::ClaudeAction(_)
+        | Event::AgentAction(_)
         | Event::TaskQuery(_) => return None,
     })
 }

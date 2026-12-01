@@ -37,8 +37,8 @@ use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap, UpdateDeadline};
 use wasmtime_wasi::{FsPerms, WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
+use crate::api::agent::SessionSpec;
 use crate::api::bindings::Plugin;
-use crate::api::claude::SessionSpec;
 use crate::api::contexts::ContextRef;
 use crate::api::diagnostics::{Diagnostic, FileDiagnostics};
 use crate::api::dialogs::{FilePick, Form, Question, TextQuestion};
@@ -108,7 +108,7 @@ pub struct Instance {
 /// A call posted to the plugin's thread.
 enum Call {
     Command(String, CommandContext),
-    Event(Event),
+    Event(Box<Event>),
     Settings(Map<String, Value>),
     Root(Option<PathBuf>),
     Stop,
@@ -165,7 +165,7 @@ impl Instance {
     /// Delivers an event. Bursts of `editor-changed` and `selection-changed` of one document
     /// waiting in the queue are coalesced into one.
     pub fn send_event(&self, event: Event) {
-        let _ = self.calls.send(Call::Event(event));
+        let _ = self.calls.send(Call::Event(Box::new(event)));
     }
 
     /// New values of the plugin's settings; the window sends `settings-changed` after them.
@@ -385,12 +385,18 @@ pub enum HostCall {
         call: WindowCall,
         reply: Sender<WindowReply>,
     },
-    /// A call of `claude-remote` (API 0.6; the permission checked): the app carries it out for the
-    /// whole app ([`crate::claude_remote`]) — from a window's instance and from the service alike.
-    /// The plugin's thread waits for the reply.
+    /// A call of `agent-remote` / `claude-remote` (API 0.6+; the permission checked): the app
+    /// carries it out for the whole app ([`crate::claude_remote`]) — from a window's instance and
+    /// from the service alike. The plugin's thread waits for the reply.
     Claude {
         call: crate::claude_remote::RemoteCall,
         reply: Sender<crate::claude_remote::RemoteReply>,
+    },
+    /// A call of `agents` (API 0.7; no special permission): default agent, list of agents, open
+    /// Settings → Agents. Available in window instances and services alike.
+    Agents {
+        call: crate::claude_remote::AgentsCall,
+        reply: Sender<crate::claude_remote::AgentsReply>,
     },
     /// `tasks.run` (API 0.6; the permission checked): the window of a project (its folder) —
     /// opened in the background when none has it — once it is ready for a task's action (its
@@ -512,7 +518,7 @@ pub(crate) struct EventSender(Sender<Call>);
 
 impl EventSender {
     pub fn send(&self, event: Event) -> bool {
-        self.0.send(Call::Event(event)).is_ok()
+        self.0.send(Call::Event(Box::new(event))).is_ok()
     }
 }
 
@@ -834,34 +840,41 @@ fn run(
 fn enqueue(queue: &mut VecDeque<Call>, call: Call) {
     let waiting = |event: &Event| {
         queue.iter().any(|queued| match queued {
-            Call::Event(queued) => queued == event,
+            Call::Event(queued) => queued.as_ref() == event,
             _ => false,
         })
     };
-    if let Call::Event(
-        event @ (Event::EditorChanged(_) | Event::SelectionChanged(_) | Event::Timer(_)),
-    ) = &call
-        && waiting(event)
-    {
-        return;
-    }
-    if let Call::Event(Event::ClaudeText(text)) = &call {
-        let older = queue.iter_mut().find(|queued| {
-            matches!(queued, Call::Event(Event::ClaudeText(queued))
-                if queued.session == text.session && queued.message == text.message)
-        });
-        if let Some(older) = older {
-            *older = call;
+    if let Call::Event(boxed) = &call {
+        if matches!(
+            boxed.as_ref(),
+            Event::EditorChanged(_)
+                | Event::SelectionChanged(_)
+                | Event::Timer(_)
+                | Event::AgentsChanged
+        ) && waiting(boxed)
+        {
             return;
         }
-    }
-    if let Call::Event(Event::PickerQuery((picker, _))) = &call {
-        let older = queue.iter_mut().find(|queued| {
-            matches!(queued, Call::Event(Event::PickerQuery((queued, _))) if queued == picker)
-        });
-        if let Some(older) = older {
-            *older = call;
-            return;
+        if let Event::AgentText(text) = boxed.as_ref() {
+            let older = queue.iter_mut().find(|queued| {
+                matches!(queued, Call::Event(queued)
+                    if matches!(queued.as_ref(), Event::AgentText(queued)
+                        if queued.session == text.session && queued.message == text.message))
+            });
+            if let Some(older) = older {
+                *older = call;
+                return;
+            }
+        }
+        if let Event::PickerQuery((picker, _)) = boxed.as_ref() {
+            let older = queue.iter_mut().find(|queued| {
+                matches!(queued, Call::Event(queued)
+                    if matches!(queued.as_ref(), Event::PickerQuery((queued, _)) if queued == picker))
+            });
+            if let Some(older) = older {
+                *older = call;
+                return;
+            }
         }
     }
     queue.push_back(call);
@@ -877,6 +890,8 @@ enum Exports {
     V0_3(crate::compat::v03::bindings::Plugin),
     /// Built for 0.5 ([`crate::compat::v05`]).
     V0_5(crate::compat::v05::bindings::Plugin),
+    /// Built for 0.6 ([`crate::compat::v06`]).
+    V0_6(crate::compat::v06::bindings::Plugin),
 }
 
 impl Exports {
@@ -886,6 +901,7 @@ impl Exports {
             Exports::V0_2(plugin) => plugin.call_activate(store),
             Exports::V0_3(plugin) => plugin.call_activate(store),
             Exports::V0_5(plugin) => plugin.call_activate(store),
+            Exports::V0_6(plugin) => plugin.call_activate(store),
         }
     }
 
@@ -895,6 +911,7 @@ impl Exports {
             Exports::V0_2(plugin) => plugin.call_deactivate(store),
             Exports::V0_3(plugin) => plugin.call_deactivate(store),
             Exports::V0_5(plugin) => plugin.call_deactivate(store),
+            Exports::V0_6(plugin) => plugin.call_deactivate(store),
         }
     }
 
@@ -914,8 +931,9 @@ impl Exports {
                 command,
                 &crate::compat::v03::command_context(context),
             ),
-            // 0.6 kept 0.5's context: the same type.
+            // 0.6 and 0.7 kept 0.5's context: the same type.
             Exports::V0_5(plugin) => plugin.call_run_command(store, command, context),
+            Exports::V0_6(plugin) => plugin.call_run_command(store, command, context),
         }
     }
 
@@ -924,17 +942,22 @@ impl Exports {
             Exports::Current(plugin) => plugin.call_on_event(store, event),
             Exports::V0_2(plugin) => match crate::compat::event(event) {
                 Some(event) => plugin.call_on_event(store, &event),
-                // A 0.3 event: the plugin can't have asked for it.
+                // A 0.3+ event: the plugin can't have asked for it.
                 None => Ok(()),
             },
             Exports::V0_3(plugin) => match crate::compat::v03::event(event) {
                 Some(event) => plugin.call_on_event(store, &event),
-                // A 0.5 or 0.6 event: the plugin can't have asked for it.
+                // A 0.5+ event: the plugin can't have asked for it.
                 None => Ok(()),
             },
             Exports::V0_5(plugin) => match crate::compat::v05::event(event) {
                 Some(event) => plugin.call_on_event(store, &event),
-                // A 0.6 event: the plugin can't have asked for it.
+                // A 0.6+ event: the plugin can't have asked for it.
+                None => Ok(()),
+            },
+            Exports::V0_6(plugin) => match crate::compat::v06::event(event) {
+                Some(event) => plugin.call_on_event(store, &event),
+                // A 0.7 event (`agents-changed`): a 0.6 plugin doesn't know it.
                 None => Ok(()),
             },
         }
@@ -1063,6 +1086,12 @@ impl Runner {
                 &shared.linker,
             )
             .map(Exports::V0_5),
+            crate::compat::v06::API => crate::compat::v06::bindings::Plugin::instantiate(
+                &mut self.store,
+                component,
+                &shared.linker,
+            )
+            .map(Exports::V0_6),
             _ => Plugin::instantiate(&mut self.store, component, &shared.linker)
                 .map(Exports::Current),
         };
@@ -1356,14 +1385,17 @@ mod tests {
     #[test]
     fn coalesces_bursts_of_one_document() {
         let mut queue = VecDeque::new();
-        enqueue(&mut queue, Call::Event(Event::EditorChanged(1)));
-        enqueue(&mut queue, Call::Event(Event::SelectionChanged(1)));
-        enqueue(&mut queue, Call::Event(Event::EditorChanged(1)));
-        enqueue(&mut queue, Call::Event(Event::EditorChanged(2)));
-        enqueue(&mut queue, Call::Event(Event::SettingsChanged));
-        enqueue(&mut queue, Call::Event(Event::SettingsChanged));
-        enqueue(&mut queue, Call::Event(Event::Timer(7)));
-        enqueue(&mut queue, Call::Event(Event::Timer(7)));
+        enqueue(&mut queue, Call::Event(Box::new(Event::EditorChanged(1))));
+        enqueue(
+            &mut queue,
+            Call::Event(Box::new(Event::SelectionChanged(1))),
+        );
+        enqueue(&mut queue, Call::Event(Box::new(Event::EditorChanged(1))));
+        enqueue(&mut queue, Call::Event(Box::new(Event::EditorChanged(2))));
+        enqueue(&mut queue, Call::Event(Box::new(Event::SettingsChanged)));
+        enqueue(&mut queue, Call::Event(Box::new(Event::SettingsChanged)));
+        enqueue(&mut queue, Call::Event(Box::new(Event::Timer(7))));
+        enqueue(&mut queue, Call::Event(Box::new(Event::Timer(7))));
         assert_eq!(queue.len(), 6);
     }
 
@@ -1378,7 +1410,7 @@ mod tests {
         queue
             .iter()
             .filter_map(|call| match call {
-                Call::Event(event) => Some(event.clone()),
+                Call::Event(event) => Some((**event).clone()),
                 _ => None,
             })
             .collect()
@@ -1387,17 +1419,23 @@ mod tests {
     #[test]
     fn a_pickers_newer_query_replaces_the_waiting_one() {
         let mut queue = VecDeque::new();
-        enqueue(&mut queue, Call::Event(Event::PickerQuery((1, "t".into()))));
-        enqueue(&mut queue, Call::Event(Event::Timer(9)));
-        enqueue(&mut queue, Call::Event(Event::PickerQuery((2, "x".into()))));
         enqueue(
             &mut queue,
-            Call::Event(Event::PickerQuery((1, "tr".into()))),
+            Call::Event(Box::new(Event::PickerQuery((1, "t".into())))),
         );
-        enqueue(&mut queue, Call::Event(Event::Timer(9)));
+        enqueue(&mut queue, Call::Event(Box::new(Event::Timer(9))));
         enqueue(
             &mut queue,
-            Call::Event(Event::PickerQuery((1, "tra".into()))),
+            Call::Event(Box::new(Event::PickerQuery((2, "x".into())))),
+        );
+        enqueue(
+            &mut queue,
+            Call::Event(Box::new(Event::PickerQuery((1, "tr".into())))),
+        );
+        enqueue(&mut queue, Call::Event(Box::new(Event::Timer(9))));
+        enqueue(
+            &mut queue,
+            Call::Event(Box::new(Event::PickerQuery((1, "tra".into())))),
         );
         assert_eq!(
             events(&queue),

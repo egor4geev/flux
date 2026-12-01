@@ -75,6 +75,9 @@ const FIELD_CONTEXT: &str = "ClaudeCardField";
 const PREVIEW_LINES: usize = 6;
 const PLAN_MAX_HEIGHT: f32 = 280.;
 const PREVIEW_MAX_HEIGHT: f32 = 180.;
+const NOTE_MAX_HEIGHT: f32 = 84.;
+/// Max characters for a command rule snippet inside a permission option row.
+const RULE_PREVIEW_CHARS: usize = 80;
 /// How long a card ignores picks (clicks on its rows and buttons, ↵, the number keys, space, Esc)
 /// after it appears, after its question changes and after it gets the keys from an answered card.
 /// A click or a key meant for what was there a moment before — the second click of a double click
@@ -197,6 +200,8 @@ pub fn render(
     Some(
         div()
             .flex_none()
+            .w_full()
+            .min_w_0()
             .flex()
             .flex_col()
             .gap(px(ui::GAP))
@@ -529,7 +534,7 @@ fn rule_label(rule: &Value, cwd: &Path) -> Option<String> {
         .as_str()
         .filter(|content| !content.is_empty());
     Some(match (tool, content) {
-        ("Bash", Some(command)) => format!("`{command}`"),
+        ("Bash" | "run_command", Some(command)) => format!("`{}`", compact_preview(command)),
         ("WebFetch", Some(content)) => {
             let domain = content.strip_prefix("domain:").unwrap_or(content);
             trf("fetches from {0}", &[&domain])
@@ -1030,6 +1035,8 @@ fn render_card(
     div()
         .id(SharedString::from(format!("claude-card-{id}")))
         .flex_none()
+        .w_full()
+        .min_w_0()
         .flex()
         .flex_col()
         .gap(px(8.))
@@ -1136,6 +1143,11 @@ fn render_plugin_card(
         .child(ui::badge(tr("waiting for you"), ui.accent_text));
     let quote = card.quote.clone().map(|(author, text)| {
         div()
+            .id(SharedString::from(format!("claude-plugin-card-quote-{id}")))
+            .w_full()
+            .min_w_0()
+            .max_h(px(NOTE_MAX_HEIGHT))
+            .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap(px(2.))
@@ -1152,9 +1164,22 @@ fn render_plugin_card(
                     .text_color(ui.accent_text)
                     .child(author),
             )
-            .child(div().text_color(ui.text_muted).child(text))
+            .child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .text_color(ui.text_muted)
+                    .child(text),
+            )
     });
     let text = div()
+        .id(SharedString::from(format!("claude-plugin-card-text-{id}")))
+        .w_full()
+        .min_w_0()
+        .max_h(px(PREVIEW_MAX_HEIGHT))
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
         .px(px(12.))
         .py(px(9.))
         .rounded(px(ui::RADIUS_MD))
@@ -1162,7 +1187,7 @@ fn render_plugin_card(
         .border_color(UiColors::tint(ui.accent, 0.3))
         .bg(UiColors::tint(ui.foreground, 0.03))
         .text_color(ui.foreground)
-        .child(card.text.clone());
+        .child(div().w_full().min_w_0().child(card.text.clone()));
     let button = |suffix: &str| SharedString::from(format!("claude-plugin-card-{suffix}-{id}"));
     let on = |choice: ConfirmChoice| {
         let id = id.to_string();
@@ -1232,6 +1257,8 @@ fn render_plugin_card(
     div()
         .id(SharedString::from(format!("claude-card-{id}")))
         .flex_none()
+        .w_full()
+        .min_w_0()
         .flex()
         .flex_col()
         .gap(px(8.))
@@ -1381,6 +1408,10 @@ fn render_header(
 /// A permission or an edit card's title: «Run a command?», «Edit main.rs» (also what the hub of
 /// remote work tells a plugin, API 0.6).
 pub(crate) fn request_title(pending: &Pending) -> String {
+    request_title_for(pending, "Claude")
+}
+
+pub(crate) fn request_title_for(pending: &Pending, agent_name: &str) -> String {
     match &pending.kind {
         PendingKind::Edit(proposal) => {
             let name = file_name(&proposal.path);
@@ -1390,8 +1421,8 @@ pub(crate) fn request_title(pending: &Pending) -> String {
                 _ => trf("Edit {0}", &[&name]),
             }
         }
-        PendingKind::Plan { .. } => tr("Claude's plan").into(),
-        PendingKind::Questions(_) => tr("Claude asks").into(),
+        PendingKind::Plan { .. } => trf("{0}'s plan", &[&agent_name]),
+        PendingKind::Questions(_) => trf("{0} asks", &[&agent_name]),
         PendingKind::Tool => tool_title(pending).1,
     }
 }
@@ -1400,13 +1431,13 @@ pub(crate) fn request_title(pending: &Pending) -> String {
 fn tool_title(pending: &Pending) -> (IconName, String) {
     let tool = pending.tool.as_str();
     match tool {
-        "Bash" => (IconName::Terminal, tr("Run a command?").into()),
+        "Bash" | "run_command" => (IconName::Terminal, tr("Run a command?").into()),
         "WebFetch" => (IconName::Globe, tr("Fetch a web page?").into()),
         "WebSearch" => (IconName::Globe, tr("Search the web?").into()),
         "Read" | "Glob" | "Grep" => (IconName::Search, tr("Read outside the project?").into()),
         "NotebookEdit" => (IconName::Pencil, tr("Edit a notebook?").into()),
         "Agent" | "Task" => (IconName::Agent, tr("Start a subagent?").into()),
-        _ if tool.starts_with("mcp__") => {
+        _ if tool.starts_with("mcp__") || tool.starts_with("mcp_") => {
             (IconName::Plug, trf("Use {0}?", &[&pending.display_name]))
         }
         _ => (IconName::Command, trf("Use {0}?", &[&pending.display_name])),
@@ -1420,6 +1451,15 @@ pub(crate) fn tool_details(pending: &Pending, cwd: &Path) -> (Option<String>, Op
     let text = |key: &str| input[key].as_str().map(str::to_string);
     match pending.tool.as_str() {
         "Bash" => (text("command"), text("description")),
+        "run_command" => {
+            let command = text("CommandLine")
+                .or_else(|| text("command"))
+                .or_else(|| pending.description.clone());
+            let note = text("toolSummary").filter(|summary| {
+                !summary.is_empty() && command.as_deref() != Some(summary.as_str())
+            });
+            (command, note)
+        }
         "WebFetch" => (text("url"), text("prompt")),
         "WebSearch" => (text("query"), None),
         "Read" => (text("file_path").map(|path| short_path(&path, cwd)), None),
@@ -1455,27 +1495,49 @@ fn render_tool_details(pending: &Pending, cwd: &Path, ui: UiColors) -> Option<An
     if code.is_none() && note.is_none() && reason.is_none() && path.is_none() {
         return None;
     }
+    let id = pending.id.as_str();
     Some(
         div()
+            .w_full()
+            .min_w_0()
             .flex()
             .flex_col()
             .gap(px(6.))
             .children(note.filter(|note| !note.is_empty()).map(|note| {
                 div()
+                    .id(SharedString::from(format!("claude-card-note-{id}")))
+                    .w_full()
+                    .min_w_0()
+                    .max_h(px(NOTE_MAX_HEIGHT))
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
                     .text_size(px(theme::TEXT_SM))
                     .text_color(ui.text_muted)
-                    .child(note)
+                    .child(div().w_full().min_w_0().child(note))
             }))
-            .children(code.map(|code| code_box(code, ui)))
+            .children(code.map(|code| code_box(id, code, ui)))
             .children(reason.map(|reason| {
                 div()
+                    .w_full()
+                    .min_w_0()
                     .flex()
-                    .items_center()
+                    .items_start()
                     .gap(px(6.))
                     .text_size(px(theme::TEXT_SM))
                     .text_color(ui.warning)
-                    .child(icon(IconName::Warning, ui.warning).size(px(12.)))
-                    .child(reason)
+                    .child(icon(IconName::Warning, ui.warning).size(px(12.)).mt(px(2.)))
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("claude-card-reason-{id}")))
+                            .flex_1()
+                            .min_w_0()
+                            .max_h(px(NOTE_MAX_HEIGHT))
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_col()
+                            .child(div().w_full().min_w_0().child(reason)),
+                    )
             }))
             .children(path.map(|path| {
                 div()
@@ -1492,12 +1554,28 @@ fn render_tool_details(pending: &Pending, cwd: &Path, ui: UiColors) -> Option<An
     )
 }
 
+/// Collapses multi-line or overly long command rules into a compact single-line preview.
+fn compact_preview(text: &str) -> String {
+    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = collapsed.chars();
+    let head: String = chars.by_ref().take(RULE_PREVIEW_CHARS).collect();
+    if chars.next().is_some() {
+        format!("{head}…")
+    } else {
+        head
+    }
+}
+
 /// A command or a URL in the code font, in a quiet box; long text scrolls.
-fn code_box(code: String, ui: UiColors) -> impl IntoElement {
+fn code_box(id: &str, code: String, ui: UiColors) -> impl IntoElement {
     div()
-        .id("claude-card-code")
+        .id(SharedString::from(format!("claude-card-code-{id}")))
+        .w_full()
+        .min_w_0()
         .max_h(px(PREVIEW_MAX_HEIGHT))
         .overflow_y_scroll()
+        .flex()
+        .flex_col()
         .px(px(8.))
         .py(px(6.))
         .rounded(px(ui::RADIUS_SM))
@@ -1507,7 +1585,7 @@ fn code_box(code: String, ui: UiColors) -> impl IntoElement {
         .font_family(theme::code_font())
         .text_size(px(theme::TEXT_SM))
         .text_color(ui.foreground)
-        .child(code)
+        .child(div().w_full().min_w_0().child(code))
 }
 
 /// An edit's first changed block, as in a unified diff; or why the edit doesn't apply.
@@ -2728,5 +2806,34 @@ mod tests {
             Some(("toolu_01LNr7KzigqJ84jnT4vDKUYs".to_string(), false))
         );
         assert_eq!(call("unknown"), None);
+    }
+
+    #[test]
+    fn run_command_uses_command_box_without_duplicating_note() {
+        let long_cmd = format!("python3 -c '{}'", "print(1); ".repeat(40));
+        let pending = Pending {
+            id: "req-1".into(),
+            tool_use_id: "tu-1".into(),
+            tool: "run_command".into(),
+            display_name: "Command".into(),
+            description: Some(long_cmd.clone()),
+            input: json!({
+                "CommandLine": long_cmd,
+                "toolSummary": "Run Python check"
+            }),
+            kind: PendingKind::Tool,
+            suggestions: Vec::new(),
+            permission_options: Vec::new(),
+            reason: None,
+            blocked_path: None,
+            from_agent: false,
+            default_to_no: false,
+            suppress_always_allow: false,
+        };
+        assert_eq!(tool_title(&pending).0, IconName::Terminal);
+        let (code, note) = tool_details(&pending, Path::new("/tmp"));
+        assert_eq!(code.as_deref(), Some(long_cmd.as_str()));
+        assert_eq!(note.as_deref(), Some("Run Python check"));
+        assert!(compact_preview(&long_cmd).chars().count() <= RULE_PREVIEW_CHARS + 1);
     }
 }

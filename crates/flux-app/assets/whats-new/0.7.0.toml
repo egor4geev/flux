@@ -1,6 +1,6 @@
 # What's New in Flux 0.7: Multi-Agent Architecture — Claude Code & Google Gemini.
 version = "0.7.0"
-date = "2026-11-30"
+date = "2026-12-01"
 
 [[items]]
 icon = "agents"

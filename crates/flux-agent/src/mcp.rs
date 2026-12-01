@@ -29,6 +29,9 @@ pub struct ToolSpec {
     pub input_schema: Value,
     /// Read-only tools are auto-approved without a permission card.
     pub read_only: bool,
+    /// Write tools that show their own confirmation card inside Flux (`tools.confirm`):
+    /// auto-approved at the agent protocol layer so the user isn't prompted twice.
+    pub self_confirm: bool,
 }
 
 /// Result returned from a Flux or plugin tool call.
@@ -224,6 +227,7 @@ mod tests {
             description: "Checks connectivity.".into(),
             input_schema: json!({"type": "object", "properties": {}}),
             read_only: true,
+            self_confirm: false,
         }]);
         assert!(matches!(
             server.handle(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"})),

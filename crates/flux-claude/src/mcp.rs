@@ -21,6 +21,7 @@ mod tests {
             description: "Problems".into(),
             input_schema: json!({ "type": "object", "properties": {} }),
             read_only: true,
+            self_confirm: false,
         }])
     }
 

@@ -115,7 +115,9 @@ pub fn init(cx: &mut App) {
     crate::keymap::bind_keys(
         cx,
         [
-            KeyBinding::new("cmd-2", ToggleClaude, Some("Workspace")),
+            KeyBinding::new("cmd-shift-1", ToggleClaude, Some("Workspace")),
+            // macOS sends cmd-shift-1 as cmd-!: shift is already accounted for in the character.
+            KeyBinding::new("cmd-!", ToggleClaude, Some("Workspace")),
             KeyBinding::new("cmd-escape", ToggleClaude, Some("Workspace")),
             KeyBinding::new("alt-cmd-k", AddSelectionToClaude, Some("Editor")),
         ],
@@ -429,6 +431,20 @@ impl ClaudeStore {
         self.agent_states
             .get(agent_id)
             .is_some_and(|s| matches!(s.cli, CliState::Ready { .. }))
+    }
+
+    /// True if `agent_id` is currently probing its CLI.
+    pub fn is_agent_checking(&self, agent_id: &str) -> bool {
+        self.agent_states
+            .get(agent_id)
+            .is_none_or(|s| matches!(s.cli, CliState::Checking))
+    }
+
+    /// True if any enabled agent is still probing its CLI.
+    pub fn any_enabled_agent_checking(&self, cx: &App) -> bool {
+        crate::agent_registry::enabled_factories(cx)
+            .into_iter()
+            .any(|f| self.is_agent_checking(f.descriptor().id.as_str()))
     }
 
     /// True if any registered agent probed as ready.
@@ -1077,16 +1093,6 @@ impl ClaudeStore {
         self.new_session_for(None, None, cx)
     }
 
-    /// [`Self::new_session`] in `mode` rather than the settings' (part 10.3: a plugin's "Plan with
-    /// Claude" starts in plan mode).
-    pub fn new_session_in_mode(
-        &mut self,
-        mode: Option<ModeRole>,
-        cx: &mut Context<Self>,
-    ) -> Option<Entity<ClaudeSession>> {
-        self.new_session_for(None, mode, cx)
-    }
-
     /// Starts a draft session for `agent_id` (or the default enabled agent if `None`) in `mode`.
     pub fn new_session_for(
         &mut self,
@@ -1275,12 +1281,13 @@ impl ClaudeStore {
         true
     }
 
-    /// A session for remote work (API 0.6, [`crate::claude_hub`]): a new one in `mode`, or a
-    /// saved one resumed (an open one is returned as it is). Its chat joins the editor's tabs
-    /// without coming into sight — the user's tab and focus stay. `None` while `claude` isn't
-    /// ready.
+    /// A session for remote work (API 0.6/0.7, [`crate::claude_hub`]): a new one for `agent_id`
+    /// (or the default enabled agent when `None`) in `mode`, or a saved one resumed (an open one
+    /// is returned as it is). Its chat joins the editor's tabs without coming into sight — the
+    /// user's tab and focus stay. `None` while the target agent isn't ready.
     pub(crate) fn remote_session(
         &mut self,
+        agent_id: Option<&str>,
         saved: Option<&SavedSession>,
         mode: Option<ModeRole>,
         cx: &mut Context<Self>,
@@ -1293,10 +1300,22 @@ impl ClaudeStore {
                 self.resumed_session(saved, cx)?
             }
             None => {
-                if !self.is_ready() {
-                    return None;
-                }
-                let factory = crate::agent_registry::default_factory(cx);
+                let factory = if let Some(id) = agent_id {
+                    let f = crate::agent_registry::factory(id, cx)?;
+                    if !self.is_agent_ready(id) {
+                        return None;
+                    }
+                    f
+                } else {
+                    let default = crate::agent_registry::default_enabled_factory(cx)?;
+                    if self.is_agent_ready(default.descriptor().id.as_str()) {
+                        default
+                    } else {
+                        crate::agent_registry::enabled_factories(cx)
+                            .into_iter()
+                            .find(|f| self.is_agent_ready(f.descriptor().id.as_str()))?
+                    }
+                };
                 let mut options = self.start_options_for(&factory, cx);
                 let state = self
                     .agent_states
@@ -1653,24 +1672,10 @@ pub(crate) struct LatestLimits(HashMap<AgentId, (Instant, RateLimits)>);
 
 impl Global for LatestLimits {}
 
-/// The default agent's newest limits.
-pub fn limits(cx: &App) -> Option<&RateLimits> {
-    latest_limits(cx).map(|(_, limits)| limits)
-}
-
 /// Newest limits for a specific agent.
 #[allow(dead_code)]
 pub fn limits_for<'a>(agent_id: &str, cx: &'a App) -> Option<&'a RateLimits> {
     latest_limits_for(agent_id, cx).map(|(_, limits)| limits)
-}
-
-/// The default agent's newest limits and when they came.
-pub(crate) fn latest_limits(cx: &App) -> Option<(Instant, &RateLimits)> {
-    let default_id = crate::agent_registry::default_factory(cx)
-        .descriptor()
-        .id
-        .clone();
-    latest_limits_for(default_id.as_str(), cx)
 }
 
 /// Newest limits for `agent_id` and when they came.
@@ -1680,15 +1685,6 @@ pub(crate) fn latest_limits_for<'a>(
 ) -> Option<(Instant, &'a RateLimits)> {
     let (at, limits) = cx.try_global::<LatestLimits>()?.0.get(agent_id)?;
     Some((*at, limits))
-}
-
-/// Publishes new limits for the default agent.
-pub(crate) fn report_limits(limits: RateLimits, cx: &mut App) {
-    let default_id = crate::agent_registry::default_factory(cx)
-        .descriptor()
-        .id
-        .clone();
-    report_limits_for(default_id, limits, cx);
 }
 
 /// Seeds cached limits from disk with a stale timestamp so they render immediately while still

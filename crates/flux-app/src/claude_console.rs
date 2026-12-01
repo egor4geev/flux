@@ -158,8 +158,6 @@ pub enum SessionRef {
 pub enum ClaudeConsoleEvent {
     /// "+" and the empty state: a new session in a new editor tab (default agent).
     NewSession,
-    /// Clicking the country flag chip in the header toggles the Country Check popover.
-    ToggleRegionPopover(Point<Pixels>),
     /// Show the session's chat in its editor tab (opening one; a saved session is resumed) and go
     /// into it: ↵, a double click.
     Open(SessionRef),
@@ -271,9 +269,19 @@ impl ClaudeConsole {
         // The console may be drawn from its cache: it follows the country check itself.
         if let Some(guard) = region_guard::global(cx) {
             subscriptions.push(cx.observe(&guard, |this, _, cx| {
-                let verdict = region_guard::verdict(cx);
-                if verdict != Verdict::Checking {
-                    this.region_blocked = verdict.blocks();
+                let any_checking = crate::agent_registry::enabled_factories(cx)
+                    .iter()
+                    .any(|f| {
+                        region_guard::verdict_for(f.descriptor().id.as_str(), cx)
+                            == Verdict::Checking
+                    });
+                if !any_checking {
+                    this.region_blocked =
+                        crate::agent_registry::enabled_factories(cx)
+                            .iter()
+                            .any(|f| {
+                                region_guard::verdict_for(f.descriptor().id.as_str(), cx).blocks()
+                            });
                 }
                 cx.notify()
             }));
@@ -293,7 +301,9 @@ impl ClaudeConsole {
             picks: HashMap::new(),
             menu: None,
             scroll: ScrollHandle::new(),
-            region_blocked: region_guard::verdict(cx).blocks(),
+            region_blocked: crate::agent_registry::enabled_factories(cx)
+                .iter()
+                .any(|f| region_guard::verdict_for(f.descriptor().id.as_str(), cx).blocks()),
             disclosure: Disclosure::default(),
             shown: None,
             arrivals: HashMap::new(),
@@ -504,7 +514,10 @@ impl ClaudeConsole {
             }
             for action in &plugin.entry.manifest.claude_actions {
                 actions.push((
-                    SharedString::from(plugin.tr(&action.title).to_string()),
+                    SharedString::from(crate::claude_actions::substitute_agent(
+                        plugin.tr(&action.title),
+                        cx,
+                    )),
                     PluginAction {
                         plugin: plugin.id().to_string(),
                         action: action.id.clone(),
@@ -943,27 +956,6 @@ impl ClaudeConsole {
         let ui = Theme::ui(cx);
         let ready = self.store.read(cx).is_ready();
         let new_keys = ui::shortcut_for(&claude::NewSession, cx);
-        let verdict = region_guard::verdict(cx);
-        let region_chip = region_status::flag_chip(&verdict, ui).map(|chip| {
-            div()
-                .id("claude-console-region")
-                .flex_none()
-                .cursor_pointer()
-                .child(chip)
-                .tooltip(|window, cx| {
-                    let text = region_status::tooltip_text(&region_guard::verdict(cx));
-                    ui::tooltip(text, None)(window, cx)
-                })
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|_, event: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        cx.emit(ClaudeConsoleEvent::ToggleRegionPopover(under(
-                            event.position,
-                        )));
-                    }),
-                )
-        });
         let split_new = ready.then(|| {
             div()
                 .flex_none()
@@ -983,6 +975,7 @@ impl ClaudeConsole {
                         .flex()
                         .items_center()
                         .gap_1()
+                        .whitespace_nowrap()
                         .cursor_pointer()
                         .hover(move |s| s.bg(UiColors::tint(ui.accent, 0.22)))
                         .text_size(px(theme::TEXT_SM))
@@ -990,7 +983,7 @@ impl ClaudeConsole {
                         .text_color(ui.foreground)
                         .tooltip(ui::tooltip(tr("New Session"), new_keys))
                         .child(icon(IconName::Plus, ui.accent_text).size(px(12.)))
-                        .child(tr("New"))
+                        .child(tr("New Session"))
                         .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
                             cx.emit(ClaudeConsoleEvent::NewSession)
                         })),
@@ -1043,8 +1036,7 @@ impl ClaudeConsole {
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(ui.foreground)
                             .child(tr("Agents")),
-                    )
-                    .children(region_chip),
+                    ),
             )
             .children(split_new)
             .child(
@@ -1098,26 +1090,32 @@ impl ClaudeConsole {
         }
 
         let mut bar = div()
+            .id("agents-filter-bar")
             .flex_none()
-            .px(px(ROW_INSET + ROW_PADDING - 4.))
+            .w_full()
+            .min_w_0()
+            .px(px(ROW_INSET + 4.))
             .pb(px(6.))
             .flex()
-            .flex_wrap()
+            .flex_nowrap()
+            .overflow_x_scroll()
             .items_center()
-            .gap_1();
+            .gap(px(2.));
 
         let all_active = self.agent_filter.is_none();
         bar = bar.child(
             div()
                 .id("agents-filter-all")
-                .h(px(24.))
-                .px(px(8.))
+                .flex_none()
+                .h(px(22.))
+                .px(px(6.))
                 .rounded(px(RADIUS_SM))
                 .cursor_pointer()
                 .flex()
                 .items_center()
-                .gap_1()
-                .text_size(px(theme::TEXT_XS + 0.5))
+                .gap(px(4.))
+                .whitespace_nowrap()
+                .text_size(px(theme::TEXT_XS))
                 .when(all_active, |c| {
                     c.bg(ui.list_selected)
                         .text_color(ui.foreground)
@@ -1143,14 +1141,16 @@ impl ClaudeConsole {
             bar = bar.child(
                 div()
                     .id(SharedString::from(format!("agents-filter-{id}")))
-                    .h(px(24.))
-                    .px(px(8.))
+                    .flex_none()
+                    .h(px(22.))
+                    .px(px(6.))
                     .rounded(px(RADIUS_SM))
                     .cursor_pointer()
                     .flex()
                     .items_center()
-                    .gap_1()
-                    .text_size(px(theme::TEXT_XS + 0.5))
+                    .gap(px(4.))
+                    .whitespace_nowrap()
+                    .text_size(px(theme::TEXT_XS))
                     .when(active, |c| {
                         c.bg(ui.list_selected)
                             .text_color(ui.foreground)
@@ -1159,7 +1159,7 @@ impl ClaudeConsole {
                     .when(!active, |c| {
                         c.text_color(ui.text_muted).hover(move |s| s.bg(ui.hover))
                     })
-                    .child(crate::icons::agent_brand_icon(&desc, 12.))
+                    .child(crate::icons::agent_brand_icon(&desc, 11.))
                     .child(desc.name)
                     .child(div().text_color(ui.dim).child(count.to_string()))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -1176,11 +1176,30 @@ impl ClaudeConsole {
         Some(bar.into_any_element())
     }
 
-    /// Over the list while Claude is blocked: why, and Check Again; asked again after a block —
-    /// that Flux is checking.
+    /// Over the list while an enabled agent (or the filtered agent) is blocked: why, and Check
+    /// Again; asked again after a block — that Flux is checking.
     fn render_region_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let ui = Theme::ui(cx);
-        let verdict = region_guard::verdict(cx);
+        let factories: Vec<_> = crate::agent_registry::enabled_factories(cx)
+            .into_iter()
+            .filter(|f| {
+                self.agent_filter
+                    .as_deref()
+                    .is_none_or(|id| f.descriptor().id.as_str() == id)
+            })
+            .collect();
+        let any_checking = factories.iter().any(|f| {
+            region_guard::verdict_for(f.descriptor().id.as_str(), cx) == Verdict::Checking
+        });
+        let blocked: Vec<(String, Verdict, region_guard::Refusal)> = factories
+            .iter()
+            .filter_map(|f| {
+                let desc = f.descriptor();
+                let verdict = region_guard::verdict_for(desc.id.as_str(), cx);
+                let refusal = verdict.refusal()?;
+                Some((desc.name.clone(), verdict, refusal))
+            })
+            .collect();
         let banner = div()
             .flex_none()
             .mx(px(ROW_INSET))
@@ -1193,7 +1212,7 @@ impl ClaudeConsole {
             .rounded(px(RADIUS_MD))
             .border_1()
             .text_size(px(theme::TEXT_SM));
-        if verdict == Verdict::Checking && self.region_blocked {
+        if any_checking && blocked.is_empty() && self.region_blocked {
             return Some(
                 banner
                     .items_center()
@@ -1205,8 +1224,13 @@ impl ClaudeConsole {
                     .into_any_element(),
             );
         }
-        let refusal = verdict.refusal()?;
-        let mark = region_status::mark(&verdict, 15., "claude-console-banner-pulse", ui);
+        let (_, verdict, refusal) = blocked.first()?;
+        let names = blocked
+            .iter()
+            .map(|(name, _, _)| name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mark = region_status::mark(verdict, 15., "claude-console-banner-pulse", ui);
         Some(
             banner
                 .border_color(UiColors::tint(ui.error, 0.32))
@@ -1231,7 +1255,7 @@ impl ClaudeConsole {
                             div()
                                 .line_height(px(18.))
                                 .text_color(ui.foreground)
-                                .child(refusal.message()),
+                                .child(refusal.message_for(&names)),
                         )
                         .child(
                             ui::text_button(

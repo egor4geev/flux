@@ -694,9 +694,13 @@ impl Session {
     }
 
     /// Records a user message locally and transitions out of `Draft`/`Idle` into `Working`.
-    /// Messages sent while working without `Priority::Now` stay queued at the tail of `entries`.
+    /// Messages sent while working without `Priority::Now` stay queued at the tail of `entries`
+    /// only when tracked by a `uuid` so lifecycle events can settle them.
     pub fn push_user(&mut self, uuid: Option<String>, input: &UserInput) -> Vec<Change> {
-        let queued = self.is_working() && input.priority != Some(Priority::Now);
+        let queued = uuid.is_some() && self.is_working() && input.priority != Some(Priority::Now);
+        if !queued {
+            self.finish_streams();
+        }
         let id = self.alloc_id();
         self.entries.push(Entry {
             id,
@@ -723,7 +727,7 @@ impl Session {
         uuid: Option<String>,
     ) -> EntryId {
         self.finish_streams();
-        let queued = self.status.is_working();
+        let queued = uuid.is_some() && self.status.is_working();
         let id = self.alloc_id();
         self.entries.push(Entry {
             id,
@@ -1140,6 +1144,7 @@ impl Session {
                         }
                     }
                     if started_queued {
+                        self.finish_streams();
                         let entry = self.entries.remove(index);
                         let at = self.queued_tail_start();
                         self.entries.insert(at, entry);
@@ -1546,6 +1551,19 @@ impl Session {
                 changes.push(Change::TurnFinished { is_error });
             }
             AgentEvent::Idle => {
+                let mut cleared_queue = false;
+                for entry in &mut self.entries {
+                    if let EntryKind::User(user) = &mut entry.kind
+                        && user.queued
+                    {
+                        user.queued = false;
+                        cleared_queue = true;
+                    }
+                }
+                if cleared_queue {
+                    changes.push(Change::Entries);
+                    changes.push(Change::Queue);
+                }
                 if self.status != Status::Idle {
                     self.finish_streams();
                     for removed in self.pending.drain(..) {
@@ -2118,5 +2136,91 @@ mod tests {
         assert_eq!(restores.len(), 1);
         assert_eq!(restores[0].before.as_deref(), Some("a\n"));
         assert_eq!(restores[0].after.as_deref(), Some("b\n"));
+    }
+
+    #[test]
+    fn queued_message_clears_on_lifecycle_and_idle_and_separates_streams() {
+        let mut session = Session::draft(AgentId::from("gemini"), PathBuf::from("/tmp/project"));
+        session.push_user(
+            Some("acp-msg-1".into()),
+            &UserInput {
+                text: "First".into(),
+                ..UserInput::default()
+            },
+        );
+        session.apply_event(AgentEvent::TextDelta("Working on first...".into()));
+
+        // A follow-up sent while working with a UUID starts queued.
+        session.push_user(
+            Some("acp-msg-2".into()),
+            &UserInput {
+                text: "Second".into(),
+                ..UserInput::default()
+            },
+        );
+        assert!(matches!(
+            &session.entries.last().unwrap().kind,
+            EntryKind::User(user) if user.queued && user.text == "Second"
+        ));
+
+        // When the backend starts the follow-up, streaming finishes and the entry unqueues in place.
+        session.apply_event(AgentEvent::UserLifecycle {
+            uuid: "acp-msg-2".into(),
+            state: MessageLifecycle::Started,
+        });
+        session.apply_event(AgentEvent::TextDelta("Answer to second".into()));
+        session.apply_event(AgentEvent::Idle);
+
+        assert_eq!(session.entries.len(), 4);
+        assert!(matches!(
+            &session.entries[1].kind,
+            EntryKind::Text { text, streaming: false } if text == "Working on first..."
+        ));
+        assert!(matches!(
+            &session.entries[2].kind,
+            EntryKind::User(user) if !user.queued && user.text == "Second"
+        ));
+        assert!(matches!(
+            &session.entries[3].kind,
+            EntryKind::Text { text, streaming: false } if text == "Answer to second"
+        ));
+
+        // Untracked messages (uuid: None) never stick as queued, and Idle clears any lingering queued flag.
+        session.push_user(
+            Some("acp-msg-3".into()),
+            &UserInput {
+                text: "Third".into(),
+                ..UserInput::default()
+            },
+        );
+        session.push_user(
+            None,
+            &UserInput {
+                text: "Untracked".into(),
+                ..UserInput::default()
+            },
+        );
+        assert!(matches!(
+            &session.entries.last().unwrap().kind,
+            EntryKind::User(user) if !user.queued && user.text == "Untracked"
+        ));
+        session.push_user(
+            Some("acp-msg-4".into()),
+            &UserInput {
+                text: "Fourth".into(),
+                ..UserInput::default()
+            },
+        );
+        assert!(matches!(
+            &session.entries.last().unwrap().kind,
+            EntryKind::User(user) if user.queued && user.text == "Fourth"
+        ));
+        session.apply_event(AgentEvent::Idle);
+        assert!(
+            session
+                .entries
+                .iter()
+                .all(|e| !matches!(&e.kind, EntryKind::User(user) if user.queued))
+        );
     }
 }

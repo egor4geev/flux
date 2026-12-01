@@ -694,13 +694,17 @@ pub enum RecordFieldKind {
     Bool,
     /// One of the options.
     Choice(Vec<ChoiceOption>),
+    /// A coding agent id (`""` = default agent, or `"claude"`, `"gemini"`, …; API 0.7).
+    Agent,
 }
 
 impl RecordFieldKind {
     /// Whether `value` is one the field can have.
     pub fn fits(&self, value: &Value) -> bool {
         match self {
-            RecordFieldKind::String | RecordFieldKind::Text => value.is_string(),
+            RecordFieldKind::String | RecordFieldKind::Text | RecordFieldKind::Agent => {
+                value.is_string()
+            }
             RecordFieldKind::Bool => value.is_boolean(),
             RecordFieldKind::Choice(options) => value
                 .as_str()
@@ -975,6 +979,9 @@ struct RawManifest {
     /// API 0.6.
     #[serde(default)]
     claude_actions: Vec<ClaudeActionSpec>,
+    /// API 0.7 (preferred over `[[claude-actions]]`).
+    #[serde(default)]
+    agent_actions: Vec<ClaudeActionSpec>,
     /// API 0.6.
     #[serde(default)]
     task_source: bool,
@@ -1135,9 +1142,15 @@ struct RawPermissions {
     folders: Vec<FolderPermission>,
     #[serde(default)]
     claude: bool,
+    /// API 0.7 (preferred over `claude`).
+    #[serde(default)]
+    agent: bool,
     /// API 0.6.
     #[serde(default)]
     claude_remote: bool,
+    /// API 0.7 (preferred over `claude-remote`).
+    #[serde(default)]
+    agent_remote: bool,
     /// API 0.6.
     #[serde(default)]
     tasks: bool,
@@ -1192,8 +1205,8 @@ impl RawPermissions {
             processes: self.processes,
             terminal: self.terminal,
             folders: self.folders,
-            claude: self.claude,
-            claude_remote: self.claude_remote,
+            claude: self.claude || self.agent,
+            claude_remote: self.claude_remote || self.agent_remote,
             tasks: self.tasks,
         })
     }
@@ -1249,13 +1262,14 @@ impl RawRecordField {
             "string" => RecordFieldKind::String,
             "text" => RecordFieldKind::Text,
             "bool" => RecordFieldKind::Bool,
+            "agent" => RecordFieldKind::Agent,
             "choice" if self.options.is_empty() => {
                 return Err(error("a choice needs options".into()));
             }
             "choice" => RecordFieldKind::Choice(self.options),
             other => {
                 return Err(error(format!(
-                    "unknown type \"{other}\" (string, text, bool, choice)"
+                    "unknown type \"{other}\" (string, text, bool, choice, agent)"
                 )));
             }
         };
@@ -1327,6 +1341,7 @@ impl RawManifest {
         }
         check_api_05(&self)?;
         check_api_06(&self)?;
+        check_api_07(&self)?;
         let permissions = self.permissions.check()?;
         let settings = self
             .settings
@@ -1355,6 +1370,8 @@ impl RawManifest {
         for icons in &self.icon_themes {
             check_relative("icon-themes", &icons.file)?;
         }
+        let mut claude_actions = self.claude_actions;
+        claude_actions.extend(self.agent_actions);
         Ok(Manifest {
             id: self.id,
             name: self.name,
@@ -1380,7 +1397,7 @@ impl RawManifest {
             service: self.service,
             helpers: self.helpers,
             tools: self.tools,
-            claude_actions: self.claude_actions,
+            claude_actions,
             task_source: self.task_source,
         })
     }
@@ -1514,41 +1531,88 @@ fn check_api_06(raw: &RawManifest) -> Result<(), ManifestError> {
     if !raw.claude_actions.is_empty() && !new {
         return needs("[[claude-actions]]");
     }
-    if !raw.claude_actions.is_empty() && !raw.permissions.claude_remote {
+    if !raw.claude_actions.is_empty()
+        && !(raw.permissions.claude_remote || raw.permissions.agent_remote)
+    {
         return error(
             "[[claude-actions]]: the choice comes to the plugin through claude-remote — add \
              claude-remote = true to [permissions]"
                 .into(),
         );
     }
-    unique(
-        "claude action",
-        raw.claude_actions.iter().map(|a| a.id.as_str()),
-    )?;
-    for action in &raw.claude_actions {
+    check_actions("claude action", &raw.claude_actions)?;
+    Ok(())
+}
+
+/// The keys of API 0.7: `agent` / `agent-remote` permissions, `[[agent-actions]]`, and `type =
+/// "agent"` in `[[settings.fields]]` need `api = "0.7"` or later.
+fn check_api_07(raw: &RawManifest) -> Result<(), ManifestError> {
+    let error = |message: String| Err(ManifestError(message));
+    let needs = |what: &str| {
+        Err(ManifestError(format!(
+            "{what} needs api = \"0.7\" or later"
+        )))
+    };
+    let new = api_at_least(&raw.api, 0, 7);
+    if raw.permissions.agent && !new {
+        return needs("the permission agent");
+    }
+    if raw.permissions.agent_remote && !new {
+        return needs("the permission agent-remote");
+    }
+    if !raw.agent_actions.is_empty() && !new {
+        return needs("[[agent-actions]]");
+    }
+    if !raw.agent_actions.is_empty()
+        && !(raw.permissions.agent_remote || raw.permissions.claude_remote)
+    {
+        return error(
+            "[[agent-actions]]: the choice comes to the plugin through agent-remote — add \
+             agent-remote = true to [permissions]"
+                .into(),
+        );
+    }
+    for setting in &raw.settings {
+        for field in &setting.fields {
+            if field.kind == "agent" && !new {
+                return needs("field type \"agent\"");
+            }
+        }
+    }
+    check_actions("agent action", &raw.agent_actions)?;
+    if !raw.claude_actions.is_empty() && !raw.agent_actions.is_empty() {
+        unique(
+            "agent action",
+            raw.claude_actions
+                .iter()
+                .chain(&raw.agent_actions)
+                .map(|a| a.id.as_str()),
+        )?;
+    }
+    Ok(())
+}
+
+fn check_actions(label: &str, actions: &[ClaudeActionSpec]) -> Result<(), ManifestError> {
+    let error = |message: String| Err(ManifestError(message));
+    unique(label, actions.iter().map(|a| a.id.as_str()))?;
+    for action in actions {
         let id_ok = action
             .id
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
         if !id_ok {
             return error(format!(
-                "claude action \"{}\": lowercase letters, digits and dashes",
+                "{label} \"{}\": lowercase letters, digits and dashes",
                 action.id
             ));
         }
         if action.title.trim().is_empty() {
-            return error(format!(
-                "claude action \"{}\": the title is empty",
-                action.id
-            ));
+            return error(format!("{label} \"{}\": the title is empty", action.id));
         }
         if let Some(icon) = &action.icon
             && icon.trim().is_empty()
         {
-            return error(format!(
-                "claude action \"{}\": the icon is empty",
-                action.id
-            ));
+            return error(format!("{label} \"{}\": the icon is empty", action.id));
         }
     }
     Ok(())
@@ -2748,7 +2812,7 @@ title = "Actions"
         assert_eq!(
             error(&unknown_type),
             "setting \"actions\", field \"favorite\": unknown type \"number\" (string, text, \
-             bool, choice)"
+             bool, choice, agent)"
         );
         let no_options = ACTIONS.replace(
             "options = [{ value = \"default\", title = \"Default\" }, { value = \"plan\", title = \
@@ -2905,5 +2969,52 @@ icon = "send"
         );
         let no_permission = REMOTE.replace("claude-remote = true\n", "");
         assert!(error(&no_permission).contains("claude-remote = true"));
+    }
+
+    #[test]
+    fn api_07_reads_agent_permissions_actions_and_record_field() {
+        let text = r#"
+id = "test.agents"
+name = "Agents Plugin"
+version = "0.2.0"
+api = "0.7"
+wasm = "plugin.wasm"
+
+[permissions]
+agent = true
+agent-remote = true
+
+[[agent-actions]]
+id = "continue"
+title = "Continue in Telegram"
+
+[[settings]]
+key = "actions"
+type = "records"
+title = "Actions"
+
+[[settings.fields]]
+key = "name"
+title = "Name"
+type = "string"
+
+[[settings.fields]]
+key = "agent"
+title = "Agent"
+type = "agent"
+"#;
+        let manifest = Manifest::parse(text).unwrap();
+        assert!(manifest.permissions.claude && manifest.permissions.claude_remote);
+        assert_eq!(manifest.claude_actions.len(), 1);
+        assert_eq!(manifest.claude_actions[0].id, "continue");
+        let SettingKind::Records(fields) = &manifest.settings[0].kind else {
+            panic!("expected records");
+        };
+        assert_eq!(fields[1].kind, RecordFieldKind::Agent);
+        assert_eq!(fields[1].default, Value::String(String::new()));
+
+        let old = text.replace("api = \"0.7\"", "api = \"0.6\"");
+        let err = Manifest::parse(&old).unwrap_err().0;
+        assert!(err.contains("0.7"), "{err}");
     }
 }

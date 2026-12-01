@@ -140,6 +140,11 @@ impl ClaudeChat {
             |this: &mut Self, session, event: &SessionEvent, window, cx| {
                 this.invalidate_transcripts();
                 this.update_ticker(cx);
+                let agent_id = session.read(cx).agent_id().clone();
+                follow_block(
+                    &mut this.region_refusal,
+                    &region_guard::verdict_for(agent_id.as_str(), cx),
+                );
                 match event {
                     // A question takes the keyboard, unless the user is typing a message. Not
                     // in a subagent's view: the questions aren't drawn there.

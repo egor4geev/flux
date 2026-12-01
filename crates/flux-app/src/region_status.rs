@@ -98,20 +98,15 @@ pub(crate) fn place(verdict: &Verdict) -> Option<String> {
     })
 }
 
-/// The tooltip of a flag: where, when it was asked, what it means for Claude.
+/// The tooltip of a flag: where and when it was checked.
 pub(crate) fn tooltip_text(verdict: &Verdict) -> String {
     let first = match verdict {
+        Verdict::Off => tr("The country check is off").to_string(),
         Verdict::Unknown(_) => tr("The country of the IP address is unknown").to_string(),
         Verdict::Checking => tr("Checking the country of the IP address…").to_string(),
         _ => place(verdict).unwrap_or_default(),
     };
-    let meaning = match verdict {
-        Verdict::Blocked(_) => tr("Claude is blocked: the country is on your list").to_string(),
-        Verdict::Unknown(_) => tr("Claude is blocked until the country is known").to_string(),
-        Verdict::Checking => tr("Claude waits for the answer").to_string(),
-        other => state(other).to_string(),
-    };
-    [Some(first), checked(verdict), Some(meaning)]
+    [Some(first), checked(verdict)]
         .into_iter()
         .flatten()
         .filter(|line| !line.is_empty())
@@ -209,15 +204,19 @@ pub(crate) fn flag_chip(verdict: &Verdict, ui: UiColors) -> Option<AnyElement> {
     )
 }
 
-/// Opens the Country Check popover anchored under `position` (e.g. from the Agents console header).
-pub(crate) fn toggle_popover_at(
-    workspace: &mut Workspace,
-    position: gpui::Point<Pixels>,
-    window: &mut Window,
-    cx: &mut Context<Workspace>,
-) {
-    workspace.toggle_modal(window, cx, RegionPopover::new);
-    workspace.anchor_modal(position);
+/// Representative verdict for the status bar pill and its hover tooltip: first blocked agent,
+/// otherwise first active agent, falling back to the default agent.
+fn status_bar_verdict(cx: &App) -> Verdict {
+    let verdicts: Vec<Verdict> = crate::agent_registry::enabled_factories(cx)
+        .into_iter()
+        .map(|f| region_guard::verdict_for(f.descriptor().id.as_str(), cx))
+        .collect();
+    verdicts
+        .iter()
+        .find(|v| v.blocks())
+        .or_else(|| verdicts.iter().find(|v| **v != Verdict::Off))
+        .cloned()
+        .unwrap_or_else(|| region_guard::verdict(cx))
 }
 
 /// A slow pulse of `element` while it is drawn (still when motion is off).
@@ -249,7 +248,7 @@ pub fn status_item(cx: &App) -> Option<AnyElement> {
     if verdicts.is_empty() || verdicts.iter().all(|(_, v)| *v == Verdict::Off) {
         return None;
     }
-    let verdict = region_guard::verdict(cx);
+    let verdict = status_bar_verdict(cx);
     let allowed_count = verdicts.iter().filter(|(_, v)| v.allows()).count();
     let blocked_count = verdicts.iter().filter(|(_, v)| v.blocks()).count();
     let total = verdicts.len();
@@ -303,9 +302,7 @@ pub fn status_item(cx: &App) -> Option<AnyElement> {
         .whitespace_nowrap()
         .cursor_pointer()
         .hover(move |style| style.bg(hover))
-        .tooltip(|window, cx| {
-            ui::tooltip(tooltip_text(&region_guard::verdict(cx)), None)(window, cx)
-        })
+        .tooltip(|window, cx| ui::tooltip(tooltip_text(&status_bar_verdict(cx)), None)(window, cx))
         .capture_any_mouse_down({
             let was_open = was_open.clone();
             move |_, window, cx| was_open.set(popover_open(window, cx))
@@ -720,33 +717,30 @@ mod tests {
     }
 
     #[test]
-    fn the_tooltip_says_where_when_and_what_for_claude() {
+    fn the_tooltip_says_where_and_when() {
         // The country as the system names it ("Finland (FI)" on a Mac: `countries_have_names`).
         let country = region_guard::country_label;
         let allowed = Verdict::Allowed(check("FI", Some("203.0.113.7")));
         assert_eq!(
             tooltip_text(&allowed),
-            format!(
-                "{} · 203.0.113.7\nChecked just now\nClaude's requests are allowed",
-                country("FI")
-            )
+            format!("{} · 203.0.113.7\nChecked just now", country("FI"))
         );
         let blocked = Verdict::Blocked(check("RU", None));
         assert_eq!(
             tooltip_text(&blocked),
-            format!(
-                "{}\nChecked just now\nClaude is blocked: the country is on your list",
-                country("RU")
-            )
+            format!("{}\nChecked just now", country("RU"))
         );
         let unknown = Verdict::Unknown(Failure {
             error: "offline".into(),
             at: Instant::now(),
         });
-        assert!(tooltip_text(&unknown).ends_with("Claude is blocked until the country is known"));
+        assert_eq!(
+            tooltip_text(&unknown),
+            "The country of the IP address is unknown\nChecked just now"
+        );
         assert_eq!(
             tooltip_text(&Verdict::Checking),
-            "Checking the country of the IP address…\nClaude waits for the answer"
+            "Checking the country of the IP address…"
         );
     }
 

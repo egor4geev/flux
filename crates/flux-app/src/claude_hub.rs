@@ -17,22 +17,27 @@
 //! gets its chat tab out of sight, in its project's window — opened in the background when no window
 //! has the project. The computer's power, sleep and screen lock are [`crate::power`]'s.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant, SystemTime};
 
 use flux_agent::{
-    Answer, EntryId, EntryKind, ImageAttachment, LimitStatus, ModeRole, Notice, Pending,
-    PendingKind, RateLimits, SavedSession, Session, Status, ToolEntry, UserInput,
+    AgentIcon, AgentId, Answer, ContextUsage, EntryId, EntryKind, ImageAttachment, LimitStatus,
+    ModeRole, Notice, Pending, PendingKind, PermissionOptionKind, RateLimits, SavedSession,
+    Session, Status, ToolEntry, UserInput,
 };
 use flux_plugin::claude_remote::{
-    self as remote, AwakeMode, Limits, NewSession, PermissionRequest, RegionState, RemoteAnswer,
-    RemoteCall, RemoteEvent, RemoteMode, RemoteProject, RemoteQuestion, RemoteReply, RemoteRequest,
-    RemoteSession, RemoteSteps, RequestKind, RollbackCheck, SessionState, TranscriptItem, TurnFile,
-    TurnSummary,
+    self as remote, AgentInfo, AgentRegion, AgentsCall, AgentsReply, AwakeMode, Limits, NewSession,
+    PermissionRequest, RegionState, RemoteAnswer, RemoteCall, RemoteContext, RemoteEvent,
+    RemoteMode, RemoteProject, RemoteQuestion, RemoteReply, RemoteRequest, RemoteSession,
+    RemoteSteps, RequestKind, RollbackCheck, SessionState, TranscriptItem, TurnFile, TurnSummary,
+    UsageGroup,
 };
+use futures::channel::oneshot;
 use gpui::{App, AppContext, Context, Entity, EntityId, Global, Subscription, Task, WeakEntity};
 
 use crate::claude::{self, ClaudeStore, ClaudeStoreEvent, CliState, ConsoleItem, LatestLimits};
@@ -59,6 +64,8 @@ struct GlobalHub(Entity<ClaudeHub>);
 
 impl Global for GlobalHub {}
 
+type LimitsProbe = (Task<()>, Vec<Sender<Result<Limits, String>>>);
+
 pub(crate) struct ClaudeHub {
     stores: Vec<FollowedStore>,
     /// The sessions followed, by entity.
@@ -66,17 +73,21 @@ pub(crate) struct ClaudeHub {
     /// What was last posted of each session, by its id, with the store it is in: a change posts it
     /// again, a session no store lists any more is gone.
     posted: HashMap<String, (EntityId, RemoteSession)>,
-    /// The limits last posted.
-    limits: Option<Limits>,
-    probe: Option<Task<()>>,
-    probe_waiters: Vec<Sender<RemoteReply>>,
-    /// New sessions waiting for their window's `claude` check (a window just opened).
-    pending_new: Vec<(EntityId, NewSession, Sender<RemoteReply>)>,
-    /// The country check as last posted.
-    region: Option<RegionState>,
+    /// The limits last posted, per agent id.
+    limits: HashMap<String, Limits>,
+    /// In-flight limits probes, per agent id.
+    probes: HashMap<String, LimitsProbe>,
+    /// New sessions waiting for their window's agent check (a window just opened).
+    pending_new: Vec<(EntityId, String, NewSession, Sender<RemoteReply>)>,
+    /// The country check as last posted, per agent id.
+    regions: HashMap<String, RegionState>,
+    /// Snapshot of `agents.list-agents()` last broadcast to plugins.
+    agents_snapshot: Vec<AgentInfo>,
     _region: Option<Subscription>,
     /// New limits (a session of any window, the probe): the plugins hear them.
     _limits: Subscription,
+    /// Settings changes (`agents.default`, enabled flags): plugins hear `agents-changed`.
+    _settings: Subscription,
 }
 
 struct FollowedStore {
@@ -180,6 +191,98 @@ pub(crate) fn handle(plugin: &str, call: RemoteCall, reply: Sender<RemoteReply>,
     }
 }
 
+/// Carries out a plugin's `agents` call (API 0.7; no special permission) and replies.
+pub(crate) fn handle_agents(call: AgentsCall, reply: Sender<AgentsReply>, cx: &mut App) {
+    #[cfg(feature = "scenario")]
+    if crate::claude_hub_fake::enabled() {
+        return crate::claude_hub_fake::handle_agents(call, reply);
+    }
+    let answer = match call {
+        AgentsCall::Default => {
+            let default = agents_list(cx).into_iter().find(|agent| agent.is_default);
+            AgentsReply::Default(default)
+        }
+        AgentsCall::List => AgentsReply::List(agents_list(cx)),
+        AgentsCall::OpenSettings => {
+            let target = cx
+                .active_window()
+                .into_iter()
+                .chain(cx.windows())
+                .find_map(|window| window.downcast::<Workspace>());
+            if let Some(window) = target {
+                let _ = window.update(cx, |workspace, window, cx| {
+                    crate::settings_view::open(
+                        workspace,
+                        crate::settings_view::Section::Claude,
+                        window,
+                        cx,
+                    );
+                });
+            }
+            AgentsReply::Done
+        }
+    };
+    let _ = reply.send(answer);
+}
+
+/// Current snapshot of every registered coding agent for `agents` API 0.7.
+pub(crate) fn agents_list(cx: &App) -> Vec<AgentInfo> {
+    let stores: Vec<Entity<ClaudeStore>> = global(cx)
+        .map(|hub| hub.read(cx).live_stores())
+        .unwrap_or_default();
+    agents_list_from_stores(&stores, cx)
+}
+
+fn agents_list_from_stores(stores: &[Entity<ClaudeStore>], cx: &App) -> Vec<AgentInfo> {
+    let default_id = crate::agent_registry::default_enabled_factory(cx)
+        .map(|f| f.descriptor().id.as_str().to_string());
+    crate::agent_registry::all_factories(cx)
+        .into_iter()
+        .map(|factory| {
+            let desc = factory.descriptor();
+            let id = desc.id.as_str();
+            let config = crate::settings::agent_config(id, cx);
+            let enabled = config.enabled;
+            let ready = if stores.is_empty() {
+                crate::claude::cached_agent_state(id, config.path.as_deref())
+                    .is_some_and(|s| matches!(s.cli, CliState::Ready { .. }))
+            } else {
+                stores.iter().any(|store| store.read(cx).is_agent_ready(id))
+            };
+            AgentInfo {
+                id: id.to_string(),
+                name: desc.name.clone(),
+                full_name: desc.full_name.clone(),
+                icon: agent_icon_str(&desc.icon).to_string(),
+                enabled,
+                ready,
+                is_default: default_id.as_deref() == Some(id),
+                supports_limits: factory.capabilities().rate_limits,
+            }
+        })
+        .collect()
+}
+
+fn agent_icon_str(icon: &AgentIcon) -> &str {
+    match icon {
+        AgentIcon::Claude => "claude",
+        AgentIcon::Gemini => "gemini",
+        AgentIcon::Custom(name) => name.as_str(),
+    }
+}
+
+fn agent_display_name(agent_id: &str, cx: &App) -> String {
+    crate::agent_registry::descriptor(agent_id, cx)
+        .map(|d| d.name)
+        .unwrap_or_else(|| {
+            if agent_id.is_empty() {
+                "Claude".into()
+            } else {
+                agent_id.to_string()
+            }
+        })
+}
+
 /// The user chose a plugin's action at a session in the pult: only that plugin hears it.
 pub(crate) fn run_action(plugin: &str, session: String, action: String) {
     post_to(plugin, RemoteEvent::Action { session, action });
@@ -209,14 +312,36 @@ impl ClaudeHub {
             stores: Vec::new(),
             sessions: HashMap::new(),
             posted: HashMap::new(),
-            limits: None,
-            probe: None,
-            probe_waiters: Vec::new(),
+            limits: HashMap::new(),
+            probes: HashMap::new(),
             pending_new: Vec::new(),
-            region: None,
+            regions: HashMap::new(),
+            agents_snapshot: Vec::new(),
             _region: region,
             _limits: cx.observe_global::<LatestLimits>(|hub, cx| hub.post_limits(cx)),
+            _settings: cx.observe_global::<crate::settings::Settings>(|hub, cx| {
+                hub.check_agents_changed(cx);
+            }),
         }
+    }
+
+    fn check_agents_changed(&mut self, cx: &mut Context<Self>) {
+        let stores = self.live_stores();
+        let now = agents_list_from_stores(&stores, cx);
+        if now == self.agents_snapshot {
+            return;
+        }
+        self.agents_snapshot = now;
+        cx.defer(|cx| {
+            crate::plugin_services::broadcast_agents_changed(cx);
+            for window in cx.windows() {
+                if let Some(window) = window.downcast::<Workspace>()
+                    && let Ok(workspace) = window.read(cx)
+                {
+                    workspace.plugins.read(cx).broadcast_agents_changed();
+                }
+            }
+        });
     }
 
     // --- Following the windows ---
@@ -249,7 +374,7 @@ impl ClaudeHub {
             self.posted.remove(&session);
             post(RemoteEvent::SessionGone(session));
         }
-        for (store, _, reply) in self.pending_new.extract_if(.., |(store, ..)| *store == id) {
+        for (store, _, _, reply) in self.pending_new.extract_if(.., |(store, ..)| *store == id) {
             let _ = store;
             let _ = reply.send(RemoteReply::Failed("The window closed".into()));
         }
@@ -277,7 +402,10 @@ impl ClaudeHub {
             ClaudeStoreEvent::SessionRemoved(session) => {
                 self.sessions.remove(&session.entity_id());
             }
-            ClaudeStoreEvent::Changed => self.start_waiting(&store, cx),
+            ClaudeStoreEvent::Changed => {
+                self.start_waiting(&store, cx);
+                self.check_agents_changed(cx);
+            }
             _ => {}
         }
         self.sync_store(&store, cx);
@@ -323,9 +451,18 @@ impl ClaudeHub {
             // redraw): a new one goes at once.
             SessionEvent::Changed => {
                 self.stream(key, cx);
-                let mode = remote_mode(session.read(cx).model().info.current_mode_role());
-                let posted = self.posted.get(&id).map(|(_, posted)| posted.mode);
-                if posted.is_none_or(|posted| posted == mode) {
+                let model = session.read(cx).model();
+                let mode = remote_mode(model.info.current_mode_role());
+                let context = model.context.map(remote_context);
+                let title = model.info.title.as_deref().unwrap_or("");
+                let model_name = session_model_name(model);
+                let unchanged = self.posted.get(&id).is_none_or(|(_, posted)| {
+                    posted.mode == mode
+                        && posted.context == context
+                        && posted.title == title
+                        && posted.model == model_name
+                });
+                if unchanged {
                     return;
                 }
             }
@@ -355,7 +492,9 @@ impl ClaudeHub {
             }
             SessionEvent::Exited => {
                 self.flush(key, cx);
-                if let Some(error) = exit_error(session.read(cx).model()) {
+                let model = session.read(cx).model();
+                let agent_name = agent_display_name(model.info.agent_id.as_str(), cx);
+                if let Some(error) = exit_error(model, &agent_name) {
                     post(RemoteEvent::Failed { session: id, error });
                 }
             }
@@ -386,7 +525,7 @@ impl ClaudeHub {
                 _ => {
                     self.posted
                         .insert(session.id.clone(), (store_id, session.clone()));
-                    post(RemoteEvent::Session(session));
+                    post(RemoteEvent::Session(Box::new(session)));
                 }
             }
         }
@@ -419,7 +558,7 @@ impl ClaudeHub {
         for item in items {
             let session = match item {
                 ConsoleItem::Live(session) => self.live_session(&session, store, window, cx),
-                ConsoleItem::Unloaded(saved) => Some(unloaded_session(&saved, root.as_deref())),
+                ConsoleItem::Unloaded(saved) => Some(unloaded_session(&saved, root.as_deref(), cx)),
             };
             if let Some(session) = session
                 && !list.iter().any(|known| known.id == session.id)
@@ -449,8 +588,12 @@ impl ClaudeHub {
             .last_worked(session, cx)
             .or_else(|| last_message_at(model))
             .map_or(0, seconds);
+        let agent = model.info.agent_id.as_str().to_string();
+        let agent_name = agent_display_name(&agent, cx);
         Some(RemoteSession {
             id: owner.cli_id()?.to_string(),
+            agent,
+            agent_name,
             project: model.info.cwd.to_string_lossy().into_owned(),
             title: model.info.title.clone().unwrap_or_default(),
             state: match model.status {
@@ -466,6 +609,8 @@ impl ClaudeHub {
             updated,
             request,
             unseen: store.is_unseen(session.entity_id()),
+            context: model.context.map(remote_context),
+            model: session_model_name(model),
         })
     }
 
@@ -514,9 +659,14 @@ impl ClaudeHub {
     ) -> Result<Entity<ClaudeSession>, String> {
         match self.find(id, cx) {
             Some(Found::Live(session)) => Ok(session),
-            Some(Found::Unloaded(saved, store)) => store
-                .update(cx, |store, cx| store.remote_session(Some(&saved), None, cx))
-                .ok_or_else(|| "Claude Code isn't ready".to_string()),
+            Some(Found::Unloaded(saved, store)) => {
+                let agent_name = agent_display_name(saved.agent_id.as_str(), cx);
+                store
+                    .update(cx, |store, cx| {
+                        store.remote_session(None, Some(&saved), None, cx)
+                    })
+                    .ok_or_else(|| format!("{agent_name} isn't ready"))
+            }
             None => Err(no_session()),
         }
     }
@@ -545,7 +695,8 @@ impl ClaudeHub {
             return Some(known.clone());
         }
         let model = session.read(cx).model();
-        let made = remote_request(model.pending(request)?, &model.info.cwd);
+        let agent_name = agent_display_name(model.info.agent_id.as_str(), cx);
+        let made = remote_request(model.pending(request)?, &model.info.cwd, &agent_name);
         if let Some(watched) = watched {
             watched.request = Some(made.clone());
         }
@@ -684,85 +835,214 @@ impl ClaudeHub {
     // --- Limits and the country check ---
 
     fn post_limits(&mut self, cx: &App) {
-        let Some(limits) = claude::limits(cx).map(remote_limits) else {
-            return;
-        };
-        if self.limits.as_ref() != Some(&limits) {
-            self.limits = Some(limits.clone());
-            post(RemoteEvent::Limits(limits));
+        for factory in crate::agent_registry::all_factories(cx) {
+            let desc = factory.descriptor();
+            let id = desc.id.as_str();
+            let Some(raw) = claude::limits_for(id, cx) else {
+                continue;
+            };
+            let limits = remote_limits(id, &desc.name, raw);
+            if self.limits.get(id) != Some(&limits) {
+                self.limits.insert(id.to_string(), limits.clone());
+                post(RemoteEvent::Limits(limits));
+            }
         }
     }
 
     fn post_region(&mut self, cx: &mut Context<Self>) {
-        let state = region_state(cx);
-        if self.region.as_ref() != Some(&state) {
-            self.region = Some(state.clone());
-            post(RemoteEvent::Region(state));
+        for factory in crate::agent_registry::enabled_factories(cx) {
+            let desc = factory.descriptor();
+            let id = desc.id.as_str();
+            let state = region_state_for(id, cx);
+            if self.regions.get(id) != Some(&state) {
+                self.regions.insert(id.to_string(), state.clone());
+                post(RemoteEvent::Region(AgentRegion {
+                    agent: id.to_string(),
+                    agent_name: desc.name.clone(),
+                    state,
+                }));
+            }
         }
     }
 
-    /// The limits: the newest, when they came within a minute (a session's, the probe's), else the
-    /// CLI is asked.
-    fn limits(&mut self, reply: Sender<RemoteReply>, cx: &mut Context<Self>) {
-        if let Some((at, limits)) = claude::latest_limits(cx)
+    /// Resolves `agent` (or the default enabled agent) and fetches its limits (fresh cache within
+    /// a minute, otherwise probing the agent CLI).
+    fn limits(
+        &mut self,
+        agent: Option<String>,
+        reply: Sender<RemoteReply>,
+        cx: &mut Context<Self>,
+    ) {
+        let target_id = match agent
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
+            .or_else(|| {
+                crate::agent_registry::default_enabled_factory(cx)
+                    .map(|f| f.descriptor().id.as_str().to_string())
+            }) {
+            Some(id) => id,
+            None => {
+                let _ = reply.send(RemoteReply::Failed(
+                    "No coding agent is turned on in Settings → Agents".into(),
+                ));
+                return;
+            }
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.fetch_agent_limits(&target_id, tx, cx);
+        cx.spawn(async move |_, cx| {
+            let result = cx.background_spawn(async move { rx.recv() }).await;
+            let answer = match result {
+                Ok(Ok(limits)) => RemoteReply::Limits(limits),
+                Ok(Err(error)) => RemoteReply::Failed(error),
+                Err(_) => RemoteReply::Failed("Agent limits probe ended".into()),
+            };
+            let _ = reply.send(answer);
+        })
+        .detach();
+    }
+
+    /// Fetches limits for every enabled agent that supports subscription rate limits, in parallel.
+    fn all_limits(&mut self, reply: Sender<RemoteReply>, cx: &mut Context<Self>) {
+        let targets: Vec<String> = crate::agent_registry::enabled_factories(cx)
+            .into_iter()
+            .filter(|f| f.capabilities().rate_limits)
+            .map(|f| f.descriptor().id.as_str().to_string())
+            .collect();
+        if targets.is_empty() {
+            let _ = reply.send(RemoteReply::AllLimits(Vec::new()));
+            return;
+        }
+        let mut receivers = Vec::with_capacity(targets.len());
+        for id in targets {
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.fetch_agent_limits(&id, tx, cx);
+            receivers.push((id, rx));
+        }
+        cx.spawn(async move |_, cx| {
+            let results = cx
+                .background_spawn(async move {
+                    let mut collected = Vec::new();
+                    let mut errors = Vec::new();
+                    for (id, rx) in receivers {
+                        match rx.recv() {
+                            Ok(Ok(limits)) => collected.push(limits),
+                            Ok(Err(err)) => errors.push(format!("{id}: {err}")),
+                            Err(_) => {}
+                        }
+                    }
+                    (collected, errors)
+                })
+                .await;
+            let answer = if !results.0.is_empty() || results.1.is_empty() {
+                RemoteReply::AllLimits(results.0)
+            } else {
+                RemoteReply::Failed(results.1.join("\n"))
+            };
+            let _ = reply.send(answer);
+        })
+        .detach();
+    }
+
+    /// Probes (or returns fresh cached) limits for one `agent_id`.
+    fn fetch_agent_limits(
+        &mut self,
+        agent_id: &str,
+        reply: Sender<Result<Limits, String>>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(factory) = crate::agent_registry::factory(agent_id, cx) else {
+            let _ = reply.send(Err(format!("Unknown agent \"{agent_id}\"")));
+            return;
+        };
+        let agent_name = factory.descriptor().name.clone();
+        if !factory.capabilities().rate_limits {
+            let _ = reply.send(Err(format!(
+                "{agent_name} doesn't report subscription limits"
+            )));
+            return;
+        }
+        if let Some((at, limits)) = claude::latest_limits_for(agent_id, cx)
             && at.elapsed() < LIMITS_FRESH
         {
-            let _ = reply.send(RemoteReply::Limits(remote_limits(limits)));
+            let _ = reply.send(Ok(remote_limits(agent_id, &agent_name, limits)));
             return;
         }
-        self.probe_waiters.push(reply);
-        if self.probe.is_some() {
+        if let Some((_, waiters)) = self.probes.get_mut(agent_id) {
+            waiters.push(reply);
             return;
         }
-        let factory = self.live_stores().iter().find_map(|store| {
-            let store = store.read(cx);
-            (store.is_ready() && store.factory().capabilities().rate_limits)
-                .then(|| store.factory().clone())
-        });
-        let Some(factory) = factory else {
-            return self.probed(Err("Claude Code isn't ready".into()), cx);
-        };
-        let agent_settings =
-            crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
-        // Nothing goes to Anthropic unless the country check allows it.
-        self.probe = Some(Task::ready(()));
-        region_guard::when_allowed(cx, move |outcome, cx| {
-            let Some(hub) = global(cx) else {
-                return;
-            };
-            hub.update(cx, |hub, cx| match outcome {
-                Ok(()) => {
-                    hub.probe = Some(cx.spawn(async move |hub, cx| {
-                        let limits = cx
-                            .background_spawn(async move {
-                                match factory.fetch_limits(&agent_settings) {
-                                    Ok(Some(limits)) => Ok(limits),
-                                    Ok(None) => {
-                                        Err("Claude Code doesn't know the limits yet".to_string())
+        let ready = self
+            .live_stores()
+            .iter()
+            .any(|store| store.read(cx).is_agent_ready(agent_id));
+        if !ready {
+            let _ = reply.send(Err(format!("{agent_name} isn't ready")));
+            return;
+        }
+        let agent_settings = crate::agent_registry::agent_settings(agent_id, cx);
+        let id = agent_id.to_string();
+        self.probes
+            .insert(id.clone(), (Task::ready(()), vec![reply]));
+        region_guard::when_allowed_for(&id, cx, {
+            let id = id.clone();
+            move |outcome, cx| {
+                let Some(hub) = global(cx) else {
+                    return;
+                };
+                hub.update(cx, |hub, cx| match outcome {
+                    Ok(()) => {
+                        let id_bg = id.clone();
+                        let name_bg = agent_name.clone();
+                        let task = cx.spawn(async move |hub, cx| {
+                            let limits = cx
+                                .background_spawn(async move {
+                                    match factory.fetch_limits(&agent_settings) {
+                                        Ok(Some(limits)) => Ok(limits),
+                                        Ok(None) => {
+                                            Err(format!("{name_bg} doesn't know the limits yet"))
+                                        }
+                                        Err(err) => Err(err.to_string()),
                                     }
-                                    Err(err) => Err(err.to_string()),
-                                }
-                            })
-                            .await;
-                        hub.update(cx, |hub, cx| hub.probed(limits, cx)).ok();
-                    }))
-                }
-                Err(refusal) => hub.probed(Err(refusal.message()), cx),
-            });
+                                })
+                                .await;
+                            hub.update(cx, |hub, cx| hub.probed_for(&id_bg, limits, cx))
+                                .ok();
+                        });
+                        if let Some((slot, _)) = hub.probes.get_mut(&id) {
+                            *slot = task;
+                        }
+                    }
+                    Err(refusal) => hub.probed_for(&id, Err(refusal.message_for(&agent_name)), cx),
+                });
+            }
         });
     }
 
-    fn probed(&mut self, limits: Result<RateLimits, String>, cx: &mut Context<Self>) {
-        self.probe = None;
-        for reply in self.probe_waiters.drain(..) {
-            let _ = reply.send(match &limits {
-                Ok(limits) => RemoteReply::Limits(remote_limits(limits)),
-                Err(error) => RemoteReply::Failed(error.clone()),
-            });
+    fn probed_for(
+        &mut self,
+        agent_id: &str,
+        limits: Result<RateLimits, String>,
+        cx: &mut Context<Self>,
+    ) {
+        let waiters = self
+            .probes
+            .remove(agent_id)
+            .map(|(_, waiters)| waiters)
+            .unwrap_or_default();
+        let agent_name = agent_display_name(agent_id, cx);
+        let remote = limits
+            .as_ref()
+            .map(|raw| remote_limits(agent_id, &agent_name, raw))
+            .map_err(Clone::clone);
+        for reply in waiters {
+            let _ = reply.send(remote.clone());
         }
         // The newest now: every window shows them.
         if let Ok(limits) = limits {
-            claude::report_limits(limits, cx);
+            claude::report_limits_for(AgentId::from(agent_id.to_string()), limits, cx);
         }
         cx.notify();
     }
@@ -805,12 +1085,34 @@ impl ClaudeHub {
             RemoteCall::Rollback { session, turn } => {
                 return self.rollback(&session, turn, reply, cx);
             }
-            RemoteCall::Limits => return self.limits(reply, cx),
-            RemoteCall::Region { again } => {
+            RemoteCall::Limits { agent } => return self.limits(agent, reply, cx),
+            RemoteCall::AllLimits => return self.all_limits(reply, cx),
+            RemoteCall::Region { agent, again } => {
                 if again {
                     region_guard::check_again(cx);
                 }
-                Ok(RemoteReply::Region(region_state(cx)))
+                let state = match agent.as_deref().map(str::trim).filter(|id| !id.is_empty()) {
+                    Some(id) => region_state_for(id, cx),
+                    None => region_state(cx),
+                };
+                Ok(RemoteReply::Region(state))
+            }
+            RemoteCall::AllRegions { again } => {
+                if again {
+                    region_guard::check_again(cx);
+                }
+                let list = crate::agent_registry::enabled_factories(cx)
+                    .into_iter()
+                    .map(|f| {
+                        let desc = f.descriptor();
+                        AgentRegion {
+                            agent: desc.id.as_str().to_string(),
+                            agent_name: desc.name.clone(),
+                            state: region_state_for(desc.id.as_str(), cx),
+                        }
+                    })
+                    .collect();
+                Ok(RemoteReply::AllRegions(list))
             }
             RemoteCall::Projects => Ok(RemoteReply::Projects(projects(cx))),
             RemoteCall::SetAwake(mode) => {
@@ -839,7 +1141,8 @@ impl ClaudeHub {
             Some(Found::Unloaded(saved, store)) => {
                 let (factory, cwd, agent_settings) = {
                     let store = store.read(cx);
-                    let factory = store.factory().clone();
+                    let factory = crate::agent_registry::factory(saved.agent_id.as_str(), cx)
+                        .unwrap_or_else(|| store.factory().clone());
                     let cwd = store.root().map(Path::to_path_buf).unwrap_or_default();
                     let agent_settings =
                         crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
@@ -975,25 +1278,36 @@ impl ClaudeHub {
             let _ = reply.send(RemoteReply::Failed("Couldn't open the project".into()));
             return;
         };
-        // A window just opened looks for `claude` first.
-        if matches!(store.read(cx).cli(), CliState::Checking) {
-            self.pending_new.push((store.entity_id(), new, reply));
+        let target_agent = new
+            .agent
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
+            .or_else(|| {
+                crate::agent_registry::default_enabled_factory(cx)
+                    .map(|f| f.descriptor().id.as_str().to_string())
+            })
+            .unwrap_or_else(|| "claude".into());
+        // A window just opened looks for the agent CLI first.
+        if store.read(cx).is_agent_checking(&target_agent) {
+            self.pending_new
+                .push((store.entity_id(), target_agent, new, reply));
             return;
         }
         start_new(&store, new, reply, cx);
     }
 
-    /// The window's `claude` check answered: the new sessions that waited for it start.
+    /// The window's agent check answered: the new sessions that waited for it start.
     fn start_waiting(&mut self, store: &Entity<ClaudeStore>, cx: &mut Context<Self>) {
-        if matches!(store.read(cx).cli(), CliState::Checking) {
-            return;
-        }
         let id = store.entity_id();
-        let waiting: Vec<_> = self
+        let ready: Vec<_> = self
             .pending_new
-            .extract_if(.., |(known, ..)| *known == id)
+            .extract_if(.., |(known, agent, ..)| {
+                *known == id && !store.read(cx).is_agent_checking(agent)
+            })
             .collect();
-        for (_, new, reply) in waiting {
+        for (_, _, new, reply) in ready {
             start_new(store, new, reply, cx);
         }
     }
@@ -1115,9 +1429,20 @@ fn start_new(
             return;
         }
     };
+    let agent_req = new
+        .agent
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty());
+    let agent_name = agent_req
+        .map(|id| agent_display_name(id, cx))
+        .or_else(|| crate::agent_registry::default_agent_name(cx))
+        .unwrap_or_else(|| "Agent".into());
     let mode = mode_role(new.mode);
-    let Some(session) = store.update(cx, |store, cx| store.remote_session(None, mode, cx)) else {
-        let _ = reply.send(RemoteReply::Failed("Claude Code isn't ready".into()));
+    let Some(session) = store.update(cx, |store, cx| {
+        store.remote_session(agent_req, None, mode, cx)
+    }) else {
+        let _ = reply.send(RemoteReply::Failed(format!("{agent_name} isn't ready")));
         return;
     };
     let attachments: Vec<Attachment> = new
@@ -1142,15 +1467,61 @@ fn start_new(
                     cx,
                 );
             }
-            // Nothing to send: the chips wait in the chat's field.
-            None => session.set_draft(SessionDraft {
-                prompt: None,
-                attachments,
-            }),
+            // Nothing to send: the chips wait in the chat's field; start ACP if no id yet so
+            // remote work gets a persistent session id right away.
+            None => {
+                session.set_draft(SessionDraft {
+                    prompt: None,
+                    attachments,
+                });
+                if session.cli_id().is_none() {
+                    session.ensure_started(cx);
+                }
+            }
         }
     });
-    let id = session.read(cx).cli_id().unwrap_or_default().to_string();
-    let _ = reply.send(RemoteReply::Session(id));
+    if let Some(id) = session.read(cx).cli_id() {
+        let _ = reply.send(RemoteReply::Session(id.to_string()));
+        return;
+    }
+    // ACP agents (Gemini) assign their conversation id on `session/new`: wait for it so the
+    // remote plugin binds to the real persistent id.
+    let (tx, rx) = oneshot::channel::<Result<String, String>>();
+    let tx = Rc::new(RefCell::new(Some(tx)));
+    let subscription = cx.subscribe(&session, move |session, event: &SessionEvent, cx| {
+        let outcome = if let Some(id) = session.read(cx).cli_id() {
+            Some(Ok(id.to_string()))
+        } else if matches!(event, SessionEvent::Exited) {
+            Some(Err(format!(
+                "{agent_name} stopped before starting the session"
+            )))
+        } else {
+            None
+        };
+        if let Some(outcome) = outcome
+            && let Some(tx) = tx.borrow_mut().take()
+        {
+            let _ = tx.send(outcome);
+        }
+    });
+    cx.spawn(async move |cx| {
+        let timer = cx.background_executor().timer(Duration::from_secs(20));
+        let answer = match futures::future::select(rx, timer).await {
+            futures::future::Either::Left((Ok(Ok(id)), _)) => RemoteReply::Session(id),
+            futures::future::Either::Left((Ok(Err(err)), _)) => RemoteReply::Failed(err),
+            _ => session
+                .read_with(cx, |s, _| s.cli_id().map(str::to_string))
+                .ok()
+                .flatten()
+                .map(RemoteReply::Session)
+                .unwrap_or_else(|| {
+                    RemoteReply::Failed("Timed out waiting for agent session id".into())
+                }),
+        };
+        drop(subscription);
+        let _ = reply.send(answer);
+    })
+    .detach();
 }
 
 // --- Conversions ---
@@ -1193,10 +1564,34 @@ fn mode_role(mode: RemoteMode) -> Option<ModeRole> {
     }
 }
 
+fn remote_context(ctx: ContextUsage) -> RemoteContext {
+    RemoteContext {
+        used: ctx.used,
+        max: ctx.max,
+        percent: (ctx.fraction() * 100.0).round().clamp(0.0, 100.0) as u8,
+    }
+}
+
+fn session_model_name(model: &Session) -> Option<String> {
+    let active = model.info.model.as_deref()?;
+    if let Some(found) = model
+        .models
+        .iter()
+        .find(|m| m.id == active || m.resolved.as_deref() == Some(active))
+    {
+        return Some(found.display_name.clone());
+    }
+    Some(active.to_string())
+}
+
 /// An unloaded session of a pult: what its transcript's listing knows.
-fn unloaded_session(saved: &SavedSession, root: Option<&Path>) -> RemoteSession {
+fn unloaded_session(saved: &SavedSession, root: Option<&Path>, cx: &App) -> RemoteSession {
+    let agent = saved.agent_id.as_str().to_string();
+    let agent_name = agent_display_name(&agent, cx);
     RemoteSession {
         id: saved.id.clone(),
+        agent,
+        agent_name,
         project: root
             .map(|root| root.to_string_lossy().into_owned())
             .unwrap_or_default(),
@@ -1208,6 +1603,8 @@ fn unloaded_session(saved: &SavedSession, root: Option<&Path>) -> RemoteSession 
         updated: seconds(saved.modified),
         request: None,
         unseen: false,
+        context: None,
+        model: None,
     }
 }
 
@@ -1224,7 +1621,7 @@ fn last_message_at(model: &Session) -> Option<SystemTime> {
 }
 
 /// A question of the session as a plugin sees it: as its card shows it.
-pub(crate) fn remote_request(pending: &Pending, cwd: &Path) -> RemoteRequest {
+pub(crate) fn remote_request(pending: &Pending, cwd: &Path, agent_name: &str) -> RemoteRequest {
     let kind = match &pending.kind {
         PendingKind::Questions(questions) => RequestKind::Questions(
             questions
@@ -1262,7 +1659,7 @@ pub(crate) fn remote_request(pending: &Pending, cwd: &Path) -> RemoteRequest {
             };
             let choices = if pending.suppress_always_allow {
                 Vec::new()
-            } else {
+            } else if !pending.suggestions.is_empty() {
                 pending
                     .suggestions
                     .iter()
@@ -1274,9 +1671,17 @@ pub(crate) fn remote_request(pending: &Pending, cwd: &Path) -> RemoteRequest {
                             .map(|label| (index.to_string(), label.replace('`', "")))
                     })
                     .collect()
+            } else {
+                // ACP agents expose persistent allow choices via `permission_options`.
+                pending
+                    .permission_options
+                    .iter()
+                    .filter(|opt| opt.kind == PermissionOptionKind::AllowAlways)
+                    .map(|opt| (format!("opt:{}", opt.option_id), opt.name.clone()))
+                    .collect()
             };
             RequestKind::Permission(PermissionRequest {
-                title: crate::claude_cards::request_title(pending),
+                title: crate::claude_cards::request_title_for(pending, agent_name),
                 tool: pending.tool.clone(),
                 subject,
                 diff,
@@ -1305,21 +1710,35 @@ fn short_diff(diff: &str, max: usize) -> String {
 pub(crate) fn flux_answer(pending: &Pending, answer: RemoteAnswer) -> Result<Answer, String> {
     let permission = matches!(pending.kind, PendingKind::Tool | PendingKind::Edit(_));
     match (&pending.kind, answer) {
-        (_, RemoteAnswer::Allow { choice }) if permission => {
-            let remember = match choice {
-                None => Vec::new(),
-                Some(choice) => {
-                    let suggestion = choice
-                        .parse::<usize>()
-                        .ok()
-                        .filter(|_| !pending.suppress_always_allow)
-                        .and_then(|index| pending.suggestions.get(index))
-                        .ok_or_else(|| "No such choice".to_string())?;
-                    vec![suggestion.clone()]
+        (_, RemoteAnswer::Allow { choice }) if permission => match choice {
+            None => Ok(Answer::Allow {
+                remember: Vec::new(),
+            }),
+            Some(choice) => {
+                if let Some(option_id) = choice.strip_prefix("opt:") {
+                    if !pending.suppress_always_allow
+                        && pending
+                            .permission_options
+                            .iter()
+                            .any(|opt| opt.option_id == option_id)
+                    {
+                        return Ok(Answer::ChooseOption {
+                            option_id: option_id.to_string(),
+                        });
+                    }
+                    return Err("No such choice".into());
                 }
-            };
-            Ok(Answer::Allow { remember })
-        }
+                let suggestion = choice
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|_| !pending.suppress_always_allow)
+                    .and_then(|index| pending.suggestions.get(index))
+                    .ok_or_else(|| "No such choice".to_string())?;
+                Ok(Answer::Allow {
+                    remember: vec![suggestion.clone()],
+                })
+            }
+        },
         (
             PendingKind::Tool | PendingKind::Edit(_) | PendingKind::Questions(_),
             RemoteAnswer::Deny { message },
@@ -1409,11 +1828,12 @@ pub(crate) fn turn_summary(model: &Session, is_error: bool) -> Option<TurnSummar
         failed: is_error || summary.is_error,
         text,
         seconds: summary.duration.as_secs() as u32,
+        context: model.context.map(remote_context),
     })
 }
 
 /// Why the process stopped, when it failed: its last lines, as the chat's error card shows them.
-fn exit_error(model: &Session) -> Option<String> {
+fn exit_error(model: &Session, agent_name: &str) -> Option<String> {
     let Status::Exited { code } = model.status else {
         return None;
     };
@@ -1430,8 +1850,8 @@ fn exit_error(model: &Session) -> Option<String> {
         })
         .filter(|stderr| !stderr.trim().is_empty());
     Some(stderr.unwrap_or_else(|| match code {
-        Some(code) => format!("Claude stopped (exit code {code})"),
-        None => "Claude stopped".to_string(),
+        Some(code) => format!("{agent_name} stopped (exit code {code})"),
+        None => format!("{agent_name} stopped"),
     }))
 }
 
@@ -1581,7 +2001,7 @@ fn read_image(path: &Path) -> Result<ImageAttachment, String> {
     })
 }
 
-pub(crate) fn remote_limits(limits: &RateLimits) -> Limits {
+pub(crate) fn remote_limits(agent: &str, agent_name: &str, limits: &RateLimits) -> Limits {
     let window = |window: &Option<flux_agent::LimitWindow>| {
         window.map(|window| {
             (
@@ -1591,18 +2011,43 @@ pub(crate) fn remote_limits(limits: &RateLimits) -> Limits {
         })
     };
     Limits {
+        agent: agent.to_string(),
+        agent_name: agent_name.to_string(),
         five_hour: window(&limits.five_hour),
         seven_day: window(&limits.seven_day),
         rejected: limits.status == LimitStatus::Rejected,
+        groups: limits
+            .groups
+            .iter()
+            .map(|g| UsageGroup {
+                name: g.name.clone(),
+                five_hour: window(&g.five_hour),
+                seven_day: window(&g.seven_day),
+            })
+            .collect(),
     }
 }
 
 fn region_state(cx: &App) -> RegionState {
-    let verdict = region_guard::verdict(cx);
+    let name = crate::agent_registry::default_factory(cx)
+        .descriptor()
+        .name
+        .clone();
+    verdict_to_region(region_guard::verdict(cx), &name)
+}
+
+fn region_state_for(agent_id: &str, cx: &App) -> RegionState {
+    let name = crate::agent_registry::descriptor(agent_id, cx)
+        .map(|d| d.name)
+        .unwrap_or_else(|| agent_id.to_string());
+    verdict_to_region(region_guard::verdict_for(agent_id, cx), &name)
+}
+
+fn verdict_to_region(verdict: Verdict, agent_name: &str) -> RegionState {
     match verdict.refusal() {
         Some(refusal) => RegionState::Blocked {
             country: refusal.country.clone().unwrap_or_default(),
-            message: refusal.message(),
+            message: refusal.message_for(agent_name),
         },
         None if matches!(verdict, Verdict::Checking) => RegionState::Checking,
         None => RegionState::Allowed,
@@ -1720,6 +2165,7 @@ mod tests {
         let request = remote_request(
             &pending("Bash", PendingKind::Tool, vec![rule.clone()]),
             Path::new("/p"),
+            "Claude",
         );
         let RequestKind::Permission(permission) = request.kind else {
             panic!("a permission");
@@ -1807,7 +2253,7 @@ mod tests {
         );
         assert!(flux_answer(&plan, RemoteAnswer::Allow { choice: None }).is_err());
         assert_eq!(
-            remote_request(&plan, Path::new("/p")).kind,
+            remote_request(&plan, Path::new("/p"), "Claude").kind,
             RequestKind::Plan("# Plan".into())
         );
     }
@@ -1836,7 +2282,7 @@ mod tests {
     }
 
     #[test]
-    fn limits_in_percent() {
+    fn limits_in_percent_and_groups() {
         let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_900_000_000);
         let limits = RateLimits {
             status: LimitStatus::Rejected,
@@ -1845,15 +2291,63 @@ mod tests {
                 resets_at: at,
             }),
             seven_day: None,
-            groups: Vec::new(),
+            groups: vec![flux_agent::LimitGroup {
+                name: "Gemini Models".into(),
+                description: None,
+                five_hour: Some(flux_agent::LimitWindow {
+                    utilization: 0.625,
+                    resets_at: at,
+                }),
+                seven_day: None,
+            }],
         };
         assert_eq!(
-            remote_limits(&limits),
+            remote_limits("gemini", "Gemini", &limits),
             Limits {
+                agent: "gemini".into(),
+                agent_name: "Gemini".into(),
                 five_hour: Some((49, 1_900_000_000)),
                 seven_day: None,
                 rejected: true,
+                groups: vec![flux_plugin::claude_remote::UsageGroup {
+                    name: "Gemini Models".into(),
+                    five_hour: Some((63, 1_900_000_000)),
+                    seven_day: None,
+                }],
             }
+        );
+    }
+
+    #[test]
+    fn acp_permission_options_round_trip() {
+        let mut p = pending("Bash", PendingKind::Tool, Vec::new());
+        p.permission_options = vec![
+            flux_agent::PermissionOption {
+                option_id: "allow-once".into(),
+                name: "Allow once".into(),
+                kind: flux_agent::PermissionOptionKind::AllowOnce,
+            },
+            flux_agent::PermissionOption {
+                option_id: "allow-always".into(),
+                name: "Always allow".into(),
+                kind: flux_agent::PermissionOptionKind::AllowAlways,
+            },
+        ];
+        let req = remote_request(&p, Path::new("/p"), "Gemini");
+        let RequestKind::Permission(perm) = req.kind else {
+            panic!("expected permission");
+        };
+        assert!(perm.choices.iter().any(|(k, _)| k == "opt:allow-always"));
+        assert_eq!(
+            flux_answer(
+                &p,
+                RemoteAnswer::Allow {
+                    choice: Some("opt:allow-always".into())
+                }
+            ),
+            Ok(Answer::ChooseOption {
+                option_id: "allow-always".into()
+            })
         );
     }
 }

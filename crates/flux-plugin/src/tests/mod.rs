@@ -10,6 +10,8 @@ mod compat;
 mod compat03;
 /// Plugins built for the API 0.5 (the bot, part 1).
 mod compat05;
+/// Plugins built for the API 0.6 (agents, part 4).
+mod compat06;
 /// Requests and the plugin's server (part 8.2, agent A).
 mod net;
 /// Programs, timers, secrets, folders, the time limit (part 8.2, agent F).

@@ -14,10 +14,11 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use flux_plugin::claude_remote::{
-    AwakeMode, Limits, PermissionRequest, RegionState, RemoteAnswer, RemoteCall, RemoteEvent,
-    RemoteMode, RemoteProject, RemoteReply, RemoteRequest, RemoteSession, RemoteSteps, RequestKind,
-    RollbackCheck, SessionState, SystemEvent, SystemState, TranscriptItem, TurnFile, TurnSummary,
-    broadcast, send_to,
+    AgentInfo, AgentRegion, AgentsCall, AgentsReply, AwakeMode, Limits, PermissionRequest,
+    RegionState, RemoteAnswer, RemoteCall, RemoteContext, RemoteEvent, RemoteMode, RemoteProject,
+    RemoteReply, RemoteRequest, RemoteSession, RemoteSteps, RequestKind, RollbackCheck,
+    SessionState, SystemEvent, SystemState, TranscriptItem, TurnFile, TurnSummary, broadcast,
+    send_to,
 };
 use gpui::App;
 
@@ -41,12 +42,28 @@ fn fake() -> &'static Mutex<Fake> {
     FAKE.get_or_init(|| {
         Mutex::new(Fake {
             sessions: vec![
-                session("fake-1", &project(0), "Кэш поиска", SessionState::Idle),
-                session("fake-2", &project(0), "Тесты парсера", SessionState::Idle),
+                session(
+                    "fake-1",
+                    "claude",
+                    "Claude",
+                    &project(0),
+                    "Кэш поиска",
+                    SessionState::Idle,
+                ),
+                session(
+                    "fake-2",
+                    "gemini",
+                    "Gemini",
+                    &project(0),
+                    "Тесты парсера",
+                    SessionState::Idle,
+                ),
                 RemoteSession {
                     window: None,
                     ..session(
                         "fake-3",
+                        "claude",
+                        "Claude",
                         &project(1),
                         "Обзор README",
                         SessionState::Unloaded,
@@ -84,9 +101,18 @@ fn now() -> i64 {
         .map_or(0, |since| since.as_secs() as i64)
 }
 
-fn session(id: &str, project: &str, title: &str, state: SessionState) -> RemoteSession {
+fn session(
+    id: &str,
+    agent: &str,
+    agent_name: &str,
+    project: &str,
+    title: &str,
+    state: SessionState,
+) -> RemoteSession {
     RemoteSession {
         id: id.into(),
+        agent: agent.into(),
+        agent_name: agent_name.into(),
         project: project.into(),
         title: title.into(),
         state,
@@ -96,7 +122,48 @@ fn session(id: &str, project: &str, title: &str, state: SessionState) -> RemoteS
         updated: now() - 600,
         request: None,
         unseen: false,
+        context: Some(RemoteContext {
+            used: 68_000,
+            max: 200_000,
+            percent: 34,
+        }),
+        model: Some(if agent == "gemini" {
+            "Gemini 4".into()
+        } else {
+            "Claude Sonnet".into()
+        }),
     }
+}
+
+pub(crate) fn handle_agents(call: AgentsCall, reply: Sender<AgentsReply>) {
+    let list = vec![
+        AgentInfo {
+            id: "claude".into(),
+            name: "Claude".into(),
+            full_name: "Claude Code".into(),
+            icon: "claude".into(),
+            enabled: true,
+            ready: true,
+            is_default: true,
+            supports_limits: true,
+        },
+        AgentInfo {
+            id: "gemini".into(),
+            name: "Gemini".into(),
+            full_name: "Google Gemini".into(),
+            icon: "gemini".into(),
+            enabled: true,
+            ready: true,
+            is_default: false,
+            supports_limits: true,
+        },
+    ];
+    let answer = match call {
+        AgentsCall::Default => AgentsReply::Default(list.into_iter().next()),
+        AgentsCall::List => AgentsReply::List(list),
+        AgentsCall::OpenSettings => AgentsReply::Done,
+    };
+    let _ = reply.send(answer);
 }
 
 /// Changes a session and tells the watchers.
@@ -110,7 +177,7 @@ fn update(id: &str, change: impl FnOnce(&mut RemoteSession)) {
         session.updated = now();
         session.clone()
     };
-    broadcast(RemoteEvent::Session(changed));
+    broadcast(RemoteEvent::Session(Box::new(changed)));
 }
 
 pub(crate) fn handle(plugin: &str, call: RemoteCall, reply: Sender<RemoteReply>, cx: &mut App) {
@@ -199,6 +266,7 @@ pub(crate) fn handle(plugin: &str, call: RemoteCall, reply: Sender<RemoteReply>,
                     failed: true,
                     text: "Прервано.".into(),
                     seconds: 3,
+                    context: None,
                 },
             });
             RemoteReply::Done
@@ -237,8 +305,16 @@ pub(crate) fn handle(plugin: &str, call: RemoteCall, reply: Sender<RemoteReply>,
                 let mut fake = fake().lock().unwrap();
                 let id = format!("fake-{}", fake.next);
                 fake.next += 1;
+                let agent_id = spec.agent.as_deref().unwrap_or("claude");
+                let agent_name = if agent_id == "gemini" {
+                    "Gemini"
+                } else {
+                    "Claude"
+                };
                 let mut new = session(
                     &id,
+                    agent_id,
+                    agent_name,
                     &spec.project,
                     spec.title.as_deref().unwrap_or("Новая сессия"),
                     SessionState::Idle,
@@ -270,18 +346,53 @@ pub(crate) fn handle(plugin: &str, call: RemoteCall, reply: Sender<RemoteReply>,
             update(&session, |session| session.unseen = false);
             RemoteReply::Done
         }
-        RemoteCall::Limits => RemoteReply::Limits(limits(37)),
-        RemoteCall::Region { again } => {
+        RemoteCall::Limits { agent } => {
+            let id = agent.as_deref().unwrap_or("claude");
+            RemoteReply::Limits(limits_for(id, if id == "gemini" { 9 } else { 37 }))
+        }
+        RemoteCall::AllLimits => {
+            RemoteReply::AllLimits(vec![limits_for("claude", 37), limits_for("gemini", 9)])
+        }
+        RemoteCall::Region { agent, again } => {
+            let id = agent.unwrap_or_else(|| "claude".into());
+            let name = if id == "gemini" { "Gemini" } else { "Claude" }.to_string();
             if again {
-                broadcast(RemoteEvent::Region(RegionState::Checking));
-                play(|| {
+                broadcast(RemoteEvent::Region(AgentRegion {
+                    agent: id.clone(),
+                    agent_name: name.clone(),
+                    state: RegionState::Checking,
+                }));
+                play(move || {
                     pause(800);
-                    broadcast(RemoteEvent::Region(RegionState::Allowed));
+                    broadcast(RemoteEvent::Region(AgentRegion {
+                        agent: id,
+                        agent_name: name,
+                        state: RegionState::Allowed,
+                    }));
                 });
                 RemoteReply::Region(RegionState::Checking)
             } else {
                 RemoteReply::Region(RegionState::Allowed)
             }
+        }
+        RemoteCall::AllRegions { again } => {
+            let state = if again {
+                RegionState::Checking
+            } else {
+                RegionState::Allowed
+            };
+            RemoteReply::AllRegions(vec![
+                AgentRegion {
+                    agent: "claude".into(),
+                    agent_name: "Claude".into(),
+                    state: state.clone(),
+                },
+                AgentRegion {
+                    agent: "gemini".into(),
+                    agent_name: "Gemini".into(),
+                    state,
+                },
+            ])
         }
         RemoteCall::Projects => RemoteReply::Projects(
             [0, 1]
@@ -317,11 +428,19 @@ fn known(session: &str) -> bool {
         .any(|known| known.id == session)
 }
 
-fn limits(five_hour: u8) -> Limits {
+fn limits_for(agent: &str, five_hour: u8) -> Limits {
+    let agent_name = if agent == "gemini" {
+        "Gemini"
+    } else {
+        "Claude"
+    };
     Limits {
+        agent: agent.into(),
+        agent_name: agent_name.into(),
         five_hour: Some((five_hour, now() + 2 * 3600)),
         seven_day: Some((12, now() + 3 * 86400)),
         rejected: false,
+        groups: Vec::new(),
     }
 }
 
@@ -479,6 +598,11 @@ fn end_turn(session: &str, turn: u32, text: &str, seconds: u32) {
             failed: false,
             text: text.into(),
             seconds,
+            context: Some(RemoteContext {
+                used: 68_000,
+                max: 200_000,
+                percent: 34,
+            }),
         },
     });
     update(session, |known| {
@@ -486,5 +610,5 @@ fn end_turn(session: &str, turn: u32, text: &str, seconds: u32) {
         known.activity.clear();
         known.unseen = true;
     });
-    broadcast(RemoteEvent::Limits(limits(41)));
+    broadcast(RemoteEvent::Limits(limits_for("claude", 41)));
 }

@@ -90,6 +90,28 @@ impl Problem {
     }
 }
 
+/// Substitutes `{agent}` in a plugin manifest title or description with the active default
+/// agent's short name (`"Gemini"`, `"Claude"`), or a localized generic fallback (`"an agent"` /
+/// `"агентом"`) when no agent is enabled.
+pub fn substitute_agent(text: &str, cx: &App) -> String {
+    if !text.contains("{agent}") {
+        return text.to_string();
+    }
+    let name = crate::agent_registry::default_agent_name(cx);
+    substitute_agent_name(text, name.as_deref())
+}
+
+/// Pure helper for [`substitute_agent`].
+pub fn substitute_agent_name(text: &str, agent: Option<&str>) -> String {
+    if !text.contains("{agent}") {
+        return text.to_string();
+    }
+    match agent {
+        Some(name) => text.replace("{agent}", name),
+        None => text.replace("{agent}", tr("an agent")),
+    }
+}
+
 /// The ready requests of the menus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ask {
@@ -559,5 +581,21 @@ mod tests {
             "@\"My Notes.md\""
         );
         assert_eq!(shorten("abcdef", 4), "abc…");
+    }
+
+    #[test]
+    fn substitutes_agent_placeholder_or_falls_back() {
+        assert_eq!(
+            substitute_agent_name("Discuss Task with {agent}", Some("Gemini")),
+            "Discuss Task with Gemini"
+        );
+        assert_eq!(
+            substitute_agent_name("Discuss Task with {agent}", None),
+            "Discuss Task with an agent"
+        );
+        assert_eq!(
+            substitute_agent_name("Plain title", Some("Claude")),
+            "Plain title"
+        );
     }
 }

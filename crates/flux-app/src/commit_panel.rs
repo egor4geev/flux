@@ -2390,7 +2390,7 @@ impl CommitPanel {
     ) {
         let notification =
             Notification::error(trf("{0} couldn't write the commit message", &[&agent_name]))
-                .body(refusal.message())
+                .body(refusal.message_for(agent_name))
                 .action(tr("Check Again"), crate::region_guard::CheckCountry);
         self.git.update(cx, |git, cx| git.notify(notification, cx));
         cx.notify();

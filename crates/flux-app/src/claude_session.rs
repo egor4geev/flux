@@ -1256,12 +1256,27 @@ impl ClaudeSession {
                 tool_use_id,
             } => {
                 if self.plugin_tools.tool(tool).is_some() {
+                    let resolved_id = tool_use_id.clone().or_else(|| {
+                        // ACP's stdio MCP bridge does not receive ACP's `toolCallId`: match the
+                        // latest running/waiting tool entry for this Flux MCP tool so plugin step
+                        // summaries, excerpts, and confirmation cards attach to the right step.
+                        self.model.entries.iter().rev().find_map(|entry| {
+                            if let EntryKind::Tool(t) = &entry.kind
+                                && matches!(t.state, ToolState::Running | ToolState::Waiting)
+                                && flux_agent::mcp::flux_tool(&t.name) == Some(tool.as_str())
+                            {
+                                Some(t.tool_use_id.clone())
+                            } else {
+                                None
+                            }
+                        })
+                    });
                     let session = cx.weak_entity();
                     let started = self.plugin_tools.start_call(
                         request_id,
                         tool,
                         arguments.clone(),
-                        tool_use_id.clone(),
+                        resolved_id,
                         session,
                         cx,
                     );
