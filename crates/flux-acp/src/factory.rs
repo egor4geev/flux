@@ -43,6 +43,8 @@ pub const GEMINI_AGENT_ID: &str = "gemini";
 
 const INIT_TIMEOUT: Duration = Duration::from_secs(20);
 const RPC_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a finished prompt waits for the event loop to take in the text sent before its answer.
+const PROMPT_BARRIER_WAIT: Duration = Duration::from_secs(2);
 const LOAD_TIMEOUT: Duration = Duration::from_secs(30);
 const ASK_TIMEOUT: Duration = Duration::from_secs(60);
 /// Minimum interval between automatic `agy -p /usage` refreshes inside a live session.
@@ -522,6 +524,9 @@ impl AgentFactory for AcpFactory {
                                     events_tx.unbounded_send(AgentEvent::Exited { code, stderr });
                                 break;
                             }
+                            ProcessEvent::Barrier(done) => {
+                                let _ = done.send(());
+                            }
                         }
                     }
                 })
@@ -775,6 +780,9 @@ impl AgentFactory for AcpFactory {
                             }
                         }
                         ProcessEvent::Exited { .. } => break,
+                        ProcessEvent::Barrier(done) => {
+                            let _ = done.send(());
+                        }
                         _ => {}
                     }
                 }
@@ -1393,6 +1401,7 @@ fn dispatch_prompt(
         state: MessageLifecycle::Started,
     });
 
+    let process = process.clone();
     let state = state.clone();
     let events_tx = events_tx.clone();
     let cli_path = cli_path.to_path_buf();
@@ -1405,6 +1414,9 @@ fn dispatch_prompt(
                 Ok(Err(rpc)) => Err(rpc.to_string()),
                 Err(_) => Err("ACP process closed before finishing the turn".into()),
             };
+            // The turn's last text, sent right before this answer, is still on its way through the
+            // event loop: the turn ends after it.
+            process.barrier(PROMPT_BARRIER_WAIT);
             let lifecycle = match &outcome {
                 Ok(done) if done.stop_reason == "cancelled" => MessageLifecycle::Cancelled,
                 _ => MessageLifecycle::Completed,

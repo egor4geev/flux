@@ -65,6 +65,9 @@ pub enum ProcessEvent {
         code: Option<i32>,
         stderr: Vec<String>,
     },
+    /// A mark the event loop answers once it has handled everything queued before it
+    /// ([`AcpProcess::barrier`]).
+    Barrier(std::sync::mpsc::Sender<()>),
 }
 
 /// Launch parameters for an ACP subprocess.
@@ -87,6 +90,8 @@ pub struct AcpProcess {
     pending: Arc<Mutex<PendingMap>>,
     next_id: AtomicU64,
     closed: AtomicBool,
+    /// The event loop's queue, for [`Self::barrier`].
+    events: mpsc::UnboundedSender<ProcessEvent>,
 }
 
 impl AcpProcess {
@@ -136,6 +141,7 @@ impl AcpProcess {
             pending: pending.clone(),
             next_id: AtomicU64::new(1),
             closed: AtomicBool::new(false),
+            events: events_tx.clone(),
         });
 
         // Drain stderr on its own thread so the child never blocks on a full pipe.
@@ -215,6 +221,23 @@ impl AcpProcess {
     ) -> Result<(u64, oneshot::Receiver<Result<Value, RpcError>>), AgentError> {
         let id = self.next_request_id();
         self.request_with_id(id, method, params).map(|rx| (id, rx))
+    }
+
+    /// Waits until the event loop has handled every event queued before this call, at most
+    /// `timeout`; `false` when it didn't answer (no loop, or a slow one). A response skips the
+    /// loop — its waiter gets it straight from the reader — while the notifications the agent sent
+    /// before it are still queued there: `agy` streams a turn's last text right before it answers
+    /// `session/prompt`, and the turn mustn't end before that text is in.
+    pub fn barrier(&self, timeout: Duration) -> bool {
+        let (done, handled) = std::sync::mpsc::channel();
+        if self
+            .events
+            .unbounded_send(ProcessEvent::Barrier(done))
+            .is_err()
+        {
+            return false;
+        }
+        handled.recv_timeout(timeout).is_ok()
     }
 
     /// A fresh request id, for a caller that records the request before it goes out
