@@ -1117,6 +1117,9 @@ In `flux-plugin.toml`, **`{agent}`** in command titles, menu items, settings lab
 tool titles, and `[[agent-actions]]` titles is substituted automatically by Flux with the default
 agent's short name (e.g. `"Discuss Task with {agent}"` → `"Discuss Task with Gemini"`, or
 `"Discuss Task with an agent"` / `"Обсудить задачу с агентом"` when no agent is enabled).
+Agent names don't change form, but the fallback does: in Russian it is «агентом», which reads right
+only after «с» («с агентом»). Word other translations so that `{agent}` follows «с», or build the
+title in the plugin from `agents::default()` instead.
 
 ### Opening sessions (`agent`), `type = "agent"` settings, and `[[agent-actions]]`
 

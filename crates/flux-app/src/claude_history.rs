@@ -339,6 +339,11 @@ impl PickerDelegate for HistoryDelegate {
         let Some(saved) = self.session(index).cloned() else {
             return;
         };
+        // The session's own agent deletes it: the history lists every enabled agent's sessions,
+        // and the store's factory is the default agent's.
+        let Some(factory) = crate::agent_registry::factory(saved.agent_id.as_str(), cx) else {
+            return;
+        };
         let session = self
             .store
             .read(cx)
@@ -358,14 +363,12 @@ impl PickerDelegate for HistoryDelegate {
         };
         let answer = dialog.show(window, cx);
         let store = self.store.clone();
-        let (factory, cwd, agent_settings) = {
-            let store = store.read(cx);
-            let factory = store.factory().clone();
-            let cwd = store.root().map(Path::to_path_buf).unwrap_or_default();
-            let agent_settings =
-                crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
-            (factory, cwd, agent_settings)
-        };
+        let cwd = store
+            .read(cx)
+            .root()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        let agent_settings = crate::agent_registry::agent_settings(saved.agent_id.as_str(), cx);
         cx.spawn_in(window, async move |picker, cx| {
             let confirmed = answer.await == Some(0);
             if confirmed {

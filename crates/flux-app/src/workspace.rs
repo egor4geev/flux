@@ -1740,6 +1740,16 @@ impl Workspace {
         });
     }
 
+    /// Closes the notifications `stale` picks (what they told is over).
+    pub(crate) fn dismiss_notifications_where(
+        &mut self,
+        stale: impl Fn(&crate::notifications::Notification) -> bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.notification_center
+            .update(cx, |center, cx| center.expire_where(stale, cx));
+    }
+
     /// A notification: to the journal and, as its group's display says, a card in the corner.
     pub(crate) fn notify(
         &mut self,
@@ -8488,18 +8498,22 @@ impl Workspace {
             ClaudeConsoleEvent::OpenInTerminal(target) => match target {
                 SessionRef::Live(session) => self.session_in_terminal(session.clone(), window, cx),
                 SessionRef::Saved(saved) => {
+                    // The session's own agent resumes it, not the default one.
+                    let agent_id = saved.agent_id.as_str();
                     let store = self.claude.read(cx);
-                    if store.cli().executable().is_some() {
-                        let factory = store.factory().clone();
+                    let found = store
+                        .agent_state(agent_id)
+                        .is_some_and(|state| state.cli.executable().is_some());
+                    if let Some(factory) =
+                        crate::agent_registry::factory(agent_id, cx).filter(|_| found)
+                    {
                         let cwd = store.root().map(Path::to_path_buf).unwrap_or_default();
-                        let settings = crate::agent_registry::agent_settings(
-                            factory.descriptor().id.as_str(),
-                            cx,
-                        );
+                        let settings = crate::agent_registry::agent_settings(agent_id, cx);
                         if let Some(cmd) =
                             factory.terminal_resume_command(&settings, &cwd, Some(&saved.id))
                         {
                             self.claude_in_terminal(
+                                factory,
                                 claude::format_terminal_command(&cmd),
                                 window,
                                 cx,
@@ -8776,7 +8790,7 @@ impl Workspace {
             })
             .or_else(|| self.tabs.iter().find_map(|tab| tab.item.claude().cloned()));
         let Some(chat) = chat else {
-            if self.claude.read(cx).is_ready() {
+            if self.claude.read(cx).is_ready(cx) {
                 self.claude_pending_mention = Some(text);
             }
             return self.new_claude_session(window, cx);
@@ -9082,9 +9096,6 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.claude.read(cx).cli().executable().is_none() {
-            return;
-        }
         let (factory, cwd, id) = {
             let session = session.read(cx);
             (
@@ -9093,7 +9104,16 @@ impl Workspace {
                 session.session_id().map(str::to_string),
             )
         };
-        let settings = crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
+        let agent_id = factory.descriptor().id.as_str();
+        let found = self
+            .claude
+            .read(cx)
+            .agent_state(agent_id)
+            .is_some_and(|state| state.cli.executable().is_some());
+        if !found {
+            return;
+        }
+        let settings = crate::agent_registry::agent_settings(agent_id, cx);
         let Some(cmd) = factory.terminal_resume_command(&settings, &cwd, id.as_deref()) else {
             return;
         };
@@ -9103,7 +9123,7 @@ impl Workspace {
         });
         self.claude.update(cx, |_, cx| cx.notify());
         let command = claude::format_terminal_command(&cmd);
-        self.claude_in_terminal(command, window, cx);
+        self.claude_in_terminal(factory, command, window, cx);
     }
 
     /// "Sign In": `claude auth login` in a new terminal (it opens the browser); Flux checks the
@@ -9144,10 +9164,15 @@ impl Workspace {
         );
     }
 
-    /// Runs a session's terminal CLI once the country check allows it (part «Флаг страны»);
-    /// blocked — a notification says why.
-    fn claude_in_terminal(&mut self, command: String, window: &mut Window, cx: &mut Context<Self>) {
-        let factory = self.claude.read(cx).factory().clone();
+    /// Runs a session's terminal CLI once the country check of its agent (`factory`) allows it
+    /// (part «Флаг страны»); blocked — a notification says why.
+    fn claude_in_terminal(
+        &mut self,
+        factory: std::sync::Arc<dyn flux_agent::AgentFactory>,
+        command: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let agent_name = factory.descriptor().name.clone();
         let this = cx.weak_entity();
         let handle = window.window_handle();

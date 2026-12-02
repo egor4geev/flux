@@ -396,7 +396,8 @@ impl ClaudeStep {
                 tr("Needs Git for Windows").to_string(),
                 String::new(),
             ),
-            CliState::Failed(err) => (ui.error, err.clone(), String::new()),
+            // Flux's words first; the agent's own (English, technical) on the second line.
+            CliState::Failed(err) => (ui.error, tr("Doesn't respond").to_string(), err.clone()),
         };
 
         let (acct_dot, acct_text, acct_color) = match &runtime.cli {

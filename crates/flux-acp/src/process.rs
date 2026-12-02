@@ -144,8 +144,7 @@ impl AcpProcess {
             thread::Builder::new()
                 .name("acp-stderr".into())
                 .spawn(move || {
-                    let reader = BufReader::new(pipe);
-                    for line in reader.lines().map_while(Result::ok) {
+                    for line in lossy_lines(BufReader::new(pipe)) {
                         let trimmed = line.trim_end().to_string();
                         if trimmed.is_empty() {
                             continue;
@@ -169,8 +168,7 @@ impl AcpProcess {
             thread::Builder::new()
                 .name("acp-stdout".into())
                 .spawn(move || {
-                    let reader = BufReader::new(stdout);
-                    for line in reader.lines().map_while(Result::ok) {
+                    for line in lossy_lines(BufReader::new(stdout)) {
                         let line = line.trim();
                         if line.is_empty() || !line.starts_with('{') {
                             continue;
@@ -215,7 +213,24 @@ impl AcpProcess {
         method: &str,
         params: Value,
     ) -> Result<(u64, oneshot::Receiver<Result<Value, RpcError>>), AgentError> {
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let id = self.next_request_id();
+        self.request_with_id(id, method, params).map(|rx| (id, rx))
+    }
+
+    /// A fresh request id, for a caller that records the request before it goes out
+    /// ([`Self::request_with_id`]): the reply can come before `request` would return.
+    pub fn next_request_id(&self) -> u64 {
+        self.next_id.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// Sends a JSON-RPC request under `id` ([`Self::next_request_id`]) and returns the receiver of
+    /// its response.
+    pub fn request_with_id(
+        &self,
+        id: u64,
+        method: &str,
+        params: Value,
+    ) -> Result<oneshot::Receiver<Result<Value, RpcError>>, AgentError> {
         let (tx, rx) = oneshot::channel();
         lock(&self.pending).insert(id, tx);
         let frame = json!({
@@ -228,7 +243,7 @@ impl AcpProcess {
             lock(&self.pending).remove(&id);
             return Err(err);
         }
-        Ok((id, rx))
+        Ok(rx)
     }
 
     /// Sends a JSON-RPC request and waits synchronously up to `timeout`.
@@ -286,8 +301,13 @@ impl AcpProcess {
         if self.closed.swap(true, Ordering::SeqCst) {
             return;
         }
-        // Dropping stdin signals EOF to the ACP server.
-        lock(&self.stdin).take();
+        // Dropping stdin signals EOF to the ACP server — unless a write holds it, stuck on a full
+        // pipe the server doesn't read: then the kill below ends the write as well.
+        match self.stdin.try_lock() {
+            Ok(mut stdin) => drop(stdin.take()),
+            Err(std::sync::TryLockError::Poisoned(stdin)) => drop(stdin.into_inner().take()),
+            Err(std::sync::TryLockError::WouldBlock) => {}
+        }
         // Give the server a brief moment to exit cleanly before terminating.
         let deadline = Instant::now() + Duration::from_millis(500);
         loop {
@@ -296,7 +316,7 @@ impl AcpProcess {
                 Some(child) => match child.try_wait() {
                     Ok(Some(_)) => {
                         *guard = None;
-                        return;
+                        break;
                     }
                     Ok(None) if Instant::now() < deadline => {
                         drop(guard);
@@ -306,29 +326,46 @@ impl AcpProcess {
                         let _ = child.kill();
                         let _ = child.wait();
                         *guard = None;
-                        return;
+                        break;
                     }
                 },
-                None => return,
+                None => break,
             }
         }
+        lock(&self.stdin).take();
     }
 
-    /// Immediately kills the subprocess (used by country guard blocks and cancellation).
+    /// Immediately kills the subprocess (used by country guard blocks and cancellation). The child
+    /// goes first: a write stuck on a full pipe holds stdin's lock until the child is gone.
     pub fn kill(&self) {
         self.closed.store(true, Ordering::SeqCst);
-        lock(&self.stdin).take();
         if let Some(mut child) = lock(&self.child).take() {
             let _ = child.kill();
             let _ = child.wait();
         }
+        lock(&self.stdin).take();
     }
 
+    /// Waits for the child's exit (stdout closed) without holding its lock, so that `kill()` and
+    /// `close()` can still end a child that closed stdout but runs on; `None` — they took it.
     fn wait_exit(&self) -> Option<i32> {
-        let mut guard = lock(&self.child);
-        guard
-            .take()
-            .and_then(|mut child| child.wait().ok().and_then(|status| status.code()))
+        loop {
+            {
+                let mut guard = lock(&self.child);
+                match guard.as_mut()?.try_wait() {
+                    Ok(Some(status)) => {
+                        *guard = None;
+                        return status.code();
+                    }
+                    Ok(None) => {}
+                    Err(_) => {
+                        *guard = None;
+                        return None;
+                    }
+                }
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
     }
 
     fn write_json(&self, value: &Value) -> Result<(), AgentError> {
@@ -422,6 +459,19 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|err| err.into_inner())
 }
 
+/// A pipe's lines until it closes. Bytes that aren't UTF-8 read as U+FFFD rather than end the
+/// reading: a reader that stops leaves the child blocked on a full pipe.
+fn lossy_lines(mut reader: impl BufRead) -> impl Iterator<Item = String> {
+    let mut line = Vec::new();
+    std::iter::from_fn(move || {
+        line.clear();
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => None,
+            Ok(_) => Some(String::from_utf8_lossy(&line).into_owned()),
+        }
+    })
+}
+
 /// Ensures `cwd` is an existing directory before passing it to `Command::current_dir`.
 pub(crate) fn safe_cwd(cwd: &Path) -> PathBuf {
     if cwd.is_dir() {
@@ -434,6 +484,13 @@ pub(crate) fn safe_cwd(cwd: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_that_isnt_utf8_doesnt_end_the_reading() {
+        let pipe: &[u8] = b"{\"a\":1}\n\xff\xfe broken\nlast";
+        let lines: Vec<String> = lossy_lines(pipe).collect();
+        assert_eq!(lines, ["{\"a\":1}\n", "\u{fffd}\u{fffd} broken\n", "last"]);
+    }
 
     #[test]
     fn rpc_error_detects_auth_required() {

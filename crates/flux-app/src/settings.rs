@@ -1216,8 +1216,9 @@ fn parse_value(value: &Value) -> Settings {
     settings
 }
 
-/// The keys of `raw` that the struct doesn't write (`known`): top-level ones, and those inside the
-/// objects both have (`appearance.something_new`).
+/// The keys of `raw` that the struct doesn't write (`known`): top-level ones, those inside the
+/// objects both have (`appearance.something_new`), and those inside each agent's entry
+/// (`agents.gemini.something_new`).
 fn unknown_keys(raw: &Value, known: &Value) -> serde_json::Map<String, Value> {
     let (Some(raw), Some(known)) = (raw.as_object(), known.as_object()) else {
         return serde_json::Map::new();
@@ -1229,11 +1230,14 @@ fn unknown_keys(raw: &Value, known: &Value) -> serde_json::Map<String, Value> {
                 unknown.insert(key.clone(), value.clone());
             }
             (Some(Value::Object(known)), Value::Object(value)) => {
-                let inner: serde_json::Map<String, Value> = value
+                let mut inner: serde_json::Map<String, Value> = value
                     .iter()
                     .filter(|(key, _)| !known.contains_key(*key))
                     .map(|(key, value)| (key.clone(), value.clone()))
                     .collect();
+                if key == "agents" {
+                    inner.extend(unknown_agent_keys(value, known));
+                }
                 if !inner.is_empty() {
                     unknown.insert(key.clone(), Value::Object(inner));
                 }
@@ -1244,7 +1248,31 @@ fn unknown_keys(raw: &Value, known: &Value) -> serde_json::Map<String, Value> {
     unknown
 }
 
-/// Puts the kept unknown keys back among those the struct writes.
+/// The unknown keys inside each `agents.<id>` entry, by agent id. A legacy key Flux has read and
+/// writes anew under its own name isn't kept: it would come back over the new one.
+fn unknown_agent_keys(
+    raw: &serde_json::Map<String, Value>,
+    known: &serde_json::Map<String, Value>,
+) -> serde_json::Map<String, Value> {
+    const READ_AS_OTHERS: &[&str] = &["permission_mode"];
+    raw.iter()
+        .filter_map(|(id, entry)| {
+            let (Some(Value::Object(known)), Value::Object(entry)) = (known.get(id), entry) else {
+                return None;
+            };
+            let kept: serde_json::Map<String, Value> = entry
+                .iter()
+                .filter(|(key, _)| {
+                    !known.contains_key(*key) && !READ_AS_OTHERS.contains(&key.as_str())
+                })
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect();
+            (!kept.is_empty()).then(|| (id.clone(), Value::Object(kept)))
+        })
+        .collect()
+}
+
+/// Puts the kept unknown keys back among those the struct writes, objects into objects.
 fn restore_unknown(value: &mut Value, unknown: &serde_json::Map<String, Value>) {
     let Some(object) = value.as_object_mut() else {
         return;
@@ -1254,11 +1282,7 @@ fn restore_unknown(value: &mut Value, unknown: &serde_json::Map<String, Value>) 
             (None, _) => {
                 object.insert(key.clone(), kept.clone());
             }
-            (Some(Value::Object(inner)), Value::Object(kept)) => {
-                for (key, value) in kept {
-                    inner.entry(key.clone()).or_insert_with(|| value.clone());
-                }
-            }
+            (Some(inner @ Value::Object(_)), Value::Object(kept)) => restore_unknown(inner, kept),
             _ => {}
         }
     }
@@ -1386,6 +1410,29 @@ fn parse_claude(value: &Value) -> ClaudeSettings {
             .unwrap_or(defaults.blocked_countries),
         proxy: parse_proxy(&value["proxy"]),
     }
+}
+
+/// Whether `url` is a proxy address an agent and the country check can use: `http`, `https`,
+/// `socks4`, `socks4a`, `socks5` or `socks5h`, `://`, a host (with `user:password@` if any) and,
+/// if any, a port 1–65535.
+pub fn proxy_url_valid(url: &str) -> bool {
+    const SCHEMES: &[&str] = &["http", "https", "socks4", "socks4a", "socks5", "socks5h"];
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return false;
+    };
+    if !SCHEMES.contains(&scheme.to_ascii_lowercase().as_str()) {
+        return false;
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host_port = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    let (host, port) = match host_port.rsplit_once(':') {
+        // An IPv6 address keeps its colons inside the brackets.
+        Some((host, port)) if !port.contains(']') => (host, Some(port)),
+        _ => (host_port, None),
+    };
+    !host.is_empty() && port.is_none_or(|port| port.parse::<u16>().is_ok_and(|port| port > 0))
 }
 
 fn parse_proxy(value: &Value) -> flux_agent::ProxyConfig {
@@ -1667,6 +1714,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn proxy_addresses_are_told_from_half_typed_ones() {
+        for url in [
+            "http://127.0.0.1:7890",
+            "socks5://user:pass@proxy.local:1080",
+            "HTTPS://proxy.example.com",
+            "http://[::1]:8080/",
+        ] {
+            assert!(proxy_url_valid(url), "{url}");
+        }
+        for url in [
+            "",
+            "127.0.0.1:7890",
+            "http://",
+            "http://127.0.0.1:",
+            "http://127.0.0.1:99999",
+            "ftp://proxy:21",
+            "System",
+        ] {
+            assert!(!proxy_url_valid(url), "{url}");
+        }
+    }
+
+    #[test]
     fn settings_round_trip_through_the_file() {
         let off = Settings {
             auto_install_servers: false,
@@ -1798,6 +1868,44 @@ mod tests {
             store_path_for(Some("/tmp/s.json".into()), true, home),
             Some(PathBuf::from("/tmp/s.json"))
         );
+    }
+
+    #[test]
+    fn keys_a_newer_flux_wrote_into_an_agent_are_kept() {
+        let text = r#"{
+            "agents": {
+                "default": "gemini",
+                "later_shared": 1,
+                "gemini": { "enabled": false, "sandbox": { "on": true }, "custom": { "k": 2 } },
+                "claude": { "permission_mode": "plan" }
+            }
+        }"#;
+        let mut settings = parse_file(text).unwrap();
+        assert!(!settings.agents.overrides["gemini"].enabled);
+        assert_eq!(
+            settings.agents.overrides["claude"].mode.as_deref(),
+            Some("plan")
+        );
+        // Flux changes what it knows; the agent's unknown keys are written back as they were.
+        if let Some(gemini) = settings.agents.overrides.get_mut("gemini") {
+            gemini.model = Some("fast".to_string());
+        }
+        if let Some(claude) = settings.agents.overrides.get_mut("claude") {
+            claude.mode = None;
+        }
+        let written: Value = serde_json::from_str(&to_json(&settings)).unwrap();
+        let gemini = &written["agents"]["gemini"];
+        assert_eq!(gemini["sandbox"], json!({ "on": true }));
+        assert_eq!(gemini["enabled"], json!(false));
+        assert_eq!(gemini["model"], json!("fast"));
+        assert_eq!(gemini["custom"], json!({ "k": 2 }));
+        assert_eq!(written["agents"]["later_shared"], json!(1));
+        // A legacy key read as `mode` isn't kept: a cleared mode stays cleared.
+        assert_eq!(written["agents"]["claude"].get("permission_mode"), None);
+        let reread = parse_file(&to_json(&settings)).unwrap();
+        assert_eq!(reread.agents.overrides["claude"].mode, None);
+        // And the round trip is stable.
+        assert_eq!(reread, settings);
     }
 
     #[test]

@@ -1705,7 +1705,9 @@ impl PluginStore {
         }
         self.tool_windows.retain(|tool| !gone.contains(&tool.key));
         for spec in &manifest.tool_windows {
-            let title: SharedString = self.plugins[index].tr(&spec.title).to_string().into();
+            let title: SharedString =
+                crate::claude_actions::substitute_agent(self.plugins[index].tr(&spec.title), cx)
+                    .into();
             let icon = spec
                 .icon
                 .as_deref()
@@ -2273,7 +2275,7 @@ impl PluginStore {
                         .tool_windows
                         .iter()
                         .find(|tool| tool.id == declared)
-                        .map(|tool| state.tr(&tool.title).to_string())
+                        .map(|tool| crate::claude_actions::substitute_agent(state.tr(&tool.title), cx))
                         .unwrap_or_default()
                         .into(),
                     title => title.to_string().into(),

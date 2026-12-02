@@ -1511,11 +1511,14 @@ impl CommitPanel {
             return;
         }
         let created = targets.iter().any(|target| target.original.is_none());
-        let agent_name = targets
+        // The session's agent names the changes (a selected file's session is one of the groups).
+        let Some(agent_name) = targets
             .first()
             .and_then(|t| self.claude_groups.agent(t.session))
             .map(|(_, name)| name.to_string())
-            .unwrap_or_else(|| tr("agent").to_string());
+        else {
+            return;
+        };
         let question = match targets.as_slice() {
             [target] => trf(
                 "Roll back {0}'s changes in “{1}”?",
@@ -1949,11 +1952,12 @@ impl CommitPanel {
             self.selected_row().map(|row| &row.key),
             Some(RowKey::Group(..))
         );
+        // The session's agent names the rollback; without one (a session that left the groups)
+        // the entry isn't there.
         let agent_name = self
             .claude_groups
             .agent(session)
-            .map(|(_, name)| name.to_string())
-            .unwrap_or_else(|| tr("agent").to_string());
+            .map(|(_, name)| name.to_string());
         let menu = cx.new(|cx| {
             ContextMenu::new(window, cx)
                 .entry_if(file.is_some(), tr("Show Diff"), ShowDiff)
@@ -1965,11 +1969,18 @@ impl CommitPanel {
                     JumpToSource,
                 )
                 .separator()
-                .entry(
+                .entry_if(
+                    agent_name.is_some(),
                     if group {
-                        trf("Rollback All {0} Changes…", &[&agent_name])
+                        trf(
+                            "Rollback All {0} Changes…",
+                            &[&agent_name.as_deref().unwrap_or("")],
+                        )
                     } else {
-                        trf("Rollback to Before {0}…", &[&agent_name])
+                        trf(
+                            "Rollback to Before {0}…",
+                            &[&agent_name.as_deref().unwrap_or("")],
+                        )
                     },
                     Rollback,
                 )
@@ -2225,7 +2236,7 @@ impl CommitPanel {
     /// Whether the default enabled agent can write a commit message.
     fn can_generate(&self, cx: &App) -> bool {
         let store = self.claude.read(cx);
-        claude::enabled(cx) && store.is_ready() && store.factory().capabilities().one_shot_ask
+        claude::enabled(cx) && store.is_ready(cx) && store.factory().capabilities().one_shot_ask
     }
 
     /// "Write with <Agent>": the checked changes as they would be committed (partly checked files

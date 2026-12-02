@@ -183,9 +183,11 @@ pub const WINDOWS_KEYS: &[(&str, &str, &[&str])] = &[
     // A picker's entry: Shift+Delete, as a suggestion is removed on Windows; the picker's input
     // keeps Delete for its text.
     ("picker::DeleteSelected", "cmd-backspace", &["shift-delete"]),
-    // Agents console: ⇧⌘1 (macOS, delivered as cmd-!) → Alt+Shift+1 (Windows); keep legacy ⌘Esc → Ctrl+Alt+C alias.
+    // Agents console: ⇧⌘1 → Alt+Shift+1; ⌘Esc stays as Ctrl+Alt+C. gpui delivers a shifted digit
+    // as its character on both systems (⇧⌘1 comes as cmd-!, Alt+Shift+1 as alt-!), so the
+    // shift-1 binding only gives the label and the `!` one takes the key.
     ("claude::ToggleClaude", "cmd-shift-1", &["alt-shift-1"]),
-    ("claude::ToggleClaude", "cmd-!", &[]),
+    ("claude::ToggleClaude", "cmd-!", &["alt-!"]),
     ("claude::ToggleClaude", "cmd-escape", &["ctrl-alt-c"]),
     // Diff and merge: accept a change (⌃⌘→ / ⌃⌘←). The rule would give Ctrl+→ — a word.
     (
@@ -557,6 +559,13 @@ mod tests {
             ["ctrl-f4", "ctrl-w"]
         );
         assert!(windows("flux::Hide", "cmd-h").is_empty());
+        // Agents: Alt+Shift+1 arrives as alt-! (a shifted digit comes as its character), so the
+        // `!` binding takes the key on Windows as `cmd-!` does on macOS.
+        assert_eq!(
+            windows("claude::ToggleClaude", "cmd-shift-1"),
+            ["alt-shift-1"]
+        );
+        assert_eq!(windows("claude::ToggleClaude", "cmd-!"), ["alt-!"]);
         // The order of the modifiers in the source doesn't matter.
         assert_eq!(
             windows("file_tree::CopyRelativePath", "shift-alt-cmd-c"),

@@ -17,7 +17,7 @@ use std::time::Duration;
 use futures::channel::oneshot;
 use gpui::{App, Entity};
 
-use crate::claude::{ClaudeStore, CliState};
+use crate::claude::ClaudeStore;
 use crate::git::GitStore;
 use crate::workspace::Workspace;
 
@@ -82,9 +82,8 @@ pub(crate) fn project_window(project: &str, reply: Sender<Result<u64, String>>, 
     .detach();
 }
 
-/// The window is ready for a task's action: its repositories found, enabled agents probed.
+/// The window is ready for a task's action: its repositories found, every enabled agent probed —
+/// the action may name any of them (`READY_WAIT` bounds a probe that hangs).
 fn ready(git: &Entity<GitStore>, claude: &Entity<ClaudeStore>, cx: &App) -> bool {
-    !git.read(cx).is_discovering()
-        && (!claude.read(cx).any_enabled_agent_checking(cx)
-            || !matches!(claude.read(cx).cli(), CliState::Checking))
+    !git.read(cx).is_discovering() && !claude.read(cx).any_enabled_agent_checking(cx)
 }

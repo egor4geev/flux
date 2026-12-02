@@ -44,7 +44,7 @@ interactive rebase, and who changed each line right in the gutter.
 
 A native chat for your own **Claude Code** and **Google Gemini** CLIs with your existing accounts — no
 API keys. Sessions from all connected agents live side by side as editor tabs; the **Agents** console
-(<kbd>⌘</kbd><kbd>Esc</kbd>) lists what each one is doing, lets you filter by agent, answer permission
+(<kbd>⇧</kbd><kbd>⌘</kbd><kbd>1</kbd>) lists what each one is doing, lets you filter by agent, answer permission
 prompts and questions without leaving your file, and keeps the project's history. Closing a tab doesn't
 stop an agent. Every edit opens as a diff you accept or trim, and each session's changes gather in its
 own changelist in the Commit window to review, roll back or commit. <kbd>⌥</kbd><kbd>↵</kbd> and the
@@ -115,8 +115,8 @@ Flux for Windows can be built on a Mac too (`rustup target add x86_64-pc-windows
 
 `main` follows the releases; development happens on `pre-release`. Open a folder with
 <kbd>⌘</kbd><kbd>O</kbd> or pick a recent project on the start screen. For coding agents, install
-[Claude Code](https://code.claude.com) or [Gemini CLI](https://github.com/google-gemini/gemini-cli)
-and sign in once.
+[Claude Code](https://code.claude.com) or, for Google Gemini, the
+[Antigravity CLI](https://antigravity.google/docs/cli/reference/) and sign in once.
 
 ## Feedback
 

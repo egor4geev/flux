@@ -128,6 +128,11 @@ impl AcpTranslator {
         self.active_prompts.push((request_id, Instant::now()));
     }
 
+    /// Forgets a prompt recorded before sending that never went out.
+    pub fn forget_prompt(&mut self, request_id: u64) {
+        self.active_prompts.retain(|(id, _)| *id != request_id);
+    }
+
     pub fn has_active_prompts(&self) -> bool {
         !self.active_prompts.is_empty()
     }

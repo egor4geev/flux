@@ -1544,7 +1544,14 @@ impl PluginSettingsPage {
                 let mut agent_options: Vec<(String, String)> = vec![(String::new(), default_label)];
                 for factory in crate::agent_registry::all_factories(cx) {
                     let desc = factory.descriptor();
-                    agent_options.push((desc.id.as_str().to_string(), desc.name.clone()));
+                    let id = desc.id.as_str();
+                    // A turned-off agent stays choosable, but says so: actions pinned to it fail.
+                    let label = if crate::agent_registry::agent_settings(id, cx).enabled {
+                        desc.name.clone()
+                    } else {
+                        trf("{0} (turned off)", &[&desc.name])
+                    };
+                    agent_options.push((id.to_string(), label));
                 }
                 let options =
                     agent_options

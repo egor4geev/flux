@@ -25,7 +25,14 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     ("Always for {0}", "Всегда для {0}"),
     ("{0} (default)", "{0} (основной)"),
-    ("Sign in to {0}", "Войти в {0}"),
+    ("{0} (turned off)", "{0} (выключен)"),
+    ("Sign in to {0}", "Войдите в {0}"),
+    (
+        "{0} is installed, but sign-in is required. Signing in opens the browser.",
+        "{0} установлен, но нужен вход. Вход откроется в браузере.",
+    ),
+    ("5 h: {0}% ({1})", "5 ч: {0}% ({1})"),
+    ("7 days: {0}% ({1})", "7 дней: {0}% ({1})"),
     ("{0} doesn't respond", "{0} не отвечает"),
     // --- Agent notifications & status ---
     ("{0} needs your permission", "{0} ждёт разрешения"),
@@ -175,10 +182,19 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Не удалось откатить изменения {0}",
     ),
     // --- Region status & popover ---
+    (
+        "A shared proxy is checked once; an agent's own proxy is checked separately.",
+        "Общий прокси проверяется один раз; свой прокси агента — отдельно.",
+    ),
     ("blocked", "заблокировано"),
     ("checking…", "проверяем…"),
     ("Check", "Проверить"),
     ("System proxy", "Системный прокси"),
+    ("Custom proxy", "Свой прокси"),
+    (
+        "Not a proxy address: http://host:port or socks5://host:port. The agent keeps its proxy until it's fixed.",
+        "Это не адрес прокси: нужен http://хост:порт или socks5://хост:порт. Пока адрес не исправлен, у агента остаётся прежний прокси.",
+    ),
     ("Direct", "Напрямую"),
     ("check off", "проверка выключена"),
     ("no countries blocked", "стран в списке нет"),
@@ -188,6 +204,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Proxy: {0}", "Прокси: {0}"),
     ("block: {0}", "блок: {0}"),
     ("{0} · allowed", "{0} · разрешено"),
+    ("{0}'s requests are allowed", "Запросы {0} разрешены"),
     ("{0} · blocked", "{0} · заблокировано"),
     ("{0} is available again", "{0} снова доступен"),
     ("{0} is available again · {1}", "{0} снова доступен · {1}"),
@@ -201,9 +218,25 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     ("Flux stopped {0}", "Flux остановил {0}"),
     // --- Settings → Agents ---
+    (
+        "On buttons: “Explain with {0}”, “Reply with {0}”",
+        "На кнопках: «Объяснить с помощью {0}», «Ответить с {0}»",
+    ),
+    (
+        "Stops only {0} sessions and processes.",
+        "Останавливает только сессии и процессы {0}.",
+    ),
+    (
+        "A custom proxy applies to both the agent process and its country check.",
+        "Свой прокси действует и на процесс агента, и на его проверку страны.",
+    ),
+    (
+        "No countries on the list: {0} is blocked only when the country can't be found out.",
+        "Список пуст: {0} блокируется, только когда страну не удаётся определить.",
+    ),
     ("Default agent", "Основной агент"),
     (
-        "No agent enabled — buttons show «Connect an agent…»",
+        "No agent enabled — buttons show “Connect an agent…”",
         "Ни один агент не включён — кнопки покажут «Подключить агента…»",
     ),
     ("Connected Agents", "Подключённые агенты"),
@@ -213,7 +246,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Shared for All Agents", "Общее для всех агентов"),
     (
         "Open edits in a diff tab",
-        "Открывать правки во вкладке diff",
+        "Открывать правки во вкладке диффа",
     ),
     (
         "Show proposed changes side-by-side with the source before accepting",
@@ -272,7 +305,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Additional arguments", "Дополнительные аргументы"),
     (
         "Edits with diff, review & rollback",
-        "Правки с diff, обзором и откатом",
+        "Правки с диффом, обзором и откатом",
     ),
     (
         "Multiple-choice questions & plan",
@@ -287,7 +320,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     (
         "Edit proposed diff before accepting",
-        "Редактирование diff до принятия",
+        "Правка диффа до принятия",
     ),
     ("Live subagent progress", "Живой прогресс субагентов"),
     ("Account: {0}", "Аккаунт: {0}"),
@@ -326,6 +359,13 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Передаёт --dangerously-skip-permissions в agy acp.",
     ),
     // --- Welcome guide: Agents slide, Tour, Finish ---
+    ("Sign in to {0} · {1}", "Вход в {0} · {1}"),
+    ("Install {0} · {1}", "Установка {0} · {1}"),
+    ("Discuss task with {0}", "Обсудить задачу с {0}"),
+    (
+        "No agent connected yet — you can connect one now or later in Settings → Agents.",
+        "Агент пока не подключён — подключите его сейчас или позже в Настройках → Агенты.",
+    ),
     ("Setup · Agents", "Настройка · Агенты"),
     (
         "Connect an agent for coding",
@@ -355,7 +395,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Fix with Agent", "Исправить с агентом"),
     (
         "Open a project folder — Flux finds its git, languages and agent sessions by itself. The guide is always at hand: Help → Welcome Guide, or {0}.",
-        "Откройте папку проекта — Flux сам найдёт его git, языки и сессии агентов. Гид всегда под рукой: «Справка → Гид по Flux» или {0}.",
+        "Откройте папку проекта — Flux сам найдёт в ней git, языки и сессии агентов. Гайд всегда под рукой: Справка → Гайд по Flux или {0}.",
     ),
     // --- Plugin API 0.7 & multi-agent permissions / settings ---
     ("an agent", "агентом"),
@@ -380,6 +420,14 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[
+    (
+        "{n} changed file",
+        [
+            "{n} изменённый файл",
+            "{n} изменённых файла",
+            "{n} изменённых файлов",
+        ],
+    ),
     (
         "{n} new LSP error",
         [

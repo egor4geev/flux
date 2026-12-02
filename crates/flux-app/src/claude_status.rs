@@ -498,6 +498,7 @@ const PHRASE_COMMAND_CHARS: usize = 40;
 /// The phrase of a session from its model; `finished` — when it finished its work out of sight and
 /// the result isn't seen yet: it reads "Done · N files". An idle session seen since has no phrase
 /// (the console tells when it last worked); one that never worked reads "Ready".
+#[cfg(test)]
 pub fn phrase(model: &Session, finished: Option<Instant>) -> Phrase {
     phrase_for(model, "Claude", finished)
 }
@@ -583,12 +584,12 @@ pub fn phrase_for(model: &Session, agent_name: &str, finished: Option<Instant>) 
 }
 
 /// What a session does now in one line, as the console's row says it but without its clock (the
-/// hub of remote work, API 0.6: the line changes only when the work does); empty when nothing
-/// runs.
-pub(crate) fn activity(model: &Session) -> String {
+/// hub of remote work, API 0.6: the line changes only when the work does), naming the session's
+/// own agent ("Gemini wants to run a command"); empty when nothing runs.
+pub(crate) fn activity(model: &Session, agent_name: &str) -> String {
     match glance(model).state {
         GlanceState::Working => doing(model),
-        GlanceState::Waiting | GlanceState::Starting => phrase(model, None).text,
+        GlanceState::Waiting | GlanceState::Starting => phrase_for(model, agent_name, None).text,
         GlanceState::Idle | GlanceState::Failed | GlanceState::Stopped => String::new(),
     }
 }
@@ -775,6 +776,31 @@ mod tests {
                 task: None,
             })),
         }
+    }
+
+    /// The hub tells plugins what a waiting session asks in the words of its own agent: a Gemini
+    /// session read "Claude wants to run a command" before.
+    #[test]
+    fn a_waiting_session_names_its_own_agent() {
+        let mut model = Session::new(AgentId::from("gemini"), PathBuf::from("/project"));
+        model.status = Status::WaitingForUser;
+        model.pending.push(flux_agent::Pending {
+            id: "acp-1-2".into(),
+            tool_use_id: "call_1".into(),
+            tool: "run_command".into(),
+            display_name: "run_command".into(),
+            description: None,
+            input: json!({ "command": "echo hi" }),
+            kind: PendingKind::Tool,
+            suggestions: Vec::new(),
+            permission_options: Vec::new(),
+            blocked_path: None,
+            reason: None,
+            default_to_no: false,
+            suppress_always_allow: false,
+            from_agent: true,
+        });
+        assert_eq!(activity(&model, "Gemini"), "Gemini wants to run a command");
     }
 
     #[test]

@@ -83,6 +83,9 @@ const ABOUT_LOGO_SIZE: f32 = 64.;
 const ABOUT_LABEL_WIDTH: f32 = 120.;
 /// Agents → Country Check: "checked 5 s ago" counts on this often while the page shows.
 const CLOCK_TICK: Duration = Duration::from_secs(1);
+/// An agent's proxy address is saved this long after the typing stops: each saved address is a
+/// route with its own country check, and a half-typed one fails it (and stops the agent).
+const PROXY_COMMIT_DELAY: Duration = Duration::from_millis(1500);
 
 /// The developer and the repository, for About.
 const DEVELOPER: &str = "Egor Ageev";
@@ -364,6 +367,11 @@ pub struct SettingsView {
     countries: Entity<TextInput>,
     /// Selected agent's custom proxy URL, as the user types it.
     agent_proxy: Entity<TextInput>,
+    /// The agent whose page shows the proxy field while no address is saved yet (the custom pill
+    /// chosen, the field empty or not an address).
+    custom_proxy_for: Option<String>,
+    /// Saves the typed proxy address after a pause ([`PROXY_COMMIT_DELAY`]).
+    proxy_commit: Option<Task<()>>,
     /// When About → Copy was last clicked: it says «Copied» for a moment.
     about_copied: ui::Copied,
     /// Where the segments of each segmented choice were drawn — a notification group's display, a
@@ -480,16 +488,11 @@ impl SettingsView {
                 }
                 cx.notify();
             }),
-            cx.subscribe(&agent_proxy, |this, input, _: &InputEvent, cx| {
-                let Some(agent_id) = this.selected_agent.clone() else {
-                    return;
-                };
-                let url = input.read(cx).text().trim().to_string();
-                if !url.is_empty() {
-                    settings::update_agent_config(&agent_id, cx, |cfg| {
-                        cfg.proxy = flux_agent::ProxyConfig::Custom(url);
-                    });
-                }
+            cx.subscribe(&agent_proxy, |this, _, _: &InputEvent, cx| {
+                this.proxy_commit = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(PROXY_COMMIT_DELAY).await;
+                    this.update(cx, |this, cx| this.commit_agent_proxy(cx)).ok();
+                }));
                 cx.notify();
             }),
         ];
@@ -534,6 +537,8 @@ impl SettingsView {
             claude_args,
             countries,
             agent_proxy,
+            custom_proxy_for: None,
+            proxy_commit: None,
             about_copied: ui::Copied::default(),
             display_choices: RefCell::default(),
             _tasks: Vec::new(),
@@ -1708,6 +1713,10 @@ impl SettingsView {
             flux_agent::ProxyConfig::Custom(url) => url.clone(),
             _ => String::new(),
         };
+        // The previous agent's address typed just now is saved first, not dropped.
+        if self.proxy_commit.take().is_some() {
+            self.commit_agent_proxy(cx);
+        }
         // Set `selected_agent` to `None` while populating fields so InputEvent subscribers don't
         // overwrite the previous agent's config during sync.
         self.selected_agent = None;
@@ -1719,6 +1728,23 @@ impl SettingsView {
             .update(cx, |input, cx| input.set_text(&proxy, cx));
         self.selected_agent = Some(agent_id.to_string());
         cx.notify();
+    }
+
+    /// Saves the typed proxy address of the selected agent once it is an address
+    /// ([`settings::proxy_url_valid`]); until then the agent keeps the proxy it had.
+    fn commit_agent_proxy(&mut self, cx: &mut Context<Self>) {
+        self.proxy_commit = None;
+        let Some(agent_id) = self.selected_agent.clone() else {
+            return;
+        };
+        let url = self.agent_proxy.read(cx).text().trim().to_string();
+        if !settings::proxy_url_valid(&url) {
+            return;
+        }
+        let proxy = flux_agent::ProxyConfig::Custom(url);
+        if settings::agent_config(&agent_id, cx).proxy != proxy {
+            settings::update_agent_config(&agent_id, cx, |cfg| cfg.proxy = proxy);
+        }
     }
 
     /// Settings → Agents: overview of connected agents + shared settings (`03`), or drill-down
@@ -1863,11 +1889,11 @@ impl SettingsView {
                             .text_size(px(theme::TEXT_SM))
                             .text_color(ui.dim)
                             .child(if enabled_factories.is_empty() {
-                                tr("No agent enabled — buttons show «Connect an agent…»")
+                                tr("No agent enabled — buttons show “Connect an agent…”")
                                     .to_string()
                             } else {
                                 trf(
-                                    "On buttons: «Explain with {0}», «Reply with {0}»",
+                                    "On buttons: “Explain with {0}”, “Reply with {0}”",
                                     &[&default_name],
                                 )
                             }),
@@ -1983,7 +2009,7 @@ impl SettingsView {
                                                 .bg(ui.accent_soft)
                                                 .text_size(px(theme::TEXT_XS))
                                                 .text_color(ui.accent_text)
-                                                .child(tr("Default")),
+                                                .child(tr("Default agent")),
                                         )
                                     })
                                     .children(region_status::flag_chip(&verdict, ui)),
@@ -2192,7 +2218,11 @@ impl SettingsView {
             }
             CliState::SignedOut { .. } => status_parts.push(tr("Sign in required").to_string()),
             CliState::Missing => status_parts.push(tr("Not installed").to_string()),
-            CliState::Failed(err) => status_parts.push(err.clone()),
+            // The agent's own words go after Flux's: they are English and technical.
+            CliState::Failed(err) => {
+                status_parts.push(tr("Doesn't respond").to_string());
+                status_parts.push(err.clone());
+            }
             CliState::NoGitBash => status_parts.push(tr("Needs Git for Windows").to_string()),
             CliState::Checking => status_parts.push(tr("Checking…").to_string()),
         }
@@ -2275,7 +2305,7 @@ impl SettingsView {
                                                         .bg(ui.accent_soft)
                                                         .text_size(px(theme::TEXT_XS))
                                                         .text_color(ui.accent_text)
-                                                        .child(tr("Default")),
+                                                        .child(tr("Default agent")),
                                                 )
                                             }),
                                     )
@@ -2537,54 +2567,88 @@ impl SettingsView {
         // Country Check + Proxy card.
         let id_country_toggle = agent_id.to_string();
         let country_on = cfg.country_check;
-        let is_custom_proxy = matches!(cfg.proxy, flux_agent::ProxyConfig::Custom(_));
         let proxy_choice = match &cfg.proxy {
+            flux_agent::ProxyConfig::Custom(_) => 2,
+            // The custom pill was chosen and no address is saved yet: its field shows.
+            _ if self.custom_proxy_for.as_deref() == Some(agent_id) => 2,
             flux_agent::ProxyConfig::System => 0,
             flux_agent::ProxyConfig::Direct => 1,
-            flux_agent::ProxyConfig::Custom(_) => 2,
         };
-        let proxy_pills = div().flex().flex_wrap().gap_1().children(
-            [(0usize, tr("System")), (1, tr("Direct")), (2, tr("Custom"))]
-                .into_iter()
-                .map(|(idx, label)| {
-                    let chosen = proxy_choice == idx;
-                    let aid = agent_id.to_string();
+        let is_custom_proxy = proxy_choice == 2;
+        let proxy_text = self.agent_proxy.read(cx).text().trim().to_string();
+        let proxy_typo = (is_custom_proxy
+            && !proxy_text.is_empty()
+            && !settings::proxy_url_valid(&proxy_text))
+        .then(|| {
+            div()
+                .flex()
+                .gap_1p5()
+                .text_size(px(theme::TEXT_SM))
+                .text_color(ui.warning)
+                .child(
                     div()
-                        .id(SharedString::from(format!("agent-proxy-{agent_id}-{idx}")))
-                        .h(px(26.))
-                        .px(px(10.))
-                        .rounded(px(ui::RADIUS_SM))
-                        .border_1()
-                        .border_color(if chosen {
-                            UiColors::tint(ui.accent, 0.45)
-                        } else {
-                            ui.input_border
-                        })
-                        .bg(if chosen {
-                            ui.accent_soft
-                        } else {
-                            ui.input_background
-                        })
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(ui.hover))
+                        .flex_none()
+                        .h(px(16.))
                         .flex()
                         .items_center()
-                        .text_size(px(theme::TEXT_SM))
-                        .text_color(if chosen { ui.foreground } else { ui.text_muted })
-                        .child(label)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let new_proxy = match idx {
-                                0 => flux_agent::ProxyConfig::System,
-                                1 => flux_agent::ProxyConfig::Direct,
-                                _ => {
-                                    let text = this.agent_proxy.read(cx).text().trim().to_string();
-                                    flux_agent::ProxyConfig::Custom(text)
-                                }
-                            };
+                        .child(icon(IconName::Warning, ui.warning).size(px(13.))),
+                )
+                .child(div().flex_1().min_w_0().child(tr(
+                    "Not a proxy address: http://host:port or socks5://host:port. The agent keeps its proxy until it's fixed.",
+                )))
+        });
+        let proxy_pills = div().flex().flex_wrap().gap_1().children(
+            [
+                (0usize, tr("System proxy")),
+                (1, tr("Direct")),
+                (2, tr("Custom proxy")),
+            ]
+            .into_iter()
+            .map(|(idx, label)| {
+                let chosen = proxy_choice == idx;
+                let aid = agent_id.to_string();
+                div()
+                    .id(SharedString::from(format!("agent-proxy-{agent_id}-{idx}")))
+                    .h(px(26.))
+                    .px(px(10.))
+                    .rounded(px(ui::RADIUS_SM))
+                    .border_1()
+                    .border_color(if chosen {
+                        UiColors::tint(ui.accent, 0.45)
+                    } else {
+                        ui.input_border
+                    })
+                    .bg(if chosen {
+                        ui.accent_soft
+                    } else {
+                        ui.input_background
+                    })
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(ui.hover))
+                    .flex()
+                    .items_center()
+                    .text_size(px(theme::TEXT_SM))
+                    .text_color(if chosen { ui.foreground } else { ui.text_muted })
+                    .child(label)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let new_proxy = match idx {
+                            0 => Some(flux_agent::ProxyConfig::System),
+                            1 => Some(flux_agent::ProxyConfig::Direct),
+                            // The field shows; an address is saved once there is one.
+                            _ => {
+                                let text = this.agent_proxy.read(cx).text().trim().to_string();
+                                settings::proxy_url_valid(&text)
+                                    .then_some(flux_agent::ProxyConfig::Custom(text))
+                            }
+                        };
+                        this.custom_proxy_for = (idx == 2).then(|| aid.clone());
+                        this.proxy_commit = None;
+                        if let Some(new_proxy) = new_proxy {
                             settings::update_agent_config(&aid, cx, |c| c.proxy = new_proxy);
-                            cx.notify();
-                        }))
-                }),
+                        }
+                        cx.notify();
+                    }))
+            }),
         );
 
         let country_card = card(tr("Country Check").into())
@@ -2671,7 +2735,9 @@ impl SettingsView {
                             .child(proxy_pills),
                     )
                     .when(is_custom_proxy, |box_div| {
-                        box_div.child(self.agent_proxy.clone())
+                        box_div
+                            .child(self.agent_proxy.clone())
+                            .children(proxy_typo)
                     }),
             );
 
@@ -3018,6 +3084,9 @@ impl SettingsView {
     fn render_region_now_for(&self, agent_id: &str, cx: &mut Context<Self>) -> Div {
         let ui = Theme::ui(cx);
         let verdict = region_guard::verdict_for(agent_id, cx);
+        let agent_name = crate::agent_registry::descriptor(agent_id, cx)
+            .map(|desc| desc.name)
+            .unwrap_or_else(|| agent_id.to_string());
         let asking = region_guard::global(cx).is_some_and(|guard| guard.read(cx).is_checking());
         let place = match &verdict {
             Verdict::Off => tr("Not checked").to_string(),
@@ -3080,7 +3149,7 @@ impl SettingsView {
                             .child(
                                 div()
                                     .text_color(region_status::tone(&verdict, ui))
-                                    .child(region_status::state(&verdict)),
+                                    .child(region_status::state(&verdict, &agent_name)),
                             )
                             .children(checked.map(|checked| {
                                 div().text_color(ui.dim).child(format!("· {checked}"))

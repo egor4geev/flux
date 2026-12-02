@@ -380,13 +380,15 @@ impl AgentFactory for AcpFactory {
             .ok_or(AgentError::NotInstalled)?;
         let mut args = self.acp_args_for(&options.settings);
         let desired_mode_ref = options.mode.as_deref().or(options.settings.mode.as_deref());
+        // The Bypass mode is Flux's own: the translator approves the requests, so switching to
+        // another mode asks again. Only the agent's "Skip permission prompts" setting makes the
+        // process skip them (`--dangerously-skip-permissions`, `acp_args_for`) — for the whole run.
+        let skips_permissions =
+            self.profile.antigravity_cli && options.settings.custom_bool("skip_permissions", false);
         let start_bypass = desired_mode_ref.map(crate::protocol::mode_role_from_id)
             == Some(flux_agent::ModeRole::BypassPermissions)
-            || options.settings.custom_bool("skip_permissions", false);
+            || skips_permissions;
         if self.profile.antigravity_cli {
-            if start_bypass && !args.iter().any(|a| a == "--dangerously-skip-permissions") {
-                args.push("--dangerously-skip-permissions".into());
-            }
             for dir in &options.additional_dirs {
                 args.push("--add-dir".into());
                 args.push(dir.to_string_lossy().into_owned());
@@ -439,6 +441,7 @@ impl AgentFactory for AcpFactory {
             cli_path: cli.path.clone(),
             proxy: options.settings.proxy.clone(),
             antigravity_cli: self.profile.antigravity_cli,
+            skips_permissions,
             process: process.clone(),
             state: state.clone(),
             bridge: bridge.clone(),
@@ -898,6 +901,9 @@ struct AcpConnection {
     cli_path: PathBuf,
     proxy: flux_agent::ProxyConfig,
     antigravity_cli: bool,
+    /// The process runs with `--dangerously-skip-permissions` (the agent's setting): it asks
+    /// nothing whatever the mode, so the session stays in Bypass.
+    skips_permissions: bool,
     process: Arc<AcpProcess>,
     state: Arc<Mutex<ConnectionState>>,
     bridge: Option<Arc<McpBridgeServer>>,
@@ -1009,8 +1015,11 @@ impl AgentConnection for AcpConnection {
     }
 
     fn set_mode(&self, mode_id: &str) -> Result<(), AgentError> {
-        let is_bypass =
-            crate::protocol::mode_role_from_id(mode_id) == flux_agent::ModeRole::BypassPermissions;
+        // A process that skips permissions can't be made to ask: the session stays in Bypass
+        // rather than show a mode that asks while nothing is asked.
+        let is_bypass = self.skips_permissions
+            || crate::protocol::mode_role_from_id(mode_id)
+                == flux_agent::ModeRole::BypassPermissions;
         let session_id = {
             let mut guard = lock(&self.state);
             guard.translator.set_bypass_permissions(is_bypass);
@@ -1187,13 +1196,11 @@ fn run_handshake(
     let ready = lock(state).translator.translate_ready(&init, &parsed);
     let _ = events_tx.unbounded_send(ready);
 
-    // If started in bypass-permissions mode, reflect it in the session state without sending an
-    // unknown mode ID to `session/set_config_option`.
-    let bypass_active = lock(state).translator.bypass_permissions()
-        || desired_mode.map(crate::protocol::mode_role_from_id)
-            == Some(flux_agent::ModeRole::BypassPermissions);
+    // In bypass-permissions mode, reflect it in the session state without sending an unknown mode
+    // ID to `session/set_config_option`. The translator's flag holds the latest choice: it starts
+    // as the session's mode and follows `set_mode`, even one made during the handshake.
+    let bypass_active = lock(state).translator.bypass_permissions();
     if bypass_active {
-        lock(state).translator.set_bypass_permissions(true);
         let _ = events_tx.unbounded_send(AgentEvent::ConfigUpdated {
             models: None,
             modes: None,
@@ -1205,7 +1212,12 @@ fn run_handshake(
     }
 
     // Apply initial model / effort / mode requested before handshake.
-    let mode_to_send = if bypass_active { None } else { desired_mode };
+    // Never Bypass's own id, which the agent doesn't know: a switch away from it during the
+    // handshake was queued and goes out below.
+    let mode_to_send = desired_mode.filter(|mode| {
+        !bypass_active
+            && crate::protocol::mode_role_from_id(mode) != flux_agent::ModeRole::BypassPermissions
+    });
     for (config_id, desired, current) in [
         (
             "model",
@@ -1234,12 +1246,55 @@ fn run_handshake(
         }
     }
 
-    // Mark session ready and drain any commands queued while handshaking (lazy-start first send!).
-    let queued = {
-        let mut guard = lock(state);
-        guard.session_id = Some(session_id.clone());
-        std::mem::take(&mut guard.queued)
-    };
+    // Drain the commands queued while handshaking (lazy-start first send!), then mark the session
+    // ready: the session id is published under the same lock the queue is found empty under, so a
+    // command sent meanwhile queues behind the earlier ones instead of overtaking them.
+    loop {
+        let queued = {
+            let mut guard = lock(state);
+            if guard.queued.is_empty() {
+                guard.session_id = Some(session_id.clone());
+                break;
+            }
+            std::mem::take(&mut guard.queued)
+        };
+        dispatch_queued(
+            process,
+            state,
+            events_tx,
+            cli_path,
+            proxy,
+            antigravity_cli,
+            &session_id,
+            queued,
+        );
+    }
+
+    // Fetch subscription limits quietly in the background now that we know we are authenticated.
+    if antigravity_cli {
+        spawn_limits_fetch(
+            cli_path.to_path_buf(),
+            proxy.clone(),
+            state.clone(),
+            events_tx.clone(),
+            false,
+        );
+    }
+}
+
+/// Sends the commands queued while handshaking, in order.
+#[allow(clippy::too_many_arguments)]
+fn dispatch_queued(
+    process: &Arc<AcpProcess>,
+    state: &Arc<Mutex<ConnectionState>>,
+    events_tx: &async_mpsc::UnboundedSender<AgentEvent>,
+    cli_path: &Path,
+    proxy: &flux_agent::ProxyConfig,
+    antigravity_cli: bool,
+    session_id: &str,
+    queued: Vec<QueuedCommand>,
+) {
+    let session_id = session_id.to_string();
     for cmd in queued {
         match cmd {
             QueuedCommand::SetMode(mode) => {
@@ -1282,17 +1337,6 @@ fn run_handshake(
             }
         }
     }
-
-    // Fetch subscription limits quietly in the background now that we know we are authenticated.
-    if antigravity_cli {
-        spawn_limits_fetch(
-            cli_path.to_path_buf(),
-            proxy.clone(),
-            state.clone(),
-            events_tx.clone(),
-            false,
-        );
-    }
 }
 
 fn fail_handshake(
@@ -1329,8 +1373,21 @@ fn dispatch_prompt(
     uuid: String,
     input: UserInput,
 ) -> Result<(), AgentError> {
-    let (req_id, rx) = process.request("session/prompt", prompt_params(session_id, &input))?;
+    // Recorded before it goes out: `agy` ends the turn this prompt steers at once (`PROTOCOL.md`
+    // §4.3), and that answer has to find this prompt active, or the turn would read as finished.
+    let req_id = process.next_request_id();
     lock(state).translator.note_prompt_sent(req_id);
+    let rx = match process.request_with_id(
+        req_id,
+        "session/prompt",
+        prompt_params(session_id, &input),
+    ) {
+        Ok(rx) => rx,
+        Err(err) => {
+            lock(state).translator.forget_prompt(req_id);
+            return Err(err);
+        }
+    };
     let _ = events_tx.unbounded_send(AgentEvent::UserLifecycle {
         uuid: uuid.clone(),
         state: MessageLifecycle::Started,

@@ -832,7 +832,7 @@ impl ClaudeConsole {
             return;
         };
         let store = self.store.read(cx);
-        let ready = store.is_ready();
+        let ready = store.is_ready(cx);
         let in_now = row.key.section == Section::Now;
         let (working, archived) = match &row.item {
             SessionRef::Live(session) => (session.read(cx).model().is_working(), false),
@@ -954,7 +954,7 @@ impl ClaudeConsole {
 
     fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let ui = Theme::ui(cx);
-        let ready = self.store.read(cx).is_ready();
+        let ready = self.store.read(cx).is_ready(cx);
         let new_keys = ui::shortcut_for(&claude::NewSession, cx);
         let split_new = ready.then(|| {
             div()
@@ -2968,7 +2968,7 @@ impl Focusable for ClaudeConsole {
 
 impl Render for ClaudeConsole {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let ready = self.store.read(cx).is_ready();
+        let ready = self.store.read(cx).is_ready(cx);
         let body = if ready {
             let rows = self.rows(cx);
             self.note_rows(&rows, cx);

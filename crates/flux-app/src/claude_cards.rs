@@ -1299,7 +1299,7 @@ fn render_header(
 ) -> AnyElement {
     let (icon_name, title, detail): (IconName, String, Option<String>) = match &pending.kind {
         PendingKind::Edit(proposal) => {
-            let title = request_title(pending);
+            let title = request_title_for(pending, agent_name);
             let folder = proposal
                 .path
                 .parent()
@@ -1405,12 +1405,8 @@ fn render_header(
         .into_any_element()
 }
 
-/// A permission or an edit card's title: «Run a command?», «Edit main.rs» (also what the hub of
-/// remote work tells a plugin, API 0.6).
-pub(crate) fn request_title(pending: &Pending) -> String {
-    request_title_for(pending, "Claude")
-}
-
+/// A permission or an edit card's title in the words of the session's agent: «Run a command?»,
+/// «Edit main.rs», «Gemini's plan» (also what the hub of remote work tells a plugin).
 pub(crate) fn request_title_for(pending: &Pending, agent_name: &str) -> String {
     match &pending.kind {
         PendingKind::Edit(proposal) => {

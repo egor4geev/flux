@@ -55,6 +55,11 @@ const TEXT_PACE: Duration = Duration::from_millis(250);
 /// they change with no session of Flux running (Claude elsewhere, a window that reset), and a
 /// session reports them only when a share moves.
 const LIMITS_FRESH: Duration = Duration::from_secs(60);
+/// An agent's limits probe that hasn't answered by then fails: its waiters get an answer and the
+/// next call probes anew (`agy -p /usage` hangs while signed out).
+const LIMITS_PROBE_TIMEOUT: Duration = Duration::from_secs(30);
+/// A plugin waits for limits at most this long, the country check before the probe included.
+const LIMITS_WAIT: Duration = Duration::from_secs(45);
 /// An edit's diff in a request, at most: a phone shows the start, the chat has the rest.
 const REQUEST_DIFF_LINES: usize = 40;
 /// A picture larger than this isn't sent (as the chat's field: the CLI scales the rest).
@@ -233,6 +238,17 @@ pub(crate) fn agents_list(cx: &App) -> Vec<AgentInfo> {
     agents_list_from_stores(&stores, cx)
 }
 
+/// Tells the plugins' host which agent is the default one before limits or a country check go
+/// out: plugins built for 0.6 hear only its, as Claude's.
+fn tell_default_agent(cx: &App) {
+    let default = crate::agent_registry::default_enabled_factory(cx);
+    flux_plugin::claude_remote::set_default_agent(
+        default
+            .as_ref()
+            .map(|factory| factory.descriptor().id.as_str()),
+    );
+}
+
 fn agents_list_from_stores(stores: &[Entity<ClaudeStore>], cx: &App) -> Vec<AgentInfo> {
     let default_id = crate::agent_registry::default_enabled_factory(cx)
         .map(|f| f.descriptor().id.as_str().to_string());
@@ -308,6 +324,7 @@ impl ClaudeHub {
                 hub.post_region(cx)
             })
         });
+        tell_default_agent(cx);
         Self {
             stores: Vec::new(),
             sessions: HashMap::new(),
@@ -316,7 +333,8 @@ impl ClaudeHub {
             probes: HashMap::new(),
             pending_new: Vec::new(),
             regions: HashMap::new(),
-            agents_snapshot: Vec::new(),
+            // What plugins see before any window: only a change from it is news.
+            agents_snapshot: agents_list_from_stores(&[], cx),
             _region: region,
             _limits: cx.observe_global::<LatestLimits>(|hub, cx| hub.post_limits(cx)),
             _settings: cx.observe_global::<crate::settings::Settings>(|hub, cx| {
@@ -331,6 +349,7 @@ impl ClaudeHub {
         if now == self.agents_snapshot {
             return;
         }
+        tell_default_agent(cx);
         self.agents_snapshot = now;
         cx.defer(|cx| {
             crate::plugin_services::broadcast_agents_changed(cx);
@@ -590,6 +609,7 @@ impl ClaudeHub {
             .map_or(0, seconds);
         let agent = model.info.agent_id.as_str().to_string();
         let agent_name = agent_display_name(&agent, cx);
+        let activity = crate::claude_status::activity(model, &agent_name);
         Some(RemoteSession {
             id: owner.cli_id()?.to_string(),
             agent,
@@ -603,7 +623,7 @@ impl ClaudeHub {
                 Status::WaitingForUser => SessionState::Waiting,
                 Status::Exited { .. } => SessionState::Unloaded,
             },
-            activity: crate::claude_status::activity(model),
+            activity,
             mode: remote_mode(model.info.current_mode_role()),
             window,
             updated,
@@ -835,6 +855,7 @@ impl ClaudeHub {
     // --- Limits and the country check ---
 
     fn post_limits(&mut self, cx: &App) {
+        tell_default_agent(cx);
         for factory in crate::agent_registry::all_factories(cx) {
             let desc = factory.descriptor();
             let id = desc.id.as_str();
@@ -850,6 +871,7 @@ impl ClaudeHub {
     }
 
     fn post_region(&mut self, cx: &mut Context<Self>) {
+        tell_default_agent(cx);
         for factory in crate::agent_registry::enabled_factories(cx) {
             let desc = factory.descriptor();
             let id = desc.id.as_str();
@@ -893,11 +915,13 @@ impl ClaudeHub {
         let (tx, rx) = std::sync::mpsc::channel();
         self.fetch_agent_limits(&target_id, tx, cx);
         cx.spawn(async move |_, cx| {
-            let result = cx.background_spawn(async move { rx.recv() }).await;
+            let result = cx
+                .background_spawn(async move { rx.recv_timeout(LIMITS_WAIT) })
+                .await;
             let answer = match result {
                 Ok(Ok(limits)) => RemoteReply::Limits(limits),
                 Ok(Err(error)) => RemoteReply::Failed(error),
-                Err(_) => RemoteReply::Failed("Agent limits probe ended".into()),
+                Err(_) => RemoteReply::Failed("The agent didn't answer about its limits".into()),
             };
             let _ = reply.send(answer);
         })
@@ -926,8 +950,10 @@ impl ClaudeHub {
                 .background_spawn(async move {
                     let mut collected = Vec::new();
                     let mut errors = Vec::new();
+                    // One deadline for all: the probes run side by side.
+                    let deadline = Instant::now() + LIMITS_WAIT;
                     for (id, rx) in receivers {
-                        match rx.recv() {
+                        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
                             Ok(Ok(limits)) => collected.push(limits),
                             Ok(Err(err)) => errors.push(format!("{id}: {err}")),
                             Err(_) => {}
@@ -996,18 +1022,24 @@ impl ClaudeHub {
                     Ok(()) => {
                         let id_bg = id.clone();
                         let name_bg = agent_name.clone();
+                        let name_late = agent_name.clone();
                         let task = cx.spawn(async move |hub, cx| {
-                            let limits = cx
-                                .background_spawn(async move {
-                                    match factory.fetch_limits(&agent_settings) {
-                                        Ok(Some(limits)) => Ok(limits),
-                                        Ok(None) => {
-                                            Err(format!("{name_bg} doesn't know the limits yet"))
-                                        }
-                                        Err(err) => Err(err.to_string()),
+                            let fetch = cx.background_spawn(async move {
+                                match factory.fetch_limits(&agent_settings) {
+                                    Ok(Some(limits)) => Ok(limits),
+                                    Ok(None) => {
+                                        Err(format!("{name_bg} doesn't know the limits yet"))
                                     }
-                                })
-                                .await;
+                                    Err(err) => Err(err.to_string()),
+                                }
+                            });
+                            let timer = cx.background_executor().timer(LIMITS_PROBE_TIMEOUT);
+                            let limits = match futures::future::select(fetch, timer).await {
+                                futures::future::Either::Left((limits, _)) => limits,
+                                futures::future::Either::Right(_) => {
+                                    Err(format!("{name_late} didn't answer about its limits"))
+                                }
+                            };
                             hub.update(cx, |hub, cx| hub.probed_for(&id_bg, limits, cx))
                                 .ok();
                         });
@@ -1439,6 +1471,14 @@ fn start_new(
         .or_else(|| crate::agent_registry::default_agent_name(cx))
         .unwrap_or_else(|| "Agent".into());
     let mode = mode_role(new.mode);
+    if let Some(id) = agent_req
+        && !crate::agent_registry::agent_settings(id, cx).enabled
+    {
+        let _ = reply.send(RemoteReply::Failed(format!(
+            "{agent_name} is turned off in Settings → Agents"
+        )));
+        return;
+    }
     let Some(session) = store.update(cx, |store, cx| {
         store.remote_session(agent_req, None, mode, cx)
     }) else {

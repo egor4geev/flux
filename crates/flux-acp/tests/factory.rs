@@ -435,6 +435,50 @@ fn mcp_bridge_roundtrip_auto_approves_read_only_and_prompts_write() {
     conn.close();
 }
 
+/// Bypass is Flux's own mode: the process still asks (Flux approves), so leaving Bypass asks the
+/// user again. Only the agent's "Skip permission prompts" setting makes the process skip them.
+#[test]
+fn bypass_mode_doesnt_make_the_process_skip_permissions() {
+    let launched_with = |custom: Option<(&str, bool)>| -> Vec<String> {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("launch.jsonl");
+        let (mut settings, mut env) = settings_for(dir.path());
+        if let Some((key, on)) = custom {
+            settings.custom.insert(key.into(), json!(on));
+        }
+        env.push(("FAKE_ACP_LOG".into(), log.to_string_lossy().into_owned()));
+        let (conn, _rx) = AcpFactory::gemini()
+            .start_session(SessionStartOptions {
+                cwd: dir.path().to_path_buf(),
+                mode: Some(flux_acp::protocol::BYPASS_PERMISSIONS_MODE_ID.into()),
+                settings,
+                extra_env: env,
+                ..SessionStartOptions::default()
+            })
+            .expect("start session");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let line = loop {
+            let text = std::fs::read_to_string(&log).unwrap_or_default();
+            if let Some(line) = text.lines().find(|line| line.contains("\"acp\"")) {
+                break line.to_string();
+            }
+            assert!(Instant::now() < deadline, "the fake agent never started");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        conn.close();
+        let launch: serde_json::Value = serde_json::from_str(&line).unwrap();
+        launch["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|arg| arg.as_str().map(str::to_string))
+            .collect()
+    };
+    let skip = "--dangerously-skip-permissions".to_string();
+    assert!(!launched_with(None).contains(&skip));
+    assert!(launched_with(Some(("skip_permissions", true))).contains(&skip));
+}
+
 #[test]
 fn custom_proxy_is_passed_to_acp_process() {
     let dir = tempfile::tempdir().unwrap();

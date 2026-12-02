@@ -11,7 +11,7 @@
 //! JetBrains IDEs: ⌘Esc focuses the console or goes back to the last chat, ⌥⌘K puts the selection
 //! into the message.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
@@ -271,17 +271,6 @@ pub enum ConsoleItem {
     Unloaded(SavedSession),
 }
 
-/// Bringing back the sessions open when the project last closed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Restore {
-    /// Not yet for this root: `claude` isn't ready.
-    Pending,
-    /// The transcripts are being listed.
-    Running,
-    /// Done (or nothing to do): from now on the open sessions are saved.
-    Done,
-}
-
 /// Runtime probe state cached per registered agent in [`ClaudeStore`].
 #[derive(Debug, Clone)]
 pub struct AgentRuntimeState {
@@ -327,10 +316,12 @@ pub struct ClaudeStore {
     /// Polls the sign-in while login runs in a terminal.
     _sign_in: Option<Task<()>>,
     subscriptions: Vec<(Entity<ClaudeSession>, Subscription)>,
-    /// The sessions of the root open when it last closed: they come back once any agent is ready;
-    /// only then is the window's state saved over them.
-    restore: Restore,
-    _restore: Option<Task<()>>,
+    /// The sessions the root had open when it last closed that haven't come back yet: each agent
+    /// brings back its own once it is ready, and until then (turned off, not ready, its listing
+    /// failed) they stay in what is saved for the root. `None` until read for the root.
+    pending_open: Option<OpenSessions>,
+    /// The agents whose transcripts are being listed to bring their sessions back.
+    _restores: HashMap<String, Task<()>>,
     /// What was last saved for the root: an unchanged state isn't written again.
     saved_open: Option<OpenSessions>,
     /// When each session last finished its work: "Done · 2 min ago" in its status tooltip.
@@ -389,8 +380,8 @@ impl ClaudeStore {
             _agent_checks: HashMap::new(),
             _sign_in: None,
             subscriptions: Vec::new(),
-            restore: Restore::Pending,
-            _restore: None,
+            pending_open: None,
+            _restores: HashMap::new(),
             saved_open: None,
             finished: HashMap::new(),
             _ticker: None,
@@ -447,11 +438,12 @@ impl ClaudeStore {
             .any(|f| self.is_agent_checking(f.descriptor().id.as_str()))
     }
 
-    /// True if any registered agent probed as ready.
-    pub fn any_agent_ready(&self) -> bool {
-        self.agent_states
-            .values()
-            .any(|s| matches!(s.cli, CliState::Ready { .. }))
+    /// True if any agent enabled in Settings → Agents probed as ready (a turned-off one starts
+    /// nothing, even when its CLI is ready).
+    pub fn any_agent_ready(&self, cx: &App) -> bool {
+        crate::agent_registry::enabled_factories(cx)
+            .iter()
+            .any(|f| self.is_agent_ready(f.descriptor().id.as_str()))
     }
 
     /// Refreshes the cached default factory (e.g. after Settings → Agents changes the default).
@@ -477,8 +469,9 @@ impl ClaudeStore {
         self.plugins.as_ref()
     }
 
-    pub fn is_ready(&self) -> bool {
-        matches!(self.cli, CliState::Ready { .. }) || self.any_agent_ready()
+    /// True if the window can start sessions: an enabled agent is ready.
+    pub fn is_ready(&self, cx: &App) -> bool {
+        self.any_agent_ready(cx)
     }
 
     pub fn root(&self) -> Option<&Path> {
@@ -490,8 +483,8 @@ impl ClaudeStore {
     pub fn set_root(&mut self, root: Option<PathBuf>, cx: &mut Context<Self>) {
         if self.root != root {
             self.root = root;
-            self.restore = Restore::Pending;
-            self._restore = None;
+            self.pending_open = None;
+            self._restores.clear();
             self.saved_open = None;
             self.load_console();
             self.saved = None;
@@ -1013,9 +1006,7 @@ impl ClaudeStore {
             self.cli = state.cli.clone();
         }
         let configured_path = settings::agent_config(agent_id, cx).path;
-        if now_ready {
-            save_probe_state(agent_id, configured_path, &state);
-        }
+        save_probe_state(agent_id, configured_path, &state);
         self.agent_states.insert(agent_id.to_string(), state);
         if now_ready {
             self.maybe_fetch_limits_for(agent_id, cx);
@@ -1101,7 +1092,9 @@ impl ClaudeStore {
         cx: &mut Context<Self>,
     ) -> Option<Entity<ClaudeSession>> {
         let factory = if let Some(id) = agent_id {
-            crate::agent_registry::factory(id, cx)?
+            // A turned-off agent starts nothing.
+            crate::agent_registry::factory(id, cx)
+                .filter(|_| crate::agent_registry::agent_settings(id, cx).enabled)?
         } else {
             let default = crate::agent_registry::default_factory(cx);
             if self.is_agent_ready(default.descriptor().id.as_str()) {
@@ -1115,7 +1108,7 @@ impl ClaudeStore {
                 default
             }
         };
-        if !self.is_ready() {
+        if !self.is_ready(cx) {
             return None;
         }
         let mut options = self.start_options_for(&factory, cx);
@@ -1302,7 +1295,10 @@ impl ClaudeStore {
             None => {
                 let factory = if let Some(id) = agent_id {
                     let f = crate::agent_registry::factory(id, cx)?;
-                    if !self.is_agent_ready(id) {
+                    // A turned-off agent starts nothing, even when its CLI is ready.
+                    if !self.is_agent_ready(id)
+                        || !crate::agent_registry::agent_settings(id, cx).enabled
+                    {
                         return None;
                     }
                     f
@@ -1375,7 +1371,7 @@ impl ClaudeStore {
         saved: &SavedSession,
         cx: &mut Context<Self>,
     ) -> Option<Entity<ClaudeSession>> {
-        if !self.is_ready() {
+        if !self.is_ready(cx) {
             return None;
         }
         let factory = crate::agent_registry::factory(saved.agent_id.as_str(), cx)
@@ -1392,32 +1388,89 @@ impl ClaudeStore {
         }))
     }
 
-    /// Brings back the sessions the root had open when it last closed, once the agent is ready.
+    /// Brings back the sessions the root had open when it last closed: each ready, enabled agent
+    /// its own. The others wait in [`Self::pending_open`] for their agent.
     fn restore(&mut self, cx: &mut Context<Self>) {
-        if self.restore != Restore::Pending || !self.is_ready() {
-            return;
-        }
         let Some(root) = self.root.clone() else {
             return;
         };
-        self.restore = Restore::Done;
-        let open = claude_history::load_open(&root);
-        self.saved_open = Some(open.clone());
-        if !settings::claude(cx).restore_sessions || open.sessions.is_empty() {
-            return;
+        if self.pending_open.is_none() {
+            let open = claude_history::load_open(&root);
+            self.saved_open = Some(open.clone());
+            self.pending_open = Some(if settings::claude(cx).restore_sessions {
+                open
+            } else {
+                OpenSessions::default()
+            });
         }
-        self.restore = Restore::Running;
-        let list = self.history(cx);
-        self._restore = Some(cx.spawn(async move |this, cx| {
-            let saved = list.await;
-            this.update(cx, |this, cx| this.bring_back(open, saved, cx))
-                .ok();
-        }));
+        let Some(pending) = &self.pending_open else {
+            return;
+        };
+        let agents: BTreeSet<String> = pending
+            .sessions
+            .iter()
+            .map(|(id, _)| open_agent(pending, id).to_string())
+            .collect();
+        for agent_id in agents {
+            self.restore_agent(&agent_id, &root, cx);
+        }
     }
 
-    fn bring_back(&mut self, open: OpenSessions, saved: Vec<SavedSession>, cx: &mut Context<Self>) {
-        self.restore = Restore::Done;
-        self._restore = None;
+    /// Lists `agent_id`'s transcripts to bring its remembered sessions back, when it is enabled and
+    /// ready and isn't being listed already.
+    fn restore_agent(&mut self, agent_id: &str, root: &Path, cx: &mut Context<Self>) {
+        if self._restores.contains_key(agent_id)
+            || !self.is_agent_ready(agent_id)
+            || !crate::agent_registry::agent_settings(agent_id, cx).enabled
+        {
+            return;
+        }
+        let Some(factory) = crate::agent_registry::all_factories(cx)
+            .into_iter()
+            .find(|factory| factory.descriptor().id.as_str() == agent_id)
+        else {
+            return;
+        };
+        let agent_settings = crate::agent_registry::agent_settings(agent_id, cx);
+        let root = root.to_path_buf();
+        let list =
+            cx.background_spawn(async move { factory.list_sessions(&agent_settings, &root) });
+        let id = agent_id.to_string();
+        let task = cx.spawn(async move |this, cx| {
+            let listed = list.await;
+            this.update(cx, |this, cx| this.bring_back(&id, listed, cx))
+                .ok();
+        });
+        self._restores.insert(agent_id.to_string(), task);
+    }
+
+    /// `agent_id`'s transcripts are listed: its remembered sessions come back in their places. A
+    /// failed listing keeps them remembered, to be tried when the agent is next found ready.
+    fn bring_back(
+        &mut self,
+        agent_id: &str,
+        listed: Result<Vec<SavedSession>, flux_agent::AgentError>,
+        cx: &mut Context<Self>,
+    ) {
+        self._restores.remove(agent_id);
+        let saved = match listed {
+            Ok(saved) => saved,
+            Err(error) => {
+                eprintln!("flux: {agent_id}: can't list sessions to reopen: {error}");
+                return;
+            }
+        };
+        // Turned off or signed out meanwhile: they wait for the agent again.
+        if !self.is_agent_ready(agent_id)
+            || !crate::agent_registry::agent_settings(agent_id, cx).enabled
+        {
+            return;
+        }
+        let Some(pending) = &mut self.pending_open else {
+            return;
+        };
+        // Those no longer listed were deleted: they go.
+        let open = take_agent_sessions(pending, agent_id);
         for (id, place) in &open.sessions {
             let Some(saved) = saved.iter().find(|saved| &saved.id == id) else {
                 continue;
@@ -1426,7 +1479,7 @@ impl ClaudeStore {
                 continue;
             }
             let Some(session) = self.resumed_session(saved, cx) else {
-                return;
+                continue;
             };
             self.track(session.clone(), cx);
             cx.emit(ClaudeStoreEvent::SessionRestored {
@@ -1440,12 +1493,17 @@ impl ClaudeStore {
     }
 
     /// The window's open sessions of the project changed (which, their order, where): saved for
-    /// the next start — only after the saved ones came back, and only when something changed.
+    /// the next start with the remembered ones not back yet — only once those were read, and only
+    /// when something changed.
     pub fn persist(&mut self, open: OpenSessions) {
         let Some(root) = &self.root else {
             return;
         };
-        if self.restore != Restore::Done || self.saved_open.as_ref() == Some(&open) {
+        let Some(pending) = &mut self.pending_open else {
+            return;
+        };
+        let open = with_pending(open, pending);
+        if self.saved_open.as_ref() == Some(&open) {
             return;
         }
         claude_history::save_open(root, &open);
@@ -1712,6 +1770,54 @@ pub(crate) fn report_limits_for(agent_id: AgentId, limits: RateLimits, cx: &mut 
     cx.set_global(LatestLimits(map));
 }
 
+/// The agent of a remembered open session (`"claude"` for those saved before there were others).
+fn open_agent<'a>(open: &'a OpenSessions, id: &str) -> &'a str {
+    open.agents.get(id).map_or("claude", String::as_str)
+}
+
+/// Takes `agent_id`'s sessions out of `pending`, in their order, with the active one among them.
+fn take_agent_sessions(pending: &mut OpenSessions, agent_id: &str) -> OpenSessions {
+    let (taken, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut pending.sessions)
+        .into_iter()
+        .partition(|(id, _)| open_agent(pending, id) == agent_id);
+    pending.sessions = kept;
+    let active = pending
+        .active
+        .take_if(|active| taken.iter().any(|(id, _)| id == active));
+    let agents = taken
+        .iter()
+        .filter_map(|(id, _)| pending.agents.remove_entry(id))
+        .collect();
+    OpenSessions {
+        sessions: taken,
+        active,
+        agents,
+    }
+}
+
+/// What is saved for the root: the window's open sessions, then the remembered ones whose agent
+/// hasn't brought them back yet. A remembered one the window has open itself (reopened from the
+/// history) is the window's from now on and leaves `pending`.
+fn with_pending(mut open: OpenSessions, pending: &mut OpenSessions) -> OpenSessions {
+    let in_window = |id: &String| open.sessions.iter().any(|(known, _)| known == id);
+    pending.sessions.retain(|(id, _)| !in_window(id));
+    pending.agents.retain(|id, _| !in_window(id));
+    if pending.active.as_ref().is_some_and(in_window) {
+        pending.active = None;
+    }
+    open.sessions.extend(pending.sessions.iter().cloned());
+    open.agents.extend(
+        pending
+            .agents
+            .iter()
+            .map(|(id, agent)| (id.clone(), agent.clone())),
+    );
+    if open.active.is_none() {
+        open.active = pending.active.clone();
+    }
+    open
+}
+
 // --- Persistent probe & limits cache (`agent-probe-cache.json`) ---
 
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -1792,35 +1898,52 @@ fn write_probe_cache(cache: &ProbeCache) {
     }
 }
 
+/// Keeps the probe cache in step with a finished probe of `agent_id`.
 fn save_probe_state(agent_id: &str, configured_path: Option<PathBuf>, state: &AgentRuntimeState) {
-    let CliState::Ready {
-        executable,
-        version,
-        account,
-    } = &state.cli
-    else {
-        return;
-    };
     let mut cache = load_probe_cache();
-    let existing_limits = cache
-        .agents
-        .get(agent_id)
-        .and_then(|entry| entry.limits.clone());
-    cache.agents.insert(
-        agent_id.to_string(),
-        CachedAgent {
-            configured_path,
-            executable: executable.clone(),
-            version: version.clone(),
-            account: account.clone(),
-            tier: state.tier.clone(),
-            models: state.models.clone(),
-            modes: state.modes.clone(),
-            efforts: state.efforts.clone(),
-            limits: existing_limits,
-        },
-    );
-    write_probe_cache(&cache);
+    if update_probe_cache(&mut cache, agent_id, configured_path, state) {
+        write_probe_cache(&cache);
+    }
+}
+
+/// A ready agent is remembered (its last limits kept); one found missing, signed out or failing is
+/// forgotten — else the next start would show it ready from the cache, ask it for its limits and
+/// tell plugins it is ready. A probe still running changes nothing. True when the cache changed.
+fn update_probe_cache(
+    cache: &mut ProbeCache,
+    agent_id: &str,
+    configured_path: Option<PathBuf>,
+    state: &AgentRuntimeState,
+) -> bool {
+    match &state.cli {
+        CliState::Checking => false,
+        CliState::Ready {
+            executable,
+            version,
+            account,
+        } => {
+            let limits = cache
+                .agents
+                .get(agent_id)
+                .and_then(|entry| entry.limits.clone());
+            cache.agents.insert(
+                agent_id.to_string(),
+                CachedAgent {
+                    configured_path,
+                    executable: executable.clone(),
+                    version: version.clone(),
+                    account: account.clone(),
+                    tier: state.tier.clone(),
+                    models: state.models.clone(),
+                    modes: state.modes.clone(),
+                    efforts: state.efforts.clone(),
+                    limits,
+                },
+            );
+            true
+        }
+        _ => cache.agents.remove(agent_id).is_some(),
+    }
 }
 
 fn save_cached_limits(agent_id: &str, limits: &RateLimits) {
@@ -1964,6 +2087,122 @@ fn powershell_quote(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn open_of(entries: &[(&str, &str)], active: Option<&str>) -> OpenSessions {
+        OpenSessions {
+            sessions: entries
+                .iter()
+                .map(|(id, _)| (id.to_string(), SessionPlace::Editor))
+                .collect(),
+            active: active.map(str::to_string),
+            agents: entries
+                .iter()
+                .map(|(id, agent)| (id.to_string(), agent.to_string()))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn tabs_of_an_agent_not_back_yet_are_kept() {
+        let mut pending = open_of(
+            &[("c1", "claude"), ("g1", "gemini"), ("c2", "claude")],
+            Some("g1"),
+        );
+        // Claude is ready first: its tabs come back, Gemini's wait.
+        let claude = take_agent_sessions(&mut pending, "claude");
+        assert_eq!(claude, open_of(&[("c1", "claude"), ("c2", "claude")], None));
+        assert_eq!(pending, open_of(&[("g1", "gemini")], Some("g1")));
+        // The window saves its tabs (one closed meanwhile): Gemini's stay in what is saved.
+        let saved = with_pending(open_of(&[("c2", "claude")], None), &mut pending);
+        assert_eq!(
+            saved,
+            open_of(&[("c2", "claude"), ("g1", "gemini")], Some("g1"))
+        );
+        assert_eq!(pending, open_of(&[("g1", "gemini")], Some("g1")));
+        // Gemini's tab reopened from the history is the window's from then on.
+        let saved = with_pending(open_of(&[("g1", "gemini")], None), &mut pending);
+        assert_eq!(saved, open_of(&[("g1", "gemini")], None));
+        assert_eq!(pending, OpenSessions::default());
+    }
+
+    #[test]
+    fn sessions_saved_before_other_agents_are_claudes() {
+        let mut pending = open_of(&[("g1", "gemini")], None);
+        pending
+            .sessions
+            .insert(0, ("old".to_string(), SessionPlace::Editor));
+        assert_eq!(open_agent(&pending, "old"), "claude");
+        let claude = take_agent_sessions(&mut pending, "claude");
+        assert_eq!(
+            claude.sessions,
+            vec![("old".to_string(), SessionPlace::Editor)]
+        );
+        assert_eq!(pending, open_of(&[("g1", "gemini")], None));
+    }
+
+    fn runtime(cli: CliState) -> AgentRuntimeState {
+        AgentRuntimeState {
+            cli,
+            ..AgentRuntimeState::default()
+        }
+    }
+
+    #[test]
+    fn an_agent_no_longer_ready_leaves_the_probe_cache() {
+        let ready = runtime(CliState::Ready {
+            executable: PathBuf::from("/usr/local/bin/agy"),
+            version: "1.0".into(),
+            account: Some("me@example.com".into()),
+        });
+        let mut cache = ProbeCache::default();
+        assert!(update_probe_cache(&mut cache, "gemini", None, &ready));
+        if let Some(entry) = cache.agents.get_mut("gemini") {
+            entry.limits = Some(RateLimits {
+                status: flux_agent::LimitStatus::Allowed,
+                five_hour: None,
+                seven_day: None,
+                groups: Vec::new(),
+            });
+        }
+        // A new probe keeps the last limits.
+        assert!(update_probe_cache(&mut cache, "gemini", None, &ready));
+        assert!(cache.agents["gemini"].limits.is_some());
+        // Still checking: nothing changes.
+        assert!(!update_probe_cache(
+            &mut cache,
+            "gemini",
+            None,
+            &runtime(CliState::Checking)
+        ));
+        assert!(cache.agents.contains_key("gemini"));
+        let signed_out = runtime(CliState::SignedOut {
+            executable: PathBuf::from("/usr/local/bin/agy"),
+            version: None,
+        });
+        assert!(update_probe_cache(&mut cache, "gemini", None, &signed_out));
+        assert!(!cache.agents.contains_key("gemini"));
+        for gone in [
+            CliState::Missing,
+            CliState::Failed("no".into()),
+            CliState::NoGitBash,
+        ] {
+            assert!(update_probe_cache(&mut cache, "gemini", None, &ready));
+            assert!(update_probe_cache(
+                &mut cache,
+                "gemini",
+                None,
+                &runtime(gone)
+            ));
+            assert!(cache.agents.is_empty());
+        }
+        // Nothing cached: nothing to write.
+        assert!(!update_probe_cache(
+            &mut cache,
+            "gemini",
+            None,
+            &runtime(CliState::Missing)
+        ));
+    }
 
     #[test]
     fn long_titles_shorten_in_the_middle() {

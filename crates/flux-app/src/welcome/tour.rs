@@ -117,19 +117,27 @@ fn task_action(tour: Tour) -> Box<dyn Action> {
 }
 
 /// Binds each task's keys (the keys of the action the slide teaches) to [`super::TryTask`] in the
-/// guide's key context. Runs after the other parts bound their keys (`welcome::init` comes last).
+/// guide's key context: every binding that works in a window, not only the labelled one — ⇧⌘1
+/// arrives as ⌘! ([`ui::window_bindings`]). Runs after the other parts bound their keys
+/// (`welcome::init` comes last).
 pub fn bind_keys(cx: &mut App) {
     let bindings: Vec<KeyBinding> = Tour::ALL
         .into_iter()
-        .filter_map(|tour| {
-            let binding = ui::action_binding(task_action(tour).as_ref(), cx)?;
-            let keys = binding
-                .keystrokes()
-                .iter()
-                .map(|keystroke| keystroke.unparse())
-                .collect::<Vec<_>>()
-                .join(" ");
-            Some(KeyBinding::new(&keys, TryTask(tour), Some(CONTEXT)))
+        .flat_map(|tour| {
+            let action = task_action(tour);
+            let mut bindings = ui::window_bindings(action.as_ref(), cx);
+            if bindings.is_empty() {
+                bindings.extend(ui::action_binding(action.as_ref(), cx));
+            }
+            bindings.into_iter().map(move |binding| {
+                let keys = binding
+                    .keystrokes()
+                    .iter()
+                    .map(|keystroke| keystroke.unparse())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                KeyBinding::new(&keys, TryTask(tour), Some(CONTEXT))
+            })
         })
         .collect();
     cx.bind_keys(bindings);

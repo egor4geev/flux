@@ -106,6 +106,9 @@ pub(crate) fn add_to_linker(linker: &mut Linker<State>) -> wasmtime::Result<()> 
 // --- `claude` → `agent` (default agent) ---
 
 impl v6::claude::Host for State {
+    /// At the default agent. Its id may be empty for a draft (`send` off) of an agent that gives
+    /// the id with the first message (Gemini): starting the agent to get one would leave an empty
+    /// conversation in its history, and an error would hide the draft that did open.
     fn new_session(&mut self, spec: v6::claude::SessionSpec) -> Result<String, String> {
         current::agent::Host::new_session(
             self,
@@ -613,6 +616,14 @@ pub(crate) fn event(event: &Event) -> Option<v6::events::Event> {
             Old::ClaudeTurnEnded((id.clone(), to_v6_turn(turn.clone())))
         }
         Event::AgentFailed(value) => Old::ClaudeFailed(value.clone()),
+        // "Claude" of a 0.6 plugin is the default agent, as its `limits()` and `region()` answer:
+        // another agent's limits or country check would read as Claude's.
+        Event::AgentLimits(value) if !crate::claude_remote::reaches_v06(&value.agent) => {
+            return None;
+        }
+        Event::AgentRegion(value) if !crate::claude_remote::reaches_v06(&value.agent) => {
+            return None;
+        }
         Event::AgentLimits(value) => Old::ClaudeLimits(to_v6_limits(value.clone())),
         Event::AgentRegion(value) => Old::ClaudeRegion(to_v6_region(value.state.clone())),
         Event::SystemChanged(value) => Old::SystemChanged(to_v6_system_event(*value)),

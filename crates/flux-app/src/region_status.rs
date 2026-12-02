@@ -78,13 +78,13 @@ pub(crate) fn checked(verdict: &Verdict) -> Option<String> {
         .map(|at| trf("Checked {0}", &[&ago(at)]))
 }
 
-/// What the verdict means for Claude, in a few words.
-pub(crate) fn state(verdict: &Verdict) -> &'static str {
+/// What the verdict means for the agent named `agent` ("Gemini"), in a few words.
+pub(crate) fn state(verdict: &Verdict, agent: &str) -> String {
     match verdict {
-        Verdict::Off => tr("The country check is off"),
-        Verdict::Checking => tr("Checking the country…"),
-        Verdict::Allowed(_) => tr("Claude's requests are allowed"),
-        Verdict::Blocked(_) | Verdict::Unknown(_) => tr("Claude is blocked"),
+        Verdict::Off => tr("The country check is off").to_string(),
+        Verdict::Checking => tr("Checking the country…").to_string(),
+        Verdict::Allowed(_) => trf("{0}'s requests are allowed", &[&agent]),
+        Verdict::Blocked(_) | Verdict::Unknown(_) => trf("{0} is blocked", &[&agent]),
     }
 }
 
@@ -648,21 +648,21 @@ impl Render for RegionPopover {
 
 /// The guard told something: a block or its end — a notification in this window.
 pub fn on_event(workspace: &mut Workspace, event: &RegionEvent, cx: &mut Context<Workspace>) {
-    let earlier = [CheckCountry.name()];
     match event {
         RegionEvent::Changed => {}
         RegionEvent::Blocked { agent_id, refusal } => {
             let name = crate::agent_registry::descriptor(agent_id.as_str(), cx)
                 .map(|d| d.name)
                 .unwrap_or_else(|| agent_id.as_str().to_string());
-            workspace.dismiss_notifications(&earlier, cx);
+            // Only this agent's earlier notice goes: another blocked agent's stays.
+            workspace.dismiss_notifications_where(|card| is_stop_notice_of(card, &name), cx);
             workspace.notify(stopped(&name, refusal), cx);
         }
         RegionEvent::Unblocked { agent_id } => {
             let name = crate::agent_registry::descriptor(agent_id.as_str(), cx)
                 .map(|d| d.name)
                 .unwrap_or_else(|| agent_id.as_str().to_string());
-            workspace.dismiss_notifications(&earlier, cx);
+            workspace.dismiss_notifications_where(|card| is_stop_notice_of(card, &name), cx);
             let verdict = region_guard::verdict_for(agent_id.as_str(), cx);
             let title = match verdict.location() {
                 Some(location) => trf(
@@ -679,6 +679,12 @@ pub fn on_event(workspace: &mut Workspace, event: &RegionEvent, cx: &mut Context
             );
         }
     }
+}
+
+/// Whether `card` is the notice that Flux stopped the agent named `agent_name`.
+fn is_stop_notice_of(card: &Notification, agent_name: &str) -> bool {
+    card.offers(&[CheckCountry.name()])
+        && card.title.as_ref() == trf("Flux stopped {0}", &[&agent_name])
 }
 
 /// An agent became blocked and everything of it stopped: why, Check Again and the settings.
@@ -766,5 +772,21 @@ mod tests {
         );
         assert!(card.offers(&["region::CheckCountry"]));
         assert!(card.offers(&["claude::OpenSettings"]));
+    }
+
+    #[test]
+    fn only_the_same_agents_notice_goes() {
+        let refusal = Refusal {
+            country: Some("RU".into()),
+        };
+        let claude = stopped("Claude", &refusal);
+        let gemini = stopped("Gemini", &refusal);
+        assert!(is_stop_notice_of(&claude, "Claude"));
+        assert!(!is_stop_notice_of(&gemini, "Claude"));
+        assert!(is_stop_notice_of(&gemini, "Gemini"));
+        // Without Check Again it is some other notification.
+        let other = Notification::error("Flux stopped Claude")
+            .action(tr("Settings…"), claude::OpenSettings);
+        assert!(!is_stop_notice_of(&other, "Claude"));
     }
 }

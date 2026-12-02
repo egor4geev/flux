@@ -16,6 +16,9 @@ Environment knobs:
   FAKE_ACP_LOG        Optional path to log launched argv and proxy env
 """
 
+# `str | None` in annotations stays unevaluated: macOS's own python3 is 3.9.
+from __future__ import annotations
+
 import json
 import os
 import socket
