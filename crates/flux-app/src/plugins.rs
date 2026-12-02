@@ -515,7 +515,7 @@ impl PluginStore {
             }
         });
         static NEXT_WINDOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-        let store = Self {
+        let mut store = Self {
             window_id: NEXT_WINDOW.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             root,
             width,
@@ -556,12 +556,15 @@ impl PluginStore {
             // Other windows and the welcome guide install, remove and turn plugins on and off.
             _changes: cx.observe_global::<PluginsChanged>(Self::follow_changes),
         };
-        // The plugins start once the window has made the store and given it its notification
-        // center: a build of a plugin under development shows its progress there.
+        // The plugins are known at once: a session that starts with the window (a remote session's,
+        // its window opened in the background) lists their tools — its agent reads them only when
+        // its process starts. They start once the window has made the store and given it its
+        // notification center: a build of a plugin under development shows its progress there.
+        let (found, _) = store.find(cx);
         let this = cx.weak_entity();
         cx.defer(move |cx| {
             this.update(cx, |store, cx| {
-                store.rescan(cx);
+                store.start_found(found, cx);
                 store.scanned = true;
                 store.show_unavailable_tabs(cx);
             })
@@ -1245,6 +1248,23 @@ impl PluginStore {
     /// gone ones stopped and removed, changed ones take their new manifest. Returns the plugins
     /// that changed (a new version): a running one still runs the old one.
     fn rescan(&mut self, cx: &mut Context<Self>) -> Vec<String> {
+        let (found, changed) = self.find(cx);
+        self.start_found(found, cx);
+        changed
+    }
+
+    /// Starts the new plugins [`Self::find`] found on.
+    fn start_found(&mut self, found: Vec<String>, cx: &mut Context<Self>) {
+        for id in found {
+            self.start(&id, true, cx);
+        }
+        self.changed(cx);
+    }
+
+    /// The plugins on disk, without starting any: new ones are added (`Starting` if on), gone ones
+    /// stopped and removed, changed ones take their new manifest. Returns the new ones to start and
+    /// those that changed.
+    fn find(&mut self, cx: &mut Context<Self>) -> (Vec<String>, Vec<String>) {
         let dev = settings::dev_plugins(cx);
         let scan = flux_plugin::registry::scan(crate::bundled::plugins(), &dev);
         self.scan_errors = scan.errors;
@@ -1307,11 +1327,7 @@ impl PluginStore {
             };
             self.plugins.push(state);
         }
-        for id in to_start {
-            self.start(&id, true, cx);
-        }
-        self.changed(cx);
-        changed
+        (to_start, changed)
     }
 
     /// Tells the other windows' stores that the plugins changed (this store installed, removed or
