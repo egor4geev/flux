@@ -163,9 +163,9 @@ pub(crate) fn window_call(
         WindowCall::DescribeLink { request, markdown } => {
             crate::plugin_links::describe(plugin, *request, markdown.clone(), cx)
         }
-        WindowCall::NewClaudeSession(spec) => send(WindowReply::Session(
-            crate::plugin_claude::new_session(workspace, plugin, spec, window, cx),
-        )),
+        WindowCall::NewClaudeSession(spec) => {
+            crate::plugin_claude::new_session(workspace, plugin, spec, reply.clone(), window, cx)
+        }
         WindowCall::SwitchContext { save, load } => crate::task_contexts::switch_for_plugin(
             workspace,
             plugin,

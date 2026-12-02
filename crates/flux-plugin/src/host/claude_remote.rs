@@ -1,20 +1,19 @@
-//! `claude-remote` (API 0.6): every Claude session of Flux for a plugin with the `claude-remote`
-//! permission. Each call becomes a [`HostCall::Claude`] with a [`RemoteCall`] — from a window's
-//! instance and from the service alike — and the plugin's thread waits for the app's
-//! [`RemoteReply`] (the wait doesn't count toward its time limit): a new session may open a window
-//! first, so it gets longer. `watch` also puts the instance among the watchers
-//! ([`crate::claude_remote::broadcast`]); [`event`] turns the app's events into the WIT's.
+//! `agent-remote` & `agents` (API 0.7; replaces 0.6's `claude-remote`): every coding agent session
+//! of Flux for a plugin with the `agent-remote` (or `claude-remote`) permission, and read-only
+//! `agents` metadata (available without special permission in window instances and services).
 
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use crate::api::claude_remote as wit;
+use crate::api::agent_remote as wit;
+use crate::api::agents as wit_agents;
 use crate::api::events::Event;
 use crate::claude_remote::{
-    AwakeMode, Limits, NewSession, PermissionRequest, RegionState, RemoteAnswer, RemoteCall,
-    RemoteEvent, RemoteMode, RemoteProject, RemoteQuestion, RemoteReply, RemoteRequest,
-    RemoteSession, RemoteSteps, RequestKind, RollbackCheck, SessionState, SystemEvent, SystemState,
-    TranscriptItem, TurnSummary,
+    AgentInfo, AgentRegion, AgentsCall, AgentsReply, AwakeMode, Limits, NewSession,
+    PermissionRequest, RegionState, RemoteAnswer, RemoteCall, RemoteContext, RemoteEvent,
+    RemoteMode, RemoteProject, RemoteQuestion, RemoteReply, RemoteRequest, RemoteSession,
+    RemoteSteps, RequestKind, RollbackCheck, SessionState, SystemEvent, SystemState,
+    TranscriptItem, TurnSummary, UsageGroup,
 };
 use crate::host::{HostState, no_answer};
 use crate::runtime::{HostCall, State};
@@ -23,16 +22,15 @@ use super::window::missing;
 
 /// How long the plugin waits for the app's reply.
 const REMOTE_TIMEOUT: Duration = Duration::from_secs(10);
-/// …to `new-session`: the project's window may have to open first.
+/// …to `limits` / `all-limits`: probing an agent CLI (`/usage`) can take several seconds.
+const LIMITS_TIMEOUT: Duration = Duration::from_secs(20);
+/// …to `new-session`: the project's window may have to open first, or an ACP handshake run.
 const NEW_SESSION_TIMEOUT: Duration = Duration::from_secs(30);
 
 impl HostState {
     fn require_remote(&self) -> Result<(), String> {
         if !self.entry.manifest.permissions.claude_remote {
-            return Err(missing(
-                "work with Claude's sessions",
-                "claude-remote = true",
-            ));
+            return Err(missing("work with agent sessions", "agent-remote = true"));
         }
         Ok(())
     }
@@ -42,6 +40,7 @@ impl HostState {
         self.require_remote()?;
         let timeout = match call {
             RemoteCall::NewSession(_) => NEW_SESSION_TIMEOUT,
+            RemoteCall::Limits { .. } | RemoteCall::AllLimits => LIMITS_TIMEOUT,
             _ => REMOTE_TIMEOUT,
         };
         let (reply, answer) = mpsc::channel();
@@ -61,6 +60,52 @@ impl HostState {
             RemoteReply::Done => Ok(()),
             _ => Err(no_answer()),
         }
+    }
+
+    fn agents_call(&mut self, call: AgentsCall) -> Option<AgentsReply> {
+        let (reply, answer) = mpsc::channel();
+        self.call(HostCall::Agents { call, reply });
+        let started = Instant::now();
+        let answer = answer.recv_timeout(REMOTE_TIMEOUT).ok();
+        self.waited += started.elapsed();
+        answer
+    }
+}
+
+impl wit_agents::Host for State {
+    fn default_agent(&mut self) -> Option<wit_agents::AgentInfo> {
+        match self.host.agents_call(AgentsCall::Default) {
+            Some(AgentsReply::Default(info)) => info.map(agent_info),
+            _ => None,
+        }
+    }
+
+    fn list_agents(&mut self) -> Vec<wit_agents::AgentInfo> {
+        match self.host.agents_call(AgentsCall::List) {
+            Some(AgentsReply::List(list)) => list.into_iter().map(agent_info).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn open_settings(&mut self) {
+        let (reply, _) = mpsc::channel();
+        self.host.call(HostCall::Agents {
+            call: AgentsCall::OpenSettings,
+            reply,
+        });
+    }
+}
+
+fn agent_info(info: AgentInfo) -> wit_agents::AgentInfo {
+    wit_agents::AgentInfo {
+        id: info.id,
+        name: info.name,
+        full_name: info.full_name,
+        icon: info.icon,
+        enabled: info.enabled,
+        ready: info.ready,
+        is_default: info.is_default,
+        supports_limits: info.supports_limits,
     }
 }
 
@@ -152,9 +197,10 @@ impl wit::Host for State {
 
     fn new_session(&mut self, spec: wit::NewSessionSpec) -> Result<String, String> {
         if spec.mode == wit::Mode::Other {
-            return Err("claude-remote.new-session: the mode `other` can't be set".into());
+            return Err("agent-remote.new-session: the mode `other` can't be set".into());
         }
         let call = RemoteCall::NewSession(NewSession {
+            agent: spec.agent,
             project: spec.project,
             title: spec.title,
             prompt: spec.prompt,
@@ -194,19 +240,40 @@ impl wit::Host for State {
             .remote_done(RemoteCall::Rollback { session, turn })
     }
 
-    fn limits(&mut self) -> Result<wit::UsageLimits, String> {
-        match self.host.remote(RemoteCall::Limits)? {
+    fn limits(&mut self, agent: Option<String>) -> Result<wit::UsageLimits, String> {
+        match self.host.remote(RemoteCall::Limits { agent })? {
             RemoteReply::Limits(value) => Ok(limits(value)),
             _ => Err(no_answer()),
         }
     }
 
-    fn region(&mut self, check_again: bool) -> Result<wit::RegionState, String> {
+    fn all_limits(&mut self) -> Result<Vec<wit::UsageLimits>, String> {
+        match self.host.remote(RemoteCall::AllLimits)? {
+            RemoteReply::AllLimits(list) => Ok(list.into_iter().map(limits).collect()),
+            _ => Err(no_answer()),
+        }
+    }
+
+    fn region(
+        &mut self,
+        agent: Option<String>,
+        check_again: bool,
+    ) -> Result<wit::RegionState, String> {
+        match self.host.remote(RemoteCall::Region {
+            agent,
+            again: check_again,
+        })? {
+            RemoteReply::Region(state) => Ok(region(state)),
+            _ => Err(no_answer()),
+        }
+    }
+
+    fn all_regions(&mut self, check_again: bool) -> Result<Vec<wit::AgentRegion>, String> {
         match self
             .host
-            .remote(RemoteCall::Region { again: check_again })?
+            .remote(RemoteCall::AllRegions { again: check_again })?
         {
-            RemoteReply::Region(state) => Ok(region(state)),
+            RemoteReply::AllRegions(list) => Ok(list.into_iter().map(agent_region).collect()),
             _ => Err(no_answer()),
         }
     }
@@ -247,30 +314,30 @@ impl wit::Host for State {
 /// action through [`crate::claude_remote::send_to`] — `broadcast` drops it).
 pub(crate) fn event(event: RemoteEvent) -> Option<Event> {
     Some(match event {
-        RemoteEvent::Session(value) => Event::ClaudeSession(session(value)),
-        RemoteEvent::SessionGone(id) => Event::ClaudeSessionGone(id),
+        RemoteEvent::Session(value) => Event::AgentSession(session(*value)),
+        RemoteEvent::SessionGone(id) => Event::AgentSessionGone(id),
         RemoteEvent::Text {
             session,
             message,
             text,
             done,
-        } => Event::ClaudeText(wit::TextUpdate {
+        } => Event::AgentText(wit::TextUpdate {
             session,
             message,
             text,
             done,
         }),
-        RemoteEvent::Steps { session, steps } => Event::ClaudeSteps((session, self::steps(steps))),
+        RemoteEvent::Steps { session, steps } => Event::AgentSteps((session, self::steps(steps))),
         RemoteEvent::Request { session, request } => {
-            Event::ClaudeRequest((session, self::request(request)))
+            Event::AgentRequest((session, self::request(request)))
         }
-        RemoteEvent::Resolved { session, request } => Event::ClaudeResolved((session, request)),
+        RemoteEvent::Resolved { session, request } => Event::AgentResolved((session, request)),
         RemoteEvent::TurnEnded { session, summary } => {
-            Event::ClaudeTurnEnded((session, turn_summary(summary)))
+            Event::AgentTurnEnded((session, turn_summary(summary)))
         }
-        RemoteEvent::Failed { session, error } => Event::ClaudeFailed((session, error)),
-        RemoteEvent::Limits(value) => Event::ClaudeLimits(limits(value)),
-        RemoteEvent::Region(state) => Event::ClaudeRegion(region(state)),
+        RemoteEvent::Failed { session, error } => Event::AgentFailed((session, error)),
+        RemoteEvent::Limits(value) => Event::AgentLimits(limits(value)),
+        RemoteEvent::Region(value) => Event::AgentRegion(agent_region(value)),
         RemoteEvent::System(value) => Event::SystemChanged(match value {
             SystemEvent::ScreenLocked => wit::SystemEvent::ScreenLocked,
             SystemEvent::ScreenUnlocked => wit::SystemEvent::ScreenUnlocked,
@@ -279,7 +346,7 @@ pub(crate) fn event(event: RemoteEvent) -> Option<Event> {
             SystemEvent::Power(true) => wit::SystemEvent::OnPower,
             SystemEvent::Power(false) => wit::SystemEvent::OnBattery,
         }),
-        RemoteEvent::Action { session, action } => Event::ClaudeAction((session, action)),
+        RemoteEvent::Action { session, action } => Event::AgentAction((session, action)),
     })
 }
 
@@ -291,9 +358,19 @@ pub(crate) fn broadcast_event(remote: RemoteEvent) -> Option<Event> {
     }
 }
 
+fn context(ctx: RemoteContext) -> wit::ContextUsage {
+    wit::ContextUsage {
+        used: ctx.used,
+        max: ctx.max,
+        percent: ctx.percent,
+    }
+}
+
 fn session(session: RemoteSession) -> wit::Session {
     wit::Session {
         id: session.id,
+        agent: session.agent,
+        agent_name: session.agent_name,
         project: session.project,
         title: session.title,
         state: match session.state {
@@ -309,6 +386,8 @@ fn session(session: RemoteSession) -> wit::Session {
         updated: session.updated,
         request: session.request.map(request),
         unseen: session.unseen,
+        context: session.context.map(context),
+        model: session.model,
     }
 }
 
@@ -396,6 +475,7 @@ fn turn_summary(summary: TurnSummary) -> wit::TurnSummary {
         failed: summary.failed,
         text: summary.text,
         seconds: summary.seconds,
+        context: summary.context.map(context),
     }
 }
 
@@ -423,14 +503,26 @@ fn rollback_check(check: RollbackCheck) -> wit::RollbackCheck {
     }
 }
 
+fn usage_window(window: Option<(u8, i64)>) -> Option<wit::UsageWindow> {
+    window.map(|(percent, resets_at)| wit::UsageWindow { percent, resets_at })
+}
+
+fn usage_group(group: UsageGroup) -> wit::UsageGroup {
+    wit::UsageGroup {
+        name: group.name,
+        five_hour: usage_window(group.five_hour),
+        seven_day: usage_window(group.seven_day),
+    }
+}
+
 fn limits(limits: Limits) -> wit::UsageLimits {
-    let window = |window: Option<(u8, i64)>| {
-        window.map(|(percent, resets_at)| wit::UsageWindow { percent, resets_at })
-    };
     wit::UsageLimits {
-        five_hour: window(limits.five_hour),
-        seven_day: window(limits.seven_day),
+        agent: limits.agent,
+        agent_name: limits.agent_name,
+        five_hour: usage_window(limits.five_hour),
+        seven_day: usage_window(limits.seven_day),
         rejected: limits.rejected,
+        groups: limits.groups.into_iter().map(usage_group).collect(),
     }
 }
 
@@ -439,6 +531,14 @@ fn region(state: RegionState) -> wit::RegionState {
         RegionState::Allowed => wit::RegionState::Allowed,
         RegionState::Checking => wit::RegionState::Checking,
         RegionState::Blocked { country, message } => wit::RegionState::Blocked((country, message)),
+    }
+}
+
+fn agent_region(value: AgentRegion) -> wit::AgentRegion {
+    wit::AgentRegion {
+        agent: value.agent,
+        agent_name: value.agent_name,
+        state: region(value.state),
     }
 }
 
@@ -470,13 +570,19 @@ mod tests {
                 failed: false,
                 text: "Done".into(),
                 seconds: 12,
+                context: Some(RemoteContext {
+                    used: 68_000,
+                    max: 200_000,
+                    percent: 34,
+                }),
             },
         });
         match ended {
-            Some(Event::ClaudeTurnEnded((session, summary))) => {
+            Some(Event::AgentTurnEnded((session, summary))) => {
                 assert_eq!(session, "s1");
                 assert_eq!(summary.turn, 2);
                 assert_eq!(summary.files[0].added, 3);
+                assert_eq!(summary.context.as_ref().map(|c| c.percent), Some(34));
             }
             other => panic!("expected a turn's end, got {other:?}"),
         }
@@ -485,14 +591,19 @@ mod tests {
             Some(Event::SystemChanged(wit::SystemEvent::OnBattery))
         );
         assert_eq!(
-            event(RemoteEvent::Region(RegionState::Blocked {
-                country: "XX".into(),
-                message: "No".into(),
+            event(RemoteEvent::Region(AgentRegion {
+                agent: "claude".into(),
+                agent_name: "Claude".into(),
+                state: RegionState::Blocked {
+                    country: "XX".into(),
+                    message: "No".into(),
+                },
             })),
-            Some(Event::ClaudeRegion(wit::RegionState::Blocked((
-                "XX".into(),
-                "No".into()
-            ))))
+            Some(Event::AgentRegion(wit::AgentRegion {
+                agent: "claude".into(),
+                agent_name: "Claude".into(),
+                state: wit::RegionState::Blocked(("XX".into(), "No".into())),
+            }))
         );
         let action = RemoteEvent::Action {
             session: "s1".into(),
@@ -501,7 +612,7 @@ mod tests {
         assert!(broadcast_event(action.clone()).is_none());
         assert_eq!(
             event(action),
-            Some(Event::ClaudeAction(("s1".into(), "telegram".into())))
+            Some(Event::AgentAction(("s1".into(), "telegram".into())))
         );
     }
 

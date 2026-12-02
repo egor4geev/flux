@@ -70,6 +70,7 @@ icons! {
     Branch => "branch",
     At => "at",
     Agent => "agent",
+    Agents => "agents",
     Check => "check",
     CheckAll => "check-all",
     CheckCircle => "check-circle",
@@ -98,6 +99,7 @@ icons! {
     Folder => "folder",
     FolderOpen => "folder-open",
     FolderPlus => "folder-plus",
+    Gemini => "gemini",
     GitLog => "git-log",
     Globe => "globe",
     Hash => "hash",
@@ -132,6 +134,7 @@ icons! {
     Rollback => "rollback",
     Search => "search",
     Settings => "settings",
+    Shield => "shield",
     Sidebar => "sidebar",
     SkipBack => "skip-back",
     SkipForward => "skip-forward",
@@ -175,6 +178,74 @@ pub fn icon(name: IconName, color: Hsla) -> Svg {
         .flex_none()
         .size(px(ICON_SIZE))
         .text_color(color)
+}
+
+/// Maps an [`flux_agent::AgentIcon`] to Flux's monochrome SVG mask glyph.
+pub fn agent_icon_name(icon: &flux_agent::AgentIcon) -> IconName {
+    match icon {
+        flux_agent::AgentIcon::Claude => IconName::Claude,
+        flux_agent::AgentIcon::Gemini => IconName::Gemini,
+        flux_agent::AgentIcon::Custom(name) => {
+            IconName::from_file_name(name).unwrap_or(IconName::Agents)
+        }
+    }
+}
+
+/// Converts a factory descriptor's RGB hex brand color into GPUI [`Hsla`].
+pub fn agent_brand_color(brand_rgb: u32) -> Hsla {
+    gpui::rgb(brand_rgb).into()
+}
+
+/// Renders an agent's SVG glyph in `color` at `size` px.
+pub fn agent_icon(descriptor: &flux_agent::AgentDescriptor, color: Hsla, size: f32) -> Svg {
+    icon(agent_icon_name(&descriptor.icon), color).size(px(size))
+}
+
+/// Renders an icon at `size` px: official full-color brand SVG for Gemini, monochrome SVG mask
+/// tinted with `color` otherwise.
+pub fn glyph(name: IconName, color: Hsla, size: f32) -> gpui::AnyElement {
+    if name == IconName::Gemini {
+        return img(GEMINI_LOGO)
+            .flex_none()
+            .size(px(size))
+            .into_any_element();
+    }
+    icon(name, color).size(px(size)).into_any_element()
+}
+
+/// Renders an agent's SVG glyph in its brand appearance at `size` px.
+///
+/// Gemini uses the official full-color 2025 brand SVG (`brand/gemini.svg`); other agents use their
+/// monochrome mask glyph tinted with `descriptor.brand_color`.
+pub fn agent_brand_icon(descriptor: &flux_agent::AgentDescriptor, size: f32) -> gpui::AnyElement {
+    if matches!(descriptor.icon, flux_agent::AgentIcon::Gemini) {
+        return img(GEMINI_LOGO)
+            .flex_none()
+            .size(px(size))
+            .into_any_element();
+    }
+    agent_icon(descriptor, agent_brand_color(descriptor.brand_color), size).into_any_element()
+}
+
+/// Renders an agent's tinted icon tile (used in Settings, Welcome cards, and chat avatars).
+pub fn agent_avatar_tile(
+    descriptor: &flux_agent::AgentDescriptor,
+    tile_size: f32,
+    glyph_size: f32,
+    radius: f32,
+) -> Div {
+    let brand = agent_brand_color(descriptor.brand_color);
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(tile_size))
+        .rounded(px(radius))
+        .bg(brand.opacity(0.16))
+        .border_1()
+        .border_color(brand.opacity(0.32))
+        .child(agent_brand_icon(descriptor, glyph_size))
 }
 
 /// What an icon is drawn from: one of Flux's own, or an SVG of a plugin (an asset path,
@@ -280,9 +351,14 @@ pub fn folder_icon(expanded: bool, ui: &UiColors) -> FileIcon {
 /// The flux logo is a color SVG (facets and gradients); it is drawn with `img(icons::LOGO)`, not as
 /// a mask.
 pub const LOGO: &str = "brand/logo.svg";
+/// Official full-color Google Gemini 2025 icon SVG.
+pub const GEMINI_LOGO: &str = "brand/gemini.svg";
 
 /// Color brand assets: path → contents.
-const BRAND: &[(&str, &[u8])] = &[(LOGO, include_bytes!("../assets/brand/logo.svg"))];
+const BRAND: &[(&str, &[u8])] = &[
+    (LOGO, include_bytes!("../assets/brand/logo.svg")),
+    (GEMINI_LOGO, include_bytes!("../assets/brand/gemini.svg")),
+];
 
 /// App assets for gpui: icons `icons/<name>.svg` and branding `brand/…`.
 pub struct Assets;
@@ -334,6 +410,8 @@ fn plugin_file(path: &str) -> Option<Cow<'static, [u8]>> {
 pub enum PluginIcon {
     /// A built-in icon by its file name: "refresh", "expand-all".
     Builtin(IconName),
+    /// A full-color brand asset ("gemini"): rendered via `img`, never tinted.
+    Brand(SharedString),
     /// The icon of a file type ("file:main.rs") or a folder ("folder", "folder-open"), in its own
     /// color.
     File(FileIcon),
@@ -342,10 +420,14 @@ pub enum PluginIcon {
 }
 
 impl PluginIcon {
-    /// The icon in a box of [`ICON_SIZE`]: in `color`, a file type in its own.
+    /// The icon in a box of [`ICON_SIZE`]: in `color`, a file type or brand icon in its own.
     pub fn render(&self, color: Hsla) -> Div {
         match self {
             PluginIcon::Builtin(name) => source_icon(&IconSource::Builtin(*name), color),
+            PluginIcon::Brand(path) => div()
+                .flex_none()
+                .size(px(ICON_SIZE))
+                .child(img(path.clone()).size_full()),
             PluginIcon::File(file) => file.render(),
             PluginIcon::Asset(path) => source_icon(&IconSource::Asset(path.clone()), color),
         }
@@ -355,6 +437,7 @@ impl PluginIcon {
     pub fn path(&self) -> SharedString {
         match self {
             PluginIcon::Builtin(name) => name.path().into(),
+            PluginIcon::Brand(path) => path.clone(),
             PluginIcon::File(file) => file.source.path(),
             PluginIcon::Asset(path) => path.clone(),
         }
@@ -374,6 +457,7 @@ pub fn plugin_icon(plugin: &str, name: &str, ui: &UiColors) -> Option<PluginIcon
     match name {
         "folder" => Some(PluginIcon::File(folder_icon(false, ui))),
         "folder-open" => Some(PluginIcon::File(folder_icon(true, ui))),
+        "gemini" => Some(PluginIcon::Brand(GEMINI_LOGO.into())),
         _ => IconName::from_file_name(name).map(PluginIcon::Builtin),
     }
 }
@@ -468,6 +552,10 @@ mod tests {
         assert_eq!(
             resolve("refresh"),
             Some(PluginIcon::Builtin(IconName::Refresh))
+        );
+        assert_eq!(
+            resolve("gemini"),
+            Some(PluginIcon::Brand(GEMINI_LOGO.into()))
         );
         assert_eq!(
             resolve("file:main.rs"),

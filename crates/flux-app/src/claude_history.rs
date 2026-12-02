@@ -21,7 +21,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use flux_claude::SavedSession;
+use flux_agent::SavedSession;
 use flux_search::{FuzzyMatch, match_list};
 use gpui::{
     Action, AnyElement, App, Context, DismissEvent, Div, Entity, KeyBinding, MouseButton, Pixels,
@@ -244,6 +244,20 @@ impl PickerDelegate for HistoryDelegate {
                     .opacity(0.)
                     .group_hover("history-row", |style| style.opacity(1.))
             });
+        let agent_glyph = crate::agent_registry::descriptor(session.agent_id.as_str(), cx)
+            .map(|desc| {
+                div()
+                    .flex_none()
+                    .when(!(open || selected), |d| d.opacity(0.65))
+                    .child(crate::icons::agent_brand_icon(&desc, 14.))
+                    .into_any_element()
+            })
+            .unwrap_or_else(|| {
+                icon(IconName::Agents, if open { ui.accent_text } else { ui.dim })
+                    .size(px(14.))
+                    .flex_none()
+                    .into_any_element()
+            });
         div()
             .group("history-row")
             .w_full()
@@ -251,11 +265,7 @@ impl PickerDelegate for HistoryDelegate {
             .flex()
             .items_center()
             .gap_2()
-            .child(
-                icon(IconName::Claude, if open { ui.accent_text } else { ui.dim })
-                    .size(px(14.))
-                    .flex_none(),
-            )
+            .child(agent_glyph)
             .child(
                 div()
                     .min_w(px(96.))
@@ -329,6 +339,11 @@ impl PickerDelegate for HistoryDelegate {
         let Some(saved) = self.session(index).cloned() else {
             return;
         };
+        // The session's own agent deletes it: the history lists every enabled agent's sessions,
+        // and the store's factory is the default agent's.
+        let Some(factory) = crate::agent_registry::factory(saved.agent_id.as_str(), cx) else {
+            return;
+        };
         let session = self
             .store
             .read(cx)
@@ -348,6 +363,12 @@ impl PickerDelegate for HistoryDelegate {
         };
         let answer = dialog.show(window, cx);
         let store = self.store.clone();
+        let cwd = store
+            .read(cx)
+            .root()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        let agent_settings = crate::agent_registry::agent_settings(saved.agent_id.as_str(), cx);
         cx.spawn_in(window, async move |picker, cx| {
             let confirmed = answer.await == Some(0);
             if confirmed {
@@ -356,9 +377,11 @@ impl PickerDelegate for HistoryDelegate {
                         .update(cx, |store, cx| store.close_session(session, cx))
                         .ok();
                 }
-                let paths = transcript_files(&saved.path);
+                let id = saved.id.clone();
                 let trashed = cx
-                    .background_spawn(async move { flux_fs::trash(&paths) })
+                    .background_spawn(
+                        async move { factory.delete_session(&agent_settings, &cwd, &id) },
+                    )
                     .await;
                 if let Err(error) = trashed {
                     let shown = cx.update(|window, cx| {
@@ -396,18 +419,6 @@ impl PickerDelegate for HistoryDelegate {
         })
         .detach();
     }
-}
-
-/// What deleting a session moves to the Trash: its transcript and, if it has one, its folder of
-/// subagents and tool results (`<id>/` next to `<id>.jsonl`).
-fn transcript_files(transcript: &Path) -> Vec<PathBuf> {
-    let mut paths = vec![transcript.to_path_buf()];
-    let folder = transcript.with_extension("");
-    if folder.is_dir() {
-        paths.push(folder);
-    }
-    paths.retain(|path| path.symlink_metadata().is_ok());
-    paths
 }
 
 /// What the search matches: the title, then the first prompt when it says more.
@@ -553,12 +564,14 @@ pub struct OpenSessions {
     pub sessions: Vec<(String, SessionPlace)>,
     /// The active one (a context coming back, part 10.3).
     pub active: Option<String>,
+    /// Agent ID for each open session (missing entries default to `"claude"`).
+    pub agents: BTreeMap<String, String>,
 }
 
 /// The sessions open when the project last closed.
 pub fn load_open(root: &Path) -> OpenSessions {
     store_path()
-        .map(|file| read(&file))
+        .map(|file| read_with_legacy(&file, "claude-sessions.json", read))
         .and_then(|mut projects| projects.remove(&key(root)))
         .unwrap_or_default()
 }
@@ -569,7 +582,7 @@ pub fn save_open(root: &Path, open: &OpenSessions) {
     let Some(file) = store_path() else {
         return;
     };
-    let mut projects = read(&file);
+    let mut projects = read_with_legacy(&file, "claude-sessions.json", read);
     if open.sessions.is_empty() {
         projects.remove(&key(root));
     } else {
@@ -586,7 +599,8 @@ fn key(root: &Path) -> String {
 
 fn store_path() -> Option<PathBuf> {
     store_path_for(
-        std::env::var_os("FLUX_CLAUDE_SESSIONS_FILE"),
+        std::env::var_os("FLUX_AGENT_SESSIONS_FILE")
+            .or_else(|| std::env::var_os("FLUX_CLAUDE_SESSIONS_FILE")),
         std::env::var_os("FLUX_SCENARIO").is_some(),
         flux_platform::paths::home().map(std::ffi::OsString::from),
     )
@@ -599,13 +613,22 @@ pub(crate) fn plugin_steps_path() -> Option<PathBuf> {
     if cfg!(test) {
         return None;
     }
+    store_path().map(|file| file.with_file_name("agent-plugin-steps.json"))
+}
+
+/// Legacy path for plugin steps (`claude-plugin-steps.json`), read once if the new file is absent.
+pub(crate) fn legacy_plugin_steps_path() -> Option<PathBuf> {
+    if cfg!(test) {
+        return None;
+    }
     store_path().map(|file| file.with_file_name("claude-plugin-steps.json"))
 }
 
 fn console_path() -> Option<PathBuf> {
     file_path_for(
-        "claude-console.json",
-        std::env::var_os("FLUX_CLAUDE_CONSOLE_FILE"),
+        "agent-console.json",
+        std::env::var_os("FLUX_AGENT_CONSOLE_FILE")
+            .or_else(|| std::env::var_os("FLUX_CLAUDE_CONSOLE_FILE")),
         std::env::var_os("FLUX_SCENARIO").is_some(),
         flux_platform::paths::home().map(std::ffi::OsString::from),
     )
@@ -618,7 +641,19 @@ fn store_path_for(
     scenario: bool,
     home: Option<OsString>,
 ) -> Option<PathBuf> {
-    file_path_for("claude-sessions.json", file, scenario, home)
+    file_path_for("agent-sessions.json", file, scenario, home)
+}
+
+/// Reads `file`, falling back once to a sibling `legacy_name` when `file` does not exist yet.
+fn read_with_legacy<T>(file: &Path, legacy_name: &str, reader: impl Fn(&Path) -> T) -> T {
+    if file.exists() {
+        return reader(file);
+    }
+    let legacy = file.with_file_name(legacy_name);
+    if legacy != file && legacy.exists() {
+        return reader(&legacy);
+    }
+    reader(file)
 }
 
 /// A file of Flux's own in Application Support (`name`), unless an explicit one is given; in
@@ -650,7 +685,7 @@ fn read(file: &Path) -> BTreeMap<String, OpenSessions> {
     }
 }
 
-/// `{"projects": {"/root": {"sessions": [{"id": "…", "place": "panel"}], "active": "…"}}}`;
+/// `{"projects": {"/root": {"sessions": [{"id": "…", "place": "panel", "agent": "gemini"}], "active": "…"}}}`;
 /// anything else in the file is skipped.
 fn parse(text: &str) -> BTreeMap<String, OpenSessions> {
     let Ok(value) = serde_json::from_str::<Value>(text) else {
@@ -663,6 +698,7 @@ fn parse(text: &str) -> BTreeMap<String, OpenSessions> {
         .iter()
         .map(|(root, project)| {
             let mut sessions: Vec<(String, SessionPlace)> = Vec::new();
+            let mut agents: BTreeMap<String, String> = BTreeMap::new();
             for session in project["sessions"].as_array().into_iter().flatten() {
                 let (Some(id), Some(place)) = (
                     session["id"].as_str().filter(|id| !id.is_empty()),
@@ -672,14 +708,25 @@ fn parse(text: &str) -> BTreeMap<String, OpenSessions> {
                 };
                 if !sessions.iter().any(|(known, _)| known == id) {
                     sessions.push((id.to_string(), place));
+                    if let Some(agent) = session["agent"].as_str().filter(|s| !s.is_empty()) {
+                        agents.insert(id.to_string(), agent.to_string());
+                    }
                 }
             }
             sessions.truncate(MAX_OPEN);
+            agents.retain(|id, _| sessions.iter().any(|(known, _)| known == id));
             let active = project["active"]
                 .as_str()
                 .filter(|active| sessions.iter().any(|(id, _)| id == active))
                 .map(str::to_string);
-            (root.clone(), OpenSessions { sessions, active })
+            (
+                root.clone(),
+                OpenSessions {
+                    sessions,
+                    active,
+                    agents,
+                },
+            )
         })
         .filter(|(_, open)| !open.sessions.is_empty())
         .collect()
@@ -693,7 +740,13 @@ fn serialize(projects: &BTreeMap<String, OpenSessions>) -> String {
                 .sessions
                 .iter()
                 .take(MAX_OPEN)
-                .map(|(id, place)| json!({ "id": id, "place": place.key() }))
+                .map(|(id, place)| {
+                    if let Some(agent) = open.agents.get(id) {
+                        json!({ "id": id, "place": place.key(), "agent": agent })
+                    } else {
+                        json!({ "id": id, "place": place.key() })
+                    }
+                })
                 .collect();
             (
                 root.clone(),
@@ -704,17 +757,18 @@ fn serialize(projects: &BTreeMap<String, OpenSessions>) -> String {
     serde_json::to_string_pretty(&json!({ "projects": projects })).unwrap_or_default() + "\n"
 }
 
-// --- The console's sessions of a project (part «Пульт Claude») ---
+// --- The console's sessions of a project (part «Пульт Claude» / «Агенты») ---
 
 /// The console's sessions of a project between launches: "Now" (by CLI id, the latest first — the
 /// ones open in tabs come back through [`OpenSessions`], the rest unloaded) and the archive. Kept in
-/// `~/Library/Application Support/flux/claude-console.json` (`FLUX_CLAUDE_CONSOLE_FILE`; in scenarios
-/// without it — neither read nor written). A new file: an older Flux running alongside rewrites
-/// `claude-sessions.json` from its own struct.
+/// `~/Library/Application Support/flux/agent-console.json` (`FLUX_AGENT_CONSOLE_FILE` or
+/// `FLUX_CLAUDE_CONSOLE_FILE`; in scenarios without it — neither read nor written).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ConsoleState {
     pub now: Vec<String>,
     pub archived: Vec<String>,
+    /// Agent ID for each remembered session (missing entries default to `"claude"`).
+    pub agents: BTreeMap<String, String>,
 }
 
 /// How many sessions "Now" and the archive keep at most.
@@ -722,7 +776,7 @@ const MAX_CONSOLE: usize = 200;
 
 pub fn load_console(root: &Path) -> ConsoleState {
     console_path()
-        .map(|file| read_console(&file))
+        .map(|file| read_with_legacy(&file, "claude-console.json", read_console))
         .and_then(|mut projects| projects.remove(&key(root)))
         .unwrap_or_default()
 }
@@ -732,7 +786,7 @@ pub fn save_console(root: &Path, state: &ConsoleState) {
     let Some(file) = console_path() else {
         return;
     };
-    let mut projects = read_console(&file);
+    let mut projects = read_with_legacy(&file, "claude-console.json", read_console);
     if state.now.is_empty() && state.archived.is_empty() {
         projects.remove(&key(root));
     } else {
@@ -754,7 +808,8 @@ fn read_console(file: &Path) -> BTreeMap<String, ConsoleState> {
     }
 }
 
-/// `{"projects": {"/root": {"now": ["…"], "archived": ["…"]}}}`; anything else is skipped.
+/// `{"projects": {"/root": {"now": ["…"], "archived": ["…"], "agents": {"id": "gemini"}}}}`;
+/// anything else is skipped.
 fn parse_console(text: &str) -> BTreeMap<String, ConsoleState> {
     let Ok(value) = serde_json::from_str::<Value>(text) else {
         return BTreeMap::new();
@@ -781,8 +836,30 @@ fn parse_console(text: &str) -> BTreeMap<String, ConsoleState> {
             let now = ids(&project["now"])
                 .into_iter()
                 .filter(|id| !archived.contains(id))
-                .collect();
-            (root.clone(), ConsoleState { now, archived })
+                .collect::<Vec<_>>();
+            let agents = project["agents"]
+                .as_object()
+                .map(|map| {
+                    map.iter()
+                        .filter_map(|(id, agent)| {
+                            let agent = agent.as_str().filter(|s| !s.is_empty())?;
+                            if now.contains(id) || archived.contains(id) {
+                                Some((id.clone(), agent.to_string()))
+                            } else {
+                                None
+                            }
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            (
+                root.clone(),
+                ConsoleState {
+                    now,
+                    archived,
+                    agents,
+                },
+            )
         })
         .filter(|(_, state)| !state.now.is_empty() || !state.archived.is_empty())
         .collect()
@@ -794,7 +871,13 @@ fn serialize_console(projects: &BTreeMap<String, ConsoleState>) -> String {
         .map(|(root, state)| {
             let now: Vec<&String> = state.now.iter().take(MAX_CONSOLE).collect();
             let archived: Vec<&String> = state.archived.iter().take(MAX_CONSOLE).collect();
-            (root.clone(), json!({ "now": now, "archived": archived }))
+            let mut obj = json!({ "now": now, "archived": archived });
+            if !state.agents.is_empty()
+                && let Some(map) = obj.as_object_mut()
+            {
+                map.insert("agents".into(), json!(state.agents));
+            }
+            (root.clone(), obj)
         })
         .collect();
     serde_json::to_string_pretty(&json!({ "projects": projects })).unwrap_or_default() + "\n"
@@ -822,19 +905,20 @@ mod tests {
     fn saved(title: &str, prompt: Option<&str>) -> SavedSession {
         SavedSession {
             id: "id".into(),
+            agent_id: flux_agent::AgentId::from("claude"),
             title: title.into(),
             prompt: prompt.map(str::to_string),
             branch: None,
             modified: UNIX_EPOCH,
-            size: 0,
-            path: PathBuf::from("/p/id.jsonl"),
+            size: Some(0),
+            path: Some(PathBuf::from("/p/id.jsonl")),
         }
     }
 
     #[test]
     fn the_open_sessions_round_trip_through_the_file() {
         let dir = tempfile_dir();
-        let file = dir.join("claude-sessions.json");
+        let file = dir.join("agent-sessions.json");
         let mut projects = BTreeMap::new();
         let open = OpenSessions {
             sessions: vec![
@@ -843,10 +927,24 @@ mod tests {
                 ("c".into(), SessionPlace::Editor),
             ],
             active: Some("c".into()),
+            agents: BTreeMap::from([("b".into(), "gemini".into())]),
         };
         projects.insert("/Users/me/app".to_string(), open.clone());
         write(&file, &serialize(&projects)).unwrap();
         assert_eq!(read(&file), projects);
+        // Legacy fallback: when agent-sessions.json is missing, claude-sessions.json is read once.
+        let legacy_dir = dir.join("legacy");
+        fs::create_dir_all(&legacy_dir).unwrap();
+        let legacy_file = legacy_dir.join("claude-sessions.json");
+        write(&legacy_file, &serialize(&projects)).unwrap();
+        assert_eq!(
+            read_with_legacy(
+                &legacy_dir.join("agent-sessions.json"),
+                "claude-sessions.json",
+                read
+            ),
+            projects
+        );
         // An empty project isn't kept; a missing file reads as nothing.
         assert!(
             parse(&serialize(&BTreeMap::from([(
@@ -874,6 +972,7 @@ mod tests {
                 // The Claude window's pill comes back as a tab.
                 sessions: vec![("x".into(), SessionPlace::Editor)],
                 active: None,
+                agents: BTreeMap::new(),
             })
         );
         assert_eq!(projects.len(), 1);
@@ -885,15 +984,16 @@ mod tests {
         // Its own folder: the other file test removes its own when done.
         let dir = std::env::temp_dir().join(format!("flux-claude-console-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("claude-console.json");
+        let file = dir.join("agent-console.json");
         let state = ConsoleState {
             now: vec!["a".into(), "b".into()],
             archived: vec!["c".into()],
+            agents: BTreeMap::from([("b".into(), "gemini".into())]),
         };
         let projects = BTreeMap::from([("/Users/me/app".to_string(), state)]);
         write(&file, &serialize_console(&projects)).unwrap();
         assert_eq!(read_console(&file), projects);
-        let text = r#"{"projects": {"/a": {"now": ["x", "", "y", "x", 5], "archived": ["y"]},
+        let text = r#"{"projects": {"/a": {"now": ["x", "", "y", "x", 5], "archived": ["y"], "agents": {"x": "gemini", "gone": "claude"}},
             "/b": {"now": []}}}"#;
         assert_eq!(
             parse_console(text),
@@ -902,14 +1002,15 @@ mod tests {
                 ConsoleState {
                     now: vec!["x".into()],
                     archived: vec!["y".into()],
+                    agents: BTreeMap::from([("x".into(), "gemini".into())]),
                 }
             )])
         );
         assert_eq!(
-            file_path_for("claude-console.json", None, false, Some("/Users/me".into())),
+            file_path_for("agent-console.json", None, false, Some("/Users/me".into())),
             Some(crate::settings::support_file(
                 "/Users/me",
-                "claude-console.json"
+                "agent-console.json"
             ))
         );
         fs::remove_dir_all(dir).ok();
@@ -927,7 +1028,7 @@ mod tests {
             store_path_for(None, false, home),
             Some(crate::settings::support_file(
                 "/Users/me",
-                "claude-sessions.json"
+                "agent-sessions.json"
             ))
         );
     }

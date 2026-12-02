@@ -281,6 +281,8 @@ pub struct LaunchOptions {
     pub session_id: Option<String>,
     /// More arguments the user gave in the settings.
     pub extra_args: Vec<String>,
+    /// Additional environment variables (e.g. resolved proxy vars).
+    pub extra_env: Vec<(String, String)>,
 }
 
 impl LaunchOptions {

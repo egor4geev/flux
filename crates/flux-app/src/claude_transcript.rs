@@ -31,10 +31,8 @@ use gpui::{
 };
 use serde_json::Value;
 
-use flux_claude::session::{
-    ShellEntry, ShellState, TaskProgress, TurnFile, TurnSummary, UserEntry,
-};
-use flux_claude::{
+use flux_agent::session::{ShellEntry, ShellState, TaskProgress, TurnFile, TurnSummary, UserEntry};
+use flux_agent::{
     Activity, Entry, EntryId, EntryKind, Notice, Session, Status, ToolCall, ToolEntry, ToolState,
 };
 
@@ -944,7 +942,7 @@ pub(crate) fn is_minor(kind: &EntryKind) -> bool {
         EntryKind::Tool(tool) => matches!(
             tool.call,
             ToolCall::Read { .. }
-                | ToolCall::Grep { .. }
+                | ToolCall::Search { .. }
                 | ToolCall::Glob { .. }
                 | ToolCall::WebFetch { .. }
                 | ToolCall::WebSearch { .. }
@@ -954,7 +952,7 @@ pub(crate) fn is_minor(kind: &EntryKind) -> bool {
                 | ToolCall::Skill { .. }
                 | ToolCall::Mcp { .. }
                 | ToolCall::EnterPlanMode
-                | ToolCall::Other
+                | ToolCall::Other { .. }
         ),
         _ => false,
     }
@@ -1177,10 +1175,12 @@ pub fn render(chat: &ClaudeChat, window: &mut Window, cx: &mut Context<ClaudeCha
     }
     state.frame.set(state.frame.get() + 1);
     claude_select::prune(&state.drawn, state.frame.get(), state.selection.as_ref());
-    let model = chat.session().read(cx).model();
+    let session = chat.session().read(cx);
+    let model = session.model();
+    let descriptor = session.descriptor();
     let agent = state.scope.and_then(|tool| find_tool(&model.entries, tool));
     let activity = match agent {
-        None => activity_line(model, ui),
+        None => activity_line(model, descriptor, ui),
         Some(tool) => agent_activity_line(tool, ui),
     };
     if let Some(tool) = agent
@@ -1204,7 +1204,7 @@ pub fn render(chat: &ClaudeChat, window: &mut Window, cx: &mut Context<ClaudeCha
             .min_h_0()
             .flex()
             .flex_col()
-            .child(empty_state(starting, ui))
+            .child(empty_state(descriptor, starting, ui))
             .children(activity)
             .into_any_element();
     }
@@ -1326,20 +1326,24 @@ fn item_element(
         return (div().into_any_element(), Redraw::None, pending);
     };
     let theme = Theme::get(cx);
+    let session_ref = session.read(cx);
     let renderer = Renderer {
         ui: theme.ui,
         theme,
         state,
         chat: chat.clone(),
         session: &session,
+        descriptor: session_ref.descriptor(),
+        can_rollback: session_ref.capabilities().file_rollback,
         model,
-        plugin_tools: session.read(cx).plugin_tools(),
+        plugin_tools: session_ref.plugin_tools(),
         root: &model.info.cwd,
         tasks: &model.tasks,
         agent: agent.is_some(),
         block: chat_view.region_refusal().map(|refusal| LiveBlock {
             refusal: refusal.clone(),
-            checking: region_guard::verdict(cx) == Verdict::Checking,
+            checking: region_guard::verdict_for(session_ref.agent_id().as_str(), cx)
+                == Verdict::Checking,
         }),
         marks: RefCell::new(HashMap::new()),
         redraw: Cell::new(Redraw::None),
@@ -1408,12 +1412,14 @@ struct Renderer<'a> {
     state: &'a TranscriptState,
     chat: WeakEntity<ClaudeChat>,
     session: &'a Entity<ClaudeSession>,
+    descriptor: &'a flux_agent::AgentDescriptor,
+    can_rollback: bool,
     model: &'a Session,
     /// The window's plugins' tools in the session: their steps' titles, icons and answers.
     plugin_tools: &'a SessionTools,
     root: &'a Path,
     /// Claude's task list: a task update names its task.
-    tasks: &'a [flux_claude::TaskItem],
+    tasks: &'a [flux_agent::TaskItem],
     /// A subagent's conversation (its avatar instead of Claude's).
     agent: bool,
     /// The block of the country check in force: the last note of a block is live while it lasts.
@@ -1530,7 +1536,7 @@ impl Renderer<'_> {
                 if self.agent {
                     agent_avatar(self.ui)
                 } else {
-                    avatar(self.ui)
+                    avatar(self.descriptor, self.ui)
                 }
             })))
             .child(div().flex_1().min_w_0().child(content))
@@ -1610,11 +1616,11 @@ impl Renderer<'_> {
     /// its details for the rest (a question, the plan).
     fn tool_entry(&self, id: EntryId, tool: &ToolEntry, depth: usize) -> AnyElement {
         let element = match &tool.call {
-            ToolCall::Bash { .. } => self.bash_card(id, tool),
+            ToolCall::Command { .. } => self.bash_card(id, tool),
             ToolCall::Edit { .. } | ToolCall::Write { .. } | ToolCall::NotebookEdit { .. } => {
                 self.edit_card(id, tool)
             }
-            ToolCall::Agent { .. } if depth == 0 => self.agent_card(id, tool),
+            ToolCall::Subagent { .. } if depth == 0 => self.agent_card(id, tool),
             _ => self.tool(id, tool, depth),
         };
         match self.state.highlighted(id) {
@@ -2483,7 +2489,7 @@ impl Renderer<'_> {
     /// failed or was refused).
     fn bash_card(&self, id: EntryId, tool: &ToolEntry) -> AnyElement {
         let ui = self.ui;
-        let ToolCall::Bash {
+        let ToolCall::Command {
             command,
             background,
             ..
@@ -2659,12 +2665,29 @@ impl Renderer<'_> {
                 .into_any_element(),
         ];
         header.extend(state_mark(tool.state, ui));
-        // Icons, not labels: every edit has them, and the island is narrow.
+        // Compact labeled Diff and Rollback buttons on completed edits (mockup `01`).
         if tool.state == ToolState::Done && tool.call_path().is_some() {
             let chat = self.chat.clone();
             header.push(
-                small_button(("claude-edit-diff", id), IconName::Diff, ui)
+                div()
+                    .id(("claude-edit-diff", id))
+                    .h(px(22.))
+                    .px(px(7.))
+                    .rounded(px(RADIUS_SM))
+                    .bg(UiColors::tint(ui.foreground, 0.06))
+                    .border_1()
+                    .border_color(ui.island_border)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(ui.hover))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_1()
+                    .text_size(px(theme::TEXT_XS))
+                    .text_color(ui.text_muted)
                     .tooltip(ui::tooltip(tr("Show Diff"), None))
+                    .child(icon(IconName::Diff, ui.text_muted).size(px(12.)))
+                    .child(tr("Diff"))
                     .on_click(move |_, window, cx| {
                         cx.stop_propagation();
                         chat.update(cx, |chat, cx| chat.diff_edit(id, window, cx))
@@ -2672,17 +2695,36 @@ impl Renderer<'_> {
                     })
                     .into_any_element(),
             );
-            let chat = self.chat.clone();
-            header.push(
-                small_button(("claude-edit-rollback", id), IconName::Rollback, ui)
-                    .tooltip(ui::tooltip(tr("Rollback"), None))
-                    .on_click(move |_, window, cx| {
-                        cx.stop_propagation();
-                        chat.update(cx, |chat, cx| chat.rollback_edit(id, window, cx))
-                            .ok();
-                    })
-                    .into_any_element(),
-            );
+            if self.can_rollback {
+                let chat = self.chat.clone();
+                header.push(
+                    div()
+                        .id(("claude-edit-rollback", id))
+                        .h(px(22.))
+                        .px(px(7.))
+                        .rounded(px(RADIUS_SM))
+                        .bg(UiColors::tint(ui.foreground, 0.06))
+                        .border_1()
+                        .border_color(ui.island_border)
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(ui.hover))
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap_1()
+                        .text_size(px(theme::TEXT_XS))
+                        .text_color(ui.text_muted)
+                        .tooltip(ui::tooltip(tr("Rollback"), None))
+                        .child(icon(IconName::Rollback, ui.text_muted).size(px(12.)))
+                        .child(tr("Rollback"))
+                        .on_click(move |_, window, cx| {
+                            cx.stop_propagation();
+                            chat.update(cx, |chat, cx| chat.rollback_edit(id, window, cx))
+                                .ok();
+                        })
+                        .into_any_element(),
+                );
+            }
         }
         let body = self
             .edit_body(id, tool, structured)
@@ -2734,7 +2776,7 @@ impl Renderer<'_> {
     /// its answer when done — and Watch / Open for its whole conversation.
     fn agent_card(&self, id: EntryId, tool: &ToolEntry) -> AnyElement {
         let ui = self.ui;
-        let ToolCall::Agent {
+        let ToolCall::Subagent {
             description,
             subagent_type,
             prompt,
@@ -3106,7 +3148,7 @@ impl Renderer<'_> {
             .as_ref()
             .and_then(|result| result.structured.as_ref());
         let body: AnyElement = match &tool.call {
-            ToolCall::Agent { prompt, .. } => {
+            ToolCall::Subagent { prompt, .. } => {
                 if tool.children.is_empty() && tool.result.is_none() {
                     return None;
                 }
@@ -3148,7 +3190,7 @@ impl Renderer<'_> {
             ToolCall::Edit { .. } | ToolCall::Write { .. } | ToolCall::NotebookEdit { .. } => {
                 return self.edit_body(id, tool, structured);
             }
-            ToolCall::Bash { command, .. } => {
+            ToolCall::Command { command, .. } => {
                 let (stdout, stderr) = match structured {
                     Some(result) if result.is_object() => (
                         result["stdout"].as_str().unwrap_or("").to_string(),
@@ -3319,9 +3361,9 @@ impl Renderer<'_> {
                 .gap(px(2.))
                 .children(todos.iter().map(|todo| {
                     let (mark, color) = match todo.status {
-                        flux_claude::TaskStatus::Completed => ("☑", ui.success),
-                        flux_claude::TaskStatus::InProgress => ("◐", ui.accent_text),
-                        flux_claude::TaskStatus::Pending => ("☐", ui.dim),
+                        flux_agent::TaskStatus::Completed => ("☑", ui.success),
+                        flux_agent::TaskStatus::InProgress => ("◐", ui.accent_text),
+                        flux_agent::TaskStatus::Pending => ("☐", ui.dim),
                     };
                     div()
                         .flex()
@@ -3331,10 +3373,10 @@ impl Renderer<'_> {
                         .child(div().text_color(ui.text_muted).child(todo.subject.clone()))
                 }))
                 .into_any_element(),
-            ToolCall::Grep { .. }
+            ToolCall::Search { .. }
             | ToolCall::Glob { .. }
             | ToolCall::Mcp { .. }
-            | ToolCall::Other => return self.result_body(id, tool),
+            | ToolCall::Other { .. } => return self.result_body(id, tool),
         };
         Some(body)
     }
@@ -3607,16 +3649,17 @@ impl Renderer<'_> {
             .rev()
             .find(|entry| matches!(entry.kind, EntryKind::Notice(Notice::Blocked { .. })))
             .map(|entry| entry.id);
+        let agent_name = self.descriptor.name.as_str();
         let Some(live) = self.block.as_ref().filter(|_| latest == Some(id)) else {
             let label = match country {
                 Some(code) => trf(
-                    "Claude was blocked: the IP address was in {0}.",
-                    &[&region_guard::country_label(code)],
+                    "{0} was blocked: the IP address was in {1}.",
+                    &[&agent_name, &region_guard::country_label(code)],
                 ),
-                None => {
-                    tr("Claude was blocked: Flux couldn't find out the country of the IP address.")
-                        .to_string()
-                }
+                None => trf(
+                    "{0} was blocked: Flux couldn't find out the country of the IP address.",
+                    &[&agent_name],
+                ),
             };
             return div()
                 .min_h(px(ROW_HEIGHT))
@@ -3649,7 +3692,7 @@ impl Renderer<'_> {
         };
         callout_box(
             lead(live.refusal.country.as_ref(), 14.),
-            tr("Claude is blocked").to_string(),
+            trf("{0} is blocked", &[&agent_name]),
             Some(live.refusal.reason().into()),
             None,
             ui.warning,
@@ -3660,15 +3703,16 @@ impl Renderer<'_> {
 
     fn error(&self, kind: &str, text: &str) -> AnyElement {
         let ui = self.ui;
+        let agent_name = self.descriptor.name.as_str();
         let (title, action): (SharedString, NoticeAction) = match kind {
             "authentication_failed" | "oauth_org_not_allowed" => (
-                tr("Claude needs you to sign in again").into(),
+                trf("{0} needs you to sign in again", &[&agent_name]).into(),
                 Some((tr("Sign In").into(), Box::new(crate::claude::SignIn))),
             ),
             "rate_limit" => (tr("Usage limit reached").into(), None),
             "billing_error" => (tr("A billing problem stopped the request").into(), None),
             "overloaded" => (
-                tr("Claude is overloaded — try again in a moment").into(),
+                trf("{0} is overloaded — try again in a moment", &[&agent_name]).into(),
                 None,
             ),
             "max_output_tokens" => (tr("The answer hit the output limit").into(), None),
@@ -3819,25 +3863,67 @@ impl Renderer<'_> {
         } else {
             trf("Done in {0}", &[&format_duration(summary.duration)])
         };
-        // Links, as the "Done" card of JetBrains has them: room for the title in a narrow island.
         let chat = self.chat.clone();
-        let review =
-            link(("claude-done-review", id), tr("Review"), ui).on_click(move |_, window, cx| {
+        let review = div()
+            .id(("claude-done-review", id))
+            .h(px(24.))
+            .px(px(9.))
+            .rounded(px(RADIUS_SM))
+            .bg(UiColors::tint(ui.foreground, 0.06))
+            .border_1()
+            .border_color(ui.island_border)
+            .cursor_pointer()
+            .hover(move |s| s.bg(ui.hover))
+            .flex()
+            .flex_none()
+            .items_center()
+            .text_size(px(theme::TEXT_XS + 0.5))
+            .text_color(ui.foreground)
+            .child(tr("Review"))
+            .on_click(move |_, window, cx| {
                 chat.update(cx, |chat, cx| chat.review_turn(id, None, window, cx))
                     .ok();
             });
-        let chat = self.chat.clone();
-        let rollback = link(("claude-done-rollback", id), tr("Rollback"), ui).on_click(
-            move |_, window, cx| {
-                chat.update(cx, |chat, cx| chat.rollback_turn(id, None, window, cx))
-                    .ok();
-            },
-        );
+        let rollback = self.can_rollback.then(|| {
+            let chat = self.chat.clone();
+            div()
+                .id(("claude-done-rollback", id))
+                .h(px(24.))
+                .px(px(9.))
+                .rounded(px(RADIUS_SM))
+                .bg(UiColors::tint(ui.foreground, 0.06))
+                .border_1()
+                .border_color(ui.island_border)
+                .cursor_pointer()
+                .hover(move |s| s.bg(ui.hover))
+                .flex()
+                .flex_none()
+                .items_center()
+                .text_size(px(theme::TEXT_XS + 0.5))
+                .text_color(ui.foreground)
+                .child(tr("Rollback"))
+                .on_click(move |_, window, cx| {
+                    chat.update(cx, |chat, cx| chat.rollback_turn(id, None, window, cx))
+                        .ok();
+                })
+        });
+        let files_meta = trn(files.len(), "{n} changed file", "{n} changed files");
+        let lsp_meta = summary.new_lsp_errors.map(|count| {
+            let text = if count == 0 {
+                tr("0 new LSP errors").to_string()
+            } else {
+                trn(count, "{n} new LSP error", "{n} new LSP errors")
+            };
+            let fg = if count == 0 { ui.text_muted } else { ui.error };
+            (text, fg)
+        });
         let header = div()
             .id(("claude-done", id))
-            .h(px(34.))
+            .min_h(px(36.))
             .px(px(10.))
+            .py(px(4.))
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(8.))
             .text_size(px(theme::TEXT_SM))
@@ -3849,12 +3935,26 @@ impl Renderer<'_> {
                     .text_color(ui.foreground)
                     .child(title),
             )
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(theme::TEXT_XS + 0.5))
+                    .text_color(ui.text_muted)
+                    .child(files_meta),
+            )
+            .children(lsp_meta.map(|(text, fg)| {
+                div()
+                    .flex_none()
+                    .text_size(px(theme::TEXT_XS + 0.5))
+                    .text_color(fg)
+                    .child(format!("· {text}"))
+            }))
             .when_some(turn_cost(summary), |row, cost| {
                 row.tooltip(ui::tooltip(cost, None))
             })
             .child(div().flex_1())
             .child(review)
-            .child(rollback);
+            .children(rollback);
         let section = |label: SharedString, files: Vec<(usize, &TurnFile)>| {
             (!files.is_empty()).then(|| {
                 div()
@@ -4247,6 +4347,7 @@ pub(crate) fn group_summary(entries: &[&Entry]) -> String {
     let mut streaming = false;
     let mut files: HashSet<&Path> = HashSet::new();
     let (mut searches, mut web, mut pages, mut tasks, mut tools) = (0, 0, 0, 0, 0);
+    let mut single_flux_tool: Option<&str> = None;
     for entry in entries {
         match &entry.kind {
             EntryKind::Thinking {
@@ -4264,13 +4365,24 @@ pub(crate) fn group_summary(entries: &[&Entry]) -> String {
                 ToolCall::Read { path, .. } => {
                     files.insert(path.as_path());
                 }
-                ToolCall::Grep { .. } | ToolCall::Glob { .. } => searches += 1,
+                ToolCall::Search { .. } | ToolCall::Glob { .. } => searches += 1,
                 ToolCall::WebSearch { .. } => web += 1,
                 ToolCall::WebFetch { .. } => pages += 1,
                 ToolCall::TaskCreate { .. }
                 | ToolCall::TaskUpdate { .. }
                 | ToolCall::TodoWrite { .. } => tasks += 1,
-                _ => tools += 1,
+                _ => {
+                    tools += 1;
+                    if let Some(short) = tool
+                        .name
+                        .strip_prefix("mcp__flux__")
+                        .or_else(|| tool.name.strip_prefix("mcp_flux_"))
+                    {
+                        single_flux_tool = if tools == 1 { Some(short) } else { None };
+                    } else {
+                        single_flux_tool = None;
+                    }
+                }
             },
             _ => {}
         }
@@ -4302,7 +4414,9 @@ pub(crate) fn group_summary(entries: &[&Entry]) -> String {
     if tasks > 0 {
         parts.push(tr("updated the tasks").to_string());
     }
-    if tools > 0 {
+    if let Some(short) = single_flux_tool {
+        parts.push(trf("called flux:{0}", &[&short]));
+    } else if tools > 0 {
         parts.push(trn(tools, "used {n} tool", "used {n} tools"));
     }
     capitalized(&parts.join(" · "))
@@ -4496,12 +4610,17 @@ impl CallPath for ToolEntry {
 
 // --- Small elements ---
 
-/// Claude's avatar: its spark on a circle of its own orange (the author: unmistakably Claude),
-/// a shade deeper towards the corner.
-fn avatar(ui: UiColors) -> AnyElement {
+/// The session's agent avatar: its glyph on a circle of its brand color, slightly deeper toward
+/// the bottom-right corner (or a tinted circular badge with the full-color brand mark for Gemini).
+fn avatar(descriptor: &flux_agent::AgentDescriptor, ui: UiColors) -> AnyElement {
+    if matches!(descriptor.icon, flux_agent::AgentIcon::Gemini) {
+        return crate::icons::agent_avatar_tile(descriptor, AVATAR, 15., AVATAR / 2.)
+            .into_any_element();
+    }
+    let brand = crate::icons::agent_brand_color(descriptor.brand_color);
     let deeper = gpui::Hsla {
-        l: (ui.claude.l - 0.08).max(0.),
-        ..ui.claude
+        l: (brand.l - 0.08).max(0.),
+        ..brand
     };
     div()
         .size(px(AVATAR))
@@ -4511,16 +4630,16 @@ fn avatar(ui: UiColors) -> AnyElement {
         .justify_center()
         .bg(linear_gradient(
             135.,
-            linear_color_stop(ui.claude, 0.),
+            linear_color_stop(brand, 0.),
             linear_color_stop(deeper, 1.),
         ))
         .shadow(vec![BoxShadow {
-            color: UiColors::tint(ui.claude, 0.35),
+            color: UiColors::tint(brand, 0.35),
             offset: point(px(0.), px(2.)),
             blur_radius: px(8.),
             spread_radius: px(0.),
         }])
-        .child(icon(IconName::Claude, ui.on_accent).size(px(14.)))
+        .child(crate::icons::agent_icon(descriptor, ui.on_accent, 14.))
         .into_any_element()
 }
 
@@ -4651,22 +4770,6 @@ fn copy_icon(copied: bool, size: f32, idle: Hsla, done: Hsla) -> AnyElement {
             ),
         ))
         .into_any_element()
-}
-
-/// A link in the accent color (a card's action).
-fn link(
-    id: impl Into<gpui::ElementId>,
-    label: impl Into<SharedString>,
-    ui: UiColors,
-) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex_none()
-        .text_size(px(theme::TEXT_SM))
-        .text_color(ui.accent_text)
-        .cursor_pointer()
-        .hover(|style| style.underline())
-        .child(label.into())
 }
 
 /// A pulsing dot: something runs. With animations off it shows steady.
@@ -4868,7 +4971,11 @@ fn callout_box(
 
 /// The line under the conversation while Claude works: what it does, for how long, Esc to stop;
 /// while a question waits — that it waits for the user. It keeps to Claude's side of the column.
-fn activity_line(model: &Session, ui: UiColors) -> Option<AnyElement> {
+fn activity_line(
+    model: &Session,
+    descriptor: &flux_agent::AgentDescriptor,
+    ui: UiColors,
+) -> Option<AnyElement> {
     let row = || {
         div()
             .flex_1()
@@ -4916,7 +5023,7 @@ fn activity_line(model: &Session, ui: UiColors) -> Option<AnyElement> {
             ),
         Status::Starting if !model.entries.is_empty() => row()
             .child(pulse("claude-starting", ui))
-            .child(tr("Starting Claude…")),
+            .child(trf("Starting {0}…", &[&descriptor.name])),
         _ => return None,
     };
     Some(
@@ -4986,7 +5093,7 @@ fn agent_activity_line(tool: &ToolEntry, ui: UiColors) -> Option<AnyElement> {
 /// The task Claude gave a subagent, on top of the subagent's conversation (part 10.2).
 fn agent_task(tool: &ToolEntry, ui: UiColors) -> AnyElement {
     let prompt = match &tool.call {
-        ToolCall::Agent { prompt, .. } => prompt.as_str(),
+        ToolCall::Subagent { prompt, .. } => prompt.as_str(),
         _ => "",
     };
     div()
@@ -5032,7 +5139,11 @@ fn activity_label(activity: &Activity, model: &Session) -> (String, Option<u64>)
 }
 
 /// An empty session: what to ask, and how.
-fn empty_state(starting: bool, ui: UiColors) -> AnyElement {
+fn empty_state(
+    descriptor: &flux_agent::AgentDescriptor,
+    starting: bool,
+    ui: UiColors,
+) -> AnyElement {
     let tip = |keys: AnyElement, text: &str| {
         div()
             .flex()
@@ -5058,21 +5169,22 @@ fn empty_state(starting: bool, ui: UiColors) -> AnyElement {
         .gap(px(14.))
         .px(px(24.))
         .text_size(px(theme::TEXT_SM))
-        .child(
-            icon(
-                IconName::Claude,
-                if starting { ui.dim } else { ui.accent_text },
-            )
-            .size(px(28.)),
-        )
+        .child(if starting {
+            div()
+                .opacity(0.55)
+                .child(crate::icons::agent_brand_icon(descriptor, 28.))
+                .into_any_element()
+        } else {
+            crate::icons::agent_brand_icon(descriptor, 28.)
+        })
         .child(
             div()
                 .text_size(px(theme::TEXT_LG))
                 .text_color(ui.foreground)
                 .child(if starting {
-                    tr("Starting Claude…")
+                    trf("Starting {0}…", &[&descriptor.name])
                 } else {
-                    tr("Ask Claude about this project")
+                    trf("Ask {0} about this project", &[&descriptor.name])
                 }),
         )
         .child(
@@ -5176,7 +5288,7 @@ pub(crate) struct ToolSummary {
 pub(crate) fn tool_summary(
     tool: &ToolEntry,
     root: &Path,
-    tasks: &[flux_claude::TaskItem],
+    tasks: &[flux_agent::TaskItem],
 ) -> ToolSummary {
     let structured = tool
         .result
@@ -5252,7 +5364,7 @@ pub(crate) fn tool_summary(
         ToolCall::NotebookEdit { path } => {
             summary(IconName::Pencil, "NotebookEdit", relative(path, root))
         }
-        ToolCall::Bash {
+        ToolCall::Command {
             command,
             description,
             background,
@@ -5268,7 +5380,7 @@ pub(crate) fn tool_summary(
                 }),
             ..summary(IconName::Terminal, "Bash", first_line(command))
         },
-        ToolCall::Grep { pattern, path } => ToolSummary {
+        ToolCall::Search { pattern, path } => ToolSummary {
             code: true,
             meta: path.as_ref().map(|path| relative(Path::new(path), root)),
             ..summary(IconName::Search, "Grep", pattern.clone())
@@ -5279,7 +5391,7 @@ pub(crate) fn tool_summary(
         },
         ToolCall::WebFetch { url } => summary(IconName::Globe, "Fetch", url.clone()),
         ToolCall::WebSearch { query } => summary(IconName::Globe, "Web Search", query.clone()),
-        ToolCall::Agent {
+        ToolCall::Subagent {
             description,
             subagent_type,
             background,
@@ -5345,11 +5457,11 @@ pub(crate) fn tool_summary(
             meta: Some(server.clone()),
             ..summary(IconName::Plug, name, compact_json(&tool.input, 120))
         },
-        ToolCall::Other => ToolSummary {
+        ToolCall::Other { title } => ToolSummary {
             code: true,
             ..summary(
                 IconName::Command,
-                &tool.name,
+                if title.is_empty() { &tool.name } else { title },
                 compact_json(&tool.input, 120),
             )
         },
@@ -5643,20 +5755,22 @@ fn host(url: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flux_claude::session::ToolResult;
+    use flux_agent::AgentId;
+    use flux_agent::session::ToolResult;
     use serde_json::json;
 
-    fn tool(name: &str, input: Value, result: Option<Value>) -> ToolEntry {
+    fn tool(name: &str, call: ToolCall, input: Value, result: Option<Value>) -> ToolEntry {
         ToolEntry {
             tool_use_id: "t1".into(),
             name: name.into(),
-            call: ToolCall::parse(name, &input),
+            call,
             input,
             state: ToolState::Done,
             result: result.map(|structured| ToolResult {
                 text: String::new(),
                 is_error: false,
                 images: Vec::new(),
+                diffs: Vec::new(),
                 structured: Some(structured),
             }),
             children: Vec::new(),
@@ -5666,15 +5780,20 @@ mod tests {
 
     #[test]
     fn a_background_command_shows_its_task() {
-        let model = Session::new(PathBuf::from("/project"));
+        let model = Session::new(AgentId::from("claude"), PathBuf::from("/project"));
         let mut bash = tool(
             "Bash",
+            ToolCall::Command {
+                command: "sleep 3".into(),
+                description: None,
+                background: true,
+            },
             json!({"command": "sleep 3", "run_in_background": true}),
             None,
         );
         // An old session's call: nothing known about its task.
         assert_eq!(background_run(&model, &bash), None);
-        let ended = |status: &str, summary: Option<&str>| flux_claude::session::TaskProgress {
+        let ended = |status: &str, summary: Option<&str>| flux_agent::session::TaskProgress {
             status: Some(status.into()),
             summary: summary.map(String::from),
             background: true,
@@ -5767,6 +5886,11 @@ mod tests {
         let root = Path::new("/p");
         let read = tool(
             "Read",
+            ToolCall::Read {
+                path: PathBuf::from("/p/src/main.rs"),
+                offset: None,
+                limit: None,
+            },
             json!({ "file_path": "/p/src/main.rs" }),
             Some(
                 json!({ "type": "text", "file": { "startLine": 10, "numLines": 31, "totalLines": 200 } }),
@@ -5778,6 +5902,12 @@ mod tests {
         assert_eq!(summary.line, Some(9));
         let edit = tool(
             "Edit",
+            ToolCall::Edit {
+                path: PathBuf::from("/p/a.rs"),
+                old: "x".into(),
+                new: "y".into(),
+                replace_all: false,
+            },
             json!({ "file_path": "/p/a.rs", "old_string": "x", "new_string": "y" }),
             Some(
                 json!({ "structuredPatch": [{ "oldStart": 1, "newStart": 1, "lines": ["-x", "+y"] }] }),
@@ -5789,13 +5919,27 @@ mod tests {
         );
         let bash = tool(
             "Bash",
+            ToolCall::Command {
+                command: "cargo test\ncargo clippy".into(),
+                description: None,
+                background: false,
+            },
             json!({ "command": "cargo test\ncargo clippy" }),
             None,
         );
         let summary = tool_summary(&bash, root, &[]);
         assert_eq!(summary.detail, "cargo test …");
         assert!(summary.code);
-        let outside = tool("Read", json!({ "file_path": "/etc/hosts" }), None);
+        let outside = tool(
+            "Read",
+            ToolCall::Read {
+                path: PathBuf::from("/etc/hosts"),
+                offset: None,
+                limit: None,
+            },
+            json!({ "file_path": "/etc/hosts" }),
+            None,
+        );
         assert_eq!(tool_summary(&outside, root, &[]).detail, "/etc/hosts");
     }
 
@@ -5888,6 +6032,11 @@ mod tests {
             id,
             kind: EntryKind::Tool(Box::new(tool(
                 "Read",
+                ToolCall::Read {
+                    path: PathBuf::from("/p/a.rs"),
+                    offset: None,
+                    limit: None,
+                },
                 json!({ "file_path": "/p/a.rs" }),
                 None,
             ))),
@@ -5901,7 +6050,16 @@ mod tests {
         };
         let bash = Entry {
             id: 9,
-            kind: EntryKind::Tool(Box::new(tool("Bash", json!({ "command": "ls" }), None))),
+            kind: EntryKind::Tool(Box::new(tool(
+                "Bash",
+                ToolCall::Command {
+                    command: "ls".into(),
+                    description: None,
+                    background: false,
+                },
+                json!({ "command": "ls" }),
+                None,
+            ))),
         };
         let entries = vec![
             read(1),
@@ -5927,9 +6085,26 @@ mod tests {
 
     #[test]
     fn thoughts_between_a_plugin_s_steps_stay_in_its_group() {
-        let step = |id: EntryId, name: &str| Entry {
-            id,
-            kind: EntryKind::Tool(Box::new(tool(name, json!({}), None))),
+        let step = |id: EntryId, name: &str| {
+            let call = if let Some(rest) = name.strip_prefix("mcp__") {
+                let (server, tool_name) = rest.split_once("__").unwrap_or((rest, ""));
+                ToolCall::Mcp {
+                    server: server.into(),
+                    tool: tool_name.into(),
+                }
+            } else if name == "Read" {
+                ToolCall::Read {
+                    path: PathBuf::new(),
+                    offset: None,
+                    limit: None,
+                }
+            } else {
+                ToolCall::Other { title: name.into() }
+            };
+            Entry {
+                id,
+                kind: EntryKind::Tool(Box::new(tool(name, call, json!({}), None))),
+            }
         };
         let thought = |id: EntryId| Entry {
             id,

@@ -13,11 +13,11 @@
 use futures::StreamExt;
 use gpui::{App, Entity, EntityId};
 
-use flux_claude::{EntryKind, Session};
+use flux_agent::{EntryKind, Session};
 
 use crate::claude_session::ClaudeSession;
 use crate::claude_status::{self, GlanceState};
-use crate::i18n::{tr, trf};
+use crate::i18n::tr;
 
 /// A notification's text at most (macOS cuts longer ones anyway).
 const BODY_MAX_CHARS: usize = 200;
@@ -81,10 +81,14 @@ pub fn withdraw(session: EntityId) {
 }
 
 fn post(session: &Entity<ClaudeSession>, subtitle: &str, body: &str, cx: &App) {
-    if !crate::settings::claude(cx).system_notifications || platform::app_is_active() {
+    if !crate::settings::agents(cx).system_notifications || platform::app_is_active() {
         return;
     }
-    let title = trf("Claude · {0}", &[&session.read(cx).title()]);
+    let (agent_name, session_title) = {
+        let s = session.read(cx);
+        (s.descriptor().name.clone(), s.title())
+    };
+    let title = format!("{agent_name} · {session_title}");
     platform::post(
         &identifier(session.entity_id()),
         session.entity_id().as_u64(),
@@ -498,7 +502,7 @@ mod platform {
 mod tests {
     use std::path::PathBuf;
 
-    use flux_claude::Entry;
+    use flux_agent::{AgentId, Entry};
 
     use super::*;
 
@@ -523,7 +527,7 @@ mod tests {
 
     #[test]
     fn the_done_notification_says_the_answer_s_first_line() {
-        let mut model = Session::new(PathBuf::from("/project"));
+        let mut model = Session::new(AgentId::from("claude"), PathBuf::from("/project"));
         model.entries = vec![text(1, "## Fixed\n\nThe test passes now.")];
         assert_eq!(last_answer(&model).as_deref(), Some("Fixed"));
         model.entries.push(text(2, "\n  All green.  \nMore."));

@@ -23,7 +23,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use flux_claude::mcp::{self, ToolSpec};
+use flux_agent::mcp::{self, ToolSpec};
 use flux_plugin::api::events::Event;
 use flux_plugin::api::tools::{ConfirmChoice, Confirmation, ToolCall, ToolOutput as PluginOutput};
 use flux_plugin::log::Level;
@@ -118,7 +118,7 @@ impl SessionTools {
             self.tools.clear();
             return Vec::new();
         };
-        let (tools, specs) = list(store.read(cx), taken);
+        let (tools, specs) = list(store.read(cx), taken, cx);
         self.tools = tools;
         specs
     }
@@ -230,7 +230,7 @@ impl SessionTools {
         let replaced = pending.card.replace(card.clone()).is_some();
         Some(CardShown {
             request: pending.request.clone(),
-            tool_name: mcp::tool_name(&pending.tool.name),
+            tool_name: mcp::claude_tool_name(&pending.tool.name),
             tool_use_id: pending.tool_use_id.clone().unwrap_or_default(),
             input: pending.input.clone(),
             title: card.title,
@@ -407,7 +407,12 @@ mod kept {
 
     fn read() -> VecDeque<(String, PluginOutput)> {
         crate::claude_history::plugin_steps_path()
-            .and_then(|file| std::fs::read_to_string(file).ok())
+            .and_then(|file| {
+                std::fs::read_to_string(&file).ok().or_else(|| {
+                    crate::claude_history::legacy_plugin_steps_path()
+                        .and_then(|legacy| std::fs::read_to_string(legacy).ok())
+                })
+            })
             .map(|text| parse(&text))
             .unwrap_or_default()
     }
@@ -540,7 +545,7 @@ pub(crate) fn confirm(
 /// The tools of the plugins running (or starting) in the window, with their specs: names unique
 /// among the plugins and apart from `taken`; a schema that can't be read is logged and replaced
 /// by "any object".
-fn list(store: &PluginStore, taken: &[String]) -> (Vec<PluginTool>, Vec<ToolSpec>) {
+fn list(store: &PluginStore, taken: &[String], cx: &App) -> (Vec<PluginTool>, Vec<ToolSpec>) {
     let plugins: Vec<_> = store
         .plugins()
         .iter()
@@ -598,12 +603,13 @@ fn list(store: &PluginStore, taken: &[String]) -> (Vec<PluginTool>, Vec<ToolSpec
                 description: spec.description.clone(),
                 input_schema: schema,
                 read_only: !spec.write,
+                self_confirm: spec.write,
             });
             tools.push(PluginTool {
                 name,
                 plugin: Arc::from(plugin.id()),
                 tool: spec.name.clone(),
-                title: plugin.tr(&spec.title).to_string().into(),
+                title: crate::claude_actions::substitute_agent(plugin.tr(&spec.title), cx).into(),
                 plugin_name: plugin.name().to_string().into(),
                 icon: icon.clone(),
             });
@@ -643,7 +649,7 @@ fn prefixes(ids: &[&str]) -> Vec<String> {
 /// A tool's name in the server: `<prefix>_<name>`, the prefix cut so that Claude's whole name
 /// (`mcp__flux__…`) stays within the API's limit.
 fn server_name(prefix: &str, tool: &str) -> String {
-    let room = mcp::MAX_TOOL_NAME - mcp::tool_name("").len();
+    let room = mcp::MAX_TOOL_NAME - mcp::claude_tool_name("").len();
     let keep = room.saturating_sub(tool.len() + 1).max(1);
     let prefix: String = prefix.chars().take(keep).collect();
     format!("{prefix}_{tool}")
@@ -721,7 +727,7 @@ mod tests {
         assert_eq!(server_name("fluxgram", "read_chat"), "fluxgram_read_chat");
         let long_tool = "a".repeat(40);
         let name = server_name("a_very_long_plugin_prefix", &long_tool);
-        assert!(mcp::tool_name(&name).len() <= mcp::MAX_TOOL_NAME);
+        assert!(mcp::claude_tool_name(&name).len() <= mcp::MAX_TOOL_NAME);
         assert!(name.ends_with(&format!("_{long_tool}")));
         assert_eq!(&name[..12], "a_very_long_");
     }

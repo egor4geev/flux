@@ -54,6 +54,8 @@
 //! permission) and runs an action; [`claude`]'s session gives its id; [`git`]'s new branch and
 //! checkout that ask nothing. Guide: `docs/plugins.md`.
 
+pub mod agent;
+pub mod agents;
 pub mod claude;
 pub mod contexts;
 pub mod conversation;
@@ -83,11 +85,11 @@ mod url;
 
 pub use text::{offset, slice};
 
-/// The bindings generated from `crates/flux-plugin/wit/v0.6/flux-plugin.wit`.
+/// The bindings generated from `crates/flux-plugin/wit/v0.7/flux-plugin.wit`.
 #[allow(clippy::too_many_arguments)]
 pub mod bindings {
     wit_bindgen::generate!({
-        path: "../flux-plugin/wit/v0.6",
+        path: "../flux-plugin/wit/v0.7",
         world: "plugin",
         pub_export_macro: true,
         export_macro_name: "export_plugin",
@@ -103,9 +105,10 @@ pub mod bindings {
 /// `host::ui::set_view`…).
 pub mod host {
     pub use crate::bindings::flux::plugin::{
-        claude, claude_remote, commands, contexts, diagnostics, dialogs, editors, events, git,
-        http, i18n, links, log, notifications, picker, process, project, review, secrets, server,
-        service, settings, status_bar, storage, system, tasks, terminal, timers, tools, types, ui,
+        agent, agent_remote, agents, commands, contexts, diagnostics, dialogs, editors, events,
+        git, http, i18n, links, log, notifications, picker, process, project, review, secrets,
+        server, service, settings, status_bar, storage, system, tasks, terminal, timers, tools,
+        types, ui,
     };
 }
 

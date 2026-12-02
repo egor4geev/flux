@@ -35,13 +35,19 @@ pub(crate) fn append(
     cx: &App,
 ) -> ContextMenu {
     let store = plugins.read(cx);
-    let groups = groups(
+    let mut groups = groups(
         store.plugins().iter().map(|state| &*state.entry),
         target,
         lang_code(),
         |plugin, command| store.command_enabled(plugin, command),
         Path::is_dir,
     );
+    for group in &mut groups {
+        group.name = crate::claude_actions::substitute_agent(&group.name, cx);
+        for item in &mut group.items {
+            item.label = crate::claude_actions::substitute_agent(&item.label, cx);
+        }
+    }
     add_groups(menu, groups)
 }
 

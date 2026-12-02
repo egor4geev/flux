@@ -29,6 +29,7 @@ const NOTES: &[&str] = &[
     include_str!("../../assets/whats-new/0.4.0.toml"),
     include_str!("../../assets/whats-new/0.5.0.toml"),
     include_str!("../../assets/whats-new/0.6.0.toml"),
+    include_str!("../../assets/whats-new/0.7.0.toml"),
 ];
 
 /// Where a version's full release notes are read: the release of its tag.

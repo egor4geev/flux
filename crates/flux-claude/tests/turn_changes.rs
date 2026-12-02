@@ -2,16 +2,18 @@
 
 use std::path::PathBuf;
 
-use flux_claude::Session;
+use flux_agent::AgentId;
 use flux_claude::process::ProcessEvent;
 use flux_claude::protocol::{self, Incoming};
 use flux_claude::session::{EntryKind, TurnFile};
+use flux_claude::{AGENT_ID, ClaudeTranslator, Session};
 
 fn replay(name: &str) -> Session {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures")
         .join(format!("{name}.jsonl"));
-    let mut session = Session::new(PathBuf::from("/project"));
+    let mut session = Session::new(AgentId::from(AGENT_ID), PathBuf::from("/project"));
+    let mut translator = ClaudeTranslator::new();
     for frame in std::fs::read_to_string(&path)
         .unwrap_or_else(|err| panic!("{}: {err}", path.display()))
         .lines()
@@ -23,10 +25,13 @@ fn replay(name: &str) -> Session {
         } = &frame
             && response.get("commands").is_some()
         {
-            session.initialized(response);
+            let ready = translator.translate_initialized(response);
+            session.apply_event(ready);
             continue;
         }
-        session.apply(&ProcessEvent::Frame(Box::new(frame)));
+        for event in translator.translate(&ProcessEvent::Frame(Box::new(frame))) {
+            session.apply_event(event);
+        }
     }
     session
 }

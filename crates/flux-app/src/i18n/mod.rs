@@ -249,6 +249,10 @@ const WINDOWS_WORDS: &[(&str, &str)] = &[
         "Files Claude created are moved to the Recycle Bin.",
     ),
     (
+        "Files {0} created are moved to the Trash.",
+        "Files {0} created are moved to the Recycle Bin.",
+    ),
+    (
         "Its transcript goes to the Trash.",
         "Its transcript goes to the Recycle Bin.",
     ),
@@ -551,8 +555,8 @@ mod tests {
             let source = std::fs::read_to_string(&path).unwrap();
             for (call, literal) in literals(&source) {
                 let known = match call {
-                    "trn" => plurals.contains_key(literal),
-                    _ => seen.contains_key(literal),
+                    "trn" => plurals.contains_key(literal.as_str()),
+                    _ => seen.contains_key(literal.as_str()),
                 };
                 if !known {
                     missing.push(format!("{}: {call}({literal:?})", path.display()));
@@ -580,38 +584,97 @@ mod tests {
     }
 
     /// First string literal of every `tr(`, `trf(` and `trn(` call (for `trn` — the one
-    /// after the count).
-    fn literals(source: &str) -> Vec<(&'static str, &str)> {
+    /// after the count). The literal may start on the next line, as rustfmt splits long calls,
+    /// and the count may hold calls of its own (`trn(files.len(), …)`).
+    fn literals(source: &str) -> Vec<(&'static str, String)> {
         let mut found = Vec::new();
-        for call in ["tr(\"", "trf(\"", "trn("] {
-            let name = &call[..call.find('(').unwrap()];
-            let name: &'static str = match name {
-                "tr" => "tr",
-                "trf" => "trf",
-                _ => "trn",
-            };
+        for name in ["tr", "trf", "trn"] {
+            let call = format!("{name}(");
             let mut rest = source;
-            while let Some(at) = rest.find(call) {
+            while let Some(at) = rest.find(&call) {
                 // Skip `fn tr(`, `str(` and the like: the call must not continue an identifier.
                 let before = rest[..at].chars().next_back();
                 rest = &rest[at + call.len()..];
                 if before.is_some_and(|c| c.is_alphanumeric() || c == '_') {
                     continue;
                 }
-                let literal_start = if name == "trn" {
-                    match rest.find('"') {
-                        Some(quote) if !rest[..quote].contains(')') => quote + 1,
-                        _ => continue,
+                let args = if name == "trn" {
+                    match after_first_argument(rest) {
+                        Some(args) => args,
+                        None => continue,
                     }
                 } else {
-                    0
+                    rest
                 };
-                let body = &rest[literal_start..];
-                if let Some(end) = body.find('"') {
-                    found.push((name, &body[..end]));
+                if let Some(literal) = leading_literal(args) {
+                    found.push((name, literal));
                 }
             }
         }
         found
+    }
+
+    /// The arguments after the first one, the call's `(` already passed; `None` when the call
+    /// ends first.
+    fn after_first_argument(args: &str) -> Option<&str> {
+        let (mut depth, mut in_string, mut escaped) = (0usize, false, false);
+        for (at, c) in args.char_indices() {
+            if in_string {
+                match c {
+                    _ if escaped => escaped = false,
+                    '\\' => escaped = true,
+                    '"' => in_string = false,
+                    _ => {}
+                }
+                continue;
+            }
+            match c {
+                '"' => in_string = true,
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' if depth == 0 => return None,
+                ')' | ']' | '}' => depth -= 1,
+                ',' if depth == 0 => return Some(&args[at + 1..]),
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// The string literal the arguments start with, as the program sees it (escapes and line
+    /// continuations resolved); `None` when the argument isn't a plain literal.
+    fn leading_literal(args: &str) -> Option<String> {
+        let body = args.trim_start().strip_prefix('"')?;
+        let mut literal = String::new();
+        let mut chars = body.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => return Some(literal),
+                '\\' => match chars.next()? {
+                    'n' => literal.push('\n'),
+                    't' => literal.push('\t'),
+                    // A line continuation drops the line break and the next line's indent.
+                    '\n' => chars = chars.as_str().trim_start().chars(),
+                    other => literal.push(other),
+                },
+                c => literal.push(c),
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn the_scanner_finds_split_calls_and_counts_with_calls() {
+        let source = "tr(\"One\"); trf(\n    \"Two {0}\",\n    &[&x],\n); \
+                      trn(files.len(), \"{n} file\", \"{n} files\"); tr(label); \
+                      attr(\"Not a call\"); tr(\"Say \\\"hi\\\"\");";
+        assert_eq!(
+            literals(source),
+            [
+                ("tr", "One".to_string()),
+                ("tr", "Say \"hi\"".to_string()),
+                ("trf", "Two {0}".to_string()),
+                ("trn", "{n} file".to_string()),
+            ]
+        );
     }
 }

@@ -55,18 +55,15 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Разговор сжат · {0} → {1} токенов",
     ),
     ("{0} was refused", "{0}: отклонено"),
-    (
-        "Claude needs you to sign in again",
-        "Claude просит войти заново",
-    ),
+    ("{0} needs you to sign in again", "{0} просит войти заново"),
     ("Usage limit reached", "Лимит использования исчерпан"),
     (
         "A billing problem stopped the request",
         "Запрос остановлен из-за проблемы с оплатой",
     ),
     (
-        "Claude is overloaded — try again in a moment",
-        "Claude перегружен — попробуйте чуть позже",
+        "{0} is overloaded — try again in a moment",
+        "{0} перегружен — попробуйте чуть позже",
     ),
     (
         "The answer hit the output limit",

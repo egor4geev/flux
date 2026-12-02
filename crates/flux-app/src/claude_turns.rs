@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use gpui::{AppContext, ClipboardItem, Context, Image, Window};
 
-use flux_claude::{EntryId, EntryKind, FileRestore};
+use flux_agent::{EntryId, EntryKind, FileRestore};
 
 use crate::claude_chat::{ClaudeChat, ClaudeChatEvent};
 use crate::dialog::Dialog;
@@ -180,7 +180,7 @@ impl ClaudeChat {
         } else {
             match (&disk, &call) {
                 (Some(text), Some((name, input))) => {
-                    flux_claude::edits::reverted_text(name, input, text)
+                    flux_agent::edits::reverted_text(name, input, text)
                         .ok()
                         .map(Some)
                 }
@@ -397,7 +397,7 @@ pub(crate) fn restore_jobs(files: &[FileRestore]) -> Vec<(PathBuf, Option<Arc<st
 }
 
 /// The name and input of the tool call `id` under `entry` (subagents' calls too).
-fn find_tool(entry: &flux_claude::Entry, id: EntryId) -> Option<(String, serde_json::Value)> {
+fn find_tool(entry: &flux_agent::Entry, id: EntryId) -> Option<(String, serde_json::Value)> {
     let EntryKind::Tool(tool) = &entry.kind else {
         return None;
     };
@@ -445,7 +445,7 @@ pub(crate) fn scenario_actions(element: gpui::Div, cx: &mut Context<ClaudeChat>)
     use scenario::*;
     let user = |kind: &EntryKind| matches!(kind, EntryKind::User(_));
     let turn = |kind: &EntryKind| matches!(kind, EntryKind::TurnEnd(_));
-    let edit = |kind: &EntryKind| matches!(kind, EntryKind::Tool(tool) if flux_claude::edits::is_edit_tool(&tool.name));
+    let edit = |kind: &EntryKind| matches!(kind, EntryKind::Tool(tool) if flux_agent::edits::is_edit_tool(&tool.name));
     element
         .on_action(cx.listener(move |chat, _: &EditLastMessage, window, cx| {
             if let Some(id) = chat.last_entry(user, cx) {

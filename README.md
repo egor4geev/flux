@@ -4,7 +4,7 @@
 
 # Flux
 
-**A fast, native code editor for macOS and Windows — a complete Git workflow and Claude Code, built in.**
+**A fast, native code editor for macOS and Windows — a complete Git workflow and coding agents, built in.**
 
 ![status](https://img.shields.io/badge/status-early%20development-8590ff)
 ![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-a3abc3)
@@ -40,16 +40,17 @@ A commit window with changelists and checkboxes down to single changes, a side-b
 edit, every branch operation in one popup, a three-way merge tool, a log with a graph and an
 interactive rebase, and who changed each line right in the gutter.
 
-### Claude Code, built in
+### Coding agents, built in
 
-A native chat that runs your own `claude` with your Claude subscription — no API key. Sessions open
-as editor tabs; the Claude console (<kbd>⌘</kbd><kbd>Esc</kbd>) lists them with what each one is doing,
-lets you answer Claude's questions without leaving your file, and keeps the project's history. Closing
-a tab doesn't stop Claude. Every edit Claude proposes opens as a diff you accept or trim, and everything it changed
-gathers in its own changelist to review, roll back or commit. <kbd>⌥</kbd><kbd>↵</kbd> asks Claude to
-fix or explain the code right where it is. The status bar shows the flag of the country your IP address is
-in: in the countries you list (Russia by default), or when the country can't be found out, Flux stops
-Claude at once and sends nothing until that changes.
+A native chat for your own **Claude Code** and **Google Gemini** CLIs with your existing accounts — no
+API keys. Sessions from all connected agents live side by side as editor tabs; the **Agents** console
+(<kbd>⇧</kbd><kbd>⌘</kbd><kbd>1</kbd>) lists what each one is doing, lets you filter by agent, answer permission
+prompts and questions without leaving your file, and keeps the project's history. Closing a tab doesn't
+stop an agent. Every edit opens as a diff you accept or trim, and each session's changes gather in its
+own changelist in the Commit window to review, roll back or commit. <kbd>⌥</kbd><kbd>↵</kbd> and the
+editor menu ask your default agent to fix or explain code right where it is, or start in another agent.
+The status bar shows the flag of the country your IP address is in: with per-agent country checks and
+proxy settings, Flux stops blocked agents at once and sends nothing until the country changes.
 
 ### Plugins in a sandbox
 
@@ -92,8 +93,8 @@ SmartScreen stops its first launch: click **More info → Run anyway** once. Upd
 themselves, as on the Mac.
 
 On its first launch Flux opens a short guide: the interface language, the theme and the look of the
-window, the plugins of the languages you write in, Claude Code, and a few slides on working in Flux —
-each with a live task. It is always at hand in **Help → Welcome Guide**.
+window, the plugins of the languages you write in, coding agents (Claude Code and Google Gemini), and a
+few slides on working in Flux — each with a live task. It is always at hand in **Help → Welcome Guide**.
 
 ## Build from source
 
@@ -113,8 +114,9 @@ Flux for Windows can be built on a Mac too (`rustup target add x86_64-pc-windows
 `dist/windows/Flux-<version>-windows-x86_64.zip`.
 
 `main` follows the releases; development happens on `pre-release`. Open a folder with
-<kbd>⌘</kbd><kbd>O</kbd> or pick a recent project on the start screen. For Claude, install
-[Claude Code](https://code.claude.com) and sign in once.
+<kbd>⌘</kbd><kbd>O</kbd> or pick a recent project on the start screen. For coding agents, install
+[Claude Code](https://code.claude.com) or, for Google Gemini, the
+[Antigravity CLI](https://antigravity.google/docs/cli/reference/) and sign in once.
 
 ## Feedback
 

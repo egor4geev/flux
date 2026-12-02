@@ -73,6 +73,23 @@ pub fn run(task: &Task, action: &str, project: &str) -> Result<TaskStarted, Stri
         key: task.key.clone(),
         action: action.to_string(),
         project: project.to_string(),
+        agent: None,
+    })
+}
+
+/// Like [`run`], optionally overriding which agent runs the action.
+pub fn run_for_agent(
+    task: &Task,
+    action: &str,
+    project: &str,
+    agent: Option<&str>,
+) -> Result<TaskStarted, String> {
+    run_with(&TaskRun {
+        source: task.source.clone(),
+        key: task.key.clone(),
+        action: action.to_string(),
+        project: project.to_string(),
+        agent: agent.map(str::to_string),
     })
 }
 
@@ -138,11 +155,12 @@ pub fn action(id: &str, title: &str) -> TaskAction {
         title: title.to_string(),
         plan: false,
         start: false,
+        agent: None,
     }
 }
 
 impl TaskAction {
-    /// Claude starts in plan mode.
+    /// Starts in plan mode.
     pub fn plan(mut self) -> Self {
         self.plan = true;
         self
@@ -151,6 +169,13 @@ impl TaskAction {
     /// The task is taken to work first: its status, its branch, its tabs, its timer.
     pub fn start(mut self) -> Self {
         self.start = true;
+        self
+    }
+
+    /// The agent configured on this action (`"claude"`, `"gemini"`, …); none — default agent.
+    pub fn agent(mut self, agent_id: &str) -> Self {
+        let trimmed = agent_id.trim();
+        self.agent = (!trimmed.is_empty()).then(|| trimmed.to_string());
         self
     }
 }

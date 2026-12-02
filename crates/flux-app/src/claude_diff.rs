@@ -4,7 +4,7 @@
 //! in the chat) or withdrawn. The view is the diff viewer's proposal mode
 //! ([`DiffView::proposal`]).
 
-use flux_claude::PendingKind;
+use flux_agent::PendingKind;
 use gpui::{App, AppContext, Context, Entity, Window};
 
 use crate::claude_session::ClaudeSession;

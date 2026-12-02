@@ -418,6 +418,20 @@ pub fn icon_button_at(
         .child(button_icon(crate::icons::icon_at(path, ui.text_muted), ui))
 }
 
+/// [`icon_button`] with a resolved [`PluginIcon`] (preserves full-color brand icons).
+pub fn icon_button_plugin(
+    id: impl Into<ElementId>,
+    glyph: &crate::icons::PluginIcon,
+    ui: UiColors,
+) -> Stateful<Div> {
+    if matches!(glyph, crate::icons::PluginIcon::Brand(_)) {
+        return button_base(id, ui)
+            .hover(move |style| style.bg(ui.hover))
+            .child(glyph.render(ui.text_muted));
+    }
+    icon_button_at(id, glyph.path(), ui)
+}
+
 /// [`toggle_button`] with an icon by its asset path: a plugin's tool window in the launchpad.
 pub fn toggle_button_at(
     id: impl Into<ElementId>,
@@ -1077,24 +1091,42 @@ pub fn action_binding(action: &dyn Action, cx: &App) -> Option<KeyBinding> {
     label_binding(&cx.key_bindings().borrow(), action)
 }
 
+/// Every binding of `action` that the window's own key context (`Workspace`) reaches and nothing
+/// there shadows: the keys that work in a window. The label shows one of them
+/// ([`action_binding`]), but the key may arrive as another — gpui gives a shifted digit as its
+/// character, so ⇧⌘1 comes as ⌘! and only a `cmd-!` binding takes it.
+pub fn window_bindings(action: &dyn Action, cx: &App) -> Vec<KeyBinding> {
+    let keymap = cx.key_bindings();
+    let keymap = keymap.borrow();
+    keymap
+        .bindings_for_action(action)
+        .filter(|binding| reaches_window(&keymap, binding, action))
+        .cloned()
+        .collect()
+}
+
 /// The first binding of `action` that the window's own key context (`Workspace`) reaches and
 /// nothing there shadows, else the first binding it has in any context.
 fn label_binding(keymap: &Keymap, action: &dyn Action) -> Option<KeyBinding> {
-    let mut window_level = KeyContext::default();
-    window_level.add("Workspace");
-    let contexts = [window_level];
     let mut first = None;
     for binding in keymap.bindings_for_action(action) {
-        let (found, _) = keymap.bindings_for_input(binding.keystrokes(), &contexts);
-        if found
-            .first()
-            .is_some_and(|found| found.action().partial_eq(action))
-        {
+        if reaches_window(keymap, binding, action) {
             return Some(binding.clone());
         }
         first.get_or_insert_with(|| binding.clone());
     }
     first
+}
+
+/// Whether the window's own key context (`Workspace`) reaches `binding` of `action` and nothing
+/// there shadows it.
+fn reaches_window(keymap: &Keymap, binding: &KeyBinding, action: &dyn Action) -> bool {
+    let mut window_level = KeyContext::default();
+    window_level.add("Workspace");
+    let (found, _) = keymap.bindings_for_input(binding.keystrokes(), &[window_level]);
+    found
+        .first()
+        .is_some_and(|found| found.action().partial_eq(action))
 }
 
 /// A binding's keys in the system's notation ([`keystroke_label`]), a chord's keystrokes apart.

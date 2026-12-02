@@ -14,7 +14,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::Instant;
 
-use flux_claude::{Entry, EntryId, EntryKind, ShellEntry, TaskItem, ToolCall, ToolEntry};
+use flux_agent::{Entry, EntryId, EntryKind, ShellEntry, TaskItem, ToolCall, ToolEntry};
 use gpui::{
     Action, AnyElement, AppContext, ClickEvent, Context, Entity, FocusHandle, Focusable,
     Subscription, Window, canvas, div, prelude::*, px,
@@ -336,12 +336,12 @@ pub(crate) fn entry_texts(entry: &Entry, root: &Path, tasks: &[TaskItem]) -> Vec
 fn tool_texts(tool: &ToolEntry, root: &Path, tasks: &[TaskItem]) -> Vec<String> {
     match &tool.call {
         // The card makes its body before its header.
-        ToolCall::Bash { command, .. } => {
+        ToolCall::Command { command, .. } => {
             let mut texts = claude_transcript::bash_body_texts(tool, command);
             texts.push(claude_transcript::first_line(command));
             texts
         }
-        ToolCall::Agent { .. } => claude_transcript::agent_card_answer(tool)
+        ToolCall::Subagent { .. } => claude_transcript::agent_card_answer(tool)
             .into_iter()
             .collect(),
         ToolCall::Edit { .. } | ToolCall::Write { .. } | ToolCall::NotebookEdit { .. } => {
@@ -523,8 +523,8 @@ pub fn render_bar(
 mod tests {
     use std::path::Path;
 
-    use flux_claude::session::UserEntry;
-    use flux_claude::{Entry, EntryKind, ShellEntry, ShellState};
+    use flux_agent::session::UserEntry;
+    use flux_agent::{Entry, EntryKind, ShellEntry, ShellState};
 
     use super::{entry_texts, find};
 

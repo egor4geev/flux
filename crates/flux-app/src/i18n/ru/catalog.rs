@@ -80,6 +80,10 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Installing “{0}”: {1}", "Установка «{0}»: {1}"),
     ("Ignore Extension", "Игнорировать расширение"),
     ("Ignore", "Игнорировать"),
+    (
+        "The package holds “{0}” {1}, not the plugin the catalog describes",
+        "В пакете «{0}» {1}, а не плагин, описанный в каталоге",
+    ),
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[

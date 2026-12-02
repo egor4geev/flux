@@ -117,19 +117,27 @@ fn task_action(tour: Tour) -> Box<dyn Action> {
 }
 
 /// Binds each task's keys (the keys of the action the slide teaches) to [`super::TryTask`] in the
-/// guide's key context. Runs after the other parts bound their keys (`welcome::init` comes last).
+/// guide's key context: every binding that works in a window, not only the labelled one — ⇧⌘1
+/// arrives as ⌘! ([`ui::window_bindings`]). Runs after the other parts bound their keys
+/// (`welcome::init` comes last).
 pub fn bind_keys(cx: &mut App) {
     let bindings: Vec<KeyBinding> = Tour::ALL
         .into_iter()
-        .filter_map(|tour| {
-            let binding = ui::action_binding(task_action(tour).as_ref(), cx)?;
-            let keys = binding
-                .keystrokes()
-                .iter()
-                .map(|keystroke| keystroke.unparse())
-                .collect::<Vec<_>>()
-                .join(" ");
-            Some(KeyBinding::new(&keys, TryTask(tour), Some(CONTEXT)))
+        .flat_map(|tour| {
+            let action = task_action(tour);
+            let mut bindings = ui::window_bindings(action.as_ref(), cx);
+            if bindings.is_empty() {
+                bindings.extend(ui::action_binding(action.as_ref(), cx));
+            }
+            bindings.into_iter().map(move |binding| {
+                let keys = binding
+                    .keystrokes()
+                    .iter()
+                    .map(|keystroke| keystroke.unparse())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                KeyBinding::new(&keys, TryTask(tour), Some(CONTEXT))
+            })
         })
         .collect();
     cx.bind_keys(bindings);
@@ -189,15 +197,21 @@ fn copy(tour: Tour, cx: &App) -> Copy {
             done: tr("{0} opens the commit window with the focus in the message."),
         },
         Tour::Claude => Copy {
-            title: tr("Claude Code Beside Your Code"),
+            title: tr("Agents Beside Your Code"),
             lead: tr(
                 "Sessions in tabs, edits as cards with their diff, and at the end of a turn — a summary with review and rollback. Subagents are seen live.",
             )
             .into(),
             keys: vec![
                 (Box::new(claude::ToggleClaude), tr("Open the Chat")),
-                (Box::new(claude::AddSelectionToClaude), tr("Selection to the Chat")),
-                (Box::new(code_actions::ShowContextActions), tr("Fix with Claude")),
+                (
+                    Box::new(claude::AddSelectionToClaude),
+                    tr("Selection to the Chat"),
+                ),
+                (
+                    Box::new(code_actions::ShowContextActions),
+                    tr("Fix with Agent"),
+                ),
             ],
             done: tr("{0} opens the chat, and takes you back to the editor."),
         },

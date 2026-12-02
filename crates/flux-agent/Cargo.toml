@@ -1,0 +1,24 @@
+[package]
+name = "flux-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+flux-platform.workspace = true
+# Channels from an agent's background threads to the window's UI tasks: futures, no async runtime
+# (as flux-lsp and flux-claude, ADR-019).
+futures = "0.3.34"
+# `!` commands: Stop signals the command's whole process group.
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Country check by network route: same HTTP client as flux-claude and flux-update.
+ureq = { version = "3.4", default-features = false, features = [
+    "_ring",
+    "platform-verifier",
+    "rustls-no-provider",
+] }
+
+[dev-dependencies]
+tempfile = "3"

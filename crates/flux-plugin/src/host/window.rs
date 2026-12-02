@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use crate::api::bindings::flux::plugin::{
-    claude, contexts, diagnostics, git, links, picker, review, system, terminal,
+    agent, contexts, diagnostics, git, links, picker, review, system, terminal,
 };
 use crate::api::events::Event;
 use crate::host::{HostState, no_answer};
@@ -17,15 +17,21 @@ use crate::runtime::{HostCall, State, WindowCall, WindowReply};
 
 /// How long the plugin waits for the window's reply.
 const WINDOW_TIMEOUT: Duration = Duration::from_secs(10);
+/// …to `agent.new-session`: starting an ACP session when `send = true` may take a moment.
+const NEW_SESSION_TIMEOUT: Duration = Duration::from_secs(20);
 
 impl HostState {
     /// Asks the window and waits for its reply; none if the window is gone or doesn't answer in
     /// time.
     pub(crate) fn window(&mut self, call: WindowCall) -> Option<WindowReply> {
+        let timeout = match call {
+            WindowCall::NewClaudeSession(_) => NEW_SESSION_TIMEOUT,
+            _ => WINDOW_TIMEOUT,
+        };
         let (reply, answer) = mpsc::channel();
         self.call(HostCall::Window { call, reply });
         let started = Instant::now();
-        let answer = answer.recv_timeout(WINDOW_TIMEOUT).ok();
+        let answer = answer.recv_timeout(timeout).ok();
         self.waited += started.elapsed();
         answer
     }
@@ -68,7 +74,7 @@ impl HostState {
 
     fn require_claude(&self) -> Result<(), String> {
         if !self.entry.manifest.permissions.claude {
-            return Err(missing("open Claude Code sessions", "claude = true"));
+            return Err(missing("open agent sessions", "agent = true"));
         }
         Ok(())
     }
@@ -404,8 +410,8 @@ impl links::Host for State {
     }
 }
 
-impl claude::Host for State {
-    fn new_session(&mut self, spec: claude::SessionSpec) -> Result<String, String> {
+impl agent::Host for State {
+    fn new_session(&mut self, spec: agent::SessionSpec) -> Result<String, String> {
         self.host.require_claude()?;
         match self.host.window(WindowCall::NewClaudeSession(spec)) {
             Some(WindowReply::Session(result)) => result,

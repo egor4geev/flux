@@ -1,0 +1,37 @@
+# What's New in Flux 0.7: Multi-Agent Architecture — Claude Code & Google Gemini.
+version = "0.7.0"
+date = "2026-12-02"
+
+[[items]]
+icon = "agents"
+color = "violet"
+action = "claude::ToggleClaude"
+title = "Agents Console: Claude Code & Google Gemini"
+text = "Run Claude Code and Google Gemini side by side in the same project. Filter sessions by agent, switch agents in a new draft before the first message, answer permission prompts right from the console, and see each agent's limits at a glance."
+ru.title = "Окно «Агенты»: Claude Code и Google Gemini"
+ru.text = "Работайте с Claude Code и Google Gemini рядом в одном проекте. Фильтруйте сессии по агенту, выбирайте агента в черновике до первого сообщения, отвечайте на запросы разрешений прямо в пульте и следите за лимитами каждого агента."
+
+[[items]]
+icon = "gemini"
+color = "blue"
+action = "claude::OpenSettings"
+title = "Settings → Agents & Dynamic Buttons"
+text = "Pick your default agent in Settings → Agents and every button across the editor, Commit panel, hover popup, and command palette updates to its name and icon. Drill into any agent for its own CLI path, model list, proxy, and country check."
+ru.title = "Настройки → «Агенты» и живые кнопки"
+ru.text = "Выберите основного агента в разделе «Настройки → Агенты» — кнопки в редакторе, окне коммита, подсказке ошибок и палитре сразу обновят название и значок. Внутри карточки агента — путь к CLI, модели, прокси и своя проверка страны."
+
+[[items]]
+icon = "shield"
+color = "green"
+title = "Per-Agent Country Check & Proxy"
+text = "Each agent can use its own proxy route and blocked country list. The status bar shows how many agents are available from your current IP, and clicking the flag opens the per-agent breakdown."
+ru.title = "Проверка страны и прокси для каждого агента"
+ru.text = "У каждого агента может быть свой прокси-маршрут и свой список заблокированных стран. Статус-бар показывает, сколько агентов доступно с текущего IP, а клик по флагу открывает подробную разбивку."
+
+[[items]]
+icon = "plug"
+color = "violet"
+title = "Plugins work with any agent"
+text = "Plugin API 0.7: plugins see your agents and start work with the default one. FluxGram replies with it, your tracker discusses and plans tasks with it and gives every agent your tasks as tools, and Flux Remote opens a chat with any agent from the phone, with /usage per agent and the new /context. Plugins built for 0.2–0.6 keep working."
+ru.title = "Плагины работают с любым агентом"
+ru.text = "API плагинов 0.7: плагины видят ваших агентов и начинают работу с основным. FluxGram отвечает им, трекер обсуждает и планирует задачи с ним и даёт любому агенту ваши задачи как инструменты, а Flux Remote открывает с телефона чат с любым агентом — с /usage по агентам и новой командой /context. Плагины для 0.2–0.6 продолжают работать."

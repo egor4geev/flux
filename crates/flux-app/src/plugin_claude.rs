@@ -1,43 +1,105 @@
-//! `claude.new-session` (plugin API 0.3, part 10.3): a plugin opens a Claude Code session with its
-//! context — "Discuss with Claude" (the task as an attachment chip, the field takes the keyboard)
-//! and "Plan with Claude" (plan mode, the request sent at once). The session gets the plugin's
-//! title; the attachments go with the first message (each in a tag named by its label, before the
-//! text — [`crate::claude_session::attachments_text`]). The chat opens where new sessions do, in
-//! an editor tab. The plugin gets the session's id (API 0.6): the CLI's, given before the process
-//! starts — the one remote work names it by, so a task's action run from the phone answers with
-//! it. The `claude` permission is checked by `flux-plugin`.
+//! `agent.new-session` (plugin API 0.3–0.7): a plugin opens a coding agent session with its
+//! context — "Discuss with {agent}" (attached chip, field takes the keyboard) or "Plan with
+//! {agent}" (plan mode, sent at once) — targeting either the user's default enabled agent or a
+//! specific agent id (`spec.agent`, API 0.7).
+//!
+//! When `spec.send` is true and the agent allocates its conversation id during startup (ACP/Gemini)
+//! rather than pre-allocating one (Claude), the reply waits asynchronously for the session id (or
+//! process exit) so remote callers such as `tasks.run` receive the real persistent id.
 
-use flux_claude::{PermissionMode, UserInput};
-use flux_plugin::api::claude::SessionSpec;
-use gpui::{Context, Window};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::mpsc::Sender;
+use std::time::Duration;
+
+use flux_agent::{ModeRole, UserInput};
+use flux_plugin::api::agent::SessionSpec;
+use flux_plugin::runtime::WindowReply;
+use futures::channel::oneshot;
+use gpui::{Context, Entity, Window};
 
 use crate::claude::{self, CliState};
-use crate::claude_session::{Attachment, SessionDraft, with_attachments};
+use crate::claude_session::{
+    Attachment, ClaudeSession, SessionDraft, SessionEvent, with_attachments,
+};
 use crate::workspace::Workspace;
 
-/// Opens a new Claude session for a plugin: its id. An error says why Claude can't take it
-/// (turned off, not installed, signed out); the Claude console then shows the user how to fix it.
+/// Maximum time to wait for an ACP agent to assign its conversation id after `send`.
+const SESSION_ID_WAIT: Duration = Duration::from_secs(15);
+
+/// Opens a new agent session for a plugin and replies with its id (synchronously when known, or
+/// asynchronously once an ACP agent completes `session/new`).
 pub(crate) fn new_session(
     workspace: &mut Workspace,
     plugin: &str,
     spec: &SessionSpec,
+    reply: Sender<WindowReply>,
     window: &mut Window,
     cx: &mut Context<Workspace>,
-) -> Result<String, String> {
+) {
     let _ = plugin;
-    if !claude::enabled(cx) {
-        return Err("Claude Code is turned off in Settings → Claude Code".into());
+    let target_id = spec
+        .agent
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty());
+
+    let factory = if let Some(id) = target_id {
+        let Some(factory) = crate::agent_registry::factory(id, cx) else {
+            let _ = reply.send(WindowReply::Session(Err(format!("Unknown agent \"{id}\""))));
+            return;
+        };
+        if !crate::agent_registry::agent_settings(id, cx).enabled {
+            let name = &factory.descriptor().name;
+            let _ = reply.send(WindowReply::Session(Err(format!(
+                "{name} is turned off in Settings → Agents"
+            ))));
+            return;
+        }
+        factory
+    } else {
+        let Some(factory) = crate::agent_registry::default_enabled_factory(cx) else {
+            let _ = reply.send(WindowReply::Session(Err(
+                "No coding agent is turned on in Settings → Agents".into(),
+            )));
+            return;
+        };
+        factory
+    };
+
+    let agent_id = factory.descriptor().id.as_str().to_string();
+    let agent_name = factory.descriptor().name.clone();
+    let mode = spec.plan_mode.then_some(ModeRole::Plan);
+
+    let agent_ready = workspace.claude.read(cx).is_agent_ready(&agent_id);
+    if target_id.is_some() && !agent_ready {
+        let cli = workspace
+            .claude
+            .read(cx)
+            .agent_state(&agent_id)
+            .map(|s| s.cli.clone())
+            .unwrap_or(CliState::Checking);
+        window.dispatch_action(Box::new(claude::NewSession), cx);
+        let _ = reply.send(WindowReply::Session(Err(not_ready(&agent_name, &cli))));
+        return;
     }
-    let mode = spec.plan_mode.then_some(PermissionMode::Plan);
+
     let session = workspace
         .claude
-        .update(cx, |store, cx| store.new_session_in_mode(mode, cx));
+        .update(cx, |store, cx| store.new_session_for(target_id, mode, cx));
     let Some(session) = session else {
-        let reason = not_ready(workspace.claude.read(cx).cli());
+        let cli = workspace
+            .claude
+            .read(cx)
+            .agent_state(&agent_id)
+            .map(|s| s.cli.clone())
+            .unwrap_or_else(|| workspace.claude.read(cx).cli().clone());
         // The console shows what's wrong and how to fix it (install, sign in).
         window.dispatch_action(Box::new(claude::NewSession), cx);
-        return Err(reason.into());
+        let _ = reply.send(WindowReply::Session(Err(not_ready(&agent_name, &cli))));
+        return;
     };
+
     let attachments: Vec<Attachment> = spec
         .attachments
         .iter()
@@ -56,15 +118,18 @@ pub(crate) fn new_session(
         .prompt
         .clone()
         .filter(|prompt| !prompt.trim().is_empty());
+
+    let mut sent = false;
     session.update(cx, |session, cx| {
         if let Some(title) = title {
-            // At once, before the CLI confirms it: remote work names the session by it.
+            // At once, before the agent confirms it: remote work names the session by it.
             session.set_title_hint(title.clone());
             session.rename(title, cx);
         }
         if spec.send {
             let text = with_attachments(&attachments, prompt.as_deref().unwrap_or_default());
             if !text.trim().is_empty() {
+                sent = true;
                 session.send(
                     UserInput {
                         text,
@@ -82,18 +147,73 @@ pub(crate) fn new_session(
             });
         }
     });
-    let id = session.read(cx).cli_id().unwrap_or_default().to_string();
-    Ok(id)
+
+    if let Some(id) = session.read(cx).cli_id() {
+        let _ = reply.send(WindowReply::Session(Ok(id.to_string())));
+        return;
+    }
+    if !sent {
+        // Interactive draft session (e.g. "Discuss with Gemini" or FluxGram "Reply with Gemini"):
+        // stays lazy until the user sends the first message, so no empty conversation is created.
+        let _ = reply.send(WindowReply::Session(Ok(String::new())));
+        return;
+    }
+
+    wait_for_session_id(&session, agent_name, reply, cx);
+}
+
+/// Waits for `session` to report its persistent agent session id (e.g. ACP `session/new` reply)
+/// or exit, then sends `WindowReply::Session`.
+fn wait_for_session_id(
+    session: &Entity<ClaudeSession>,
+    agent_name: String,
+    reply: Sender<WindowReply>,
+    cx: &mut Context<Workspace>,
+) {
+    let (tx, rx) = oneshot::channel::<Result<String, String>>();
+    let tx = Rc::new(RefCell::new(Some(tx)));
+    let subscription = cx.subscribe(session, move |_, session, event: &SessionEvent, cx| {
+        let outcome = if let Some(id) = session.read(cx).cli_id() {
+            Some(Ok(id.to_string()))
+        } else if matches!(event, SessionEvent::Exited) {
+            Some(Err(format!(
+                "{agent_name} stopped before starting the session"
+            )))
+        } else {
+            None
+        };
+        if let Some(outcome) = outcome
+            && let Some(tx) = tx.borrow_mut().take()
+        {
+            let _ = tx.send(outcome);
+        }
+    });
+    let session = session.clone();
+    cx.spawn(async move |_, cx| {
+        let timer = cx.background_executor().timer(SESSION_ID_WAIT);
+        let result = match futures::future::select(rx, timer).await {
+            futures::future::Either::Left((Ok(res), _)) => res,
+            _ => session
+                .read_with(cx, |s, _| s.cli_id().map(str::to_string))
+                .ok()
+                .flatten()
+                .map(Ok)
+                .unwrap_or_else(|| Err("Timed out waiting for agent session id".into())),
+        };
+        drop(subscription);
+        let _ = reply.send(WindowReply::Session(result));
+    })
+    .detach();
 }
 
 /// Why a session can't start: what the plugin hears.
-fn not_ready(cli: &CliState) -> &'static str {
+fn not_ready(agent_name: &str, cli: &CliState) -> String {
     match cli {
-        CliState::Missing => "Claude Code isn't installed",
-        CliState::SignedOut { .. } => "Claude Code isn't signed in",
-        CliState::Failed(_) => "Claude Code doesn't answer",
-        CliState::NoGitBash => "Claude Code needs Git for Windows",
-        CliState::Checking | CliState::Ready { .. } => "Claude Code isn't ready yet",
+        CliState::Missing => format!("{agent_name} isn't installed"),
+        CliState::SignedOut { .. } => format!("{agent_name} isn't signed in"),
+        CliState::Failed(_) => format!("{agent_name} doesn't answer"),
+        CliState::NoGitBash => format!("{agent_name} needs Git for Windows"),
+        CliState::Checking | CliState::Ready { .. } => format!("{agent_name} isn't ready yet"),
     }
 }
 
@@ -102,15 +222,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn says_why_claude_is_not_ready() {
-        assert_eq!(not_ready(&CliState::Missing), "Claude Code isn't installed");
+    fn says_why_agent_is_not_ready() {
         assert_eq!(
-            not_ready(&CliState::Failed("broken".into())),
-            "Claude Code doesn't answer"
+            not_ready("Gemini", &CliState::Missing),
+            "Gemini isn't installed"
         );
         assert_eq!(
-            not_ready(&CliState::Checking),
-            "Claude Code isn't ready yet"
+            not_ready("Claude", &CliState::Failed("broken".into())),
+            "Claude doesn't answer"
+        );
+        assert_eq!(
+            not_ready("Gemini", &CliState::Checking),
+            "Gemini isn't ready yet"
         );
     }
 

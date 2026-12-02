@@ -1078,7 +1078,10 @@ impl Render for PromptInput {
         div()
             .key_context(self.key_context())
             .track_focus(&self.focus_handle)
+            .flex()
+            .flex_col()
             .w_full()
+            .min_w_0()
             .text_color(ui.foreground)
             .font_family(theme::UI_FONT)
             .text_size(px(TEXT_SIZE))
@@ -1574,9 +1577,10 @@ fn count_rows(
 
 // --- The element ---
 
-/// The field's height `since` a glide started from `from` toward `to` ([`motion::SMOOTH`]).
-fn glided(from: Pixels, to: Pixels, since: Instant) -> Pixels {
-    let (t, done) = motion::SMOOTH.at(since.elapsed());
+/// The field's height after `elapsed` of a glide started from `from` toward `to`
+/// ([`motion::SMOOTH`]).
+fn glided_at(from: Pixels, to: Pixels, elapsed: std::time::Duration) -> Pixels {
+    let (t, done) = motion::SMOOTH.at(elapsed);
     if done { to } else { from + (to - from) * t }
 }
 
@@ -1624,6 +1628,7 @@ impl Element for PromptElement {
     ) -> (LayoutId, ()) {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
+        let now = Instant::now();
         let input = self.input.clone();
         let layout = window.request_measured_layout(style, move |known, available, window, cx| {
             let width = known.width.or(match available.width {
@@ -1653,7 +1658,9 @@ impl Element for PromptElement {
             let height = px(LINE_HEIGHT) * rows.clamp(1, max_rows) as f32;
             Size {
                 width: width.unwrap_or(px(0.)),
-                height: glide.map_or(height, |(from, since)| glided(from, height, since)),
+                height: glide.map_or(height, |(from, since)| {
+                    glided_at(from, height, now.saturating_duration_since(since))
+                }),
             }
         });
         (layout, ())

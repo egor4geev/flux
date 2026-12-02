@@ -5,11 +5,13 @@ members = ["crates/*"]
 exclude = ["vendor"]
 
 [workspace.package]
-version = "0.6.3"
+version = "0.7.0"
 edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
+flux-acp = { path = "crates/flux-acp" }
+flux-agent = { path = "crates/flux-agent" }
 flux-claude = { path = "crates/flux-claude" }
 flux-core = { path = "crates/flux-core" }
 flux-fs = { path = "crates/flux-fs" }

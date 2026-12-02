@@ -25,8 +25,6 @@ use gpui::{
 use crate::claude;
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};
-use crate::lsp_status::{Crossfade, key_of};
-use crate::motion::{self, TransitionExt as _};
 use crate::notification_center::NotificationGroup;
 use crate::notifications::Notification;
 use crate::region_guard::{self, CheckCountry, Refusal, RegionEvent, Verdict};
@@ -40,8 +38,6 @@ const CONTEXT: &str = "RegionPopover";
 const WIDTH: f32 = 320.;
 /// Between the status item and the popover above it.
 const ANCHOR_GAP: f32 = 6.;
-/// The popover's flag, and the sign in its place while the country isn't known.
-const FLAG_SIZE: f32 = 30.;
 /// The status item: its height and the flag's size in it.
 const ITEM_HEIGHT: f32 = 20.;
 const ITEM_FLAG: f32 = 14.;
@@ -82,41 +78,14 @@ pub(crate) fn checked(verdict: &Verdict) -> Option<String> {
         .map(|at| trf("Checked {0}", &[&ago(at)]))
 }
 
-/// What the verdict means for Claude, in a few words.
-pub(crate) fn state(verdict: &Verdict) -> &'static str {
+/// What the verdict means for the agent named `agent` ("Gemini"), in a few words.
+pub(crate) fn state(verdict: &Verdict, agent: &str) -> String {
     match verdict {
-        Verdict::Off => tr("The country check is off"),
-        Verdict::Checking => tr("Checking the country…"),
-        Verdict::Allowed(_) => tr("Claude's requests are allowed"),
-        Verdict::Blocked(_) | Verdict::Unknown(_) => tr("Claude is blocked"),
+        Verdict::Off => tr("The country check is off").to_string(),
+        Verdict::Checking => tr("Checking the country…").to_string(),
+        Verdict::Allowed(_) => trf("{0}'s requests are allowed", &[&agent]),
+        Verdict::Blocked(_) | Verdict::Unknown(_) => trf("{0} is blocked", &[&agent]),
     }
-}
-
-/// Why, under [`state`]: a sentence or two.
-pub(crate) fn detail(verdict: &Verdict) -> String {
-    match verdict {
-        Verdict::Off => tr("Claude's requests go without a check.").to_string(),
-        Verdict::Checking => {
-            tr("Claude waits for the answer: nothing new starts or is sent meanwhile.").to_string()
-        }
-        Verdict::Allowed(check) => trf(
-            "{0} isn't on your list of blocked countries.",
-            &[&country_title(&check.location.country)],
-        ),
-        Verdict::Blocked(check) => trf(
-            "{0} is on your list of blocked countries. Flux stopped Claude and sends nothing until the country changes.",
-            &[&country_title(&check.location.country)],
-        ),
-        Verdict::Unknown(_) => tr(
-            "Flux couldn't find out the country of the IP address: the network may be down. Nothing goes to Claude until the country is known.",
-        )
-        .to_string(),
-    }
-}
-
-/// The country's name ("Finland"), or its code when the system has none.
-fn country_title(code: &str) -> String {
-    region_guard::country_name(code).unwrap_or_else(|| code.to_string())
 }
 
 /// "Finland (FI) · 203.0.113.7".
@@ -129,20 +98,15 @@ pub(crate) fn place(verdict: &Verdict) -> Option<String> {
     })
 }
 
-/// The tooltip of a flag: where, when it was asked, what it means for Claude.
+/// The tooltip of a flag: where and when it was checked.
 pub(crate) fn tooltip_text(verdict: &Verdict) -> String {
     let first = match verdict {
+        Verdict::Off => tr("The country check is off").to_string(),
         Verdict::Unknown(_) => tr("The country of the IP address is unknown").to_string(),
         Verdict::Checking => tr("Checking the country of the IP address…").to_string(),
         _ => place(verdict).unwrap_or_default(),
     };
-    let meaning = match verdict {
-        Verdict::Blocked(_) => tr("Claude is blocked: the country is on your list").to_string(),
-        Verdict::Unknown(_) => tr("Claude is blocked until the country is known").to_string(),
-        Verdict::Checking => tr("Claude waits for the answer").to_string(),
-        other => state(other).to_string(),
-    };
-    [Some(first), checked(verdict), Some(meaning)]
+    [Some(first), checked(verdict)]
         .into_iter()
         .flatten()
         .filter(|line| !line.is_empty())
@@ -191,6 +155,70 @@ pub(crate) fn flag(code: &str, size: f32) -> AnyElement {
         .into_any_element()
 }
 
+/// Compact pill chip for the Agents console header: "🇫🇮 FI" (green tint when allowed, red when
+/// blocked, neutral while checking). Returns `None` when the country check is turned off.
+pub(crate) fn flag_chip(verdict: &Verdict, ui: UiColors) -> Option<AnyElement> {
+    if *verdict == Verdict::Off {
+        return None;
+    }
+    let code = match verdict {
+        Verdict::Allowed(check) | Verdict::Blocked(check) => check.location.country.clone(),
+        Verdict::Unknown(_) => "?".to_string(),
+        Verdict::Off | Verdict::Checking => "…".to_string(),
+    };
+    let (bg, border, fg) = match verdict {
+        Verdict::Allowed(_) => (
+            UiColors::tint(ui.success, 0.14),
+            UiColors::tint(ui.success, 0.28),
+            ui.success,
+        ),
+        Verdict::Blocked(_) | Verdict::Unknown(_) => (
+            UiColors::tint(ui.error, 0.16),
+            UiColors::tint(ui.error, 0.34),
+            ui.error,
+        ),
+        Verdict::Off | Verdict::Checking => (
+            UiColors::tint(ui.foreground, 0.06),
+            ui.island_border,
+            ui.text_muted,
+        ),
+    };
+    Some(
+        div()
+            .h(px(22.))
+            .px(px(7.))
+            .rounded(px(ui::RADIUS_SM))
+            .bg(bg)
+            .border_1()
+            .border_color(border)
+            .flex()
+            .items_center()
+            .gap_1()
+            .text_size(px(theme::TEXT_XS))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(fg)
+            .hover(move |s| s.opacity(0.9))
+            .children(mark(verdict, 12., "claude-console-region-pulse", ui))
+            .child(code)
+            .into_any_element(),
+    )
+}
+
+/// Representative verdict for the status bar pill and its hover tooltip: first blocked agent,
+/// otherwise first active agent, falling back to the default agent.
+fn status_bar_verdict(cx: &App) -> Verdict {
+    let verdicts: Vec<Verdict> = crate::agent_registry::enabled_factories(cx)
+        .into_iter()
+        .map(|f| region_guard::verdict_for(f.descriptor().id.as_str(), cx))
+        .collect();
+    verdicts
+        .iter()
+        .find(|v| v.blocks())
+        .or_else(|| verdicts.iter().find(|v| **v != Verdict::Off))
+        .cloned()
+        .unwrap_or_else(|| region_guard::verdict(cx))
+}
+
 /// A slow pulse of `element` while it is drawn (still when motion is off).
 pub(crate) fn pulse<E: IntoElement + Styled + 'static>(id: &'static str, element: E) -> AnyElement {
     if !crate::motion::enabled() {
@@ -205,32 +233,57 @@ pub(crate) fn pulse<E: IntoElement + Styled + 'static>(id: &'static str, element
 
 // --- The status item ---
 
-/// The status bar's item: the flag and the country's code, the check's state; `None` — the check
-/// is off.
+/// The status bar's item: the flag, country code, and how many agents are available (mockup `01`);
+/// `None` when the check is off for all enabled agents.
 pub fn status_item(cx: &App) -> Option<AnyElement> {
-    let verdict = region_guard::verdict(cx);
-    if verdict == Verdict::Off {
+    let factories = crate::agent_registry::enabled_factories(cx);
+    let verdicts: Vec<(String, Verdict)> = factories
+        .iter()
+        .map(|f| {
+            let id = f.descriptor().id.as_str().to_string();
+            let v = region_guard::verdict_for(&id, cx);
+            (id, v)
+        })
+        .collect();
+    if verdicts.is_empty() || verdicts.iter().all(|(_, v)| *v == Verdict::Off) {
         return None;
     }
+    let verdict = status_bar_verdict(cx);
+    let allowed_count = verdicts.iter().filter(|(_, v)| v.allows()).count();
+    let blocked_count = verdicts.iter().filter(|(_, v)| v.blocks()).count();
+    let total = verdicts.len();
     let ui = Theme::ui(cx);
-    let blocks = verdict.blocks();
-    let color = if blocks { ui.error } else { ui.text_muted };
+    let any_blocked = blocked_count > 0;
+    let color = if any_blocked {
+        ui.error
+    } else if allowed_count > 0 {
+        ui.success
+    } else {
+        ui.text_muted
+    };
     let code = match &verdict {
         Verdict::Allowed(check) | Verdict::Blocked(check) => check.location.country.clone(),
         Verdict::Unknown(_) => "?".to_string(),
         Verdict::Off | Verdict::Checking => "…".to_string(),
     };
+    let summary = if any_blocked && allowed_count == 0 {
+        tr("blocked").to_string()
+    } else if any_blocked {
+        trf("{0} of {1} available", &[&allowed_count, &total])
+    } else if allowed_count > 0 {
+        crate::i18n::trn(allowed_count, "{n} agent available", "{n} agents available")
+    } else {
+        tr("checking…").to_string()
+    };
     let size = match verdict {
         Verdict::Allowed(_) | Verdict::Blocked(_) => ITEM_FLAG,
         _ => 13.,
     };
-    let hover = if blocks {
+    let hover = if any_blocked {
         UiColors::tint(ui.error, 0.24)
     } else {
         ui.hover
     };
-    // The popover's own "press outside" closes it first: the capture phase sees it still open, and
-    // the press only closes it.
     let was_open = Rc::new(Cell::new(false));
     let bounds: Rc<Cell<Option<Bounds<Pixels>>>> = Rc::new(Cell::new(None));
     let item = div()
@@ -242,17 +295,14 @@ pub fn status_item(cx: &App) -> Option<AnyElement> {
         .items_center()
         .gap_1p5()
         .rounded(px(ITEM_HEIGHT / 2.))
-        .when(blocks, |item| {
+        .when(any_blocked, |item| {
             item.bg(UiColors::tint(ui.error, 0.14))
                 .font_weight(FontWeight::MEDIUM)
         })
-        .text_color(color)
         .whitespace_nowrap()
         .cursor_pointer()
         .hover(move |style| style.bg(hover))
-        .tooltip(|window, cx| {
-            ui::tooltip(tooltip_text(&region_guard::verdict(cx)), None)(window, cx)
-        })
+        .tooltip(|window, cx| ui::tooltip(tooltip_text(&status_bar_verdict(cx)), None)(window, cx))
         .capture_any_mouse_down({
             let was_open = was_open.clone();
             move |_, window, cx| was_open.set(popover_open(window, cx))
@@ -267,7 +317,8 @@ pub fn status_item(cx: &App) -> Option<AnyElement> {
             }
         })
         .children(mark(&verdict, size, "region-status-pulse", ui))
-        .child(code);
+        .child(div().text_color(ui.foreground).child(code))
+        .child(div().text_color(color).child(format!("· {summary}")));
     Some(
         div()
             .flex_none()
@@ -307,9 +358,6 @@ fn open_popover(item: Option<Bounds<Pixels>>, window: &mut Window, cx: &mut App)
 
 pub struct RegionPopover {
     focus_handle: FocusHandle,
-    /// The country and the address, and what the answer means: each fades in anew as it changes.
-    identity: Crossfade,
-    meaning: Crossfade,
     _subscription: Option<Subscription>,
     _tick: Task<()>,
 }
@@ -337,8 +385,6 @@ impl RegionPopover {
         });
         Self {
             focus_handle: cx.focus_handle(),
-            identity: Crossfade::default(),
-            meaning: Crossfade::default(),
             _subscription: subscription,
             _tick: tick,
         }
@@ -353,171 +399,248 @@ impl RegionPopover {
 impl Render for RegionPopover {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
-        let verdict = region_guard::verdict(cx);
         let asking = region_guard::global(cx).is_some_and(|guard| guard.read(cx).is_checking());
-        let (title, subtitle) = match &verdict {
-            Verdict::Allowed(check) | Verdict::Blocked(check) => {
-                let location = &check.location;
-                let mut subtitle = location.country.clone();
-                if let Some(ip) = &location.ip {
-                    subtitle = format!("{subtitle} · {ip}");
-                }
-                (country_title(&location.country), subtitle)
-            }
-            Verdict::Unknown(_) => (
-                tr("Country unknown").to_string(),
-                tr("The check got no answer").to_string(),
-            ),
-            Verdict::Checking => (
-                tr("Checking…").to_string(),
-                tr("Asking a neutral service where the network sees this Mac").to_string(),
-            ),
-            Verdict::Off => (
-                tr("Country Check").to_string(),
-                tr("Off in Settings").to_string(),
-            ),
-        };
-        let identity = div()
-            .flex()
-            .items_center()
-            .gap_3()
-            .child(
-                div()
-                    .flex_none()
-                    .size(px(FLAG_SIZE + 10.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .children(mark(&verdict, FLAG_SIZE, "region-popover-pulse", ui)),
-            )
-            .child(
-                self.identity.apply(
-                    "region-identity",
-                    key_of((&title, &subtitle)),
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap_0p5()
-                        .child(
-                            div()
-                                .text_size(px(theme::TEXT_LG))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(title),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(theme::TEXT_SM))
-                                .text_color(ui.dim)
-                                .child(subtitle),
-                        ),
-                ),
-            );
-        let state_icon = match &verdict {
-            Verdict::Allowed(_) => icon(IconName::CheckCircle, ui.success),
-            Verdict::Blocked(_) | Verdict::Unknown(_) => icon(IconName::Error, ui.error),
-            Verdict::Checking => icon(IconName::Clock, ui.dim),
-            Verdict::Off => icon(IconName::Info, ui.dim),
-        };
-        let when = match (checked(&verdict), asking) {
-            (_, true) if verdict != Verdict::Checking => Some(tr("Checking now…").to_string()),
-            (checked, _) => checked,
-        };
-        let meaning_key = key_of((state(&verdict), detail(&verdict)));
-        let meaning = div()
-            .flex()
-            .gap_2()
-            .child(
-                div()
-                    .flex_none()
-                    .h(px(18.))
-                    .flex()
-                    .items_center()
-                    .child(state_icon.size(px(14.))),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    // Its color comes from around the fade, gliding to the new tone.
-                    .child(div().font_weight(FontWeight::MEDIUM).child(state(&verdict)))
-                    .child(
-                        div()
-                            .text_size(px(theme::TEXT_SM))
-                            .text_color(ui.text_muted)
-                            .child(detail(&verdict)),
-                    )
-                    .children(when.map(|when| {
-                        div()
-                            .text_size(px(theme::TEXT_SM))
-                            .text_color(ui.dim)
-                            .child(when)
-                    })),
-            );
-        // While Claude is blocked, asking again is the way out: the main button.
+        let factories = crate::agent_registry::all_factories(cx);
+        let any_blocked = factories
+            .iter()
+            .any(|f| region_guard::verdict_for(f.descriptor().id.as_str(), cx).blocks());
+        let shield_color = if any_blocked { ui.error } else { ui.success };
+
         let check_label = if asking {
             tr("Checking…")
         } else {
-            tr("Check Again")
+            tr("Check")
         };
         let check_keys = ui::shortcut_in(&CheckCountry, &self.focus_handle, window, cx);
-        let check = if verdict.blocks() {
-            ui::primary_button("region-check-again", check_label, !asking, ui)
-        } else {
-            ui::text_button("region-check-again", check_label, false, ui)
-                .when(asking, |button| button.opacity(0.6))
+        let check_btn = div()
+            .id("region-check-again")
+            .h(px(26.))
+            .px(px(9.))
+            .rounded(px(ui::RADIUS_SM))
+            .bg(if any_blocked {
+                ui.accent
+            } else {
+                UiColors::tint(ui.foreground, 0.06)
+            })
+            .border_1()
+            .border_color(if any_blocked {
+                ui.accent
+            } else {
+                ui.island_border
+            })
+            .flex()
+            .items_center()
+            .gap_1()
+            .cursor_pointer()
+            .when(asking, |b| b.opacity(0.6))
+            .hover(move |s| s.opacity(0.9))
+            .text_size(px(theme::TEXT_XS + 0.5))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(if any_blocked {
+                ui.on_accent
+            } else {
+                ui.foreground
+            })
+            .tooltip(ui::tooltip(
+                tr("Ask the country of the IP address again"),
+                check_keys,
+            ))
+            .child(
+                icon(
+                    IconName::Refresh,
+                    if any_blocked {
+                        ui.on_accent
+                    } else {
+                        ui.text_muted
+                    },
+                )
+                .size(px(12.)),
+            )
+            .child(check_label)
+            .when(!asking, |button| {
+                button.on_click(cx.listener(|this, _, _, cx| this.check_again(cx)))
+            });
+
+        let mut agent_cards = div().flex().flex_col().gap_2();
+        let mut latest_checked: Option<String> = None;
+        for factory in &factories {
+            let desc = factory.descriptor();
+            let id = desc.id.as_str();
+            let cfg = crate::agent_registry::agent_settings(id, cx);
+            let v = region_guard::verdict_for(id, cx);
+            if latest_checked.is_none() {
+                latest_checked = checked(&v);
+            }
+            let route_label = match &cfg.proxy {
+                flux_agent::ProxyConfig::System => tr("System proxy").to_string(),
+                flux_agent::ProxyConfig::Direct => tr("Direct").to_string(),
+                flux_agent::ProxyConfig::Custom(url) => trf("Proxy: {0}", &[&url]),
+            };
+            let block_label = if !cfg.country_check {
+                tr("check off").to_string()
+            } else if cfg.blocked_countries.is_empty() {
+                tr("no countries blocked").to_string()
+            } else {
+                trf("block: {0}", &[&cfg.blocked_countries.join(", ")])
+            };
+            let (badge_bg, badge_fg, badge_text, badge_flag) = match &v {
+                Verdict::Allowed(check) => (
+                    UiColors::tint(ui.success, 0.16),
+                    ui.success,
+                    trf("{0} · allowed", &[&check.location.country]),
+                    Some(check.location.country.clone()),
+                ),
+                Verdict::Blocked(check) => (
+                    UiColors::tint(ui.error, 0.16),
+                    ui.error,
+                    trf("{0} · blocked", &[&check.location.country]),
+                    Some(check.location.country.clone()),
+                ),
+                Verdict::Unknown(_) => (
+                    UiColors::tint(ui.error, 0.16),
+                    ui.error,
+                    tr("Unknown · blocked").to_string(),
+                    None,
+                ),
+                Verdict::Checking => (
+                    UiColors::tint(ui.foreground, 0.08),
+                    ui.text_muted,
+                    tr("Checking…").to_string(),
+                    None,
+                ),
+                Verdict::Off => (
+                    UiColors::tint(ui.foreground, 0.06),
+                    ui.dim,
+                    tr("Off").to_string(),
+                    None,
+                ),
+            };
+            agent_cards = agent_cards.child(
+                div()
+                    .p(px(10.))
+                    .rounded(px(ui::RADIUS_MD))
+                    .bg(ui.input_background)
+                    .border_1()
+                    .border_color(if v.blocks() {
+                        UiColors::tint(ui.error, 0.35)
+                    } else {
+                        ui.island_border
+                    })
+                    .flex()
+                    .items_center()
+                    .gap_2p5()
+                    .child(crate::icons::agent_brand_icon(desc, 16.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_size(px(theme::TEXT_MD))
+                                            .text_color(ui.foreground)
+                                            .child(desc.name.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .px(px(7.))
+                                            .py(px(2.))
+                                            .rounded(px(ui::RADIUS_SM))
+                                            .bg(badge_bg)
+                                            .flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .text_size(px(theme::TEXT_XS))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(badge_fg)
+                                            .children(badge_flag.as_deref().map(|c| flag(c, 11.)))
+                                            .child(badge_text),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(theme::TEXT_XS))
+                                    .text_color(ui.dim)
+                                    .child(format!("{route_label} · {block_label}")),
+                            ),
+                    ),
+            );
         }
-        .tooltip(ui::tooltip(
-            tr("Ask the country of the IP address again"),
-            check_keys,
-        ))
-        .when(!asking, |button| {
-            button.on_click(cx.listener(|this, _, _, cx| this.check_again(cx)))
-        });
+
         let settings_keys = ui::shortcut_in(&claude::OpenSettings, &self.focus_handle, window, cx);
-        let settings = ui::text_button("region-settings", tr("Settings…"), false, ui)
-            .tooltip(ui::tooltip(tr("Settings → Claude Code"), settings_keys))
-            .on_click(|_, window, cx| window.dispatch_action(Box::new(claude::OpenSettings), cx));
+        let footer = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                div()
+                    .text_size(px(theme::TEXT_XS))
+                    .text_color(ui.dim)
+                    .child(latest_checked.unwrap_or_default()),
+            )
+            .child(
+                ui::text_button("region-settings", tr("Settings…"), false, ui)
+                    .tooltip(ui::tooltip(tr("Settings → Agents"), settings_keys))
+                    .on_click(|_, window, cx| {
+                        window.dispatch_action(Box::new(claude::OpenSettings), cx)
+                    }),
+            );
+
         crate::popup::panel(ui)
             .id("region-popover")
             .key_context(CONTEXT)
             .track_focus(&self.focus_handle)
             .occlude()
-            .w(px(WIDTH))
+            .w(px(340.))
+            .p_4()
             .flex()
             .flex_col()
+            .gap_3()
             .on_action(cx.listener(|_, _: &Dismiss, _, cx| cx.emit(DismissEvent)))
             .on_action(cx.listener(|this, _: &CheckCountry, _, cx| this.check_again(cx)))
-            .child(div().px_4().pt_4().pb_3().child(identity))
-            .child(ui::divider(ui).mx_4())
-            .child(motion::glide_height(
-                "region-meaning-height",
-                div().px_4().py_3().child(
-                    div()
-                        .child(self.meaning.apply("region-meaning", meaning_key, meaning))
-                        .with_transition(
-                            "region-tone",
-                            tone(&verdict, ui),
-                            motion::FADE,
-                            |meaning, color| meaning.text_color(color),
-                        ),
-                ),
-            ))
             .child(
                 div()
-                    .px_4()
-                    .pb_4()
-                    .pt_1()
                     .flex()
                     .items_center()
+                    .justify_between()
                     .gap_2()
-                    .child(check)
-                    .child(settings),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(icon(IconName::Shield, shield_color).size(px(15.)))
+                            .child(
+                                div()
+                                    .text_size(px(theme::TEXT_MD))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(ui.foreground)
+                                    .child(tr("Country Check")),
+                            ),
+                    )
+                    .child(check_btn),
             )
+            .child(
+                div()
+                    .text_size(px(theme::TEXT_XS + 0.5))
+                    .text_color(ui.text_muted)
+                    .line_height(px(16.))
+                    .child(tr(
+                        "A shared proxy is checked once; an agent's own proxy is checked separately.",
+                    )),
+            )
+            .child(agent_cards)
+            .child(footer)
     }
 }
 
@@ -525,23 +648,28 @@ impl Render for RegionPopover {
 
 /// The guard told something: a block or its end — a notification in this window.
 pub fn on_event(workspace: &mut Workspace, event: &RegionEvent, cx: &mut Context<Workspace>) {
-    // The cards of an earlier block (and of what it refused) give way to the news.
-    let earlier = [CheckCountry.name()];
     match event {
         RegionEvent::Changed => {}
-        RegionEvent::Blocked(refusal) => {
-            workspace.dismiss_notifications(&earlier, cx);
-            workspace.notify(stopped(refusal), cx);
+        RegionEvent::Blocked { agent_id, refusal } => {
+            let name = crate::agent_registry::descriptor(agent_id.as_str(), cx)
+                .map(|d| d.name)
+                .unwrap_or_else(|| agent_id.as_str().to_string());
+            // Only this agent's earlier notice goes: another blocked agent's stays.
+            workspace.dismiss_notifications_where(|card| is_stop_notice_of(card, &name), cx);
+            workspace.notify(stopped(&name, refusal), cx);
         }
-        RegionEvent::Unblocked => {
-            workspace.dismiss_notifications(&earlier, cx);
-            let verdict = region_guard::verdict(cx);
+        RegionEvent::Unblocked { agent_id } => {
+            let name = crate::agent_registry::descriptor(agent_id.as_str(), cx)
+                .map(|d| d.name)
+                .unwrap_or_else(|| agent_id.as_str().to_string());
+            workspace.dismiss_notifications_where(|card| is_stop_notice_of(card, &name), cx);
+            let verdict = region_guard::verdict_for(agent_id.as_str(), cx);
             let title = match verdict.location() {
                 Some(location) => trf(
-                    "Claude is available again · {0}",
-                    &[&region_guard::country_label(&location.country)],
+                    "{0} is available again · {1}",
+                    &[&name, &region_guard::country_label(&location.country)],
                 ),
-                None => tr("Claude is available again").to_string(),
+                None => trf("{0} is available again", &[&name]),
             };
             workspace.notify(
                 Notification::info(title)
@@ -553,13 +681,25 @@ pub fn on_event(workspace: &mut Workspace, event: &RegionEvent, cx: &mut Context
     }
 }
 
-/// Claude became blocked and everything of it stopped: why, Check Again and the settings.
-fn stopped(refusal: &Refusal) -> Notification {
+/// Whether `card` is the notice that Flux stopped the agent named `agent_name`.
+fn is_stop_notice_of(card: &Notification, agent_name: &str) -> bool {
+    card.offers(&[CheckCountry.name()])
+        && card.title.as_ref() == trf("Flux stopped {0}", &[&agent_name])
+}
+
+/// An agent became blocked and everything of it stopped: why, Check Again and the settings.
+fn stopped(agent_name: &str, refusal: &Refusal) -> Notification {
     let until = match refusal.country {
-        Some(_) => tr("Nothing goes to Claude until the country changes."),
-        None => tr("Nothing goes to Claude until the country is known."),
+        Some(_) => trf(
+            "Nothing goes to {0} until the country changes.",
+            &[&agent_name],
+        ),
+        None => trf(
+            "Nothing goes to {0} until the country is known.",
+            &[&agent_name],
+        ),
     };
-    Notification::error(tr("Flux stopped Claude"))
+    Notification::error(trf("Flux stopped {0}", &[&agent_name]))
         .body(format!("{} {until}", refusal.reason()))
         .action(tr("Check Again"), CheckCountry)
         .action(tr("Settings…"), claude::OpenSettings)
@@ -569,7 +709,7 @@ fn stopped(refusal: &Refusal) -> Notification {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flux_claude::region::Location;
+    use flux_agent::region::Location;
     use region_guard::{Check, Failure};
 
     fn check(country: &str, ip: Option<&str>) -> Check {
@@ -583,33 +723,30 @@ mod tests {
     }
 
     #[test]
-    fn the_tooltip_says_where_when_and_what_for_claude() {
+    fn the_tooltip_says_where_and_when() {
         // The country as the system names it ("Finland (FI)" on a Mac: `countries_have_names`).
         let country = region_guard::country_label;
         let allowed = Verdict::Allowed(check("FI", Some("203.0.113.7")));
         assert_eq!(
             tooltip_text(&allowed),
-            format!(
-                "{} · 203.0.113.7\nChecked just now\nClaude's requests are allowed",
-                country("FI")
-            )
+            format!("{} · 203.0.113.7\nChecked just now", country("FI"))
         );
         let blocked = Verdict::Blocked(check("RU", None));
         assert_eq!(
             tooltip_text(&blocked),
-            format!(
-                "{}\nChecked just now\nClaude is blocked: the country is on your list",
-                country("RU")
-            )
+            format!("{}\nChecked just now", country("RU"))
         );
         let unknown = Verdict::Unknown(Failure {
             error: "offline".into(),
             at: Instant::now(),
         });
-        assert!(tooltip_text(&unknown).ends_with("Claude is blocked until the country is known"));
+        assert_eq!(
+            tooltip_text(&unknown),
+            "The country of the IP address is unknown\nChecked just now"
+        );
         assert_eq!(
             tooltip_text(&Verdict::Checking),
-            "Checking the country of the IP address…\nClaude waits for the answer"
+            "Checking the country of the IP address…"
         );
     }
 
@@ -627,10 +764,29 @@ mod tests {
 
     #[test]
     fn a_block_tells_why_and_offers_a_way_out() {
-        let card = stopped(&Refusal {
-            country: Some("RU".into()),
-        });
+        let card = stopped(
+            "Claude",
+            &Refusal {
+                country: Some("RU".into()),
+            },
+        );
         assert!(card.offers(&["region::CheckCountry"]));
         assert!(card.offers(&["claude::OpenSettings"]));
+    }
+
+    #[test]
+    fn only_the_same_agents_notice_goes() {
+        let refusal = Refusal {
+            country: Some("RU".into()),
+        };
+        let claude = stopped("Claude", &refusal);
+        let gemini = stopped("Gemini", &refusal);
+        assert!(is_stop_notice_of(&claude, "Claude"));
+        assert!(!is_stop_notice_of(&gemini, "Claude"));
+        assert!(is_stop_notice_of(&gemini, "Gemini"));
+        // Without Check Again it is some other notification.
+        let other = Notification::error("Flux stopped Claude")
+            .action(tr("Settings…"), claude::OpenSettings);
+        assert!(!is_stop_notice_of(&other, "Claude"));
     }
 }

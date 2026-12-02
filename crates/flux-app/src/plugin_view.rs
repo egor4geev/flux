@@ -1298,7 +1298,7 @@ impl PluginView {
                     ),
                     (Some(label), None) => ui::text_button(id, label, false, ui),
                     (None, Some(action_icon)) => {
-                        ui::icon_button_at(id, action_icon.path(), ui).size(px(ROW_ACTION_HEIGHT))
+                        ui::icon_button_plugin(id, &action_icon, ui).size(px(ROW_ACTION_HEIGHT))
                     }
                     (None, None) => {
                         ui::icon_button(id, IconName::More, ui).size(px(ROW_ACTION_HEIGHT))
@@ -1558,7 +1558,15 @@ impl PluginView {
         };
         let label_icons = row.label_icons.iter().filter_map(|name| {
             plugin_icon(&self.plugin, name, &ui).map(|glyph| {
-                let color = if name == "claude" { ui.claude } else { ui.dim };
+                let color = if let Some(desc) = crate::agent_registry::descriptor(name, cx) {
+                    crate::icons::agent_brand_color(desc.brand_color)
+                } else {
+                    match name.as_str() {
+                        "claude" => ui.claude,
+                        "agents" => ui.accent_text,
+                        _ => ui.dim,
+                    }
+                };
                 glyph.render(color).size(px(12.))
             })
         });
@@ -2806,7 +2814,7 @@ impl PluginView {
                 ui,
             ),
             (Some(label), None) => ui::text_button(element_id, label, false, ui),
-            (None, Some(button_icon)) => ui::icon_button_at(element_id, button_icon.path(), ui),
+            (None, Some(button_icon)) => ui::icon_button_plugin(element_id, &button_icon, ui),
             (None, None) => ui::icon_button(element_id, IconName::More, ui),
         };
         // A count (API 0.5): a pill after the label; on an icon button, at its corner.

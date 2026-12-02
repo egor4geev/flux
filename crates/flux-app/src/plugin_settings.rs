@@ -282,12 +282,13 @@ impl PluginSettingsPage {
         page
     }
 
-    /// A manifest string in the interface language.
-    fn tr<'a>(&'a self, text: &'a str) -> &'a str {
-        match &self.entry {
+    /// A manifest string in the interface language, with `{agent}` substituted.
+    fn tr(&self, text: &str, cx: &App) -> String {
+        let translated = match &self.entry {
             Some(entry) => entry.translate(lang_code(), text),
             None => text,
-        }
+        };
+        crate::claude_actions::substitute_agent(translated, cx)
     }
 
     /// The setting's value: the user's, or the manifest's default.
@@ -730,7 +731,9 @@ impl PluginSettingsPage {
                         RecordInput::Lines(self.lines(index, text, RECORD_TEXT_ROWS, cx))
                     }
                     RecordFieldKind::Bool => RecordInput::Switch(value.as_bool() == Some(true)),
-                    RecordFieldKind::Choice(_) => RecordInput::Choice(text.to_string()),
+                    RecordFieldKind::Choice(_) | RecordFieldKind::Agent => {
+                        RecordInput::Choice(text.to_string())
+                    }
                 }
             })
             .collect();
@@ -1117,17 +1120,14 @@ impl PluginSettingsPage {
         let field = &self.fields[index];
         let spec = &field.spec;
         match &spec.kind {
-            SettingKind::Section => return self.render_section(index, ui),
+            SettingKind::Section => return self.render_section(index, ui, cx),
             SettingKind::Status => return self.render_status(index, ui, cx),
             _ => {}
         }
         let value = self.value(spec, cx);
         let changed = value != spec.default;
-        let title = self.tr(&spec.title).to_string();
-        let description = spec
-            .description
-            .as_deref()
-            .map(|text| self.tr(text).to_string());
+        let title = self.tr(&spec.title, cx);
+        let description = spec.description.as_deref().map(|text| self.tr(text, cx));
         let reset = changed.then(|| {
             div()
                 .id(SharedString::from(format!("plugin-setting-reset-{index}")))
@@ -1208,7 +1208,7 @@ impl PluginSettingsPage {
                             selected,
                             ui,
                         ))
-                        .child(self.tr(&option.title).to_string())
+                        .child(self.tr(&option.title, cx))
                 });
                 card.child(caption(reset))
                     .child(div().flex().flex_col().gap_0p5().children(rows))
@@ -1316,13 +1316,19 @@ impl PluginSettingsPage {
                 .zip(&card.inputs)
                 .filter_map(|(field, input)| match (&field.kind, input) {
                     (RecordFieldKind::Bool, RecordInput::Switch(true)) => {
-                        Some(ui::badge(self.tr(&field.title).to_string(), ui.accent_text))
+                        Some(ui::badge(self.tr(&field.title, cx), ui.accent_text))
                     }
                     (RecordFieldKind::Choice(options), RecordInput::Choice(value))
                         if options.first().is_some_and(|first| first.value != *value) =>
                     {
                         let option = options.iter().find(|option| option.value == *value)?;
-                        Some(ui::badge(self.tr(&option.title).to_string(), ui.text_muted))
+                        Some(ui::badge(self.tr(&option.title, cx), ui.text_muted))
+                    }
+                    (RecordFieldKind::Agent, RecordInput::Choice(value)) if !value.is_empty() => {
+                        let label = crate::agent_registry::descriptor(value, cx)
+                            .map(|d| d.name)
+                            .unwrap_or_else(|| value.clone());
+                        Some(ui::badge(label, ui.text_muted))
                     }
                     _ => None,
                 })
@@ -1444,7 +1450,7 @@ impl PluginSettingsPage {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let ui = Theme::ui(cx);
-        let label = self.tr(&field.title).to_string();
+        let label = self.tr(&field.title, cx);
         let caption = || {
             div()
                 .text_size(px(theme::TEXT_SM))
@@ -1513,8 +1519,76 @@ impl PluginSettingsPage {
                             choice.value == *value,
                             ui,
                         ))
-                        .child(self.tr(&choice.title).to_string())
+                        .child(self.tr(&choice.title, cx))
                 });
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(caption())
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_x_3()
+                            .gap_y_1()
+                            .children(options),
+                    )
+                    .into_any_element()
+            }
+            (RecordInput::Choice(value), RecordFieldKind::Agent) => {
+                let default_label = match crate::agent_registry::default_agent_name(cx) {
+                    Some(name) => trf("Default ({0})", &[&name]),
+                    None => tr("Default agent").to_string(),
+                };
+                let mut agent_options: Vec<(String, String)> = vec![(String::new(), default_label)];
+                for factory in crate::agent_registry::all_factories(cx) {
+                    let desc = factory.descriptor();
+                    let id = desc.id.as_str();
+                    // A turned-off agent stays choosable, but says so: actions pinned to it fail.
+                    let label = if crate::agent_registry::agent_settings(id, cx).enabled {
+                        desc.name.clone()
+                    } else {
+                        trf("{0} (turned off)", &[&desc.name])
+                    };
+                    agent_options.push((id.to_string(), label));
+                }
+                let options =
+                    agent_options
+                        .into_iter()
+                        .enumerate()
+                        .map(|(option, (opt_val, opt_label))| {
+                            let chosen = opt_val.clone();
+                            div()
+                                .id(SharedString::from(format!(
+                                    "plugin-record-{index}-{id}-{position}-agent-{option}"
+                                )))
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .px_1p5()
+                                .py_0p5()
+                                .rounded(px(ui::RADIUS_SM))
+                                .cursor_pointer()
+                                .hover(move |style| style.bg(ui.hover))
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    this.choose_record_option(
+                                        index,
+                                        id,
+                                        position,
+                                        chosen.clone(),
+                                        cx,
+                                    )
+                                }))
+                                .child(ui::radio(
+                                    SharedString::from(format!(
+                                        "plugin-record-{index}-{id}-{position}-agent-radio-{option}"
+                                    )),
+                                    opt_val == *value,
+                                    ui,
+                                ))
+                                .child(opt_label)
+                        });
                 div()
                     .flex()
                     .flex_col()
@@ -1535,7 +1609,7 @@ impl PluginSettingsPage {
     }
 
     /// A heading over the settings that follow, with its description.
-    fn render_section(&self, index: usize, ui: UiColors) -> AnyElement {
+    fn render_section(&self, index: usize, ui: UiColors, cx: &App) -> AnyElement {
         let spec = &self.fields[index].spec;
         div()
             .flex()
@@ -1543,12 +1617,12 @@ impl PluginSettingsPage {
             .gap_1()
             // A new group: the design system's 16–24 px between groups (the page's gap included).
             .when(index > 0, |section| section.pt_2())
-            .child(ui::section_label(self.tr(&spec.title).to_string(), ui))
+            .child(ui::section_label(self.tr(&spec.title, cx), ui))
             .children(spec.description.as_deref().map(|text| {
                 div()
                     .text_size(px(theme::TEXT_SM))
                     .text_color(ui.dim)
-                    .child(self.tr(text).to_string())
+                    .child(self.tr(text, cx))
             }))
             .into_any_element()
     }
@@ -1579,12 +1653,12 @@ impl PluginSettingsPage {
                 text: spec
                     .default
                     .as_str()
-                    .map(|text| self.tr(text).to_string())
+                    .map(|text| self.tr(text, cx))
                     .unwrap_or_default(),
                 tone: Tone::Muted,
                 busy: false,
             });
-        let title = self.tr(&spec.title).to_string();
+        let title = self.tr(&spec.title, cx);
         // A new status fades in, its color gliding to the new tone ("Checking…" → "Connected").
         let text = SharedString::from(status.text);
         let line = div()
@@ -1702,7 +1776,7 @@ impl PluginSettingsPage {
                 ui::available(
                     ui::text_button(
                         SharedString::from(format!("plugin-setting-{index}")),
-                        self.tr(&spec.title).to_string(),
+                        self.tr(&spec.title, cx),
                         false,
                         ui,
                     )
@@ -1716,7 +1790,7 @@ impl PluginSettingsPage {
                     )
                 })
                 .when_some(spec.description.as_deref(), |button, text| {
-                    button.tooltip(ui::tooltip(self.tr(text).to_string(), None))
+                    button.tooltip(ui::tooltip(self.tr(text, cx), None))
                 })
                 .into_any_element()
             })
@@ -1792,7 +1866,7 @@ impl Render for PluginSettingsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
         let name = match &self.entry {
-            Some(entry) => self.tr(&entry.manifest.name).to_string(),
+            Some(entry) => self.tr(&entry.manifest.name, cx),
             None => self.plugin.to_string(),
         };
         // The manifest's description says what the plugin is (a client of a service says whose
@@ -1802,7 +1876,7 @@ impl Render for PluginSettingsPage {
             .as_ref()
             .map(|entry| entry.manifest.description.trim())
             .filter(|text| !text.is_empty())
-            .map(|text| self.tr(text).to_string());
+            .map(|text| self.tr(text, cx));
         // Buttons that follow one another share a line; next to a status line (just before or
         // just after it) they join its card.
         let is_button = |fields: &[Field], index: usize| {

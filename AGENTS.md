@@ -5,6 +5,11 @@ written in Russian. Before working, read `Agent Guide.md`, `Roadmap.md` and the 
 `Journal.md`; after working, update the journal, the roadmap and the affected arc42 sections as
 `Agent Guide.md` describes. Any UI work follows the design system (`design/Design System.md`).
 
+Before writing any code, read `Agent Development Guide.md` in the wiki: the code standards, the
+localization rules, how to test (UI included) and the checklist a piece of work must pass before it
+is reported done. It is mandatory for every agent. Report only what you ran in this session as
+verified, with the numbers from the output.
+
 Code, comments and docs in this repository are in English. The UI is localized (English, Russian):
 user-visible strings go through `crate::i18n::tr`/`trf`/`trn`, with Russian translations in
 `crates/flux-app/src/i18n/ru/`.

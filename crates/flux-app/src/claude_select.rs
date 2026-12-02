@@ -20,7 +20,7 @@ use gpui::{
     TextLayout, TextRun, WeakEntity, Window, actions, canvas, prelude::*,
 };
 
-use flux_claude::EntryId;
+use flux_agent::EntryId;
 
 use crate::claude_chat::ClaudeChat;
 

@@ -850,8 +850,15 @@ impl PluginStore {
             .get(&(Arc::from(plugin), key.to_string()))
     }
 
+    /// Sends `Event::AgentsChanged` to every running plugin instance in this window (API 0.7).
+    pub(crate) fn broadcast_agents_changed(&self) {
+        for instance in self.instances.values() {
+            instance.send_event(Event::AgentsChanged);
+        }
+    }
+
     /// The running plugins' commands for the palette.
-    pub fn palette_commands(&self) -> Vec<PaletteCommand> {
+    pub fn palette_commands(&self, cx: &App) -> Vec<PaletteCommand> {
         let mut commands = Vec::new();
         for state in &self.plugins {
             if !self.instances.contains_key(state.id()) {
@@ -866,8 +873,8 @@ impl PluginStore {
                         command: command.id.clone().into(),
                         origin: Some(CommandOrigin::new(CommandSource::Palette)),
                     },
-                    category: state.tr(category).to_string(),
-                    title: state.tr(&command.title).to_string(),
+                    category: crate::claude_actions::substitute_agent(state.tr(category), cx),
+                    title: crate::claude_actions::substitute_agent(state.tr(&command.title), cx),
                     enabled: !self
                         .disabled_commands
                         .contains(&(Arc::from(state.id()), command.id.clone())),
@@ -1698,7 +1705,9 @@ impl PluginStore {
         }
         self.tool_windows.retain(|tool| !gone.contains(&tool.key));
         for spec in &manifest.tool_windows {
-            let title: SharedString = self.plugins[index].tr(&spec.title).to_string().into();
+            let title: SharedString =
+                crate::claude_actions::substitute_agent(self.plugins[index].tr(&spec.title), cx)
+                    .into();
             let icon = spec
                 .icon
                 .as_deref()
@@ -2266,7 +2275,7 @@ impl PluginStore {
                         .tool_windows
                         .iter()
                         .find(|tool| tool.id == declared)
-                        .map(|tool| state.tr(&tool.title).to_string())
+                        .map(|tool| crate::claude_actions::substitute_agent(state.tr(&tool.title), cx))
                         .unwrap_or_default()
                         .into(),
                     title => title.to_string().into(),
@@ -2331,6 +2340,7 @@ impl PluginStore {
                 crate::plugin_services::helper_progress(self, &plugin, &helper, progress, cx)
             }
             HostCall::Claude { call, reply } => crate::claude_hub::handle(&plugin, call, reply, cx),
+            HostCall::Agents { call, reply } => crate::claude_hub::handle_agents(call, reply, cx),
             HostCall::ProjectWindow { project, reply } => {
                 crate::plugin_tasks::project_window(&project, reply, cx)
             }
