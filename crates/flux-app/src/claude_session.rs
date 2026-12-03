@@ -87,6 +87,9 @@ pub enum SessionEvent {
     /// Messages that didn't go because the country check blocked the agent. The chat puts them
     /// back into its field.
     Unsent(Vec<UserInput>),
+    /// The agent listed its models or slash commands (its process started, its commands changed):
+    /// the store keeps them for the agent's next drafts.
+    Catalog,
 }
 
 /// Where an edited message goes back to: the conversation from `from` onward is dropped, and the
@@ -344,6 +347,33 @@ impl ClaudeSession {
         }
         if !efforts.is_empty() {
             self.model.info.available_efforts = efforts;
+        }
+    }
+
+    /// What the agent offers before the process starts: the models and slash commands of a
+    /// draft's pickers and `/` menu (empty lists keep what the draft has). The process's own lists
+    /// replace them once it starts.
+    pub fn set_catalog(
+        &mut self,
+        models: Vec<flux_agent::ModelOption>,
+        commands: Vec<flux_agent::SlashCommand>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.is_draft() {
+            return;
+        }
+        let mut changed = false;
+        if !models.is_empty() && self.model.models != models {
+            self.model.models = models;
+            changed = true;
+        }
+        if !commands.is_empty() && self.model.commands != commands {
+            self.model.commands = commands;
+            changed = true;
+        }
+        if changed {
+            cx.emit(SessionEvent::Changed);
+            cx.notify();
         }
     }
 
@@ -1317,7 +1347,20 @@ impl ClaudeSession {
             }
             _ => {}
         }
+        let catalog = match &event {
+            AgentEvent::Ready {
+                models, commands, ..
+            } => !models.is_empty() || !commands.is_empty(),
+            AgentEvent::ConfigUpdated { models, .. } => {
+                models.as_ref().is_some_and(|m| !m.is_empty())
+            }
+            AgentEvent::CommandsUpdated(commands) => !commands.is_empty(),
+            _ => false,
+        };
         let mut changes = self.model.apply_event(event);
+        if catalog {
+            cx.emit(SessionEvent::Catalog);
+        }
         if matches!(self.model.status, Status::Working { .. })
             && self
                 .model

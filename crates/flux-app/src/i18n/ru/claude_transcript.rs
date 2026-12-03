@@ -10,7 +10,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Add the editor's selection", "Добавить выделение редактора"),
     ("Mention a file", "Упомянуть файл"),
     ("Commands and skills", "Команды и навыки"),
-    ("Stop Claude", "Остановить Claude"),
+    ("Stop {0}", "Остановить {0}"),
     ("Starting Claude…", "Запускаем Claude…"),
     // The user's messages
     ("Queued", "В очереди"),

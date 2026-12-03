@@ -29,8 +29,8 @@ use flux_syntax::{
     HighlightMap, HighlightSpan, Language, Syntax, language_by_name, language_for_path,
 };
 use gpui::{
-    AnyElement, App, ClipboardItem, ElementId, FontStyle, FontWeight, Hsla, StyledText, TextRun,
-    div, font, prelude::*, px,
+    AnyElement, App, ClipboardItem, Div, ElementId, FontStyle, FontWeight, Hsla, StyledText,
+    TextRun, div, font, prelude::*, px,
 };
 
 use crate::claude_select::{Collect, Joint};
@@ -1515,8 +1515,91 @@ pub(crate) fn is_web_link(target: &str) -> bool {
     lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:")
 }
 
-/// A table: a header row on a tinted background, rows between thin lines, columns of equal share
-/// (cells wrap).
+/// A word longer than this (a link, a path) breaks rather than widening its column.
+const TABLE_WORD_CAP: usize = 24;
+/// About how wide a character of the chat's text is (13.5 px): a column's least width is guessed
+/// from its longest word with it.
+const TABLE_CHAR_WIDTH: f32 = 8.;
+
+/// How a table's column takes the table's width, as a browser lays out a table: it starts at its
+/// longest word (narrower, its words would break) and grows by its longest cell — a column of short
+/// codes stays narrow, one of sentences takes the room and wraps them (the author's call,
+/// 2026-12-03: equal columns broke words in a narrow chat).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct ColumnFit {
+    /// The longest word, in characters (at most [`TABLE_WORD_CAP`]).
+    word: usize,
+    /// The longest cell, in characters.
+    cell: usize,
+}
+
+impl ColumnFit {
+    /// The column's least width: its longest word (`char_width` is about how wide a character of
+    /// the table's text is) and the cell's padding and line (`inset`).
+    fn least(self, char_width: f32, inset: f32) -> f32 {
+        self.word as f32 * char_width + inset
+    }
+
+    /// `cell` taking its column's part of a row ([`Self::least`], then a share of the room left).
+    pub(crate) fn sized(self, cell: Div, char_width: f32, inset: f32) -> Div {
+        let mut cell = cell
+            .flex_basis(px(self.least(char_width, inset)))
+            .flex_shrink()
+            .min_w_0();
+        cell.style().flex_grow = Some(self.cell.saturating_sub(self.word).max(1) as f32);
+        cell
+    }
+}
+
+/// `table` as wide as its room, but no narrower than its columns' longest words: in a narrow chat it
+/// scrolls sideways — only sideways, the vertical wheel stays the chat's — rather than breaking them,
+/// as tables do on GitHub.
+pub(crate) fn table_frame(
+    id: ElementId,
+    fits: &[ColumnFit],
+    char_width: f32,
+    inset: f32,
+    table: Div,
+) -> AnyElement {
+    // The columns and the table's own line on both sides.
+    let least = fits
+        .iter()
+        .map(|fit| fit.least(char_width, inset))
+        .sum::<f32>()
+        + 2.;
+    let mut frame = div().id(id).w_full().overflow_x_scroll();
+    frame.style().restrict_scroll_to_axis = Some(true);
+    frame.child(table.min_w(px(least))).into_any_element()
+}
+
+/// How each column of `table` takes the table's width ([`ColumnFit`]).
+pub(crate) fn column_fits(table: &Table) -> Vec<ColumnFit> {
+    (0..table.align.len().max(1))
+        .map(|column| {
+            let mut fit = ColumnFit::default();
+            for spans in std::iter::once(&table.header)
+                .chain(&table.rows)
+                .filter_map(|row| row.get(column))
+            {
+                let mut cell = 0;
+                for span in spans {
+                    // Code is wider: its font, and the padding of its background.
+                    let slack = if span.style.code { 2 } else { 0 };
+                    cell += span.text.chars().count() + slack;
+                    for word in span.text.split_whitespace() {
+                        let word = word.chars().count() + slack;
+                        fit.word = fit.word.max(word.min(TABLE_WORD_CAP));
+                    }
+                }
+                fit.cell = fit.cell.max(cell);
+            }
+            fit
+        })
+        .collect()
+}
+
+/// A table: a header row on a tinted background, rows between thin lines, columns as wide as their
+/// text asks ([`ColumnFit`]), the cells' text wrapping.
 #[allow(clippy::too_many_arguments)]
 fn render_table(
     table: &Table,
@@ -1529,25 +1612,27 @@ fn render_table(
     select: Option<&Collect>,
 ) -> AnyElement {
     let columns = table.align.len().max(1);
+    let fits = column_fits(table);
     let row = |row_index: usize, cells: &[Vec<Span>], header: bool| {
         div()
             .flex()
             .when(header, |row| row.bg(UiColors::tint(ui.foreground, 0.05)))
             .children(cells.iter().enumerate().map(|(column, spans)| {
                 let align = table.align.get(column).copied().unwrap_or_default();
-                div()
-                    .flex_1()
-                    .min_w_0()
+                // A block, not a flex row: the text takes the cell's width and wraps in it (gpui
+                // measures a text's least width as the whole of it, so a flex item of text never
+                // wrapped and ran into the next column).
+                let fit = fits.get(column).copied().unwrap_or_default();
+                fit.sized(div(), TABLE_CHAR_WIDTH, 17.)
                     .px_2()
                     .py_1()
                     .when(column > 0, |cell| {
                         cell.border_l_1().border_color(ui.divider)
                     })
-                    .flex()
                     .map(|cell| match align {
-                        Align::Left => cell.justify_start(),
-                        Align::Center => cell.justify_center(),
-                        Align::Right => cell.justify_end(),
+                        Align::Left => cell.text_left(),
+                        Align::Center => cell.text_center(),
+                        Align::Right => cell.text_right(),
                     })
                     .child({
                         let weight = if header {
@@ -1568,7 +1653,7 @@ fn render_table(
                     })
             }))
     };
-    div()
+    let body = div()
         .flex()
         .flex_col()
         .rounded(px(RADIUS_SM))
@@ -1580,8 +1665,9 @@ fn render_table(
             row(index + 1, cells, false)
                 .border_t_1()
                 .border_color(ui.divider)
-        }))
-        .into_any_element()
+        }));
+    // The cells' texts are 1 and on: 0 is the frame's.
+    table_frame(texts.id(block, 0), &fits, TABLE_CHAR_WIDTH, 17., body)
 }
 
 /// A code block of the chat: a card with a header — the language (or "code") and a copy button —
@@ -2096,6 +2182,23 @@ mod tests {
         assert_eq!(table.rows[1].len(), 3);
         // A pipe in prose without a separator row is not a table.
         assert!(matches!(&parse("a | b\nc")[0], Block::Paragraph(_)));
+    }
+
+    #[test]
+    fn table_columns_fit_their_words_and_cells() {
+        let blocks = parse(
+            "| Задача | Спринт | Ссылка |\n|---|---|---|\n| DE-2479 — Выгрузка звонков из UIS | `2026_24` | https://tracker.example.com/issues/DE-2479 |",
+        );
+        let Block::Table(table) = &blocks[0] else {
+            panic!("{blocks:#?}");
+        };
+        let fits = column_fits(table);
+        // Sentences: the column starts at its longest word, grows by its longest cell.
+        assert_eq!(fits[0], ColumnFit { word: 8, cell: 33 });
+        // A column of codes stays as narrow as its code, which is wider than its letters.
+        assert_eq!(fits[1], ColumnFit { word: 9, cell: 9 });
+        // A link breaks rather than widening its column past the cap.
+        assert_eq!(fits[2].word, TABLE_WORD_CAP);
     }
 
     #[test]

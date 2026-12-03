@@ -44,6 +44,6 @@ pub use shell::{ShellCommand, ShellEvent};
 pub use types::{
     AgentDescriptor, AgentIcon, AgentId, BackgroundTask, Capabilities, ContextUsage, EffortOption,
     ImageAttachment, InstallOption, LimitGroup, LimitStatus, LimitWindow, MessageLifecycle,
-    ModeOption, ModeRole, ModelOption, Priority, RateLimits, SlashCommand, UserInput,
-    find_mode_by_role,
+    ModeOption, ModeRole, ModelOption, Priority, RateLimits, SessionCatalog, SlashCommand,
+    UserInput, find_mode_by_role,
 };

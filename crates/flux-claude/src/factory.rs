@@ -25,12 +25,12 @@ use flux_agent::region::RouteKey;
 use flux_agent::session::{Answer, SavedSession, Session};
 use flux_agent::types::{
     AgentDescriptor, AgentIcon, AgentId, Capabilities, EffortOption, InstallOption, ModeOption,
-    Priority, RateLimits, UserInput,
+    Priority, RateLimits, SessionCatalog, UserInput,
 };
 
 use crate::cli::{ASK_STOPPED, Cli, LaunchOptions};
 use crate::process::{Process, ProcessEvent};
-use crate::protocol::{CliRequest, HostRequest, Incoming};
+use crate::protocol::{self, CliRequest, HostRequest, Incoming};
 use crate::translate::{ClaudeTranslator, EDIT_HOOK, TOOLS_HOOK, edited_path, initialize_request};
 use crate::types::{Effort, PermissionMode, claude_efforts, claude_modes, rate_limits_from_usage};
 
@@ -43,6 +43,9 @@ const USAGE_ATTEMPTS: usize = 4;
 const USAGE_RETRY: Duration = Duration::from_secs(3);
 /// Total timeout for standalone [`ClaudeFactory::fetch_limits`].
 const PROBE_LIMITS_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long [`ClaudeFactory::session_catalog`] waits for the answer to `initialize` (0.2 s on a
+/// fast machine).
+const CATALOG_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Factory for Claude Code sessions, history, commit messages, and usage limits.
 pub struct ClaudeFactory {
@@ -205,6 +208,30 @@ impl AgentFactory for ClaudeFactory {
             },
             Err(err) => AgentStatus::Failed(err),
         }
+    }
+
+    /// `initialize` alone, in a CLI that gets no message: it answers with the models and the
+    /// commands and skills of `cwd`, and no conversation is saved (checked with Claude Code
+    /// 2.1.292: the answer in 0.21 s, no transcript).
+    fn session_catalog(&self, settings: &AgentSettings, cwd: &Path) -> Option<SessionCatalog> {
+        let cli = Cli::locate(settings.executable.as_deref())?;
+        let options = LaunchOptions {
+            cwd: cwd.to_path_buf(),
+            extra_args: settings.extra_args.clone(),
+            extra_env: proxy_env(&settings.proxy),
+            ..LaunchOptions::default()
+        };
+        let (process, _events) = Process::spawn(&cli, &options).ok()?;
+        let answer = process.request(&HostRequest::Initialize(json!({})));
+        let answer = recv_with_deadline(answer, Instant::now() + CATALOG_TIMEOUT);
+        process.kill();
+        let Some(Ok(Ok(response))) = answer else {
+            return None;
+        };
+        Some(SessionCatalog {
+            models: protocol::models(&response["models"]),
+            commands: protocol::commands(&response["commands"]),
+        })
     }
 
     fn effective_route(&self, settings: &AgentSettings) -> RouteKey {

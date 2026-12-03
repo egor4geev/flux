@@ -24,8 +24,8 @@ use crate::session::{
 };
 use crate::types::{
     AgentDescriptor, AgentId, BackgroundTask, Capabilities, ContextUsage, EffortOption,
-    ImageAttachment, MessageLifecycle, ModeOption, ModelOption, RateLimits, SlashCommand,
-    UserInput,
+    ImageAttachment, MessageLifecycle, ModeOption, ModelOption, RateLimits, SessionCatalog,
+    SlashCommand, UserInput,
 };
 
 /// Errors returned by [`AgentFactory`] and [`AgentConnection`] operations.
@@ -461,6 +461,14 @@ pub trait AgentFactory: Send + Sync {
     /// Checks whether the CLI is installed, its version, authentication state, and available
     /// models/modes.
     fn probe(&self, settings: &AgentSettings) -> AgentStatus;
+
+    /// The models and slash commands a new session in `cwd` will offer, asked of the CLI without
+    /// starting a conversation: a draft shows them before its process starts. `None` — the agent
+    /// can't tell without one (ACP lists its commands only after `session/new`, which saves a
+    /// conversation). Blocks: call it off the UI thread.
+    fn session_catalog(&self, _settings: &AgentSettings, _cwd: &Path) -> Option<SessionCatalog> {
+        None
+    }
 
     /// Resolves the effective outbound network route used by this agent (combining
     /// `settings.proxy` with any CLI-specific proxy config and system environment).

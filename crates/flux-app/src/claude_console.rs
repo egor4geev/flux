@@ -871,14 +871,15 @@ impl ClaudeConsole {
         self.show_menu(menu, position, window, cx);
     }
 
-    /// Dropdown arrow on "+ New ▾" in the header: pick an agent for a new draft session.
+    /// Dropdown arrow on "+ New ▾" in the header: pick an agent for a new draft session (only the
+    /// connected ones: a new session of another can't start).
     fn open_new_agent_menu(
         &mut self,
         position: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let factories = crate::agent_registry::enabled_factories(cx);
+        let factories = crate::claude::connected_factories(cx);
         let default_id = crate::agent_registry::default_factory(cx)
             .descriptor()
             .id

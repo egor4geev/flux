@@ -72,6 +72,29 @@ fn factory_probes_asks_and_fetches_limits() {
 }
 
 #[test]
+fn session_catalog_lists_models_and_commands() {
+    let Some(exe) = fake_executable() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let catalog = ClaudeFactory::new()
+        .session_catalog(&settings_for(exe, "a_text"), dir.path())
+        .expect("the fake CLI answers initialize");
+    assert_eq!(
+        catalog.models.first().map(|model| model.id.as_str()),
+        Some("default")
+    );
+    // The effort picker of a draft comes from the models' levels.
+    assert!(catalog.models.iter().any(|model| !model.efforts.is_empty()));
+    assert!(
+        catalog
+            .commands
+            .iter()
+            .any(|command| command.name == "compact")
+    );
+}
+
+#[test]
 fn factory_session_handles_questions_and_clean_exit() {
     let Some(exe) = fake_executable() else {
         return;
