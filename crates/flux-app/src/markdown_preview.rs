@@ -2127,6 +2127,7 @@ enum Target {
 /// A table: the header on a tinted background, rows between thin lines.
 fn render_table(table: &Table, id: u64, ctx: &Rc<Ctx>, ui: UiColors) -> AnyElement {
     let columns = table.align.len().max(1) as u64;
+    let fits = markdown::column_fits(table);
     let header_empty = table
         .header
         .iter()
@@ -2144,9 +2145,8 @@ fn render_table(table: &Table, id: u64, ctx: &Rc<Ctx>, ui: UiColors) -> AnyEleme
                 };
                 let n = 1 + row_index * columns + column as u64;
                 // A block, not a flex row: the text takes the cell's width and wraps in it.
-                div()
-                    .flex_1()
-                    .min_w_0()
+                let fit = fits.get(column).copied().unwrap_or_default();
+                fit.sized(div(), TEXT_SIZE * 0.6, 21.)
                     .px(px(10.))
                     .py(px(6.))
                     .when(column > 0, |cell| {
@@ -2167,7 +2167,7 @@ fn render_table(table: &Table, id: u64, ctx: &Rc<Ctx>, ui: UiColors) -> AnyEleme
                     ))
             }))
     };
-    div()
+    let body = div()
         .flex()
         .flex_col()
         .rounded(px(RADIUS_SM))
@@ -2182,8 +2182,15 @@ fn render_table(table: &Table, id: u64, ctx: &Rc<Ctx>, ui: UiColors) -> AnyEleme
             row(index as u64 + 1, cells, false).when(index > 0 || !header_empty, |row| {
                 row.border_t_1().border_color(ui.divider)
             })
-        }))
-        .into_any_element()
+        }));
+    // The cells take the block's ids from 1 on: the frame's is far past them, in the block's range.
+    markdown::table_frame(
+        element_id(id + (1 << 19)),
+        &fits,
+        TEXT_SIZE * 0.6,
+        21.,
+        body,
+    )
 }
 
 /// A row of pictures: a local file at its size within the column (`width` as written), a picture

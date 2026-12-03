@@ -120,6 +120,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("New Sessions", "Новые сессии"),
     ("Model", "Модель"),
     ("Default", "По умолчанию"),
+    ("Default: {0}", "По умолчанию: {0}"),
     ("Effort", "Усилие"),
     ("Low", "Низкое"),
     ("Medium", "Среднее"),

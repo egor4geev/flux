@@ -18,8 +18,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use flux_agent::{
     AgentFactory, AgentId, AgentSettings, AgentStatus, EffortOption, EntryKind, ModeOption,
-    ModeRole, ModelOption, Notice, PendingKind, RateLimits, SavedSession, SessionStartOptions,
-    Status, TerminalCommand, find_mode_by_role,
+    ModeRole, ModelOption, Notice, PendingKind, RateLimits, SavedSession, SessionCatalog,
+    SessionStartOptions, SlashCommand, Status, TerminalCommand, find_mode_by_role,
 };
 use gpui::{
     Action, App, AppContext, Context, Entity, EntityId, EventEmitter, Global, KeyBinding,
@@ -279,6 +279,9 @@ pub struct AgentRuntimeState {
     pub models: Vec<ModelOption>,
     pub modes: Vec<ModeOption>,
     pub efforts: Vec<EffortOption>,
+    /// The slash commands and skills the agent's last session or catalog listed: a draft's `/`
+    /// menu before its process starts (no probe lists them).
+    pub commands: Vec<SlashCommand>,
 }
 
 impl Default for AgentRuntimeState {
@@ -289,6 +292,7 @@ impl Default for AgentRuntimeState {
             models: Vec::new(),
             modes: Vec::new(),
             efforts: Vec::new(),
+            commands: Vec::new(),
         }
     }
 }
@@ -313,6 +317,8 @@ pub struct ClaudeStore {
     /// Sessions that worked since they were last idle: their idle is the end of the work.
     busy: HashSet<EntityId>,
     _agent_checks: HashMap<String, Task<()>>,
+    /// The agents' catalogs being listed for this window's drafts ([`Self::offer_catalog`]).
+    _catalogs: HashMap<String, Task<()>>,
     /// Polls the sign-in while login runs in a terminal.
     _sign_in: Option<Task<()>>,
     subscriptions: Vec<(Entity<ClaudeSession>, Subscription)>,
@@ -378,6 +384,7 @@ impl ClaudeStore {
             limits_in_flight: HashSet::new(),
             busy: HashSet::new(),
             _agent_checks: HashMap::new(),
+            _catalogs: HashMap::new(),
             _sign_in: None,
             subscriptions: Vec::new(),
             pending_open: None,
@@ -877,6 +884,7 @@ impl ClaudeStore {
                 continue;
             }
             let runtime = entry.to_runtime_state();
+            note_ready(&id, true, cx);
             if id == default_id {
                 if !runtime.models.is_empty() {
                     self.probed_models = runtime.models.clone();
@@ -991,10 +999,20 @@ impl ClaudeStore {
     fn set_agent_state(
         &mut self,
         agent_id: &str,
-        state: AgentRuntimeState,
+        mut state: AgentRuntimeState,
         cx: &mut Context<Self>,
     ) {
         let now_ready = matches!(state.cli, CliState::Ready { .. });
+        // A probe lists no commands (and no models for Claude): those a session or the catalog
+        // listed stay for the drafts.
+        if now_ready && let Some(known) = self.agent_states.get(agent_id) {
+            if state.models.is_empty() {
+                state.models = known.models.clone();
+            }
+            if state.commands.is_empty() {
+                state.commands = known.commands.clone();
+            }
+        }
         if now_ready && self.factory.descriptor().id.as_str() == agent_id {
             self._sign_in = None;
         }
@@ -1004,6 +1022,9 @@ impl ClaudeStore {
                 self.probed_models = state.models.clone();
             }
             self.cli = state.cli.clone();
+        }
+        if !matches!(state.cli, CliState::Checking) {
+            note_ready(agent_id, now_ready, cx);
         }
         let configured_path = settings::agent_config(agent_id, cx).path;
         save_probe_state(agent_id, configured_path, &state);
@@ -1134,6 +1155,7 @@ impl ClaudeStore {
             s
         });
         self.add(session.clone(), cx);
+        self.offer_catalog(&session, cx);
         Some(session)
     }
 
@@ -1161,14 +1183,108 @@ impl ClaudeStore {
             )
         });
         if switched {
+            self.offer_catalog(session, cx);
             cx.emit(ClaudeStoreEvent::Changed);
             cx.notify();
         }
         switched
     }
 
+    /// A draft shows what its agent offers before the process starts: the models and commands
+    /// its agent last listed at once, then those the CLI lists for this project
+    /// ([`AgentFactory::session_catalog`], Claude: `initialize` alone, 0.2 s). The CLI goes online
+    /// when it starts, so it is asked only once the country check lets the agent go.
+    fn offer_catalog(&mut self, session: &Entity<ClaudeSession>, cx: &mut Context<Self>) {
+        let (agent_id, cwd) = {
+            let session = session.read(cx);
+            (
+                session.agent_id().as_str().to_string(),
+                session.model().info.cwd.clone(),
+            )
+        };
+        if let Some(state) = self.agent_states.get(&agent_id) {
+            let (models, commands) = (state.models.clone(), state.commands.clone());
+            session.update(cx, |session, cx| session.set_catalog(models, commands, cx));
+        }
+        match crate::region_guard::gate_for(&agent_id, false, cx) {
+            crate::region_guard::Gate::Go => self.fetch_catalog(&agent_id, cwd, cx),
+            crate::region_guard::Gate::Wait => {
+                let store = cx.entity().downgrade();
+                let id = agent_id.clone();
+                crate::region_guard::wait_for(&agent_id, cx, move |allowed, cx| {
+                    if allowed.is_ok() {
+                        store
+                            .update(cx, |store, cx| store.fetch_catalog(&id, cwd, cx))
+                            .ok();
+                    }
+                });
+            }
+            crate::region_guard::Gate::Refuse(_) => {}
+        }
+    }
+
+    /// Asks `agent_id`'s CLI what a new session in `cwd` offers (a newer request replaces one
+    /// still running).
+    fn fetch_catalog(&mut self, agent_id: &str, cwd: PathBuf, cx: &mut Context<Self>) {
+        let Some(factory) = crate::agent_registry::factory(agent_id, cx) else {
+            return;
+        };
+        let agent_settings = crate::agent_registry::agent_settings(agent_id, cx);
+        // A turned-off agent starts nothing, a missing one has nothing to ask.
+        if !agent_settings.enabled || !self.is_agent_ready(agent_id) {
+            return;
+        }
+        let id = agent_id.to_string();
+        let listed =
+            cx.background_spawn(async move { factory.session_catalog(&agent_settings, &cwd) });
+        let task = cx.spawn(async move |this, cx| {
+            if let Some(catalog) = listed.await {
+                this.update(cx, |this, cx| this.take_catalog(&id, catalog, cx))
+                    .ok();
+            }
+        });
+        self._catalogs.insert(agent_id.to_string(), task);
+    }
+
+    /// `agent_id` listed what its sessions offer (the catalog, a session that started or whose
+    /// commands changed): kept for its next drafts, here and after a restart (the probe cache),
+    /// and shown in its drafts now.
+    fn take_catalog(&mut self, agent_id: &str, catalog: SessionCatalog, cx: &mut Context<Self>) {
+        let Some(state) = self.agent_states.get_mut(agent_id) else {
+            return;
+        };
+        let news = !catalog.models.is_empty() && state.models != catalog.models
+            || !catalog.commands.is_empty() && state.commands != catalog.commands;
+        if !news || !matches!(state.cli, CliState::Ready { .. }) {
+            return;
+        }
+        if !catalog.models.is_empty() {
+            state.models = catalog.models.clone();
+        }
+        if !catalog.commands.is_empty() {
+            state.commands = catalog.commands.clone();
+        }
+        save_probe_state(agent_id, settings::agent_config(agent_id, cx).path, state);
+        if self.factory.descriptor().id.as_str() == agent_id && !catalog.models.is_empty() {
+            self.probed_models = catalog.models.clone();
+        }
+        let drafts: Vec<Entity<ClaudeSession>> = self
+            .sessions
+            .iter()
+            .filter(|session| {
+                let session = session.read(cx);
+                session.is_draft() && session.agent_id().as_str() == agent_id
+            })
+            .cloned()
+            .collect();
+        for draft in drafts {
+            let (models, commands) = (catalog.models.clone(), catalog.commands.clone());
+            draft.update(cx, |draft, cx| draft.set_catalog(models, commands, cx));
+        }
+    }
+
     /// How a session of this window starts for `factory`: in the project root (the home folder
-    /// without a project), with the defaults of the settings.
+    /// without a project), with the defaults of the settings (no effort there — [`DEFAULT_EFFORT`]).
     fn start_options_for(&self, factory: &Arc<dyn AgentFactory>, cx: &App) -> SessionStartOptions {
         let agent_settings =
             crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
@@ -1185,7 +1301,7 @@ impl ClaudeStore {
         SessionStartOptions {
             cwd,
             model: agent_settings.model.clone(),
-            effort: agent_settings.effort.clone(),
+            effort: Some(session_effort(agent_settings.effort.as_deref())),
             mode: agent_settings.mode.clone(),
             report_edit_problems: report_problems,
             settings: agent_settings,
@@ -1615,6 +1731,20 @@ impl ClaudeStore {
                 cx.emit(ClaudeStoreEvent::Changed);
             }
             SessionEvent::Title => cx.emit(ClaudeStoreEvent::Changed),
+            SessionEvent::Catalog => {
+                let (agent_id, catalog) = {
+                    let session = session.read(cx);
+                    let model = session.model();
+                    (
+                        session.agent_id().as_str().to_string(),
+                        SessionCatalog {
+                            models: model.models.clone(),
+                            commands: model.commands.clone(),
+                        },
+                    )
+                };
+                self.take_catalog(&agent_id, catalog, cx);
+            }
             SessionEvent::ToolCall {
                 request,
                 tool,
@@ -1700,6 +1830,7 @@ pub(crate) fn probe_agent(
         models,
         modes,
         efforts,
+        commands: Vec::new(),
     }
 }
 
@@ -1768,6 +1899,53 @@ pub(crate) fn report_limits_for(agent_id: AgentId, limits: RateLimits, cx: &mut 
         .unwrap_or_default();
     map.insert(agent_id, (Instant::now(), limits));
     cx.set_global(LatestLimits(map));
+}
+
+/// The effort of a session when Settings → Agents sets none (the author's call, 2026-12-03). A
+/// model without effort levels ignores it (checked with Claude Code 2.1.292 and Haiku 4.5).
+pub(crate) const DEFAULT_EFFORT: &str = "high";
+
+/// A session's effort: the one in Settings → Agents, else [`DEFAULT_EFFORT`].
+fn session_effort(configured: Option<&str>) -> String {
+    configured.unwrap_or(DEFAULT_EFFORT).to_string()
+}
+
+/// The agents whose CLI the last probe of any window found ready (installed and signed in).
+#[derive(Default)]
+pub(crate) struct ReadyAgents(HashSet<String>);
+
+impl Global for ReadyAgents {}
+
+/// Notes whether `agent_id` is ready for [`connected_factories`] (observers hear only a change).
+fn note_ready(agent_id: &str, ready: bool, cx: &mut App) {
+    let known = cx
+        .try_global::<ReadyAgents>()
+        .is_some_and(|agents| agents.0.contains(agent_id));
+    if known == ready {
+        return;
+    }
+    let mut agents = cx
+        .try_global::<ReadyAgents>()
+        .map(|agents| agents.0.clone())
+        .unwrap_or_default();
+    if ready {
+        agents.insert(agent_id.to_string());
+    } else {
+        agents.remove(agent_id);
+    }
+    cx.set_global(ReadyAgents(agents));
+}
+
+/// The agents a new session can go to: turned on in Settings → Agents and ready. A draft offers
+/// only these: none — to connect one, one — no choice between agents.
+pub(crate) fn connected_factories(cx: &App) -> Vec<Arc<dyn AgentFactory>> {
+    let Some(ready) = cx.try_global::<ReadyAgents>() else {
+        return Vec::new();
+    };
+    crate::agent_registry::enabled_factories(cx)
+        .into_iter()
+        .filter(|factory| ready.0.contains(factory.descriptor().id.as_str()))
+        .collect()
 }
 
 /// The agent of a remembered open session (`"claude"` for those saved before there were others).
@@ -1843,6 +2021,8 @@ struct CachedAgent {
     #[serde(default)]
     efforts: Vec<EffortOption>,
     #[serde(default)]
+    commands: Vec<SlashCommand>,
+    #[serde(default)]
     limits: Option<RateLimits>,
 }
 
@@ -1858,6 +2038,7 @@ impl CachedAgent {
             models: self.models.clone(),
             modes: self.modes.clone(),
             efforts: self.efforts.clone(),
+            commands: self.commands.clone(),
         }
     }
 }
@@ -1937,6 +2118,7 @@ fn update_probe_cache(
                     models: state.models.clone(),
                     modes: state.modes.clone(),
                     efforts: state.efforts.clone(),
+                    commands: state.commands.clone(),
                     limits,
                 },
             );
@@ -2087,6 +2269,12 @@ fn powershell_quote(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_without_an_effort_in_the_settings_thinks_high() {
+        assert_eq!(session_effort(None), "high");
+        assert_eq!(session_effort(Some("max")), "max");
+    }
 
     fn open_of(entries: &[(&str, &str)], active: Option<&str>) -> OpenSessions {
         OpenSessions {

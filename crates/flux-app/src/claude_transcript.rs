@@ -3008,6 +3008,7 @@ impl Renderer<'_> {
             start: 0,
             end: 0,
         });
+        let title_only = summary.detail.is_empty();
         let detail_label = {
             let text = div()
                 .min_w_0()
@@ -3054,14 +3055,25 @@ impl Renderer<'_> {
                     .justify_center()
                     .child(leading),
             )
+            // A row with no detail is all title, as long as a plugin wrote it ("DE-2291 —
+            // Notification Service: …"): the title takes the rest of the row and ends in an
+            // ellipsis instead of pushing the meta and the chevron past the card's edge.
             .child(
                 div()
-                    .flex_none()
+                    .map(|title| {
+                        if title_only {
+                            title.flex_1().min_w_0().truncate()
+                        } else {
+                            title.flex_none()
+                        }
+                    })
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(ui.foreground)
                     .child(summary.title.clone()),
             )
-            .child(div().flex_1().min_w_0().flex().child(detail_label))
+            .when(!title_only, |row| {
+                row.child(div().flex_1().min_w_0().flex().child(detail_label))
+            })
             // A meta keeps a part of the row: a long one (an "Other" answer, a deep path) ends in
             // an ellipsis instead of pushing the row past the chat's edge.
             .children(summary.meta.clone().map(|meta| {
@@ -5206,7 +5218,7 @@ fn empty_state(
                 ))
                 .child(tip(
                     ui::keycap("Esc", ui).into_any_element(),
-                    tr("Stop Claude"),
+                    &trf("Stop {0}", &[&descriptor.name]),
                 )),
         )
         .into_any_element()

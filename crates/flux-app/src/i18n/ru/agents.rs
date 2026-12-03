@@ -66,6 +66,11 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "The process and history entry appear only on your first message — you can switch agents freely here.",
         "Процесс и запись в истории появятся только с первым сообщением — здесь можно свободно переключать агентов.",
     ),
+    ("Write to {0} to start", "Напишите {0}, чтобы начать"),
+    (
+        "The process and history entry appear only on your first message.",
+        "Процесс и запись в истории появятся только с первым сообщением.",
+    ),
     ("Flux tools", "Инструменты Flux"),
     ("Images & context", "Картинки и контекст"),
     ("Region unknown", "Регион неизвестен"),

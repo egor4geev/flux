@@ -185,6 +185,8 @@ impl ClaudeChat {
                 cx.notify();
             }));
         }
+        // A draft offers the connected agents: they change when an agent is found or signs in.
+        subscriptions.push(cx.observe_global::<crate::claude::ReadyAgents>(|_, cx| cx.notify()));
         // A saved session back without a process (draft tabs start lazily on the first message).
         let start_in_sight = {
             let session = session.read(cx);
@@ -269,7 +271,9 @@ impl ClaudeChat {
         self.focus_composer(window, cx);
     }
 
-    /// Pre-start draft screen ("Choose an agent before starting", mockup `01b`).
+    /// Pre-start draft screen ("Choose an agent before starting", mockup `01b`). It offers only
+    /// the connected agents (the author's call, 2026-12-03): none — to connect one; only the
+    /// draft's own — no choice to make.
     fn render_draft(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let ui = Theme::ui(cx);
         let session = self.session.read(cx);
@@ -280,7 +284,12 @@ impl ClaudeChat {
             .id
             .as_str()
             .to_string();
-        let factories = crate::agent_registry::enabled_factories(cx);
+        let factories = crate::claude::connected_factories(cx);
+        if factories.is_empty() {
+            return render_no_agents(ui);
+        }
+        let alone =
+            matches!(factories.as_slice(), [only] if only.descriptor().id.as_str() == current_id);
 
         let mut switcher = div()
             .p(px(4.))
@@ -309,7 +318,6 @@ impl ClaudeChat {
                     .h(px(34.))
                     .px(px(12.))
                     .rounded(px(RADIUS_MD))
-                    .cursor_pointer()
                     .flex()
                     .items_center()
                     .gap_2()
@@ -320,11 +328,17 @@ impl ClaudeChat {
                             .text_color(ui.foreground)
                             .font_weight(gpui::FontWeight::MEDIUM)
                     })
+                    // The draft's own agent isn't switched to again: that would reset its choices.
                     .when(!selected, |btn| {
                         btn.border_1()
                             .border_color(gpui::transparent_black())
                             .text_color(ui.text_muted)
+                            .cursor_pointer()
                             .hover(move |s| s.bg(ui.hover))
+                            .on_click(cx.listener(move |this, _: &gpui::ClickEvent, window, cx| {
+                                cx.emit(ClaudeChatEvent::SwitchAgent(id_for_click.clone()));
+                                this.focus_composer(window, cx);
+                            }))
                     })
                     .child(crate::icons::agent_brand_icon(&desc, 14.))
                     .child(desc.name.clone())
@@ -349,10 +363,6 @@ impl ClaudeChat {
                             .text_size(px(theme::TEXT_XS))
                             .text_color(ui.dim)
                             .child(text)
-                    }))
-                    .on_click(cx.listener(move |this, _: &gpui::ClickEvent, window, cx| {
-                        cx.emit(ClaudeChatEvent::SwitchAgent(id_for_click.clone()));
-                        this.focus_composer(window, cx);
                     })),
             );
         }
@@ -432,30 +442,26 @@ impl ClaudeChat {
             Verdict::Checking | Verdict::Off => {}
         }
 
-        div()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .px_6()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap_3()
-            .child(
-                div()
-                    .text_size(px(theme::TEXT_XS))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(ui.dim)
-                    .child(tr("NEW SESSION · DRAFT")),
-            )
-            .child(
-                div()
-                    .text_size(px(theme::TEXT_XL))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(ui.foreground)
-                    .text_center()
-                    .child(tr("Choose an agent before starting")),
+        draft_screen(
+            div()
+                .child(
+                    div()
+                        .text_size(px(theme::TEXT_XS))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(ui.dim)
+                        .child(tr("NEW SESSION · DRAFT")),
+                )
+                .child(
+                    div()
+                        .text_size(px(theme::TEXT_XL))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(ui.foreground)
+                        .text_center()
+                        .child(if alone {
+                        trf("Write to {0} to start", &[&session.descriptor().name])
+                    } else {
+                        tr("Choose an agent before starting").to_string()
+                    }),
             )
             .child(
                 div()
@@ -464,9 +470,13 @@ impl ClaudeChat {
                     .text_color(ui.text_muted)
                     .text_center()
                     .line_height(px(20.))
-                    .child(tr(
-                        "The process and history entry appear only on your first message — you can switch agents freely here.",
-                    )),
+                    .child(if alone {
+                        tr("The process and history entry appear only on your first message.")
+                    } else {
+                        tr(
+                            "The process and history entry appear only on your first message — you can switch agents freely here.",
+                        )
+                    }),
             )
             .child(div().mt_2().child(switcher))
             .child(
@@ -478,8 +488,8 @@ impl ClaudeChat {
                     .justify_center()
                     .gap_1p5()
                     .children(info_chips),
-            )
-            .into_any_element()
+            ),
+        )
     }
 
     pub fn contains_focus(&self, window: &Window, cx: &App) -> bool {
@@ -514,6 +524,83 @@ impl ClaudeChat {
             }
         }));
     }
+}
+
+/// A draft with no agent connected (none turned on, installed and signed in): what to do about it
+/// instead of a choice between agents that can't start.
+fn render_no_agents(ui: UiColors) -> gpui::AnyElement {
+    let button = |button: gpui::Stateful<gpui::Div>, action: Box<dyn gpui::Action>| {
+        button.on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
+    };
+    draft_screen(
+        div()
+        .child(
+            div()
+                .text_size(px(theme::TEXT_XS))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(ui.dim)
+                .child(tr("NEW SESSION · DRAFT")),
+        )
+        .child(
+            div()
+                .text_size(px(theme::TEXT_XL))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(ui.foreground)
+                .text_center()
+                .child(tr("No agents connected")),
+        )
+        .child(
+            div()
+                .max_w(px(460.))
+                .text_size(px(theme::TEXT_SM))
+                .text_color(ui.text_muted)
+                .text_center()
+                .line_height(px(20.))
+                .child(tr(
+                    "Connect Claude Code or Google Gemini in Agents Settings, or install an agent and check again.",
+                )),
+        )
+        .child(
+            div()
+                .mt_2()
+                .flex()
+                .gap_2()
+                .child(button(
+                    ui::primary_button("draft-agents-settings", tr("Agents Settings…"), true, ui),
+                    Box::new(crate::claude::OpenSettings),
+                ))
+                .child(button(
+                    ui::text_button("draft-check-again", tr("Check Again"), false, ui),
+                    Box::new(crate::claude::CheckAgain),
+                )),
+        ),
+    )
+}
+
+/// The draft screen's column: centered while it fits; in a short window it scrolls from its top
+/// instead of spilling over the tabs and the message field (auto margins — `justify_center` would
+/// push its top out of reach).
+fn draft_screen(column: gpui::Div) -> gpui::AnyElement {
+    div()
+        .id("claude-draft")
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .child(
+            column
+                .my_auto()
+                .w_full()
+                .px_6()
+                .py_4()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap_3(),
+        )
+        .into_any_element()
 }
 
 /// Until the clock under the conversation turns to its next second (it counts from the moment

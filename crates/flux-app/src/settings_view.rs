@@ -1950,13 +1950,11 @@ impl SettingsView {
                             .map(|m| m.display_name.clone())
                     })
                     .unwrap_or_else(|| crate::claude_composer::model_label(model_id));
-                if let Some(effort_id) = &cfg.effort {
-                    let efforts_list = runtime.map(|r| r.efforts.as_slice()).unwrap_or(&[]);
-                    let effort_name = crate::claude_composer::effort_short(effort_id, efforts_list);
-                    meta.push(format!("{model_name} ({effort_name})"));
-                } else {
-                    meta.push(model_name);
-                }
+                // Without an effort here, sessions think at the default one: shown as well.
+                let effort_id = cfg.effort.as_deref().unwrap_or(claude::DEFAULT_EFFORT);
+                let efforts_list = runtime.map(|r| r.efforts.as_slice()).unwrap_or(&[]);
+                let effort_name = crate::claude_composer::effort_short(effort_id, efforts_list);
+                meta.push(format!("{model_name} ({effort_name})"));
             }
             if let Some(w) = claude::limits_for(&id, cx).and_then(|l| l.five_hour) {
                 meta.push(format!("{} {}%", tr("5h"), claude::percent(w.utilization)));
@@ -2457,15 +2455,22 @@ impl SettingsView {
         } else {
             runtime.efforts.clone()
         };
-        let effort_options: Vec<(Option<String>, String)> =
-            std::iter::once((None, tr("Default").to_string()))
-                .chain(efforts_src.iter().map(|e| {
-                    (
-                        Some(e.id.clone()),
-                        crate::claude_composer::effort_short(&e.id, &efforts_src),
-                    )
-                }))
-                .collect();
+        // "Default" is an effort of its own, not the model's: it names it.
+        let default_effort = trf(
+            "Default: {0}",
+            &[&crate::claude_composer::effort_short(
+                claude::DEFAULT_EFFORT,
+                &efforts_src,
+            )],
+        );
+        let effort_options: Vec<(Option<String>, String)> = std::iter::once((None, default_effort))
+            .chain(efforts_src.iter().map(|e| {
+                (
+                    Some(e.id.clone()),
+                    crate::claude_composer::effort_short(&e.id, &efforts_src),
+                )
+            }))
+            .collect();
         let modes_src = if runtime.modes.is_empty() {
             factory.default_modes()
         } else {

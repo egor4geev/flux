@@ -330,6 +330,38 @@ fn effort_label(effort: &EffortOption) -> String {
     }
 }
 
+/// The model of `models` a session runs, whose effort levels and Auto mode the field offers: the
+/// one `reported` names — a draft holds the settings' alias ("opus", "gemini-4-neon") — else the
+/// one it resolved to (a running Claude reports "claude-opus-5-5"; when several aliases resolve to
+/// it, `preferred`, the settings' choice, wins, then the first), else one with its name. Nothing
+/// reported — `preferred`, else "default".
+fn find_model<'a>(
+    models: &'a [ModelOption],
+    reported: Option<&str>,
+    preferred: Option<&str>,
+) -> Option<&'a ModelOption> {
+    let Some(id) = reported else {
+        let value = preferred.unwrap_or("default");
+        return models.iter().find(|model| model.id == value);
+    };
+    if let Some(model) = models.iter().find(|model| model.id == id) {
+        return Some(model);
+    }
+    let resolving: Vec<&ModelOption> = models
+        .iter()
+        .filter(|model| model.resolved.as_deref() == Some(id))
+        .collect();
+    if let Some(model) = resolving
+        .iter()
+        .find(|model| Some(model.id.as_str()) == preferred)
+        .or(resolving.first())
+    {
+        return Some(model);
+    }
+    let name = model_label(id);
+    models.iter().find(|model| model.display_name == name)
+}
+
 /// Effort as the footer and settings show it.
 pub(crate) fn effort_short(effort: &str, available: &[EffortOption]) -> String {
     match effort {
@@ -756,6 +788,8 @@ impl Composer {
                     cx.notify();
                 },
             ),
+            // A draft's agent picker offers the connected agents.
+            cx.observe_global::<crate::claude::ReadyAgents>(|_, cx| cx.notify()),
         ];
         // The banner and Send follow this session's agent country check: the chat's tab is a
         // cached view, it isn't drawn again with the window.
@@ -1603,29 +1637,8 @@ impl Composer {
         {
             return models.iter().find(|model| &model.id == value);
         }
-        if let Some(id) = &reported {
-            // Several aliases may resolve to the same id ("default" and "opus"): the settings'
-            // choice wins, then the first.
-            let preferred =
-                settings::agent_config(self.session.read(cx).agent_id().as_str(), cx).model;
-            let resolving: Vec<&ModelOption> = models
-                .iter()
-                .filter(|model| model.resolved.as_deref() == Some(id.as_str()))
-                .collect();
-            if let Some(model) = resolving
-                .iter()
-                .find(|model| Some(&model.id) == preferred.as_ref())
-                .or(resolving.first())
-            {
-                return Some(model);
-            }
-            let name = model_label(id);
-            return models.iter().find(|model| model.display_name == name);
-        }
-        let value = settings::agent_config(self.session.read(cx).agent_id().as_str(), cx)
-            .model
-            .unwrap_or_else(|| "default".to_string());
-        models.iter().find(|model| model.id == value)
+        let preferred = settings::agent_config(self.session.read(cx).agent_id().as_str(), cx).model;
+        find_model(models, reported.as_deref(), preferred.as_deref())
     }
 
     /// The model as the footer names it: prefers `ModelOption::display_name` from the agent's
@@ -1724,7 +1737,7 @@ impl Composer {
         let menu = match picker {
             Picker::Agent => {
                 let current_id = self.session.read(cx).agent_id().as_str().to_string();
-                let factories = crate::agent_registry::enabled_factories(cx);
+                let factories = crate::claude::connected_factories(cx);
                 cx.new(|cx| {
                     let mut menu = ContextMenu::new(window, cx).title(tr("Agent"));
                     for factory in &factories {
@@ -2207,18 +2220,22 @@ impl Composer {
             crate::icons::agent_icon_name(&desc.icon),
             crate::icons::agent_brand_color(desc.brand_color),
         );
-        let agent_picker = (is_draft && crate::agent_registry::enabled_factories(cx).len() > 1)
-            .then(|| {
-                self.render_picker(
-                    Picker::Agent,
-                    Some(agent_glyph),
-                    desc.name.clone().into(),
-                    ui.foreground,
-                    tr("Switch Agent").into(),
-                    false,
-                    cx,
-                )
-            });
+        // Only connected agents are offered: with one there is nothing to switch to.
+        let agent_picker = (is_draft
+            && crate::claude::connected_factories(cx)
+                .iter()
+                .any(|factory| factory.descriptor().id != desc.id))
+        .then(|| {
+            self.render_picker(
+                Picker::Agent,
+                Some(agent_glyph),
+                desc.name.clone().into(),
+                ui.foreground,
+                tr("Switch Agent").into(),
+                false,
+                cx,
+            )
+        });
         let narrow = self.narrow();
         let mut model_name = self.model_name(&models, cx);
         // "Opus 5.5" → "Opus": the version is in the menu.
@@ -3129,6 +3146,58 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+
+    #[test]
+    fn the_current_model_is_found_by_the_settings_alias_or_the_resolved_id() {
+        let model = |id: &str, name: &str, resolved: Option<&str>, efforts: &[&str]| ModelOption {
+            id: id.into(),
+            display_name: name.into(),
+            description: String::new(),
+            resolved: resolved.map(str::to_string),
+            efforts: efforts
+                .iter()
+                .map(|effort| EffortOption {
+                    id: effort.to_string(),
+                    name: effort.to_string(),
+                })
+                .collect(),
+            disabled: false,
+            supports_auto_mode: false,
+        };
+        let models = vec![
+            model(
+                "default",
+                "Default (recommended)",
+                Some("claude-opus-5-5"),
+                &["low", "max"],
+            ),
+            model("opus", "Opus 5.5", Some("claude-opus-5-5"), &["low", "max"]),
+            model("claude-opus-4-8", "Opus 4.8", None, &["low"]),
+        ];
+        let found = |reported, preferred| {
+            find_model(&models, reported, preferred).map(|model| model.id.as_str())
+        };
+        // A draft holds the settings' alias: its effort levels show before the start.
+        assert_eq!(found(Some("opus"), Some("opus")), Some("opus"));
+        // A running session reports the resolved id: the settings' alias wins among those
+        // resolving to it, else the first.
+        assert_eq!(found(Some("claude-opus-5-5"), Some("opus")), Some("opus"));
+        assert_eq!(found(Some("claude-opus-5-5"), None), Some("default"));
+        assert_eq!(
+            found(Some("claude-opus-4-8"), Some("opus")),
+            Some("claude-opus-4-8")
+        );
+        assert_eq!(found(None, None), Some("default"));
+        // Gemini's base id from the settings.
+        let gemini = [model(
+            "gemini-4-neon",
+            "Gemini 4 Neon",
+            None,
+            &["low", "xhigh"],
+        )];
+        let neon = find_model(&gemini, Some("gemini-4-neon"), Some("gemini-4-neon"));
+        assert!(neon.is_some_and(|model| !model.efforts.is_empty()));
+    }
 
     #[test]
     fn a_message_for_a_subagent_names_it_for_send_message() {
