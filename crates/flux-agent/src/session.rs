@@ -1092,7 +1092,12 @@ impl Session {
                 if let Some(mode) = mode.filter(|mode| !mode.is_empty()) {
                     self.info.mode = mode;
                 }
-                self.info.effort = effort;
+                // Claude Code's init doesn't say the effort (2.1.292): the one the session started
+                // with or was switched to stays, instead of turning into "the model's default" each
+                // turn.
+                if effort.is_some() {
+                    self.info.effort = effort;
+                }
                 if let Some(version) = version.filter(|v| !v.is_empty()) {
                     self.info.version = Some(version);
                 }
@@ -2056,6 +2061,26 @@ fn diff_line_counts(old: Option<&str>, new: &str) -> (usize, usize) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn an_init_without_an_effort_keeps_the_sessions_effort() {
+        let init = |effort: Option<&str>| AgentEvent::SessionInit {
+            session_id: Some("s1".into()),
+            model: Some("claude-opus-5-5".into()),
+            mode: None,
+            effort: effort.map(str::to_string),
+            version: None,
+            tools: Vec::new(),
+            terminal_commands: Vec::new(),
+            mcp_servers: Vec::new(),
+        };
+        let mut session = Session::new(AgentId::from("claude"), PathBuf::from("/tmp/project"));
+        session.info.effort = Some("max".into());
+        session.apply_event(init(None));
+        assert_eq!(session.info.effort.as_deref(), Some("max"));
+        session.apply_event(init(Some("low")));
+        assert_eq!(session.info.effort.as_deref(), Some("low"));
+    }
 
     #[test]
     fn session_applies_streaming_tool_diff_and_turn_end() {

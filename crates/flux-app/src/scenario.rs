@@ -47,7 +47,8 @@
 //!     magnification in steps a frame apart.
 //!   - `scroll:x,y=-600*40` — the wheel at `x, y` (window points, as `click:`): 40 events of 600
 //!     pixels each (negative — towards the start, up), a frame apart, as a fast trackpad flick
-//!     (FluxGram part 1: the conversation's scrolling is measured with it);
+//!     (FluxGram part 1: the conversation's scrolling is measured with it); `=h600*4` — sideways
+//!     (negative — left);
 //!   - `mark:name` — a line `MARK name` in the output and in the frame log (`FLUX_SCENARIO_FRAMES`):
 //!     the phases of a measurement (idle, scrolling) split the log.
 //!   - `hub:<call>` — a call of Claude for remote work (API 0.6, [`crate::claude_hub`]) as a plugin
@@ -855,11 +856,16 @@ fn right_click(
 }
 
 /// `scroll:x,y=-600*40`: the wheel at `x, y` — that many events of that many pixels, a frame
-/// apart (negative: up, towards the start), as a fast flick on the trackpad.
+/// apart (negative: up, towards the start), as a fast flick on the trackpad; `x,y=h600*4` — sideways
+/// (negative: left).
 fn scroll_at(step: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration {
     use gpui::{PlatformInput, ScrollDelta, ScrollWheelEvent, TouchPhase};
     let (point, amount) = step.split_once('=').unwrap_or((step, ""));
     let (delta, count) = amount.split_once('*').unwrap_or((amount, "1"));
+    let (sideways, delta) = match delta.strip_prefix('h') {
+        Some(delta) => (true, delta),
+        None => (false, delta),
+    };
     let (Some(point), Ok(delta), Ok(count)) = (
         window_point(point),
         delta.parse::<f32>(),
@@ -880,7 +886,11 @@ fn scroll_at(step: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration
                 let event = ScrollWheelEvent {
                     position: point * (1. / window.ui_scale()),
                     // gpui's wheel: a positive delta scrolls towards the start.
-                    delta: ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-delta))),
+                    delta: ScrollDelta::Pixels(if sideways {
+                        gpui::point(gpui::px(-delta), gpui::px(0.))
+                    } else {
+                        gpui::point(gpui::px(0.), gpui::px(-delta))
+                    }),
                     modifiers: Modifiers::default(),
                     touch_phase: phase,
                 };
