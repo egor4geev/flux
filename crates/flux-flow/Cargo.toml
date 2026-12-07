@@ -1,0 +1,23 @@
+[package]
+name = "flux-flow"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+flux-agent.workspace = true
+flux-platform.workspace = true
+# Live trace event stream from the engine's std thread to GPUI (ADR-019, ADR-045).
+futures = "0.3.34"
+log = "0.4"
+# ChaCha20-Poly1305 encryption for pending drafts, paused event queues, and digests (ADR-042, ADR-045).
+ring = "0.17.14"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Windows: DPAPI protects the encrypted state vault's key (same mechanism as flux-plugin::secrets).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+
+[dev-dependencies]
+tempfile = "3"
