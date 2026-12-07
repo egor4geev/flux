@@ -231,6 +231,7 @@ impl AgentFactory for ClaudeFactory {
         Some(SessionCatalog {
             models: protocol::models(&response["models"]),
             commands: protocol::commands(&response["commands"]),
+            default_model: None,
         })
     }
 

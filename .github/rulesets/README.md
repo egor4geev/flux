@@ -11,3 +11,10 @@ Import a ruleset).
   the CI checks `Format` and `Clippy and tests (macOS)` (`.github/workflows/ci.yml`, part 10.8). No
   one bypasses them. `integration_id` 15368 is GitHub Actions: no one else can report those checks.
 - `pre-release.json` — development: no deletion, no force pushes; direct pushes are fine.
+
+Repository Actions policies live alongside these in `.github/actions-policies/*.json` and are
+synced by `scripts/github-setup.sh` too:
+
+- `../actions-policies/pr-source.json` — allows `pull_request_target` specifically for
+  `.github/workflows/pr-source.yml` (GitHub blocks `pull_request_target` on public repositories by
+  default unless a repository Actions policy permits it).

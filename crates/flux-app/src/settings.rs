@@ -36,6 +36,9 @@ pub struct Settings {
     /// The values of plugins' settings the user changed, by plugin id (`plugins.settings`); the
     /// rest have the manifest's defaults.
     pub plugin_values: BTreeMap<String, serde_json::Map<String, Value>>,
+    /// Per-plugin confirmation overrides for `write` agent tools (`plugins.confirm_tools`), keyed
+    /// by plugin id then manifest tool name. Missing entries default to `true` (ask before acting).
+    pub confirm_plugin_tools: BTreeMap<String, BTreeMap<String, bool>>,
     /// Claude Code (`claude`): the chat's defaults.
     pub claude: ClaudeSettings,
     /// Settings → Appearance (stage 8.3): the theme, the file icons, the interface language.
@@ -522,6 +525,7 @@ impl Default for Settings {
             disabled_plugins: BTreeSet::new(),
             dev_plugins: Vec::new(),
             plugin_values: BTreeMap::new(),
+            confirm_plugin_tools: BTreeMap::new(),
             claude: ClaudeSettings::default(),
             appearance: AppearanceSettings::default(),
             check_plugin_updates: true,
@@ -754,6 +758,37 @@ pub fn set_plugin_value(id: &str, key: &str, value: Option<Value>, cx: &mut App)
     }
     if values.is_empty() {
         settings.plugin_values.remove(id);
+    }
+    save(settings);
+}
+
+/// Whether Flux asks the user to confirm a plugin's `write` agent tool before it runs; defaults
+/// to `true` (show the confirmation card in the chat).
+pub fn confirm_plugin_tool(plugin: &str, tool: &str, cx: &App) -> bool {
+    cx.try_global::<Settings>()
+        .and_then(|settings| settings.confirm_plugin_tools.get(plugin))
+        .and_then(|tools| tools.get(tool))
+        .copied()
+        .unwrap_or(true)
+}
+
+/// Sets whether Flux asks before running `tool` of `plugin`; `true` is the default and clears the
+/// override from `settings.json`.
+pub fn set_confirm_plugin_tool(plugin: &str, tool: &str, confirm: bool, cx: &mut App) {
+    let settings = cx.default_global::<Settings>();
+    if confirm {
+        if let Some(tools) = settings.confirm_plugin_tools.get_mut(plugin) {
+            tools.remove(tool);
+            if tools.is_empty() {
+                settings.confirm_plugin_tools.remove(plugin);
+            }
+        }
+    } else {
+        settings
+            .confirm_plugin_tools
+            .entry(plugin.to_string())
+            .or_default()
+            .insert(tool.to_string(), false);
     }
     save(settings);
 }
@@ -1163,6 +1198,22 @@ fn parse_value(value: &Value) -> Settings {
                 plugins
                     .iter()
                     .filter_map(|(id, values)| Some((id.clone(), values.as_object()?.clone())))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        confirm_plugin_tools: value["plugins"]["confirm_tools"]
+            .as_object()
+            .map(|plugins| {
+                plugins
+                    .iter()
+                    .filter_map(|(id, tools)| {
+                        let parsed: BTreeMap<String, bool> = tools
+                            .as_object()?
+                            .iter()
+                            .filter_map(|(tool, ask)| Some((tool.clone(), ask.as_bool()?)))
+                            .collect();
+                        (!parsed.is_empty()).then(|| (id.clone(), parsed))
+                    })
                     .collect()
             })
             .unwrap_or_default(),
@@ -1647,6 +1698,7 @@ fn known_json(settings: &Settings) -> Value {
                 .map(|dir| dir.to_string_lossy())
                 .collect::<Vec<_>>(),
             "settings": settings.plugin_values,
+            "confirm_tools": settings.confirm_plugin_tools,
             "check_updates": settings.check_plugin_updates,
             "ignored_suggestions": settings.ignored_suggestions.iter().collect::<Vec<_>>(),
         },
@@ -1753,6 +1805,10 @@ mod tests {
                 "flux.todo".to_string(),
                 serde_json::Map::from_iter([("patterns".to_string(), json!(["TODO"]))]),
             )]),
+            confirm_plugin_tools: BTreeMap::from([(
+                "flux.fluxgram".to_string(),
+                BTreeMap::from([("send_message".to_string(), false)]),
+            )]),
             claude: ClaudeSettings {
                 enabled: false,
                 path: Some(PathBuf::from("/opt/homebrew/bin/claude")),
@@ -1835,6 +1891,20 @@ mod tests {
         };
         assert_eq!(parse(&to_json(&off)), off);
         assert_eq!(parse(&to_json(&Settings::default())), Settings::default());
+    }
+
+    #[test]
+    fn plugin_tool_confirmations_parse_cleanly() {
+        let parsed = parse(
+            r#"{"plugins": {"confirm_tools": {"flux.fluxgram": {"send_message": false, "bad": "no"}, "flux.empty": {"x": 1}}}}"#,
+        );
+        assert_eq!(
+            parsed.confirm_plugin_tools,
+            BTreeMap::from([(
+                "flux.fluxgram".to_string(),
+                BTreeMap::from([("send_message".to_string(), false)]),
+            )])
+        );
     }
 
     #[test]

@@ -114,7 +114,7 @@ schema = "tools/echo.json"
 [[tools]]
 name = "note"
 title = "Write a Note"
-description = "Writes a line to the API Playground's log once the user confirms it on a card in the chat. Use it when the user asks to leave a note in the playground; tell the user what came of it."
+description = "Writes a line to the API Playground's log. Depending on the user's Flux settings, it may write directly or show a confirmation card in the chat first — the tool answer says what happened. Use it when the user asks to leave a note in the playground; tell the user what came of it."
 schema = "tools/note.json"
 write = true
 

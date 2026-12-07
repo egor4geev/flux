@@ -282,6 +282,10 @@ pub struct AgentRuntimeState {
     /// The slash commands and skills the agent's last session or catalog listed: a draft's `/`
     /// menu before its process starts (no probe lists them).
     pub commands: Vec<SlashCommand>,
+    /// The agent's own default model reported by its last fresh session (e.g. Gemini's
+    /// `currentModelId` from `session/new`), so drafts show the active model and its effort chip
+    /// even when Settings → Agents leaves the model on default.
+    pub default_model: Option<String>,
 }
 
 impl Default for AgentRuntimeState {
@@ -293,6 +297,7 @@ impl Default for AgentRuntimeState {
             modes: Vec::new(),
             efforts: Vec::new(),
             commands: Vec::new(),
+            default_model: None,
         }
     }
 }
@@ -1012,6 +1017,9 @@ impl ClaudeStore {
             if state.commands.is_empty() {
                 state.commands = known.commands.clone();
             }
+            if state.default_model.is_none() {
+                state.default_model = known.default_model.clone();
+            }
         }
         if now_ready && self.factory.descriptor().id.as_str() == agent_id {
             self._sign_in = None;
@@ -1203,8 +1211,14 @@ impl ClaudeStore {
             )
         };
         if let Some(state) = self.agent_states.get(&agent_id) {
-            let (models, commands) = (state.models.clone(), state.commands.clone());
-            session.update(cx, |session, cx| session.set_catalog(models, commands, cx));
+            let (models, commands, default_model) = (
+                state.models.clone(),
+                state.commands.clone(),
+                state.default_model.clone(),
+            );
+            session.update(cx, |session, cx| {
+                session.set_catalog(models, commands, default_model, cx)
+            });
         }
         match crate::region_guard::gate_for(&agent_id, false, cx) {
             crate::region_guard::Gate::Go => self.fetch_catalog(&agent_id, cwd, cx),
@@ -1254,7 +1268,8 @@ impl ClaudeStore {
             return;
         };
         let news = !catalog.models.is_empty() && state.models != catalog.models
-            || !catalog.commands.is_empty() && state.commands != catalog.commands;
+            || !catalog.commands.is_empty() && state.commands != catalog.commands
+            || catalog.default_model.is_some() && state.default_model != catalog.default_model;
         if !news || !matches!(state.cli, CliState::Ready { .. }) {
             return;
         }
@@ -1263,6 +1278,9 @@ impl ClaudeStore {
         }
         if !catalog.commands.is_empty() {
             state.commands = catalog.commands.clone();
+        }
+        if catalog.default_model.is_some() {
+            state.default_model = catalog.default_model.clone();
         }
         save_probe_state(agent_id, settings::agent_config(agent_id, cx).path, state);
         if self.factory.descriptor().id.as_str() == agent_id && !catalog.models.is_empty() {
@@ -1278,8 +1296,14 @@ impl ClaudeStore {
             .cloned()
             .collect();
         for draft in drafts {
-            let (models, commands) = (catalog.models.clone(), catalog.commands.clone());
-            draft.update(cx, |draft, cx| draft.set_catalog(models, commands, cx));
+            let (models, commands, default_model) = (
+                catalog.models.clone(),
+                catalog.commands.clone(),
+                catalog.default_model.clone(),
+            );
+            draft.update(cx, |draft, cx| {
+                draft.set_catalog(models, commands, default_model, cx)
+            });
         }
     }
 
@@ -1740,6 +1764,7 @@ impl ClaudeStore {
                         SessionCatalog {
                             models: model.models.clone(),
                             commands: model.commands.clone(),
+                            default_model: session.default_model().map(str::to_string),
                         },
                     )
                 };
@@ -1831,6 +1856,7 @@ pub(crate) fn probe_agent(
         modes,
         efforts,
         commands: Vec::new(),
+        default_model: None,
     }
 }
 
@@ -2023,6 +2049,8 @@ struct CachedAgent {
     #[serde(default)]
     commands: Vec<SlashCommand>,
     #[serde(default)]
+    default_model: Option<String>,
+    #[serde(default)]
     limits: Option<RateLimits>,
 }
 
@@ -2039,6 +2067,7 @@ impl CachedAgent {
             modes: self.modes.clone(),
             efforts: self.efforts.clone(),
             commands: self.commands.clone(),
+            default_model: self.default_model.clone(),
         }
     }
 }
@@ -2119,6 +2148,7 @@ fn update_probe_cache(
                     modes: state.modes.clone(),
                     efforts: state.efforts.clone(),
                     commands: state.commands.clone(),
+                    default_model: state.default_model.clone(),
                     limits,
                 },
             );
@@ -2355,6 +2385,24 @@ mod tests {
         // A new probe keeps the last limits.
         assert!(update_probe_cache(&mut cache, "gemini", None, &ready));
         assert!(cache.agents["gemini"].limits.is_some());
+        // The agent's remembered default model round-trips through the probe cache.
+        let mut with_default = ready.clone();
+        with_default.default_model = Some("gemini-4-neon".into());
+        assert!(update_probe_cache(
+            &mut cache,
+            "gemini",
+            None,
+            &with_default
+        ));
+        let json = serde_json::to_string(&cache).unwrap();
+        let restored: ProbeCache = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            restored.agents["gemini"]
+                .to_runtime_state()
+                .default_model
+                .as_deref(),
+            Some("gemini-4-neon")
+        );
         // Still checking: nothing changes.
         assert!(!update_probe_cache(
             &mut cache,

@@ -1637,7 +1637,9 @@ impl Composer {
         {
             return models.iter().find(|model| &model.id == value);
         }
-        let preferred = settings::agent_config(self.session.read(cx).agent_id().as_str(), cx).model;
+        let preferred = settings::agent_config(self.session.read(cx).agent_id().as_str(), cx)
+            .model
+            .or_else(|| self.session.read(cx).default_model().map(str::to_string));
         find_model(models, reported.as_deref(), preferred.as_deref())
     }
 
@@ -1680,6 +1682,7 @@ impl Composer {
             Some(info) => info.display_name.clone().into(),
             None => settings::agent_config(self.session.read(cx).agent_id().as_str(), cx)
                 .model
+                .or_else(|| self.session.read(cx).default_model().map(str::to_string))
                 .map(|value| model_label(&value))
                 .unwrap_or_else(|| tr("Model").to_string())
                 .into(),
@@ -3197,6 +3200,13 @@ mod tests {
         )];
         let neon = find_model(&gemini, Some("gemini-4-neon"), Some("gemini-4-neon"));
         assert!(neon.is_some_and(|model| !model.efforts.is_empty()));
+        // Gemini draft without an explicit setting falls back to its remembered default model.
+        let remembered = find_model(&gemini, None, Some("gemini-4-neon"));
+        assert_eq!(
+            remembered.map(|model| model.id.as_str()),
+            Some("gemini-4-neon")
+        );
+        assert!(remembered.is_some_and(|model| !model.efforts.is_empty()));
     }
 
     #[test]

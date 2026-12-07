@@ -192,6 +192,7 @@ impl SessionTools {
                 session,
                 store: store.clone(),
                 plugin: tool.plugin.clone(),
+                tool: tool.tool.clone(),
             },
         );
         let event = Event::ToolCalled(ToolCall {
@@ -466,6 +467,9 @@ struct Route {
     session: WeakEntity<ClaudeSession>,
     store: WeakEntity<PluginStore>,
     plugin: Arc<str>,
+    /// The manifest's tool name (`"send_message"`, `"add_comment"`): matches the per-tool
+    /// confirmation switch in `settings.json`.
+    tool: String,
 }
 
 /// The next call's id: unique in the app, so in every instance.
@@ -486,15 +490,16 @@ fn forget(id: u64, cx: &mut App) {
     }
 }
 
-/// The session of a call of this plugin in this window, if the call is in progress.
-fn session_of(
+/// The session and manifest tool name of a call of this plugin in this window, if in progress.
+fn route_of(
     call: u64,
     plugin: &str,
     cx: &mut Context<PluginStore>,
-) -> Option<WeakEntity<ClaudeSession>> {
+) -> Option<(WeakEntity<ClaudeSession>, String)> {
     let store = cx.entity_id();
     let route = cx.try_global::<Calls>()?.0.get(&call)?;
-    (route.store.entity_id() == store && *route.plugin == *plugin).then(|| route.session.clone())
+    (route.store.entity_id() == store && *route.plugin == *plugin)
+        .then(|| (route.session.clone(), route.tool.clone()))
 }
 
 /// `tools.respond`: the answer to a call of the plugin's tool goes to its session.
@@ -505,7 +510,7 @@ pub(crate) fn respond(
     output: PluginOutput,
     cx: &mut Context<PluginStore>,
 ) {
-    let Some(session) = session_of(call, plugin, cx) else {
+    let Some((session, _)) = route_of(call, plugin, cx) else {
         return store.log_line(
             plugin,
             Level::Debug,
@@ -520,7 +525,8 @@ pub(crate) fn respond(
         .ok();
 }
 
-/// `tools.confirm`: the card of a `write` tool's call shows in its session's chat.
+/// `tools.confirm`: shows the card of a `write` tool's call in its session's chat, or confirms it
+/// immediately when the user turned off confirmation for this tool in the plugin's settings.
 pub(crate) fn confirm(
     store: &mut PluginStore,
     plugin: &str,
@@ -528,13 +534,25 @@ pub(crate) fn confirm(
     card: Box<Confirmation>,
     cx: &mut Context<PluginStore>,
 ) {
-    let Some(session) = session_of(call, plugin, cx) else {
+    let Some((session, tool)) = route_of(call, plugin, cx) else {
         return store.log_line(
             plugin,
             Level::Debug,
             &format!("tools.confirm({call}): the call is gone"),
         );
     };
+    if !crate::settings::confirm_plugin_tool(plugin, &tool, cx) {
+        store.log_line(
+            plugin,
+            Level::Debug,
+            &format!("tools.confirm({call}): auto-confirmed ({tool})"),
+        );
+        store.send_to(
+            plugin,
+            Event::ToolConfirmed((call, ConfirmChoice::Confirmed)),
+        );
+        return;
+    }
     session
         .update(cx, |session, cx| session.show_plugin_card(call, *card, cx))
         .ok();
