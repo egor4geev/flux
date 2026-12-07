@@ -849,14 +849,16 @@ impl Manifest {
         self.tool_windows.iter().find(|window| window.id == id)
     }
 
-    /// The plugin has a page in Settings: settings of its own, or a window drawn on that page
-    /// (`location = "settings"`, API 0.5).
+    /// The plugin has a page in Settings: settings of its own, a window drawn on that page
+    /// (`location = "settings"`, API 0.5), or a `write` tool for agents (its confirmation switch
+    /// lives there).
     pub fn has_settings_page(&self) -> bool {
         !self.settings.is_empty()
             || self
                 .tool_windows
                 .iter()
                 .any(|window| window.location == ToolWindowLocation::Settings)
+            || self.tools.iter().any(|tool| tool.write)
     }
 
     pub fn setting(&self, key: &str) -> Option<&SettingSpec> {
@@ -2866,6 +2868,27 @@ location = "dialog"
         assert!(manifest.has_settings_page());
         let without = DIALOG_AND_SETTINGS.replace("location = \"settings\"", "");
         assert!(!Manifest::parse(&without).unwrap().has_settings_page());
+    }
+
+    #[test]
+    fn write_tools_give_a_plugin_a_settings_page() {
+        let base = r#"
+id = "test.tools"
+name = "Tools"
+version = "0.1.0"
+api = "0.5"
+wasm = "plugin.wasm"
+
+[[tools]]
+name = "read"
+title = "Read"
+description = "Reads."
+"#;
+        assert!(!Manifest::parse(base).unwrap().has_settings_page());
+        let with_write = format!(
+            "{base}\n[[tools]]\nname = \"send\"\ntitle = \"Send\"\ndescription = \"Sends.\"\nwrite = true\n"
+        );
+        assert!(Manifest::parse(&with_write).unwrap().has_settings_page());
     }
 
     #[test]

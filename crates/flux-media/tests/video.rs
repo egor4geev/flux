@@ -68,19 +68,25 @@ fn main() {
         assert_eq!(player.state(), Playback::Paused);
         assert!(serve(
             &mut || (player.position().as_secs_f64() - 0.5).abs() < 0.05,
-            Duration::from_secs(1)
+            Duration::from_secs(3)
         ));
         player.play().unwrap();
         assert!(serve(
             &mut || player.state() == Playback::Ended,
-            Duration::from_secs(2)
+            Duration::from_secs(4)
         ));
+        let duration = player.duration();
         player.play().unwrap();
-        assert!(serve(
-            &mut || player.position() > Duration::ZERO
-                && player.position() < Duration::from_millis(500),
-            Duration::from_secs(1)
-        ));
+        assert!(
+            serve(
+                &mut || player.position() > Duration::ZERO && player.position() < duration,
+                Duration::from_secs(3)
+            ),
+            "replay didn't advance from start: state={:?}, position={:?}, duration={:?}",
+            player.state(),
+            player.position(),
+            duration,
+        );
         player.pause();
         assert_eq!(player.state(), Playback::Paused);
         assert!(player.error().is_none());

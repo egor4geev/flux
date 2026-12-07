@@ -136,6 +136,9 @@ pub struct ClaudeSession {
     region_wait: RegionWait,
     /// A block of the country check kills the backend process.
     _region: Option<Subscription>,
+    /// The agent's own default model (e.g. `currentModelId` from `session/new`), cached from a
+    /// fresh session for drafts when Settings → Agents leaves the model on default.
+    default_model: Option<String>,
 }
 
 /// What waits for an answer of the country check: the process's start and the messages, which go
@@ -305,6 +308,7 @@ impl ClaudeSession {
             redraw_pending: false,
             region_wait: RegionWait::default(),
             _region: None,
+            default_model: None,
         }
     }
 
@@ -322,6 +326,12 @@ impl ClaudeSession {
 
     pub fn agent_id(&self) -> &AgentId {
         &self.factory.descriptor().id
+    }
+
+    /// The agent's remembered default model for drafts when Settings → Agents leaves the model
+    /// on default.
+    pub fn default_model(&self) -> Option<&str> {
+        self.default_model.as_deref()
     }
 
     /// True while this session is still a pre-start draft (no process spawned, no messages sent).
@@ -350,13 +360,14 @@ impl ClaudeSession {
         }
     }
 
-    /// What the agent offers before the process starts: the models and slash commands of a
-    /// draft's pickers and `/` menu (empty lists keep what the draft has). The process's own lists
-    /// replace them once it starts.
+    /// What the agent offers before the process starts: the models, slash commands and default
+    /// model of a draft's pickers and `/` menu (empty lists and `None` keep what the draft has).
+    /// The process's own lists replace them once it starts.
     pub fn set_catalog(
         &mut self,
         models: Vec<flux_agent::ModelOption>,
         commands: Vec<flux_agent::SlashCommand>,
+        default_model: Option<String>,
         cx: &mut Context<Self>,
     ) {
         if !self.is_draft() {
@@ -369,6 +380,10 @@ impl ClaudeSession {
         }
         if !commands.is_empty() && self.model.commands != commands {
             self.model.commands = commands;
+            changed = true;
+        }
+        if default_model.is_some() && self.default_model != default_model {
+            self.default_model = default_model;
             changed = true;
         }
         if changed {
@@ -427,6 +442,7 @@ impl ClaudeSession {
         self.factory = factory;
         self.options = options;
         self.model = model;
+        self.default_model = None;
         cx.emit(SessionEvent::Status);
         cx.emit(SessionEvent::Changed);
         cx.notify();
@@ -1347,16 +1363,27 @@ impl ClaudeSession {
             }
             _ => {}
         }
-        let catalog = match &event {
+        let default_model_seen = match &event {
             AgentEvent::Ready {
-                models, commands, ..
-            } => !models.is_empty() || !commands.is_empty(),
-            AgentEvent::ConfigUpdated { models, .. } => {
-                models.as_ref().is_some_and(|m| !m.is_empty())
+                current_model: Some(model),
+                ..
+            } if !self.options.resume && self.default_model.as_deref() != Some(model.as_str()) => {
+                self.default_model = Some(model.clone());
+                true
             }
-            AgentEvent::CommandsUpdated(commands) => !commands.is_empty(),
             _ => false,
         };
+        let catalog = default_model_seen
+            || match &event {
+                AgentEvent::Ready {
+                    models, commands, ..
+                } => !models.is_empty() || !commands.is_empty(),
+                AgentEvent::ConfigUpdated { models, .. } => {
+                    models.as_ref().is_some_and(|m| !m.is_empty())
+                }
+                AgentEvent::CommandsUpdated(commands) => !commands.is_empty(),
+                _ => false,
+            };
         let mut changes = self.model.apply_event(event);
         if catalog {
             cx.emit(SessionEvent::Catalog);
