@@ -106,6 +106,120 @@ struct Restart {
     input: UserInput,
 }
 
+/// Flux-side title ownership for a session.
+///
+/// Agents with `Capabilities::rename_session == false` (such as Gemini over ACP) cannot persist
+/// custom session titles in their own storage, so Flux keeps `custom` locally and saves it to
+/// `agent-titles.json` once a session id exists. Agents with native `rename_session` (Claude Code)
+/// queue `pending_native` when renamed while disconnected (e.g. a draft before its first message)
+/// and flush it once the backend reports `Ready`.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+struct TitleState {
+    custom: Option<String>,
+    pending_native: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RenameAction {
+    Ignore,
+    SendNative(String),
+    QueueNative {
+        title: String,
+        start_backend: bool,
+    },
+    ApplyCustom {
+        title: String,
+        persist_id: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ReadyTitleAction {
+    None,
+    SendNative(String),
+    PersistCustom { id: String, title: String },
+}
+
+impl TitleState {
+    fn with_custom(title: String) -> Self {
+        Self {
+            custom: Some(title),
+            pending_native: None,
+        }
+    }
+
+    fn custom_title(&self) -> Option<&str> {
+        self.custom.as_deref()
+    }
+
+    fn set_custom(&mut self, title: String) {
+        self.pending_native = None;
+        self.custom = Some(title);
+    }
+
+    fn plan_rename(
+        &mut self,
+        raw: &str,
+        native_rename: bool,
+        has_connection: bool,
+        is_draft: bool,
+        cli_id: Option<&str>,
+    ) -> RenameAction {
+        let title = raw.trim().to_string();
+        if title.is_empty() {
+            return RenameAction::Ignore;
+        }
+        if native_rename {
+            if has_connection {
+                self.pending_native = None;
+                return RenameAction::SendNative(title);
+            }
+            self.pending_native = Some(title.clone());
+            return RenameAction::QueueNative {
+                title,
+                start_backend: !is_draft && cli_id.is_some(),
+            };
+        }
+        self.custom = Some(title.clone());
+        self.pending_native = None;
+        RenameAction::ApplyCustom {
+            title,
+            persist_id: cli_id.map(str::to_string),
+        }
+    }
+
+    fn should_ignore_agent_title(&self, native_rename: bool) -> bool {
+        if native_rename {
+            self.pending_native.is_some()
+        } else {
+            self.custom.is_some()
+        }
+    }
+
+    fn on_ready(&mut self, native_rename: bool, session_id: Option<&str>) -> ReadyTitleAction {
+        if let Some(title) = self.pending_native.take() {
+            return ReadyTitleAction::SendNative(title);
+        }
+        if !native_rename && let (Some(id), Some(title)) = (session_id, self.custom.clone()) {
+            return ReadyTitleAction::PersistCustom {
+                id: id.to_string(),
+                title,
+            };
+        }
+        ReadyTitleAction::None
+    }
+
+    fn switch_agent(&mut self, next_native_rename: bool) -> Option<String> {
+        let kept = self.custom.take().or_else(|| self.pending_native.take())?;
+        if next_native_rename {
+            self.pending_native = Some(kept.clone());
+        } else {
+            self.custom = Some(kept.clone());
+        }
+        Some(kept)
+    }
+}
+
 pub struct ClaudeSession {
     factory: Arc<dyn AgentFactory>,
     model: Session,
@@ -139,6 +253,9 @@ pub struct ClaudeSession {
     /// The agent's own default model (e.g. `currentModelId` from `session/new`), cached from a
     /// fresh session for drafts when Settings → Agents leaves the model on default.
     default_model: Option<String>,
+    /// Flux-side title ownership (custom titles for agents without native rename, pending renames
+    /// queued before handshake).
+    titles: TitleState,
 }
 
 /// What waits for an answer of the country check: the process's start and the messages, which go
@@ -236,6 +353,13 @@ impl ClaudeSession {
         session.watch_region(cx);
         session.watch_plugins(cx);
         session.model.info.session_id = session.options.session_id.clone();
+        if let Some(id) = session.options.session_id.as_deref()
+            && let Some(title) =
+                crate::claude_history::load_session_title(session.agent_id().as_str(), id)
+        {
+            session.titles = TitleState::with_custom(title.clone());
+            session.model.info.title = Some(title);
+        }
         session.model.status = Status::Idle;
         session.loading = true;
         let cwd = session.options.cwd.clone();
@@ -309,6 +433,7 @@ impl ClaudeSession {
             region_wait: RegionWait::default(),
             _region: None,
             default_model: None,
+            titles: TitleState::default(),
         }
     }
 
@@ -439,6 +564,10 @@ impl ClaudeSession {
             .as_ref()
             .or(options.settings.effort.as_ref())
             .cloned();
+        let next_native_rename = factory.capabilities().rename_session;
+        if let Some(title) = self.titles.switch_agent(next_native_rename) {
+            model.info.title = Some(title);
+        }
         self.factory = factory;
         self.options = options;
         self.model = model;
@@ -482,6 +611,9 @@ impl ClaudeSession {
         match loaded {
             Ok(saved) => {
                 let changes = self.model.prepend_history(saved);
+                if let Some(custom) = self.titles.custom_title() {
+                    self.model.info.title = Some(custom.to_string());
+                }
                 self.emit(changes, cx);
             }
             Err((id, err)) => {
@@ -1186,10 +1318,63 @@ impl ClaudeSession {
         }
     }
 
-    pub fn rename(&mut self, title: String, _cx: &mut Context<Self>) {
-        if let Some(conn) = &self.connection {
-            let _ = conn.rename(&title);
+    pub fn rename(&mut self, title: String, cx: &mut Context<Self>) {
+        let native_rename = self.factory.capabilities().rename_session;
+        let has_connection = self.connection.is_some();
+        let is_draft = self.is_draft();
+        let cli_id = self.cli_id().map(str::to_string);
+        match self.titles.plan_rename(
+            &title,
+            native_rename,
+            has_connection,
+            is_draft,
+            cli_id.as_deref(),
+        ) {
+            RenameAction::Ignore => {}
+            RenameAction::SendNative(title) => {
+                if let Some(conn) = &self.connection
+                    && matches!(
+                        conn.rename(&title),
+                        Err(flux_agent::AgentError::Unsupported(_))
+                    )
+                {
+                    self.apply_custom_title(title, cx);
+                }
+            }
+            RenameAction::QueueNative {
+                title,
+                start_backend,
+            } => {
+                self.set_local_title(title, cx);
+                if start_backend {
+                    self.ensure_started(cx);
+                }
+            }
+            RenameAction::ApplyCustom { title, persist_id } => {
+                if let Some(id) = persist_id {
+                    crate::claude_history::save_session_title(
+                        self.agent_id().as_str(),
+                        &id,
+                        &title,
+                    );
+                }
+                self.set_local_title(title, cx);
+            }
         }
+    }
+
+    fn apply_custom_title(&mut self, title: String, cx: &mut Context<Self>) {
+        self.titles.set_custom(title.clone());
+        if let Some(id) = self.cli_id() {
+            crate::claude_history::save_session_title(self.agent_id().as_str(), id, &title);
+        }
+        self.set_local_title(title, cx);
+    }
+
+    fn set_local_title(&mut self, title: String, cx: &mut Context<Self>) {
+        self.model.info.title = Some(title);
+        cx.emit(SessionEvent::Title);
+        cx.notify();
     }
 
     /// Stops a background command or agent.
@@ -1361,8 +1546,16 @@ impl ClaudeSession {
                 self.connection = None;
                 self.end_plugin_calls(None, CallEnd::Withdrawn, cx);
             }
+            AgentEvent::TitleUpdated(_)
+                if self
+                    .titles
+                    .should_ignore_agent_title(self.factory.capabilities().rename_session) =>
+            {
+                return;
+            }
             _ => {}
         }
+        let is_ready = matches!(&event, AgentEvent::Ready { .. });
         let default_model_seen = match &event {
             AgentEvent::Ready {
                 current_model: Some(model),
@@ -1385,6 +1578,30 @@ impl ClaudeSession {
                 _ => false,
             };
         let mut changes = self.model.apply_event(event);
+        if is_ready {
+            let native_rename = self.factory.capabilities().rename_session;
+            let session_id = self.model.info.session_id.as_deref();
+            match self.titles.on_ready(native_rename, session_id) {
+                ReadyTitleAction::SendNative(title) => {
+                    if let Some(conn) = &self.connection
+                        && matches!(
+                            conn.rename(&title),
+                            Err(flux_agent::AgentError::Unsupported(_))
+                        )
+                    {
+                        self.apply_custom_title(title, cx);
+                    }
+                }
+                ReadyTitleAction::PersistCustom { id, title } => {
+                    crate::claude_history::save_session_title(
+                        self.agent_id().as_str(),
+                        &id,
+                        &title,
+                    );
+                }
+                ReadyTitleAction::None => {}
+            }
+        }
         if catalog {
             cx.emit(SessionEvent::Catalog);
         }
@@ -1608,5 +1825,125 @@ fn keep(kept: &mut String, text: &str) {
 impl Drop for ClaudeSession {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gemini_live_rename_sets_custom_title_and_blocks_auto_overwrite() {
+        let mut titles = TitleState::default();
+        // Before any explicit rename, agent auto-titles (including refined ones) are accepted.
+        assert!(!titles.should_ignore_agent_title(false));
+
+        // Explicit rename persists under the session id and blocks future agent title updates.
+        assert_eq!(
+            titles.plan_rename("  Автоматизация 0.8.0  ", false, true, false, Some("s-1")),
+            RenameAction::ApplyCustom {
+                title: "Автоматизация 0.8.0".into(),
+                persist_id: Some("s-1".into()),
+            }
+        );
+        assert_eq!(titles.custom_title(), Some("Автоматизация 0.8.0"));
+        assert!(titles.should_ignore_agent_title(false));
+
+        // Empty / whitespace rename is ignored and leaves custom title intact.
+        assert_eq!(
+            titles.plan_rename("   ", false, true, false, Some("s-1")),
+            RenameAction::Ignore
+        );
+        assert_eq!(titles.custom_title(), Some("Автоматизация 0.8.0"));
+    }
+
+    #[test]
+    fn gemini_draft_rename_persists_once_ready_delivers_session_id() {
+        let mut titles = TitleState::default();
+        assert_eq!(
+            titles.plan_rename("Flow Design", false, false, true, None),
+            RenameAction::ApplyCustom {
+                title: "Flow Design".into(),
+                persist_id: None,
+            }
+        );
+        assert_eq!(
+            titles.on_ready(false, Some("uuid-from-agy")),
+            ReadyTitleAction::PersistCustom {
+                id: "uuid-from-agy".into(),
+                title: "Flow Design".into(),
+            }
+        );
+        // Custom title remains active after Ready so subsequent `session_info_update` is ignored.
+        assert_eq!(titles.custom_title(), Some("Flow Design"));
+        assert!(titles.should_ignore_agent_title(false));
+    }
+
+    #[test]
+    fn claude_native_rename_and_draft_queue_behavior() {
+        let mut titles = TitleState::default();
+        // Connected Claude session sends rename natively; backend TitleUpdated is always accepted.
+        assert_eq!(
+            titles.plan_rename("Sprint 42", true, true, false, Some("c-1")),
+            RenameAction::SendNative("Sprint 42".into())
+        );
+        assert!(!titles.should_ignore_agent_title(true));
+
+        // Draft Claude session (not yet started) queues pending_native without spawning backend.
+        let mut draft = TitleState::default();
+        assert_eq!(
+            draft.plan_rename("Draft Task", true, false, true, Some("c-draft")),
+            RenameAction::QueueNative {
+                title: "Draft Task".into(),
+                start_backend: false,
+            }
+        );
+        // While pending_native is queued, stale TitleUpdated won't flicker the title.
+        assert!(draft.should_ignore_agent_title(true));
+        // On Ready, pending_native is flushed to conn.rename and subsequent TitleUpdated is allowed.
+        assert_eq!(
+            draft.on_ready(true, Some("c-draft")),
+            ReadyTitleAction::SendNative("Draft Task".into())
+        );
+        assert!(!draft.should_ignore_agent_title(true));
+
+        // Resumed/exited Claude session (non-draft, disconnected) starts backend to persist rename.
+        let mut resumed = TitleState::default();
+        assert_eq!(
+            resumed.plan_rename("Renamed Resumed", true, false, false, Some("c-old")),
+            RenameAction::QueueNative {
+                title: "Renamed Resumed".into(),
+                start_backend: true,
+            }
+        );
+    }
+
+    #[test]
+    fn switch_agent_preserves_draft_title_in_both_directions() {
+        // Rename while draft is Claude, then switch to Gemini.
+        let mut titles = TitleState::default();
+        titles.plan_rename("My Feature", true, false, true, Some("c-1"));
+        assert_eq!(titles.switch_agent(false).as_deref(), Some("My Feature"));
+        assert_eq!(titles.custom_title(), Some("My Feature"));
+        assert_eq!(
+            titles.on_ready(false, Some("g-1")),
+            ReadyTitleAction::PersistCustom {
+                id: "g-1".into(),
+                title: "My Feature".into(),
+            }
+        );
+
+        // Rename while draft is Gemini, then switch to Claude.
+        let mut titles = TitleState::default();
+        titles.plan_rename("Another Feature", false, false, true, None);
+        assert_eq!(
+            titles.switch_agent(true).as_deref(),
+            Some("Another Feature")
+        );
+        assert_eq!(titles.custom_title(), None);
+        assert_eq!(
+            titles.on_ready(true, Some("c-2")),
+            ReadyTitleAction::SendNative("Another Feature".into())
+        );
     }
 }
