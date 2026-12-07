@@ -122,6 +122,13 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("From {0} to {1}", "От {0} до {1}"),
     ("At least {0}", "Не меньше {0}"),
     ("At most {0}", "Не больше {0}"),
+    ("Agent tools", "Инструменты агентов"),
+    (
+        "Ask for confirmation in the chat before the agent performs an action.",
+        "Спрашивать подтверждение в чате перед тем, как агент выполнит действие.",
+    ),
+    ("Ask before acting", "Спрашивать перед действием"),
+    ("Runs without confirmation", "Выполняется без подтверждения"),
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[

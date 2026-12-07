@@ -1860,6 +1860,119 @@ impl PluginSettingsPage {
                 ),
             )
     }
+    /// A `write` tool's confirmation switch (kept by Flux, not the plugin).
+    fn set_tool_confirm(&mut self, tool: &str, confirm: bool, cx: &mut Context<Self>) {
+        settings::set_confirm_plugin_tool(&self.plugin, tool, confirm, cx);
+        cx.notify();
+    }
+
+    /// Flux's own section for a plugin's `write` agent tools: one switch per tool, asking for
+    /// confirmation in the chat by default.
+    fn render_tool_confirmations(
+        &self,
+        has_above: bool,
+        ui: UiColors,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let Some(entry) = &self.entry else {
+            return Vec::new();
+        };
+        let write_tools: Vec<_> = entry
+            .manifest
+            .tools
+            .iter()
+            .filter(|tool| tool.write)
+            .collect();
+        if write_tools.is_empty() {
+            return Vec::new();
+        }
+        let mut out: Vec<AnyElement> = Vec::with_capacity(write_tools.len() + 1);
+        out.push(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .when(has_above, |section| section.pt_2())
+                .child(ui::section_label(tr("Agent tools"), ui))
+                .child(
+                    div()
+                        .text_size(px(theme::TEXT_SM))
+                        .text_color(ui.dim)
+                        .child(tr(
+                            "Ask for confirmation in the chat before the agent performs an action.",
+                        )),
+                )
+                .into_any_element(),
+        );
+        for (idx, tool) in write_tools.into_iter().enumerate() {
+            let confirm = settings::confirm_plugin_tool(&self.plugin, &tool.name, cx);
+            let title = self.tr(&tool.title, cx);
+            let name_for_toggle = tool.name.clone();
+            let name_for_reset = tool.name.clone();
+            let reset = (!confirm).then(|| {
+                div()
+                    .id(SharedString::from(format!("plugin-tool-reset-{idx}")))
+                    .flex_none()
+                    .text_size(px(theme::TEXT_SM))
+                    .text_color(ui.accent_text)
+                    .cursor_pointer()
+                    .hover(|style| style.underline())
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.set_tool_confirm(&name_for_reset, true, cx);
+                    }))
+                    .child(tr("Reset"))
+            });
+            let subtitle = if confirm {
+                div()
+                    .text_size(px(theme::TEXT_SM))
+                    .text_color(ui.dim)
+                    .child(tr("Ask before acting"))
+            } else {
+                div()
+                    .text_size(px(theme::TEXT_SM))
+                    .text_color(ui.warning)
+                    .child(tr("Runs without confirmation"))
+            };
+            let caption = div()
+                .flex()
+                .flex_col()
+                .gap_0p5()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(div().flex_1().min_w_0().child(title))
+                        .children(reset),
+                )
+                .child(subtitle);
+            out.push(
+                div()
+                    .id(SharedString::from(format!("plugin-tool-confirm-{idx}")))
+                    .p_3()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .rounded(px(ui::RADIUS_MD))
+                    .border_1()
+                    .border_color(ui.island_border)
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.set_tool_confirm(&name_for_toggle, !confirm, cx);
+                    }))
+                    .child(div().flex_1().min_w_0().child(caption))
+                    .child(ui::switch(
+                        SharedString::from(format!("plugin-tool-confirm-switch-{idx}")),
+                        confirm,
+                        ui,
+                    ))
+                    .into_any_element(),
+            );
+        }
+        out
+    }
 }
 
 impl Render for PluginSettingsPage {
@@ -1918,6 +2031,8 @@ impl Render for PluginSettingsPage {
         }
         let blocks = self.blocks(cx);
         let has_blocks = !blocks.is_empty();
+        let tool_confirmations =
+            self.render_tool_confirmations(!fields.is_empty() || has_blocks, ui, cx);
         let page = cx.entity().downgrade();
         let handle = window.window_handle();
         OPEN_PAGE.with(|open| *open.borrow_mut() = Some((page, handle)));
@@ -1960,14 +2075,18 @@ impl Render for PluginSettingsPage {
                     .child(ui::section_label(title, ui))
                     .child(view)
             }))
-            .when(fields.is_empty() && !has_blocks, |page| {
-                page.child(
-                    div()
-                        .text_color(ui.dim)
-                        .child(tr("The plugin has no settings.")),
-                )
-            })
+            .when(
+                fields.is_empty() && !has_blocks && tool_confirmations.is_empty(),
+                |page| {
+                    page.child(
+                        div()
+                            .text_color(ui.dim)
+                            .child(tr("The plugin has no settings.")),
+                    )
+                },
+            )
             .children(fields)
+            .children(tool_confirmations)
     }
 }
 

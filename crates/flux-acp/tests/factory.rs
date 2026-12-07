@@ -435,6 +435,102 @@ fn mcp_bridge_roundtrip_auto_approves_read_only_and_prompts_write() {
     conn.close();
 }
 
+#[test]
+fn mcp_bridge_auto_approves_self_confirm_write_tool() {
+    let dir = tempfile::tempdir().unwrap();
+    let state_dir = dir.path().join("state");
+    let factory = factory_with_fake_bridge();
+    let (settings, extra_env) = settings_for(&state_dir);
+
+    let (conn, mut rx) = factory
+        .start_session(SessionStartOptions {
+            cwd: dir.path().to_path_buf(),
+            effort: Some("low".into()),
+            mcp_tools: vec![
+                ToolSpec {
+                    name: "get_diagnostics".into(),
+                    title: "Get Diagnostics".into(),
+                    description: "Reads LSP diagnostics.".into(),
+                    input_schema: json!({"type": "object", "properties": {}}),
+                    read_only: true,
+                    self_confirm: false,
+                },
+                ToolSpec {
+                    name: "write_note".into(),
+                    title: "Write Note".into(),
+                    description: "Writes a note (confirmed or auto-confirmed by Flux).".into(),
+                    input_schema: json!({"type": "object", "properties": {"text": {"type": "string"}}}),
+                    read_only: false,
+                    self_confirm: true,
+                },
+            ],
+            settings,
+            extra_env,
+            ..SessionStartOptions::default()
+        })
+        .expect("start session with self-confirm write tool");
+    let mut session = Session::new("gemini".into(), dir.path().to_path_buf());
+
+    conn.send(UserInput {
+        text: "call-mcp".into(),
+        ..UserInput::default()
+    })
+    .unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut saw_ro_call = false;
+    let mut saw_wr_call = false;
+
+    loop {
+        match rx.try_recv() {
+            Ok(AgentEvent::McpToolCall {
+                request_id,
+                tool,
+                arguments,
+                ..
+            }) => {
+                if tool == "get_diagnostics" {
+                    saw_ro_call = true;
+                    conn.answer_tool(&request_id, ToolOutput::text("0 errors"))
+                        .unwrap();
+                } else if tool == "write_note" {
+                    assert_eq!(arguments["text"], "hi");
+                    saw_wr_call = true;
+                    conn.answer_tool(&request_id, ToolOutput::text("saved:hi"))
+                        .unwrap();
+                }
+            }
+            Ok(AgentEvent::PendingRequest(pending)) => {
+                panic!(
+                    "self_confirm write tool must not raise an ACP permission prompt: {:?}",
+                    pending.tool
+                );
+            }
+            Ok(AgentEvent::Idle) => {
+                session.apply_event(AgentEvent::Idle);
+                break;
+            }
+            Ok(ev) => {
+                session.apply_event(ev);
+            }
+            Err(_) => {
+                assert!(
+                    Instant::now() < deadline,
+                    "timed out in self-confirm MCP bridge test"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
+
+    assert!(saw_ro_call);
+    assert!(saw_wr_call);
+    let text = last_text(&session);
+    assert!(text.contains("RO:0 errors"), "got: {text}");
+    assert!(text.contains("WR:saved:hi"), "got: {text}");
+    conn.close();
+}
+
 /// Bypass is Flux's own mode: the process still asks (Flux approves), so leaving Bypass asks the
 /// user again. Only the agent's "Skip permission prompts" setting makes the process skip them.
 #[test]

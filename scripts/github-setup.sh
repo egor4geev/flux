@@ -17,6 +17,8 @@
 #   check's workflow is on main, a pull request could wait for the check forever: then main's
 #   ruleset is set without that check, and the script asks to run it again once the first pull
 #   request into main is merged.
+# - The repository Actions policies of .github/actions-policies/*.json, created or updated by name
+#   (e.g. allowing pull_request_target for .github/workflows/pr-source.yml).
 #
 # Needs gh, logged in as an admin of the repository (the repo scope), and jq.
 set -euo pipefail
@@ -192,6 +194,48 @@ for file in "$ROOT"/.github/rulesets/*.json; do
         change "update it (ruleset $id)" gh api -X PUT "repos/$REPO/rulesets/$id" --input - <<<"$ruleset"
     fi
 done
+
+# --- Actions policies ---
+current_policy() { # $1: the policy's JSON from GitHub, $2: the file's JSON
+    jq -n --argjson current "$1" --argjson wanted "$2" '{
+        enforcement: $current.enforcement,
+        conditions: $current.conditions,
+        rules: [($current.rules // [])[] as $rule
+            | ($wanted.rules | map(select(.type == $rule.type)) | first) as $want
+            | {type: $rule.type}
+            + (if $want.parameters then {parameters: ($rule.parameters // {}
+                | with_entries(select(.key as $key | $want.parameters | has($key))))} else {} end)]
+            | sort_by(.type)
+    }'
+}
+wanted_policy() { # $1: the file's JSON
+    jq '{enforcement, conditions,
+        rules: [.rules[] | {type} + (if .parameters then {parameters} else {} end)] | sort_by(.type)}' \
+        <<<"$1"
+}
+
+if compgen -G "$ROOT/.github/actions-policies/*.json" >/dev/null; then
+    POLICY_API_VERSION="X-GitHub-Api-Version: 2026-03-10"
+    existing_policies=$(gh api -H "$POLICY_API_VERSION" "repos/$REPO/actions/policies?per_page=100" --jq '.policies[]? | {id, name}' | jq -s .)
+    for file in "$ROOT"/.github/actions-policies/*.json; do
+        policy=$(jq . "$file")
+        name=$(jq -r .name <<<"$policy")
+        echo "Actions policy \"$name\" (${file#"$ROOT"/})"
+        id=$(jq -r --arg name "$name" 'map(select(.name == $name)) | first | .id // empty' <<<"$existing_policies")
+        if [ -z "$id" ]; then
+            change "create it" gh api -H "$POLICY_API_VERSION" -X POST "repos/$REPO/actions/policies" --input - <<<"$policy"
+            continue
+        fi
+        now=$(current_policy "$(gh api -H "$POLICY_API_VERSION" "repos/$REPO/actions/policies/$id")" "$policy" | jq -S .)
+        want=$(wanted_policy "$policy" | jq -S .)
+        if [ "$now" = "$want" ]; then
+            echo "  as it should be"
+        else
+            diff <(echo "$now") <(echo "$want") | sed 's/^/  /' || true
+            change "update it (policy $id)" gh api -H "$POLICY_API_VERSION" -X PATCH "repos/$REPO/actions/policies/$id" --input - <<<"$policy"
+        fi
+    done
+fi
 
 if [ "$changes" -eq 0 ]; then
     echo "Nothing to change."

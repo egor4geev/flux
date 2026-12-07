@@ -1133,6 +1133,10 @@ title in the plugin from `agents::default()` instead.
   session in the Agents console regardless of agent; Flux delivers `Event::AgentAction((session, id))`.
 - `[[tools]]` (including `write = true` confirmation cards via `tools::confirm`) work across every
   agent that supports Flux MCP tools (both Claude Code and Gemini/ACP, without double-prompting).
+  Each `write = true` tool gets a confirmation toggle in Settings → `<Plugin>` → **Agent tools**
+  (asking by default); when the user turns it off, Flux replies to `tools::confirm` immediately
+  with `ConfirmChoice::Confirmed` without showing a card, so tool descriptions should not promise
+  a card is always shown.
 
 ### Multi-agent remote work (`agent-remote`) and `tasks`
 
