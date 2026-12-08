@@ -133,7 +133,7 @@ fn build_telegram_responder(id: FlowId, candidates: Vec<AgentCandidate>) -> Flow
                 id: NodeId::from("trigger"),
                 title: tr("Telegram Trigger").to_string(),
                 description: tr("Fires when someone mentions you or writes a message").to_string(),
-                position: LayoutPoint { x: 40.0, y: 120.0 },
+                position: LayoutPoint { x: 40.0, y: 108.0 },
                 kind: NodeKind::Trigger(TriggerConfig {
                     plugin_id: "flux.fluxgram".into(),
                     trigger_id: "mention".into(),
@@ -151,7 +151,7 @@ fn build_telegram_responder(id: FlowId, candidates: Vec<AgentCandidate>) -> Flow
                 id: NodeId::from("guard"),
                 title: tr("Anti-loop & Quiet Hours").to_string(),
                 description: tr("Limits reply frequency and pauses during quiet hours").to_string(),
-                position: LayoutPoint { x: 300.0, y: 120.0 },
+                position: LayoutPoint { x: 344.0, y: 108.0 },
                 kind: NodeKind::Guard(GuardConfig {
                     allow_targets: Vec::new(),
                     deny_targets: Vec::new(),
@@ -166,7 +166,7 @@ fn build_telegram_responder(id: FlowId, candidates: Vec<AgentCandidate>) -> Flow
                 title: tr("Limits and country").to_string(),
                 description: tr("Picks an available agent while keeping quota in reserve")
                     .to_string(),
-                position: LayoutPoint { x: 560.0, y: 120.0 },
+                position: LayoutPoint { x: 648.0, y: 82.0 },
                 kind: NodeKind::QuotaRouter(QuotaRouterConfig {
                     agents: candidates,
                     work_kind: WorkKind::Chat,
@@ -181,7 +181,7 @@ fn build_telegram_responder(id: FlowId, candidates: Vec<AgentCandidate>) -> Flow
                 id: NodeId::from("agent"),
                 title: tr("Draft Reply").to_string(),
                 description: tr("Reads the message and composes a helpful draft reply").to_string(),
-                position: LayoutPoint { x: 820.0, y: 120.0 },
+                position: LayoutPoint { x: 968.0, y: 92.0 },
                 kind: NodeKind::Agent(AgentNodeConfig {
                     agent: AgentSelection::FromRouter,
                     sandbox: SandboxProfile::ReadOnly,
@@ -207,7 +207,7 @@ fn build_telegram_responder(id: FlowId, candidates: Vec<AgentCandidate>) -> Flow
                 title: tr("Approve Reply").to_string(),
                 description: tr("Wait for confirmation in Flux or remote bot before sending")
                     .to_string(),
-                position: LayoutPoint { x: 1080.0, y: 120.0 },
+                position: LayoutPoint { x: 1272.0, y: 108.0 },
                 kind: NodeKind::Approval(ApprovalConfig {
                     mode: ApprovalMode::RequireApproval,
                     title_template: tr("Reply in {{trigger.chat_title}}").into(),
@@ -222,7 +222,7 @@ fn build_telegram_responder(id: FlowId, candidates: Vec<AgentCandidate>) -> Flow
                 title: tr("Send Telegram Message").to_string(),
                 description: tr("Delivers the approved reply back to the originating chat")
                     .to_string(),
-                position: LayoutPoint { x: 1340.0, y: 120.0 },
+                position: LayoutPoint { x: 1576.0, y: 118.0 },
                 kind: NodeKind::PluginAction(PluginActionConfig {
                     plugin_id: "flux.fluxgram".into(),
                     tool_name: "send_message".into(),
@@ -253,19 +253,19 @@ fn build_telegram_responder(id: FlowId, candidates: Vec<AgentCandidate>) -> Flow
                 id: "z-input".into(),
                 title: tr("Triggers & Limits").to_string(),
                 tone: ZoneTone::Input,
-                x: 20.0,
-                y: 80.0,
-                width: 780.0,
-                height: 220.0,
+                x: 18.0,
+                y: 40.0,
+                width: 908.0,
+                height: 312.0,
             },
             Zone {
                 id: "z-approval".into(),
                 title: tr("Approval").to_string(),
                 tone: ZoneTone::Approval,
-                x: 1040.0,
-                y: 80.0,
-                width: 560.0,
-                height: 220.0,
+                x: 946.0,
+                y: 40.0,
+                width: 908.0,
+                height: 312.0,
             },
         ],
         metadata: HashMap::from([("template".into(), json!("telegram_responder"))]),
@@ -307,7 +307,7 @@ fn build_tracker_summon(
                 id: NodeId::from("trigger"),
                 title: tr("Tracker Trigger").to_string(),
                 description: tr("Fires when you are summoned or assigned on a task").to_string(),
-                position: LayoutPoint { x: 40.0, y: 120.0 },
+                position: LayoutPoint { x: 40.0, y: 108.0 },
                 kind: NodeKind::Trigger(TriggerConfig {
                     plugin_id: "flux.yandex".into(),
                     trigger_id: "summoned".into(),
@@ -323,7 +323,7 @@ fn build_tracker_summon(
                 id: NodeId::from("guard"),
                 title: tr("Anti-loop & Quiet Hours").to_string(),
                 description: tr("Limits automated replies per task").to_string(),
-                position: LayoutPoint { x: 300.0, y: 120.0 },
+                position: LayoutPoint { x: 344.0, y: 108.0 },
                 kind: NodeKind::Guard(GuardConfig {
                     allow_targets: Vec::new(),
                     deny_targets: Vec::new(),
@@ -338,7 +338,7 @@ fn build_tracker_summon(
                 title: tr("Limits and country").to_string(),
                 description: tr("Picks an available agent while keeping quota in reserve")
                     .to_string(),
-                position: LayoutPoint { x: 560.0, y: 120.0 },
+                position: LayoutPoint { x: 648.0, y: 82.0 },
                 kind: NodeKind::QuotaRouter(QuotaRouterConfig {
                     agents: candidates,
                     work_kind: WorkKind::Chat,
@@ -353,7 +353,7 @@ fn build_tracker_summon(
                 id: NodeId::from("agent"),
                 title: tr("Analyze & Draft Comment").to_string(),
                 description: tr("Analyzes the task and prepares a comment draft").to_string(),
-                position: LayoutPoint { x: 820.0, y: 120.0 },
+                position: LayoutPoint { x: 968.0, y: 92.0 },
                 kind: NodeKind::Agent(AgentNodeConfig {
                     agent: AgentSelection::FromRouter,
                     sandbox: SandboxProfile::ReadOnly,
@@ -379,7 +379,7 @@ fn build_tracker_summon(
                 title: tr("Approve Comment").to_string(),
                 description: tr("Wait for confirmation before posting to Yandex Tracker")
                     .to_string(),
-                position: LayoutPoint { x: 1080.0, y: 120.0 },
+                position: LayoutPoint { x: 1272.0, y: 108.0 },
                 kind: NodeKind::Approval(ApprovalConfig {
                     mode: ApprovalMode::RequireApproval,
                     title_template: tr("Comment on {{trigger.key}}").into(),
@@ -393,7 +393,7 @@ fn build_tracker_summon(
                 id: NodeId::from("comment"),
                 title: tr("Post Tracker Comment").to_string(),
                 description: tr("Adds the approved comment to the originating task").to_string(),
-                position: LayoutPoint { x: 1340.0, y: 120.0 },
+                position: LayoutPoint { x: 1576.0, y: 118.0 },
                 kind: NodeKind::PluginAction(PluginActionConfig {
                     plugin_id: "flux.yandex".into(),
                     tool_name: "add_comment".into(),
@@ -426,19 +426,19 @@ fn build_tracker_summon(
                 id: "z-input".into(),
                 title: tr("Triggers & Limits").to_string(),
                 tone: ZoneTone::Input,
-                x: 20.0,
-                y: 80.0,
-                width: 780.0,
-                height: 220.0,
+                x: 18.0,
+                y: 40.0,
+                width: 908.0,
+                height: 312.0,
             },
             Zone {
                 id: "z-approval".into(),
                 title: tr("Approval").to_string(),
                 tone: ZoneTone::Approval,
-                x: 1040.0,
-                y: 80.0,
-                width: 560.0,
-                height: 220.0,
+                x: 946.0,
+                y: 40.0,
+                width: 908.0,
+                height: 312.0,
             },
         ],
         metadata: HashMap::from([("template".into(), json!("tracker_summon"))]),

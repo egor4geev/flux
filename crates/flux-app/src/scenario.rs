@@ -1179,6 +1179,88 @@ fn flows_step(cmd: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration
             println!("FLOWS status {line}");
             return STEP_PAUSE;
         }
+        "dry-run" => {
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, _, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_dry_run(cx));
+                })
+            });
+            println!("FLOWS dry-run -> triggered");
+            return STEP_PAUSE * 4;
+        }
+        "highlight-run" => {
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, _, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_highlight_latest_run(cx));
+                })
+            });
+            println!("FLOWS highlight-run -> ok");
+            return STEP_PAUSE * 2;
+        }
+        "fit" => {
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, _, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_fit(cx));
+                })
+            });
+            println!("FLOWS fit -> ok");
+            return STEP_PAUSE;
+        }
+        other if other.starts_with("select-node:") => {
+            let rest = &other["select-node:".len()..];
+            let (node_id, tab) = rest.split_once(':').unwrap_or((rest, "settings"));
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, _, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_select_node(node_id, tab, cx));
+                })
+            });
+            println!("FLOWS select-node {node_id}:{tab} -> ok");
+            return STEP_PAUSE * 2;
+        }
+        other if other.starts_with("left:") => {
+            let arg = &other["left:".len()..];
+            let (open, tab) = match arg {
+                "close" => (false, None),
+                "open" => (true, None),
+                "blocks" => (true, Some("blocks")),
+                "flows" => (true, Some("flows")),
+                _ => (true, None),
+            };
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, _, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_set_left(open, tab, cx));
+                })
+            });
+            println!("FLOWS left:{arg} -> ok");
+            return STEP_PAUSE;
+        }
+        other if other.starts_with("pulse:") => {
+            let open = &other["pulse:".len()..] == "open";
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, _, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_set_pulse(open, cx));
+                })
+            });
+            println!("FLOWS pulse:{open} -> ok");
+            return STEP_PAUSE;
+        }
+        other if other.starts_with("zoom:") => {
+            let factor = other["zoom:".len()..].parse::<f32>().unwrap_or(1.0);
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, _, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_zoom(factor, cx));
+                })
+            });
+            println!("FLOWS zoom:{factor} -> ok");
+            return STEP_PAUSE;
+        }
         other => println!("FLOWS unknown:{other}"),
     }
     STEP_PAUSE

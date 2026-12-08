@@ -368,6 +368,7 @@ impl FlowEngine {
         state
             .io_history
             .iter()
+            .rev()
             .find(|snap| &snap.run_id == run_id)
             .cloned()
     }
@@ -3596,8 +3597,24 @@ impl FlowEngine {
         }
     }
 
-    fn record_io_snapshot(&self, snap: RunIoSnapshot) {
+    fn record_io_snapshot(&self, mut snap: RunIoSnapshot) {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(pos) = state
+            .io_history
+            .iter()
+            .position(|existing| existing.run_id == snap.run_id)
+            && let Some(prev) = state.io_history.remove(pos)
+        {
+            let mut merged = prev.steps;
+            for step in snap.steps {
+                if let Some(slot) = merged.iter_mut().find(|s| s.node_id == step.node_id) {
+                    *slot = step;
+                } else {
+                    merged.push(step);
+                }
+            }
+            snap.steps = merged;
+        }
         let cap = self.config.max_io_history.max(1);
         while state.io_history.len() >= cap {
             state.io_history.pop_front();

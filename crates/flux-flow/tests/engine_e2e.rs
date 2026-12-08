@@ -3293,3 +3293,69 @@ fn non_reuse_agent_node_closes_session_immediately_after_run() {
     );
     assert_eq!(closed[0].0, "claude");
 }
+
+#[test]
+fn run_io_merges_pre_and_post_approval_steps() {
+    let rig = TestRig::new(1_070_000);
+    let engine = rig.open_engine();
+    let flow = base_flow(
+        "io-merge-flow",
+        FlowScope::Global,
+        vec![
+            tg_trigger("t1", PausePolicy::QueueAndRun),
+            agent_node(
+                "ag",
+                AgentSelection::Specific {
+                    agent_id: "claude".into(),
+                },
+                SandboxProfile::ReadOnly,
+                false,
+            ),
+            Node {
+                id: NodeId::from("ap"),
+                title: "Approve".into(),
+                description: String::new(),
+                position: LayoutPoint::default(),
+                kind: NodeKind::Approval(ApprovalConfig {
+                    mode: ApprovalMode::RequireApproval,
+                    title_template: "Send?".into(),
+                    channel_template: "TG".into(),
+                    target_template: "{{trigger.chat_id}}".into(),
+                    body_template: "{{last.text}}".into(),
+                    allow_edit: true,
+                }),
+            },
+            send_tg_node("send_ok", ApprovalMode::RequireApproval),
+        ],
+        vec![
+            edge("e1", "t1", "out", "ag"),
+            edge("e2", "ag", "done", "ap"),
+            edge("e3", "ap", "approved", "send_ok"),
+        ],
+    );
+    engine.save_flow(flow).unwrap();
+
+    let out = engine.ingest_event(telegram_event("io-1", 1_070_000, "acc1:1", "hello"));
+    let run_id = match &out[0].1 {
+        IngestOutcome::Started(id) => id.clone(),
+        other => panic!("expected Started, got {other:?}"),
+    };
+
+    // While awaiting approval, pre-approval steps must already be visible in RAM I/O.
+    let pre = engine.run_io(&run_id).expect("pre-approval I/O snapshot");
+    assert!(pre.steps.iter().any(|s| s.node_id == NodeId::from("t1")));
+    assert!(pre.steps.iter().any(|s| s.node_id == NodeId::from("ag")));
+
+    let approval_id = engine.snapshot().pending_approvals[0].approval_id.clone();
+    engine
+        .resolve_approval(&approval_id, ApprovalResolution::Approve)
+        .unwrap();
+
+    // After resuming and completing, BOTH pre-approval and post-approval steps must remain.
+    let merged = engine.run_io(&run_id).expect("post-approval I/O snapshot");
+    let ids: Vec<&str> = merged.steps.iter().map(|s| s.node_id.as_str()).collect();
+    assert!(
+        ids.contains(&"t1") && ids.contains(&"ag") && ids.contains(&"send_ok"),
+        "expected merged pre- and post-approval steps, got {ids:?}"
+    );
+}

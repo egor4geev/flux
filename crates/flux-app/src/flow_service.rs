@@ -13,13 +13,15 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[cfg(feature = "scenario")]
 use flux_agent::AgentId;
-use flux_agent::{EntryKind, ModeRole, SessionStartOptions, UserInput, find_mode_by_role};
+use flux_agent::{
+    Activity, EntryKind, ModeRole, SessionStartOptions, Status, UserInput, find_mode_by_role,
+};
 use flux_flow::{
     AgentRunRequest, AgentRunResult, ApprovalMode, ApprovalResolution, ApprovalSummary,
-    DigestReason, DryRunOptions, DryRunReport, EngineConfig, EngineSnapshot, EventSource, Flow,
-    FlowEngine, FlowId, FlowNotification, FlowService, FlowStorage, NodeKind,
-    NotificationKind as FlowNoticeKind, PauseReason, RegionVerdict, RunId, RunLogEntry, TraceEvent,
-    TriggerEvent,
+    DigestReason, DryRunOptions, DryRunReport, EdgeId, EngineConfig, EngineSnapshot, EventSource,
+    Flow, FlowEngine, FlowId, FlowNotification, FlowService, FlowStorage, NodeId, NodeKind,
+    NotificationKind as FlowNoticeKind, PauseReason, RegionVerdict, RunId, RunIoSnapshot,
+    RunLogEntry, RunStatus, TraceEvent, TriggerEvent,
 };
 use flux_plugin::automation::{
     self as plugin_auto, ApprovalAction, ApprovalItem, AutomationCall, AutomationEvent,
@@ -48,6 +50,8 @@ use crate::workspace::Workspace;
 
 /// Maximum number of recent sanitized run-log entries cached for the Pulse "Runs" tab.
 const MAX_CACHED_RUNS: usize = 80;
+/// Maximum number of in-memory step I/O snapshots cached for the Inspector's "Data" tab.
+const MAX_CACHED_IO: usize = 40;
 /// Maximum number of shut-down completed flow session transcripts kept for "Chat ↗" inspection.
 const MAX_COMPLETED_SESSIONS: usize = 20;
 /// Maximum age before proactively refreshing subscription limits for an agent.
@@ -57,10 +61,45 @@ struct GlobalFlows(Entity<FlowsModel>);
 
 impl Global for GlobalFlows {}
 
+/// Per-node live execution state shown as badges and rings on the visual canvas.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum LiveNodeState {
+    Running,
+    Done { duration_ms: u64 },
+    WaitingApproval,
+    Rejected,
+    Failed,
+}
+
+/// Live or most-recent run trace for a single flow (kept in RAM for canvas highlighting).
+#[derive(Debug, Clone)]
+pub(crate) struct LiveFlowTrace {
+    pub run_id: RunId,
+    pub dry_run: bool,
+    pub running: bool,
+    pub selected_agent: Option<String>,
+    pub status: Option<RunStatus>,
+    pub node_states: HashMap<NodeId, LiveNodeState>,
+    pub traversed_edges: HashSet<EdgeId>,
+}
+
+/// Live activity summary shown inside an Agent node on the canvas.
+#[derive(Debug, Clone)]
+pub(crate) struct ActiveNodeActivity {
+    pub agent_id: String,
+    pub session_id: Option<String>,
+    pub label: String,
+    pub working: bool,
+}
+
 struct ActiveAgentRun {
+    flow_id: FlowId,
+    node_id: NodeId,
+    agent_id: String,
     session: Entity<ClaudeSession>,
     branches: Vec<String>,
     max_turns: u32,
+    last_activity: Option<(bool, String, Option<String>)>,
     reply: Option<Sender<Result<AgentRunResult, String>>>,
     _sub: Subscription,
 }
@@ -73,6 +112,8 @@ pub(crate) struct FlowsModel {
     recent_runs: Vec<RunLogEntry>,
     dry_runs: HashMap<FlowId, DryRunReport>,
     dry_run_busy: HashSet<FlowId>,
+    live_traces: HashMap<FlowId, LiveFlowTrace>,
+    run_io_cache: VecDeque<RunIoSnapshot>,
     last_error: Option<String>,
     ready: bool,
     /// Live flow-owned `ClaudeSession`s keyed by `(agent_id, session_id)` for reuse & reaping.
@@ -124,6 +165,58 @@ impl FlowsModel {
         self.dry_run_busy.contains(flow_id)
     }
 
+    pub fn live_trace(&self, flow_id: &FlowId) -> Option<&LiveFlowTrace> {
+        self.live_traces.get(flow_id)
+    }
+
+    pub fn clear_live_trace(&mut self, flow_id: &FlowId, cx: &mut Context<Self>) {
+        let mut changed = false;
+        if let Some(trace) = self.live_traces.get(flow_id)
+            && !trace.running
+        {
+            self.live_traces.remove(flow_id);
+            changed = true;
+        }
+        if self.dry_runs.remove(flow_id).is_some() {
+            changed = true;
+        }
+        if changed {
+            cx.notify();
+        }
+    }
+
+    pub fn run_io_for(&self, run_id: &RunId) -> Option<RunIoSnapshot> {
+        if let Some(cached) = self
+            .run_io_cache
+            .iter()
+            .rev()
+            .find(|snap| &snap.run_id == run_id)
+        {
+            return Some(cached.clone());
+        }
+        self.engine().and_then(|e| e.run_io(run_id))
+    }
+
+    /// Returns live activity for an executing Agent node on `flow_id`, if any.
+    pub fn active_node_activity(
+        &self,
+        flow_id: &FlowId,
+        node_id: &NodeId,
+        cx: &App,
+    ) -> Option<ActiveNodeActivity> {
+        let active = self
+            .active_agent_runs
+            .values()
+            .find(|r| &r.flow_id == flow_id && &r.node_id == node_id)?;
+        let (working, label, session_id) = compute_session_activity(active.session.read(cx));
+        Some(ActiveNodeActivity {
+            agent_id: active.agent_id.clone(),
+            session_id,
+            label,
+            working,
+        })
+    }
+
     pub fn last_error(&self) -> Option<&str> {
         self.last_error.as_deref()
     }
@@ -169,6 +262,7 @@ impl FlowsModel {
             return;
         };
         self.dry_runs.remove(&flow_id);
+        self.live_traces.remove(&flow_id);
         let task = cx.background_spawn(async move {
             engine.delete_flow(&flow_id)?;
             Ok::<_, String>((engine.snapshot(), engine.active_trigger_subscriptions()))
@@ -217,8 +311,24 @@ impl FlowsModel {
         if let Some(service) = &self.service {
             service.post_set_kill_switch(active);
         }
-        if self.snapshot.kill_switch != active {
-            self.snapshot.kill_switch = active;
+        let mut changed = self.snapshot.kill_switch != active;
+        self.snapshot.kill_switch = active;
+        if active {
+            for trace in self.live_traces.values_mut() {
+                if trace.running {
+                    trace.running = false;
+                    changed = true;
+                }
+                let before = trace.node_states.len();
+                trace
+                    .node_states
+                    .retain(|_, st| !matches!(st, LiveNodeState::Running));
+                if trace.node_states.len() != before {
+                    changed = true;
+                }
+            }
+        }
+        if changed {
             cx.notify();
         }
     }
@@ -388,30 +498,212 @@ impl FlowsModel {
             self.snapshot = engine.snapshot();
         }
         match &event {
-            TraceEvent::ApprovalRequested {
-                approval,
-                dry_run: false,
+            TraceEvent::RunStarted {
+                run_id,
+                flow_id,
+                dry_run,
+                ..
             } => {
-                let item = to_plugin_approval(approval, &self.snapshot);
-                plugin_auto::broadcast(AutomationEvent::Approval(item));
+                // Never clobber an active real run's live trace with a concurrent Dry Run.
+                let protect_live_real = *dry_run
+                    && self
+                        .live_traces
+                        .get(flow_id)
+                        .is_some_and(|t| t.running && !t.dry_run);
+                if !protect_live_real {
+                    self.live_traces.insert(
+                        flow_id.clone(),
+                        LiveFlowTrace {
+                            run_id: run_id.clone(),
+                            dry_run: *dry_run,
+                            running: true,
+                            selected_agent: None,
+                            status: Some(RunStatus::Running),
+                            node_states: HashMap::new(),
+                            traversed_edges: HashSet::new(),
+                        },
+                    );
+                }
+                if !dry_run {
+                    plugin_auto::broadcast(AutomationEvent::Changed);
+                }
             }
-            TraceEvent::ApprovalResolved { approval_id, .. } => {
+            TraceEvent::NodeStarted {
+                run_id,
+                flow_id,
+                node_id,
+                ..
+            } => {
+                if let Some(trace) = self.live_traces.get_mut(flow_id)
+                    && &trace.run_id == run_id
+                {
+                    trace.running = true;
+                    trace.status = Some(RunStatus::Running);
+                    trace
+                        .node_states
+                        .insert(node_id.clone(), LiveNodeState::Running);
+                }
+            }
+            TraceEvent::NodeFinished {
+                run_id,
+                flow_id,
+                node_id,
+                duration_ms,
+                ..
+            } => {
+                if let Some(trace) = self.live_traces.get_mut(flow_id)
+                    && &trace.run_id == run_id
+                {
+                    trace.node_states.insert(
+                        node_id.clone(),
+                        LiveNodeState::Done {
+                            duration_ms: *duration_ms,
+                        },
+                    );
+                }
+            }
+            TraceEvent::EdgeTraversed {
+                run_id,
+                flow_id,
+                edge_id,
+                ..
+            } => {
+                if let Some(trace) = self.live_traces.get_mut(flow_id)
+                    && &trace.run_id == run_id
+                {
+                    trace.traversed_edges.insert(edge_id.clone());
+                }
+            }
+            TraceEvent::AgentSelected {
+                run_id,
+                flow_id,
+                agent_id,
+                ..
+            } => {
+                if let Some(trace) = self.live_traces.get_mut(flow_id)
+                    && &trace.run_id == run_id
+                {
+                    trace.selected_agent = Some(agent_id.clone());
+                }
+            }
+            TraceEvent::ApprovalRequested { approval, dry_run } => {
+                if let Some(trace) = self.live_traces.get_mut(&approval.flow_id)
+                    && trace.run_id == approval.run_id
+                {
+                    trace
+                        .node_states
+                        .insert(approval.node_id.clone(), LiveNodeState::WaitingApproval);
+                    trace.status = Some(RunStatus::WaitingApproval);
+                    trace.running = false;
+                }
+                if let Some(engine) = self.engine()
+                    && let Some(io) = engine.run_io(&approval.run_id)
+                {
+                    self.run_io_cache
+                        .retain(|existing| existing.run_id != approval.run_id);
+                    self.run_io_cache.push_back(io);
+                    while self.run_io_cache.len() > MAX_CACHED_IO {
+                        self.run_io_cache.pop_front();
+                    }
+                }
+                if !dry_run {
+                    let item = to_plugin_approval(approval, &self.snapshot);
+                    plugin_auto::broadcast(AutomationEvent::Approval(item));
+                }
+            }
+            TraceEvent::ApprovalResolved {
+                approval_id,
+                run_id,
+                flow_id,
+                approved,
+            } => {
+                if let Some(trace) = self.live_traces.get_mut(flow_id)
+                    && &trace.run_id == run_id
+                {
+                    for state in trace.node_states.values_mut() {
+                        if *state == LiveNodeState::WaitingApproval {
+                            *state = if *approved {
+                                LiveNodeState::Done { duration_ms: 0 }
+                            } else {
+                                LiveNodeState::Rejected
+                            };
+                        }
+                    }
+                    // Keep `running = false` until `NodeStarted` fires on actual resume, so a
+                    // resumed run queued behind concurrency/context limits never spins idle frames.
+                    if !*approved {
+                        trace.running = false;
+                        trace.status = Some(RunStatus::Rejected);
+                    }
+                }
                 plugin_auto::broadcast(AutomationEvent::ApprovalResolved(approval_id.clone()));
             }
-            TraceEvent::KillSwitchChanged { .. } => {
+            TraceEvent::KillSwitchChanged { active } => {
+                if *active {
+                    for trace in self.live_traces.values_mut() {
+                        trace.running = false;
+                        trace
+                            .node_states
+                            .retain(|_, st| !matches!(st, LiveNodeState::Running));
+                    }
+                }
                 if let Some(engine) = self.engine() {
                     let subs = engine.active_trigger_subscriptions();
                     sync_plugin_subscriptions(&subs, cx);
                 }
                 plugin_auto::broadcast(AutomationEvent::Changed);
             }
-            TraceEvent::RunFinished { dry_run: false, .. } => {
-                plugin_auto::broadcast(AutomationEvent::Changed);
-                self.refresh_recent_runs(cx);
+            TraceEvent::RunFinished {
+                run_id,
+                flow_id,
+                status,
+                dry_run,
+                ..
+            } => {
+                if let Some(trace) = self.live_traces.get_mut(flow_id)
+                    && &trace.run_id == run_id
+                {
+                    trace.running = false;
+                    trace.status = Some(status.clone());
+                    match status {
+                        RunStatus::Failed => {
+                            for state in trace.node_states.values_mut() {
+                                if *state == LiveNodeState::Running {
+                                    *state = LiveNodeState::Failed;
+                                }
+                            }
+                        }
+                        RunStatus::Rejected => {
+                            for state in trace.node_states.values_mut() {
+                                if *state == LiveNodeState::Running {
+                                    *state = LiveNodeState::Rejected;
+                                }
+                            }
+                        }
+                        _ => {
+                            // Clear any stale Running badges after Cancelled / Paused / Skipped.
+                            trace
+                                .node_states
+                                .retain(|_, st| !matches!(st, LiveNodeState::Running));
+                        }
+                    }
+                }
+                if let Some(engine) = self.engine()
+                    && let Some(io) = engine.run_io(run_id)
+                {
+                    self.run_io_cache
+                        .retain(|existing| &existing.run_id != run_id);
+                    self.run_io_cache.push_back(io);
+                    while self.run_io_cache.len() > MAX_CACHED_IO {
+                        self.run_io_cache.pop_front();
+                    }
+                }
+                if !dry_run {
+                    plugin_auto::broadcast(AutomationEvent::Changed);
+                    self.refresh_recent_runs(cx);
+                }
             }
-            TraceEvent::RunStarted { dry_run: false, .. }
-            | TraceEvent::EventQueued { .. }
-            | TraceEvent::DigestEntryAdded { .. } => {
+            TraceEvent::EventQueued { .. } | TraceEvent::DigestEntryAdded { .. } => {
                 plugin_auto::broadcast(AutomationEvent::Changed);
             }
             _ => {}
@@ -725,12 +1017,17 @@ impl FlowsModel {
         });
 
         let prompt = build_agent_prompt(&request.prompt, &request.branches);
+        let initial_activity = Some(compute_session_activity(session.read(cx)));
         self.active_agent_runs.insert(
             run_id.clone(),
             ActiveAgentRun {
+                flow_id: request.flow_id.clone(),
+                node_id: request.node_id.clone(),
+                agent_id: agent_id.clone(),
                 session: session.clone(),
                 branches: request.branches,
                 max_turns: request.max_turns,
+                last_activity: initial_activity,
                 reply: Some(reply),
                 _sub: sub,
             },
@@ -782,6 +1079,17 @@ impl FlowsModel {
                             "Agent exceeded maximum turns limit ({rounds} > {limit})."
                         )));
                     }
+                    cx.notify();
+                    return;
+                }
+                // Only notify observers (all Workspace windows) when the displayed activity
+                // label, working flag, or session id actually changes — never per streamed token.
+                let next_activity = compute_session_activity(session.read(cx));
+                if let Some(active) = self.active_agent_runs.get_mut(run_id)
+                    && active.last_activity.as_ref() != Some(&next_activity)
+                {
+                    active.last_activity = Some(next_activity);
+                    cx.notify();
                 }
             }
             SessionEvent::TurnFinished { is_error } => {
@@ -813,6 +1121,7 @@ impl FlowsModel {
                 if let Some(reply) = active.reply.take() {
                     let _ = reply.send(result);
                 }
+                cx.notify();
             }
             SessionEvent::Exited => {
                 let Some(mut active) = self.active_agent_runs.remove(run_id) else {
@@ -838,6 +1147,7 @@ impl FlowsModel {
                 if let Some(reply) = active.reply.take() {
                     let _ = reply.send(Err(err));
                 }
+                cx.notify();
             }
             SessionEvent::Unsent(_) => {
                 let Some(mut active) = self.active_agent_runs.remove(run_id) else {
@@ -856,6 +1166,7 @@ impl FlowsModel {
                         "Agent was blocked by the country check before sending.".into(),
                     ));
                 }
+                cx.notify();
             }
             SessionEvent::ToolCall { request, .. } => {
                 // Built-in workspace tools are not executed inside detached background flow runs
@@ -880,6 +1191,7 @@ impl FlowsModel {
             if let Some(reply) = active.reply.take() {
                 let _ = reply.send(Err("Automation run cancelled.".into()));
             }
+            cx.notify();
         }
     }
 
@@ -1064,6 +1376,8 @@ pub(crate) fn init(cx: &mut App) {
             recent_runs: Vec::new(),
             dry_runs: HashMap::new(),
             dry_run_busy: HashSet::new(),
+            live_traces: HashMap::new(),
+            run_io_cache: VecDeque::new(),
             last_error: None,
             ready: false,
             live_sessions: HashMap::new(),
@@ -1264,6 +1578,27 @@ fn last_turn_assistant_text(model: &flux_agent::Session) -> String {
 
 /// Counts assistant reasoning/tool rounds in the current turn (used for `max_turns` enforcement
 /// and reporting accurate `turns_used`).
+fn compute_session_activity(session: &ClaudeSession) -> (bool, String, Option<String>) {
+    let session_id = session.cli_id().map(str::to_string);
+    let (working, label) = match &session.model().status {
+        Status::Working { activity, .. } => {
+            let text = match activity {
+                Activity::Requesting => tr("Starting…").to_string(),
+                Activity::Thinking { .. } => tr("Thinking…").to_string(),
+                Activity::Responding => tr("Writing reply…").to_string(),
+                Activity::Tool(tool) => tool.clone(),
+                Activity::Compacting => tr("Compacting context…").to_string(),
+                Activity::Retrying { .. } => tr("Retrying…").to_string(),
+            };
+            (true, text)
+        }
+        Status::Starting => (true, tr("Starting…").to_string()),
+        Status::WaitingForUser => (true, tr("Waiting approval").to_string()),
+        _ => (false, tr("Completed").to_string()),
+    };
+    (working, label, session_id)
+}
+
 fn count_turn_rounds(model: &flux_agent::Session) -> u32 {
     let start = model
         .entries
