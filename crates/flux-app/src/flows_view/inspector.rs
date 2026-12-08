@@ -7,6 +7,7 @@
 //!   highlighted run or last Dry Run).
 //! - Flow settings panel (flow name, scope, inline Dry Run sample input + report, Delete flow).
 
+use flux_agent::{EffortOption, ModelOption};
 use flux_flow::{
     AgentSelection, ApprovalMode, DryRunReport, Flow, FlowScope, Node, NodeKind, RunStatus,
     SandboxProfile, StepIoRecord,
@@ -1106,6 +1107,120 @@ impl FlowsView {
             })
     }
 
+    /// The block's model and effort: «As in settings» first, then what the agent's last check
+    /// listed; with the router choosing the agent there is nothing to pick — that agent's settings
+    /// apply.
+    fn render_model_effort(&self, ui: UiColors, cx: &mut Context<Self>) -> AnyElement {
+        let AgentSelection::Specific { agent_id } = &self.form_agent_selection else {
+            return div()
+                .text_size(px(theme::TEXT_XS))
+                .text_color(ui.text_muted)
+                .child(tr("Model and effort — as in the chosen agent's settings"))
+                .into_any_element();
+        };
+        let choices = self.agent_choices_for(agent_id, cx);
+        let efforts_of = |model: Option<&str>| -> Vec<EffortOption> {
+            model
+                .and_then(|id| choices.models.iter().find(|m| m.id == id))
+                .map_or_else(|| choices.efforts.clone(), |m| m.efforts.clone())
+        };
+        let efforts = efforts_of(self.form_model.as_deref());
+        let models: Vec<(Option<String>, String, Vec<String>)> =
+            std::iter::once((None, tr("As in settings").to_string(), None))
+                .chain(choices.models.iter().map(|m| {
+                    (
+                        Some(m.id.clone()),
+                        m.display_name.clone(),
+                        Some(m.id.clone()),
+                    )
+                }))
+                .map(|(value, label, id)| {
+                    let allowed = efforts_of(id.as_deref())
+                        .into_iter()
+                        .map(|effort| effort.id)
+                        .collect();
+                    (value, label, allowed)
+                })
+                .collect();
+        let row = |label: &'static str, chips: Vec<AnyElement>| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .text_size(px(theme::TEXT_XS))
+                        .text_color(ui.text_muted)
+                        .child(label),
+                )
+                .child(div().flex().flex_wrap().gap_1p5().children(chips))
+        };
+        let model_chips = models
+            .into_iter()
+            .enumerate()
+            .map(|(i, (value, label, allowed))| {
+                let active = self.form_model == value;
+                chip_button(("insp-model", i), label, active, ui)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.form_model = value.clone();
+                        // An effort the model doesn't have goes back to the settings'.
+                        if this
+                            .form_effort
+                            .as_ref()
+                            .is_some_and(|effort| !allowed.contains(effort))
+                        {
+                            this.form_effort = None;
+                        }
+                        this.on_form_edited(cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        let effort_chips: Vec<AnyElement> = if efforts.is_empty() {
+            Vec::new()
+        } else {
+            std::iter::once((None, tr("As in settings").to_string()))
+                .chain(efforts.iter().map(|e| {
+                    (
+                        Some(e.id.clone()),
+                        crate::claude_composer::effort_short(&e.id, &efforts),
+                    )
+                }))
+                .enumerate()
+                .map(|(i, (value, label))| {
+                    let active = self.form_effort == value;
+                    chip_button(("insp-effort", i), label, active, ui)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.form_effort = value.clone();
+                            this.on_form_edited(cx);
+                        }))
+                        .into_any_element()
+                })
+                .collect()
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(row(tr("Model"), model_chips))
+            .when(!effort_chips.is_empty(), |col| {
+                col.child(row(tr("Effort"), effort_chips))
+            })
+            .into_any_element()
+    }
+
+    /// What the agent offers, read once per inspector opening.
+    fn agent_choices_for(&self, agent_id: &str, cx: &App) -> AgentChoices {
+        if let Some(found) = self.agent_choices.borrow().get(agent_id) {
+            return found.clone();
+        }
+        let choices = AgentChoices::of(agent_id, cx);
+        self.agent_choices
+            .borrow_mut()
+            .insert(agent_id.to_string(), choices.clone());
+        choices
+    }
+
     fn render_agent_inspector(
         &self,
         flow: &Flow,
@@ -1149,6 +1264,8 @@ impl FlowsView {
                                 )
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.form_agent_selection = AgentSelection::FromRouter;
+                                    this.form_model = None;
+                                    this.form_effort = None;
                                     this.on_form_edited(cx);
                                 })),
                             )
@@ -1170,6 +1287,15 @@ impl FlowsView {
                                         };
                                         chip_button(("insp-agent-spec", i), short, active, ui)
                                             .on_click(cx.listener(move |this, _, _, cx| {
+                                                let other = !matches!(
+                                                    &this.form_agent_selection,
+                                                    AgentSelection::Specific { agent_id }
+                                                        if agent_id == &aid
+                                                );
+                                                if other {
+                                                    this.form_model = None;
+                                                    this.form_effort = None;
+                                                }
                                                 this.form_agent_selection =
                                                     AgentSelection::Specific {
                                                         agent_id: aid.clone(),
@@ -1179,6 +1305,7 @@ impl FlowsView {
                                     }),
                             ),
                     )
+                    .child(self.render_model_effort(ui, cx))
                     .child(
                         div()
                             .flex()
@@ -2778,6 +2905,40 @@ fn json_box(json: &str, ui: UiColors) -> impl IntoElement {
         .line_height(px(16.))
         .text_color(ui.foreground)
         .child(json.to_string())
+}
+
+/// What an agent offers a block: its models (the account default alias left out — «As in
+/// settings» stands for it) and efforts, as its last check listed them (`agent-probe-cache.json`);
+/// the factory's own efforts when the check listed none.
+#[derive(Clone, Default)]
+pub(super) struct AgentChoices {
+    models: Vec<ModelOption>,
+    efforts: Vec<EffortOption>,
+}
+
+impl AgentChoices {
+    fn of(agent_id: &str, cx: &App) -> Self {
+        let path = crate::settings::agent_config(agent_id, cx).path;
+        let state = crate::claude::cached_agent_state(agent_id, path.as_deref());
+        let models = state
+            .as_ref()
+            .map(|state| {
+                state
+                    .models
+                    .iter()
+                    .filter(|model| !model.disabled && model.id != "default")
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut efforts = state.map(|state| state.efforts).unwrap_or_default();
+        if efforts.is_empty()
+            && let Some(factory) = crate::agent_registry::factory(agent_id, cx)
+        {
+            efforts = factory.default_efforts();
+        }
+        Self { models, efforts }
+    }
 }
 
 fn chip_button(

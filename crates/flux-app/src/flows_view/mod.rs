@@ -16,6 +16,7 @@ mod canvas_view;
 mod catalog;
 mod geometry;
 mod inspector;
+mod list_menu;
 mod overlays;
 
 use std::cell::{Cell, RefCell};
@@ -111,6 +112,7 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("backspace", DeleteSelected, Some("FlowsCanvas")),
             KeyBinding::new("delete", DeleteSelected, Some("FlowsCanvas")),
             KeyBinding::new("cmd-d", DuplicateSelected, Some("FlowsCanvas")),
+            KeyBinding::new("cmd-backspace", list_menu::DeleteFlow, Some("FlowsCanvas")),
             KeyBinding::new("escape", Cancel, Some("FlowsCanvas")),
             KeyBinding::new("escape", Cancel, Some("FlowsPicker")),
             KeyBinding::new("up", PickerUp, Some("FlowsPicker")),
@@ -531,6 +533,8 @@ pub struct FlowsView {
     autonomy_revoked_notice: bool,
     // Undo / Redo per flow + transient canvas feedback banner.
     undo_histories: HashMap<FlowId, UndoHistory>,
+    /// The menu of the right button over a row of «My automations».
+    list_menu: Option<list_menu::ListMenu>,
     canvas_notice: Option<CanvasNotice>,
     // Canvas camera, single-gesture interaction, and hit caches.
     camera: CanvasCamera,
@@ -609,6 +613,11 @@ pub struct FlowsView {
     // Agent & Fast AI Router inspector fields
     prompt_input: Entity<PromptInput>,
     form_agent_selection: AgentSelection,
+    /// The block's own model and effort; `None` — as in the agent's settings.
+    form_model: Option<String>,
+    form_effort: Option<String>,
+    /// What each agent offers for a block (its last check), read once per inspector opening.
+    agent_choices: RefCell<HashMap<String, inspector::AgentChoices>>,
     form_sandbox: SandboxProfile,
     form_allow_git_push: bool,
     agent_protected_branches_input: Entity<TextInput>,
@@ -762,6 +771,7 @@ impl FlowsView {
             dirty: false,
             autonomy_revoked_notice: false,
             undo_histories: HashMap::new(),
+            list_menu: None,
             canvas_notice: None,
             camera: CanvasCamera::default(),
             needs_fit: true,
@@ -832,6 +842,9 @@ impl FlowsView {
             form_agents: Vec::new(),
             prompt_input,
             form_agent_selection: AgentSelection::FromRouter,
+            form_model: None,
+            form_effort: None,
+            agent_choices: RefCell::default(),
             form_sandbox: SandboxProfile::ReadOnly,
             form_allow_git_push: false,
             agent_protected_branches_input,
@@ -2269,6 +2282,9 @@ impl FlowsView {
             }
             NodeKind::Agent(cfg) => {
                 self.form_agent_selection = cfg.agent.clone();
+                self.form_model = cfg.model.clone();
+                self.form_effort = cfg.effort.clone();
+                self.agent_choices.borrow_mut().clear();
                 self.form_sandbox = cfg.sandbox;
                 self.form_allow_git_push = cfg.allow_git_push;
                 let protected = cfg.protected_branches.join(", ");
@@ -3043,6 +3059,10 @@ impl FlowsView {
                 NodeKind::Agent(cfg) => {
                     cfg.prompt = self.prompt_input.read(cx).text();
                     cfg.agent = self.form_agent_selection.clone();
+                    // Models are the agent's own: with the router choosing, its settings apply.
+                    let specific = matches!(cfg.agent, AgentSelection::Specific { .. });
+                    cfg.model = self.form_model.clone().filter(|_| specific);
+                    cfg.effort = self.form_effort.clone().filter(|_| specific);
                     cfg.sandbox = self.form_sandbox;
                     cfg.allow_git_push =
                         cfg.sandbox == SandboxProfile::WorktreeCode && self.form_allow_git_push;
@@ -3267,39 +3287,9 @@ impl FlowsView {
     }
 
     pub(super) fn request_delete_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(model) = self.model(cx) else {
-            return;
-        };
-        let Some(flow_id) = self.selected_flow.clone() else {
-            return;
-        };
-        let flow_name = model
-            .read(cx)
-            .snapshot()
-            .flows
-            .iter()
-            .find(|f| f.id == flow_id)
-            .map_or_else(|| flow_id.0.clone(), |f| f.name.clone());
-        let answer = Dialog::warning(trf("Delete flow “{0}”?", &[&flow_name]))
-            .message(tr(
-                "This removes the flow configuration, queued events, and offline digest items.",
-            ))
-            .danger(tr("Delete"))
-            .cancel(tr("Cancel"))
-            .show(window, cx);
-        cx.spawn(async move |this, cx| {
-            if answer.await == Some(0) {
-                let _ = this.update(cx, |this, cx| {
-                    this.inspector_open = false;
-                    this.selected_node = None;
-                    this.undo_histories.remove(&flow_id);
-                    if let Some(model) = this.model(cx) {
-                        model.update(cx, |m, cx| m.delete_flow(flow_id, cx));
-                    }
-                });
-            }
-        })
-        .detach();
+        if let Some(flow_id) = self.selected_flow.clone() {
+            self.request_delete_flow(flow_id, window, cx);
+        }
     }
 
     /// Turns off Full Autonomy immediately on disk without saving unrelated unsaved form edits.
@@ -3678,6 +3668,7 @@ impl Render for FlowsView {
                     this.delete_node_by_id(nid, cx);
                 }
             }))
+            .map(|root| Self::list_actions(root, cx))
             .on_action(cx.listener(|this, _: &DuplicateSelected, window, cx| {
                 if !this.is_any_text_input_focused(window, cx)
                     && let Some(nid) = this.selected_node.clone()
@@ -3800,6 +3791,8 @@ impl Render for FlowsView {
             .children(self.render_ai_builder_modal(metrics, ui, cx))
             // 10. Floating drag ghost while dragging a block from the sidebar catalog
             .children(self.render_catalog_drag_ghost(ui))
+            // 11. The menu of the right button over a row of «My automations»
+            .child(self.render_list_menu())
     }
 }
 

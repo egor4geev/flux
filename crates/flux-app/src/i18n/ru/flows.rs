@@ -143,8 +143,14 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Delete flow", "Удалить сценарий"),
     ("Delete flow “{0}”?", "Удалить сценарий «{0}»?"),
     (
-        "This removes the flow configuration, queued events, and offline digest items.",
-        "Будут удалены настройки сценария, очередь событий и записи сводки.",
+        "Its queued events will be deleted too.",
+        "События в его очереди тоже удалятся.",
+    ),
+    // Fixes after the 0.8.0 check (2026-12-09): the block's model and effort
+    ("As in settings", "Как в настройках"),
+    (
+        "Model and effort — as in the chosen agent's settings",
+        "Модель и усилие — как в настройках выбранного агента",
     ),
     ("Agent: {0}", "Агент: {0}"),
     ("Foreign text", "Чужой текст"),

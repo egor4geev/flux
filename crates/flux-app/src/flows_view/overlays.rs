@@ -400,9 +400,33 @@ impl FlowsView {
                 let raw_enabled = flow.enabled;
                 let select_id = id.clone();
                 let toggle_id = id.clone();
+                let menu_id = id.clone();
+                let delete_id = id.clone();
+                // The trash shows on the row under the mouse and on the selected one.
+                let delete = ui::icon_button(
+                    SharedString::from(format!("flow-delete-{}", id.0)),
+                    IconName::Trash,
+                    ui,
+                )
+                .flex_none()
+                .tooltip(ui::tooltip(
+                    tr("Delete flow"),
+                    Some(crate::keymap::shortcut("flows::DeleteFlow", "cmd-backspace").into()),
+                ))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.request_delete_flow(delete_id.clone(), window, cx);
+                }))
+                .when(!is_selected, |button| {
+                    button
+                        .opacity(0.)
+                        .group_hover("flow-row", |style| style.opacity(1.))
+                });
 
                 div()
                     .id(SharedString::from(format!("flow-row-{}", id.0)))
+                    .group("flow-row")
                     .px_2p5()
                     .py_2()
                     .rounded(px(RADIUS_MD))
@@ -421,6 +445,13 @@ impl FlowsView {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.select_flow(select_id.clone(), cx);
                     }))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.open_list_menu(menu_id.clone(), event.position, window, cx);
+                        }),
+                    )
                     .child(
                         div()
                             .flex()
@@ -455,6 +486,7 @@ impl FlowsView {
                                         .child(pending.to_string()),
                                 )
                             })
+                            .child(delete)
                             .child(
                                 ui::switch(
                                     SharedString::from(format!("flow-enable-{}", id.0)),
