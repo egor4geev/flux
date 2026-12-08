@@ -18,10 +18,12 @@ use gpui::{
 use serde_json::Value;
 
 use super::canvas_view::{node_accent_color, node_icon_name, node_source_label};
+use super::catalog::plugin_trigger_choices;
 use super::overlays::overlay_panel;
 use super::{
-    FlowsView, InspectorTab, OverlayMetrics, PausePolicyChoice, ResolvedTrace, format_duration_ms,
-    plugin_short_name, port_label, run_status_label, trigger_label,
+    ConditionCombinator, ConditionOpChoice, FlowsView, InspectorTab, OverlayMetrics,
+    PausePolicyChoice, ResolvedTrace, format_duration_ms, has_invalid_quiet_hours,
+    plugin_short_name, port_label, port_label_for_node, run_status_label, trigger_label,
 };
 use crate::flow_service::pause_reason_label;
 use crate::flow_templates::trigger_choices_for_plugin;
@@ -172,9 +174,7 @@ impl FlowsView {
                 ui::icon_button("close-inspector", IconName::Close, ui)
                     .tooltip(ui::tooltip(tr("Close inspector"), None))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.inspector_open = false;
-                        this.selected_node = None;
-                        cx.notify();
+                        this.close_inspector_commit(cx);
                     })),
             )
     }
@@ -264,7 +264,7 @@ impl FlowsView {
                                 .text_color(ui.foreground)
                                 .child(tr("Block title")),
                         )
-                        .child(ui::badge(node_source_label(&node.kind), ui.text_muted)),
+                        .child(ui::badge(node_source_label(&node.kind, cx), ui.text_muted)),
                 )
                 .child(
                     div()
@@ -283,195 +283,524 @@ impl FlowsView {
                 }),
         );
 
-        match &node.kind {
-            NodeKind::Trigger(_) => body.child(self.render_trigger_inspector(ui, cx)),
-            NodeKind::Guard(_) => body.child(self.render_guard_inspector(ui)),
+        let body = match &node.kind {
+            NodeKind::Trigger(cfg) => body.child(self.render_trigger_inspector(cfg, ui, cx)),
+            NodeKind::Guard(_) => body.child(self.render_guard_inspector(flow, ui, cx)),
             NodeKind::QuotaRouter(_) => body.child(self.render_quota_inspector(ui, cx)),
-            NodeKind::Agent(cfg) => body.child(self.render_agent_inspector(flow, cfg, ui, cx)),
-            NodeKind::Approval(cfg) => body
+            NodeKind::Agent(_) => body.child(self.render_agent_inspector(flow, ui, cx)),
+            NodeKind::Approval(_) => body
                 .child(self.render_approval_trust_section(autonomy_valid, ui, cx))
-                .child(
-                    insp_section(ui)
-                        .child(ui::section_label(tr("Templates"), ui))
-                        .child(readonly_kv(tr("Channel"), &cfg.channel_template, ui))
-                        .child(readonly_kv(tr("Target"), &cfg.target_template, ui))
-                        .child(readonly_kv(tr("Draft"), &cfg.body_template, ui)),
-                ),
-            NodeKind::PluginAction(cfg) => {
-                let args_pretty = serde_json::to_string_pretty(&cfg.arguments_template)
-                    .unwrap_or_else(|_| "{}".to_string());
-                body.when(cfg.write, |b| {
+                .child(self.render_approval_fields_section(flow, ui, cx)),
+            NodeKind::PluginAction(cfg) => body
+                .when(cfg.write, |b| {
                     b.child(self.render_approval_trust_section(autonomy_valid, ui, cx))
                 })
+                .child(self.render_plugin_action_inspector(flow, cfg, ui, cx)),
+            NodeKind::FluxOp(op) => body.child(self.render_flux_op_inspector(flow, op, ui, cx)),
+        };
+
+        // Footer actions for every block: Duplicate & Delete (both undoable via ⌘Z).
+        let dup_id = node.id.clone();
+        let del_id = node.id.clone();
+        body.child(
+            div()
+                .p_3()
+                .flex()
+                .items_center()
+                .gap_2()
                 .child(
-                    insp_section(ui)
-                        .child(ui::section_label(tr("Action"), ui))
-                        .child(readonly_kv(
-                            tr("Plugin"),
-                            plugin_short_name(&cfg.plugin_id),
+                    div()
+                        .id("insp-duplicate-node")
+                        .flex_1()
+                        .h(px(28.))
+                        .px_2p5()
+                        .rounded(px(RADIUS_SM))
+                        .border_1()
+                        .border_color(ui.input_border)
+                        .bg(ui.input_background)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .gap_1p5()
+                        .text_size(px(theme::TEXT_XS))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(ui.foreground)
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(ui.hover))
+                        .child(icon(IconName::Copy, ui.text_muted).size(px(12.)))
+                        .child(tr("Duplicate"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.duplicate_node_by_id(dup_id.clone(), cx);
+                        })),
+                )
+                .child(
+                    div()
+                        .id("insp-delete-node")
+                        .h(px(28.))
+                        .px_2p5()
+                        .rounded(px(RADIUS_SM))
+                        .border_1()
+                        .border_color(UiColors::tint(ui.error, 0.42))
+                        .bg(UiColors::tint(ui.error, 0.12))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .gap_1p5()
+                        .text_size(px(theme::TEXT_XS))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(ui.error)
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(UiColors::tint(ui.error, 0.22)))
+                        .child(icon(IconName::Trash, ui.error).size(px(12.)))
+                        .child(tr("Delete"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.delete_node_by_id(del_id.clone(), cx);
+                        })),
+                ),
+        )
+    }
+
+    fn render_trigger_inspector(
+        &self,
+        cfg: &flux_flow::TriggerConfig,
+        ui: UiColors,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let plugin_choices = plugin_trigger_choices(&cfg.plugin_id, cx);
+        let fallback_choices = trigger_choices_for_plugin(&cfg.plugin_id);
+        let filter_self = self.form_filter_self;
+        let settings_text = self.trigger_settings_json_input.read(cx).text();
+        let settings_invalid = !settings_text.trim().is_empty()
+            && serde_json::from_str::<Value>(settings_text.trim()).is_err();
+
+        div()
+            .flex()
+            .flex_col()
+            .child(
+                insp_section(ui)
+                    .child(ui::section_label(tr("Trigger"), ui))
+                    .when(!plugin_choices.is_empty(), |sec| {
+                        sec.child(div().flex().flex_wrap().gap_1p5().children(
+                            plugin_choices.iter().enumerate().map(|(idx, choice)| {
+                                let id = choice.id.clone();
+                                let active = self.form_trigger_id == id;
+                                chip_button(("insp-trigger", idx), choice.title.clone(), active, ui)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.form_trigger_id = id.clone();
+                                        this.reload_trigger_schema_params(cx);
+                                        this.on_form_edited(cx);
+                                    }))
+                            }),
+                        ))
+                    })
+                    .when(
+                        plugin_choices.is_empty() && !fallback_choices.is_empty(),
+                        |sec| {
+                            sec.child(div().flex().flex_wrap().gap_1p5().children(
+                                fallback_choices.iter().enumerate().map(|(idx, &(id, _))| {
+                                    let active = self.form_trigger_id == id;
+                                    chip_button(
+                                        ("insp-trigger-fb", idx),
+                                        trigger_label(id),
+                                        active,
+                                        ui,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            this.form_trigger_id = id.to_string();
+                                            this.on_form_edited(cx);
+                                        },
+                                    ))
+                                }),
+                            ))
+                        },
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(theme::TEXT_SM))
+                                    .text_color(ui.foreground)
+                                    .child(tr("Ignore own messages (anti-loop)")),
+                            )
+                            .child(div().flex_none().child(
+                                ui::switch("insp-filter-self", filter_self, ui).on_click(
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.form_filter_self = !filter_self;
+                                        this.on_form_edited(cx);
+                                    }),
+                                ),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_size(px(theme::TEXT_XS))
+                                    .text_color(ui.text_muted)
+                                    .child(tr("When paused (limits, country, or quiet hours)")),
+                            )
+                            .child(
+                                div().flex().flex_wrap().gap_1p5().children(
+                                    [
+                                        PausePolicyChoice::QueueAndRun,
+                                        PausePolicyChoice::WaitUntilStale,
+                                        PausePolicyChoice::DropWhilePaused,
+                                    ]
+                                    .into_iter()
+                                    .map(|choice| {
+                                        let active = self.form_pause_policy == choice;
+                                        chip_button(
+                                            ("insp-pause-policy", choice as usize),
+                                            choice.label(),
+                                            active,
+                                            ui,
+                                        )
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.form_pause_policy = choice;
+                                                this.on_form_edited(cx);
+                                            }),
+                                        )
+                                    }),
+                                ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(insp_field(
+                                tr("Stale cutoff (min)"),
+                                self.trigger_stale_mins_input.clone(),
+                                ui,
+                            ))
+                            .child(insp_field(
+                                tr("Coalesce key"),
+                                self.trigger_coalesce_input.clone(),
+                                ui,
+                            )),
+                    ),
+            )
+            .child(
+                insp_section(ui)
+                    .child(ui::section_label(tr("Trigger parameters"), ui))
+                    .when(!self.trigger_params.is_empty(), |sec| {
+                        sec.children(self.trigger_params.iter().enumerate().map(|(i, param)| {
+                            render_param_field(
+                                ("trig-param", i),
+                                param,
+                                ui,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.trigger_last_focused_param = Some(i);
+                                    cx.notify();
+                                }),
+                            )
+                        }))
+                    })
+                    .when(self.trigger_params.is_empty(), |sec| {
+                        sec.child(insp_field(
+                            tr("Settings JSON (optional)"),
+                            self.trigger_settings_json_input.clone(),
                             ui,
                         ))
-                        .child(readonly_kv(tr("Tool"), &cfg.tool_name, ui))
-                        .child(
+                        .when(settings_invalid, |s| {
+                            s.child(
+                                div()
+                                    .text_size(px(theme::TEXT_XS))
+                                    .text_color(ui.error)
+                                    .child(tr(
+                                        "Invalid JSON — keeping previous settings until fixed",
+                                    )),
+                            )
+                        })
+                    }),
+            )
+    }
+
+    fn render_guard_inspector(
+        &self,
+        flow: &Flow,
+        ui: UiColors,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let field_hints = flow_field_hints(flow);
+        let is_preserved = matches!(self.cond_mode, ConditionCombinator::CustomPreserved(_));
+
+        div()
+            .flex()
+            .flex_col()
+            .child(
+                insp_section(ui)
+                    .child(ui::section_label(tr("Anti-loop & Quiet Hours"), ui))
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(insp_field(
+                                tr("Cooldown (sec)"),
+                                self.cooldown_input.clone(),
+                                ui,
+                            ))
+                            .child(insp_field(
+                                tr("Max consecutive replies"),
+                                self.streak_input.clone(),
+                                ui,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(insp_field(
+                                tr("Quiet hours from"),
+                                self.quiet_start_input.clone(),
+                                ui,
+                            ))
+                            .child(insp_field(tr("to"), self.quiet_end_input.clone(), ui)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_1p5()
+                            .child(
+                                chip_button("quiet-preset-night", "23:00–09:00", false, ui)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.loading_form = true;
+                                        this.quiet_start_input
+                                            .update(cx, |i, cx| i.set_text("23:00", cx));
+                                        this.quiet_end_input
+                                            .update(cx, |i, cx| i.set_text("09:00", cx));
+                                        this.loading_form = false;
+                                        this.on_form_edited(cx);
+                                    })),
+                            )
+                            .child(
+                                chip_button("quiet-preset-clear", tr("Clear"), false, ui).on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.loading_form = true;
+                                        this.quiet_start_input
+                                            .update(cx, |i, cx| i.set_text("", cx));
+                                        this.quiet_end_input
+                                            .update(cx, |i, cx| i.set_text("", cx));
+                                        this.loading_form = false;
+                                        this.on_form_edited(cx);
+                                    }),
+                                ),
+                            ),
+                    )
+                    .when(
+                        has_invalid_quiet_hours(
+                            &self.quiet_start_input.read(cx).text(),
+                            &self.quiet_end_input.read(cx).text(),
+                        ),
+                        |sec| {
+                            sec.child(
+                                div()
+                                    .text_size(px(theme::TEXT_XS))
+                                    .text_color(ui.warning)
+                                    .child(tr(
+                                        "Use HH:MM format for both times (e.g. 23:00 and 08:00)",
+                                    )),
+                            )
+                        },
+                    )
+                    .child(insp_field(
+                        tr("Only these chats or tasks (optional)"),
+                        self.allow_targets_input.clone(),
+                        ui,
+                    ))
+                    .child(insp_field(
+                        tr("Exclude chats or tasks (optional)"),
+                        self.deny_targets_input.clone(),
+                        ui,
+                    )),
+            )
+            .child(
+                insp_section(ui)
+                    .child(ui::section_label(tr("Condition"), ui))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_1p5()
+                            .child(
+                                chip_button(
+                                    "cond-mode-none",
+                                    tr("No condition"),
+                                    matches!(self.cond_mode, ConditionCombinator::None),
+                                    ui,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.set_condition_combinator(ConditionCombinator::None, cx);
+                                })),
+                            )
+                            .child(
+                                chip_button(
+                                    "cond-mode-all",
+                                    tr("Match all (AND)"),
+                                    matches!(self.cond_mode, ConditionCombinator::All),
+                                    ui,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.set_condition_combinator(ConditionCombinator::All, cx);
+                                })),
+                            )
+                            .child(
+                                chip_button(
+                                    "cond-mode-any",
+                                    tr("Match any (OR)"),
+                                    matches!(self.cond_mode, ConditionCombinator::Any),
+                                    ui,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.set_condition_combinator(ConditionCombinator::Any, cx);
+                                })),
+                            ),
+                    )
+                    .when(is_preserved, |sec| {
+                        sec.child(
                             div()
                                 .p_2()
                                 .rounded(px(RADIUS_SM))
                                 .bg(ui.input_background)
                                 .border_1()
                                 .border_color(ui.divider)
-                                .font_family(theme::code_font())
-                                .text_size(px(11.))
+                                .text_size(px(theme::TEXT_XS))
                                 .text_color(ui.text_muted)
-                                .child(args_pretty),
-                        ),
-                )
-            }
-            NodeKind::FluxOp(op) => {
-                let summary = match op {
-                    flux_flow::FluxOpConfig::ProjectCheck {
-                        command,
-                        timeout_secs,
-                    } => format!("{command} ({timeout_secs}s)"),
-                    flux_flow::FluxOpConfig::GitWorktree {
-                        branch_template,
-                        cleanup_on_finish,
-                    } => format!("{branch_template} (cleanup: {cleanup_on_finish})"),
-                    flux_flow::FluxOpConfig::Notify {
-                        title_template,
-                        body_template,
-                        ..
-                    } => format!("{title_template}: {body_template}"),
-                    flux_flow::FluxOpConfig::RouteProjectGroup => tr("Project routing").to_string(),
-                };
-                body.child(
-                    insp_section(ui)
-                        .child(ui::section_label(tr("Operation"), ui))
-                        .child(
-                            div()
-                                .text_size(px(theme::TEXT_SM))
-                                .text_color(ui.foreground)
-                                .child(summary),
-                        ),
-                )
-            }
-        }
-    }
-
-    fn render_trigger_inspector(&self, ui: UiColors, cx: &mut Context<Self>) -> impl IntoElement {
-        let choices = trigger_choices_for_plugin(&self.form_trigger_plugin);
-        let filter_self = self.form_filter_self;
-
-        insp_section(ui)
-            .child(ui::section_label(tr("Trigger"), ui))
-            .when(!choices.is_empty(), |sec| {
-                sec.child(div().flex().flex_wrap().gap_1p5().children(
-                    choices.iter().enumerate().map(|(idx, &(id, _))| {
-                        let active = self.form_trigger_id == id;
-                        chip_button(("insp-trigger", idx), trigger_label(id), active, ui).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.form_trigger_id = id.to_string();
-                                this.on_form_edited(cx);
-                            }),
+                                .child(tr(
+                                    "Custom nested condition preserved. Switch to AND/OR or Off above to replace it.",
+                                )),
                         )
-                    }),
-                ))
-            })
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(theme::TEXT_SM))
-                            .text_color(ui.foreground)
-                            .child(tr("Ignore own messages (anti-loop)")),
-                    )
-                    .child(div().flex_none().child(
-                        ui::switch("insp-filter-self", filter_self, ui).on_click(cx.listener(
-                            move |this, _, _, cx| {
-                                this.form_filter_self = !filter_self;
-                                this.on_form_edited(cx);
-                            },
-                        )),
-                    )),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .text_size(px(theme::TEXT_XS))
-                            .text_color(ui.text_muted)
-                            .child(tr("When paused (limits, country, or quiet hours)")),
-                    )
-                    .child(
-                        div().flex().flex_wrap().gap_1p5().children(
-                            [
-                                PausePolicyChoice::QueueAndRun,
-                                PausePolicyChoice::WaitUntilStale,
-                                PausePolicyChoice::DropWhilePaused,
-                            ]
-                            .into_iter()
-                            .map(|choice| {
-                                let active = self.form_pause_policy == choice;
-                                chip_button(
-                                    ("insp-pause-policy", choice as usize),
-                                    choice.label(),
-                                    active,
-                                    ui,
-                                )
-                                .on_click(cx.listener(
-                                    move |this, _, _, cx| {
-                                        this.form_pause_policy = choice;
-                                        this.on_form_edited(cx);
-                                    },
-                                ))
-                            }),
+                    })
+                    .when(
+                        matches!(
+                            self.cond_mode,
+                            ConditionCombinator::All | ConditionCombinator::Any
                         ),
+                        |sec| {
+                            sec.children(self.cond_rules.iter().enumerate().map(|(idx, rule)| {
+                                let show_value = rule.op != ConditionOpChoice::Exists;
+                                div()
+                                    .p_2()
+                                    .rounded(px(RADIUS_SM))
+                                    .bg(ui.input_background)
+                                    .border_1()
+                                    .border_color(ui.divider)
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1p5()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .flex()
+                                                    .flex_col()
+                                                    .child(rule.field_input.clone()),
+                                            )
+                                            .child(
+                                                ui::icon_button(
+                                                    ("cond-del-rule", idx),
+                                                    IconName::Close,
+                                                    ui,
+                                                )
+                                                .tooltip(ui::tooltip(tr("Remove rule"), None))
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.remove_condition_rule(idx, cx);
+                                                })),
+                                            ),
+                                    )
+                                    .child(div().flex().flex_wrap().gap_1().children(
+                                        ConditionOpChoice::ALL.iter().enumerate().map(
+                                            |(oi, &op)| {
+                                                chip_button(
+                                                    ("cond-op", idx * 10 + oi),
+                                                    op.label(),
+                                                    rule.op == op,
+                                                    ui,
+                                                )
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    if let Some(r) = this.cond_rules.get_mut(idx) {
+                                                        r.op = op;
+                                                        this.on_form_edited(cx);
+                                                    }
+                                                }))
+                                            },
+                                        ),
+                                    ))
+                                    .when(show_value, |card| {
+                                        card.child(
+                                            div()
+                                                .w_full()
+                                                .flex()
+                                                .flex_col()
+                                                .child(rule.value_input.clone()),
+                                        )
+                                    })
+                            }))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_1()
+                                    .children(field_hints.iter().enumerate().map(|(i, &path)| {
+                                        div()
+                                            .id(("cond-field-hint", i))
+                                            .px_1p5()
+                                            .py(px(2.))
+                                            .rounded(px(RADIUS_XS))
+                                            .bg(ui.accent_soft)
+                                            .border_1()
+                                            .border_color(UiColors::tint(ui.accent, 0.28))
+                                            .font_family(theme::code_font())
+                                            .text_size(px(10.))
+                                            .text_color(ui.accent_text)
+                                            .cursor_pointer()
+                                            .hover(move |s| {
+                                                s.bg(ui.accent).text_color(ui.on_accent)
+                                            })
+                                            .child(path)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                if let Some(last) = this.cond_rules.last() {
+                                                    last.field_input.update(cx, |inp, cx| {
+                                                        inp.set_text(path, cx);
+                                                    });
+                                                }
+                                            }))
+                                    })),
+                            )
+                            .when(self.cond_rules.len() < 6, |s| {
+                                s.child(div().flex().child(
+                                    ui::text_button(
+                                        "cond-add-rule",
+                                        tr("Add rule"),
+                                        false,
+                                        ui,
+                                    )
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.add_condition_rule(cx);
+                                    })),
+                                ))
+                            })
+                        },
                     ),
             )
-    }
-
-    fn render_guard_inspector(&self, ui: UiColors) -> impl IntoElement {
-        insp_section(ui)
-            .child(ui::section_label(tr("Anti-loop & Quiet Hours"), ui))
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(insp_field(
-                        tr("Cooldown (sec)"),
-                        self.cooldown_input.clone(),
-                        ui,
-                    ))
-                    .child(insp_field(
-                        tr("Max consecutive replies"),
-                        self.streak_input.clone(),
-                        ui,
-                    )),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(insp_field(
-                        tr("Quiet hours from"),
-                        self.quiet_start_input.clone(),
-                        ui,
-                    ))
-                    .child(insp_field(tr("to"), self.quiet_end_input.clone(), ui)),
-            )
-            .child(insp_field(
-                tr("Only these chats or tasks (optional)"),
-                self.allow_targets_input.clone(),
-                ui,
-            ))
     }
 
     fn render_quota_inspector(&self, ui: UiColors, cx: &mut Context<Self>) -> impl IntoElement {
@@ -485,6 +814,19 @@ impl FlowsView {
             .unwrap_or(25)
             .min(95);
         let cap_pct = 100u8.saturating_sub(reserve_val);
+
+        let missing_agents: Vec<(String, String)> = crate::agent_registry::enabled_factories(cx)
+            .into_iter()
+            .filter_map(|f| {
+                let d = f.descriptor();
+                let aid = d.id.as_str().to_string();
+                if self.form_agents.iter().any(|c| c.agent_id == aid) {
+                    None
+                } else {
+                    Some((aid, d.name.clone()))
+                }
+            })
+            .collect();
 
         insp_section(ui)
             .child(ui::section_label(tr("Limits and country"), ui))
@@ -575,39 +917,46 @@ impl FlowsView {
                         })),
                 )
             })
+            .when(!missing_agents.is_empty(), |sec| {
+                sec.child(div().flex().flex_wrap().gap_1p5().children(
+                    missing_agents.into_iter().enumerate().map(|(i, (aid, name))| {
+                        chip_button(("insp-add-cand", i), format!("+ {name}"), false, ui).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.form_agents.push(flux_flow::AgentCandidate {
+                                    agent_id: aid.clone(),
+                                    reserve_5h_pct: 20,
+                                    reserve_7d_pct: None,
+                                });
+                                this.on_form_edited(cx);
+                            }),
+                        )
+                    }),
+                ))
+            })
     }
 
     fn render_agent_inspector(
         &self,
         flow: &Flow,
-        cfg: &flux_flow::AgentNodeConfig,
         ui: UiColors,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let placeholders: &[&str] = if self.form_trigger_plugin == "flux.yandex" {
-            &[
-                "{{trigger.key}}",
-                "{{trigger.summary}}",
-                "{{trigger.author}}",
-                "{{trigger.comment_text}}",
-            ]
-        } else {
-            &[
-                "{{trigger.chat_title}}",
-                "{{trigger.sender}}",
-                "{{trigger.text}}",
-            ]
+        let placeholders = flow_template_vars(flow);
+        let scope_label = match &flow.scope {
+            FlowScope::Global => tr("Global").to_string(),
+            FlowScope::Project { project_id, .. } => project_id.clone(),
+            FlowScope::ProjectGroup { group_id } => group_id.clone(),
         };
-        let scope_label = cfg
-            .project_override
-            .clone()
-            .unwrap_or_else(|| match &flow.scope {
-                FlowScope::Global => tr("Global").to_string(),
-                FlowScope::Project { project_id, .. } => project_id.clone(),
-                FlowScope::ProjectGroup { group_id } => group_id.clone(),
-            });
         let cur_agent = &self.form_agent_selection;
         let cur_sandbox = self.form_sandbox;
+        let reuse_session = self.form_reuse_session;
+        let cur_turns = self
+            .agent_max_turns_input
+            .read(cx)
+            .text()
+            .trim()
+            .parse::<u32>()
+            .unwrap_or(6);
 
         div()
             .flex()
@@ -689,7 +1038,209 @@ impl FlowsView {
                                 })),
                             ),
                     )
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(insp_field(
+                                tr("Max turns"),
+                                self.agent_max_turns_input.clone(),
+                                ui,
+                            ))
+                            .child(insp_field(
+                                tr("Timeout (sec)"),
+                                self.agent_timeout_input.clone(),
+                                ui,
+                            )),
+                    )
+                    .child(
+                        div().flex().flex_wrap().gap_1().children(
+                            [(1u32, tr("1 (router)")), (4, "4"), (8, "8"), (12, "12")]
+                                .into_iter()
+                                .enumerate()
+                                .map(|(i, (val, lbl))| {
+                                    chip_button(
+                                        ("insp-turns-preset", i),
+                                        lbl,
+                                        cur_turns == val,
+                                        ui,
+                                    )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.agent_max_turns_input.update(cx, |inp, cx| {
+                                            inp.set_text(&val.to_string(), cx);
+                                        });
+                                        if val == 1 {
+                                            this.form_reuse_session = false;
+                                        }
+                                        this.on_form_edited(cx);
+                                    }))
+                                }),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(theme::TEXT_SM))
+                                    .text_color(ui.foreground)
+                                    .child(tr("Reuse session per chat or task")),
+                            )
+                            .child(div().flex_none().child(
+                                ui::switch("insp-reuse-session", reuse_session, ui).on_click(
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.form_reuse_session = !reuse_session;
+                                        this.on_form_edited(cx);
+                                    }),
+                                ),
+                            )),
+                    )
                     .child(readonly_kv(tr("Scope"), &scope_label, ui)),
+            )
+            .child(
+                insp_section(ui)
+                    .child(ui::section_label(tr("Routing branches"), ui))
+                    .child(
+                        div()
+                            .text_size(px(theme::TEXT_XS))
+                            .text_color(ui.dim)
+                            .child(tr(
+                                "Leave empty for a single “finished” output, or add branches to turn this block into an AI router.",
+                            )),
+                    )
+                    .when(!self.form_branches.is_empty(), |sec| {
+                        sec.child(div().flex().flex_wrap().gap_1p5().children(
+                            self.form_branches.iter().enumerate().map(|(i, branch)| {
+                                let is_def = self.form_default_port == *branch;
+                                let br_def = branch.clone();
+                                let br_rm = branch.clone();
+                                div()
+                                    .px_2()
+                                    .py(px(3.))
+                                    .rounded(px(RADIUS_SM))
+                                    .border_1()
+                                    .border_color(if is_def {
+                                        UiColors::tint(ui.accent, 0.55)
+                                    } else {
+                                        ui.input_border
+                                    })
+                                    .bg(if is_def {
+                                        ui.accent_soft
+                                    } else {
+                                        ui.input_background
+                                    })
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(
+                                        div()
+                                            .id(("branch-set-default", i))
+                                            .text_size(px(theme::TEXT_XS))
+                                            .font_weight(if is_def {
+                                                FontWeight::SEMIBOLD
+                                            } else {
+                                                FontWeight::MEDIUM
+                                            })
+                                            .text_color(if is_def {
+                                                ui.accent_text
+                                            } else {
+                                                ui.foreground
+                                            })
+                                            .cursor_pointer()
+                                            .tooltip(ui::tooltip(tr("Set as default branch"), None))
+                                            .child(if is_def {
+                                                format!("{} · {}", port_label(branch), tr("default"))
+                                            } else {
+                                                port_label(branch).to_string()
+                                            })
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.form_default_port = br_def.clone();
+                                                this.on_form_edited(cx);
+                                            })),
+                                    )
+                                    .child(
+                                        div()
+                                            .id(("branch-remove", i))
+                                            .cursor_pointer()
+                                            .child(icon(IconName::Close, ui.dim).size(px(10.)))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.remove_agent_branch(&br_rm, cx);
+                                            })),
+                                    )
+                            }),
+                        ))
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(self.branch_add_input.clone()),
+                            )
+                            .child(
+                                ui::text_button("insp-add-branch", tr("Add"), false, ui).on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        let raw = this.branch_add_input.read(cx).text();
+                                        this.add_agent_branch(&raw, cx);
+                                    }),
+                                ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_1()
+                            .child(
+                                chip_button(
+                                    "branch-preset-tg",
+                                    tr("reply / ignore"),
+                                    false,
+                                    ui,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.form_branches =
+                                        vec!["reply".into(), "ignore".into()];
+                                    this.form_default_port = "ignore".into();
+                                    this.on_form_edited(cx);
+                                })),
+                            )
+                            .child(
+                                chip_button(
+                                    "branch-preset-yt",
+                                    tr("answer / fix"),
+                                    false,
+                                    ui,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.form_branches =
+                                        vec!["answer".into(), "fix".into()];
+                                    this.form_default_port = "answer".into();
+                                    this.on_form_edited(cx);
+                                })),
+                            )
+                            .when(!self.form_branches.is_empty(), |row| {
+                                row.child(
+                                    chip_button("branch-preset-clear", tr("Clear"), false, ui)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.form_branches.clear();
+                                            this.form_default_port = "done".into();
+                                            this.on_form_edited(cx);
+                                        })),
+                                )
+                            }),
+                    ),
             )
             .child(
                 insp_section(ui)
@@ -700,7 +1251,7 @@ impl FlowsView {
                             .justify_between()
                             .child(ui::section_label(tr("Agent prompt"), ui))
                             .child(ui::badge(
-                                trf("≤ {0} turns", &[&cfg.max_turns.to_string()]),
+                                trf("≤ {0} turns", &[&cur_turns.to_string()]),
                                 ui.text_muted,
                             )),
                     )
@@ -744,6 +1295,333 @@ impl FlowsView {
                             })),
                     ),
             )
+    }
+
+    fn render_approval_fields_section(
+        &self,
+        flow: &Flow,
+        ui: UiColors,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let allow_edit = self.form_allow_edit;
+        let vars = flow_template_vars(flow);
+        insp_section(ui)
+            .child(ui::section_label(tr("Templates"), ui))
+            .child(insp_field(
+                tr("Card title"),
+                self.approval_title_input.clone(),
+                ui,
+            ))
+            .child(insp_field(
+                tr("Channel"),
+                self.approval_channel_input.clone(),
+                ui,
+            ))
+            .child(insp_field(
+                tr("Target"),
+                self.approval_target_input.clone(),
+                ui,
+            ))
+            .child(insp_field(
+                tr("Draft"),
+                self.approval_body_input.clone(),
+                ui,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(theme::TEXT_SM))
+                            .text_color(ui.foreground)
+                            .child(tr("Allow editing draft before sending")),
+                    )
+                    .child(div().flex_none().child(
+                        ui::switch("insp-allow-edit", allow_edit, ui).on_click(cx.listener(
+                            move |this, _, _, cx| {
+                                this.form_allow_edit = !allow_edit;
+                                this.on_form_edited(cx);
+                            },
+                        )),
+                    )),
+            )
+            .child(render_copyable_var_chips("appr-var", vars, ui, cx))
+    }
+
+    fn render_plugin_action_inspector(
+        &self,
+        flow: &Flow,
+        cfg: &flux_flow::PluginActionConfig,
+        ui: UiColors,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let has_schema_fields = !self.action_params.is_empty();
+        let raw_mode = self.action_raw_json_mode || !has_schema_fields;
+        let raw_text = self.action_raw_json_input.read(cx).text();
+        let raw_invalid =
+            !raw_text.trim().is_empty() && serde_json::from_str::<Value>(raw_text.trim()).is_err();
+        let vars = flow_template_vars(flow);
+
+        insp_section(ui)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(ui::section_label(tr("Action"), ui))
+                    .when(has_schema_fields, |row| {
+                        row.child(
+                            chip_button(
+                                "action-toggle-json",
+                                if raw_mode { tr("Fields") } else { "JSON" },
+                                false,
+                                ui,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.toggle_action_raw_json_mode(cx);
+                            })),
+                        )
+                    }),
+            )
+            .child(readonly_kv(
+                tr("Plugin"),
+                &plugin_short_name(&cfg.plugin_id, cx),
+                ui,
+            ))
+            .child(readonly_kv(tr("Tool"), &cfg.tool_name, ui))
+            .when(!raw_mode, |sec| {
+                sec.children(self.action_params.iter().enumerate().map(|(i, param)| {
+                    render_param_field(
+                        ("act-param", i),
+                        param,
+                        ui,
+                        cx.listener(move |this, _, _, cx| {
+                            this.action_last_focused_param = Some(i);
+                            cx.notify();
+                        }),
+                    )
+                }))
+            })
+            .when(raw_mode, |sec| {
+                sec.child(insp_field(
+                    tr("Arguments JSON"),
+                    self.action_raw_json_input.clone(),
+                    ui,
+                ))
+                .when(raw_invalid, |s| {
+                    s.child(
+                        div()
+                            .text_size(px(theme::TEXT_XS))
+                            .text_color(ui.error)
+                            .child(tr("Invalid JSON — keeping previous arguments until fixed")),
+                    )
+                })
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .children(vars.iter().enumerate().map(|(i, &var)| {
+                        div()
+                            .id(("act-var-chip", i))
+                            .px_1p5()
+                            .py(px(2.))
+                            .rounded(px(RADIUS_XS))
+                            .bg(ui.accent_soft)
+                            .border_1()
+                            .border_color(UiColors::tint(ui.accent, 0.30))
+                            .font_family(theme::code_font())
+                            .text_size(px(10.5))
+                            .text_color(ui.accent_text)
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(ui.accent).text_color(ui.on_accent))
+                            .tooltip(ui::tooltip(
+                                tr("Insert into active parameter or copy"),
+                                None,
+                            ))
+                            .child(var)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(var.to_string()));
+                                if !this.action_raw_json_mode
+                                    && let Some(idx) = this
+                                        .action_last_focused_param
+                                        .or_else(|| (!this.action_params.is_empty()).then_some(0))
+                                    && let Some(field) = this.action_params.get(idx)
+                                {
+                                    field.input.update(cx, |inp, cx| {
+                                        let mut cur = inp.text();
+                                        cur.push_str(var);
+                                        inp.set_text(&cur, cx);
+                                    });
+                                }
+                            }))
+                    })),
+            )
+    }
+
+    fn render_flux_op_inspector(
+        &self,
+        flow: &Flow,
+        op: &flux_flow::FluxOpConfig,
+        ui: UiColors,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let vars = flow_template_vars(flow);
+        let flag = self.fluxop_bool_flag;
+        match op {
+            flux_flow::FluxOpConfig::Notify { .. } => insp_section(ui)
+                .child(ui::section_label(tr("Notification / Flux Remote"), ui))
+                .child(insp_field(
+                    tr("Title"),
+                    self.fluxop_primary_input.clone(),
+                    ui,
+                ))
+                .child(insp_field(
+                    tr("Message"),
+                    self.fluxop_secondary_input.clone(),
+                    ui,
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .text_size(px(theme::TEXT_SM))
+                                        .text_color(ui.foreground)
+                                        .child(tr("Also send to Flux Remote")),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(theme::TEXT_XS))
+                                        .text_color(ui.dim)
+                                        .child(tr(
+                                            "Forwards this report to your Telegram bot in addition to Flux notifications",
+                                        )),
+                                ),
+                        )
+                        .child(div().flex_none().child(
+                            ui::switch("insp-notify-remote", flag, ui).on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.fluxop_bool_flag = !flag;
+                                    this.on_form_edited(cx);
+                                },
+                            )),
+                        )),
+                )
+                .child(
+                    div().flex().flex_wrap().gap_1().children(
+                        vars.iter().enumerate().map(|(i, &var)| {
+                            div()
+                                .id(("notify-var-chip", i))
+                                .px_1p5()
+                                .py(px(2.))
+                                .rounded(px(RADIUS_XS))
+                                .bg(ui.accent_soft)
+                                .border_1()
+                                .border_color(UiColors::tint(ui.accent, 0.30))
+                                .font_family(theme::code_font())
+                                .text_size(px(10.5))
+                                .text_color(ui.accent_text)
+                                .cursor_pointer()
+                                .hover(move |s| s.bg(ui.accent).text_color(ui.on_accent))
+                                .tooltip(ui::tooltip(tr("Insert into message"), None))
+                                .child(var)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.fluxop_secondary_input.update(cx, |inp, cx| {
+                                        let mut cur = inp.text();
+                                        if !cur.is_empty() && !cur.ends_with(' ') {
+                                            cur.push(' ');
+                                        }
+                                        cur.push_str(var);
+                                        inp.set_text(&cur, cx);
+                                    });
+                                }))
+                        }),
+                    ),
+                ),
+            flux_flow::FluxOpConfig::ProjectCheck { .. } => insp_section(ui)
+                .child(ui::section_label(tr("Project check"), ui))
+                .child(insp_field(
+                    tr("Command"),
+                    self.fluxop_primary_input.clone(),
+                    ui,
+                ))
+                .child(insp_field(
+                    tr("Timeout (sec)"),
+                    self.fluxop_secondary_input.clone(),
+                    ui,
+                ))
+                .child(
+                    div()
+                        .text_size(px(theme::TEXT_XS))
+                        .text_color(ui.dim)
+                        .child(tr(
+                            "Execution inside an isolated worktree arrives in the Autopilot update.",
+                        )),
+                ),
+            flux_flow::FluxOpConfig::GitWorktree { .. } => insp_section(ui)
+                .child(ui::section_label(tr("Git worktree"), ui))
+                .child(insp_field(
+                    tr("Branch template"),
+                    self.fluxop_primary_input.clone(),
+                    ui,
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(theme::TEXT_SM))
+                                .text_color(ui.foreground)
+                                .child(tr("Remove worktree after run")),
+                        )
+                        .child(div().flex_none().child(
+                            ui::switch("insp-wt-cleanup", flag, ui).on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.fluxop_bool_flag = !flag;
+                                    this.on_form_edited(cx);
+                                },
+                            )),
+                        )),
+                )
+                .child(
+                    div()
+                        .text_size(px(theme::TEXT_XS))
+                        .text_color(ui.dim)
+                        .child(tr(
+                            "Automatic git worktree creation arrives in the Autopilot update.",
+                        )),
+                ),
+            flux_flow::FluxOpConfig::RouteProjectGroup => insp_section(ui)
+                .child(ui::section_label(tr("Operation"), ui))
+                .child(
+                    div()
+                        .text_size(px(theme::TEXT_SM))
+                        .text_color(ui.foreground)
+                        .child(tr("Project routing")),
+                ),
+        }
     }
 
     fn render_approval_trust_section(
@@ -897,7 +1775,7 @@ impl FlowsView {
                         record
                             .port_taken
                             .as_deref()
-                            .map(|p| ui::badge(port_label(p), ui.success)),
+                            .map(|p| ui::badge(port_label_for_node(&node.kind, p), ui.success)),
                     )
                     .children(
                         record
@@ -1301,4 +2179,125 @@ fn truncate_json_display(pretty: &str) -> String {
         end -= 1;
     }
     format!("{}\n…", &pretty[..end])
+}
+
+fn flow_template_vars(flow: &Flow) -> &'static [&'static str] {
+    let is_tracker = flow
+        .nodes
+        .iter()
+        .any(|n| matches!(&n.kind, NodeKind::Trigger(cfg) if cfg.plugin_id == "flux.yandex"));
+    if is_tracker {
+        &[
+            "{{trigger.key}}",
+            "{{trigger.summary}}",
+            "{{trigger.author}}",
+            "{{trigger.comment_text}}",
+            "{{last.text}}",
+            "{{approved.text}}",
+        ]
+    } else {
+        &[
+            "{{trigger.chat}}",
+            "{{trigger.chat_title}}",
+            "{{trigger.sender}}",
+            "{{trigger.text}}",
+            "{{last.text}}",
+            "{{approved.text}}",
+        ]
+    }
+}
+
+fn flow_field_hints(flow: &Flow) -> &'static [&'static str] {
+    let is_tracker = flow
+        .nodes
+        .iter()
+        .any(|n| matches!(&n.kind, NodeKind::Trigger(cfg) if cfg.plugin_id == "flux.yandex"));
+    if is_tracker {
+        &[
+            "trigger.queue",
+            "trigger.status",
+            "trigger.author",
+            "trigger.comment_text",
+        ]
+    } else {
+        &[
+            "trigger.text",
+            "trigger.chat_title",
+            "trigger.sender",
+            "trigger.chat_kind",
+        ]
+    }
+}
+
+fn render_copyable_var_chips(
+    prefix: &'static str,
+    vars: &'static [&'static str],
+    ui: UiColors,
+    cx: &mut Context<FlowsView>,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_wrap()
+        .gap_1()
+        .children(vars.iter().enumerate().map(|(i, &var)| {
+            div()
+                .id((prefix, i))
+                .px_1p5()
+                .py(px(2.))
+                .rounded(px(RADIUS_XS))
+                .bg(ui.accent_soft)
+                .border_1()
+                .border_color(UiColors::tint(ui.accent, 0.30))
+                .font_family(theme::code_font())
+                .text_size(px(10.5))
+                .text_color(ui.accent_text)
+                .cursor_pointer()
+                .hover(move |s| s.bg(ui.accent).text_color(ui.on_accent))
+                .tooltip(ui::tooltip(tr("Copy variable"), None))
+                .child(var)
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(var.to_string()));
+                }))
+        }))
+}
+
+fn render_param_field(
+    id: (&'static str, usize),
+    param: &super::ParamEditorField,
+    ui: UiColors,
+    on_focus_click: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+) -> impl IntoElement {
+    let label = if param.required {
+        format!("{} *", param.name)
+    } else {
+        param.name.clone()
+    };
+    let desc = if param.description.chars().count() > 110 {
+        let mut s: String = param.description.chars().take(109).collect();
+        s.push('…');
+        s
+    } else {
+        param.description.clone()
+    };
+    div()
+        .id(id)
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .on_mouse_down(gpui::MouseButton::Left, on_focus_click)
+        .child(
+            div().flex().items_center().justify_between().gap_1().child(
+                div()
+                    .font_family(theme::code_font())
+                    .text_size(px(theme::TEXT_XS))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(ui.foreground)
+                    .child(label),
+            ),
+        )
+        .child(div().w_full().flex().flex_col().child(param.input.clone()))
+        .when(!desc.is_empty(), |col| {
+            col.child(div().text_size(px(10.5)).text_color(ui.dim).child(desc))
+        })
 }

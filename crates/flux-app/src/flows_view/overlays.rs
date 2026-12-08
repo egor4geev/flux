@@ -13,14 +13,14 @@ use flux_flow::{
     ApprovalResolution, ApprovalSummary, Flow, FlowScope, NodeKind, RunLogEntry, RunStatus,
 };
 use gpui::{
-    AnyElement, App, Context, Div, FontWeight, Hsla, IntoElement, MouseButton, SharedString, div,
-    prelude::*, px,
+    AnyElement, App, Context, Div, FontWeight, Hsla, IntoElement, MouseButton, MouseDownEvent,
+    SharedString, div, prelude::*, px,
 };
 
-use super::canvas_view::{mix_opaque, node_accent_color, node_icon_name};
+use super::catalog::CatalogItem;
 use super::{
-    FlowsView, LeftTab, OverlayMetrics, PulseRightView, PulseTab, format_duration_ms,
-    plugin_short_name, run_status_label,
+    CanvasInteraction, CatalogDrag, FlowsView, LeftTab, OverlayMetrics, PulseRightView, PulseTab,
+    format_duration_ms, plugin_short_name, run_status_label,
 };
 use crate::claude::{self, LimitLevel};
 use crate::flow_service::{self, digest_reason_label, pause_reason_label};
@@ -75,14 +75,6 @@ pub(super) fn floating_bar(style: UiStyle, ui: UiColors) -> Div {
             .border_color(ui.island_border)
             .shadow(ui::island_shadow(ui)),
     }
-}
-
-struct CatalogBlock {
-    title: String,
-    subtitle: String,
-    source: String,
-    icon: IconName,
-    color: Hsla,
 }
 
 impl FlowsView {
@@ -402,7 +394,7 @@ impl FlowsView {
                     FlowScope::ProjectGroup { group_id } => group_id.clone(),
                 };
                 let blocks_text = trn(flow.nodes.len(), "{n} block", "{n} blocks");
-                let tags = flow_source_tags(&flow);
+                let tags = flow_source_tags(&flow, cx);
                 let enabled = flow.enabled && !kill_switch;
                 let raw_enabled = flow.enabled;
                 let select_id = id.clone();
@@ -539,7 +531,35 @@ impl FlowsView {
                         ui.amber,
                         ui,
                         cx,
-                    )),
+                    ))
+                    .child(
+                        div()
+                            .id("new-blank-flow")
+                            .px_2p5()
+                            .py_1p5()
+                            .rounded(px(RADIUS_MD))
+                            .border_1()
+                            .border_color(ui.divider)
+                            .bg(ui.input_background)
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(ui.hover).border_color(ui.focus_border))
+                            .child(icon(IconName::Flows, ui.text_muted).size(px(13.)))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(theme::TEXT_SM))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(ui.foreground)
+                                    .child(tr("Blank workflow")),
+                            )
+                            .child(icon(IconName::Plus, ui.text_muted).size(px(12.)))
+                            .on_click(cx.listener(|this, _, _, cx| this.create_blank(cx))),
+                    ),
             )
     }
 
@@ -585,7 +605,7 @@ impl FlowsView {
 
     fn render_blocks_catalog_body(&self, ui: UiColors, cx: &mut Context<Self>) -> impl IntoElement {
         let query = self.blocks_search_input.read(cx).text().to_lowercase();
-        let groups = collect_block_catalog(ui, cx);
+        let groups = self.catalog_groups(ui, cx);
 
         div()
             .id("flows-blocks-catalog")
@@ -603,8 +623,15 @@ impl FlowsView {
                     .flex_col()
                     .child(self.blocks_search_input.clone()),
             )
+            .child(
+                div()
+                    .px_1()
+                    .text_size(px(theme::TEXT_XS))
+                    .text_color(ui.dim)
+                    .child(tr("Drag onto canvas or click to add")),
+            )
             .children(groups.into_iter().filter_map(|(group_name, items)| {
-                let matched: Vec<CatalogBlock> = items
+                let matched: Vec<CatalogItem> = items
                     .into_iter()
                     .filter(|b| {
                         query.is_empty()
@@ -624,7 +651,13 @@ impl FlowsView {
                         .gap_1()
                         .child(div().px_1p5().child(ui::section_label(group_name, ui)))
                         .children(matched.into_iter().map(|block| {
+                            let drag_id = block.id.clone();
+                            let drag_title = block.title.clone();
+                            let drag_source = block.source.clone();
+                            let drag_icon = block.icon;
+                            let drag_color = block.color;
                             div()
+                                .id(SharedString::from(format!("catalog-block-{}", block.id)))
                                 .px_2()
                                 .py_1p5()
                                 .rounded(px(RADIUS_MD))
@@ -634,6 +667,27 @@ impl FlowsView {
                                 .flex()
                                 .items_center()
                                 .gap_2()
+                                .cursor_grab()
+                                .hover(move |s| s.bg(ui.hover).border_color(ui.focus_border))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                        cx.stop_propagation();
+                                        window.focus(&this.focus_handle);
+                                        this.interaction =
+                                            Some(CanvasInteraction::CatalogDrag(CatalogDrag {
+                                                item_id: drag_id.clone(),
+                                                title: drag_title.clone(),
+                                                source: drag_source.clone(),
+                                                icon: drag_icon,
+                                                color: drag_color,
+                                                start_window: event.position,
+                                                cursor_window: event.position,
+                                                moved: false,
+                                            }));
+                                        cx.notify();
+                                    }),
+                                )
                                 .child(
                                     div()
                                         .flex_none()
@@ -667,6 +721,7 @@ impl FlowsView {
                                                 .child(block.subtitle),
                                         ),
                                 )
+                                .child(icon(IconName::Plus, ui.dim).size(px(11.)))
                         })),
                 )
             }))
@@ -1380,7 +1435,8 @@ impl FlowsView {
             }))
     }
 
-    /// Floating bottom dock gliding smoothly above the Pulse sheet (`-`, `100%`, `+`, `Fit`, `Pulse`).
+    /// Floating bottom dock gliding smoothly above the Pulse sheet (`+ Block`, Undo/Redo, zoom,
+    /// `Fit`, `Align`, `Pulse`).
     pub(super) fn render_bottom_dock(
         &self,
         metrics: OverlayMetrics,
@@ -1393,6 +1449,10 @@ impl FlowsView {
             .map(|m| m.read(cx).snapshot().pending_approvals.len())
             .unwrap_or(0);
         let zoom_pct = format!("{}%", (self.camera.zoom * 100.0).round() as i32);
+        let can_undo = self.can_undo();
+        let can_redo = self.can_redo();
+        let has_nodes = self.current_flow(cx).is_some_and(|f| !f.nodes.is_empty());
+
         let closed_bottom = if style == UiStyle::Flat {
             10.0
         } else {
@@ -1413,7 +1473,9 @@ impl FlowsView {
             metrics.margin + metrics.inspector_w + 10.0,
             metrics.inspector_t,
         );
-        let compact_dock = (metrics.viewport_w - band_left - band_right) < 340.0;
+        let band_w = metrics.viewport_w - band_left - band_right;
+        let compact_dock = band_w < 540.0;
+        let ultra_compact = band_w < 360.0;
 
         div()
             .absolute()
@@ -1428,35 +1490,81 @@ impl FlowsView {
                     .when(!compact_dock, |b| b.px_2().py_1().gap_1p5())
                     .flex()
                     .items_center()
-                    .child(
-                        ui::icon_button("dock-zoom-out", IconName::Minus, ui)
-                            .tooltip(ui::tooltip(tr("Zoom out"), None))
-                            .on_click(cx.listener(|this, _, _, cx| this.zoom_step(false, cx))),
-                    )
+                    // Primary `+ Block` picker button
                     .child(
                         div()
-                            .id("dock-zoom-reset")
-                            .min_w(px(if compact_dock { 34.0 } else { 40.0 }))
+                            .id("dock-add-block")
                             .h(px(24.))
-                            .px_1()
-                            .rounded(px(RADIUS_XS))
+                            .when(ultra_compact, |b| b.w(px(26.)).justify_center())
+                            .when(!ultra_compact, |b| b.px_2().gap_1())
+                            .rounded(px(RADIUS_SM))
+                            .bg(ui.accent)
                             .flex()
                             .items_center()
-                            .justify_center()
                             .text_size(px(theme::TEXT_XS))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(ui.text_muted)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(ui.on_accent)
                             .cursor_pointer()
-                            .hover(move |s| s.bg(ui.hover).text_color(ui.foreground))
-                            .tooltip(ui::tooltip(tr("Reset zoom to 100%"), None))
-                            .child(zoom_pct)
-                            .on_click(cx.listener(|this, _, _, cx| this.reset_zoom_100(cx))),
+                            .hover(move |s| s.bg(UiColors::tint(ui.accent, 0.88)))
+                            .tooltip(ui::tooltip(tr("Add block"), None))
+                            .child(icon(IconName::Plus, ui.on_accent).size(px(12.)))
+                            .when(!ultra_compact, |b| b.child(tr("Block")))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_block_picker(None, window, cx);
+                            })),
+                    )
+                    .child(div().w(px(1.)).h(px(16.)).bg(ui.divider))
+                    // Undo / Redo buttons
+                    .child(
+                        ui::icon_button("dock-undo", IconName::Rollback, ui)
+                            .when(!can_undo, |b| b.opacity(0.35))
+                            .tooltip(ui::tooltip(tr("Undo"), ui::shortcut_for(&super::Undo, cx)))
+                            .on_click(cx.listener(|this, _, _, cx| this.undo(cx))),
                     )
                     .child(
-                        ui::icon_button("dock-zoom-in", IconName::Plus, ui)
-                            .tooltip(ui::tooltip(tr("Zoom in"), None))
-                            .on_click(cx.listener(|this, _, _, cx| this.zoom_step(true, cx))),
+                        ui::icon_button("dock-redo", IconName::Forward, ui)
+                            .when(!can_redo, |b| b.opacity(0.35))
+                            .tooltip(ui::tooltip(tr("Redo"), ui::shortcut_for(&super::Redo, cx)))
+                            .on_click(cx.listener(|this, _, _, cx| this.redo(cx))),
                     )
+                    .when(!ultra_compact, |bar| {
+                        bar.child(div().w(px(1.)).h(px(16.)).bg(ui.divider))
+                            .child(
+                                ui::icon_button("dock-zoom-out", IconName::Minus, ui)
+                                    .tooltip(ui::tooltip(tr("Zoom out"), None))
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.zoom_step(false, cx)),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id("dock-zoom-reset")
+                                    .min_w(px(if compact_dock { 34.0 } else { 40.0 }))
+                                    .h(px(24.))
+                                    .px_1()
+                                    .rounded(px(RADIUS_XS))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_size(px(theme::TEXT_XS))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(ui.text_muted)
+                                    .cursor_pointer()
+                                    .hover(move |s| s.bg(ui.hover).text_color(ui.foreground))
+                                    .tooltip(ui::tooltip(tr("Reset zoom to 100%"), None))
+                                    .child(zoom_pct)
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.reset_zoom_100(cx)),
+                                    ),
+                            )
+                            .child(
+                                ui::icon_button("dock-zoom-in", IconName::Plus, ui)
+                                    .tooltip(ui::tooltip(tr("Zoom in"), None))
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.zoom_step(true, cx)),
+                                    ),
+                            )
+                    })
                     .child(
                         div()
                             .id("dock-fit-view")
@@ -1478,6 +1586,29 @@ impl FlowsView {
                             .child(icon(IconName::Fit, ui.text_muted).size(px(12.)))
                             .when(!compact_dock, |b| b.child(tr("Fit")))
                             .on_click(cx.listener(|this, _, _, cx| this.fit_view(cx))),
+                    )
+                    .child(
+                        div()
+                            .id("dock-auto-layout")
+                            .h(px(24.))
+                            .when(compact_dock, |b| b.w(px(26.)).justify_center())
+                            .when(!compact_dock, |b| b.px_2().gap_1())
+                            .rounded(px(RADIUS_SM))
+                            .border_1()
+                            .border_color(ui.input_border)
+                            .bg(ui.hover)
+                            .flex()
+                            .items_center()
+                            .text_size(px(theme::TEXT_XS))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(ui.foreground)
+                            .when(!has_nodes, |b| b.opacity(0.42))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(ui.pressed))
+                            .tooltip(ui::tooltip(tr("Auto-layout blocks"), None))
+                            .child(icon(IconName::LayoutSplit, ui.text_muted).size(px(12.)))
+                            .when(!compact_dock, |b| b.child(tr("Align")))
+                            .on_click(cx.listener(|this, _, _, cx| this.auto_layout_current(cx))),
                     )
                     .child(div().w(px(1.)).h(px(16.)).bg(ui.divider))
                     .child(
@@ -1513,6 +1644,274 @@ impl FlowsView {
                             })),
                     ),
             )
+    }
+
+    /// Centered Block Picker modal (`+ Block` in dock, mid-wire `+` insert, or empty canvas).
+    pub(super) fn render_block_picker(
+        &self,
+        metrics: OverlayMetrics,
+        ui: UiColors,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.picker_open {
+            return None;
+        }
+        let inserting_wire = self.picker_insert_edge.is_some();
+        let query = self.picker_search_input.read(cx).text().to_lowercase();
+        let groups = self.catalog_groups(ui, cx);
+
+        let mut filtered_groups: Vec<(String, Vec<(usize, CatalogItem)>)> = Vec::new();
+        let mut flat_idx = 0usize;
+        for (group_name, items) in groups {
+            let matched: Vec<(usize, CatalogItem)> = items
+                .into_iter()
+                .filter(|item| {
+                    if inserting_wire && item.is_trigger {
+                        return false;
+                    }
+                    query.is_empty()
+                        || item.title.to_lowercase().contains(&query)
+                        || item.subtitle.to_lowercase().contains(&query)
+                        || item.source.to_lowercase().contains(&query)
+                        || group_name.to_lowercase().contains(&query)
+                })
+                .map(|item| {
+                    let i = flat_idx;
+                    flat_idx += 1;
+                    (i, item)
+                })
+                .collect();
+            if !matched.is_empty() {
+                filtered_groups.push((group_name, matched));
+            }
+        }
+        let selected_idx = if flat_idx == 0 {
+            0
+        } else {
+            self.picker_selected.min(flat_idx - 1)
+        };
+        let panel_w = (metrics.viewport_w - 32.0).clamp(280.0, 520.0);
+        let max_h = (metrics.viewport_h - 84.0).clamp(220.0, 480.0);
+
+        // Build flat direct children so `ScrollHandle::scroll_to_item` keeps ↑/↓ selection in view.
+        let mut picker_children: Vec<AnyElement> = Vec::new();
+        let mut selected_child_ix: Option<usize> = None;
+        for (group_idx, (group_name, items)) in filtered_groups.into_iter().enumerate() {
+            picker_children.push(
+                div()
+                    .px_2()
+                    .when(group_idx > 0, |el| el.pt_1p5())
+                    .child(ui::section_label(group_name, ui))
+                    .into_any_element(),
+            );
+            for (idx, item) in items {
+                let is_sel = idx == selected_idx;
+                if is_sel {
+                    selected_child_ix = Some(picker_children.len());
+                }
+                let pick_id = item.id.clone();
+                picker_children.push(
+                    div()
+                        .id(SharedString::from(format!("picker-item-{}", item.id)))
+                        .px_2p5()
+                        .py_2()
+                        .rounded(px(RADIUS_MD))
+                        .flex()
+                        .items_center()
+                        .gap_2p5()
+                        .cursor_pointer()
+                        .when(is_sel, |row| row.bg(ui.list_selected))
+                        .when(!is_sel, |row| row.hover(move |s| s.bg(ui.hover)))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            let edge = this.picker_insert_edge.take();
+                            this.close_block_picker(window, cx);
+                            this.spawn_catalog_item(&pick_id, None, edge, cx);
+                        }))
+                        .child(
+                            div()
+                                .flex_none()
+                                .size(px(28.))
+                                .rounded(px(7.))
+                                .bg(UiColors::tint(item.color, 0.16))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(icon(item.icon, item.color).size(px(14.))),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(px(theme::TEXT_SM))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(ui.foreground)
+                                        .child(item.title),
+                                )
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(px(theme::TEXT_XS))
+                                        .text_color(ui.dim)
+                                        .child(item.subtitle),
+                                ),
+                        )
+                        .child(ui::badge(item.source, ui.text_muted))
+                        .into_any_element(),
+                );
+            }
+        }
+        if self.picker_needs_scroll.take()
+            && let Some(child_ix) = selected_child_ix
+        {
+            self.picker_scroll_handle.scroll_to_item(child_ix);
+        }
+
+        Some(
+            div()
+                .id("flows-block-picker-backdrop")
+                .occlude()
+                .absolute()
+                .inset_0()
+                .bg(UiColors::tint(ui.shadow, 0.42))
+                .flex()
+                .items_start()
+                .justify_center()
+                .pt(px(56.))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.close_block_picker(window, cx);
+                    }),
+                )
+                .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                .child(
+                    div()
+                        .id("flows-block-picker-panel")
+                        .w(px(panel_w))
+                        .max_h(px(max_h))
+                        .rounded(px(RADIUS_XL))
+                        .bg(ui.elevated)
+                        .border_1()
+                        .border_color(ui.elevated_border)
+                        .shadow(ui::popover_shadow(ui))
+                        .flex()
+                        .flex_col()
+                        .overflow_hidden()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(ui::sheen(ui, RADIUS_XL))
+                        // Top search header
+                        .child(
+                            div()
+                                .flex_none()
+                                .px_3()
+                                .py_2p5()
+                                .border_b_1()
+                                .border_color(ui.divider)
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(icon(IconName::Plus, ui.accent_text).size(px(14.)))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .flex()
+                                        .flex_col()
+                                        .child(self.picker_search_input.clone()),
+                                )
+                                .when(inserting_wire, |hd| {
+                                    hd.child(ui::badge(tr("Insert into wire"), ui.accent))
+                                })
+                                .child(
+                                    div()
+                                        .px_1p5()
+                                        .py(px(2.))
+                                        .rounded(px(RADIUS_XS))
+                                        .bg(ui.input_background)
+                                        .border_1()
+                                        .border_color(ui.divider)
+                                        .text_size(px(10.5))
+                                        .text_color(ui.text_muted)
+                                        .child("Esc"),
+                                ),
+                        )
+                        // Grouped block list
+                        .child(
+                            div()
+                                .id("flows-block-picker-list")
+                                .flex_1()
+                                .min_h_0()
+                                .overflow_y_scroll()
+                                .track_scroll(&self.picker_scroll_handle)
+                                .p_2()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .when(picker_children.is_empty(), |col| {
+                                    col.child(
+                                        div()
+                                            .py_4()
+                                            .text_center()
+                                            .text_size(px(theme::TEXT_SM))
+                                            .text_color(ui.text_muted)
+                                            .child(tr("No matching blocks.")),
+                                    )
+                                })
+                                .children(picker_children),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// Floating drag preview following the cursor while dragging a block from the sidebar onto
+    /// the canvas.
+    pub(super) fn render_catalog_drag_ghost(&self, ui: UiColors) -> Option<AnyElement> {
+        let Some(CanvasInteraction::CatalogDrag(drag)) = &self.interaction else {
+            return None;
+        };
+        if !drag.moved {
+            return None;
+        }
+        let vp = self.viewport_bounds.get();
+        let x = f32::from(drag.cursor_window.x - vp.origin.x) - 88.0;
+        let y = f32::from(drag.cursor_window.y - vp.origin.y) - 18.0;
+        Some(
+            motion::inert(
+                div()
+                    .absolute()
+                    .left(px(x))
+                    .top(px(y))
+                    .px_3()
+                    .py_1p5()
+                    .rounded(px(10.))
+                    .bg(ui.elevated)
+                    .border_1()
+                    .border_color(ui.accent)
+                    .shadow(ui::popover_shadow(ui))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(icon(drag.icon, drag.color).size(px(14.)))
+                    .child(
+                        div()
+                            .text_size(px(theme::TEXT_SM))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(ui.foreground)
+                            .whitespace_nowrap()
+                            .child(drag.title.clone()),
+                    )
+                    .child(ui::badge(drag.source.clone(), ui.text_muted)),
+            )
+            .into_any_element(),
+        )
     }
 
     /// Compact floating approval toast when Pulse is collapsed and at least one draft awaits review.
@@ -2080,7 +2479,7 @@ fn selected_flow_reserves(flow: Option<&Flow>) -> BTreeMap<String, u8> {
     map
 }
 
-fn flow_source_tags(flow: &Flow) -> Vec<String> {
+fn flow_source_tags(flow: &Flow, cx: &App) -> Vec<String> {
     let mut tags = Vec::new();
     let mut push_unique = |s: String| {
         if !tags.contains(&s) {
@@ -2089,10 +2488,8 @@ fn flow_source_tags(flow: &Flow) -> Vec<String> {
     };
     for node in &flow.nodes {
         match &node.kind {
-            NodeKind::Trigger(cfg) => push_unique(plugin_short_name(&cfg.plugin_id).to_string()),
-            NodeKind::PluginAction(cfg) => {
-                push_unique(plugin_short_name(&cfg.plugin_id).to_string())
-            }
+            NodeKind::Trigger(cfg) => push_unique(plugin_short_name(&cfg.plugin_id, cx)),
+            NodeKind::PluginAction(cfg) => push_unique(plugin_short_name(&cfg.plugin_id, cx)),
             NodeKind::Agent(cfg) => match &cfg.agent {
                 flux_flow::AgentSelection::Specific { agent_id } => push_unique(agent_id.clone()),
                 flux_flow::AgentSelection::FromRouter => push_unique(tr("Agents").to_string()),
@@ -2102,155 +2499,6 @@ fn flow_source_tags(flow: &Flow) -> Vec<String> {
     }
     tags.truncate(3);
     tags
-}
-
-/// Builds the live block catalog from installed plugins (`[[triggers]]` and `[[tools]]`) plus
-/// built-in Flux core blocks.
-fn collect_block_catalog(ui: UiColors, cx: &App) -> Vec<(String, Vec<CatalogBlock>)> {
-    let mut plugin_groups: BTreeMap<String, Vec<CatalogBlock>> = BTreeMap::new();
-    let mut seen_keys = std::collections::HashSet::new();
-
-    let mut ingest_plugin = |entry: &flux_plugin::registry::PluginEntry| {
-        let plugin_id = entry.id();
-        if entry.manifest.triggers.is_empty() && entry.manifest.tools.is_empty() {
-            return;
-        }
-        let group = trf("Plugin · {0}", &[&entry.manifest.name]);
-        let list = plugin_groups.entry(group).or_default();
-        for trig in &entry.manifest.triggers {
-            let key = format!("t:{plugin_id}:{}", trig.id);
-            if !seen_keys.insert(key) {
-                continue;
-            }
-            let kind = NodeKind::Trigger(flux_flow::TriggerConfig {
-                plugin_id: plugin_id.to_string(),
-                trigger_id: trig.id.clone(),
-                settings: serde_json::Value::Null,
-                filter_self: true,
-                stale_after_secs: 0,
-                coalesce_key_path: None,
-                pause_policy: flux_flow::PausePolicy::QueueAndRun,
-                output_port: "out".into(),
-            });
-            list.push(CatalogBlock {
-                title: trig.title.clone(),
-                subtitle: if trig.description.is_empty() {
-                    tr("Plugin trigger").to_string()
-                } else {
-                    trig.description.clone()
-                },
-                source: entry.manifest.name.clone(),
-                icon: node_icon_name(&kind),
-                color: node_accent_color(&kind, ui),
-            });
-        }
-        for tool in &entry.manifest.tools {
-            let key = format!("a:{plugin_id}:{}", tool.name);
-            if !seen_keys.insert(key) {
-                continue;
-            }
-            let kind = NodeKind::PluginAction(flux_flow::PluginActionConfig {
-                plugin_id: plugin_id.to_string(),
-                tool_name: tool.name.clone(),
-                arguments_template: serde_json::Value::Null,
-                write: tool.write,
-                approval: flux_flow::ApprovalMode::RequireApproval,
-                target_template: None,
-                target_arg_field: None,
-                channel_template: None,
-                draft_field: None,
-                output_port: "done".into(),
-            });
-            list.push(CatalogBlock {
-                title: tool.name.clone(),
-                subtitle: tool.description.clone(),
-                source: entry.manifest.name.clone(),
-                icon: node_icon_name(&kind),
-                color: node_accent_color(&kind, ui),
-            });
-        }
-    };
-
-    for entry in crate::plugin_services::running_tool_services(cx) {
-        ingest_plugin(&entry);
-    }
-    for window in cx.windows() {
-        if let Some(window) = window.downcast::<crate::workspace::Workspace>()
-            && let Ok(workspace) = window.read(cx)
-        {
-            for plugin in workspace.plugins.read(cx).plugins() {
-                ingest_plugin(&plugin.entry);
-            }
-        }
-    }
-
-    let mut groups: Vec<(String, Vec<CatalogBlock>)> = plugin_groups.into_iter().collect();
-
-    // Core Flux blocks always available regardless of installed plugins.
-    groups.push((
-        tr("Agents").to_string(),
-        vec![CatalogBlock {
-            title: tr("Agent session").to_string(),
-            subtitle: tr("Runs Claude or Gemini in project scope with sandbox rules").to_string(),
-            source: tr("Agents").to_string(),
-            icon: IconName::Agents,
-            color: ui.accent,
-        }],
-    ));
-
-    groups.push((
-        tr("Quotas, guards & control").to_string(),
-        vec![
-            CatalogBlock {
-                title: tr("Limits and country").to_string(),
-                subtitle: tr("Picks an available agent while keeping quota in reserve").to_string(),
-                source: tr("Flux Core").to_string(),
-                icon: IconName::Gauge,
-                color: ui.orange,
-            },
-            CatalogBlock {
-                title: tr("Human approval").to_string(),
-                subtitle: tr("Pauses the branch and sends a draft card to Pulse & Flux Remote")
-                    .to_string(),
-                source: tr("Flux Core").to_string(),
-                icon: IconName::Shield,
-                color: ui.warning,
-            },
-            CatalogBlock {
-                title: tr("Anti-loop & Quiet Hours").to_string(),
-                subtitle: tr("Limits reply frequency and pauses during quiet hours").to_string(),
-                source: tr("Flux Core").to_string(),
-                icon: IconName::Filter,
-                color: ui.amber,
-            },
-        ],
-    ));
-
-    groups.push((
-        tr("Flux core operations").to_string(),
-        vec![
-            CatalogBlock {
-                title: tr("Project check").to_string(),
-                subtitle: tr("Runs tests or build check command to verify zero new errors")
-                    .to_string(),
-                source: "Flux".to_string(),
-                icon: IconName::Terminal,
-                color: ui.violet,
-            },
-            CatalogBlock {
-                title: tr("Git worktree").to_string(),
-                subtitle: tr("Isolates background code tasks without switching your branch")
-                    .to_string(),
-                source: "Flux".to_string(),
-                icon: IconName::Branch,
-                color: ui.violet,
-            },
-        ],
-    ));
-
-    // Ensure unused mix_opaque import warning doesn't happen.
-    let _ = mix_opaque;
-    groups
 }
 
 fn relative_time_label(age_secs: u64) -> String {

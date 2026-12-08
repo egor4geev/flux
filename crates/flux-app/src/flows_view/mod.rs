@@ -1,17 +1,18 @@
-//! Full-bleed visual Automations workspace on GPUI (ADR-045, Part 3a — Canvas Viewing).
+//! Full-bleed visual Automations workspace on GPUI (ADR-045, Parts 3a & 3b — Viewing & Editing).
 //!
 //! Composition matching the approved design spec (`zen-studio.html`, `Design System.md`):
 //! - Full-bleed interactive node canvas (`canvas_view.rs`, `geometry.rs`) with pan/zoom/pinch,
-//!   dot grid, semantic dashed zones, gradient cubic Bezier wires, and semantic node cards.
-//! - Left floating glass menu (or flush 0 px docked panel in Flat style) with
-//!   `[Automations | Blocks]` tabs, 5-hour agent quota bars, and collapse-to-pill (`overlays.rs`).
-//! - Top-right HUD with compact quotas, flow status/switch, Dry Run, flow settings, and Stop All.
-//! - Right slide-in Inspector (`inspector.rs`) with Settings (per-node fields, `{{variable}}`
-//!   chips, "With approval ↔ Full autonomy" trust toggle) and Data (live/dry-run step I/O JSON).
-//! - Grounded bottom Pulse ("Пульт") with path-highlighting Runs, Approvals, and Queue & Digest,
-//!   plus a floating dock gliding above it (`-`, `100%`, `+`, `Fit`, `Pulse`).
+//!   node dragging, port-to-port wire drawing with cycle protection, mid-wire `+` insert and `×`
+//!   disconnect on hover, and auto-layout ("Align").
+//! - Unified block catalog (`catalog.rs`) powering drag-and-drop / click-to-add from the left
+//!   sidebar "Blocks" tab and the centered `+ Block` / mid-wire `+` block picker modal.
+//! - Right slide-in Inspector (`inspector.rs`) bound strictly to the selected node with full
+//!   editors for Fast AI Router branches, Quiet Hours & `Guard.condition` rules, `FluxOp::Notify`,
+//!   plugin tool/trigger JSON-schema parameters, live Data (I/O), and Duplicate / Delete actions.
+//! - Per-flow Undo/Redo (`⌘Z` / `⇧⌘Z`), grounded bottom Pulse ("Пульт"), and floating dock.
 
 mod canvas_view;
+mod catalog;
 mod geometry;
 mod inspector;
 mod overlays;
@@ -26,21 +27,30 @@ use std::time::{Duration, Instant};
 
 use flux_flow::model::DEFAULT_STALE_AFTER_SECS;
 use flux_flow::{
-    AgentCandidate, AgentSelection, ApprovalMode, ApprovalResolution, EdgeId, Flow, FlowId, NodeId,
-    NodeKind, PausePolicy, QuietHours, RunId, RunStatus, SandboxProfile,
+    AgentCandidate, AgentSelection, ApprovalMode, ApprovalResolution, Condition, EdgeId, Flow,
+    FlowId, FluxOpConfig, NodeId, NodeKind, PausePolicy, QuietHours, RunId, RunStatus,
+    SandboxProfile,
 };
 use gpui::{
-    App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable, FontWeight, IntoElement,
-    KeyBinding, Pixels, Point, Render, Subscription, Task, Window, actions, div, prelude::*, px,
+    AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable, FontWeight,
+    Hsla, IntoElement, KeyBinding, MouseButton, Pixels, Point, Render, ScrollHandle, Subscription,
+    Task, Window, actions, div, prelude::*, px,
 };
+use serde_json::{Map, Value};
 
+use self::catalog::{
+    CatalogItem, SchemaValueKind, collect_block_catalog, load_tool_schema_properties,
+    load_trigger_schema_properties, plugin_display_name,
+};
 use self::geometry::{
-    CanvasCamera, Pt, Rect, ViewportInsets, WireCubic, ZOOM_STEP, flow_content_bounds,
+    CanvasCamera, ConnectReject, NODE_WIDTH, Pt, Rect, ViewportInsets, WireCubic, ZOOM_STEP,
+    auto_layout_flow, connect_nodes, delete_node, disconnect_edge, duplicate_node,
+    flow_content_bounds, insert_node_on_edge, primary_output_port, unique_node_id,
 };
 use crate::claude::LatestLimits;
 use crate::dialog::Dialog;
 use crate::flow_service::{self, FlowsModel, LiveNodeState};
-use crate::flow_templates::{TemplateKind, create_template_flow};
+use crate::flow_templates::{TemplateKind, create_blank_flow, create_template_flow};
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};
 use crate::input::{InputEvent, TextInput};
@@ -50,6 +60,8 @@ use crate::settings::UiStyle;
 use crate::theme::{self, Theme, UiColors};
 use crate::ui;
 
+const MAX_UNDO_STEPS: usize = 50;
+
 actions!(
     flows,
     [
@@ -57,10 +69,26 @@ actions!(
         Toggle,
         /// Opens the Automations view without closing it if already open (notifications).
         Open,
+        /// ⌘Z (Windows: Ctrl+Z): undoes the last workflow graph edit.
+        Undo,
+        /// ⇧⌘Z (Windows: Ctrl+Shift+Z): redoes an undone workflow graph edit.
+        Redo,
+        /// Backspace / Delete: removes the currently selected block on the canvas.
+        DeleteSelected,
+        /// ⌘D (Windows: Ctrl+D): duplicates the currently selected block on the canvas.
+        DuplicateSelected,
+        /// Esc: closes block picker, cancels wire drag, or closes the inspector.
+        Cancel,
+        /// Up arrow inside the block picker modal.
+        PickerUp,
+        /// Down arrow inside the block picker modal.
+        PickerDown,
+        /// Enter inside the block picker modal.
+        PickerConfirm,
     ]
 );
 
-/// Registers the Automations keyboard shortcuts (⇧⌘2 on US and Russian macOS layouts).
+/// Registers the Automations keyboard shortcuts (macOS & Windows via `keymap.rs`).
 pub fn init(cx: &mut App) {
     crate::keymap::bind_keys(
         cx,
@@ -69,6 +97,17 @@ pub fn init(cx: &mut App) {
             // macOS delivers ⇧⌘2 as cmd-@ on US layouts and cmd-" on Russian layouts.
             KeyBinding::new("cmd-@", Toggle, Some("Workspace")),
             KeyBinding::new("cmd-\"", Toggle, Some("Workspace")),
+            KeyBinding::new("cmd-z", Undo, Some("FlowsCanvas")),
+            KeyBinding::new("cmd-shift-z", Redo, Some("FlowsCanvas")),
+            KeyBinding::new("cmd-y", Redo, Some("FlowsCanvas")),
+            KeyBinding::new("backspace", DeleteSelected, Some("FlowsCanvas")),
+            KeyBinding::new("delete", DeleteSelected, Some("FlowsCanvas")),
+            KeyBinding::new("cmd-d", DuplicateSelected, Some("FlowsCanvas")),
+            KeyBinding::new("escape", Cancel, Some("FlowsCanvas")),
+            KeyBinding::new("escape", Cancel, Some("FlowsPicker")),
+            KeyBinding::new("up", PickerUp, Some("FlowsPicker")),
+            KeyBinding::new("down", PickerDown, Some("FlowsPicker")),
+            KeyBinding::new("enter", PickerConfirm, Some("FlowsPicker")),
         ],
     );
 }
@@ -133,6 +172,92 @@ impl PausePolicyChoice {
     }
 }
 
+/// Top-level combinator for the Guard condition editor.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum ConditionCombinator {
+    None,
+    All,
+    Any,
+    /// Preserves complex externally authored nested conditions (e.g. `Condition::Not`) verbatim
+    /// until the user explicitly switches modes.
+    CustomPreserved(Condition),
+}
+
+/// Leaf operator offered in the Guard condition editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ConditionOpChoice {
+    Contains,
+    Equals,
+    NotEquals,
+    In,
+    Exists,
+}
+
+impl ConditionOpChoice {
+    pub(super) const ALL: &'static [Self] = &[
+        Self::Contains,
+        Self::Equals,
+        Self::NotEquals,
+        Self::In,
+        Self::Exists,
+    ];
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Contains => tr("contains"),
+            Self::Equals => tr("equals"),
+            Self::NotEquals => tr("not equals"),
+            Self::In => tr("in list"),
+            Self::Exists => tr("exists"),
+        }
+    }
+}
+
+/// One editable leaf rule inside the Guard condition editor.
+pub(super) struct ConditionRuleEditor {
+    pub field_input: Entity<TextInput>,
+    pub op: ConditionOpChoice,
+    pub value_input: Entity<TextInput>,
+    /// Original parsed leaf condition & normalized initial texts so editing unrelated Guard fields
+    /// (like cooldown) never alters string-vs-number JSON types on untouched rules.
+    original: Option<Condition>,
+    initial_field: String,
+    initial_op: ConditionOpChoice,
+    initial_value: String,
+    _subs: Vec<Subscription>,
+}
+
+/// One schema-driven parameter editor for a plugin trigger or plugin tool action.
+pub(super) struct ParamEditorField {
+    pub name: String,
+    pub description: String,
+    pub kind: SchemaValueKind,
+    pub required: bool,
+    pub input: Entity<TextInput>,
+    /// Original JSON value & initial formatted text so untouched parameters preserve exact types
+    /// and empty optional keys until explicitly edited.
+    original: Option<Value>,
+    initial_text: String,
+    _sub: Subscription,
+}
+
+/// Cached grouped block catalog avoiding per-render disk reads of plugin tool schemas.
+struct CatalogCacheEntry {
+    plugin_gen: u64,
+    lang: &'static str,
+    accent: Hsla,
+    island: Hsla,
+    groups: Vec<(String, Vec<CatalogItem>)>,
+}
+
+/// Active single-gesture interaction on the canvas / overlays (guarantees zero drag conflicts).
+pub(super) enum CanvasInteraction {
+    Pan(PanDrag),
+    NodeDrag(NodeDrag),
+    WireDraw(WireDraw),
+    CatalogDrag(CatalogDrag),
+}
+
 /// Active canvas pan drag gesture state.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct PanDrag {
@@ -140,6 +265,65 @@ pub(super) struct PanDrag {
     pub orig_pan_x: f32,
     pub orig_pan_y: f32,
     pub moved: bool,
+}
+
+/// Active node card drag state (live world preview without writing JSON until mouse-up).
+#[derive(Debug, Clone)]
+pub(super) struct NodeDrag {
+    pub node_id: NodeId,
+    pub start_window: Point<Pixels>,
+    pub orig_pos: Pt,
+    pub current_pos: Pt,
+    pub moved: bool,
+}
+
+/// Active wire creation gesture dragged from an output port.
+#[derive(Debug, Clone)]
+pub(super) struct WireDraw {
+    pub from_node: NodeId,
+    pub from_port: String,
+    pub from_color: Hsla,
+    pub start_world: Pt,
+    pub cursor_world: Pt,
+    pub snap_target: Option<NodeId>,
+    pub invalid_target: Option<(NodeId, ConnectReject)>,
+}
+
+/// Active drag-and-drop of a block from the left sidebar "Blocks" tab onto the canvas.
+#[derive(Debug, Clone)]
+pub(super) struct CatalogDrag {
+    pub item_id: String,
+    pub title: String,
+    pub source: String,
+    pub icon: IconName,
+    pub color: Hsla,
+    pub start_window: Point<Pixels>,
+    pub cursor_window: Point<Pixels>,
+    pub moved: bool,
+}
+
+/// Per-flow bounded Undo / Redo snapshot stack.
+#[derive(Default)]
+struct UndoHistory {
+    past: Vec<Flow>,
+    future: Vec<Flow>,
+}
+
+impl UndoHistory {
+    fn push(&mut self, before: Flow) {
+        self.past.push(before);
+        if self.past.len() > MAX_UNDO_STEPS {
+            self.past.remove(0);
+        }
+        self.future.clear();
+    }
+}
+
+/// Brief non-modal canvas notice (e.g. cycle rejected, block inserted, layout aligned).
+struct CanvasNotice {
+    text: String,
+    is_error: bool,
+    _clear_task: Task<()>,
 }
 
 /// Visual trace badge attached to one node during live execution, Dry Run, or run inspection.
@@ -224,6 +408,7 @@ impl PanelGlide {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct OverlayMetrics {
     pub viewport_w: f32,
+    pub viewport_h: f32,
     pub margin: f32,
     pub left_w: f32,
     pub inspector_w: f32,
@@ -238,7 +423,7 @@ pub(super) struct OverlayMetrics {
 
 impl OverlayMetrics {
     #[allow(clippy::too_many_arguments)]
-    fn compute(
+    pub(super) fn compute(
         viewport_w: f32,
         viewport_h: f32,
         style: UiStyle,
@@ -254,10 +439,11 @@ impl OverlayMetrics {
             UiStyle::Flat => 0.0,
         };
         let left_w = (viewport_w * 0.34).clamp(210.0, 278.0);
-        let inspector_w = (viewport_w * 0.42).clamp(248.0, 322.0);
+        let inspector_w = (viewport_w * 0.42).clamp(248.0, 328.0);
         let pulse_h = (viewport_h * 0.34).clamp(136.0, 212.0);
         Self {
             viewport_w,
+            viewport_h,
             margin,
             left_w,
             inspector_w,
@@ -288,7 +474,18 @@ impl OverlayMetrics {
         (self.viewport_w - self.pulse_left() - self.margin).max(160.0)
     }
 
-    fn canvas_fit_insets(self) -> ViewportInsets {
+    /// Right inset for top-center banners (Stop-All & transient canvas notices) so they stay
+    /// centered over the visible canvas band without colliding with the open right Inspector.
+    pub(super) fn notice_right(self) -> f32 {
+        let open_right = if self.margin > 0.0 {
+            self.margin + self.inspector_w + 10.0
+        } else {
+            self.inspector_w
+        };
+        motion::lerp(self.margin, open_right, self.inspector_t.clamp(0.0, 1.0)) + 8.0
+    }
+
+    pub(super) fn canvas_fit_insets(self) -> ViewportInsets {
         let left = if self.left_open {
             self.pulse_left_for(1.0) + 18.0
         } else {
@@ -324,18 +521,23 @@ pub struct FlowsView {
     loading_form: bool,
     dirty: bool,
     autonomy_revoked_notice: bool,
-    // Canvas camera, hit cache, and measured node heights.
+    // Undo / Redo per flow + transient canvas feedback banner.
+    undo_histories: HashMap<FlowId, UndoHistory>,
+    canvas_notice: Option<CanvasNotice>,
+    // Canvas camera, single-gesture interaction, and hit caches.
     camera: CanvasCamera,
     needs_fit: bool,
-    pan_drag: Option<PanDrag>,
+    interaction: Option<CanvasInteraction>,
     hovered_edge: Option<EdgeId>,
+    hovered_wire_actions_rect: Rc<RefCell<Option<(EdgeId, Rect)>>>,
     viewport_bounds: Rc<Cell<Bounds<Pixels>>>,
     measured_heights: Rc<RefCell<HashMap<NodeId, f32>>>,
     wire_hit_cache: Rc<RefCell<Vec<(EdgeId, WireCubic)>>>,
     node_hit_rects: Rc<RefCell<Vec<Rect>>>,
+    node_world_rects: Rc<RefCell<Vec<(NodeId, Rect)>>>,
     pulse_phase: f32,
     pulse_ticker: Option<Task<()>>,
-    // Overlay states and smooth open/collapse glides.
+    // Overlay states, Block Picker modal, and smooth open/collapse glides.
     left_menu_open: bool,
     left_tab: LeftTab,
     inspector_open: bool,
@@ -348,34 +550,68 @@ pub struct FlowsView {
     pulse_glide: PanelGlide,
     inspector_glide: PanelGlide,
     highlighted_run: Option<RunId>,
-    // Form inputs (shared between Node Inspector and Flow Settings).
+    picker_open: bool,
+    picker_insert_edge: Option<EdgeId>,
+    picker_selected: usize,
+    picker_scroll_handle: ScrollHandle,
+    picker_needs_scroll: Cell<bool>,
+    picker_search_input: Entity<TextInput>,
+    catalog_cache: RefCell<Option<CatalogCacheEntry>>,
+    // Shared & per-node Inspector inputs (bound strictly to `selected_node` / Flow Settings).
     name_input: Entity<TextInput>,
     node_title_input: Entity<TextInput>,
     blocks_search_input: Entity<TextInput>,
-    prompt_input: Entity<PromptInput>,
-    cooldown_input: Entity<TextInput>,
-    streak_input: Entity<TextInput>,
-    allow_targets_input: Entity<TextInput>,
-    quiet_start_input: Entity<TextInput>,
-    quiet_end_input: Entity<TextInput>,
-    reserve_5h_input: Entity<TextInput>,
     dry_run_input: Entity<TextInput>,
-    // Structured non-text form state (scoped to specific node ids for multi-node flows).
-    pending_node_titles: HashMap<NodeId, String>,
-    form_trigger_node: Option<NodeId>,
-    form_guard_node: Option<NodeId>,
-    form_quota_node: Option<NodeId>,
-    form_agent_node: Option<NodeId>,
+    // Trigger inspector fields
     form_trigger_plugin: String,
     form_trigger_id: String,
     form_filter_self: bool,
     form_pause_policy: PausePolicyChoice,
+    trigger_stale_mins_input: Entity<TextInput>,
+    trigger_coalesce_input: Entity<TextInput>,
+    trigger_params: Vec<ParamEditorField>,
+    trigger_last_focused_param: Option<usize>,
+    trigger_settings_json_input: Entity<TextInput>,
+    // Guard & Condition inspector fields
+    cooldown_input: Entity<TextInput>,
+    streak_input: Entity<TextInput>,
+    allow_targets_input: Entity<TextInput>,
+    deny_targets_input: Entity<TextInput>,
+    quiet_start_input: Entity<TextInput>,
+    quiet_end_input: Entity<TextInput>,
+    cond_mode: ConditionCombinator,
+    cond_rules: Vec<ConditionRuleEditor>,
+    // QuotaRouter inspector fields
+    reserve_5h_input: Entity<TextInput>,
+    form_reserve_5h_initial: String,
     form_keep_awake: bool,
     form_agents: Vec<AgentCandidate>,
-    form_reserve_5h_initial: String,
+    // Agent & Fast AI Router inspector fields
+    prompt_input: Entity<PromptInput>,
     form_agent_selection: AgentSelection,
     form_sandbox: SandboxProfile,
+    agent_max_turns_input: Entity<TextInput>,
+    agent_timeout_input: Entity<TextInput>,
+    form_reuse_session: bool,
+    form_branches: Vec<String>,
+    form_default_port: String,
+    branch_add_input: Entity<TextInput>,
+    // Approval inspector fields
     form_approval_mode: ApprovalMode,
+    approval_title_input: Entity<TextInput>,
+    approval_channel_input: Entity<TextInput>,
+    approval_target_input: Entity<TextInput>,
+    approval_body_input: Entity<TextInput>,
+    form_allow_edit: bool,
+    // PluginAction inspector fields (schema-driven + raw JSON fallback)
+    action_params: Vec<ParamEditorField>,
+    action_last_focused_param: Option<usize>,
+    action_raw_json_mode: bool,
+    action_raw_json_input: Entity<TextInput>,
+    // FluxOp inspector fields (Notify / ProjectCheck / GitWorktree)
+    fluxop_primary_input: Entity<TextInput>,
+    fluxop_secondary_input: Entity<TextInput>,
+    fluxop_bool_flag: bool,
     // Inline draft editors per pending approval id + their normalized initial text.
     draft_edits: HashMap<String, Entity<TextInput>>,
     draft_initial_texts: HashMap<String, String>,
@@ -393,53 +629,68 @@ impl FlowsView {
         let name_input = cx.new(|cx| TextInput::new(tr("Flow name"), cx));
         let node_title_input = cx.new(|cx| TextInput::new(tr("Block title"), cx));
         let blocks_search_input = cx.new(|cx| TextInput::new(tr("Search blocks…"), cx));
+        let picker_search_input = cx.new(|cx| TextInput::new(tr("Search blocks…"), cx));
         let prompt_input = cx.new(|cx| PromptInput::new(tr("Instructions for the agent…"), cx));
         let cooldown_input = cx.new(|cx| TextInput::new("60", cx));
         let streak_input = cx.new(|cx| TextInput::new("3", cx));
         let allow_targets_input =
             cx.new(|cx| TextInput::new(tr("All allowed (comma-separated)"), cx));
+        let deny_targets_input = cx.new(|cx| TextInput::new(tr("None (comma-separated)"), cx));
         let quiet_start_input = cx.new(|cx| TextInput::new("23:00", cx));
         let quiet_end_input = cx.new(|cx| TextInput::new("09:00", cx));
         let reserve_5h_input = cx.new(|cx| TextInput::new("25", cx));
         let dry_run_input =
             cx.new(|cx| TextInput::new(tr("Sample message for Dry Run (optional)"), cx));
+        let trigger_stale_mins_input = cx.new(|cx| TextInput::new("30", cx));
+        let trigger_coalesce_input = cx.new(|cx| TextInput::new("chat", cx));
+        let trigger_settings_json_input = cx.new(|cx| TextInput::new("{}", cx));
+        let agent_max_turns_input = cx.new(|cx| TextInput::new("6", cx));
+        let agent_timeout_input = cx.new(|cx| TextInput::new("180", cx));
+        let branch_add_input = cx.new(|cx| TextInput::new(tr("New branch name…"), cx));
+        let approval_title_input = cx.new(|cx| TextInput::new(tr("Card title"), cx));
+        let approval_channel_input = cx.new(|cx| TextInput::new("{{trigger.chat_title}}", cx));
+        let approval_target_input = cx.new(|cx| TextInput::new("{{trigger.chat}}", cx));
+        let approval_body_input = cx.new(|cx| TextInput::new("{{last.text}}", cx));
+        let action_raw_json_input = cx.new(|cx| TextInput::new("{}", cx));
+        let fluxop_primary_input = cx.new(|cx| TextInput::new("", cx));
+        let fluxop_secondary_input = cx.new(|cx| TextInput::new("", cx));
 
         let mut subs = Vec::new();
         for input in [
             &name_input,
+            &node_title_input,
             &cooldown_input,
             &streak_input,
             &allow_targets_input,
+            &deny_targets_input,
             &quiet_start_input,
             &quiet_end_input,
             &reserve_5h_input,
+            &trigger_stale_mins_input,
+            &trigger_coalesce_input,
+            &trigger_settings_json_input,
+            &agent_max_turns_input,
+            &agent_timeout_input,
+            &approval_title_input,
+            &approval_channel_input,
+            &approval_target_input,
+            &approval_body_input,
+            &action_raw_json_input,
+            &fluxop_primary_input,
+            &fluxop_secondary_input,
         ] {
             subs.push(cx.subscribe(input, |this, _, _: &InputEvent, cx| {
                 this.on_form_edited(cx);
             }));
         }
         subs.push(
-            cx.subscribe(&node_title_input, |this, input, _: &InputEvent, cx| {
-                if this.loading_form {
-                    return;
-                }
-                if let Some(nid) = this.selected_node.clone() {
-                    let title = input.read(cx).text();
-                    let unchanged = this
-                        .current_flow(cx)
-                        .and_then(|f| f.node(&nid).map(|n| n.title == title))
-                        .unwrap_or(false);
-                    if unchanged {
-                        this.pending_node_titles.remove(&nid);
-                    } else {
-                        this.pending_node_titles.insert(nid, title);
-                    }
-                }
-                this.on_form_edited(cx);
+            cx.subscribe(&blocks_search_input, |_, _, _: &InputEvent, cx| {
+                cx.notify();
             }),
         );
         subs.push(
-            cx.subscribe(&blocks_search_input, |_, _, _: &InputEvent, cx| {
+            cx.subscribe(&picker_search_input, |this, _, _: &InputEvent, cx| {
+                this.picker_selected = 0;
                 cx.notify();
             }),
         );
@@ -470,14 +721,18 @@ impl FlowsView {
             loading_form: false,
             dirty: false,
             autonomy_revoked_notice: false,
+            undo_histories: HashMap::new(),
+            canvas_notice: None,
             camera: CanvasCamera::default(),
             needs_fit: true,
-            pan_drag: None,
+            interaction: None,
             hovered_edge: None,
+            hovered_wire_actions_rect: Rc::new(RefCell::new(None)),
             viewport_bounds: Rc::new(Cell::new(Bounds::default())),
             measured_heights: Rc::new(RefCell::new(HashMap::new())),
             wire_hit_cache: Rc::new(RefCell::new(Vec::new())),
             node_hit_rects: Rc::new(RefCell::new(Vec::new())),
+            node_world_rects: Rc::new(RefCell::new(Vec::new())),
             pulse_phase: 0.0,
             pulse_ticker: None,
             left_menu_open: true,
@@ -492,32 +747,60 @@ impl FlowsView {
             pulse_glide: PanelGlide::new(true),
             inspector_glide: PanelGlide::new(false),
             highlighted_run: None,
+            picker_open: false,
+            picker_insert_edge: None,
+            picker_selected: 0,
+            picker_scroll_handle: ScrollHandle::new(),
+            picker_needs_scroll: Cell::new(false),
+            picker_search_input,
+            catalog_cache: RefCell::new(None),
             name_input,
             node_title_input,
             blocks_search_input,
-            prompt_input,
-            cooldown_input,
-            streak_input,
-            allow_targets_input,
-            quiet_start_input,
-            quiet_end_input,
-            reserve_5h_input,
             dry_run_input,
-            pending_node_titles: HashMap::new(),
-            form_trigger_node: None,
-            form_guard_node: None,
-            form_quota_node: None,
-            form_agent_node: None,
             form_trigger_plugin: String::new(),
             form_trigger_id: String::new(),
             form_filter_self: true,
             form_pause_policy: PausePolicyChoice::QueueAndRun,
+            trigger_stale_mins_input,
+            trigger_coalesce_input,
+            trigger_params: Vec::new(),
+            trigger_last_focused_param: None,
+            trigger_settings_json_input,
+            cooldown_input,
+            streak_input,
+            allow_targets_input,
+            deny_targets_input,
+            quiet_start_input,
+            quiet_end_input,
+            cond_mode: ConditionCombinator::None,
+            cond_rules: Vec::new(),
+            reserve_5h_input,
+            form_reserve_5h_initial: String::from("25"),
             form_keep_awake: false,
             form_agents: Vec::new(),
-            form_reserve_5h_initial: String::from("25"),
+            prompt_input,
             form_agent_selection: AgentSelection::FromRouter,
             form_sandbox: SandboxProfile::ReadOnly,
+            agent_max_turns_input,
+            agent_timeout_input,
+            form_reuse_session: true,
+            form_branches: Vec::new(),
+            form_default_port: String::from("done"),
+            branch_add_input,
             form_approval_mode: ApprovalMode::RequireApproval,
+            approval_title_input,
+            approval_channel_input,
+            approval_target_input,
+            approval_body_input,
+            form_allow_edit: true,
+            action_params: Vec::new(),
+            action_last_focused_param: None,
+            action_raw_json_mode: false,
+            action_raw_json_input,
+            fluxop_primary_input,
+            fluxop_secondary_input,
+            fluxop_bool_flag: false,
             draft_edits: HashMap::new(),
             draft_initial_texts: HashMap::new(),
             _subs: subs,
@@ -536,6 +819,58 @@ impl FlowsView {
 
     pub fn contains_focus(&self, window: &Window, cx: &App) -> bool {
         self.focus_handle.contains_focused(window, cx)
+    }
+
+    fn is_any_text_input_focused(&self, window: &Window, cx: &App) -> bool {
+        let fixed_focused = [
+            &self.name_input,
+            &self.node_title_input,
+            &self.blocks_search_input,
+            &self.picker_search_input,
+            &self.dry_run_input,
+            &self.cooldown_input,
+            &self.streak_input,
+            &self.allow_targets_input,
+            &self.deny_targets_input,
+            &self.quiet_start_input,
+            &self.quiet_end_input,
+            &self.reserve_5h_input,
+            &self.trigger_stale_mins_input,
+            &self.trigger_coalesce_input,
+            &self.trigger_settings_json_input,
+            &self.agent_max_turns_input,
+            &self.agent_timeout_input,
+            &self.branch_add_input,
+            &self.approval_title_input,
+            &self.approval_channel_input,
+            &self.approval_target_input,
+            &self.approval_body_input,
+            &self.action_raw_json_input,
+            &self.fluxop_primary_input,
+            &self.fluxop_secondary_input,
+        ]
+        .iter()
+        .any(|inp| inp.focus_handle(cx).is_focused(window));
+        if fixed_focused || self.prompt_input.focus_handle(cx).is_focused(window) {
+            return true;
+        }
+        if self.cond_rules.iter().any(|r| {
+            r.field_input.focus_handle(cx).is_focused(window)
+                || r.value_input.focus_handle(cx).is_focused(window)
+        }) {
+            return true;
+        }
+        if self
+            .action_params
+            .iter()
+            .chain(self.trigger_params.iter())
+            .any(|p| p.input.focus_handle(cx).is_focused(window))
+        {
+            return true;
+        }
+        self.draft_edits
+            .values()
+            .any(|d| d.focus_handle(cx).is_focused(window))
     }
 
     // --- Scenario helpers ---
@@ -577,6 +912,87 @@ impl FlowsView {
         Some(id)
     }
 
+    /// Scenario helper: creates a blank workflow on the canvas.
+    #[cfg(feature = "scenario")]
+    pub fn scenario_create_blank(&mut self, cx: &mut Context<Self>) -> Option<FlowId> {
+        self.create_blank(cx);
+        self.selected_flow.clone()
+    }
+
+    /// Scenario helper: opens the block picker modal (optionally in mid-wire insertion mode).
+    #[cfg(feature = "scenario")]
+    pub fn scenario_open_picker(
+        &mut self,
+        edge_id: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_block_picker(edge_id.map(EdgeId::new), window, cx);
+    }
+
+    /// Scenario helper: closes the block picker modal.
+    #[cfg(feature = "scenario")]
+    pub fn scenario_close_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_block_picker(window, cx);
+    }
+
+    /// Scenario helper: spawns a block by catalog ID (or inserts into the active picker edge).
+    #[cfg(feature = "scenario")]
+    pub fn scenario_add_block(&mut self, catalog_id: &str, cx: &mut Context<Self>) {
+        let edge = self.picker_insert_edge.take();
+        self.picker_open = false;
+        self.spawn_catalog_item(catalog_id, None, edge, cx);
+    }
+
+    /// Scenario helper: simulates hovering a wire to display its `+` / `×` controls.
+    #[cfg(feature = "scenario")]
+    pub fn scenario_hover_edge(&mut self, edge_id: Option<String>, cx: &mut Context<Self>) {
+        self.hovered_edge = edge_id.map(EdgeId::new);
+        cx.notify();
+    }
+
+    /// Scenario helper: connects two ports directly.
+    #[cfg(feature = "scenario")]
+    pub fn scenario_connect(&mut self, from: &str, port: &str, to: &str, cx: &mut Context<Self>) {
+        self.connect_ports(NodeId::from(from), port.to_string(), NodeId::from(to), cx);
+    }
+
+    /// Scenario helper: removes an edge by ID.
+    #[cfg(feature = "scenario")]
+    pub fn scenario_disconnect(&mut self, edge_id: &str, cx: &mut Context<Self>) {
+        self.remove_edge(EdgeId::from(edge_id), cx);
+    }
+
+    /// Scenario helper: moves a node to explicit world coordinates.
+    #[cfg(feature = "scenario")]
+    pub fn scenario_move_node(&mut self, node_id: &str, x: f32, y: f32, cx: &mut Context<Self>) {
+        self.commit_node_move(NodeId::from(node_id), Pt::new(x, y), cx);
+    }
+
+    /// Scenario helper: deletes a node by ID.
+    #[cfg(feature = "scenario")]
+    pub fn scenario_delete_node(&mut self, node_id: &str, cx: &mut Context<Self>) {
+        self.delete_node_by_id(NodeId::from(node_id), cx);
+    }
+
+    /// Scenario helper: runs auto-layout ("Align").
+    #[cfg(feature = "scenario")]
+    pub fn scenario_auto_layout(&mut self, cx: &mut Context<Self>) {
+        self.auto_layout_current(cx);
+    }
+
+    /// Scenario helper: undoes the last edit.
+    #[cfg(feature = "scenario")]
+    pub fn scenario_undo(&mut self, cx: &mut Context<Self>) {
+        self.undo(cx);
+    }
+
+    /// Scenario helper: redoes the last undone edit.
+    #[cfg(feature = "scenario")]
+    pub fn scenario_redo(&mut self, cx: &mut Context<Self>) {
+        self.redo(cx);
+    }
+
     /// Scenario helper: selects a node on the canvas and opens the right inspector on `tab`.
     #[cfg(feature = "scenario")]
     pub fn scenario_select_node(&mut self, node_id: &str, tab: &str, cx: &mut Context<Self>) {
@@ -586,9 +1002,7 @@ impl FlowsView {
             InspectorTab::Settings
         };
         if node_id == "none" {
-            self.inspector_open = false;
-            self.selected_node = None;
-            cx.notify();
+            self.close_inspector_commit(cx);
         } else if node_id == "flow" {
             self.open_flow_settings(cx);
         } else {
@@ -651,13 +1065,13 @@ impl FlowsView {
         cx.notify();
     }
 
-    // --- State synchronization & actions ---
+    // --- State synchronization, Undo/Redo, and Graph Editing Actions ---
 
     pub(super) fn model(&self, cx: &App) -> Option<Entity<FlowsModel>> {
         flow_service::global(cx)
     }
 
-    fn current_flow(&self, cx: &App) -> Option<Flow> {
+    pub(super) fn current_flow(&self, cx: &App) -> Option<Flow> {
         let selected = self.selected_flow.as_ref()?;
         self.model(cx)?
             .read(cx)
@@ -666,6 +1080,496 @@ impl FlowsView {
             .iter()
             .find(|f| &f.id == selected)
             .cloned()
+    }
+
+    fn show_notice(&mut self, text: impl Into<String>, is_error: bool, cx: &mut Context<Self>) {
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(2600))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.canvas_notice = None;
+                cx.notify();
+            });
+        });
+        self.canvas_notice = Some(CanvasNotice {
+            text: text.into(),
+            is_error,
+            _clear_task: task,
+        });
+        cx.notify();
+    }
+
+    pub(super) fn show_connect_reject_notice(
+        &mut self,
+        reason: ConnectReject,
+        cx: &mut Context<Self>,
+    ) {
+        let msg = match reason {
+            ConnectReject::CycleDetected | ConnectReject::SelfLoop => {
+                tr("Cannot create a cycle in the workflow")
+            }
+            ConnectReject::TargetIsTrigger => tr("Triggers cannot have incoming connections"),
+            ConnectReject::DuplicateEdge => tr("These blocks are already connected"),
+            ConnectReject::MissingNode => tr("Target block no longer exists"),
+        };
+        self.show_notice(msg, true, cx);
+    }
+
+    pub(super) fn can_undo(&self) -> bool {
+        if self.dirty {
+            return true;
+        }
+        self.selected_flow
+            .as_ref()
+            .and_then(|id| self.undo_histories.get(id))
+            .is_some_and(|h| !h.past.is_empty())
+    }
+
+    pub(super) fn can_redo(&self) -> bool {
+        if self.dirty {
+            return false;
+        }
+        self.selected_flow
+            .as_ref()
+            .and_then(|id| self.undo_histories.get(id))
+            .is_some_and(|h| !h.future.is_empty())
+    }
+
+    /// Returns the grouped block catalog from an in-memory cache, rebuilding only when enabled
+    /// plugins, UI language, or theme colors change (zero disk reads during render/hover/drag).
+    pub(super) fn catalog_groups(&self, ui: UiColors, cx: &App) -> Vec<(String, Vec<CatalogItem>)> {
+        let plugin_gen = self
+            .model(cx)
+            .map_or(0, |m| m.read(cx).plugin_entries_gen());
+        let lang = crate::i18n::lang_code();
+        {
+            let cache = self.catalog_cache.borrow();
+            if let Some(entry) = cache.as_ref()
+                && entry.plugin_gen == plugin_gen
+                && entry.lang == lang
+                && entry.accent == ui.accent
+                && entry.island == ui.island
+            {
+                return entry.groups.clone();
+            }
+        }
+        let groups = collect_block_catalog(ui, cx);
+        *self.catalog_cache.borrow_mut() = Some(CatalogCacheEntry {
+            plugin_gen,
+            lang,
+            accent: ui.accent,
+            island: ui.island,
+            groups: groups.clone(),
+        });
+        groups
+    }
+
+    fn find_cached_catalog_item(&self, id: &str, ui: UiColors, cx: &App) -> Option<CatalogItem> {
+        self.catalog_groups(ui, cx)
+            .into_iter()
+            .flat_map(|(_, items)| items)
+            .find(|item| item.id == id)
+    }
+
+    /// Returns `true` when `local` (canvas-relative screen pixels) falls over any open overlay
+    /// panel (left sidebar, right Inspector, or bottom Pulse sheet) in either Islands or Flat style.
+    pub(super) fn point_over_overlay(&self, local: Pt, cx: &App) -> bool {
+        let vp = self.viewport_bounds.get();
+        let vw = f32::from(vp.size.width);
+        let vh = f32::from(vp.size.height);
+        if vw <= 1.0 || vh <= 1.0 {
+            return false;
+        }
+        let metrics = OverlayMetrics::compute(
+            vw,
+            vh,
+            ui::style(cx),
+            self.left_menu_open,
+            self.pulse_open,
+            self.inspector_open,
+            if self.left_menu_open { 1.0 } else { 0.0 },
+            if self.pulse_open { 1.0 } else { 0.0 },
+            if self.inspector_open { 1.0 } else { 0.0 },
+        );
+        if self.left_menu_open && local.x < metrics.pulse_left() {
+            return true;
+        }
+        if self.inspector_open && local.x > vw - metrics.notice_right() + 8.0 {
+            return true;
+        }
+        if self.pulse_open && local.y > vh - metrics.margin - metrics.pulse_h {
+            return true;
+        }
+        false
+    }
+
+    fn push_undo_snapshot(&mut self, flow_id: FlowId, before: Flow) {
+        self.undo_histories.entry(flow_id).or_default().push(before);
+    }
+
+    /// Commits an atomic structural edit to the active flow with Undo tracking and autonomy checks.
+    fn mutate_current_flow(
+        &mut self,
+        cx: &mut Context<Self>,
+        mutator: impl FnOnce(&mut Flow) -> bool,
+    ) -> bool {
+        if self.dirty {
+            self.save_current(false, cx);
+        }
+        let Some(model) = self.model(cx) else {
+            return false;
+        };
+        let Some(before) = self.current_flow(cx) else {
+            return false;
+        };
+        let mut updated = before.clone();
+        if !mutator(&mut updated) || updated == before {
+            return false;
+        }
+        if updated.revoke_if_autonomy_invalid() {
+            self.form_approval_mode = ApprovalMode::RequireApproval;
+            self.autonomy_revoked_notice = true;
+        }
+        let flow_id = updated.id.clone();
+        self.push_undo_snapshot(flow_id, before);
+        model.update(cx, |m, cx| m.save_flow(updated.clone(), cx));
+        if let Some(nid) = self.selected_node.clone() {
+            if updated.node(&nid).is_some() {
+                self.load_selected_node_into_inspector(&updated, &nid, cx);
+            } else {
+                self.selected_node = None;
+                self.inspector_open = false;
+            }
+        }
+        cx.notify();
+        true
+    }
+
+    pub(super) fn undo(&mut self, cx: &mut Context<Self>) {
+        let Some(flow_id) = self.selected_flow.clone() else {
+            return;
+        };
+        let Some(model) = self.model(cx) else {
+            return;
+        };
+        let Some(current) = self.current_flow(cx) else {
+            return;
+        };
+        // If there are uncommitted Inspector edits, undo reverts them first (pushing the dirty
+        // preview onto redo so ⇧⌘Z restores them cleanly).
+        if self.dirty {
+            let preview = self.build_updated_flow(&current, cx);
+            self.undo_histories
+                .entry(flow_id)
+                .or_default()
+                .future
+                .push(preview);
+            self.dirty = false;
+            self.reload_inspector_from_flow(&current, cx);
+            cx.notify();
+            return;
+        }
+        let Some(prev) = self
+            .undo_histories
+            .get_mut(&flow_id)
+            .and_then(|h| h.past.pop())
+        else {
+            return;
+        };
+        self.undo_histories
+            .entry(flow_id)
+            .or_default()
+            .future
+            .push(current.clone());
+        let mut restored = prev;
+        if apply_undo_security_invariants(&current, &mut restored) {
+            self.autonomy_revoked_notice = true;
+            self.form_approval_mode = ApprovalMode::RequireApproval;
+        }
+        model.update(cx, |m, cx| m.save_flow(restored.clone(), cx));
+        self.measured_heights.borrow_mut().clear();
+        self.reload_inspector_from_flow(&restored, cx);
+        cx.notify();
+    }
+
+    pub(super) fn redo(&mut self, cx: &mut Context<Self>) {
+        if self.dirty {
+            return;
+        }
+        let Some(flow_id) = self.selected_flow.clone() else {
+            return;
+        };
+        let Some(model) = self.model(cx) else {
+            return;
+        };
+        let Some(current) = self.current_flow(cx) else {
+            return;
+        };
+        let Some(next) = self
+            .undo_histories
+            .get_mut(&flow_id)
+            .and_then(|h| h.future.pop())
+        else {
+            return;
+        };
+        self.undo_histories
+            .entry(flow_id)
+            .or_default()
+            .past
+            .push(current.clone());
+        let mut restored = next;
+        if apply_undo_security_invariants(&current, &mut restored) {
+            self.autonomy_revoked_notice = true;
+            self.form_approval_mode = ApprovalMode::RequireApproval;
+        }
+        model.update(cx, |m, cx| m.save_flow(restored.clone(), cx));
+        self.measured_heights.borrow_mut().clear();
+        self.reload_inspector_from_flow(&restored, cx);
+        cx.notify();
+    }
+
+    fn reload_inspector_from_flow(&mut self, flow: &Flow, cx: &mut Context<Self>) {
+        self.loading_form = true;
+        self.name_input
+            .update(cx, |inp, cx| inp.set_text(&flow.name, cx));
+        self.form_approval_mode = if flow.is_full_autonomy_valid() {
+            ApprovalMode::FullAutonomy
+        } else {
+            ApprovalMode::RequireApproval
+        };
+        self.loading_form = false;
+        if let Some(nid) = self.selected_node.clone() {
+            if flow.node(&nid).is_some() {
+                self.load_selected_node_into_inspector(flow, &nid, cx);
+            } else {
+                self.selected_node = None;
+                self.inspector_open = false;
+            }
+        }
+        self.dirty = false;
+    }
+
+    pub(super) fn commit_node_move(
+        &mut self,
+        node_id: NodeId,
+        new_pos: Pt,
+        cx: &mut Context<Self>,
+    ) {
+        let x = new_pos.x.round();
+        let y = new_pos.y.round();
+        self.mutate_current_flow(cx, |flow| {
+            let Some(node) = flow.nodes.iter_mut().find(|n| n.id == node_id) else {
+                return false;
+            };
+            if (node.position.x - x).abs() < 0.5 && (node.position.y - y).abs() < 0.5 {
+                return false;
+            }
+            node.position.x = x;
+            node.position.y = y;
+            true
+        });
+    }
+
+    pub(super) fn connect_ports(
+        &mut self,
+        from_node: NodeId,
+        from_port: String,
+        to_node: NodeId,
+        cx: &mut Context<Self>,
+    ) {
+        let mut outcome: Result<EdgeId, ConnectReject> = Err(ConnectReject::MissingNode);
+        self.mutate_current_flow(cx, |flow| {
+            outcome = connect_nodes(flow, &from_node, &from_port, &to_node);
+            outcome.is_ok()
+        });
+        if let Err(reason) = outcome {
+            self.show_connect_reject_notice(reason, cx);
+        }
+    }
+
+    pub(super) fn remove_edge(&mut self, edge_id: EdgeId, cx: &mut Context<Self>) {
+        if self.hovered_edge.as_ref() == Some(&edge_id) {
+            self.hovered_edge = None;
+        }
+        self.mutate_current_flow(cx, |flow| disconnect_edge(flow, &edge_id));
+    }
+
+    pub(super) fn delete_node_by_id(&mut self, node_id: NodeId, cx: &mut Context<Self>) {
+        let deleted = self.mutate_current_flow(cx, |flow| delete_node(flow, &node_id));
+        if deleted && self.selected_node.as_ref() == Some(&node_id) {
+            self.selected_node = None;
+            self.inspector_open = false;
+            self.measured_heights.borrow_mut().remove(&node_id);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn duplicate_node_by_id(&mut self, node_id: NodeId, cx: &mut Context<Self>) {
+        let mut new_id = None;
+        let ok = self.mutate_current_flow(cx, |flow| {
+            new_id = duplicate_node(flow, &node_id);
+            new_id.is_some()
+        });
+        if ok && let Some(id) = new_id {
+            self.select_node(id, true, cx);
+        }
+    }
+
+    pub(super) fn auto_layout_current(&mut self, cx: &mut Context<Self>) {
+        let agent_count = crate::agent_registry::enabled_factories(cx).len().max(1);
+        let measured = self.measured_heights.borrow().clone();
+        let changed = self.mutate_current_flow(cx, |flow| {
+            if flow.nodes.is_empty() {
+                return false;
+            }
+            auto_layout_flow(flow, &measured, agent_count);
+            true
+        });
+        self.fit_view(cx);
+        if changed {
+            self.show_notice(tr("Layout aligned"), false, cx);
+        }
+    }
+
+    pub(super) fn open_block_picker(
+        &mut self,
+        insert_edge: Option<EdgeId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.picker_open = true;
+        self.picker_insert_edge = insert_edge;
+        self.picker_selected = 0;
+        self.picker_needs_scroll.set(true);
+        self.hovered_edge = None;
+        self.picker_search_input
+            .update(cx, |inp, cx| inp.set_text("", cx));
+        let handle = self.picker_search_input.focus_handle(cx);
+        window.focus(&handle);
+        cx.notify();
+    }
+
+    pub(super) fn close_block_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.picker_open {
+            return;
+        }
+        self.picker_open = false;
+        self.picker_insert_edge = None;
+        window.focus(&self.focus_handle);
+        cx.notify();
+    }
+
+    fn filtered_picker_ids(&self, cx: &App) -> Vec<String> {
+        let ui = Theme::ui(cx);
+        let inserting_wire = self.picker_insert_edge.is_some();
+        let query = self.picker_search_input.read(cx).text().to_lowercase();
+        let mut ids = Vec::new();
+        for (group_name, items) in self.catalog_groups(ui, cx) {
+            for item in items {
+                if inserting_wire && item.is_trigger {
+                    continue;
+                }
+                if query.is_empty()
+                    || item.title.to_lowercase().contains(&query)
+                    || item.subtitle.to_lowercase().contains(&query)
+                    || item.source.to_lowercase().contains(&query)
+                    || group_name.to_lowercase().contains(&query)
+                {
+                    ids.push(item.id);
+                }
+            }
+        }
+        ids
+    }
+
+    fn confirm_picker_selection(&mut self, cx: &mut Context<Self>) {
+        let ids = self.filtered_picker_ids(cx);
+        let Some(chosen) = ids.get(self.picker_selected.min(ids.len().saturating_sub(1))) else {
+            return;
+        };
+        let chosen = chosen.clone();
+        let edge = self.picker_insert_edge.take();
+        self.picker_open = false;
+        self.spawn_catalog_item(&chosen, None, edge, cx);
+    }
+
+    /// Instantiates a block from the catalog into the active flow (creating a blank flow if none
+    /// exists), either inserting into `insert_edge`, dropping at `drop_world`, or auto-wiring next
+    /// to the selected/last block without stacking on top of an existing sibling card.
+    pub(super) fn spawn_catalog_item(
+        &mut self,
+        item_id: &str,
+        drop_world: Option<Pt>,
+        insert_edge: Option<EdgeId>,
+        cx: &mut Context<Self>,
+    ) {
+        let ui = Theme::ui(cx);
+        let Some(item) = self.find_cached_catalog_item(item_id, ui, cx) else {
+            return;
+        };
+        if self.current_flow(cx).is_none() {
+            self.create_blank(cx);
+        }
+        let agent_ids: Vec<String> = crate::agent_registry::enabled_factories(cx)
+            .into_iter()
+            .map(|f| f.descriptor().id.as_str().to_string())
+            .collect();
+        let selected_anchor = self.selected_node.clone();
+        let was_empty = self.current_flow(cx).is_some_and(|f| f.nodes.is_empty());
+
+        let mut spawned_id: Option<NodeId> = None;
+        let inserted_into_wire = insert_edge.is_some();
+
+        let ok = self.mutate_current_flow(cx, |flow| {
+            if let Some(edge_id) = insert_edge {
+                let node = item
+                    .template
+                    .instantiate(flow, Pt::new(0.0, 0.0), &agent_ids);
+                spawned_id = insert_node_on_edge(flow, &edge_id, node);
+                return spawned_id.is_some();
+            }
+
+            let anchor = selected_anchor
+                .as_ref()
+                .and_then(|id| flow.node(id))
+                .or_else(|| flow.nodes.last())
+                .cloned();
+            let pos = drop_world.unwrap_or_else(|| {
+                let base = match &anchor {
+                    Some(a) => Pt::new(a.position.x + NODE_WIDTH + 68.0, a.position.y),
+                    None => Pt::new(80.0, 120.0),
+                };
+                non_overlapping_spawn_position(flow, base)
+            });
+            let mut node = item.template.instantiate(flow, pos, &agent_ids);
+            if flow.node(&node.id).is_some() {
+                node.id = unique_node_id(flow, node.id.as_str());
+            }
+            let new_id = node.id.clone();
+            flow.nodes.push(node);
+
+            // Auto-wire when clicked (not dragged to a custom spot) and adding a non-trigger block.
+            if drop_world.is_none()
+                && !item.is_trigger
+                && let Some(prev) = anchor
+            {
+                let out_port = primary_output_port(&prev);
+                let _ = connect_nodes(flow, &prev.id, &out_port, &new_id);
+            }
+            spawned_id = Some(new_id);
+            true
+        });
+
+        if ok && let Some(nid) = spawned_id {
+            self.select_node(nid, true, cx);
+            if was_empty || inserted_into_wire {
+                self.fit_view(cx);
+            }
+            if inserted_into_wire {
+                self.show_notice(tr("Block inserted into wire"), false, cx);
+            }
+        }
     }
 
     fn sync_from_model(&mut self, cx: &mut Context<Self>) {
@@ -696,7 +1600,7 @@ impl FlowsView {
             && self.loaded_flow.as_ref() != Some(selected_id)
             && let Some(flow) = flows.iter().find(|f| &f.id == selected_id)
         {
-            self.load_flow_into_form(flow, cx);
+            self.load_flow_header(flow, cx);
             self.needs_fit = true;
         }
 
@@ -712,8 +1616,6 @@ impl FlowsView {
                     field.set_text(&text, cx);
                     field
                 });
-                // Record the normalized single-line text so sending an untouched multi-line draft
-                // uses `ApprovalResolution::Approve` and preserves line breaks verbatim.
                 let initial = input.read(cx).text();
                 self.draft_initial_texts
                     .insert(approval.approval_id.clone(), initial);
@@ -747,6 +1649,9 @@ impl FlowsView {
         if self.selected_flow.as_ref() == Some(&id) {
             return;
         }
+        if self.dirty {
+            self.save_current(false, cx);
+        }
         self.selected_flow = Some(id.clone());
         self.loaded_flow = None;
         self.selected_node = None;
@@ -757,17 +1662,29 @@ impl FlowsView {
         self.measured_heights.borrow_mut().clear();
         self.needs_fit = true;
         if let Some(flow) = self.current_flow(cx) {
-            self.load_flow_into_form(&flow, cx);
+            self.load_flow_header(&flow, cx);
         }
         cx.notify();
     }
 
+    pub(super) fn close_inspector_commit(&mut self, cx: &mut Context<Self>) {
+        if self.dirty {
+            self.save_current(false, cx);
+        }
+        self.inspector_open = false;
+        self.selected_node = None;
+        cx.notify();
+    }
+
     pub(super) fn select_node(&mut self, id: NodeId, open_inspector: bool, cx: &mut Context<Self>) {
+        let same_node = self.selected_node.as_ref() == Some(&id);
+        if self.dirty && !same_node {
+            self.save_current(false, cx);
+        }
         self.selected_node = Some(id.clone());
         self.leaving_inspector_node = Some(id.clone());
         if open_inspector {
             self.inspector_open = true;
-            // On compact viewports (e.g. 200% scale 604×400), keep canvas + inspector spacious.
             let vp = self.viewport_bounds.get();
             if f32::from(vp.size.height) > 1.0 && f32::from(vp.size.height) < 460.0 {
                 self.pulse_open = false;
@@ -776,26 +1693,25 @@ impl FlowsView {
                 self.left_menu_open = false;
             }
         }
-        let title = self
-            .pending_node_titles
-            .get(&id)
-            .cloned()
-            .or_else(|| {
-                self.current_flow(cx)
-                    .and_then(|f| f.node(&id).map(|n| n.title.clone()))
-            })
-            .unwrap_or_default();
-        self.loading_form = true;
-        self.node_title_input
-            .update(cx, |input, cx| input.set_text(&title, cx));
-        self.loading_form = false;
+        // Never wipe unsaved Inspector edits when clicking the already-selected card.
+        if !(same_node && self.dirty)
+            && let Some(flow) = self.current_flow(cx)
+        {
+            self.load_selected_node_into_inspector(&flow, &id, cx);
+        }
         cx.notify();
     }
 
     pub(super) fn open_flow_settings(&mut self, cx: &mut Context<Self>) {
+        if self.dirty && self.selected_node.is_some() {
+            self.save_current(false, cx);
+        }
         self.selected_node = None;
         self.leaving_inspector_node = None;
         self.inspector_open = true;
+        if let Some(flow) = self.current_flow(cx) {
+            self.load_flow_header(&flow, cx);
+        }
         let vp = self.viewport_bounds.get();
         if f32::from(vp.size.height) > 1.0 && f32::from(vp.size.height) < 460.0 {
             self.pulse_open = false;
@@ -839,12 +1755,18 @@ impl FlowsView {
         cx.notify();
     }
 
-    pub(super) fn zoom_step(&mut self, zoom_in: bool, cx: &mut Context<Self>) {
+    fn viewport_center(&self) -> Pt {
         let vp = self.viewport_bounds.get();
-        let center = Pt::new(
-            f32::from(vp.size.width).max(600.0) * 0.5,
-            f32::from(vp.size.height).max(400.0) * 0.5,
-        );
+        let w = f32::from(vp.size.width);
+        let h = f32::from(vp.size.height);
+        Pt::new(
+            if w > 1.0 { w * 0.5 } else { 300.0 },
+            if h > 1.0 { h * 0.5 } else { 200.0 },
+        )
+    }
+
+    pub(super) fn zoom_step(&mut self, zoom_in: bool, cx: &mut Context<Self>) {
+        let center = self.viewport_center();
         let next = if zoom_in {
             self.camera.zoom * ZOOM_STEP
         } else {
@@ -855,11 +1777,7 @@ impl FlowsView {
     }
 
     pub(super) fn reset_zoom_100(&mut self, cx: &mut Context<Self>) {
-        let vp = self.viewport_bounds.get();
-        let center = Pt::new(
-            f32::from(vp.size.width).max(600.0) * 0.5,
-            f32::from(vp.size.height).max(400.0) * 0.5,
-        );
+        let center = self.viewport_center();
         self.camera.zoom_around(center, 1.0);
         cx.notify();
     }
@@ -898,97 +1816,488 @@ impl FlowsView {
         cx.notify();
     }
 
-    fn load_flow_into_form(&mut self, flow: &Flow, cx: &mut Context<Self>) {
+    // --- Per-Node Inspector Loading & Saving ---
+
+    fn load_flow_header(&mut self, flow: &Flow, cx: &mut Context<Self>) {
         self.loading_form = true;
         self.loaded_flow = Some(flow.id.clone());
         self.autonomy_revoked_notice = false;
-        self.pending_node_titles.clear();
         self.name_input
             .update(cx, |input, cx| input.set_text(&flow.name, cx));
-
-        let mut prompt = String::new();
-        let mut cooldown = String::from("60");
-        let mut streak = String::from("3");
-        let mut allow_targets = String::new();
-        let mut quiet_start = String::new();
-        let mut quiet_end = String::new();
-        let mut reserve_5h = String::from("25");
-        self.form_trigger_node = None;
-        self.form_guard_node = None;
-        self.form_quota_node = None;
-        self.form_agent_node = None;
-        self.form_trigger_plugin.clear();
-        self.form_trigger_id.clear();
-        self.form_filter_self = true;
-        self.form_pause_policy = PausePolicyChoice::QueueAndRun;
-        self.form_keep_awake = false;
-        self.form_agents.clear();
-        self.form_agent_selection = AgentSelection::FromRouter;
-        self.form_sandbox = SandboxProfile::ReadOnly;
-        self.form_approval_mode = ApprovalMode::RequireApproval;
-
-        for node in &flow.nodes {
-            match &node.kind {
-                NodeKind::Trigger(cfg) if self.form_trigger_node.is_none() => {
-                    self.form_trigger_node = Some(node.id.clone());
-                    self.form_trigger_plugin = cfg.plugin_id.clone();
-                    self.form_trigger_id = cfg.trigger_id.clone();
-                    self.form_filter_self = cfg.filter_self;
-                    self.form_pause_policy = PausePolicyChoice::from_policy(cfg.pause_policy);
-                }
-                NodeKind::Guard(cfg) if self.form_guard_node.is_none() => {
-                    self.form_guard_node = Some(node.id.clone());
-                    cooldown = cfg.cooldown_secs.to_string();
-                    streak = cfg.max_streak.to_string();
-                    allow_targets = cfg.allow_targets.join(", ");
-                    if let Some(q) = cfg.quiet_hours {
-                        quiet_start = format!("{:02}:{:02}", q.start_hour, q.start_minute);
-                        quiet_end = format!("{:02}:{:02}", q.end_hour, q.end_minute);
-                    }
-                }
-                NodeKind::QuotaRouter(cfg) if self.form_quota_node.is_none() => {
-                    self.form_quota_node = Some(node.id.clone());
-                    self.form_keep_awake = cfg.keep_awake;
-                    self.form_agents = cfg.agents.clone();
-                    if let Some(first) = cfg.agents.first() {
-                        reserve_5h = first.reserve_5h_pct.to_string();
-                    }
-                }
-                NodeKind::Agent(cfg) if self.form_agent_node.is_none() => {
-                    self.form_agent_node = Some(node.id.clone());
-                    prompt = cfg.prompt.clone();
-                    self.form_agent_selection = cfg.agent.clone();
-                    self.form_sandbox = cfg.sandbox;
-                }
-                NodeKind::Approval(cfg) => {
-                    if cfg.mode == ApprovalMode::FullAutonomy && !flow.is_full_autonomy_valid() {
-                        self.form_approval_mode = ApprovalMode::RequireApproval;
-                        self.autonomy_revoked_notice = true;
-                    } else {
-                        self.form_approval_mode = cfg.mode;
-                    }
-                }
-                _ => {}
-            }
-        }
-
-        self.prompt_input
-            .update(cx, |input, cx| input.set_text(&prompt, cx));
-        self.cooldown_input
-            .update(cx, |input, cx| input.set_text(&cooldown, cx));
-        self.streak_input
-            .update(cx, |input, cx| input.set_text(&streak, cx));
-        self.allow_targets_input
-            .update(cx, |input, cx| input.set_text(&allow_targets, cx));
-        self.quiet_start_input
-            .update(cx, |input, cx| input.set_text(&quiet_start, cx));
-        self.quiet_end_input
-            .update(cx, |input, cx| input.set_text(&quiet_end, cx));
-        self.reserve_5h_input
-            .update(cx, |input, cx| input.set_text(&reserve_5h, cx));
-        self.form_reserve_5h_initial = reserve_5h;
+        self.form_approval_mode = if flow.is_full_autonomy_valid() {
+            ApprovalMode::FullAutonomy
+        } else {
+            ApprovalMode::RequireApproval
+        };
         self.dirty = false;
         self.loading_form = false;
+    }
+
+    fn load_selected_node_into_inspector(
+        &mut self,
+        flow: &Flow,
+        node_id: &NodeId,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(node) = flow.node(node_id) else {
+            return;
+        };
+        self.loading_form = true;
+        self.name_input
+            .update(cx, |i, cx| i.set_text(&flow.name, cx));
+        self.node_title_input
+            .update(cx, |i, cx| i.set_text(&node.title, cx));
+
+        match &node.kind {
+            NodeKind::Trigger(cfg) => {
+                self.form_trigger_plugin = cfg.plugin_id.clone();
+                self.form_trigger_id = cfg.trigger_id.clone();
+                self.form_filter_self = cfg.filter_self;
+                self.form_pause_policy = PausePolicyChoice::from_policy(cfg.pause_policy);
+                let stale_mins = (cfg.stale_after_secs / 60).to_string();
+                let coalesce = cfg.coalesce_key_path.clone().unwrap_or_default();
+                let settings_json = if cfg.settings.is_null() {
+                    "{}".to_string()
+                } else {
+                    serde_json::to_string(&cfg.settings).unwrap_or_else(|_| "{}".into())
+                };
+                self.trigger_stale_mins_input
+                    .update(cx, |i, cx| i.set_text(&stale_mins, cx));
+                self.trigger_coalesce_input
+                    .update(cx, |i, cx| i.set_text(&coalesce, cx));
+                self.trigger_settings_json_input
+                    .update(cx, |i, cx| i.set_text(&settings_json, cx));
+                self.trigger_params = self.build_schema_param_editors(
+                    load_trigger_schema_properties(&cfg.plugin_id, &cfg.trigger_id, cx),
+                    &cfg.settings,
+                    cx,
+                );
+                self.trigger_last_focused_param = None;
+            }
+            NodeKind::Guard(cfg) => {
+                let cd = cfg.cooldown_secs.to_string();
+                let st = cfg.max_streak.to_string();
+                let allow = cfg.allow_targets.join(", ");
+                let deny = cfg.deny_targets.join(", ");
+                let (qs, qe) = match cfg.quiet_hours {
+                    Some(q) => (
+                        format!("{:02}:{:02}", q.start_hour, q.start_minute),
+                        format!("{:02}:{:02}", q.end_hour, q.end_minute),
+                    ),
+                    None => (String::new(), String::new()),
+                };
+                self.cooldown_input.update(cx, |i, cx| i.set_text(&cd, cx));
+                self.streak_input.update(cx, |i, cx| i.set_text(&st, cx));
+                self.allow_targets_input
+                    .update(cx, |i, cx| i.set_text(&allow, cx));
+                self.deny_targets_input
+                    .update(cx, |i, cx| i.set_text(&deny, cx));
+                self.quiet_start_input
+                    .update(cx, |i, cx| i.set_text(&qs, cx));
+                self.quiet_end_input.update(cx, |i, cx| i.set_text(&qe, cx));
+                self.load_condition_into_editors(cfg.condition.as_ref(), cx);
+            }
+            NodeKind::QuotaRouter(cfg) => {
+                self.form_keep_awake = cfg.keep_awake;
+                self.form_agents = cfg.agents.clone();
+                let reserve = cfg
+                    .agents
+                    .first()
+                    .map(|c| c.reserve_5h_pct.to_string())
+                    .unwrap_or_else(|| "25".to_string());
+                self.reserve_5h_input
+                    .update(cx, |i, cx| i.set_text(&reserve, cx));
+                self.form_reserve_5h_initial = reserve;
+            }
+            NodeKind::Agent(cfg) => {
+                self.form_agent_selection = cfg.agent.clone();
+                self.form_sandbox = cfg.sandbox;
+                self.form_reuse_session = cfg.reuse_session;
+                self.form_branches = cfg.branches.clone();
+                self.form_default_port = cfg.default_port.clone();
+                let turns = cfg.max_turns.to_string();
+                let timeout = cfg.timeout_secs.to_string();
+                self.agent_max_turns_input
+                    .update(cx, |i, cx| i.set_text(&turns, cx));
+                self.agent_timeout_input
+                    .update(cx, |i, cx| i.set_text(&timeout, cx));
+                self.branch_add_input.update(cx, |i, cx| i.set_text("", cx));
+                self.prompt_input
+                    .update(cx, |i, cx| i.set_text(&cfg.prompt, cx));
+            }
+            NodeKind::Approval(cfg) => {
+                self.form_approval_mode =
+                    if cfg.mode == ApprovalMode::FullAutonomy && flow.is_full_autonomy_valid() {
+                        ApprovalMode::FullAutonomy
+                    } else {
+                        ApprovalMode::RequireApproval
+                    };
+                self.form_allow_edit = cfg.allow_edit;
+                self.approval_title_input
+                    .update(cx, |i, cx| i.set_text(&cfg.title_template, cx));
+                self.approval_channel_input
+                    .update(cx, |i, cx| i.set_text(&cfg.channel_template, cx));
+                self.approval_target_input
+                    .update(cx, |i, cx| i.set_text(&cfg.target_template, cx));
+                self.approval_body_input
+                    .update(cx, |i, cx| i.set_text(&cfg.body_template, cx));
+            }
+            NodeKind::PluginAction(cfg) => {
+                self.form_approval_mode = if cfg.approval == ApprovalMode::FullAutonomy
+                    && flow.is_full_autonomy_valid()
+                {
+                    ApprovalMode::FullAutonomy
+                } else {
+                    ApprovalMode::RequireApproval
+                };
+                let raw_json = serde_json::to_string(&cfg.arguments_template)
+                    .unwrap_or_else(|_| "{}".to_string());
+                self.action_raw_json_input
+                    .update(cx, |i, cx| i.set_text(&raw_json, cx));
+                let schema_props = load_tool_schema_properties(&cfg.plugin_id, &cfg.tool_name, cx);
+                self.action_params =
+                    self.build_schema_param_editors(schema_props, &cfg.arguments_template, cx);
+                self.action_raw_json_mode = self.action_params.is_empty();
+                self.action_last_focused_param = None;
+            }
+            NodeKind::FluxOp(op) => match op {
+                FluxOpConfig::Notify {
+                    title_template,
+                    body_template,
+                    also_remote,
+                } => {
+                    self.fluxop_primary_input
+                        .update(cx, |i, cx| i.set_text(title_template, cx));
+                    self.fluxop_secondary_input
+                        .update(cx, |i, cx| i.set_text(body_template, cx));
+                    self.fluxop_bool_flag = *also_remote;
+                }
+                FluxOpConfig::ProjectCheck {
+                    command,
+                    timeout_secs,
+                } => {
+                    self.fluxop_primary_input
+                        .update(cx, |i, cx| i.set_text(command, cx));
+                    let t = timeout_secs.to_string();
+                    self.fluxop_secondary_input
+                        .update(cx, |i, cx| i.set_text(&t, cx));
+                    self.fluxop_bool_flag = false;
+                }
+                FluxOpConfig::GitWorktree {
+                    branch_template,
+                    cleanup_on_finish,
+                } => {
+                    self.fluxop_primary_input
+                        .update(cx, |i, cx| i.set_text(branch_template, cx));
+                    self.fluxop_secondary_input
+                        .update(cx, |i, cx| i.set_text("", cx));
+                    self.fluxop_bool_flag = *cleanup_on_finish;
+                }
+                FluxOpConfig::RouteProjectGroup => {
+                    self.fluxop_primary_input
+                        .update(cx, |i, cx| i.set_text("", cx));
+                    self.fluxop_secondary_input
+                        .update(cx, |i, cx| i.set_text("", cx));
+                    self.fluxop_bool_flag = false;
+                }
+            },
+        }
+        self.dirty = false;
+        self.loading_form = false;
+    }
+
+    fn build_schema_param_editors(
+        &self,
+        mut props: Vec<catalog::SchemaProperty>,
+        current_args: &Value,
+        cx: &mut Context<Self>,
+    ) -> Vec<ParamEditorField> {
+        // Also surface any extra keys already present in `arguments_template` when schema exists
+        // so user-authored keys are never hidden, dropped, or coerced to strings.
+        if !props.is_empty()
+            && let Some(obj) = current_args.as_object()
+        {
+            for (key, val) in obj {
+                if !props.iter().any(|p| p.name == *key) {
+                    let kind = match val {
+                        Value::Bool(_) => SchemaValueKind::Boolean,
+                        Value::Number(n) if n.is_i64() || n.is_u64() => SchemaValueKind::Integer,
+                        Value::Number(_) => SchemaValueKind::Number,
+                        Value::Array(_) | Value::Object(_) => SchemaValueKind::Json,
+                        _ => SchemaValueKind::String,
+                    };
+                    props.push(catalog::SchemaProperty {
+                        name: key.clone(),
+                        description: String::new(),
+                        kind,
+                        required: false,
+                        enum_values: Vec::new(),
+                    });
+                }
+            }
+        }
+        props
+            .into_iter()
+            .map(|prop| {
+                let original = current_args
+                    .as_object()
+                    .and_then(|m| m.get(&prop.name))
+                    .cloned();
+                let current_val = original
+                    .as_ref()
+                    .map(format_param_value)
+                    .unwrap_or_default();
+                let placeholder = prop.name.clone();
+                let input = cx.new(|cx| {
+                    let mut ti = TextInput::new(placeholder, cx);
+                    ti.set_text(&current_val, cx);
+                    ti
+                });
+                let sub = cx.subscribe(&input, |this, _, _: &InputEvent, cx| {
+                    this.on_form_edited(cx);
+                });
+                ParamEditorField {
+                    name: prop.name,
+                    description: prop.description,
+                    kind: prop.kind,
+                    required: prop.required,
+                    input,
+                    original,
+                    initial_text: current_val,
+                    _sub: sub,
+                }
+            })
+            .collect()
+    }
+
+    pub(super) fn reload_trigger_schema_params(&mut self, cx: &mut Context<Self>) {
+        let current = if !self.trigger_params.is_empty() {
+            collect_params_json(&self.trigger_params, cx)
+        } else {
+            serde_json::from_str::<Value>(self.trigger_settings_json_input.read(cx).text().trim())
+                .unwrap_or(Value::Object(Map::new()))
+        };
+        let props =
+            load_trigger_schema_properties(&self.form_trigger_plugin, &self.form_trigger_id, cx);
+        self.trigger_params = self.build_schema_param_editors(props, &current, cx);
+        self.trigger_last_focused_param = None;
+    }
+
+    pub(super) fn toggle_action_raw_json_mode(&mut self, cx: &mut Context<Self>) {
+        if !self.action_raw_json_mode {
+            // Sync field inputs -> raw JSON text before showing raw mode.
+            let val = collect_params_json(&self.action_params, cx);
+            let s = serde_json::to_string(&val).unwrap_or_else(|_| "{}".into());
+            self.loading_form = true;
+            self.action_raw_json_input
+                .update(cx, |inp, cx| inp.set_text(&s, cx));
+            self.loading_form = false;
+            self.action_raw_json_mode = true;
+        } else {
+            // Sync raw JSON text -> field inputs if valid JSON.
+            let txt = self.action_raw_json_input.read(cx).text();
+            if let Ok(val) = serde_json::from_str::<Value>(txt.trim())
+                && let Some(obj) = val.as_object()
+            {
+                self.loading_form = true;
+                for param in &self.action_params {
+                    let s = obj
+                        .get(&param.name)
+                        .map(format_param_value)
+                        .unwrap_or_default();
+                    param.input.update(cx, |inp, cx| inp.set_text(&s, cx));
+                }
+                self.loading_form = false;
+            }
+            self.action_raw_json_mode = false;
+        }
+        cx.notify();
+    }
+
+    // --- Guard Condition Editor Helpers ---
+
+    fn new_condition_rule(
+        &self,
+        field: &str,
+        op: ConditionOpChoice,
+        value: &str,
+        original: Option<Condition>,
+        cx: &mut Context<Self>,
+    ) -> ConditionRuleEditor {
+        let field_input = cx.new(|cx| {
+            let mut ti = TextInput::new("trigger.text", cx);
+            ti.set_text(field, cx);
+            ti
+        });
+        let value_input = cx.new(|cx| {
+            let mut ti = TextInput::new(tr("Value…"), cx);
+            ti.set_text(value, cx);
+            ti
+        });
+        let s1 = cx.subscribe(&field_input, |this, _, _: &InputEvent, cx| {
+            this.on_form_edited(cx);
+        });
+        let s2 = cx.subscribe(&value_input, |this, _, _: &InputEvent, cx| {
+            this.on_form_edited(cx);
+        });
+        ConditionRuleEditor {
+            field_input,
+            op,
+            value_input,
+            original,
+            initial_field: field.to_string(),
+            initial_op: op,
+            initial_value: value.to_string(),
+            _subs: vec![s1, s2],
+        }
+    }
+
+    fn load_condition_into_editors(
+        &mut self,
+        condition: Option<&Condition>,
+        cx: &mut Context<Self>,
+    ) {
+        self.cond_rules.clear();
+        let Some(cond) = condition else {
+            self.cond_mode = ConditionCombinator::None;
+            return;
+        };
+        match cond {
+            Condition::All { conditions } => {
+                if let Some(parsed) = parse_leaf_conditions(conditions) {
+                    self.cond_mode = ConditionCombinator::All;
+                    for ((f, op, v), orig) in parsed.into_iter().zip(conditions.iter()) {
+                        self.cond_rules.push(self.new_condition_rule(
+                            &f,
+                            op,
+                            &v,
+                            Some(orig.clone()),
+                            cx,
+                        ));
+                    }
+                } else {
+                    self.cond_mode = ConditionCombinator::CustomPreserved(cond.clone());
+                }
+            }
+            Condition::Any { conditions } => {
+                if let Some(parsed) = parse_leaf_conditions(conditions) {
+                    self.cond_mode = ConditionCombinator::Any;
+                    for ((f, op, v), orig) in parsed.into_iter().zip(conditions.iter()) {
+                        self.cond_rules.push(self.new_condition_rule(
+                            &f,
+                            op,
+                            &v,
+                            Some(orig.clone()),
+                            cx,
+                        ));
+                    }
+                } else {
+                    self.cond_mode = ConditionCombinator::CustomPreserved(cond.clone());
+                }
+            }
+            single => {
+                if let Some((f, op, v)) = parse_single_leaf_condition(single) {
+                    self.cond_mode = ConditionCombinator::All;
+                    self.cond_rules.push(self.new_condition_rule(
+                        &f,
+                        op,
+                        &v,
+                        Some(single.clone()),
+                        cx,
+                    ));
+                } else {
+                    self.cond_mode = ConditionCombinator::CustomPreserved(cond.clone());
+                }
+            }
+        }
+    }
+
+    pub(super) fn set_condition_combinator(
+        &mut self,
+        mode: ConditionCombinator,
+        cx: &mut Context<Self>,
+    ) {
+        self.cond_mode = mode;
+        match self.cond_mode {
+            ConditionCombinator::None => self.cond_rules.clear(),
+            ConditionCombinator::All | ConditionCombinator::Any => {
+                if self.cond_rules.is_empty() {
+                    let rule = self.new_condition_rule(
+                        "trigger.text",
+                        ConditionOpChoice::Contains,
+                        "",
+                        None,
+                        cx,
+                    );
+                    self.cond_rules.push(rule);
+                }
+            }
+            ConditionCombinator::CustomPreserved(_) => {}
+        }
+        self.on_form_edited(cx);
+    }
+
+    pub(super) fn add_condition_rule(&mut self, cx: &mut Context<Self>) {
+        if self.cond_rules.len() >= 6 {
+            return;
+        }
+        let rule =
+            self.new_condition_rule("trigger.text", ConditionOpChoice::Contains, "", None, cx);
+        self.cond_rules.push(rule);
+        self.on_form_edited(cx);
+    }
+
+    pub(super) fn remove_condition_rule(&mut self, idx: usize, cx: &mut Context<Self>) {
+        if idx < self.cond_rules.len() {
+            self.cond_rules.remove(idx);
+            if self.cond_rules.is_empty() {
+                self.cond_mode = ConditionCombinator::None;
+            }
+            self.on_form_edited(cx);
+        }
+    }
+
+    // --- Agent Branches Helpers ---
+
+    pub(super) fn add_agent_branch(&mut self, raw: &str, cx: &mut Context<Self>) {
+        let clean: String = raw
+            .trim()
+            .chars()
+            .filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+            .flat_map(char::to_lowercase)
+            .collect();
+        if clean.is_empty() {
+            if !raw.trim().is_empty() {
+                self.show_notice(
+                    tr("Branch name may only contain letters, digits, '-' or '_'"),
+                    true,
+                    cx,
+                );
+            }
+            return;
+        }
+        if self.form_branches.contains(&clean) {
+            self.show_notice(tr("This branch already exists"), true, cx);
+            return;
+        }
+        self.form_branches.push(clean.clone());
+        if self.form_branches.len() == 1 {
+            self.form_default_port = clean;
+        }
+        self.loading_form = true;
+        self.branch_add_input.update(cx, |i, cx| i.set_text("", cx));
+        self.loading_form = false;
+        self.on_form_edited(cx);
+    }
+
+    pub(super) fn remove_agent_branch(&mut self, branch: &str, cx: &mut Context<Self>) {
+        self.form_branches.retain(|b| b != branch);
+        if self.form_branches.is_empty() {
+            self.form_default_port = "done".to_string();
+        } else if !self.form_branches.contains(&self.form_default_port) {
+            self.form_default_port = self.form_branches[0].clone();
+        }
+        self.on_form_edited(cx);
     }
 
     pub(super) fn on_form_edited(&mut self, cx: &mut Context<Self>) {
@@ -1016,45 +2325,24 @@ impl FlowsView {
         if !name.is_empty() {
             flow.name = name;
         }
-        let prompt = self.prompt_input.read(cx).text();
-        let cooldown_secs = self
-            .cooldown_input
-            .read(cx)
-            .text()
-            .trim()
-            .parse::<u64>()
-            .unwrap_or(60);
-        let max_streak = self
-            .streak_input
-            .read(cx)
-            .text()
-            .trim()
-            .parse::<u32>()
-            .unwrap_or(3);
-        let allow_targets: Vec<String> = self
-            .allow_targets_input
-            .read(cx)
-            .text()
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect();
-        let quiet_hours = parse_quiet_hours(
-            &self.quiet_start_input.read(cx).text(),
-            &self.quiet_end_input.read(cx).text(),
-        );
-        let reserve_text = self.reserve_5h_input.read(cx).text();
-        let mut agents = self.form_agents.clone();
-        apply_reserve_override(&mut agents, &reserve_text, &self.form_reserve_5h_initial);
 
-        for node in &mut flow.nodes {
-            if let Some(title) = self.pending_node_titles.get(&node.id)
-                && !title.trim().is_empty()
-            {
-                node.title = title.trim().to_string();
+        struct AgentBranchChange {
+            node_id: NodeId,
+            old_branches: Vec<String>,
+            old_default: String,
+            new_branches: Vec<String>,
+            new_default: String,
+        }
+        let mut agent_branch_reconcile: Option<AgentBranchChange> = None;
+        if let Some(target_id) = &self.selected_node
+            && let Some(node) = flow.nodes.iter_mut().find(|n| &n.id == target_id)
+        {
+            let title = self.node_title_input.read(cx).text().trim().to_string();
+            if !title.is_empty() {
+                node.title = title;
             }
             match &mut node.kind {
-                NodeKind::Trigger(cfg) if self.form_trigger_node.as_ref() == Some(&node.id) => {
+                NodeKind::Trigger(cfg) => {
                     if !self.form_trigger_id.is_empty() {
                         cfg.trigger_id = self.form_trigger_id.clone();
                     }
@@ -1062,36 +2350,190 @@ impl FlowsView {
                     if PausePolicyChoice::from_policy(cfg.pause_policy) != self.form_pause_policy {
                         cfg.pause_policy = self.form_pause_policy.to_policy();
                     }
-                }
-                NodeKind::Guard(cfg) if self.form_guard_node.as_ref() == Some(&node.id) => {
-                    cfg.cooldown_secs = cooldown_secs;
-                    cfg.max_streak = max_streak;
-                    cfg.allow_targets = allow_targets.clone();
-                    cfg.quiet_hours = quiet_hours;
-                }
-                NodeKind::QuotaRouter(cfg) if self.form_quota_node.as_ref() == Some(&node.id) => {
-                    cfg.keep_awake = self.form_keep_awake;
-                    if !agents.is_empty() {
-                        cfg.agents = agents.clone();
+                    if let Ok(mins) = self
+                        .trigger_stale_mins_input
+                        .read(cx)
+                        .text()
+                        .trim()
+                        .parse::<u64>()
+                    {
+                        cfg.stale_after_secs = mins.saturating_mul(60);
+                    }
+                    let coal = self
+                        .trigger_coalesce_input
+                        .read(cx)
+                        .text()
+                        .trim()
+                        .to_string();
+                    cfg.coalesce_key_path = (!coal.is_empty()).then_some(coal);
+                    if !self.trigger_params.is_empty() {
+                        cfg.settings = collect_params_json(&self.trigger_params, cx);
+                    } else {
+                        let raw = self.trigger_settings_json_input.read(cx).text();
+                        let trimmed = raw.trim();
+                        if trimmed.is_empty() {
+                            cfg.settings = Value::Object(Map::new());
+                        } else if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
+                            cfg.settings = val;
+                        }
                     }
                 }
-                NodeKind::Agent(cfg) if self.form_agent_node.as_ref() == Some(&node.id) => {
-                    cfg.prompt = prompt.clone();
+                NodeKind::Guard(cfg) => {
+                    if let Ok(v) = self.cooldown_input.read(cx).text().trim().parse::<u64>() {
+                        cfg.cooldown_secs = v;
+                    }
+                    if let Ok(v) = self.streak_input.read(cx).text().trim().parse::<u32>() {
+                        cfg.max_streak = v;
+                    }
+                    cfg.allow_targets = split_csv(&self.allow_targets_input.read(cx).text());
+                    cfg.deny_targets = split_csv(&self.deny_targets_input.read(cx).text());
+                    let qs = self.quiet_start_input.read(cx).text();
+                    let qe = self.quiet_end_input.read(cx).text();
+                    if qs.trim().is_empty() && qe.trim().is_empty() {
+                        cfg.quiet_hours = None;
+                    } else if let Some(qh) = parse_quiet_hours(&qs, &qe) {
+                        cfg.quiet_hours = Some(qh);
+                    }
+                    cfg.condition =
+                        build_condition_from_editors(&self.cond_mode, &self.cond_rules, cx);
+                }
+                NodeKind::QuotaRouter(cfg) => {
+                    cfg.keep_awake = self.form_keep_awake;
+                    let reserve_text = self.reserve_5h_input.read(cx).text();
+                    let mut agents = self.form_agents.clone();
+                    apply_reserve_override(
+                        &mut agents,
+                        &reserve_text,
+                        &self.form_reserve_5h_initial,
+                    );
+                    if !agents.is_empty() {
+                        cfg.agents = agents;
+                    }
+                }
+                NodeKind::Agent(cfg) => {
+                    cfg.prompt = self.prompt_input.read(cx).text();
                     cfg.agent = self.form_agent_selection.clone();
                     cfg.sandbox = self.form_sandbox;
+                    cfg.reuse_session = self.form_reuse_session;
+                    if let Ok(turns) = self
+                        .agent_max_turns_input
+                        .read(cx)
+                        .text()
+                        .trim()
+                        .parse::<u32>()
+                    {
+                        cfg.max_turns = turns.clamp(1, 50);
+                    }
+                    if let Ok(secs) = self
+                        .agent_timeout_input
+                        .read(cx)
+                        .text()
+                        .trim()
+                        .parse::<u64>()
+                    {
+                        cfg.timeout_secs = secs.clamp(10, 1800);
+                    }
+                    let old_branches = cfg.branches.clone();
+                    let old_default = cfg.default_port.clone();
+                    cfg.branches = self.form_branches.clone();
+                    cfg.default_port = if cfg.branches.is_empty() {
+                        "done".to_string()
+                    } else if cfg.branches.contains(&self.form_default_port) {
+                        self.form_default_port.clone()
+                    } else {
+                        cfg.branches[0].clone()
+                    };
+                    if old_branches != cfg.branches || old_default != cfg.default_port {
+                        agent_branch_reconcile = Some(AgentBranchChange {
+                            node_id: target_id.clone(),
+                            old_branches,
+                            old_default,
+                            new_branches: cfg.branches.clone(),
+                            new_default: cfg.default_port.clone(),
+                        });
+                    }
                 }
                 NodeKind::Approval(cfg) => {
                     cfg.mode = self.form_approval_mode;
+                    cfg.title_template = self.approval_title_input.read(cx).text();
+                    cfg.channel_template = self.approval_channel_input.read(cx).text();
+                    cfg.target_template = self.approval_target_input.read(cx).text();
+                    cfg.body_template = self.approval_body_input.read(cx).text();
+                    cfg.allow_edit = self.form_allow_edit;
                 }
-                NodeKind::PluginAction(cfg) if cfg.write => {
-                    cfg.approval = self.form_approval_mode;
+                NodeKind::PluginAction(cfg) => {
+                    if cfg.write {
+                        cfg.approval = self.form_approval_mode;
+                    }
+                    if !self.action_raw_json_mode && !self.action_params.is_empty() {
+                        cfg.arguments_template = collect_params_json(&self.action_params, cx);
+                    } else {
+                        let raw = self.action_raw_json_input.read(cx).text();
+                        let trimmed = raw.trim();
+                        if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
+                            cfg.arguments_template = val;
+                        }
+                    }
                 }
-                _ => {}
+                NodeKind::FluxOp(op) => match op {
+                    FluxOpConfig::Notify {
+                        title_template,
+                        body_template,
+                        also_remote,
+                    } => {
+                        *title_template = self.fluxop_primary_input.read(cx).text();
+                        *body_template = self.fluxop_secondary_input.read(cx).text();
+                        *also_remote = self.fluxop_bool_flag;
+                    }
+                    FluxOpConfig::ProjectCheck {
+                        command,
+                        timeout_secs,
+                    } => {
+                        *command = self.fluxop_primary_input.read(cx).text();
+                        if let Ok(s) = self
+                            .fluxop_secondary_input
+                            .read(cx)
+                            .text()
+                            .trim()
+                            .parse::<u64>()
+                        {
+                            *timeout_secs = s.clamp(5, 3600);
+                        }
+                    }
+                    FluxOpConfig::GitWorktree {
+                        branch_template,
+                        cleanup_on_finish,
+                    } => {
+                        *branch_template = self.fluxop_primary_input.read(cx).text();
+                        *cleanup_on_finish = self.fluxop_bool_flag;
+                    }
+                    FluxOpConfig::RouteProjectGroup => {}
+                },
             }
         }
 
-        if self.form_approval_mode == ApprovalMode::RequireApproval {
-            flow.revoke_full_autonomy();
+        if let Some(change) = agent_branch_reconcile {
+            reconcile_agent_branch_edges(
+                &mut flow,
+                &change.node_id,
+                &change.old_branches,
+                &change.old_default,
+                &change.new_branches,
+                &change.new_default,
+            );
+        }
+
+        // Keep flow-wide autonomy confirmation aligned across Approval & write PluginAction nodes.
+        if self.form_approval_mode == ApprovalMode::FullAutonomy {
+            for node in &mut flow.nodes {
+                match &mut node.kind {
+                    NodeKind::Approval(cfg) => cfg.mode = ApprovalMode::FullAutonomy,
+                    NodeKind::PluginAction(cfg) if cfg.write => {
+                        cfg.approval = ApprovalMode::FullAutonomy;
+                    }
+                    _ => {}
+                }
+            }
         }
         flow
     }
@@ -1111,22 +2553,27 @@ impl FlowsView {
             self.form_approval_mode = ApprovalMode::RequireApproval;
             self.autonomy_revoked_notice = true;
         }
-        if let Some(router) = updated.nodes.iter().find_map(|n| match &n.kind {
-            NodeKind::QuotaRouter(cfg) => Some(cfg),
-            _ => None,
-        }) {
-            self.form_agents = router.agents.clone();
-            if let Some(first) = router.agents.first() {
+        if updated != base {
+            self.push_undo_snapshot(updated.id.clone(), base);
+        }
+        if let Some(nid) = self.selected_node.clone()
+            && let Some(node) = updated.node(&nid)
+            && let NodeKind::QuotaRouter(cfg) = &node.kind
+        {
+            self.form_agents = cfg.agents.clone();
+            if let Some(first) = cfg.agents.first() {
                 self.form_reserve_5h_initial = first.reserve_5h_pct.to_string();
             }
         }
-        self.pending_node_titles.clear();
         self.dirty = false;
         model.update(cx, |m, cx| m.save_flow(updated, cx));
         cx.notify();
     }
 
     pub(super) fn create_template(&mut self, kind: TemplateKind, cx: &mut Context<Self>) {
+        if self.dirty {
+            self.save_current(false, cx);
+        }
         let Some(model) = self.model(cx) else {
             return;
         };
@@ -1142,6 +2589,34 @@ impl FlowsView {
             .map(|f| f.descriptor().id.as_str().to_string())
             .collect();
         let flow = create_template_flow(kind, &existing, self.project_root.clone(), &agent_ids);
+        let id = flow.id.clone();
+        self.selected_flow = Some(id);
+        self.loaded_flow = None;
+        self.selected_node = None;
+        self.inspector_open = false;
+        self.highlighted_run = None;
+        self.dirty = false;
+        self.measured_heights.borrow_mut().clear();
+        self.needs_fit = true;
+        model.update(cx, |m, cx| m.save_flow(flow, cx));
+        cx.notify();
+    }
+
+    pub(super) fn create_blank(&mut self, cx: &mut Context<Self>) {
+        if self.dirty {
+            self.save_current(false, cx);
+        }
+        let Some(model) = self.model(cx) else {
+            return;
+        };
+        let existing: Vec<FlowId> = model
+            .read(cx)
+            .snapshot()
+            .flows
+            .iter()
+            .map(|f| f.id.clone())
+            .collect();
+        let flow = create_blank_flow(&existing, self.project_root.clone());
         let id = flow.id.clone();
         self.selected_flow = Some(id);
         self.loaded_flow = None;
@@ -1181,6 +2656,7 @@ impl FlowsView {
                 let _ = this.update(cx, |this, cx| {
                     this.inspector_open = false;
                     this.selected_node = None;
+                    this.undo_histories.remove(&flow_id);
                     if let Some(model) = this.model(cx) {
                         model.update(cx, |m, cx| m.delete_flow(flow_id, cx));
                     }
@@ -1390,6 +2866,60 @@ impl FlowsView {
 
         None
     }
+
+    fn render_canvas_notice(
+        &self,
+        metrics: OverlayMetrics,
+        style: UiStyle,
+        ui: UiColors,
+    ) -> Option<AnyElement> {
+        let notice = self.canvas_notice.as_ref()?;
+        let tone = if notice.is_error {
+            ui.error
+        } else {
+            ui.accent_text
+        };
+        Some(
+            motion::inert(
+                div()
+                    .absolute()
+                    .top(px(if style == UiStyle::Flat { 52.0 } else { 58.0 }))
+                    .left(px(metrics.pulse_left() + 8.0))
+                    .right(px(metrics.notice_right()))
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .px_3()
+                            .py_1p5()
+                            .rounded(px(ui::RADIUS_MD))
+                            .bg(canvas_view::mix_opaque(ui.elevated, tone, 0.16))
+                            .border_1()
+                            .border_color(UiColors::tint(tone, 0.48))
+                            .shadow(ui::island_shadow(ui))
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .text_size(px(theme::TEXT_XS))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(tone)
+                            .child(
+                                icon(
+                                    if notice.is_error {
+                                        IconName::Warning
+                                    } else {
+                                        IconName::Check
+                                    },
+                                    tone,
+                                )
+                                .size(px(12.)),
+                            )
+                            .child(notice.text.clone()),
+                    ),
+            )
+            .into_any_element(),
+        )
+    }
 }
 
 impl Render for FlowsView {
@@ -1401,7 +2931,6 @@ impl Render for FlowsView {
             .model(cx)
             .is_some_and(|m| m.read(cx).snapshot().kill_switch);
 
-        // Compute viewport dimensions (prefer real measured canvas bounds, fallback to window size).
         let measured_vp = self.viewport_bounds.get();
         let has_measured_vp =
             f32::from(measured_vp.size.width) > 1.0 && f32::from(measured_vp.size.height) > 1.0;
@@ -1417,7 +2946,6 @@ impl Render for FlowsView {
             (f32::from(win_sz.height) - 76.0).max(240.0)
         };
 
-        // Keep layout clean on very tight viewports (e.g. 200% scale 604×400).
         if vh < 440.0 && self.inspector_open && self.pulse_open {
             self.pulse_open = false;
         }
@@ -1441,8 +2969,6 @@ impl Render for FlowsView {
             inspector_t,
         );
 
-        // Auto-fit once when a flow is newly loaded/switched; completes immediately as soon as
-        // real viewport bounds are known (zero idle animation frames).
         if self.needs_fit
             && let Some(flow_ref) = flow.as_ref()
         {
@@ -1461,8 +2987,6 @@ impl Render for FlowsView {
             .as_ref()
             .is_some_and(|t| !t.nodes.is_empty() || !t.edges.is_empty());
 
-        // Strictly cap wire-pulse ticks to 30 fps ONLY while a run is actively executing;
-        // dropping the task immediately when idle guarantees 0 idle frames.
         let want_pulse = trace.as_ref().is_some_and(|t| t.running) && crate::motion::enabled();
         if want_pulse {
             if self.pulse_ticker.is_none() {
@@ -1491,7 +3015,73 @@ impl Render for FlowsView {
 
         div()
             .id("flows-view")
+            .key_context(if self.picker_open {
+                "FlowsPicker"
+            } else {
+                "FlowsCanvas"
+            })
             .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|this, _: &Undo, window, cx| {
+                if !this.is_any_text_input_focused(window, cx) {
+                    this.undo(cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Redo, window, cx| {
+                if !this.is_any_text_input_focused(window, cx) {
+                    this.redo(cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &DeleteSelected, window, cx| {
+                if !this.is_any_text_input_focused(window, cx)
+                    && let Some(nid) = this.selected_node.clone()
+                {
+                    this.delete_node_by_id(nid, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &DuplicateSelected, window, cx| {
+                if !this.is_any_text_input_focused(window, cx)
+                    && let Some(nid) = this.selected_node.clone()
+                {
+                    this.duplicate_node_by_id(nid, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Cancel, window, cx| {
+                if this.picker_open {
+                    this.close_block_picker(window, cx);
+                } else if this.interaction.is_some() {
+                    this.interaction = None;
+                    cx.notify();
+                } else if this.inspector_open {
+                    this.close_inspector_commit(cx);
+                    window.focus(&this.focus_handle);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &PickerUp, _, cx| {
+                if this.picker_open {
+                    this.picker_selected = this.picker_selected.saturating_sub(1);
+                    this.picker_needs_scroll.set(true);
+                    cx.notify();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &PickerDown, _, cx| {
+                if this.picker_open {
+                    let count = this.filtered_picker_ids(cx).len();
+                    if count > 0 {
+                        this.picker_selected = (this.picker_selected + 1).min(count - 1);
+                        this.picker_needs_scroll.set(true);
+                    }
+                    cx.notify();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &PickerConfirm, window, cx| {
+                if this.picker_open {
+                    this.confirm_picker_selection(cx);
+                    window.focus(&this.focus_handle);
+                }
+            }))
+            .on_mouse_move(cx.listener(Self::on_view_mouse_move))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::on_view_mouse_up))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_view_mouse_up))
             .relative()
             .size_full()
             .overflow_hidden()
@@ -1507,14 +3097,14 @@ impl Render for FlowsView {
                 ui,
                 cx,
             ))
-            // Stop-All alert banner floating cleanly at top-center when kill switch is active
+            // Stop-All alert banner (or transient canvas notice when kill switch is off)
             .when(kill_switch, |root| {
                 root.child(
                     div()
                         .absolute()
                         .top(px(if style == UiStyle::Flat { 52.0 } else { 58.0 }))
                         .left(px(metrics.pulse_left() + 8.0))
-                        .right(px(metrics.margin + 8.0))
+                        .right(px(metrics.notice_right()))
                         .flex()
                         .justify_center()
                         .child(
@@ -1538,7 +3128,10 @@ impl Render for FlowsView {
                         ),
                 )
             })
-            // 1. Left floating/docked menu and/or collapsed top-left pill (gliding transition)
+            .when(!kill_switch, |root| {
+                root.children(self.render_canvas_notice(metrics, style, ui))
+            })
+            // 1. Left floating/docked menu and/or collapsed top-left pill
             .children(self.render_left_overlay(flow.as_ref(), metrics, style, ui, cx))
             // 2. Top-right HUD
             .child(self.render_top_right_hud(flow.as_ref(), metrics, style, ui, cx))
@@ -1557,18 +3150,17 @@ impl Render for FlowsView {
                 ui,
                 cx,
             ))
+            // 8. Centered Block Picker popover (`+ Block` or mid-wire `+`)
+            .children(self.render_block_picker(metrics, ui, cx))
+            // 9. Floating drag ghost while dragging a block from the sidebar catalog
+            .children(self.render_catalog_drag_ghost(ui))
     }
 }
 
-// --- Shared localization & formatting helpers ---
+// --- Shared localization, condition, parameter, and formatting helpers ---
 
-pub(super) fn plugin_short_name(plugin_id: &str) -> &'static str {
-    match plugin_id {
-        "flux.fluxgram" => "FluxGram",
-        "flux.yandex" => tr("Yandex Tracker"),
-        "flux.remote" => "Flux Remote",
-        _ => tr("Plugin"),
-    }
+pub(super) fn plugin_short_name(plugin_id: &str, cx: &App) -> String {
+    plugin_display_name(plugin_id, cx)
 }
 
 pub(super) fn trigger_label(trigger_id: &str) -> &'static str {
@@ -1583,24 +3175,101 @@ pub(super) fn trigger_label(trigger_id: &str) -> &'static str {
     }
 }
 
-pub(super) fn port_label(port_id: &str) -> &'static str {
+pub(super) fn port_label(port_id: &str) -> String {
     match port_id {
-        "out" => tr("event"),
-        "pass" => tr("pass"),
-        "skip" => tr("skip"),
-        "ok" => tr("quota ok"),
-        "pause" => tr("paused"),
-        "done" => tr("finished"),
-        "approved" => tr("approved"),
-        "rejected" => tr("rejected"),
-        "code" => tr("code"),
-        "chat" => tr("chat"),
-        "reply" => tr("reply"),
-        "ignore" => tr("ignore"),
-        "answer" => tr("answer"),
-        "fix" => tr("fix"),
-        _ => tr("next"),
+        "out" => tr("event").to_string(),
+        "pass" => tr("pass").to_string(),
+        "skip" => tr("skip").to_string(),
+        "ok" => tr("quota ok").to_string(),
+        "pause" => tr("paused").to_string(),
+        "done" => tr("finished").to_string(),
+        "approved" => tr("approved").to_string(),
+        "rejected" => tr("rejected").to_string(),
+        "code" => tr("code").to_string(),
+        "chat" => tr("chat").to_string(),
+        "reply" => tr("reply").to_string(),
+        "ignore" => tr("ignore").to_string(),
+        "answer" => tr("answer").to_string(),
+        "fix" => tr("fix").to_string(),
+        other if !other.trim().is_empty() => other.to_string(),
+        _ => tr("next").to_string(),
     }
+}
+
+/// Node-aware port label: `"ok"` reads as "quota ok" on `QuotaRouter` and "finished" on `FluxOp`.
+pub(super) fn port_label_for_node(kind: &NodeKind, port_id: &str) -> String {
+    if port_id == "ok" && !matches!(kind, NodeKind::QuotaRouter(_)) {
+        return tr("finished").to_string();
+    }
+    port_label(port_id)
+}
+
+/// Enforces security invariants during Undo/Redo: never changes the live `enabled` switch and
+/// never silently resurrects `FullAutonomy` without explicit re-confirmation in the safety dialog.
+/// Returns `true` if any node was downgraded back to `RequireApproval`.
+fn apply_undo_security_invariants(current: &Flow, restored: &mut Flow) -> bool {
+    restored.enabled = current.enabled;
+    restored.full_autonomy_confirmed = current.full_autonomy_confirmed;
+    restored.full_autonomy_hash = current.full_autonomy_hash.clone();
+    restored.revoke_if_autonomy_invalid()
+}
+
+/// Finds a non-overlapping world position near `base` when clicking `+ Block` or a catalog item.
+fn non_overlapping_spawn_position(flow: &Flow, mut pos: Pt) -> Pt {
+    for _ in 0..16 {
+        let collides = flow.nodes.iter().any(|n| {
+            (n.position.x - pos.x).abs() < NODE_WIDTH + 16.0 && (n.position.y - pos.y).abs() < 260.0
+        });
+        if !collides {
+            break;
+        }
+        pos.y += 280.0;
+    }
+    pos
+}
+
+/// Remaps or prunes outgoing wires from an Agent node whenever its routing branches change so no
+/// dead/unreachable branch ports remain on the canvas.
+fn reconcile_agent_branch_edges(
+    flow: &mut Flow,
+    node_id: &NodeId,
+    old_branches: &[String],
+    old_default: &str,
+    new_branches: &[String],
+    new_default: &str,
+) {
+    let valid_ports: HashSet<String> = if new_branches.is_empty() {
+        ["done".to_string()].into_iter().collect()
+    } else {
+        let mut s: HashSet<String> = new_branches.iter().cloned().collect();
+        if !new_default.is_empty() {
+            s.insert(new_default.to_string());
+        }
+        s
+    };
+
+    if old_branches.is_empty() && !new_branches.is_empty() && !new_default.is_empty() {
+        for edge in &mut flow.edges {
+            if &edge.from == node_id && edge.from_port == "done" {
+                edge.from_port = new_default.to_string();
+            }
+        }
+    } else if !old_branches.is_empty() && new_branches.is_empty() {
+        for edge in &mut flow.edges {
+            if &edge.from == node_id && edge.from_port == old_default {
+                edge.from_port = "done".to_string();
+            }
+        }
+    }
+
+    let mut seen_out: HashSet<(String, NodeId)> = HashSet::new();
+    flow.edges.retain(|edge| {
+        if &edge.from != node_id {
+            return true;
+        }
+        valid_ports.contains(&edge.from_port)
+            && seen_out.insert((edge.from_port.clone(), edge.to.clone()))
+    });
 }
 
 pub(super) fn run_status_label(status: &RunStatus) -> &'static str {
@@ -1627,6 +3296,13 @@ pub(super) fn format_duration_ms(ms: u64) -> String {
         let rem_secs = (ms % 60_000) / 1000;
         trf("{0} m {1} s", &[&mins.to_string(), &rem_secs.to_string()])
     }
+}
+
+fn split_csv(text: &str) -> Vec<String> {
+    text.split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
 fn apply_reserve_override(agents: &mut [AgentCandidate], current_text: &str, initial_text: &str) {
@@ -1659,6 +3335,203 @@ fn parse_quiet_hours(start: &str, end: &str) -> Option<QuietHours> {
         end_hour: eh,
         end_minute: em,
     })
+}
+
+pub(super) fn has_invalid_quiet_hours(start: &str, end: &str) -> bool {
+    let s = start.trim();
+    let e = end.trim();
+    if s.is_empty() && e.is_empty() {
+        return false;
+    }
+    parse_quiet_hours(s, e).is_none()
+}
+
+fn format_param_value(val: &Value) -> String {
+    match val {
+        Value::Null => String::new(),
+        Value::String(s) => s.clone(),
+        Value::Bool(b) => b.to_string(),
+        Value::Number(n) => n.to_string(),
+        other => serde_json::to_string(other).unwrap_or_default(),
+    }
+}
+
+fn parse_param_value(raw: &str, kind: SchemaValueKind) -> Value {
+    let trimmed = raw.trim();
+    // Preserve template placeholders verbatim even for integer/boolean schema fields.
+    if trimmed.contains("{{") && trimmed.contains("}}") {
+        return Value::String(raw.to_string());
+    }
+    match kind {
+        SchemaValueKind::String => Value::String(raw.to_string()),
+        SchemaValueKind::Integer => trimmed
+            .parse::<i64>()
+            .map(Value::from)
+            .unwrap_or_else(|_| Value::String(raw.to_string())),
+        SchemaValueKind::Number => trimmed
+            .parse::<f64>()
+            .ok()
+            .and_then(serde_json::Number::from_f64)
+            .map(Value::Number)
+            .unwrap_or_else(|| Value::String(raw.to_string())),
+        SchemaValueKind::Boolean => match trimmed.to_ascii_lowercase().as_str() {
+            "true" | "1" | "yes" => Value::Bool(true),
+            "false" | "0" | "no" => Value::Bool(false),
+            _ => Value::String(raw.to_string()),
+        },
+        SchemaValueKind::Json => {
+            serde_json::from_str(trimmed).unwrap_or_else(|_| Value::String(raw.to_string()))
+        }
+    }
+}
+
+fn collect_params_json(params: &[ParamEditorField], cx: &App) -> Value {
+    let mut map = Map::new();
+    for param in params {
+        let raw = param.input.read(cx).text();
+        if raw == param.initial_text
+            && let Some(orig) = &param.original
+        {
+            map.insert(param.name.clone(), orig.clone());
+            continue;
+        }
+        if raw.trim().is_empty() && !param.required {
+            continue;
+        }
+        map.insert(param.name.clone(), parse_param_value(&raw, param.kind));
+    }
+    Value::Object(map)
+}
+
+fn parse_scalar_condition_value(raw: &str) -> Value {
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case("true") {
+        return Value::Bool(true);
+    }
+    if trimmed.eq_ignore_ascii_case("false") {
+        return Value::Bool(false);
+    }
+    if let Ok(i) = trimmed.parse::<i64>() {
+        return Value::from(i);
+    }
+    Value::String(trimmed.to_string())
+}
+
+fn format_condition_value(val: &Value) -> String {
+    match val {
+        Value::String(s) => s.clone(),
+        Value::Bool(b) => b.to_string(),
+        Value::Number(n) => n.to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn parse_single_leaf_condition(cond: &Condition) -> Option<(String, ConditionOpChoice, String)> {
+    match cond {
+        Condition::Contains { field, substring } => Some((
+            field.clone(),
+            ConditionOpChoice::Contains,
+            substring.clone(),
+        )),
+        Condition::Equals { field, value } => Some((
+            field.clone(),
+            ConditionOpChoice::Equals,
+            format_condition_value(value),
+        )),
+        Condition::NotEquals { field, value } => Some((
+            field.clone(),
+            ConditionOpChoice::NotEquals,
+            format_condition_value(value),
+        )),
+        Condition::In { field, values } => {
+            let formatted: Vec<String> = values.iter().map(format_condition_value).collect();
+            // Values containing commas cannot round-trip losslessly through CSV editing.
+            if formatted.iter().any(|s| s.contains(',')) {
+                return None;
+            }
+            Some((field.clone(), ConditionOpChoice::In, formatted.join(", ")))
+        }
+        Condition::Exists { field } => {
+            Some((field.clone(), ConditionOpChoice::Exists, String::new()))
+        }
+        _ => None,
+    }
+}
+
+fn parse_leaf_conditions(
+    conditions: &[Condition],
+) -> Option<Vec<(String, ConditionOpChoice, String)>> {
+    let mut out = Vec::with_capacity(conditions.len());
+    for c in conditions {
+        out.push(parse_single_leaf_condition(c)?);
+    }
+    Some(out)
+}
+
+fn build_leaf_condition(field: &str, op: ConditionOpChoice, raw_value: &str) -> Option<Condition> {
+    let field = field.trim().to_string();
+    if field.is_empty() {
+        return None;
+    }
+    match op {
+        ConditionOpChoice::Contains => Some(Condition::Contains {
+            field,
+            substring: raw_value.trim().to_string(),
+        }),
+        ConditionOpChoice::Equals => Some(Condition::Equals {
+            field,
+            value: parse_scalar_condition_value(raw_value),
+        }),
+        ConditionOpChoice::NotEquals => Some(Condition::NotEquals {
+            field,
+            value: parse_scalar_condition_value(raw_value),
+        }),
+        ConditionOpChoice::In => {
+            let values: Vec<Value> = split_csv(raw_value)
+                .into_iter()
+                .map(|s| parse_scalar_condition_value(&s))
+                .collect();
+            Some(Condition::In { field, values })
+        }
+        ConditionOpChoice::Exists => Some(Condition::Exists { field }),
+    }
+}
+
+fn build_condition_from_editors(
+    mode: &ConditionCombinator,
+    rules: &[ConditionRuleEditor],
+    cx: &App,
+) -> Option<Condition> {
+    match mode {
+        ConditionCombinator::None => None,
+        ConditionCombinator::CustomPreserved(cond) => Some(cond.clone()),
+        ConditionCombinator::All | ConditionCombinator::Any => {
+            let built: Vec<Condition> = rules
+                .iter()
+                .filter_map(|r| {
+                    let field = r.field_input.read(cx).text();
+                    let val = r.value_input.read(cx).text();
+                    if field == r.initial_field
+                        && r.op == r.initial_op
+                        && val == r.initial_value
+                        && let Some(orig) = &r.original
+                    {
+                        return Some(orig.clone());
+                    }
+                    build_leaf_condition(&field, r.op, &val)
+                })
+                .collect();
+            match built.len() {
+                0 => None,
+                1 => built.into_iter().next(),
+                _ => match mode {
+                    ConditionCombinator::All => Some(Condition::All { conditions: built }),
+                    ConditionCombinator::Any => Some(Condition::Any { conditions: built }),
+                    _ => None,
+                },
+            }
+        }
+    }
 }
 
 /// Helper for scenario tests to build a live synthetic trigger event timestamped `now`.
@@ -1735,5 +3608,175 @@ mod tests {
 
         apply_reserve_override(&mut agents, "120", "25");
         assert_eq!(agents[0].reserve_5h_pct, 95);
+    }
+
+    #[test]
+    fn condition_leaf_round_trips_and_coerces_scalars() {
+        let eq = build_leaf_condition("trigger.is_dm", ConditionOpChoice::Equals, "true").unwrap();
+        assert_eq!(
+            eq,
+            Condition::Equals {
+                field: "trigger.is_dm".into(),
+                value: Value::Bool(true),
+            }
+        );
+        let parsed = parse_single_leaf_condition(&eq).unwrap();
+        assert_eq!(parsed.0, "trigger.is_dm");
+        assert_eq!(parsed.1, ConditionOpChoice::Equals);
+        assert_eq!(parsed.2, "true");
+
+        let in_list =
+            build_leaf_condition("trigger.queue", ConditionOpChoice::In, "FLUX, BE").unwrap();
+        assert_eq!(
+            in_list,
+            Condition::In {
+                field: "trigger.queue".into(),
+                values: vec![Value::String("FLUX".into()), Value::String("BE".into())],
+            }
+        );
+    }
+
+    #[test]
+    fn param_value_preserves_template_placeholders_on_numeric_fields() {
+        assert_eq!(
+            parse_param_value("42", SchemaValueKind::Integer),
+            Value::from(42)
+        );
+        assert_eq!(
+            parse_param_value("{{trigger.limit}}", SchemaValueKind::Integer),
+            Value::String("{{trigger.limit}}".into())
+        );
+        assert_eq!(
+            parse_param_value("true", SchemaValueKind::Boolean),
+            Value::Bool(true)
+        );
+    }
+
+    #[test]
+    fn port_label_preserves_custom_router_branch_names() {
+        assert_eq!(port_label("urgent"), "urgent");
+        assert_eq!(port_label("escalate_l2"), "escalate_l2");
+    }
+
+    #[test]
+    fn port_label_for_node_distinguishes_quota_ok_from_flux_op_ok() {
+        let quota = NodeKind::QuotaRouter(flux_flow::QuotaRouterConfig {
+            agents: Vec::new(),
+            work_kind: flux_flow::WorkKind::Chat,
+            requires_worktree: false,
+            keep_awake: false,
+            pause_policy: None,
+            ok_port: "ok".into(),
+            routes: Vec::new(),
+        });
+        let notify = NodeKind::FluxOp(FluxOpConfig::Notify {
+            title_template: String::new(),
+            body_template: String::new(),
+            also_remote: true,
+        });
+        assert_eq!(port_label_for_node(&quota, "ok"), tr("quota ok"));
+        assert_eq!(port_label_for_node(&notify, "ok"), tr("finished"));
+    }
+
+    #[test]
+    fn undo_preserves_enabled_and_never_resurrects_autonomy() {
+        let mut current = crate::flow_templates::create_template_flow(
+            TemplateKind::TelegramResponder,
+            &[],
+            None,
+            &[],
+        );
+        let mut past_snapshot = current.clone();
+        past_snapshot.enabled = true;
+        for node in &mut past_snapshot.nodes {
+            if let NodeKind::Approval(cfg) = &mut node.kind {
+                cfg.mode = ApprovalMode::FullAutonomy;
+            }
+        }
+        past_snapshot.confirm_full_autonomy();
+
+        // Current flow has been disabled and autonomy revoked: Undo must NEVER undo either!
+        current.enabled = false;
+        current.revoke_full_autonomy();
+
+        let downgraded = apply_undo_security_invariants(&current, &mut past_snapshot);
+        assert!(downgraded);
+        assert!(!past_snapshot.enabled);
+        assert!(!past_snapshot.full_autonomy_confirmed);
+        assert!(past_snapshot.nodes.iter().all(|n| match &n.kind {
+            NodeKind::Approval(cfg) => cfg.mode == ApprovalMode::RequireApproval,
+            NodeKind::PluginAction(cfg) => cfg.approval == ApprovalMode::RequireApproval,
+            _ => true,
+        }));
+    }
+
+    #[test]
+    fn reconcile_agent_branch_edges_remaps_and_prunes_dead_wires() {
+        let mut flow = crate::flow_templates::create_template_flow(
+            TemplateKind::TelegramResponder,
+            &[],
+            None,
+            &[],
+        );
+        let agent_id = NodeId::from("agent");
+        let approval_id = NodeId::from("approval");
+        // Switching from unbranched ("done") to ["reply", "ignore"] (default "reply") remaps "done".
+        reconcile_agent_branch_edges(
+            &mut flow,
+            &agent_id,
+            &[],
+            "done",
+            &["reply".into(), "ignore".into()],
+            "reply",
+        );
+        assert!(
+            flow.edges
+                .iter()
+                .any(|e| { e.from == agent_id && e.from_port == "reply" && e.to == approval_id })
+        );
+        assert!(
+            !flow
+                .edges
+                .iter()
+                .any(|e| e.from == agent_id && e.from_port == "done")
+        );
+
+        // Removing "reply" prunes the dead edge leaving zero unreachable wires.
+        reconcile_agent_branch_edges(
+            &mut flow,
+            &agent_id,
+            &["reply".into(), "ignore".into()],
+            "reply",
+            &["ignore".into()],
+            "ignore",
+        );
+        assert!(
+            !flow
+                .edges
+                .iter()
+                .any(|e| e.from == agent_id && e.from_port == "reply")
+        );
+    }
+
+    #[test]
+    fn non_overlapping_spawn_position_nudges_away_from_existing_sibling() {
+        let flow = crate::flow_templates::create_template_flow(
+            TemplateKind::TelegramResponder,
+            &[],
+            None,
+            &[],
+        );
+        let existing = flow.nodes[1].position;
+        let placed = non_overlapping_spawn_position(&flow, Pt::new(existing.x, existing.y));
+        assert!((placed.y - existing.y).abs() >= 180.0);
+    }
+
+    #[test]
+    fn condition_in_with_commas_falls_back_to_custom_preserved() {
+        let cond = Condition::In {
+            field: "trigger.title".into(),
+            values: vec![Value::String("a, b".into()), Value::String("c".into())],
+        };
+        assert!(parse_single_leaf_condition(&cond).is_none());
     }
 }

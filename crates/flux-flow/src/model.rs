@@ -188,7 +188,10 @@ impl Flow {
                     "plugin_id": cfg.plugin_id,
                     "trigger_id": cfg.trigger_id,
                     "filter_self": cfg.filter_self,
+                    "stale_after_secs": cfg.stale_after_secs,
+                    "coalesce_key_path": cfg.coalesce_key_path,
                     "pause_policy": cfg.pause_policy,
+                    "output_port": cfg.output_port,
                     "settings": cfg.settings,
                 }),
                 NodeKind::Agent(cfg) => serde_json::json!({
@@ -199,20 +202,30 @@ impl Flow {
                     "protected_branches": cfg.protected_branches,
                     "project_override": cfg.project_override,
                     "prompt": cfg.prompt,
+                    "max_turns": cfg.max_turns,
+                    "default_port": cfg.default_port,
+                    "branches": cfg.branches,
                 }),
                 NodeKind::Approval(cfg) => serde_json::json!({
                     "kind": "approval",
                     "mode": cfg.mode,
+                    "title_template": cfg.title_template,
+                    "channel_template": cfg.channel_template,
                     "target_template": cfg.target_template,
+                    "body_template": cfg.body_template,
                     "allow_edit": cfg.allow_edit,
                 }),
                 NodeKind::PluginAction(cfg) => serde_json::json!({
                     "kind": "plugin_action",
                     "plugin_id": cfg.plugin_id,
                     "tool_name": cfg.tool_name,
+                    "write": cfg.write,
                     "approval": cfg.approval,
                     "target_template": cfg.target_template,
                     "target_arg_field": cfg.target_arg_field,
+                    "channel_template": cfg.channel_template,
+                    "draft_field": cfg.draft_field,
+                    "output_port": cfg.output_port,
                     "arguments_template": cfg.arguments_template,
                 }),
                 NodeKind::Guard(cfg) => serde_json::json!({
@@ -228,6 +241,10 @@ impl Flow {
                     "kind": "quota",
                     "agents": cfg.agents,
                     "work_kind": cfg.work_kind,
+                    "requires_worktree": cfg.requires_worktree,
+                    "pause_policy": cfg.pause_policy,
+                    "ok_port": cfg.ok_port,
+                    "routes": cfg.routes,
                 }),
                 NodeKind::FluxOp(cfg) => serde_json::json!({
                     "kind": "flux_op",
@@ -237,6 +254,26 @@ impl Flow {
             if let Ok(bytes) = serde_json::to_vec(&security_view) {
                 ctx.update(&bytes);
             }
+            ctx.update(b"\n");
+        }
+        let mut edges: Vec<&Edge> = self.edges.iter().collect();
+        edges.sort_by(|a, b| {
+            (&a.from, &a.from_port, &a.to, &a.to_port).cmp(&(
+                &b.from,
+                &b.from_port,
+                &b.to,
+                &b.to_port,
+            ))
+        });
+        for edge in edges {
+            ctx.update(b"edge\0");
+            ctx.update(edge.from.as_str().as_bytes());
+            ctx.update(b"\0");
+            ctx.update(edge.from_port.as_bytes());
+            ctx.update(b"\0");
+            ctx.update(edge.to.as_str().as_bytes());
+            ctx.update(b"\0");
+            ctx.update(edge.to_port.as_bytes());
             ctx.update(b"\n");
         }
         let digest = ctx.finish();
@@ -1192,5 +1229,34 @@ mod tests {
             &flow.nodes[2].kind,
             NodeKind::PluginAction(cfg) if cfg.approval == ApprovalMode::RequireApproval
         ));
+
+        // Rewiring edges also invalidates full autonomy confirmation.
+        if let NodeKind::Approval(ref mut cfg) = flow.nodes[1].kind {
+            cfg.mode = ApprovalMode::FullAutonomy;
+        }
+        flow.confirm_full_autonomy();
+        assert!(flow.is_full_autonomy_valid());
+        flow.edges.push(Edge {
+            id: EdgeId::from("e-bypass"),
+            from: NodeId::from("g"),
+            from_port: "pass".into(),
+            to: NodeId::from("act"),
+            to_port: "in".into(),
+            label: None,
+        });
+        assert!(flow.revoke_if_autonomy_invalid());
+        assert!(!flow.full_autonomy_confirmed);
+
+        // Editing approval draft body template also invalidates full autonomy confirmation.
+        if let NodeKind::Approval(ref mut cfg) = flow.nodes[1].kind {
+            cfg.mode = ApprovalMode::FullAutonomy;
+        }
+        flow.confirm_full_autonomy();
+        assert!(flow.is_full_autonomy_valid());
+        if let NodeKind::Approval(ref mut cfg) = flow.nodes[1].kind {
+            cfg.body_template = "{{trigger.text}}".into();
+        }
+        assert!(flow.revoke_if_autonomy_invalid());
+        assert!(!flow.full_autonomy_confirmed);
     }
 }

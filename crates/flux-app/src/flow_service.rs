@@ -29,8 +29,9 @@ use flux_plugin::automation::{
     NoticeKind as PluginNoticeKind, TriggerSource, TriggerSub,
 };
 use flux_plugin::claude_remote::AwakeMode;
+use flux_plugin::registry::PluginEntry;
 use futures::StreamExt;
-use futures::channel::mpsc::unbounded;
+use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui::{App, AppContext as _, Context, Entity, Global, Subscription, Task, WeakEntity};
 
 use crate::claude::{LatestLimits, ReadyAgents};
@@ -104,6 +105,14 @@ struct ActiveAgentRun {
     _sub: Subscription,
 }
 
+/// Serialized FIFO flow-graph mutations executed by a single background worker so rapid edits
+/// (e.g. Inspector commit + canvas drag or repeated Undo) never race on disk or clobber snapshots.
+enum FlowMutation {
+    Save(Box<Flow>),
+    Delete(FlowId),
+    SetEnabled(FlowId, bool),
+}
+
 /// Global GPUI entity representing the live state of `flux-flow`.
 pub(crate) struct FlowsModel {
     service: Option<FlowService>,
@@ -116,6 +125,16 @@ pub(crate) struct FlowsModel {
     run_io_cache: VecDeque<RunIoSnapshot>,
     last_error: Option<String>,
     ready: bool,
+    /// Monotonic counter of optimistically applied mutations (`save_flow` / `delete_flow` / `set_flow_enabled`).
+    mutation_gen: u64,
+    /// Highest mutation generation acknowledged back from the background engine worker.
+    applied_mutation_gen: u64,
+    mutation_tx: Option<UnboundedSender<(u64, FlowMutation)>>,
+    _mutation_pump: Option<Task<()>>,
+    /// Window-independent weak handles to all active `PluginStore`s + cached enabled plugin entries.
+    plugin_stores: Vec<WeakEntity<PluginStore>>,
+    plugin_entries: Vec<Arc<PluginEntry>>,
+    plugin_entries_gen: u64,
     /// Live flow-owned `ClaudeSession`s keyed by `(agent_id, session_id)` for reuse & reaping.
     live_sessions: HashMap<(String, String), Entity<ClaudeSession>>,
     /// Shut-down (zero OS child process) transcripts kept bounded for "Chat ↗" inspection.
@@ -151,6 +170,14 @@ impl FlowsModel {
 
     pub fn snapshot(&self) -> &EngineSnapshot {
         &self.snapshot
+    }
+
+    pub fn plugin_entries(&self) -> &[Arc<PluginEntry>] {
+        &self.plugin_entries
+    }
+
+    pub fn plugin_entries_gen(&self) -> u64 {
+        self.plugin_entries_gen
     }
 
     pub fn recent_runs(&self) -> &[RunLogEntry] {
@@ -234,77 +261,44 @@ impl FlowsModel {
     // --- Mutations called by Automations UI and plugin API ---
 
     pub fn save_flow(&mut self, flow: Flow, cx: &mut Context<Self>) {
-        let Some(engine) = self.engine() else {
+        let Some(tx) = self.mutation_tx.clone() else {
             return;
         };
-        let task = cx.background_spawn(async move {
-            engine.save_flow(flow)?;
-            Ok::<_, String>((engine.snapshot(), engine.active_trigger_subscriptions()))
-        });
-        cx.spawn(async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |this, cx| match result {
-                Ok((snapshot, subs)) => {
-                    this.last_error = None;
-                    this.apply_snapshot_and_subscriptions(snapshot, subs, cx);
-                }
-                Err(err) => {
-                    this.last_error = Some(err);
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        if let Some(existing) = self.snapshot.flows.iter_mut().find(|f| f.id == flow.id) {
+            *existing = flow.clone();
+        } else {
+            self.snapshot.flows.push(flow.clone());
+        }
+        self.mutation_gen = self.mutation_gen.wrapping_add(1);
+        let _ = tx.unbounded_send((self.mutation_gen, FlowMutation::Save(Box::new(flow))));
+        cx.notify();
     }
 
     pub fn delete_flow(&mut self, flow_id: FlowId, cx: &mut Context<Self>) {
-        let Some(engine) = self.engine() else {
+        let Some(tx) = self.mutation_tx.clone() else {
             return;
         };
+        self.snapshot.flows.retain(|f| f.id != flow_id);
         self.dry_runs.remove(&flow_id);
         self.live_traces.remove(&flow_id);
-        let task = cx.background_spawn(async move {
-            engine.delete_flow(&flow_id)?;
-            Ok::<_, String>((engine.snapshot(), engine.active_trigger_subscriptions()))
-        });
-        cx.spawn(async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |this, cx| match result {
-                Ok((snapshot, subs)) => {
-                    this.last_error = None;
-                    this.apply_snapshot_and_subscriptions(snapshot, subs, cx);
-                }
-                Err(err) => {
-                    this.last_error = Some(err);
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        self.mutation_gen = self.mutation_gen.wrapping_add(1);
+        let _ = tx.unbounded_send((self.mutation_gen, FlowMutation::Delete(flow_id)));
+        cx.notify();
     }
 
     pub fn set_flow_enabled(&mut self, flow_id: FlowId, enabled: bool, cx: &mut Context<Self>) {
-        let Some(engine) = self.engine() else {
+        let Some(tx) = self.mutation_tx.clone() else {
             return;
         };
-        let task = cx.background_spawn(async move {
-            engine.set_flow_enabled(&flow_id, enabled)?;
-            Ok::<_, String>((engine.snapshot(), engine.active_trigger_subscriptions()))
-        });
-        cx.spawn(async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |this, cx| match result {
-                Ok((snapshot, subs)) => {
-                    this.last_error = None;
-                    this.apply_snapshot_and_subscriptions(snapshot, subs, cx);
-                }
-                Err(err) => {
-                    this.last_error = Some(err);
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        if let Some(existing) = self.snapshot.flows.iter_mut().find(|f| f.id == flow_id) {
+            existing.enabled = enabled;
+        }
+        self.mutation_gen = self.mutation_gen.wrapping_add(1);
+        let _ = tx.unbounded_send((
+            self.mutation_gen,
+            FlowMutation::SetEnabled(flow_id, enabled),
+        ));
+        cx.notify();
     }
 
     pub fn set_kill_switch(&mut self, active: bool, cx: &mut Context<Self>) {
@@ -464,10 +458,69 @@ impl FlowsModel {
         mut trace_rx: futures::channel::mpsc::UnboundedReceiver<TraceEvent>,
         cx: &mut Context<Self>,
     ) {
+        let engine = Arc::clone(service.engine());
         self.service = Some(service);
         self.ready = true;
         self.recent_runs = runs;
         self.apply_snapshot_and_subscriptions(snapshot, subs, cx);
+
+        let (mut_tx, mut mut_rx) = unbounded::<(u64, FlowMutation)>();
+        let (res_tx, mut res_rx) = unbounded::<(
+            u64,
+            Result<(EngineSnapshot, Vec<flux_flow::TriggerSubscription>), (String, EngineSnapshot)>,
+        )>();
+        self.mutation_tx = Some(mut_tx);
+
+        cx.background_spawn(async move {
+            while let Some((seq, op)) = mut_rx.next().await {
+                let res = match op {
+                    FlowMutation::Save(flow) => engine.save_flow(*flow),
+                    FlowMutation::Delete(flow_id) => engine.delete_flow(&flow_id),
+                    FlowMutation::SetEnabled(flow_id, enabled) => {
+                        engine.set_flow_enabled(&flow_id, enabled)
+                    }
+                };
+                let outcome = match res {
+                    Ok(()) => Ok((engine.snapshot(), engine.active_trigger_subscriptions())),
+                    Err(err) => Err((err, engine.snapshot())),
+                };
+                if res_tx.unbounded_send((seq, outcome)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        self._mutation_pump = Some(cx.spawn(async move |this, cx| {
+            while let Some((seq, outcome)) = res_rx.next().await {
+                let alive = this
+                    .update(cx, |this, cx| {
+                        this.applied_mutation_gen = seq;
+                        match outcome {
+                            Ok((snapshot, subs)) => {
+                                this.last_error = None;
+                                if seq == this.mutation_gen {
+                                    this.apply_snapshot_and_subscriptions(snapshot, subs, cx);
+                                } else {
+                                    sync_plugin_subscriptions(&subs, cx);
+                                    plugin_auto::broadcast(AutomationEvent::Changed);
+                                }
+                            }
+                            Err((err, fallback_snapshot)) => {
+                                this.last_error = Some(err);
+                                if seq == this.mutation_gen {
+                                    this.snapshot = fallback_snapshot;
+                                }
+                                cx.notify();
+                            }
+                        }
+                    })
+                    .is_ok();
+                if !alive {
+                    break;
+                }
+            }
+        }));
 
         self._trace_pump = Some(cx.spawn(async move |this, cx| {
             while let Some(event) = trace_rx.next().await {
@@ -495,7 +548,12 @@ impl FlowsModel {
 
     fn on_trace_event(&mut self, event: TraceEvent, cx: &mut Context<Self>) {
         if let Some(engine) = self.engine() {
-            self.snapshot = engine.snapshot();
+            let mut next = engine.snapshot();
+            // Never let a trace event revert optimistically saved flows still in the FIFO queue.
+            if self.applied_mutation_gen != self.mutation_gen {
+                next.flows = std::mem::take(&mut self.snapshot.flows);
+            }
+            self.snapshot = next;
         }
         match &event {
             TraceEvent::RunStarted {
@@ -820,26 +878,47 @@ impl FlowsModel {
         self.mirrors.update_regions(map)
     }
 
-    fn sync_tool_writes_mirror(&self, cx: &App) {
-        let mut map = HashMap::new();
+    fn sync_tool_writes_mirror(&mut self, cx: &mut Context<Self>) {
+        let mut seen = HashSet::new();
+        let mut entries: Vec<Arc<PluginEntry>> = Vec::new();
         for entry in crate::plugin_services::running_tool_services(cx) {
-            for tool in &entry.manifest.tools {
-                map.insert((entry.id().to_string(), tool.name.clone()), tool.write);
+            if seen.insert(entry.id().to_string()) {
+                entries.push(entry);
             }
         }
-        for window in cx.windows() {
-            if let Some(window) = window.downcast::<Workspace>()
-                && let Ok(workspace) = window.read(cx)
-            {
-                for plugin in workspace.plugins.read(cx).plugins() {
-                    for tool in &plugin.entry.manifest.tools {
-                        map.entry((plugin.id().to_string(), tool.name.clone()))
-                            .or_insert(tool.write);
+        self.plugin_stores.retain(|weak| weak.upgrade().is_some());
+        for weak in &self.plugin_stores {
+            if let Some(store) = weak.upgrade() {
+                for plugin in store.read(cx).plugins() {
+                    let id = plugin.entry.id();
+                    if crate::settings::plugin_enabled(id, cx) && seen.insert(id.to_string()) {
+                        entries.push(Arc::clone(&plugin.entry));
                     }
                 }
             }
         }
+        entries.sort_by(|a, b| a.id().cmp(b.id()));
+
+        let mut map = HashMap::new();
+        for entry in &entries {
+            for tool in &entry.manifest.tools {
+                map.entry((entry.id().to_string(), tool.name.clone()))
+                    .or_insert(tool.write);
+            }
+        }
         self.mirrors.update_tool_writes(map);
+
+        let changed = self.plugin_entries.len() != entries.len()
+            || self
+                .plugin_entries
+                .iter()
+                .zip(entries.iter())
+                .any(|(a, b)| !Arc::ptr_eq(a, b) && a.manifest != b.manifest);
+        if changed {
+            self.plugin_entries = entries;
+            self.plugin_entries_gen = self.plugin_entries_gen.wrapping_add(1);
+            cx.notify();
+        }
     }
 
     // --- Handling commands from flux-flow worker threads ---
@@ -1240,6 +1319,8 @@ impl FlowsModel {
             session.update(cx, |s, _| s.shutdown());
         }
         self.completed_sessions.clear();
+        self.mutation_tx = None;
+        self._mutation_pump = None;
         crate::power::set_awake("flux.flows", AwakeMode::Off, cx);
         if let Some(service) = self.service.take() {
             // Drop FlowService off the UI thread so quit never stalls.
@@ -1380,6 +1461,13 @@ pub(crate) fn init(cx: &mut App) {
             run_io_cache: VecDeque::new(),
             last_error: None,
             ready: false,
+            mutation_gen: 0,
+            applied_mutation_gen: 0,
+            mutation_tx: None,
+            _mutation_pump: None,
+            plugin_stores: Vec::new(),
+            plugin_entries: Vec::new(),
+            plugin_entries_gen: 0,
             live_sessions: HashMap::new(),
             completed_sessions: VecDeque::new(),
             active_agent_runs: HashMap::new(),
@@ -1424,16 +1512,22 @@ pub(crate) fn init(cx: &mut App) {
 
     cx.set_global(GlobalFlows(model.clone()));
 
-    // Keep tool_writes mirror fresh as window PluginStores load/stop plugins.
+    // Keep tool_writes mirror and cached plugin entries fresh as PluginStores load/reload plugins
+    // without touching `cx.windows()` (which skips the active window during GPUI event dispatch).
     cx.observe_new(
         move |_: &mut PluginStore, _, cx: &mut Context<PluginStore>| {
             let store = cx.entity();
+            let weak_store = store.downgrade();
             model.update(cx, |this, cx| {
-                this.sync_tool_writes_mirror(cx);
+                this.plugin_stores.push(weak_store);
                 cx.subscribe(&store, |this, _, _: &PluginStoreEvent, cx| {
                     this.sync_tool_writes_mirror(cx);
                 })
                 .detach();
+                let weak_model = cx.weak_entity();
+                cx.defer(move |cx| {
+                    let _ = weak_model.update(cx, |this, cx| this.sync_tool_writes_mirror(cx));
+                });
             });
         },
     )

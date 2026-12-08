@@ -1261,6 +1261,158 @@ fn flows_step(cmd: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration
             println!("FLOWS zoom:{factor} -> ok");
             return STEP_PAUSE;
         }
+        "new-blank" => {
+            let created = window
+                .downcast::<crate::workspace::Workspace>()
+                .and_then(|win| {
+                    win.update(cx, |workspace, _, cx| {
+                        let view = workspace.flows_view_entity(cx);
+                        view.update(cx, |view, cx| view.scenario_create_blank(cx))
+                    })
+                    .ok()
+                })
+                .flatten();
+            println!("FLOWS new-blank -> {created:?}");
+            return STEP_PAUSE * 2;
+        }
+        "open-picker" => {
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, window, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_open_picker(None, window, cx));
+                })
+            });
+            println!("FLOWS open-picker -> ok");
+            return STEP_PAUSE * 2;
+        }
+        other if other.starts_with("open-picker:") => {
+            let edge_id = other["open-picker:".len()..].to_string();
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, window, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| {
+                        view.scenario_open_picker(Some(edge_id.clone()), window, cx)
+                    });
+                })
+            });
+            println!("FLOWS {other} -> ok");
+            return STEP_PAUSE * 2;
+        }
+        "close-picker" => {
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, window, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_close_picker(window, cx));
+                })
+            });
+            println!("FLOWS close-picker -> ok");
+            return STEP_PAUSE;
+        }
+        other if other.starts_with("add-block:") => {
+            let catalog_id = &other["add-block:".len()..];
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, _, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_add_block(catalog_id, cx));
+                })
+            });
+            println!("FLOWS {other} -> ok");
+            return STEP_PAUSE * 2;
+        }
+        other if other.starts_with("hover-edge:") => {
+            let arg = &other["hover-edge:".len()..];
+            let edge_opt = (arg != "none").then(|| arg.to_string());
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, _, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_hover_edge(edge_opt, cx));
+                })
+            });
+            println!("FLOWS {other} -> ok");
+            return STEP_PAUSE;
+        }
+        other if other.starts_with("connect:") => {
+            let parts: Vec<&str> = other["connect:".len()..].split(':').collect();
+            if parts.len() == 3 {
+                let (from, port, to) = (parts[0], parts[1], parts[2]);
+                let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                    win.update(cx, |workspace, _, cx| {
+                        let view = workspace.flows_view_entity(cx);
+                        view.update(cx, |view, cx| view.scenario_connect(from, port, to, cx));
+                    })
+                });
+            }
+            println!("FLOWS {other} -> ok");
+            return STEP_PAUSE * 2;
+        }
+        other if other.starts_with("disconnect:") => {
+            let edge_id = &other["disconnect:".len()..];
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, _, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_disconnect(edge_id, cx));
+                })
+            });
+            println!("FLOWS {other} -> ok");
+            return STEP_PAUSE;
+        }
+        other if other.starts_with("move-node:") => {
+            let parts: Vec<&str> = other["move-node:".len()..].split(':').collect();
+            if parts.len() == 3
+                && let (Ok(x), Ok(y)) = (parts[1].parse::<f32>(), parts[2].parse::<f32>())
+            {
+                let node_id = parts[0];
+                let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                    win.update(cx, |workspace, _, cx| {
+                        let view = workspace.flows_view_entity(cx);
+                        view.update(cx, |view, cx| view.scenario_move_node(node_id, x, y, cx));
+                    })
+                });
+            }
+            println!("FLOWS {other} -> ok");
+            return STEP_PAUSE;
+        }
+        other if other.starts_with("delete-node:") => {
+            let node_id = &other["delete-node:".len()..];
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, _, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_delete_node(node_id, cx));
+                })
+            });
+            println!("FLOWS {other} -> ok");
+            return STEP_PAUSE;
+        }
+        "auto-layout" => {
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, _, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_auto_layout(cx));
+                })
+            });
+            println!("FLOWS auto-layout -> ok");
+            return STEP_PAUSE * 2;
+        }
+        "undo" => {
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, _, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_undo(cx));
+                })
+            });
+            println!("FLOWS undo -> ok");
+            return STEP_PAUSE * 2;
+        }
+        "redo" => {
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, _, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_redo(cx));
+                })
+            });
+            println!("FLOWS redo -> ok");
+            return STEP_PAUSE * 2;
+        }
         other => println!("FLOWS unknown:{other}"),
     }
     STEP_PAUSE

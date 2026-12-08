@@ -25,12 +25,12 @@ use gpui::{
 
 use super::geometry::{
     CanvasCamera, NODE_WIDTH, OutputPortSpec, PORT_BOTTOM_PAD, PORT_IN_Y, PORT_RADIUS,
-    PORT_ROW_GAP, PORT_ROW_H, PORT_TOP_PAD, PortTone, Pt, Rect, WireCubic, input_port_world,
-    node_output_ports, output_port_world, resolved_node_height,
+    PORT_ROW_GAP, PORT_ROW_H, PORT_TOP_PAD, PortTone, Pt, Rect, WireCubic, can_connect,
+    input_port_world, node_output_ports, output_port_world, resolved_node_height,
 };
 use super::{
-    FlowsView, NodeTraceBadge, ResolvedTrace, format_duration_ms, plugin_short_name, port_label,
-    trigger_label,
+    CanvasInteraction, FlowsView, NodeDrag, NodeTraceBadge, ResolvedTrace, WireDraw,
+    format_duration_ms, plugin_short_name, port_label_for_node, trigger_label,
 };
 use crate::claude::{self, LimitLevel};
 use crate::flow_service::{self, LiveNodeState};
@@ -105,7 +105,13 @@ pub(super) fn node_icon_name(kind: &NodeKind) -> IconName {
             }
         }
         NodeKind::QuotaRouter(_) => IconName::Gauge,
-        NodeKind::Agent(_) => IconName::Agents,
+        NodeKind::Agent(cfg) => {
+            if !cfg.branches.is_empty() && cfg.max_turns <= 1 {
+                IconName::Bolt
+            } else {
+                IconName::Agents
+            }
+        }
         NodeKind::Approval(_) => IconName::Shield,
         NodeKind::PluginAction(cfg) => match (cfg.plugin_id.as_str(), cfg.tool_name.as_str()) {
             ("flux.fluxgram", _) => IconName::Chat,
@@ -117,7 +123,13 @@ pub(super) fn node_icon_name(kind: &NodeKind) -> IconName {
         NodeKind::FluxOp(op) => match op {
             flux_flow::FluxOpConfig::ProjectCheck { .. } => IconName::Terminal,
             flux_flow::FluxOpConfig::GitWorktree { .. } => IconName::Branch,
-            flux_flow::FluxOpConfig::Notify { .. } => IconName::Bell,
+            flux_flow::FluxOpConfig::Notify { also_remote, .. } => {
+                if *also_remote {
+                    IconName::Phone
+                } else {
+                    IconName::Bell
+                }
+            }
             flux_flow::FluxOpConfig::RouteProjectGroup => IconName::Folder,
         },
     }
@@ -135,13 +147,15 @@ pub(super) fn node_category_label(kind: &NodeKind) -> &'static str {
     }
 }
 
-pub(super) fn node_source_label(kind: &NodeKind) -> &'static str {
+pub(super) fn node_source_label(kind: &NodeKind, cx: &App) -> String {
     match kind {
-        NodeKind::Trigger(cfg) => plugin_short_name(&cfg.plugin_id),
-        NodeKind::PluginAction(cfg) => plugin_short_name(&cfg.plugin_id),
-        NodeKind::Agent(_) => tr("Agents"),
-        NodeKind::Guard(_) | NodeKind::QuotaRouter(_) | NodeKind::Approval(_) => tr("Flux Core"),
-        NodeKind::FluxOp(_) => "Flux",
+        NodeKind::Trigger(cfg) => plugin_short_name(&cfg.plugin_id, cx),
+        NodeKind::PluginAction(cfg) => plugin_short_name(&cfg.plugin_id, cx),
+        NodeKind::Agent(_) => tr("Agents").to_string(),
+        NodeKind::Guard(_) | NodeKind::QuotaRouter(_) | NodeKind::Approval(_) => {
+            tr("Flux Core").to_string()
+        }
+        NodeKind::FluxOp(_) => "Flux".to_string(),
     }
 }
 
@@ -186,7 +200,26 @@ struct PaintedZone {
     title: String,
 }
 
+/// Live temporary Bezier wire painted while the user drags from an output port.
+#[derive(Clone, Copy)]
+struct TempPaintedWire {
+    cubic: WireCubic,
+    color: Hsla,
+    snapped: bool,
+    invalid: bool,
+}
+
 impl FlowsView {
+    /// Returns a node's effective world position, overlaying live drag offsets without disk I/O.
+    pub(super) fn effective_node_pos(&self, node: &Node) -> Pt {
+        if let Some(CanvasInteraction::NodeDrag(drag)) = &self.interaction
+            && drag.node_id == node.id
+        {
+            return drag.current_pos;
+        }
+        Pt::new(node.position.x, node.position.y)
+    }
+
     /// Renders the full-bleed interactive canvas layer (backdrop, zones, wires, nodes, empty card).
     pub(super) fn render_canvas_stage(
         &self,
@@ -201,7 +234,12 @@ impl FlowsView {
         let bg = canvas_bg(ui);
         let is_light = bg.l > 0.5;
         let camera = self.camera;
-        let is_panning = self.pan_drag.is_some();
+        let is_panning = matches!(self.interaction, Some(CanvasInteraction::Pan(_)));
+        let is_dragging_wire = matches!(self.interaction, Some(CanvasInteraction::WireDraw(_)));
+        let is_catalog_dragging = matches!(
+            self.interaction,
+            Some(CanvasInteraction::CatalogDrag(ref d)) if d.moved
+        );
         let viewport_cell = self.viewport_bounds.clone();
         let measured = self.measured_heights.borrow();
 
@@ -210,9 +248,10 @@ impl FlowsView {
 
         let mut zones_paint = Vec::new();
         let mut wires_paint = Vec::new();
-        let mut node_port_cache: HashMap<NodeId, (f32, Vec<OutputPortSpec>)> = HashMap::new();
+        let mut node_port_cache: HashMap<NodeId, (f32, Vec<OutputPortSpec>, Pt)> = HashMap::new();
         let mut visible_nodes: Vec<(&Node, f32, Vec<OutputPortSpec>)> = Vec::new();
-        let mut visible_rects: Vec<Rect> = Vec::new();
+        let mut visible_rects: Vec<(NodeId, Rect)> = Vec::new();
+        let mut all_world_rects: Vec<(NodeId, Rect)> = Vec::new();
 
         let vp_bounds = viewport_cell.get();
         let vp_screen = Rect::from_xywh(
@@ -233,17 +272,15 @@ impl FlowsView {
                     enabled_agent_count,
                     extra_banner,
                 );
-                let screen_rect = camera.world_rect_to_screen(Rect::from_xywh(
-                    node.position.x,
-                    node.position.y,
-                    NODE_WIDTH,
-                    h,
-                ));
+                let pos = self.effective_node_pos(node);
+                let world_rect = Rect::from_xywh(pos.x, pos.y, NODE_WIDTH, h);
+                all_world_rects.push((node.id.clone(), world_rect));
+                let screen_rect = camera.world_rect_to_screen(world_rect);
                 if screen_rect.padded(48.0).intersects(vp_screen) {
                     visible_nodes.push((node, h, ports.clone()));
-                    visible_rects.push(screen_rect);
+                    visible_rects.push((node.id.clone(), screen_rect));
                 }
-                node_port_cache.insert(node.id.clone(), (h, ports));
+                node_port_cache.insert(node.id.clone(), (h, ports, pos));
             }
 
             // Paint semantic zones, auto-expanding their bottom slightly if a live banner
@@ -251,13 +288,15 @@ impl FlowsView {
             for zone in &flow.zones {
                 let mut max_bottom = zone.y + zone.height;
                 for node in &flow.nodes {
-                    let in_x = node.position.x >= zone.x - 8.0
-                        && node.position.x + NODE_WIDTH <= zone.x + zone.width + 8.0;
-                    let in_y = node.position.y >= zone.y - 8.0
-                        && node.position.y <= zone.y + zone.height + 8.0;
+                    let (nh, _, pos) = node_port_cache
+                        .get(&node.id)
+                        .map(|(h, _, p)| (*h, (), *p))
+                        .unwrap_or((140.0, (), Pt::new(node.position.x, node.position.y)));
+                    let in_x =
+                        pos.x >= zone.x - 8.0 && pos.x + NODE_WIDTH <= zone.x + zone.width + 8.0;
+                    let in_y = pos.y >= zone.y - 8.0 && pos.y <= zone.y + zone.height + 8.0;
                     if in_x && in_y {
-                        let nh = node_port_cache.get(&node.id).map_or(140.0, |(h, _)| *h);
-                        max_bottom = max_bottom.max(node.position.y + nh + 22.0);
+                        max_bottom = max_bottom.max(pos.y + nh + 22.0);
                     }
                 }
                 let rect = camera.world_rect_to_screen(Rect::from_xywh(
@@ -280,12 +319,28 @@ impl FlowsView {
                 else {
                     continue;
                 };
-                let (from_h, from_ports) = node_port_cache
-                    .get(&edge.from)
-                    .cloned()
-                    .unwrap_or_else(|| (140.0, Vec::new()));
-                let p0_world = output_port_world(from_node, from_h, &from_ports, &edge.from_port);
-                let p3_world = input_port_world(to_node);
+                let (from_h, from_ports, from_pos) =
+                    node_port_cache.get(&edge.from).cloned().unwrap_or_else(|| {
+                        (
+                            140.0,
+                            Vec::new(),
+                            Pt::new(from_node.position.x, from_node.position.y),
+                        )
+                    });
+                let to_pos = node_port_cache
+                    .get(&edge.to)
+                    .map(|(_, _, p)| *p)
+                    .unwrap_or_else(|| Pt::new(to_node.position.x, to_node.position.y));
+                let mut from_effective = from_node.clone();
+                from_effective.position.x = from_pos.x;
+                from_effective.position.y = from_pos.y;
+                let mut to_effective = to_node.clone();
+                to_effective.position.x = to_pos.x;
+                to_effective.position.y = to_pos.y;
+
+                let p0_world =
+                    output_port_world(&from_effective, from_h, &from_ports, &edge.from_port);
+                let p3_world = input_port_world(&to_effective);
                 let p0 = camera.world_to_screen(p0_world);
                 let p3 = camera.world_to_screen(p3_world);
                 let cubic = WireCubic::between(p0, p3, 56.0 * camera.zoom);
@@ -299,13 +354,14 @@ impl FlowsView {
                     .unwrap_or_else(|| node_accent_color(&from_node.kind, ui));
                 let to_color = node_accent_color(&to_node.kind, ui);
                 let traced = trace.is_some_and(|t| t.edges.contains(&edge.id));
-                let hovered = self.hovered_edge.as_ref() == Some(&edge.id);
+                let hovered =
+                    self.interaction.is_none() && self.hovered_edge.as_ref() == Some(&edge.id);
                 // Only show a wire midpoint pill for explicit edge labels or on hover, and only
                 // when there is horizontal breathing room between the connected cards.
                 let label = if hovered {
                     edge.label
                         .clone()
-                        .or_else(|| Some(port_label(&edge.from_port).to_string()))
+                        .or_else(|| Some(port_label_for_node(&from_node.kind, &edge.from_port)))
                 } else if (p3.x - p0.x).abs() >= 54.0 {
                     edge.label.clone()
                 } else {
@@ -324,7 +380,39 @@ impl FlowsView {
         }
         drop(measured);
 
-        // Cache screen wires and visible node bounds for 2-stage hover hit-testing on mouse move.
+        // Compute live temporary wire during port drag.
+        let temp_wire = match (&self.interaction, flow) {
+            (Some(CanvasInteraction::WireDraw(wd)), Some(flow)) => {
+                let target_world = wd
+                    .snap_target
+                    .as_ref()
+                    .and_then(|tid| flow.node(tid))
+                    .map(|n| {
+                        let p = self.effective_node_pos(n);
+                        Pt::new(p.x, p.y + PORT_IN_Y)
+                    })
+                    .unwrap_or(wd.cursor_world);
+                let p0 = camera.world_to_screen(wd.start_world);
+                let p3 = camera.world_to_screen(target_world);
+                let invalid = wd.invalid_target.is_some();
+                let color = if invalid {
+                    ui.error
+                } else if wd.snap_target.is_some() {
+                    ui.success
+                } else {
+                    wd.from_color
+                };
+                Some(TempPaintedWire {
+                    cubic: WireCubic::between(p0, p3, 52.0 * camera.zoom),
+                    color,
+                    snapped: wd.snap_target.is_some(),
+                    invalid,
+                })
+            }
+            _ => None,
+        };
+
+        // Cache screen wires and visible/world node bounds for hit-testing on mouse move.
         {
             let mut hit_cache = self.wire_hit_cache.borrow_mut();
             hit_cache.clear();
@@ -334,7 +422,11 @@ impl FlowsView {
         }
         {
             let mut rects = self.node_hit_rects.borrow_mut();
-            *rects = visible_rects;
+            *rects = visible_rects.iter().map(|(_, r)| *r).collect();
+        }
+        {
+            let mut world_rects = self.node_world_rects.borrow_mut();
+            *world_rects = all_world_rects;
         }
 
         let has_trace = trace.is_some_and(|t| !t.edges.is_empty() || !t.nodes.is_empty());
@@ -347,6 +439,7 @@ impl FlowsView {
             camera,
             zones_paint.clone(),
             wires_paint.clone(),
+            temp_wire,
             has_trace,
             pulse_phase,
         );
@@ -382,39 +475,76 @@ impl FlowsView {
             })
             .collect();
 
-        let wire_pills: Vec<AnyElement> = wires_paint
-            .into_iter()
-            .filter_map(|wire| {
-                let label = wire.label?;
-                if camera.zoom < 0.45 && !wire.traced && !wire.hovered {
-                    return None;
-                }
-                let mid = wire.cubic.midpoint();
-                let z = camera.zoom;
-                let font_px = (10.5 * z).clamp(8.0, 14.0);
-                let pill_bg = mix_opaque(ui.elevated, bg, 0.2);
-                let border = if wire.traced {
-                    ui.accent
-                } else if wire.hovered {
-                    ui.focus_border
-                } else {
-                    ui.divider
-                };
-                let text_col = if wire.traced || wire.hovered {
-                    ui.foreground
-                } else if has_trace {
-                    UiColors::tint(ui.text_muted, 0.45)
-                } else {
-                    ui.text_muted
-                };
-                // Approximate half width/height so the pill centers on the midpoint cleanly.
-                let est_w = (label.chars().count() as f32 * font_px * 0.58 + 16.0 * z).max(36.0);
-                let est_h = (font_px + 8.0 * z).max(16.0);
-                Some(
+        // Update hovered wire action box so moving the pointer onto `+` or `×` never drops hover.
+        // Static wire pills live below node cards; hovered wire pills + `+`/`×` render ABOVE cards
+        // in Layer 4 so adjacent cards never occlude the insertion/delete controls.
+        let mut next_hover_actions_rect: Option<(EdgeId, Rect)> = None;
+        let mut static_wire_pills: Vec<AnyElement> = Vec::new();
+        let mut hovered_wire_pills: Vec<AnyElement> = Vec::new();
+        for wire in wires_paint {
+            if !wire.hovered && wire.label.is_none() {
+                continue;
+            }
+            if !wire.hovered && camera.zoom < 0.45 && !wire.traced {
+                continue;
+            }
+            let mid = wire.cubic.midpoint();
+            let z = camera.zoom;
+            let font_px = (10.5 * z).clamp(8.0, 14.0);
+            let pill_bg = mix_opaque(ui.elevated, bg, 0.2);
+            let border = if wire.traced {
+                ui.accent
+            } else if wire.hovered {
+                ui.focus_border
+            } else {
+                ui.divider
+            };
+            let text_col = if wire.traced || wire.hovered {
+                ui.foreground
+            } else if has_trace {
+                UiColors::tint(ui.text_muted, 0.45)
+            } else {
+                ui.text_muted
+            };
+            let label_w = wire
+                .label
+                .as_ref()
+                .map(|l| (l.chars().count() as f32 * font_px * 0.58 + 16.0 * z).max(36.0))
+                .unwrap_or(0.0);
+            let actions_w = if wire.hovered { 50.0 } else { 0.0 };
+            let gap_w = if wire.hovered && wire.label.is_some() {
+                4.0
+            } else {
+                0.0
+            };
+            let est_w = (label_w + actions_w + gap_w).max(46.0);
+            let est_h = if wire.hovered {
+                24.0
+            } else {
+                (font_px + 8.0 * z).max(16.0)
+            };
+            let left_x = mid.x - est_w * 0.5;
+            let top_y = mid.y - est_h * 0.5;
+            if wire.hovered {
+                next_hover_actions_rect = Some((
+                    wire.edge_id.clone(),
+                    Rect::from_xywh(left_x, top_y, est_w, est_h).padded(12.0),
+                ));
+            }
+
+            let edge_id_insert = wire.edge_id.clone();
+            let edge_id_delete = wire.edge_id.clone();
+            let is_hovered = wire.hovered;
+
+            let pill_el = div()
+                .absolute()
+                .left(px(left_x))
+                .top(px(top_y))
+                .flex()
+                .items_center()
+                .gap_1()
+                .children(wire.label.map(|label| {
                     div()
-                        .absolute()
-                        .left(px(mid.x - est_w * 0.5))
-                        .top(px(mid.y - est_h * 0.5))
                         .px(px((7.0 * z).max(4.0)))
                         .py(px((2.0 * z).max(1.0)))
                         .rounded(px((10.0 * z).max(6.0)))
@@ -426,16 +556,88 @@ impl FlowsView {
                         .text_color(text_col)
                         .whitespace_nowrap()
                         .child(label)
-                        .into_any_element(),
-                )
-            })
-            .collect();
+                }))
+                .when(is_hovered, |row| {
+                    let insert_grp =
+                        SharedString::from(format!("wire-insert-grp-{}", wire.edge_id.0));
+                    let delete_grp =
+                        SharedString::from(format!("wire-delete-grp-{}", wire.edge_id.0));
+                    row.child(
+                        div()
+                            .id(SharedString::from(format!(
+                                "wire-insert-{}",
+                                wire.edge_id.0
+                            )))
+                            .group(insert_grp.clone())
+                            .size(px(22.))
+                            .rounded_full()
+                            .bg(ui.elevated)
+                            .border_1()
+                            .border_color(ui.elevated_border)
+                            .shadow(ui::island_shadow(ui))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(ui.accent).border_color(ui.accent))
+                            .tooltip(ui::tooltip(tr("Insert block into wire"), None))
+                            .child(
+                                icon(IconName::Plus, ui.foreground)
+                                    .size(px(12.))
+                                    .group_hover(insert_grp, move |s| s.text_color(ui.on_accent)),
+                            )
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.open_block_picker(Some(edge_id_insert.clone()), window, cx);
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!(
+                                "wire-delete-{}",
+                                wire.edge_id.0
+                            )))
+                            .group(delete_grp.clone())
+                            .size(px(22.))
+                            .rounded_full()
+                            .bg(ui.elevated)
+                            .border_1()
+                            .border_color(ui.elevated_border)
+                            .shadow(ui::island_shadow(ui))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(ui.error).border_color(ui.error))
+                            .tooltip(ui::tooltip(tr("Remove connection"), None))
+                            .child(
+                                icon(IconName::Close, ui.foreground)
+                                    .size(px(11.))
+                                    .group_hover(delete_grp, move |s| s.text_color(ui.on_accent)),
+                            )
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.remove_edge(edge_id_delete.clone(), cx);
+                            })),
+                    )
+                })
+                .into_any_element();
+
+            if is_hovered {
+                hovered_wire_pills.push(pill_el);
+            } else {
+                static_wire_pills.push(pill_el);
+            }
+        }
+        *self.hovered_wire_actions_rect.borrow_mut() = next_hover_actions_rect;
 
         let node_elements: Vec<AnyElement> = match flow {
             Some(flow) => visible_nodes
                 .into_iter()
-                .map(|(node, _h, ports)| {
-                    self.render_node_card(flow, node, &ports, trace, kill_switch, style, ui, cx)
+                .map(|(node, h, ports)| {
+                    self.render_node_card(flow, node, h, &ports, trace, kill_switch, style, ui, cx)
                         .into_any_element()
                 })
                 .collect(),
@@ -453,21 +655,24 @@ impl FlowsView {
             .when(kill_switch, |el| {
                 el.border_2().border_color(UiColors::tint(ui.error, 0.48))
             })
+            .when(!kill_switch && is_catalog_dragging, |el| {
+                el.border_2().border_color(UiColors::tint(ui.accent, 0.45))
+            })
             .when(is_panning, |el| el.cursor_grabbing())
-            .when(!is_panning, |el| el.cursor_grab())
+            .when(is_dragging_wire, |el| el.cursor_crosshair())
+            .when(!is_panning && !is_dragging_wire, |el| el.cursor_grab())
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_canvas_mouse_down))
-            .on_mouse_move(cx.listener(Self::on_canvas_mouse_move))
-            .on_mouse_up(MouseButton::Left, cx.listener(Self::on_canvas_mouse_up))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_canvas_mouse_up))
             .on_scroll_wheel(cx.listener(Self::on_canvas_wheel))
             .on_pinch(cx.listener(Self::on_canvas_pinch))
-            // Layer 1: dot grid + dashed zones + gradient Bezier wires + live run pulse
+            // Layer 1: dot grid + dashed zones + gradient Bezier wires + temp drag wire + run pulse
             .child(canvas_layer)
-            // Layer 2: zone headers & wire labels
+            // Layer 2: zone headers & static wire midpoint pills
             .children(zone_labels)
-            .children(wire_pills)
-            // Layer 3: interactive semantic node cards
+            .children(static_wire_pills)
+            // Layer 3: interactive draggable semantic node cards
             .children(node_elements)
+            // Layer 4: hovered wire label + `+` / `×` controls floating above cards
+            .children(hovered_wire_pills)
             // Empty canvas card when no flows exist or a flow has zero nodes
             .when(show_empty_card, |stage| {
                 stage.child(self.render_empty_canvas_card(flow.is_some(), metrics, style, ui, cx))
@@ -483,6 +688,7 @@ impl FlowsView {
         camera: CanvasCamera,
         zones: Vec<PaintedZone>,
         wires: Vec<PaintedWire>,
+        temp_wire: Option<TempPaintedWire>,
         has_trace: bool,
         pulse_phase: Option<f32>,
     ) -> AnyElement {
@@ -501,6 +707,7 @@ impl FlowsView {
                     camera,
                     &zones,
                     &wires,
+                    temp_wire,
                     has_trace,
                     pulse_phase,
                     window,
@@ -513,12 +720,14 @@ impl FlowsView {
         .into_any_element()
     }
 
-    /// Renders one semantic node card on the canvas with synced port dots and height measurement.
+    /// Renders one semantic node card on the canvas with draggable card body, interactive port
+    /// handles, and live height measurement.
     #[allow(clippy::too_many_arguments)]
     fn render_node_card(
         &self,
         flow: &Flow,
         node: &Node,
+        node_h: f32,
         ports: &[OutputPortSpec],
         trace: Option<&ResolvedTrace>,
         kill_switch: bool,
@@ -527,20 +736,36 @@ impl FlowsView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let z = self.camera.zoom;
-        let screen = self
-            .camera
-            .world_to_screen(Pt::new(node.position.x, node.position.y));
+        let world_pos = self.effective_node_pos(node);
+        let screen = self.camera.world_to_screen(world_pos);
         let card_w = NODE_WIDTH * z;
         let radius = (12.0 * z).clamp(4.0, 18.0);
         let accent = node_accent_color(&node.kind, ui);
         let is_trigger = matches!(node.kind, NodeKind::Trigger(_));
         let is_selected = self.selected_node.as_ref() == Some(&node.id);
+        let is_dragging_this = matches!(
+            &self.interaction,
+            Some(CanvasInteraction::NodeDrag(d)) if d.node_id == node.id && d.moved
+        );
+        let is_wire_snap_target = matches!(
+            &self.interaction,
+            Some(CanvasInteraction::WireDraw(wd)) if wd.snap_target.as_ref() == Some(&node.id)
+        );
+        let is_wire_invalid_target = matches!(
+            &self.interaction,
+            Some(CanvasInteraction::WireDraw(wd))
+                if wd.invalid_target.as_ref().is_some_and(|(id, _)| id == &node.id)
+        );
         let is_live_flow = flow.enabled && !kill_switch;
         let has_trace = trace.is_some_and(|t| !t.nodes.is_empty());
         let node_trace = trace.and_then(|t| t.nodes.get(&node.id));
         let dimmed = has_trace && node_trace.is_none();
 
-        let (border_color, ring_shadow) = if let Some(badge) = node_trace {
+        let (border_color, ring_shadow) = if is_wire_snap_target {
+            (ui.success, Some(UiColors::tint(ui.success, 0.34)))
+        } else if is_wire_invalid_target {
+            (ui.error, Some(UiColors::tint(ui.error, 0.32)))
+        } else if let Some(badge) = node_trace {
             match badge.state {
                 LiveNodeState::Running => (ui.accent, Some(UiColors::tint(ui.accent, 0.34))),
                 LiveNodeState::Done { .. } => (
@@ -556,7 +781,7 @@ impl FlowsView {
                     Some(UiColors::tint(ui.error, 0.24)),
                 ),
             }
-        } else if is_selected {
+        } else if is_selected || is_dragging_this {
             (ui.accent, Some(ui.focus_ring))
         } else {
             (ui.elevated_border, None)
@@ -599,6 +824,7 @@ impl FlowsView {
         };
         let port_bg = canvas_bg(ui);
         let port_size = (PORT_RADIUS * 2.0 * z).clamp(7.0, 18.0);
+        let port_hit = (port_size + 10.0).max(18.0);
         let port_border = (2.0 * z).clamp(1.0, 3.0);
 
         // Measure actual rendered height after GPUI layout so output wires stay dead-center.
@@ -624,7 +850,7 @@ impl FlowsView {
         .absolute()
         .inset_0();
 
-        let node_id_click = node.id.clone();
+        let node_id_drag = node.id.clone();
         let node_header_icon = self.render_node_header_icon(node, trace, accent, z, ui, cx);
         let extra_widget = self.render_node_extra_widget(flow, node, trace, z, ui, cx);
         let chips = self.render_node_chips(flow, node, z, ui);
@@ -633,6 +859,11 @@ impl FlowsView {
         let title_font = (13.0 * z).clamp(6.8, 19.0);
         let desc_font = (11.5 * z).clamp(6.0, 16.0);
         let port_font = (11.0 * z).clamp(6.0, 15.0);
+
+        // Compute world anchor for every output port so dragging from a port starts dead-center.
+        let mut node_effective = node.clone();
+        node_effective.position.x = world_pos.x;
+        node_effective.position.y = world_pos.y;
 
         let inner_card = div()
             .relative()
@@ -681,7 +912,7 @@ impl FlowsView {
                                         div()
                                             .truncate()
                                             .text_color(ui.dim)
-                                            .child(node_source_label(&node.kind)),
+                                            .child(node_source_label(&node.kind, cx)),
                                     )
                                     .when(is_trigger && is_live_flow, |row| {
                                         row.child(
@@ -737,7 +968,7 @@ impl FlowsView {
                         body.child(div().flex().flex_wrap().gap(px(4.0 * z)).children(chips))
                     }),
             )
-            // Output ports footer
+            // Output ports footer (each port dot is draggable to draw a wire)
             .when(!ports.is_empty(), |card| {
                 card.child(
                     div()
@@ -751,6 +982,10 @@ impl FlowsView {
                         .gap(px(PORT_ROW_GAP * z))
                         .children(ports.iter().map(|port| {
                             let pcol = port_tone_color(port.tone, ui);
+                            let from_node = node.id.clone();
+                            let from_port = port.id.clone();
+                            let anchor_world =
+                                output_port_world(&node_effective, node_h, ports, &port.id);
                             div()
                                 .relative()
                                 .h(px(PORT_ROW_H * z))
@@ -760,22 +995,97 @@ impl FlowsView {
                                 .pr(px(3.0 * z))
                                 .text_size(px(port_font))
                                 .text_color(ui.text_muted)
-                                .child(port_label(&port.id))
-                                // Port dot perched cleanly on the right edge of the card
+                                .child(port_label_for_node(&node.kind, &port.id))
+                                // Interactive port hit area perched cleanly on the right edge
                                 .child(
                                     div()
+                                        .id(SharedString::from(format!(
+                                            "port-out-{}-{}",
+                                            node.id.0, port.id
+                                        )))
                                         .absolute()
-                                        .right(px(-(11.0 * z + port_size * 0.5)))
-                                        .top(px((PORT_ROW_H * z - port_size) * 0.5))
-                                        .size(px(port_size))
-                                        .rounded_full()
-                                        .bg(port_bg)
-                                        .border(px(port_border))
-                                        .border_color(pcol),
+                                        .right(px(-(11.0 * z + port_hit * 0.5)))
+                                        .top(px((PORT_ROW_H * z - port_hit) * 0.5))
+                                        .size(px(port_hit))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .cursor_crosshair()
+                                        .tooltip(ui::tooltip(tr("Drag to connect"), None))
+                                        .on_mouse_down(
+                                            MouseButton::Left,
+                                            cx.listener(move |this, _, window, cx| {
+                                                cx.stop_propagation();
+                                                window.focus(&this.focus_handle);
+                                                this.start_wire_draw(
+                                                    from_node.clone(),
+                                                    from_port.clone(),
+                                                    pcol,
+                                                    anchor_world,
+                                                    cx,
+                                                );
+                                            }),
+                                        )
+                                        .child(
+                                            div()
+                                                .size(px(port_size))
+                                                .rounded_full()
+                                                .bg(port_bg)
+                                                .border(px(port_border))
+                                                .border_color(pcol),
+                                        ),
                                 )
                         })),
                 )
             });
+
+        // For terminal PluginAction nodes with no outgoing ports yet, expose a subtle right-edge
+        // port handle at `PORT_IN_Y` so the user can still chain downstream blocks (e.g. Notify).
+        let terminal_port_handle = if ports.is_empty()
+            && let NodeKind::PluginAction(cfg) = &node.kind
+        {
+            let from_node = node.id.clone();
+            let from_port = cfg.output_port.clone();
+            let anchor_world = Pt::new(world_pos.x + NODE_WIDTH, world_pos.y + PORT_IN_Y);
+            let pcol = ui.success;
+            Some(
+                div()
+                    .id(SharedString::from(format!("port-out-term-{}", node.id.0)))
+                    .absolute()
+                    .right(px(-port_hit * 0.5))
+                    .top(px(PORT_IN_Y * z - port_hit * 0.5))
+                    .size(px(port_hit))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_crosshair()
+                    .tooltip(ui::tooltip(tr("Drag to connect"), None))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            window.focus(&this.focus_handle);
+                            this.start_wire_draw(
+                                from_node.clone(),
+                                from_port.clone(),
+                                pcol,
+                                anchor_world,
+                                cx,
+                            );
+                        }),
+                    )
+                    .child(
+                        div()
+                            .size(px(port_size))
+                            .rounded_full()
+                            .bg(port_bg)
+                            .border(px(port_border))
+                            .border_color(if is_selected { pcol } else { ui.dim }),
+                    ),
+            )
+        } else {
+            None
+        };
 
         div()
             .id(SharedString::from(format!("canvas-node-{}", node.id.0)))
@@ -783,13 +1093,22 @@ impl FlowsView {
             .left(px(screen.x))
             .top(px(screen.y))
             .w(px(card_w))
-            .cursor_pointer()
+            .when(is_dragging_this, |el| el.cursor_grabbing())
+            .when(!is_dragging_this, |el| el.cursor_grab())
             .when(dimmed, |el| el.opacity(0.42))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _, _, cx| {
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    this.select_node(node_id_click.clone(), true, cx);
+                    window.focus(&this.focus_handle);
+                    this.interaction = Some(CanvasInteraction::NodeDrag(NodeDrag {
+                        node_id: node_id_drag.clone(),
+                        start_window: event.position,
+                        orig_pos: world_pos,
+                        current_pos: world_pos,
+                        moved: false,
+                    }));
+                    cx.notify();
                 }),
             )
             .child(inner_card)
@@ -819,9 +1138,19 @@ impl FlowsView {
                         .rounded_full()
                         .bg(port_bg)
                         .border(px(port_border))
-                        .border_color(if is_selected { ui.accent } else { ui.dim }),
+                        .border_color(if is_wire_snap_target {
+                            ui.success
+                        } else if is_wire_invalid_target {
+                            ui.error
+                        } else if is_selected {
+                            ui.accent
+                        } else {
+                            ui.dim
+                        }),
                 )
             })
+            // Optional terminal right-edge output port handle for chaining PluginActions
+            .children(terminal_port_handle)
             // Floating trace status pill perched at top-right of the card
             .children(node_trace.map(|badge| render_trace_pill(badge, z, ui)))
     }
@@ -838,6 +1167,20 @@ impl FlowsView {
         let tile = (28.0 * z).clamp(16.0, 42.0);
         let glyph = (15.0 * z).clamp(10.0, 22.0);
         if let NodeKind::Agent(cfg) = &node.kind {
+            if !cfg.branches.is_empty() && cfg.max_turns <= 1 {
+                return div()
+                    .flex_none()
+                    .size(px(tile))
+                    .rounded_full()
+                    .bg(ui.accent_soft)
+                    .border_1()
+                    .border_color(UiColors::tint(ui.accent, 0.38))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icon(IconName::Bolt, ui.accent_text).size(px(glyph)))
+                    .into_any_element();
+            }
             // Circular agent avatar: specific agent brand, traced chosen agent, or multi-agent auto.
             let chosen_id = match &cfg.agent {
                 AgentSelection::Specific { agent_id } => Some(agent_id.as_str()),
@@ -1284,6 +1627,15 @@ impl FlowsView {
                         ui,
                     ));
                 }
+                if cfg.condition.is_some() {
+                    chips.push(node_chip(
+                        Some(IconName::Filter),
+                        tr("Condition"),
+                        Some(ui.info),
+                        z,
+                        ui,
+                    ));
+                }
             }
             NodeKind::QuotaRouter(cfg) => {
                 if cfg.keep_awake {
@@ -1325,6 +1677,15 @@ impl FlowsView {
                     z,
                     ui,
                 ));
+                if !cfg.branches.is_empty() {
+                    chips.push(node_chip(
+                        Some(IconName::Bolt),
+                        tr("AI Router"),
+                        Some(ui.accent_text),
+                        z,
+                        ui,
+                    ));
+                }
             }
             NodeKind::Approval(cfg) => {
                 let autonomous =
@@ -1374,17 +1735,49 @@ impl FlowsView {
                 }
                 chips.push(node_chip(None, cfg.tool_name.clone(), None, z, ui));
             }
-            NodeKind::FluxOp(op) => {
-                let lbl = match op {
-                    flux_flow::FluxOpConfig::ProjectCheck { command, .. } => command.clone(),
-                    flux_flow::FluxOpConfig::GitWorktree {
-                        branch_template, ..
-                    } => branch_template.clone(),
-                    flux_flow::FluxOpConfig::Notify { .. } => tr("Notification").to_string(),
-                    flux_flow::FluxOpConfig::RouteProjectGroup => tr("Project routing").to_string(),
-                };
-                chips.push(node_chip(None, lbl, Some(ui.violet), z, ui));
-            }
+            NodeKind::FluxOp(op) => match op {
+                flux_flow::FluxOpConfig::ProjectCheck { command, .. } => {
+                    chips.push(node_chip(None, command.clone(), Some(ui.violet), z, ui));
+                }
+                flux_flow::FluxOpConfig::GitWorktree {
+                    branch_template, ..
+                } => {
+                    chips.push(node_chip(
+                        None,
+                        branch_template.clone(),
+                        Some(ui.violet),
+                        z,
+                        ui,
+                    ));
+                }
+                flux_flow::FluxOpConfig::Notify { also_remote, .. } => {
+                    chips.push(node_chip(
+                        Some(IconName::Bell),
+                        tr("Notification"),
+                        Some(ui.violet),
+                        z,
+                        ui,
+                    ));
+                    if *also_remote {
+                        chips.push(node_chip(
+                            Some(IconName::Phone),
+                            "Flux Remote",
+                            Some(ui.cyan),
+                            z,
+                            ui,
+                        ));
+                    }
+                }
+                flux_flow::FluxOpConfig::RouteProjectGroup => {
+                    chips.push(node_chip(
+                        None,
+                        tr("Project routing"),
+                        Some(ui.violet),
+                        z,
+                        ui,
+                    ));
+                }
+            },
         }
         chips
     }
@@ -1457,35 +1850,76 @@ impl FlowsView {
                     .text_size(px(theme::TEXT_SM))
                     .text_color(ui.text_muted)
                     .text_center()
-                    .child(tr(
-                        "Start from a safe read-only template. Every draft waits for your approval until you explicitly enable full autonomy.",
-                    )),
+                    .child(if has_empty_flow {
+                        tr("Add a trigger or block from the sidebar or click “Add block” to start building.")
+                    } else {
+                        tr("Start from a safe read-only template or create a blank workflow. Every draft waits for your approval until you explicitly enable full autonomy.")
+                    }),
             )
-            .child(
-                div()
-                    .mt_1()
-                    .w_full()
-                    .flex()
-                    .flex_wrap()
-                    .justify_center()
-                    .gap_2p5()
-                    .child(self.empty_template_card(
-                        "empty-template-telegram",
-                        TemplateKind::TelegramResponder,
-                        IconName::Send,
-                        ui.cyan,
-                        ui,
-                        cx,
-                    ))
-                    .child(self.empty_template_card(
-                        "empty-template-tracker",
-                        TemplateKind::TrackerSummon,
-                        IconName::Bell,
-                        ui.amber,
-                        ui,
-                        cx,
-                    )),
-            );
+            .when(has_empty_flow, |card| {
+                card.child(
+                    div()
+                        .mt_1()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            ui::primary_button("empty-add-block", tr("Add block"), true, ui)
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.open_block_picker(None, window, cx);
+                                })),
+                        )
+                        .child(
+                            ui::text_button("empty-open-blocks", tr("Open Blocks"), false, ui)
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.left_menu_open = true;
+                                    this.left_tab = super::LeftTab::Blocks;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+            })
+            .when(!has_empty_flow, |card| {
+                card.child(
+                    div()
+                        .mt_1()
+                        .w_full()
+                        .flex()
+                        .flex_wrap()
+                        .justify_center()
+                        .gap_2p5()
+                        .child(self.empty_template_card(
+                            "empty-template-telegram",
+                            TemplateKind::TelegramResponder,
+                            IconName::Send,
+                            ui.cyan,
+                            ui,
+                            cx,
+                        ))
+                        .child(self.empty_template_card(
+                            "empty-template-tracker",
+                            TemplateKind::TrackerSummon,
+                            IconName::Bell,
+                            ui.amber,
+                            ui,
+                            cx,
+                        )),
+                )
+                .child(
+                    div().flex().justify_center().child(
+                        ui::text_button("empty-create-blank", tr("Blank workflow"), false, ui)
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.create_blank(cx);
+                            })),
+                    ),
+                )
+            });
 
         div()
             .absolute()
@@ -1562,6 +1996,27 @@ impl FlowsView {
 
     // --- Canvas mouse & gesture handlers ---
 
+    fn start_wire_draw(
+        &mut self,
+        from_node: NodeId,
+        from_port: String,
+        from_color: Hsla,
+        start_world: Pt,
+        cx: &mut Context<Self>,
+    ) {
+        self.hovered_edge = None;
+        self.interaction = Some(CanvasInteraction::WireDraw(WireDraw {
+            from_node,
+            from_port,
+            from_color,
+            start_world,
+            cursor_world: start_world,
+            snap_target: None,
+            invalid_target: None,
+        }));
+        cx.notify();
+    }
+
     fn on_canvas_mouse_down(
         &mut self,
         event: &MouseDownEvent,
@@ -1569,51 +2024,134 @@ impl FlowsView {
         cx: &mut Context<Self>,
     ) {
         window.focus(&self.focus_handle);
-        self.pan_drag = Some(super::PanDrag {
+        self.interaction = Some(CanvasInteraction::Pan(super::PanDrag {
             start_window: event.position,
             orig_pan_x: self.camera.pan_x,
             orig_pan_y: self.camera.pan_y,
             moved: false,
-        });
+        }));
         cx.notify();
     }
 
-    fn on_canvas_mouse_move(
+    /// Global mouse-move handler mounted on the outer `FlowsView` so dragging nodes, wires, or
+    /// catalog blocks stays fluid even when the pointer crosses overlay panels.
+    pub(super) fn on_view_mouse_move(
         &mut self,
         event: &MouseMoveEvent,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(drag) = &mut self.pan_drag {
-            if event.pressed_button != Some(MouseButton::Left) {
-                self.pan_drag = None;
-                cx.notify();
-                return;
-            }
-            let dx = f32::from(event.position.x - drag.start_window.x);
-            let dy = f32::from(event.position.y - drag.start_window.y);
-            if dx.abs() > 3.0 || dy.abs() > 3.0 {
-                drag.moved = true;
-            }
-            self.camera.pan_x = drag.orig_pan_x + dx;
-            self.camera.pan_y = drag.orig_pan_y + dy;
-            cx.notify();
+        if self.interaction.is_some() && event.pressed_button != Some(MouseButton::Left) {
+            self.finish_active_interaction(event.position, cx);
             return;
         }
 
-        // Two-stage hover hit-test against visible wires (AABB → Bezier distance),
-        // skipping wires concealed underneath a visible node card.
         let vp = self.viewport_bounds.get();
         let local = Pt::new(
             f32::from(event.position.x - vp.origin.x),
             f32::from(event.position.y - vp.origin.y),
         );
+
+        match &mut self.interaction {
+            Some(CanvasInteraction::Pan(drag)) => {
+                let dx = f32::from(event.position.x - drag.start_window.x);
+                let dy = f32::from(event.position.y - drag.start_window.y);
+                if dx.abs() > 3.0 || dy.abs() > 3.0 {
+                    drag.moved = true;
+                }
+                self.camera.pan_x = drag.orig_pan_x + dx;
+                self.camera.pan_y = drag.orig_pan_y + dy;
+                cx.notify();
+                return;
+            }
+            Some(CanvasInteraction::NodeDrag(drag)) => {
+                let dx = f32::from(event.position.x - drag.start_window.x);
+                let dy = f32::from(event.position.y - drag.start_window.y);
+                if dx.abs() > 4.0 || dy.abs() > 4.0 {
+                    drag.moved = true;
+                }
+                if drag.moved {
+                    let z = self.camera.zoom.max(0.01);
+                    drag.current_pos = Pt::new(
+                        (drag.orig_pos.x + dx / z).round(),
+                        (drag.orig_pos.y + dy / z).round(),
+                    );
+                    cx.notify();
+                }
+                return;
+            }
+            Some(CanvasInteraction::WireDraw(wd)) => {
+                let world_pt = self.camera.screen_to_world(local);
+                wd.cursor_world = world_pt;
+                let from_node = wd.from_node.clone();
+                let from_port = wd.from_port.clone();
+                let hit_node = self
+                    .node_world_rects
+                    .borrow()
+                    .iter()
+                    .rev()
+                    .find(|(id, rect)| id != &from_node && rect.padded(16.0).contains(world_pt))
+                    .map(|(id, _)| id.clone());
+                let mut snap = None;
+                let mut invalid = None;
+                if let Some(target_id) = hit_node
+                    && let Some(flow) = self.current_flow(cx)
+                {
+                    match can_connect(&flow, &from_node, &from_port, &target_id) {
+                        Ok(()) => snap = Some(target_id),
+                        Err(reason) => invalid = Some((target_id, reason)),
+                    }
+                }
+                if let Some(CanvasInteraction::WireDraw(wd)) = &mut self.interaction {
+                    wd.snap_target = snap;
+                    wd.invalid_target = invalid;
+                }
+                cx.notify();
+                return;
+            }
+            Some(CanvasInteraction::CatalogDrag(drag)) => {
+                let dx = f32::from(event.position.x - drag.start_window.x);
+                let dy = f32::from(event.position.y - drag.start_window.y);
+                if dx.abs() > 6.0 || dy.abs() > 6.0 {
+                    drag.moved = true;
+                }
+                drag.cursor_window = event.position;
+                if drag.moved {
+                    cx.notify();
+                }
+                return;
+            }
+            None => {}
+        }
+
+        // Ignore wire hover while Block Picker modal is open or pointer is over any overlay panel.
+        if self.picker_open || self.point_over_overlay(local, cx) {
+            if self.hovered_edge.is_some() {
+                self.hovered_edge = None;
+                cx.notify();
+            }
+            return;
+        }
+
+        // Keep hovered_edge sticky while cursor moves across its midpoint `+` / `×` buttons.
+        if let Some((edge_id, action_rect)) = self.hovered_wire_actions_rect.borrow().as_ref()
+            && action_rect.contains(local)
+        {
+            if self.hovered_edge.as_ref() != Some(edge_id) {
+                self.hovered_edge = Some(edge_id.clone());
+                cx.notify();
+            }
+            return;
+        }
+
+        // Two-stage hover hit-test against visible wires (AABB → Bezier distance),
+        // skipping wires concealed underneath a visible node card.
         let over_node = self
             .node_hit_rects
             .borrow()
             .iter()
             .any(|r| r.contains(local));
-        let threshold = (10.0 * self.camera.zoom).clamp(7.0, 14.0);
+        let threshold = (11.0 * self.camera.zoom).clamp(8.0, 15.0);
         let hit = if over_node {
             None
         } else {
@@ -1630,20 +2168,75 @@ impl FlowsView {
         }
     }
 
-    fn on_canvas_mouse_up(
+    pub(super) fn on_view_mouse_up(
         &mut self,
-        _event: &MouseUpEvent,
+        event: &MouseUpEvent,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(drag) = self.pan_drag.take() else {
+        self.finish_active_interaction(event.position, cx);
+    }
+
+    fn finish_active_interaction(
+        &mut self,
+        window_pos: gpui::Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(interaction) = self.interaction.take() else {
             return;
         };
-        if !drag.moved && self.inspector_open {
-            self.inspector_open = false;
-            self.selected_node = None;
+        match interaction {
+            CanvasInteraction::Pan(drag) => {
+                if !drag.moved && self.inspector_open {
+                    self.close_inspector_commit(cx);
+                }
+                cx.notify();
+            }
+            CanvasInteraction::NodeDrag(drag) => {
+                if drag.moved {
+                    self.commit_node_move(drag.node_id, drag.current_pos, cx);
+                } else {
+                    self.select_node(drag.node_id, true, cx);
+                }
+            }
+            CanvasInteraction::WireDraw(wd) => {
+                if let Some(target) = wd.snap_target {
+                    self.connect_ports(wd.from_node, wd.from_port, target, cx);
+                } else if let Some((_, reason)) = wd.invalid_target {
+                    self.show_connect_reject_notice(reason, cx);
+                } else {
+                    cx.notify();
+                }
+            }
+            CanvasInteraction::CatalogDrag(drag) => {
+                if !drag.moved {
+                    self.spawn_catalog_item(&drag.item_id, None, None, cx);
+                } else {
+                    let vp = self.viewport_bounds.get();
+                    let local = Pt::new(
+                        f32::from(window_pos.x - vp.origin.x),
+                        f32::from(window_pos.y - vp.origin.y),
+                    );
+                    let vw = f32::from(vp.size.width);
+                    let vh = f32::from(vp.size.height);
+                    if local.x >= 0.0
+                        && local.x <= vw
+                        && local.y >= 0.0
+                        && local.y <= vh
+                        && !self.point_over_overlay(local, cx)
+                    {
+                        let world = self.camera.screen_to_world(local);
+                        let drop_pos = Pt::new(
+                            (world.x - NODE_WIDTH * 0.5).round(),
+                            (world.y - 48.0).round(),
+                        );
+                        self.spawn_catalog_item(&drag.item_id, Some(drop_pos), None, cx);
+                    } else {
+                        cx.notify();
+                    }
+                }
+            }
         }
-        cx.notify();
     }
 
     fn on_canvas_wheel(
@@ -1781,7 +2374,8 @@ fn render_trace_pill(badge: &NodeTraceBadge, z: f32, ui: UiColors) -> Div {
         .child(badge.label.clone())
 }
 
-/// Paints the dot grid, dashed semantic zones, gradient cubic Bezier wires, and optional run pulse.
+/// Paints the dot grid, dashed semantic zones, gradient cubic Bezier wires, temporary drag wire,
+/// and optional live run pulse.
 #[allow(clippy::too_many_arguments)]
 fn paint_canvas_scene(
     bounds: Bounds<Pixels>,
@@ -1791,6 +2385,7 @@ fn paint_canvas_scene(
     camera: CanvasCamera,
     zones: &[PaintedZone],
     wires: &[PaintedWire],
+    temp_wire: Option<TempPaintedWire>,
     has_trace: bool,
     pulse_phase: Option<f32>,
     window: &mut Window,
@@ -1945,6 +2540,40 @@ fn paint_canvas_scene(
                 window.paint_quad(core_q);
             }
         }
+    }
+
+    // 4. Temporary dashed cubic Bezier wire while the user drags from an output port.
+    if let Some(tw) = temp_wire {
+        let p0 = point(px(ox + tw.cubic.p0.x), px(oy + tw.cubic.p0.y));
+        let c1 = point(px(ox + tw.cubic.c1.x), px(oy + tw.cubic.c1.y));
+        let c2 = point(px(ox + tw.cubic.c2.x), px(oy + tw.cubic.c2.y));
+        let p3 = point(px(ox + tw.cubic.p3.x), px(oy + tw.cubic.p3.y));
+        let width = (2.6 * camera.zoom).clamp(1.6, 4.0);
+        let mut pb = if tw.snapped && !tw.invalid {
+            PathBuilder::stroke(px(width))
+        } else {
+            let dash = (7.0 * camera.zoom).clamp(4.0, 10.0);
+            let gap = (4.5 * camera.zoom).clamp(3.0, 7.0);
+            PathBuilder::stroke(px(width)).dash_array(&[px(dash), px(gap)])
+        };
+        pb.move_to(p0);
+        pb.cubic_bezier_to(p3, c1, c2);
+        if let Ok(path) = pb.build() {
+            window.paint_path(path, tw.color);
+        }
+        let tip_r = (4.5 * camera.zoom).clamp(3.0, 7.0);
+        let mut tip = fill(
+            Bounds::new(
+                point(
+                    px(ox + tw.cubic.p3.x - tip_r),
+                    px(oy + tw.cubic.p3.y - tip_r),
+                ),
+                size(px(tip_r * 2.0), px(tip_r * 2.0)),
+            ),
+            tw.color,
+        );
+        tip.corner_radii = Corners::all(px(tip_r));
+        window.paint_quad(tip);
     }
 }
 

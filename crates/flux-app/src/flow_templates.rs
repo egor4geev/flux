@@ -114,6 +114,36 @@ pub(crate) fn create_template_flow(
     }
 }
 
+/// Constructs an empty disabled [`Flow`] so the user can assemble a workflow from scratch.
+pub(crate) fn create_blank_flow(existing_ids: &[FlowId], default_project: Option<PathBuf>) -> Flow {
+    let id = unique_flow_id("workflow", existing_ids);
+    let scope = match default_project {
+        Some(path) => {
+            let project_id = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "project".into());
+            FlowScope::Project { project_id, path }
+        }
+        None => FlowScope::Global,
+    };
+    Flow {
+        schema_version: FLOW_SCHEMA_VERSION,
+        id,
+        name: tr("New workflow").to_string(),
+        description: String::new(),
+        enabled: false,
+        full_autonomy_confirmed: false,
+        full_autonomy_hash: None,
+        scope,
+        nodes: Vec::new(),
+        edges: Vec::new(),
+        zones: Vec::new(),
+        metadata: HashMap::new(),
+        extra: BTreeMap::new(),
+    }
+}
+
 fn build_telegram_responder(id: FlowId, candidates: Vec<AgentCandidate>) -> Flow {
     let name = tr("Telegram Responder").to_string();
     let description =
