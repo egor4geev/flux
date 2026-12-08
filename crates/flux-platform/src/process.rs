@@ -120,6 +120,38 @@ pub fn kill_tree(child: &mut Child) -> io::Result<()> {
     child.kill()
 }
 
+/// Spawns `command` in its own process group on Unix so [`kill_process_group`] can terminate the
+/// shell and every grandchild (e.g. `cargo`/`rustc`/test binaries) cleanly on timeout or cancel.
+pub fn spawn_process_group(command: &mut Command) -> io::Result<Child> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    command.spawn()
+}
+
+/// Terminates a child spawned with [`spawn_process_group`] together with its entire process group
+/// on Unix (`SIGKILL` to `-pgid`) or process tree on Windows (`taskkill /T /F`).
+pub fn kill_process_group(child: &mut Child) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        if let Ok(pgid) = libc::pid_t::try_from(child.id())
+            && pgid > 0
+        {
+            // SAFETY: `-pgid` signals the dedicated process group created by `spawn_process_group`.
+            unsafe {
+                libc::kill(-pgid, libc::SIGKILL);
+            }
+        }
+        child.kill()
+    }
+    #[cfg(windows)]
+    {
+        kill_tree(child)
+    }
+}
+
 /// The process is there (someone else's counts too).
 pub fn alive(pid: u32) -> bool {
     #[cfg(unix)]

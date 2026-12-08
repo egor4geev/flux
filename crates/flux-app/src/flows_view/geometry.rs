@@ -224,6 +224,8 @@ pub(crate) fn node_output_ports(flow: &Flow, node: &Node) -> Vec<OutputPortSpec>
         NodeKind::Trigger(cfg) => {
             let tone = if cfg.plugin_id == "flux.yandex" {
                 PortTone::TriggerTracker
+            } else if cfg.plugin_id == flux_flow::TIMER_PLUGIN_ID {
+                PortTone::Info
             } else {
                 PortTone::TriggerTelegram
             };
@@ -277,8 +279,11 @@ pub(crate) fn node_output_ports(flow: &Flow, node: &Node) -> Vec<OutputPortSpec>
                 push_unique(&cfg.output_port, PortTone::Success);
             }
         }
-        NodeKind::FluxOp(_) => {
+        NodeKind::FluxOp(op) => {
             push_unique("ok", PortTone::Success);
+            if matches!(op, flux_flow::FluxOpConfig::ProjectCheck { .. }) {
+                push_unique("fail", PortTone::Error);
+            }
         }
     }
 

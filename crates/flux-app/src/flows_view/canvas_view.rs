@@ -95,6 +95,7 @@ pub(super) fn node_icon_name(kind: &NodeKind) -> IconName {
                     IconName::Bell
                 }
             }
+            "flux.timer" => IconName::Clock,
             _ => IconName::Bolt,
         },
         NodeKind::Guard(cfg) => {
@@ -1585,9 +1586,20 @@ impl FlowsView {
         let mut chips = Vec::new();
         match &node.kind {
             NodeKind::Trigger(cfg) => {
-                chips.push(node_chip(None, trigger_label(&cfg.trigger_id), None, z, ui));
-                if cfg.filter_self {
-                    chips.push(node_chip(None, tr("Ignore own"), None, z, ui));
+                if cfg.plugin_id == flux_flow::TIMER_PLUGIN_ID {
+                    let sched = format_timer_chip_label(&cfg.trigger_id, &cfg.settings);
+                    chips.push(node_chip(
+                        Some(IconName::Clock),
+                        sched,
+                        Some(ui.info),
+                        z,
+                        ui,
+                    ));
+                } else {
+                    chips.push(node_chip(None, trigger_label(&cfg.trigger_id), None, z, ui));
+                    if cfg.filter_self {
+                        chips.push(node_chip(None, tr("Ignore own"), None, z, ui));
+                    }
                 }
                 let pause_lbl = match cfg.pause_policy {
                     PausePolicy::QueueAndRun => tr("Queue on pause"),
@@ -1667,9 +1679,18 @@ impl FlowsView {
                 let (sandbox_lbl, sandbox_col) = match cfg.sandbox {
                     SandboxProfile::ReadOnly => (tr("Read-only"), Some(ui.success)),
                     SandboxProfile::Plan => (tr("Plan"), Some(ui.info)),
-                    SandboxProfile::WorktreeCode => (tr("Worktree"), Some(ui.warning)),
+                    SandboxProfile::WorktreeCode => (tr("Worktree + code"), Some(ui.warning)),
                 };
                 chips.push(node_chip(None, sandbox_lbl, sandbox_col, z, ui));
+                if cfg.sandbox == SandboxProfile::WorktreeCode && cfg.allow_git_push {
+                    chips.push(node_chip(
+                        Some(IconName::Branch),
+                        "git push",
+                        Some(ui.warning),
+                        z,
+                        ui,
+                    ));
+                }
                 chips.push(node_chip(
                     None,
                     trf("≤ {0} turns", &[&cfg.max_turns.to_string()]),
@@ -1857,10 +1878,16 @@ impl FlowsView {
                     }),
             )
             .when(has_empty_flow, |card| {
+                let ai_label = trf(
+                    "Build with {0}",
+                    &[&super::ai_builder::builder_agent_short_name(cx)],
+                );
                 card.child(
                     div()
                         .mt_1()
                         .flex()
+                        .flex_wrap()
+                        .justify_center()
                         .items_center()
                         .gap_2()
                         .child(
@@ -1869,6 +1896,14 @@ impl FlowsView {
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     cx.stop_propagation();
                                     this.open_block_picker(None, window, cx);
+                                })),
+                        )
+                        .child(
+                            ui::text_button("empty-ai-builder", ai_label, false, ui)
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.open_ai_builder(window, cx);
                                 })),
                         )
                         .child(
@@ -1910,14 +1945,35 @@ impl FlowsView {
                         )),
                 )
                 .child(
-                    div().flex().justify_center().child(
-                        ui::text_button("empty-create-blank", tr("Blank workflow"), false, ui)
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .justify_center()
+                        .gap_2()
+                        .child(
+                            ui::primary_button(
+                                "empty-ai-builder-no-flow",
+                                trf(
+                                    "Build with {0}",
+                                    &[&super::ai_builder::builder_agent_short_name(cx)],
+                                ),
+                                true,
+                                ui,
+                            )
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(cx.listener(|this, _, _, cx| {
+                            .on_click(cx.listener(|this, _, window, cx| {
                                 cx.stop_propagation();
-                                this.create_blank(cx);
+                                this.open_ai_builder(window, cx);
                             })),
-                    ),
+                        )
+                        .child(
+                            ui::text_button("empty-create-blank", tr("Blank workflow"), false, ui)
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.create_blank(cx);
+                                })),
+                        ),
                 )
             });
 
@@ -2599,4 +2655,26 @@ fn build_rounded_rect_stroke(
     pb.curve_to(point(px(x + r), px(y)), point(px(x), px(y)));
     pb.close();
     pb.build().ok()
+}
+
+fn format_timer_chip_label(trigger_id: &str, settings: &serde_json::Value) -> String {
+    if trigger_id == flux_flow::TIMER_CRON_TRIGGER {
+        let expr = settings
+            .get("cron")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("0 9 * * 1-5");
+        return expr.to_string();
+    }
+    let mins = settings
+        .get("interval_mins")
+        .and_then(serde_json::Value::as_u64)
+        .filter(|&m| m > 0)
+        .unwrap_or(60);
+    if mins.is_multiple_of(60) {
+        trf("Every {0} h", &[&(mins / 60).to_string()])
+    } else {
+        trf("Every {0} min", &[&mins.to_string()])
+    }
 }

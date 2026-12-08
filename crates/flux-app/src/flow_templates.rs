@@ -502,6 +502,28 @@ pub(crate) fn synthetic_event_for_flow(
     let trigger_id = trigger.map_or("mention", |t| t.trigger_id.as_str());
     let trimmed = sample_text.trim();
 
+    if plugin_id == flux_flow::TIMER_PLUGIN_ID {
+        let schedule = trigger
+            .map(|c| c.settings.clone())
+            .unwrap_or_else(|| json!({}));
+        return TriggerEvent {
+            event_id: format!("dry-run:{now_unix}"),
+            plugin_id: plugin_id.into(),
+            trigger_id: trigger_id.into(),
+            created_at_unix: now_unix,
+            source: EventSource::System,
+            is_self_echo: false,
+            origin_target: Some(flow.id.0.clone()),
+            label: tr("Schedule").to_string(),
+            payload: json!({
+                "fired_at": now_unix,
+                "trigger_id": trigger_id,
+                "schedule": schedule,
+                "text": trimmed,
+            }),
+        };
+    }
+
     if plugin_id == "flux.yandex" {
         let comment = if trimmed.is_empty() {
             "@user Could you check the status of this task before the release?"
@@ -573,6 +595,7 @@ pub(crate) fn trigger_choices_for_plugin(
             ("assigned", "Assigned to me"),
             ("board-update", "Board updated"),
         ],
+        "flux.timer" => &[("interval", "Interval"), ("cron", "Cron")],
         _ => &[],
     }
 }

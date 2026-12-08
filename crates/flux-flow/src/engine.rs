@@ -35,6 +35,7 @@ use crate::quota::{
     ActiveCounts, QuotaDecision, ResourceBudgets, check_system_resources, evaluate_quota_router,
     select_candidate_agent,
 };
+use crate::schedule::{TIMER_PLUGIN_ID, next_timer_fire};
 use crate::security::{
     ApprovalDecision, ApprovedDraftGrant, RunSecurityContext, effective_agent_policy,
     evaluate_outbound_write, resolve_verified_action_target,
@@ -99,6 +100,7 @@ pub struct EngineSnapshot {
     pub active_code_runs: usize,
     pub active_flow_ids: Vec<FlowId>,
     pub flows: Vec<Flow>,
+    pub project_groups: Vec<ProjectGroup>,
     pub pending_approvals: Vec<ApprovalSummary>,
     pub paused_queue: Vec<QueuedEvent>,
     pub digest: Vec<DigestEntry>,
@@ -145,6 +147,8 @@ struct EngineState {
     generation: u64,
     io_history: VecDeque<RunIoSnapshot>,
     reusable_sessions: HashMap<(FlowId, NodeId, String), TrackedSession>,
+    /// Last firing (or enable-time seed) unix timestamp for each native `flux.timer` trigger node.
+    timer_last_fire: HashMap<(FlowId, NodeId), u64>,
     keep_awake_held: bool,
 }
 
@@ -225,6 +229,34 @@ impl FlowEngine {
             0
         };
 
+        let mut timer_last_fire = HashMap::new();
+        for flow in flows.values() {
+            if flow.enabled {
+                for node in &flow.nodes {
+                    if let NodeKind::Trigger(cfg) = &node.kind
+                        && cfg.plugin_id == TIMER_PLUGIN_ID
+                    {
+                        timer_last_fire.insert((flow.id.clone(), node.id.clone()), now);
+                    }
+                }
+            }
+        }
+
+        let mut referenced_worktrees: Vec<PathBuf> = Vec::new();
+        for item in persisted.paused_queue.items() {
+            if let Some(cp) = &item.checkpoint {
+                for (_, wt, _) in &cp.active_worktrees {
+                    referenced_worktrees.push(wt.clone());
+                }
+            }
+        }
+        for appr in &persisted.pending_approvals {
+            for (_, wt, _) in &appr.active_worktrees {
+                referenced_worktrees.push(wt.clone());
+            }
+        }
+        host.flux_ops.sweep_orphan_worktrees(&referenced_worktrees);
+
         let engine = Self {
             storage,
             host,
@@ -236,6 +268,7 @@ impl FlowEngine {
                 generation: initial_gen,
                 io_history: VecDeque::new(),
                 reusable_sessions: HashMap::new(),
+                timer_last_fire,
                 keep_awake_held: false,
             }),
             active_runs: Mutex::new(ActiveRunsState::default()),
@@ -315,7 +348,9 @@ impl FlowEngine {
                 continue;
             }
             for node in &flow.nodes {
-                if let NodeKind::Trigger(cfg) = &node.kind {
+                if let NodeKind::Trigger(cfg) = &node.kind
+                    && cfg.plugin_id != TIMER_PLUGIN_ID
+                {
                     out.push(TriggerSubscription {
                         plugin_id: cfg.plugin_id.clone(),
                         trigger_id: cfg.trigger_id.clone(),
@@ -351,6 +386,7 @@ impl FlowEngine {
             active_code_runs,
             active_flow_ids,
             flows: state.flows.values().cloned().collect(),
+            project_groups: state.project_groups.clone(),
             pending_approvals: state
                 .persisted
                 .pending_approvals
@@ -380,11 +416,43 @@ impl FlowEngine {
 
     /// Validates, saves to `flows/<id>.json`, and registers `flow`.
     pub fn save_flow(&self, flow: Flow) -> Result<(), String> {
+        for node in &flow.nodes {
+            if let NodeKind::Trigger(cfg) = &node.kind
+                && cfg.plugin_id == TIMER_PLUGIN_ID
+            {
+                crate::schedule::validate_timer_settings(&cfg.trigger_id, &cfg.settings)
+                    .map_err(|err| format!("invalid timer on node '{}': {err}", node.id))?;
+            }
+        }
         self.storage.save_flow(&flow)?;
         let enabled = flow.enabled;
+        let now = self.host.clock.now_unix_secs();
         {
             let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-            state.flows.insert(flow.id.clone(), flow);
+            let active_timer_nodes: HashSet<NodeId> = if flow.enabled {
+                flow.nodes
+                    .iter()
+                    .filter_map(|n| match &n.kind {
+                        NodeKind::Trigger(cfg) if cfg.plugin_id == TIMER_PLUGIN_ID => {
+                            Some(n.id.clone())
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            } else {
+                HashSet::new()
+            };
+            let fid = flow.id.clone();
+            state
+                .timer_last_fire
+                .retain(|(f, n), _| f != &fid || active_timer_nodes.contains(n));
+            for nid in active_timer_nodes {
+                state
+                    .timer_last_fire
+                    .entry((fid.clone(), nid))
+                    .or_insert(now);
+            }
+            state.flows.insert(fid, flow);
         }
         self.sync_keep_awake();
         if enabled {
@@ -393,23 +461,42 @@ impl FlowEngine {
         Ok(())
     }
 
-    /// Deletes a workflow and clears its queued events and digest entries.
+    /// Deletes a workflow and clears its queued events, pending approvals, digest entries, and
+    /// any temporary worktrees attached to them.
     pub fn delete_flow(&self, flow_id: &FlowId) -> Result<(), String> {
         self.storage.delete_flow(flow_id)?;
-        let (snapshot, rev) = {
+        let (snapshot, rev, mut worktrees_to_clean) = {
             let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             state.flows.remove(flow_id);
-            state.persisted.paused_queue.remove_flow(flow_id);
+            state.timer_last_fire.retain(|(f, _), _| f != flow_id);
+            let mut worktrees = Vec::new();
+            for item in state.persisted.paused_queue.remove_flow(flow_id) {
+                if let Some(cp) = item.checkpoint {
+                    worktrees.extend(cp.active_worktrees);
+                }
+            }
+            let mut kept_approvals = Vec::with_capacity(state.persisted.pending_approvals.len());
+            for appr in state.persisted.pending_approvals.drain(..) {
+                if &appr.summary.flow_id == flow_id {
+                    worktrees.extend(appr.active_worktrees);
+                } else {
+                    kept_approvals.push(appr);
+                }
+            }
+            state.persisted.pending_approvals = kept_approvals;
             state.persisted.digest.retain(|d| &d.flow_id != flow_id);
-            state.snapshot_for_save()
+            let (snap, rev) = state.snapshot_for_save();
+            (snap, rev, worktrees)
         };
         self.persist_state(&snapshot, rev)?;
+        self.cleanup_run_worktrees(&mut worktrees_to_clean);
         self.sync_keep_awake();
         Ok(())
     }
 
     /// Toggles whether `flow_id` is enabled and persists `flows/<id>.json`.
     pub fn set_flow_enabled(&self, flow_id: &FlowId, enabled: bool) -> Result<(), String> {
+        let now = self.host.clock.now_unix_secs();
         let updated = {
             let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             let flow = state
@@ -417,7 +504,21 @@ impl FlowEngine {
                 .get_mut(flow_id)
                 .ok_or_else(|| format!("flow '{flow_id}' not found"))?;
             flow.enabled = enabled;
-            flow.clone()
+            let cloned = flow.clone();
+            if enabled {
+                for node in &cloned.nodes {
+                    if let NodeKind::Trigger(cfg) = &node.kind
+                        && cfg.plugin_id == TIMER_PLUGIN_ID
+                    {
+                        state
+                            .timer_last_fire
+                            .insert((flow_id.clone(), node.id.clone()), now);
+                    }
+                }
+            } else {
+                state.timer_last_fire.retain(|(f, _), _| f != flow_id);
+            }
+            cloned
         };
         self.storage.save_flow(&updated)?;
         self.sync_keep_awake();
@@ -451,10 +552,18 @@ impl FlowEngine {
     /// so automations do not resume unexpectedly after a restart. Turning it off wakes `FlowService`
     /// so eligible queued items can resume cleanly.
     pub fn set_kill_switch(&self, active: bool) {
+        let now = self.host.clock.now_unix_secs();
         let (changed, snapshot, rev, sessions_to_close) = {
             let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             let changed = state.persisted.kill_switch != active;
             state.persisted.kill_switch = active;
+            if !active && changed {
+                // Re-seed native timer slots when releasing Stop All so overdue schedules do not
+                // stampede simultaneously.
+                for last in state.timer_last_fire.values_mut() {
+                    *last = now;
+                }
+            }
             let sessions = if active {
                 let mut list = Vec::new();
                 for sess in state.reusable_sessions.values_mut() {
@@ -526,13 +635,38 @@ impl FlowEngine {
             });
         };
 
-        if !state.persisted.kill_switch
-            && let Some(queue_wake) = state
+        if !state.persisted.kill_switch {
+            if let Some(queue_wake) = state
                 .persisted
                 .paused_queue
                 .next_wake_at_for(now, |fid| state.flows.get(fid).is_some_and(|f| f.enabled))
-        {
-            consider(queue_wake);
+            {
+                consider(queue_wake);
+            }
+            for flow in state.flows.values() {
+                if !flow.enabled {
+                    continue;
+                }
+                for node in &flow.nodes {
+                    if let NodeKind::Trigger(cfg) = &node.kind
+                        && cfg.plugin_id == TIMER_PLUGIN_ID
+                    {
+                        let last = state
+                            .timer_last_fire
+                            .get(&(flow.id.clone(), node.id.clone()))
+                            .copied()
+                            .unwrap_or(now);
+                        if let Some(next_ts) = next_timer_fire(
+                            &cfg.trigger_id,
+                            &cfg.settings,
+                            last,
+                            self.host.clock.as_ref(),
+                        ) {
+                            consider(next_ts);
+                        }
+                    }
+                }
+            }
         }
 
         for approval in &state.persisted.pending_approvals {
@@ -551,6 +685,84 @@ impl FlowEngine {
         }
 
         earliest
+    }
+
+    /// Collects and advances all due built-in `flux.timer` triggers (`interval` / `cron`).
+    /// Never fires while kill switch is active; advances each due trigger's `timer_last_fire` to
+    /// `now` so one due slot produces exactly one run.
+    pub fn pop_due_timer_events(&self) -> Vec<(Flow, NodeId, TriggerConfig, TriggerEvent)> {
+        let now = self.host.clock.now_unix_secs();
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if state.persisted.kill_switch {
+            return Vec::new();
+        }
+        let mut due = Vec::new();
+        let flows_snapshot: Vec<Flow> = state
+            .flows
+            .values()
+            .filter(|f| f.enabled)
+            .cloned()
+            .collect();
+        for flow in flows_snapshot {
+            for node in &flow.nodes {
+                if let NodeKind::Trigger(cfg) = &node.kind
+                    && cfg.plugin_id == TIMER_PLUGIN_ID
+                {
+                    let key = (flow.id.clone(), node.id.clone());
+                    let last = *state.timer_last_fire.entry(key.clone()).or_insert(now);
+                    if let Some(next_ts) = next_timer_fire(
+                        &cfg.trigger_id,
+                        &cfg.settings,
+                        last,
+                        self.host.clock.as_ref(),
+                    ) && next_ts <= now
+                    {
+                        state.timer_last_fire.insert(key, now);
+                        let event = TriggerEvent {
+                            event_id: format!(
+                                "timer:{}:{}:{now}",
+                                flow.id.as_str(),
+                                node.id.as_str()
+                            ),
+                            plugin_id: TIMER_PLUGIN_ID.to_string(),
+                            trigger_id: cfg.trigger_id.clone(),
+                            created_at_unix: now,
+                            source: crate::event::EventSource::System,
+                            is_self_echo: false,
+                            origin_target: Some(flow.id.0.clone()),
+                            label: node.title.clone(),
+                            payload: json!({
+                                "fired_at": now,
+                                "trigger_id": cfg.trigger_id,
+                                "schedule": cfg.settings,
+                            }),
+                        };
+                        due.push((flow.clone(), node.id.clone(), cfg.clone(), event));
+                    }
+                }
+            }
+        }
+        due
+    }
+
+    /// Runs a single due native timer event directly on its originating flow & trigger node.
+    pub fn run_timer_event(
+        &self,
+        flow: Flow,
+        trigger_node_id: NodeId,
+        trigger_cfg: TriggerConfig,
+        event: TriggerEvent,
+    ) -> IngestOutcome {
+        self.ingest_for_flow(
+            flow,
+            trigger_node_id,
+            trigger_cfg,
+            &event,
+            false,
+            None,
+            None,
+            false,
+        )
     }
 
     /// Delivers a [`TriggerEvent`] to every matching enabled workflow synchronously.
@@ -715,6 +927,7 @@ impl FlowEngine {
             selected_agent: None,
             selected_agent_reserve_5h: None,
             resolved_project,
+            active_worktrees: Vec::new(),
             security: RunSecurityContext::from_event(
                 event.source,
                 Some(event.plugin_id.clone()),
@@ -792,7 +1005,7 @@ impl FlowEngine {
         let now = self.host.clock.now_unix_secs();
 
         // Validate approval existence, edit permission, and expiry BEFORE mutating state.
-        let (pending, flow, project_groups, kill_switch, snapshot, rev) = {
+        let (mut pending, flow, project_groups, kill_switch, snapshot, rev) = {
             let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             let pos = state
                 .persisted
@@ -845,12 +1058,14 @@ impl FlowEngine {
 
         if kill_switch {
             let summary = "Cancelled while kill switch was active".to_string();
+            self.cleanup_run_worktrees(&mut pending.active_worktrees);
             self.finish_persisted_run(&pending, RunStatus::Cancelled, summary);
             return Ok(RunStatus::Cancelled);
         }
 
         let Some(flow) = flow else {
             let summary = "Flow was deleted before approval was resolved".to_string();
+            self.cleanup_run_worktrees(&mut pending.active_worktrees);
             self.finish_persisted_run(&pending, RunStatus::Cancelled, summary);
             return Ok(RunStatus::Cancelled);
         };
@@ -907,7 +1122,8 @@ impl FlowEngine {
             work_kind: pending.work_kind,
             selected_agent: pending.selected_agent.clone().map(AgentId::new),
             selected_agent_reserve_5h: None,
-            resolved_project,
+            resolved_project: pending.resolved_project.clone().or(resolved_project),
+            active_worktrees: pending.active_worktrees.clone(),
             security,
             variables: pending.variables.clone(),
             started_at_unix: pending.started_at_unix,
@@ -975,6 +1191,7 @@ impl FlowEngine {
                         } else {
                             RunStatus::Rejected
                         };
+                        self.cleanup_run_worktrees(&mut ctx.active_worktrees);
                         self.finalize_real_run(
                             &ctx,
                             status.clone(),
@@ -994,6 +1211,7 @@ impl FlowEngine {
                     ..
                 } => {
                     if !approved {
+                        self.cleanup_run_worktrees(&mut ctx.active_worktrees);
                         self.finalize_real_run(
                             &ctx,
                             RunStatus::Rejected,
@@ -1161,6 +1379,10 @@ impl FlowEngine {
 
         self.unregister_active_run(&ctx.run_id);
 
+        if !matches!(status, RunStatus::WaitingApproval | RunStatus::Paused) {
+            self.cleanup_run_worktrees(&mut ctx.active_worktrees);
+        }
+
         if status == RunStatus::WaitingApproval {
             // A downstream approval node saved its own checkpoint; do not finalize as finished.
             self.record_io_snapshot(RunIoSnapshot {
@@ -1299,7 +1521,7 @@ impl FlowEngine {
     /// Moves expired pending approval cards into the digest so stale drafts are never sent days later.
     pub fn sweep_expired_approvals(&self) -> usize {
         let now = self.host.clock.now_unix_secs();
-        let (expired_entries, snapshot, rev) = {
+        let (expired_entries, expired_worktrees, snapshot, rev) = {
             let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             let mut expired = Vec::new();
             let mut kept = Vec::with_capacity(state.persisted.pending_approvals.len());
@@ -1315,7 +1537,9 @@ impl FlowEngine {
                 return 0;
             }
             let mut added = Vec::with_capacity(expired.len());
+            let mut worktrees = Vec::new();
             for pending in expired {
+                worktrees.extend(pending.active_worktrees);
                 state.persisted.next_seq = state.persisted.next_seq.saturating_add(1);
                 let digest_id = format!("dig-{}", state.persisted.next_seq);
                 let trigger_node_id = pending
@@ -1359,9 +1583,11 @@ impl FlowEngine {
                 );
             }
             let (snap, rev) = state.snapshot_for_save();
-            (added, snap, rev)
+            (added, worktrees, snap, rev)
         };
 
+        let mut expired_worktrees = expired_worktrees;
+        self.cleanup_run_worktrees(&mut expired_worktrees);
         self.persist_best_effort(&snapshot, rev, "sweep_expired_approvals");
         let count = expired_entries.len();
         for entry in expired_entries {
@@ -1379,14 +1605,18 @@ impl FlowEngine {
     /// Sweeps `WaitUntilStaleThenDigest` queue items whose latest event expired into the digest.
     pub fn sweep_expired_queue(&self) -> usize {
         let now = self.host.clock.now_unix_secs();
-        let (added_entries, snapshot, rev) = {
+        let (added_entries, expired_worktrees, snapshot, rev) = {
             let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             let expired = state.persisted.paused_queue.sweep_expired(now);
             if expired.is_empty() {
                 return 0;
             }
             let mut added = Vec::with_capacity(expired.len());
+            let mut worktrees = Vec::new();
             for item in expired {
+                if let Some(cp) = item.checkpoint {
+                    worktrees.extend(cp.active_worktrees);
+                }
                 state.persisted.next_seq = state.persisted.next_seq.saturating_add(1);
                 let digest_id = format!("dig-{}", state.persisted.next_seq);
                 let entry = DigestEntry {
@@ -1407,9 +1637,11 @@ impl FlowEngine {
                 );
             }
             let (snap, rev) = state.snapshot_for_save();
-            (added, snap, rev)
+            (added, worktrees, snap, rev)
         };
 
+        let mut expired_worktrees = expired_worktrees;
+        self.cleanup_run_worktrees(&mut expired_worktrees);
         self.persist_best_effort(&snapshot, rev, "sweep_expired_queue");
         self.sync_keep_awake();
         let count = added_entries.len();
@@ -2012,7 +2244,8 @@ impl FlowEngine {
                     work_kind: cp.work_kind,
                     selected_agent: cp.selected_agent.map(AgentId::new),
                     selected_agent_reserve_5h: None,
-                    resolved_project,
+                    resolved_project: cp.resolved_project.or(resolved_project),
+                    active_worktrees: cp.active_worktrees,
                     security,
                     variables: cp.variables,
                     started_at_unix: cp.started_at_unix,
@@ -2046,6 +2279,7 @@ impl FlowEngine {
                     selected_agent: None,
                     selected_agent_reserve_5h: None,
                     resolved_project,
+                    active_worktrees: Vec::new(),
                     security: RunSecurityContext::from_event(
                         event.source,
                         Some(event.plugin_id.clone()),
@@ -2178,7 +2412,7 @@ impl FlowEngine {
         preserved_count: Option<u32>,
     ) -> IngestOutcome {
         let now = self.host.clock.now_unix_secs();
-        let (result, evicted_digest, snapshot, rev) = {
+        let (result, evicted_digest, mut evicted_worktrees, snapshot, rev) = {
             let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             let res = state.persisted.paused_queue.enqueue(
                 flow_id.clone(),
@@ -2193,7 +2427,7 @@ impl FlowEngine {
                 front,
                 preserved_count,
             );
-            let evicted_digest = match &res {
+            let (evicted_digest, evicted_worktrees) = match &res {
                 EnqueueResult::Queued {
                     evicted: Some(old), ..
                 } => {
@@ -2214,13 +2448,21 @@ impl FlowEngine {
                         entry.clone(),
                         self.config.max_digest_entries,
                     );
-                    Some(entry)
+                    let wt = old
+                        .checkpoint
+                        .as_ref()
+                        .map(|cp| cp.active_worktrees.clone())
+                        .unwrap_or_default();
+                    (Some(entry), wt)
                 }
-                _ => None,
+                _ => (None, Vec::new()),
             };
             let (snap, rev) = state.snapshot_for_save();
-            (res, evicted_digest, snap, rev)
+            (res, evicted_digest, evicted_worktrees, snap, rev)
         };
+        if !evicted_worktrees.is_empty() {
+            self.cleanup_run_worktrees(&mut evicted_worktrees);
+        }
 
         if let Some(entry) = evicted_digest {
             self.emit_trace(TraceEvent::DigestEntryAdded {
@@ -2355,8 +2597,33 @@ impl FlowEngine {
         });
     }
 
-    /// Executes the DAG starting from `initial_nodes`.
+    /// Removes temporary worktrees marked `cleanup_on_finish` once a run reaches a terminal state.
+    fn cleanup_run_worktrees(&self, worktrees: &mut Vec<(PathBuf, PathBuf, bool)>) {
+        for (repo_root, wt_path, cleanup) in worktrees.drain(..) {
+            if cleanup && let Err(err) = self.host.flux_ops.cleanup_worktree(&repo_root, &wt_path) {
+                log::warn!(
+                    "Failed to clean up automation worktree {}: {err}",
+                    wt_path.display()
+                );
+            }
+        }
+    }
+
+    /// Executes the DAG starting from `initial_nodes`, cleaning up temporary worktrees on terminal
+    /// exit (preserving them while paused or awaiting human approval).
     fn execute_from(
+        &self,
+        ctx: &mut RunExecution,
+        initial_nodes: Vec<NodeId>,
+    ) -> (RunStatus, String) {
+        let outcome = self.execute_from_inner(ctx, initial_nodes);
+        if !ctx.dry_run && !matches!(outcome.0, RunStatus::WaitingApproval | RunStatus::Paused) {
+            self.cleanup_run_worktrees(&mut ctx.active_worktrees);
+        }
+        outcome
+    }
+
+    fn execute_from_inner(
         &self,
         ctx: &mut RunExecution,
         initial_nodes: Vec<NodeId>,
@@ -2873,13 +3140,24 @@ impl FlowEngine {
         }
         ctx.selected_agent = Some(agent_id.clone());
 
-        let project_path = resolve_flow_project(
-            &ctx.flow.scope,
-            &ctx.project_groups,
-            &ctx.event.payload,
-            cfg.project_override.as_deref(),
-        )
-        .or_else(|| ctx.resolved_project.clone());
+        let project_path = if cfg.project_override.is_some() {
+            resolve_flow_project(
+                &ctx.flow.scope,
+                &ctx.project_groups,
+                &ctx.event.payload,
+                cfg.project_override.as_deref(),
+            )
+            .or_else(|| ctx.resolved_project.clone())
+        } else {
+            ctx.resolved_project.clone().or_else(|| {
+                resolve_flow_project(
+                    &ctx.flow.scope,
+                    &ctx.project_groups,
+                    &ctx.event.payload,
+                    None,
+                )
+            })
+        };
 
         if ctx.dry_run {
             let port = cfg
@@ -3105,6 +3383,8 @@ impl FlowEngine {
                     event_id: ctx.event.event_id.clone(),
                     event_label: ctx.event.label.clone(),
                     pending_nodes: remaining_siblings.to_vec(),
+                    resolved_project: ctx.resolved_project.clone(),
+                    active_worktrees: ctx.active_worktrees.clone(),
                     resume_point: ApprovalResumePoint::ApprovalNode {
                         node_id: node.id.clone(),
                     },
@@ -3239,6 +3519,8 @@ impl FlowEngine {
                     event_id: ctx.event.event_id.clone(),
                     event_label: ctx.event.label.clone(),
                     pending_nodes: remaining_siblings.to_vec(),
+                    resolved_project: ctx.resolved_project.clone(),
+                    active_worktrees: ctx.active_worktrees.clone(),
                     resume_point: ApprovalResumePoint::PluginActionNode {
                         node_id: node.id.clone(),
                         plugin_id: cfg.plugin_id.clone(),
@@ -3381,6 +3663,7 @@ impl FlowEngine {
                 }
             }
             FluxOpConfig::ProjectCheck { .. } | FluxOpConfig::GitWorktree { .. } => {
+                let is_worktree = matches!(cfg, FluxOpConfig::GitWorktree { .. });
                 let rendered_branch = match cfg {
                     FluxOpConfig::GitWorktree {
                         branch_template, ..
@@ -3399,6 +3682,34 @@ impl FlowEngine {
                         output: json!({ "dry_run": true, "ok": true }),
                     };
                 }
+                // Enforce disk space, battery, thermal, and 1-code-session budgets before creating
+                // an isolated git worktree.
+                if is_worktree {
+                    let active = self.active_counts(Some(&ctx.run_id));
+                    if let Some(reason) = check_system_resources(
+                        self.host.power.as_ref(),
+                        &self.config.budgets,
+                        active,
+                        WorkKind::Code,
+                        true,
+                    ) {
+                        return StepOutcome::Paused {
+                            reason,
+                            pause_port: None,
+                            input,
+                        };
+                    }
+                    if !self.try_upgrade_to_code(&ctx.run_id) {
+                        return StepOutcome::Paused {
+                            reason: PauseReason::ConcurrencyLimit {
+                                work_kind: WorkKind::Code,
+                            },
+                            pause_port: None,
+                            input,
+                        };
+                    }
+                    ctx.work_kind = WorkKind::Code;
+                }
                 match self.host.flux_ops.execute(FluxOpRequest {
                     run_id: ctx.run_id.clone(),
                     flow_id: ctx.flow.id.clone(),
@@ -3406,14 +3717,85 @@ impl FlowEngine {
                     project_path: ctx.resolved_project.clone(),
                     op: cfg.clone(),
                     rendered_branch,
+                    tainted_by_foreign_text: ctx.security.tainted_by_foreign_text,
                     cancel: Arc::clone(&ctx.cancel),
                 }) {
                     Ok(output) => {
                         ctx.has_prior_steps = true;
-                        StepOutcome::Next {
-                            port: "ok".into(),
-                            input,
-                            output,
+                        match cfg {
+                            FluxOpConfig::GitWorktree {
+                                cleanup_on_finish, ..
+                            } => {
+                                if let Some(wt_str) =
+                                    output.get("worktree_path").and_then(Value::as_str)
+                                {
+                                    let wt_path = PathBuf::from(wt_str);
+                                    let repo_root = output
+                                        .get("repo_root")
+                                        .and_then(Value::as_str)
+                                        .map(PathBuf::from)
+                                        .or_else(|| ctx.resolved_project.clone());
+                                    ctx.resolved_project = Some(wt_path.clone());
+                                    if let Some(root) = repo_root {
+                                        ctx.active_worktrees.push((
+                                            root,
+                                            wt_path,
+                                            *cleanup_on_finish,
+                                        ));
+                                    }
+                                }
+                                set_var(&mut ctx.variables, "worktree", output.clone());
+                                StepOutcome::Next {
+                                    port: "ok".into(),
+                                    input,
+                                    output,
+                                }
+                            }
+                            FluxOpConfig::ProjectCheck { .. } => {
+                                set_var(&mut ctx.variables, "check", output.clone());
+                                let passed =
+                                    output.get("ok").and_then(Value::as_bool).unwrap_or(false);
+                                if passed {
+                                    StepOutcome::Next {
+                                        port: "ok".into(),
+                                        input,
+                                        output,
+                                    }
+                                } else if !ctx.flow.outgoing_edges(&node.id, "fail").is_empty() {
+                                    StepOutcome::Next {
+                                        port: "fail".into(),
+                                        input,
+                                        output,
+                                    }
+                                } else {
+                                    let code = output
+                                        .get("exit_code")
+                                        .and_then(Value::as_i64)
+                                        .unwrap_or(-1);
+                                    let stderr = output
+                                        .get("stderr")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("")
+                                        .to_string();
+                                    StepOutcome::Failed {
+                                        sanitized_summary: format!(
+                                            "Project check '{}' failed (exit code {code})",
+                                            node.title
+                                        ),
+                                        full_error: if stderr.is_empty() {
+                                            format!("Project check exited with status {code}")
+                                        } else {
+                                            stderr
+                                        },
+                                        input,
+                                    }
+                                }
+                            }
+                            _ => StepOutcome::Next {
+                                port: "ok".into(),
+                                input,
+                                output,
+                            },
                         }
                     }
                     Err(err) => StepOutcome::Failed {
@@ -3811,6 +4193,7 @@ struct RunExecution {
     selected_agent: Option<AgentId>,
     selected_agent_reserve_5h: Option<u8>,
     resolved_project: Option<PathBuf>,
+    active_worktrees: Vec<(PathBuf, PathBuf, bool)>,
     security: RunSecurityContext,
     variables: Value,
     started_at_unix: u64,
@@ -3846,6 +4229,8 @@ impl RunExecution {
             started_at_unix: self.started_at_unix,
             did_send_action: self.did_send_action,
             has_prior_steps: self.has_prior_steps,
+            resolved_project: self.resolved_project.clone(),
+            active_worktrees: self.active_worktrees.clone(),
         }
     }
 }
@@ -4297,6 +4682,24 @@ fn service_loop(engine: Arc<FlowEngine>, mailbox: Arc<(Mutex<ServiceMailbox>, Co
                 engine.reap_idle_sessions();
                 engine.sweep_expired_approvals();
                 engine.sweep_expired_queue();
+                let due_timers = engine.pop_due_timer_events();
+                let launched_timer = !due_timers.is_empty();
+                for (flow, trigger_node_id, trigger_cfg, event) in due_timers {
+                    let engine_worker = Arc::clone(&engine);
+                    let mailbox_worker = Arc::clone(&mailbox);
+                    let _ =
+                        thread::Builder::new()
+                            .name("flux-flow-timer".into())
+                            .spawn(move || {
+                                engine_worker.run_timer_event(
+                                    flow,
+                                    trigger_node_id,
+                                    trigger_cfg,
+                                    event,
+                                );
+                                wake_coordinator(&mailbox_worker);
+                            });
+                }
                 if let Some((item, flow, trigger_cfg)) = engine.pop_next_drainable() {
                     last_empty_tick = false;
                     let engine_worker = Arc::clone(&engine);
@@ -4309,7 +4712,7 @@ fn service_loop(engine: Arc<FlowEngine>, mailbox: Arc<(Mutex<ServiceMailbox>, Co
                                 wake_coordinator(&mailbox_worker);
                             });
                 } else {
-                    last_empty_tick = true;
+                    last_empty_tick = !launched_timer;
                 }
             }
         }

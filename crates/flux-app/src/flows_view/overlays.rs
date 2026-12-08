@@ -17,6 +17,7 @@ use gpui::{
     SharedString, div, prelude::*, px,
 };
 
+use super::ai_builder::{AiBuilderMode, builder_agent_short_name};
 use super::catalog::CatalogItem;
 use super::{
     CanvasInteraction, CatalogDrag, FlowsView, LeftTab, OverlayMetrics, PulseRightView, PulseTab,
@@ -1452,6 +1453,9 @@ impl FlowsView {
         let can_undo = self.can_undo();
         let can_redo = self.can_redo();
         let has_nodes = self.current_flow(cx).is_some_and(|f| !f.nodes.is_empty());
+        let builder_agent = builder_agent_short_name(cx);
+        let builder_label = trf("Build with {0}", &[&builder_agent]);
+        let builder_busy = self.ai_builder_task.is_some();
 
         let closed_bottom = if style == UiStyle::Flat {
             10.0
@@ -1474,8 +1478,8 @@ impl FlowsView {
             metrics.inspector_t,
         );
         let band_w = metrics.viewport_w - band_left - band_right;
-        let compact_dock = band_w < 540.0;
-        let ultra_compact = band_w < 360.0;
+        let compact_dock = band_w < 680.0;
+        let ultra_compact = band_w < 420.0;
 
         div()
             .absolute()
@@ -1511,6 +1515,37 @@ impl FlowsView {
                             .when(!ultra_compact, |b| b.child(tr("Block")))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.open_block_picker(None, window, cx);
+                            })),
+                    )
+                    // AI Workflow Builder button ("Build with Claude / Gemini")
+                    .child(
+                        div()
+                            .id("dock-ai-builder")
+                            .h(px(24.))
+                            .when(compact_dock, |b| b.w(px(26.)).justify_center())
+                            .when(!compact_dock, |b| b.px_2().gap_1p5())
+                            .rounded(px(RADIUS_SM))
+                            .border_1()
+                            .border_color(UiColors::tint(ui.accent, 0.48))
+                            .bg(ui.accent_soft)
+                            .flex()
+                            .items_center()
+                            .text_size(px(theme::TEXT_XS))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(ui.accent_text)
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(UiColors::tint(ui.accent, 0.22)))
+                            .tooltip(ui::tooltip(builder_label.clone(), None))
+                            .child(icon(IconName::Sparkle, ui.accent_text).size(px(12.)))
+                            .when(!compact_dock, |b| {
+                                b.child(if builder_busy {
+                                    tr("Building…").to_string()
+                                } else {
+                                    builder_label
+                                })
+                            })
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_ai_builder(window, cx);
                             })),
                     )
                     .child(div().w(px(1.)).h(px(16.)).bg(ui.divider))
@@ -1865,6 +1900,375 @@ impl FlowsView {
                                     )
                                 })
                                 .children(picker_children),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// Centered AI Workflow Builder modal (`Build with Claude / Gemini`).
+    pub(super) fn render_ai_builder_modal(
+        &self,
+        metrics: OverlayMetrics,
+        ui: UiColors,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.ai_builder_open {
+            return None;
+        }
+        let agent_name = builder_agent_short_name(cx);
+        let title = trf("Build with {0}", &[&agent_name]);
+        let has_current_nodes = self.current_flow(cx).is_some_and(|f| !f.nodes.is_empty());
+        let busy = self.ai_builder_task.is_some();
+        let panel_w = (metrics.viewport_w - 32.0).clamp(300.0, 560.0);
+        let top_pad = if metrics.viewport_h < 540.0 {
+            16.0
+        } else {
+            56.0
+        };
+        let max_h = (metrics.viewport_h - top_pad - 16.0).max(240.0);
+
+        let examples: Vec<String> = if self.ai_builder_mode == AiBuilderMode::EditCurrent
+            && has_current_nodes
+        {
+            vec![
+                tr("Add Quiet Hours 23:00–09:00 before the agent").to_string(),
+                tr("Insert a Project check block running cargo test and notify on failure")
+                    .to_string(),
+                tr("Add a Human approval step before sending").to_string(),
+            ]
+        } else {
+            vec![
+                tr("Every weekday at 09:00 create a git worktree, run cargo test, and notify on failure")
+                    .to_string(),
+                tr("Every 60 minutes inspect open tasks in an isolated worktree and send a report")
+                    .to_string(),
+                tr("Summarize incoming messages, filter with a fast router, and prepare a draft for approval")
+                    .to_string(),
+            ]
+        };
+
+        Some(
+            div()
+                .id("flows-ai-builder-backdrop")
+                .occlude()
+                .absolute()
+                .inset_0()
+                .bg(UiColors::tint(ui.shadow, 0.42))
+                .flex()
+                .items_start()
+                .justify_center()
+                .pt(px(top_pad))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.close_ai_builder(window, cx);
+                    }),
+                )
+                .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                .child(
+                    div()
+                        .id("flows-ai-builder-panel")
+                        .w(px(panel_w))
+                        .max_h(px(max_h))
+                        .rounded(px(RADIUS_XL))
+                        .bg(ui.elevated)
+                        .border_1()
+                        .border_color(ui.elevated_border)
+                        .shadow(ui::popover_shadow(ui))
+                        .flex()
+                        .flex_col()
+                        .overflow_hidden()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(ui::sheen(ui, RADIUS_XL))
+                        // Header
+                        .child(
+                            div()
+                                .flex_none()
+                                .px_3p5()
+                                .py_2p5()
+                                .border_b_1()
+                                .border_color(ui.divider)
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .size(px(24.))
+                                                .rounded(px(7.))
+                                                .bg(ui.accent_soft)
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .child(
+                                                    icon(IconName::Sparkle, ui.accent_text)
+                                                        .size(px(13.)),
+                                                ),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(theme::TEXT_SM))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(ui.foreground)
+                                                .child(title),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .when(has_current_nodes, |row| {
+                                            let is_edit =
+                                                self.ai_builder_mode == AiBuilderMode::EditCurrent;
+                                            row.child(
+                                                div()
+                                                    .id("ai-mode-edit")
+                                                    .px_2()
+                                                    .py(px(3.))
+                                                    .rounded(px(RADIUS_SM))
+                                                    .border_1()
+                                                    .text_size(px(theme::TEXT_XS))
+                                                    .cursor_pointer()
+                                                    .when(is_edit, |d| {
+                                                        d.border_color(UiColors::tint(
+                                                            ui.accent, 0.50,
+                                                        ))
+                                                        .bg(ui.accent_soft)
+                                                        .text_color(ui.accent_text)
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                    })
+                                                    .when(!is_edit, |d| {
+                                                        d.border_color(ui.input_border)
+                                                            .bg(ui.input_background)
+                                                            .text_color(ui.text_muted)
+                                                            .hover(move |s| {
+                                                                s.bg(ui.hover)
+                                                                    .text_color(ui.foreground)
+                                                            })
+                                                    })
+                                                    .child(tr("Edit current"))
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.ai_builder_mode =
+                                                            AiBuilderMode::EditCurrent;
+                                                        cx.notify();
+                                                    })),
+                                            )
+                                            .child(
+                                                div()
+                                                    .id("ai-mode-new")
+                                                    .px_2()
+                                                    .py(px(3.))
+                                                    .rounded(px(RADIUS_SM))
+                                                    .border_1()
+                                                    .text_size(px(theme::TEXT_XS))
+                                                    .cursor_pointer()
+                                                    .when(!is_edit, |d| {
+                                                        d.border_color(UiColors::tint(
+                                                            ui.accent, 0.50,
+                                                        ))
+                                                        .bg(ui.accent_soft)
+                                                        .text_color(ui.accent_text)
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                    })
+                                                    .when(is_edit, |d| {
+                                                        d.border_color(ui.input_border)
+                                                            .bg(ui.input_background)
+                                                            .text_color(ui.text_muted)
+                                                            .hover(move |s| {
+                                                                s.bg(ui.hover)
+                                                                    .text_color(ui.foreground)
+                                                            })
+                                                    })
+                                                    .child(tr("New flow"))
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.ai_builder_mode =
+                                                            AiBuilderMode::CreateNew;
+                                                        cx.notify();
+                                                    })),
+                                            )
+                                        })
+                                        .child(
+                                            div()
+                                                .px_1p5()
+                                                .py(px(2.))
+                                                .rounded(px(RADIUS_XS))
+                                                .bg(ui.input_background)
+                                                .border_1()
+                                                .border_color(ui.divider)
+                                                .text_size(px(10.5))
+                                                .text_color(ui.text_muted)
+                                                .child("Esc"),
+                                        ),
+                                ),
+                        )
+                        // Prompt input + example chips + error (scrollable so header & footer stay visible at 200%)
+                        .child(
+                            div()
+                                .id("flows-ai-builder-body")
+                                .flex_1()
+                                .min_h_0()
+                                .overflow_y_scroll()
+                                .p_3p5()
+                                .flex()
+                                .flex_col()
+                                .gap_2p5()
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .flex()
+                                        .flex_col()
+                                        .child(self.ai_builder_input.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_1()
+                                        .child(
+                                            div()
+                                                .text_size(px(theme::TEXT_XS))
+                                                .text_color(ui.dim)
+                                                .child(tr("Examples")),
+                                        )
+                                        .children(examples.into_iter().enumerate().map(
+                                            |(i, ex)| {
+                                                let fill = ex.clone();
+                                                div()
+                                                    .id(("ai-example", i))
+                                                    .px_2p5()
+                                                    .py_1p5()
+                                                    .rounded(px(RADIUS_SM))
+                                                    .bg(ui.input_background)
+                                                    .border_1()
+                                                    .border_color(ui.divider)
+                                                    .text_size(px(theme::TEXT_XS))
+                                                    .text_color(ui.text_muted)
+                                                    .cursor_pointer()
+                                                    .hover(move |s| {
+                                                        s.bg(ui.hover).text_color(ui.foreground)
+                                                    })
+                                                    .child(ex)
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.ai_builder_input
+                                                            .update(cx, |inp, cx| {
+                                                                inp.set_text(&fill, cx)
+                                                            });
+                                                        this.ai_builder_error = None;
+                                                        cx.notify();
+                                                    }))
+                                            },
+                                        )),
+                                )
+                                .when_some(self.ai_builder_error.clone(), |col, err| {
+                                    col.child(
+                                        div()
+                                            .p_2()
+                                            .rounded(px(RADIUS_SM))
+                                            .bg(UiColors::tint(ui.error, 0.12))
+                                            .border_1()
+                                            .border_color(UiColors::tint(ui.error, 0.36))
+                                            .text_size(px(theme::TEXT_XS))
+                                            .text_color(ui.error)
+                                            .child(err),
+                                    )
+                                }),
+                        )
+                        // Footer: safety guarantee + actions
+                        .child(
+                            div()
+                                .flex_none()
+                                .px_3p5()
+                                .py_2p5()
+                                .border_t_1()
+                                .border_color(ui.divider)
+                                .bg(ui.input_background)
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .text_size(px(theme::TEXT_XS))
+                                        .text_color(ui.dim)
+                                        .child(icon(IconName::Shield, ui.success).size(px(12.)))
+                                        .child(
+                                            div()
+                                                .truncate()
+                                                .child(tr("Approval stays required · ⌘Z to undo")),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .when(busy, |row| {
+                                            row.child(
+                                                ui::text_button(
+                                                    "ai-builder-cancel",
+                                                    tr("Cancel"),
+                                                    false,
+                                                    ui,
+                                                )
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.cancel_ai_builder(cx);
+                                                })),
+                                            )
+                                            .child(
+                                                ui::busy_button(
+                                                    "ai-builder-busy",
+                                                    Some(tr("Building…").into()),
+                                                    false,
+                                                    ui,
+                                                ),
+                                            )
+                                        })
+                                        .when(!busy, |row| {
+                                            row.child(
+                                                ui::text_button(
+                                                    "ai-builder-close",
+                                                    tr("Cancel"),
+                                                    false,
+                                                    ui,
+                                                )
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.close_ai_builder(window, cx);
+                                                })),
+                                            )
+                                            .child(
+                                                ui::primary_button(
+                                                    "ai-builder-submit",
+                                                    if self.ai_builder_mode
+                                                        == AiBuilderMode::EditCurrent
+                                                        && has_current_nodes
+                                                    {
+                                                        tr("Update workflow")
+                                                    } else {
+                                                        tr("Build workflow")
+                                                    },
+                                                    true,
+                                                    ui,
+                                                )
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.submit_ai_builder(cx);
+                                                })),
+                                            )
+                                        }),
+                                ),
                         ),
                 )
                 .into_any_element(),

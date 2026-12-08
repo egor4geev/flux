@@ -67,6 +67,12 @@ pub struct PendingApproval {
     /// Remaining sibling fan-out nodes queued when the run paused for approval.
     #[serde(default)]
     pub pending_nodes: Vec<NodeId>,
+    /// Active project/worktree directory resolved before approval pause.
+    #[serde(default)]
+    pub resolved_project: Option<PathBuf>,
+    /// Temporary worktrees `(repo_root, worktree_path, cleanup_on_finish)` kept alive until terminal finish.
+    #[serde(default)]
+    pub active_worktrees: Vec<(PathBuf, PathBuf, bool)>,
     pub resume_point: ApprovalResumePoint,
 }
 
@@ -747,6 +753,8 @@ mod tests {
             event_id: "ev-1".into(),
             event_label: "chat-1".into(),
             pending_nodes: Vec::new(),
+            resolved_project: None,
+            active_worktrees: Vec::new(),
             resume_point: ApprovalResumePoint::ApprovalNode {
                 node_id: NodeId::from("n1"),
             },

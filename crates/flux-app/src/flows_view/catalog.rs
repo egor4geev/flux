@@ -90,9 +90,11 @@ pub(crate) enum CatalogTemplate {
     HumanApproval,
     AntiLoopGuard,
     QuietHoursGuard,
+    TimerTrigger,
     NotifyOp,
     ProjectCheckOp,
     GitWorktreeOp,
+    RouteProjectGroupOp,
 }
 
 impl CatalogTemplate {
@@ -287,6 +289,23 @@ impl CatalogTemplate {
                     condition: None,
                 }),
             },
+            Self::TimerTrigger => Node {
+                id: unique_node_id(flow, "schedule"),
+                title: tr("Schedule / Timer").to_string(),
+                description: tr("Runs the workflow periodically on an interval or cron schedule")
+                    .to_string(),
+                position: pos,
+                kind: NodeKind::Trigger(TriggerConfig {
+                    plugin_id: flux_flow::TIMER_PLUGIN_ID.into(),
+                    trigger_id: flux_flow::TIMER_INTERVAL_TRIGGER.into(),
+                    settings: json!({ "interval_mins": 60 }),
+                    filter_self: false,
+                    stale_after_secs: 0,
+                    coalesce_key_path: None,
+                    pause_policy: PausePolicy::DropWhilePaused,
+                    output_port: "out".into(),
+                }),
+            },
             Self::NotifyOp => Node {
                 id: unique_node_id(flow, "notify"),
                 title: tr("Notification / Flux Remote").to_string(),
@@ -320,6 +339,14 @@ impl CatalogTemplate {
                     branch_template: "fix/{{trigger.key}}".into(),
                     cleanup_on_finish: true,
                 }),
+            },
+            Self::RouteProjectGroupOp => Node {
+                id: unique_node_id(flow, "route-project"),
+                title: tr("Project routing").to_string(),
+                description: tr("Selects the target repository from a project group by event rules")
+                    .to_string(),
+                position: pos,
+                kind: NodeKind::FluxOp(FluxOpConfig::RouteProjectGroup),
             },
         }
     }
@@ -359,6 +386,7 @@ pub(crate) fn plugin_display_name(plugin_id: &str, cx: &App) -> String {
         "flux.fluxgram" => "FluxGram".to_string(),
         "flux.yandex" => tr("Yandex Tracker").to_string(),
         "flux.remote" => "Flux Remote".to_string(),
+        "flux.timer" => tr("Schedule").to_string(),
         other => {
             let lang = i18n::lang_code();
             for entry in installed_plugin_entries(cx) {
@@ -681,6 +709,21 @@ pub(crate) fn collect_block_catalog(ui: UiColors, cx: &App) -> Vec<(String, Vec<
     let mut groups: Vec<(String, Vec<CatalogItem>)> = plugin_groups.into_iter().collect();
 
     groups.push((
+        tr("Triggers").to_string(),
+        vec![CatalogItem {
+            id: "core:timer".into(),
+            title: tr("Schedule / Timer").to_string(),
+            subtitle: tr("Runs the workflow periodically on an interval or cron schedule")
+                .to_string(),
+            source: tr("Schedule").to_string(),
+            icon: IconName::Clock,
+            color: ui.info,
+            is_trigger: true,
+            template: CatalogTemplate::TimerTrigger,
+        }],
+    ));
+
+    groups.push((
         tr("Agents").to_string(),
         vec![
             CatalogItem {
@@ -794,6 +837,17 @@ pub(crate) fn collect_block_catalog(ui: UiColors, cx: &App) -> Vec<(String, Vec<
                 color: ui.violet,
                 is_trigger: false,
                 template: CatalogTemplate::GitWorktreeOp,
+            },
+            CatalogItem {
+                id: "core:route-project-group".into(),
+                title: tr("Project routing").to_string(),
+                subtitle: tr("Selects the target repository from a project group by event rules")
+                    .to_string(),
+                source: "Flux".to_string(),
+                icon: IconName::Folder,
+                color: ui.violet,
+                is_trigger: false,
+                template: CatalogTemplate::RouteProjectGroupOp,
             },
         ],
     ));

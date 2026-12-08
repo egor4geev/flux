@@ -4,7 +4,7 @@
 //! (`RegionGuard`), agent sessions (`ClaudeHub` / `ClaudeStore`), plugin tools (`PluginServices`),
 //! and sleep/power/thermal state (`power.rs`) are all supplied through these traits.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -29,10 +29,19 @@ pub trait Clock: Send + Sync {
 
     /// Local `(hour, minute, second)` corresponding to `unix_secs` (for quiet hours).
     fn local_hms(&self, unix_secs: u64) -> (u8, u8, u8) {
+        let (_, _, _, h, m, s, _) = self.local_datetime(unix_secs);
+        (h as u8, m as u8, s as u8)
+    }
+
+    /// Local `(year, month 1..=12, day 1..=31, hour 0..=23, minute 0..=59, second 0..=59, dow 0=Sun..=6=Sat)`.
+    fn local_datetime(&self, unix_secs: u64) -> (i64, u32, u32, u32, u32, u32, u8) {
         let secs_i64 = unix_secs.min(i64::MAX as u64) as i64;
         let offset = i64::from(flux_platform::time::local_utc_offset(secs_i64));
-        let (_, _, _, h, m, s) = flux_platform::time::civil(secs_i64.saturating_add(offset));
-        (h as u8, m as u8, s as u8)
+        let local = secs_i64.saturating_add(offset);
+        let (y, m, d, h, min, s) = flux_platform::time::civil(local);
+        let days = local.div_euclid(86_400);
+        let dow = (days + 4).rem_euclid(7) as u8;
+        (y, m, d, h, min, s, dow)
     }
 }
 
@@ -236,12 +245,22 @@ pub struct FluxOpRequest {
     pub project_path: Option<PathBuf>,
     pub op: FluxOpConfig,
     pub rendered_branch: Option<String>,
+    pub tainted_by_foreign_text: bool,
     pub cancel: Arc<AtomicBool>,
 }
 
-/// Executes built-in Flux operations (worktree creation, project checks, etc.).
+/// Executes built-in Flux operations (worktree creation/cleanup, project check commands, etc.).
 pub trait FluxOpsHost: Send + Sync {
     fn execute(&self, request: FluxOpRequest) -> Result<Value, String>;
+
+    /// Removes a temporary linked git worktree created during a run when `cleanup_on_finish` is set.
+    fn cleanup_worktree(&self, _repo_root: &Path, _worktree_path: &Path) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// Sweeps orphaned temporary worktree directories on startup that are no longer referenced by
+    /// any paused checkpoint or pending approval (crash recovery).
+    fn sweep_orphan_worktrees(&self, _referenced_paths: &[PathBuf]) {}
 }
 
 /// No-op [`FluxOpsHost`] used when only core graph routing is needed.

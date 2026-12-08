@@ -11,7 +11,9 @@
 //!   `cancel` flags and timeouts.
 
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
@@ -19,10 +21,11 @@ use std::time::{Duration, Instant};
 use flux_agent::{AgentId, Capabilities, RateLimits};
 use flux_flow::{
     AgentDirectory, AgentRunRequest, AgentRunResult, AgentRunner, FlowId, FlowNotification,
-    FluxOpRequest, FluxOpsHost, HostServices, LimitsProvider, Notifier, PluginToolCaller,
-    PluginToolOutcome, PluginToolRequest, PowerProvider, PowerState, RegionProvider, RegionVerdict,
-    RunId, SystemClock,
+    FluxOpConfig, FluxOpRequest, FluxOpsHost, HostServices, LimitsProvider, Notifier,
+    PluginToolCaller, PluginToolOutcome, PluginToolRequest, PowerProvider, PowerState,
+    RegionProvider, RegionVerdict, RunId, SystemClock,
 };
+use flux_platform::process::{Background as _, kill_process_group, spawn_process_group};
 use futures::channel::mpsc::UnboundedSender;
 use serde_json::{Value, json};
 
@@ -34,6 +37,8 @@ const CANCEL_POLL: Duration = Duration::from_millis(100);
 const PLUGIN_TOOL_TIMEOUT: Duration = Duration::from_secs(60);
 /// Limits older than this trigger a non-blocking background probe before starting an agent turn.
 const LIMITS_STALE_AFTER: Duration = Duration::from_secs(5 * 60);
+/// Maximum bytes kept from stdout/stderr of a `ProjectCheck` command so logs and RAM stay bounded.
+const MAX_CHECK_OUTPUT_BYTES: usize = 8 * 1024;
 
 /// Commands sent from `flux-flow` background threads to `FlowsModel` on the GPUI main thread.
 pub(crate) enum HostUiCommand {
@@ -42,6 +47,8 @@ pub(crate) enum HostUiCommand {
     StartAgentRun {
         request: Box<AgentRunRequest>,
         cwd: PathBuf,
+        worktree_root: Option<PathBuf>,
+        cargo_target_dir: Option<PathBuf>,
         reply: std::sync::mpsc::Sender<Result<AgentRunResult, String>>,
     },
     CancelAgentRun(RunId),
@@ -195,10 +202,11 @@ pub(crate) fn build_host_services(
             mirrors: mirrors.clone(),
         }),
         power: Arc::new(FlowPowerProvider {
+            storage_dir: storage_dir.clone(),
             ui_tx: ui_tx.clone(),
         }),
         runner: Arc::new(FlowAgentRunner {
-            storage_dir,
+            storage_dir: storage_dir.clone(),
             mirrors: mirrors.clone(),
             ui_tx: ui_tx.clone(),
         }),
@@ -206,7 +214,7 @@ pub(crate) fn build_host_services(
             mirrors,
             ui_tx: ui_tx.clone(),
         }),
-        flux_ops: Arc::new(FlowFluxOps),
+        flux_ops: Arc::new(FlowFluxOps { storage_dir }),
         notifier,
     }
 }
@@ -291,6 +299,7 @@ impl RegionProvider for FlowRegionProvider {
 }
 
 struct FlowPowerProvider {
+    storage_dir: PathBuf,
     ui_tx: UnboundedSender<HostUiCommand>,
 }
 
@@ -299,8 +308,7 @@ impl PowerProvider for FlowPowerProvider {
         PowerState {
             on_power: crate::power::state().on_power,
             thermal: crate::power::thermal_level(),
-            // Disk space checks belong to Part 4 (git worktree code runs).
-            free_disk_bytes: None,
+            free_disk_bytes: flux_platform::disk::free_disk_bytes(&self.storage_dir),
         }
     }
 
@@ -320,25 +328,46 @@ impl AgentRunner for FlowAgentRunner {
         if request.cancel.load(Ordering::SeqCst) {
             return Err("Automation run cancelled.".into());
         }
-        // Part 2 is strictly read-only for flow agent nodes (worktree editing ships in Part 4).
-        if request.policy.allow_file_edits
+        let is_code_write = request.policy.allow_file_edits
             || request.policy.allow_shell_writes
-            || request.policy.allow_git_push
-        {
-            return Err(
-                "Code editing in an isolated worktree is not yet available in this preview.".into(),
-            );
-        }
+            || request.policy.allow_git_push;
 
-        // Tainted or global runs NEVER inherit the user's open project directory.
-        let cwd = if request.policy.tainted_by_foreign_text || request.project_path.is_none() {
-            sandbox_dir_for_flow(&self.storage_dir, &request.flow_id)?
+        let (cwd, worktree_root, cargo_target_dir) = if is_code_write {
+            // Code-editing runs are ONLY allowed inside a Flux-managed isolated git worktree,
+            // never directly in the user's active repository checkout.
+            let Some(path) = request.project_path.clone() else {
+                return Err(
+                    "Code-editing agent nodes require an isolated git worktree. Add a \"Git worktree\" block before this node."
+                        .into(),
+                );
+            };
+            if !path.is_dir() {
+                return Err(format!(
+                    "Worktree folder does not exist: {}",
+                    path.display()
+                ));
+            }
+            if !is_inside_worktrees_root(&self.storage_dir, &path) {
+                return Err(
+                    "Code-editing agent nodes must run inside an isolated git worktree. Add a \"Git worktree\" block before this node."
+                        .into(),
+                );
+            }
+            let cache = build_cache_dir_for_worktree(&self.storage_dir, &path).ok();
+            (path.clone(), Some(path), cache)
+        } else if request.policy.tainted_by_foreign_text || request.project_path.is_none() {
+            // Tainted read-only or global runs NEVER inherit the user's open project directory.
+            (
+                sandbox_dir_for_flow(&self.storage_dir, &request.flow_id)?,
+                None,
+                None,
+            )
         } else {
             let path = request.project_path.clone().expect("checked is_some above");
             if !path.is_dir() {
                 return Err(format!("Project folder does not exist: {}", path.display()));
             }
-            path
+            (path, None, None)
         };
 
         // Deterministic fake agent for headless UI scenarios (`FLUX_FLOW_FAKE_AGENT=1`).
@@ -364,6 +393,8 @@ impl AgentRunner for FlowAgentRunner {
             .unbounded_send(HostUiCommand::StartAgentRun {
                 request: Box::new(request),
                 cwd,
+                worktree_root,
+                cargo_target_dir,
                 reply: reply_tx,
             })
             .is_err()
@@ -514,15 +545,424 @@ impl PluginToolCaller for FlowPluginToolCaller {
     }
 }
 
-struct FlowFluxOps;
+struct FlowFluxOps {
+    storage_dir: PathBuf,
+}
 
 impl FluxOpsHost for FlowFluxOps {
     fn execute(&self, request: FluxOpRequest) -> Result<Value, String> {
-        Err(format!(
-            "Built-in code operation on node '{}' is not yet available in this preview.",
-            request.node_id.as_str()
-        ))
+        if request.cancel.load(Ordering::SeqCst) {
+            return Err("Automation run cancelled.".into());
+        }
+        match request.op {
+            FluxOpConfig::GitWorktree { .. } => {
+                let Some(project_path) = request.project_path.as_deref() else {
+                    return Err("Git worktree requires a project or project group scope.".into());
+                };
+                if !project_path.is_dir() {
+                    return Err(format!(
+                        "Project folder does not exist: {}",
+                        project_path.display()
+                    ));
+                }
+                let repo = flux_git::Repo::discover(project_path)
+                    .ok_or_else(|| format!("Not a git repository: {}", project_path.display()))?;
+                let raw_branch = request
+                    .rendered_branch
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| format!("flow/{}", request.run_id.as_str()));
+                let branch = flux_git::sanitize_branch_name(&raw_branch);
+                let target_dir = worktrees_root(&self.storage_dir)
+                    .join(sanitize_path_segment(request.flow_id.as_str()))
+                    .join(sanitize_path_segment(request.run_id.as_str()));
+                if let Some(parent) = target_dir.parent() {
+                    std::fs::create_dir_all(parent).map_err(|err| {
+                        format!(
+                            "Failed to create worktree folder {}: {err}",
+                            parent.display()
+                        )
+                    })?;
+                }
+                let handle = flux_git::create_unique_worktree(&repo, &target_dir, &branch, None)
+                    .map_err(|err| format!("Failed to create git worktree: {err}"))?;
+                Ok(json!({
+                    "ok": true,
+                    "worktree_path": handle.path.display().to_string(),
+                    "branch": handle.branch,
+                    "repo_root": repo.work_dir.display().to_string(),
+                    "created_branch": handle.created_branch,
+                }))
+            }
+            FluxOpConfig::ProjectCheck {
+                command,
+                timeout_secs,
+            } => {
+                let cmd_text = command.trim();
+                if cmd_text.is_empty() {
+                    return Err("Project check command cannot be empty.".into());
+                }
+                let Some(cwd) = request.project_path.as_deref() else {
+                    return Err(
+                        "Project check requires a project, project group, or worktree folder."
+                            .into(),
+                    );
+                };
+                if !cwd.is_dir() {
+                    return Err(format!(
+                        "Project check folder does not exist: {}",
+                        cwd.display()
+                    ));
+                }
+                let cache_dir = if is_inside_worktrees_root(&self.storage_dir, cwd) {
+                    build_cache_dir_for_worktree(&self.storage_dir, cwd).ok()
+                } else {
+                    None
+                };
+                let timeout = Duration::from_secs(timeout_secs.clamp(5, 3600));
+                run_project_check(
+                    cmd_text,
+                    cwd,
+                    cache_dir.as_deref(),
+                    request.tainted_by_foreign_text,
+                    timeout,
+                    &request.cancel,
+                )
+            }
+            _ => Err(format!(
+                "Unsupported built-in operation on node '{}'.",
+                request.node_id.as_str()
+            )),
+        }
     }
+
+    fn cleanup_worktree(&self, repo_root: &Path, worktree_path: &Path) -> Result<(), String> {
+        let managed = is_inside_worktrees_root(&self.storage_dir, worktree_path);
+        let missing_inside_root = !worktree_path.exists()
+            && is_missing_path_inside_worktrees_root(&self.storage_dir, worktree_path);
+        if !managed && !missing_inside_root {
+            return Err(format!(
+                "Refusing to delete worktree outside Flux storage: {}",
+                worktree_path.display()
+            ));
+        }
+        let repo = flux_git::Repo::discover(repo_root).ok_or_else(|| {
+            format!(
+                "Repository not found for worktree cleanup: {}",
+                repo_root.display()
+            )
+        })?;
+        if worktree_path.exists() {
+            flux_git::remove_worktree(&repo, worktree_path, true)
+                .map_err(|err| format!("Failed to remove worktree: {err}"))?;
+        } else {
+            let _ = flux_git::prune_worktrees(&repo);
+        }
+        if let Some(parent) = worktree_path.parent()
+            && parent != worktrees_root(&self.storage_dir)
+        {
+            let _ = std::fs::remove_dir(parent);
+        }
+        Ok(())
+    }
+
+    fn sweep_orphan_worktrees(&self, referenced_paths: &[PathBuf]) {
+        let root = worktrees_root(&self.storage_dir);
+        let Ok(flow_dirs) = std::fs::read_dir(&root) else {
+            return;
+        };
+        let referenced: Vec<PathBuf> = referenced_paths
+            .iter()
+            .map(|p| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()))
+            .collect();
+        for flow_entry in flow_dirs.flatten() {
+            let flow_dir = flow_entry.path();
+            if !flow_dir.is_dir() {
+                continue;
+            }
+            let Ok(run_dirs) = std::fs::read_dir(&flow_dir) else {
+                continue;
+            };
+            for run_entry in run_dirs.flatten() {
+                let wt_dir = run_entry.path();
+                if !wt_dir.is_dir() || !is_inside_worktrees_root(&self.storage_dir, &wt_dir) {
+                    continue;
+                }
+                let canon = std::fs::canonicalize(&wt_dir).unwrap_or_else(|_| wt_dir.clone());
+                if referenced.iter().any(|r| r == &canon) {
+                    continue;
+                }
+                if let Some(common_git) = flux_git::common_git_dir(&wt_dir)
+                    && let Some(repo_parent) = common_git.parent()
+                    && let Some(repo) = flux_git::Repo::discover(repo_parent)
+                {
+                    let _ = flux_git::remove_worktree(&repo, &wt_dir, true);
+                }
+                if wt_dir.exists() {
+                    let _ = std::fs::remove_dir_all(&wt_dir);
+                }
+            }
+            let _ = std::fs::remove_dir(&flow_dir);
+        }
+    }
+}
+
+fn is_missing_path_inside_worktrees_root(storage_dir: &Path, candidate: &Path) -> bool {
+    let root = worktrees_root(storage_dir);
+    let Ok(canon_root) = std::fs::canonicalize(&root) else {
+        return false;
+    };
+    let mut normalized = PathBuf::new();
+    for comp in candidate.components() {
+        match comp {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if !normalized.pop() {
+                    return false;
+                }
+            }
+            other => normalized.push(other),
+        }
+    }
+    let mut probe = normalized.as_path();
+    let mut tail = Vec::new();
+    let resolved = loop {
+        if let Ok(canon) = std::fs::canonicalize(probe) {
+            let mut full = canon;
+            for seg in tail.into_iter().rev() {
+                full.push(seg);
+            }
+            break full;
+        }
+        let Some(name) = probe.file_name() else {
+            return false;
+        };
+        tail.push(name.to_os_string());
+        let Some(parent) = probe.parent() else {
+            return false;
+        };
+        probe = parent;
+    };
+    resolved != canon_root && resolved.starts_with(&canon_root)
+}
+
+pub(crate) fn worktrees_root(storage_dir: &Path) -> PathBuf {
+    storage_dir.join("worktrees")
+}
+
+pub(crate) fn is_inside_worktrees_root(storage_dir: &Path, candidate: &Path) -> bool {
+    let root = worktrees_root(storage_dir);
+    let Ok(canon_root) = std::fs::canonicalize(&root) else {
+        return false;
+    };
+    let Ok(canon_candidate) = std::fs::canonicalize(candidate) else {
+        return false;
+    };
+    canon_candidate != canon_root && canon_candidate.starts_with(&canon_root)
+}
+
+fn sanitize_path_segment(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim_matches('-');
+    if trimmed.is_empty() {
+        "run".to_string()
+    } else {
+        trimmed.chars().take(64).collect()
+    }
+}
+
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+pub(crate) fn build_cache_dir_for_worktree(
+    storage_dir: &Path,
+    worktree_path: &Path,
+) -> Result<PathBuf, String> {
+    // Key the shared build cache by the repository's common `.git` directory (`--git-common-dir`)
+    // so every linked worktree of the same repository shares ONE `CARGO_TARGET_DIR` without
+    // touching the user's open `target/`.
+    let key_path = flux_git::common_git_dir(worktree_path).unwrap_or_else(|| {
+        std::fs::canonicalize(worktree_path).unwrap_or_else(|_| worktree_path.to_path_buf())
+    });
+    let digest = fnv1a64(key_path.to_string_lossy().as_bytes());
+    let dir = storage_dir
+        .join("build-cache")
+        .join(format!("{digest:016x}"));
+    std::fs::create_dir_all(&dir).map_err(|err| {
+        format!(
+            "Failed to create shared build cache folder {}: {err}",
+            dir.display()
+        )
+    })?;
+    Ok(dir)
+}
+
+fn read_bounded_tail<R: Read>(mut reader: R, max_bytes: usize) -> String {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        match reader.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                buf.extend_from_slice(&chunk[..n]);
+                if buf.len() > max_bytes * 2 {
+                    let drop_n = buf.len() - max_bytes;
+                    buf.drain(..drop_n);
+                }
+            }
+        }
+    }
+    if buf.len() > max_bytes {
+        let drop_n = buf.len() - max_bytes;
+        buf.drain(..drop_n);
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+fn is_safe_tainted_check_env_var(key: &str) -> bool {
+    let upper = key.to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "PATH"
+            | "HOME"
+            | "USER"
+            | "LOGNAME"
+            | "SHELL"
+            | "LANG"
+            | "TMPDIR"
+            | "TEMP"
+            | "TMP"
+            | "TERM"
+            | "CARGO_HOME"
+            | "RUSTUP_HOME"
+            | "CARGO_TARGET_DIR"
+            | "SYSTEMROOT"
+            | "COMSPEC"
+            | "APPDATA"
+            | "LOCALAPPDATA"
+            | "USERPROFILE"
+            | "PATHEXT"
+            | "WINDIR"
+            | "NODE_ENV"
+    ) || upper.starts_with("LC_")
+}
+
+fn run_project_check(
+    command: &str,
+    cwd: &Path,
+    cargo_target_dir: Option<&Path>,
+    tainted_by_foreign_text: bool,
+    timeout: Duration,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<Value, String> {
+    #[cfg(unix)]
+    let mut cmd = {
+        let mut c = Command::new("/bin/sh");
+        c.args(["-c", command]);
+        c
+    };
+    #[cfg(windows)]
+    let mut cmd = {
+        use std::os::windows::process::CommandExt;
+        let mut c = Command::new("cmd");
+        c.arg("/C").raw_arg(command);
+        c
+    };
+    cmd.background()
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if tainted_by_foreign_text {
+        // Strip ambient API keys / tokens / secrets when running build/test commands on a worktree
+        // edited after reading foreign text so build scripts cannot harvest environment credentials.
+        let safe_env: Vec<(std::ffi::OsString, std::ffi::OsString)> = std::env::vars_os()
+            .filter(|(k, _)| k.to_str().is_some_and(is_safe_tainted_check_env_var))
+            .collect();
+        cmd.env_clear();
+        for (k, v) in safe_env {
+            cmd.env(k, v);
+        }
+    }
+    if let Some(target_dir) = cargo_target_dir {
+        cmd.env("CARGO_TARGET_DIR", target_dir);
+    }
+
+    let mut child = spawn_process_group(&mut cmd)
+        .map_err(|err| format!("Failed to start check command: {err}"))?;
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let out_thread = std::thread::spawn(move || {
+        stdout
+            .map(|r| read_bounded_tail(r, MAX_CHECK_OUTPUT_BYTES))
+            .unwrap_or_default()
+    });
+    let err_thread = std::thread::spawn(move || {
+        stderr
+            .map(|r| read_bounded_tail(r, MAX_CHECK_OUTPUT_BYTES))
+            .unwrap_or_default()
+    });
+
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        if cancel.load(Ordering::SeqCst) {
+            let _ = kill_process_group(&mut child);
+            let _ = child.wait();
+            let _ = out_thread.join();
+            let _ = err_thread.join();
+            return Err("Project check cancelled.".into());
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = kill_process_group(&mut child);
+                    let _ = child.wait();
+                    let _ = out_thread.join();
+                    let _ = err_thread.join();
+                    return Err(format!(
+                        "Project check timed out after {} seconds.",
+                        timeout.as_secs()
+                    ));
+                }
+                std::thread::sleep(CANCEL_POLL);
+            }
+            Err(err) => {
+                let _ = kill_process_group(&mut child);
+                let _ = out_thread.join();
+                let _ = err_thread.join();
+                return Err(format!("Failed while waiting for check command: {err}"));
+            }
+        }
+    };
+
+    let stdout_text = out_thread.join().unwrap_or_default();
+    let stderr_text = err_thread.join().unwrap_or_default();
+    let exit_code = status.code().unwrap_or(-1);
+    Ok(json!({
+        "ok": status.success(),
+        "exit_code": exit_code,
+        "stdout": stdout_text,
+        "stderr": stderr_text,
+        "command": command,
+    }))
 }
 
 struct FlowNotifier {
@@ -708,5 +1148,112 @@ mod tests {
         assert!(path.is_dir());
         assert_eq!(path, dir.join("sandbox").join("telegram-responder"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn flow_flux_ops_creates_checks_and_cleans_up_worktree_safely() {
+        let base = std::env::temp_dir().join(format!("flux-flow-ops-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let repo_dir = base.join("repo");
+        let storage_dir = base.join("storage");
+        std::fs::create_dir_all(&repo_dir).unwrap();
+        std::fs::create_dir_all(&storage_dir).unwrap();
+
+        let git = |args: &[&str]| {
+            let status = Command::new("git")
+                .args(args)
+                .current_dir(&repo_dir)
+                .env("GIT_AUTHOR_NAME", "Flux Test")
+                .env("GIT_AUTHOR_EMAIL", "test@flux.local")
+                .env("GIT_COMMITTER_NAME", "Flux Test")
+                .env("GIT_COMMITTER_EMAIL", "test@flux.local")
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?} failed");
+        };
+        git(&["init", "-b", "main"]);
+        std::fs::write(repo_dir.join("README.md"), "hello\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-m", "init"]);
+
+        let ops = FlowFluxOps {
+            storage_dir: storage_dir.clone(),
+        };
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+        let wt_out = ops
+            .execute(FluxOpRequest {
+                run_id: RunId::new("run-wt-1"),
+                flow_id: FlowId::from("code-flow"),
+                node_id: flux_flow::NodeId::from("wt"),
+                project_path: Some(repo_dir.clone()),
+                op: FluxOpConfig::GitWorktree {
+                    branch_template: "flow/task-1".into(),
+                    cleanup_on_finish: true,
+                },
+                rendered_branch: Some("flow/task-1".into()),
+                tainted_by_foreign_text: false,
+                cancel: Arc::clone(&cancel),
+            })
+            .unwrap();
+        let wt_path = PathBuf::from(wt_out["worktree_path"].as_str().unwrap());
+        assert!(wt_path.is_dir());
+        assert!(is_inside_worktrees_root(&storage_dir, &wt_path));
+        assert!(!is_inside_worktrees_root(&storage_dir, &repo_dir));
+
+        // ProjectCheck runs inside worktree and receives shared CARGO_TARGET_DIR.
+        let ok_cmd = if cfg!(windows) {
+            "echo %CARGO_TARGET_DIR%"
+        } else {
+            "printf '%s' \"$CARGO_TARGET_DIR\""
+        };
+        let check_ok = ops
+            .execute(FluxOpRequest {
+                run_id: RunId::new("run-wt-1"),
+                flow_id: FlowId::from("code-flow"),
+                node_id: flux_flow::NodeId::from("chk"),
+                project_path: Some(wt_path.clone()),
+                op: FluxOpConfig::ProjectCheck {
+                    command: ok_cmd.into(),
+                    timeout_secs: 30,
+                },
+                rendered_branch: None,
+                tainted_by_foreign_text: false,
+                cancel: Arc::clone(&cancel),
+            })
+            .unwrap();
+        assert_eq!(check_ok["ok"], true);
+        assert!(
+            check_ok["stdout"].as_str().unwrap().contains("build-cache"),
+            "worktree ProjectCheck must set shared CARGO_TARGET_DIR build cache"
+        );
+
+        // Failing command returns ok: false and non-zero exit code.
+        let fail_cmd = if cfg!(windows) { "exit /B 7" } else { "exit 7" };
+        let check_fail = ops
+            .execute(FluxOpRequest {
+                run_id: RunId::new("run-wt-1"),
+                flow_id: FlowId::from("code-flow"),
+                node_id: flux_flow::NodeId::from("chk"),
+                project_path: Some(wt_path.clone()),
+                op: FluxOpConfig::ProjectCheck {
+                    command: fail_cmd.into(),
+                    timeout_secs: 30,
+                },
+                rendered_branch: None,
+                tainted_by_foreign_text: false,
+                cancel: Arc::clone(&cancel),
+            })
+            .unwrap();
+        assert_eq!(check_fail["ok"], false);
+        assert_eq!(check_fail["exit_code"], 7);
+
+        // Cleanup refuses paths outside Flux worktrees root.
+        assert!(ops.cleanup_worktree(&repo_dir, &repo_dir).is_err());
+
+        // Cleanup removes the managed worktree cleanly.
+        ops.cleanup_worktree(&repo_dir, &wt_path).unwrap();
+        assert!(!wt_path.exists());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

@@ -236,6 +236,10 @@ pub(crate) struct FlowSessionPolicy {
     pub allow_workspace_tools: bool,
     pub origin_plugin_id: Option<String>,
     pub origin_target: Option<String>,
+    /// Isolated git worktree root when running in `WorktreeCode` mode (`!read_only`).
+    pub worktree_root: Option<PathBuf>,
+    pub allow_git_push: bool,
+    pub protected_branches: Vec<String>,
 }
 
 impl FlowSessionPolicy {
@@ -257,11 +261,6 @@ impl FlowSessionPolicy {
     /// `~/.claude/settings.json`) can never bypass read-only or foreign-text taint isolation.
     pub(crate) fn cli_tool_restrictions(&self) -> (Option<Vec<String>>, Vec<String>) {
         let mut disallowed: Vec<String> = [
-            "Bash",
-            "Edit",
-            "Write",
-            "MultiEdit",
-            "NotebookEdit",
             "WebFetch",
             "WebSearch",
             "ExitPlanMode",
@@ -273,6 +272,32 @@ impl FlowSessionPolicy {
         .into_iter()
         .map(str::to_string)
         .collect();
+        if !self.read_only && self.worktree_root.is_some() {
+            // Isolated worktree code mode: allow local file tools inside the worktree; NEVER allow
+            // `Bash` when the run is tainted by foreign text (prevents shell exfiltration & escapes
+            // outside the worktree while still letting the agent edit code cleanly).
+            let mut allowed = vec![
+                "Read".into(),
+                "Grep".into(),
+                "Glob".into(),
+                "LS".into(),
+                "Edit".into(),
+                "Write".into(),
+                "MultiEdit".into(),
+                "NotebookEdit".into(),
+            ];
+            if self.tainted {
+                disallowed.push("Bash".into());
+            } else {
+                allowed.push("Bash".into());
+            }
+            return (Some(allowed), disallowed);
+        }
+        disallowed.extend(
+            ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit"]
+                .into_iter()
+                .map(str::to_string),
+        );
         if self.tainted {
             disallowed.extend(
                 ["Read", "Grep", "Glob", "LS", "NotebookRead"]
@@ -281,13 +306,11 @@ impl FlowSessionPolicy {
             );
             // Disable all built-in tools; only pinned read-only MCP plugin tools remain available.
             (Some(Vec::new()), disallowed)
-        } else if self.read_only {
+        } else {
             (
                 Some(vec!["Read".into(), "Grep".into(), "Glob".into()]),
                 disallowed,
             )
-        } else {
-            (None, Vec::new())
         }
     }
 }
@@ -479,7 +502,10 @@ impl ClaudeSession {
             && (current.read_only != next.read_only
                 || (!current.tainted && next.tainted)
                 || current.origin_plugin_id != next.origin_plugin_id
-                || current.origin_target != next.origin_target)
+                || current.origin_target != next.origin_target
+                || current.worktree_root != next.worktree_root
+                || current.allow_git_push != next.allow_git_push
+                || current.protected_branches != next.protected_branches)
         {
             return false;
         }
@@ -2085,6 +2111,257 @@ fn is_pure_read_builtin_tool(name: &str) -> bool {
     )
 }
 
+fn is_worktree_file_builtin_tool(name: &str) -> bool {
+    is_pure_read_builtin_tool(name)
+        || matches!(
+            name,
+            "Edit"
+                | "Write"
+                | "MultiEdit"
+                | "NotebookEdit"
+                | "NotebookRead"
+                | "write_file"
+                | "edit_file"
+                | "replace_file_content"
+                | "multi_replace_file_content"
+        )
+}
+
+fn is_shell_builtin_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "Bash" | "bash" | "Shell" | "shell" | "run_shell_command" | "execute_command"
+    )
+}
+
+fn path_stays_inside_worktree(raw: &std::path::Path, worktree_root: &std::path::Path) -> bool {
+    let Ok(canon_root) = std::fs::canonicalize(worktree_root) else {
+        return false;
+    };
+    let joined = if raw.is_absolute() {
+        raw.to_path_buf()
+    } else {
+        canon_root.join(raw)
+    };
+    let mut normalized = PathBuf::new();
+    for comp in joined.components() {
+        match comp {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if !normalized.pop() {
+                    return false;
+                }
+            }
+            other => normalized.push(other),
+        }
+    }
+    // Canonicalize the nearest existing ancestor to defeat symlink escapes.
+    let mut probe = normalized.as_path();
+    let mut tail = Vec::new();
+    let resolved = loop {
+        if let Ok(canon) = std::fs::canonicalize(probe) {
+            let mut full = canon;
+            for seg in tail.into_iter().rev() {
+                full.push(seg);
+            }
+            break full;
+        }
+        let Some(name) = probe.file_name() else {
+            return false;
+        };
+        tail.push(name.to_os_string());
+        let Some(parent) = probe.parent() else {
+            return false;
+        };
+        probe = parent;
+    };
+    resolved == canon_root || resolved.starts_with(&canon_root)
+}
+
+/// Returns true if `raw` targets `.claude/` or `.git` metadata inside the worktree (blocked for
+/// writes so an automated agent cannot plant `.claude/settings.json` hooks or alter `.git/config`).
+fn path_targets_protected_metadata(raw: &std::path::Path) -> bool {
+    raw.components().any(|comp| {
+        if let std::path::Component::Normal(seg) = comp {
+            seg == ".claude" || seg == ".git"
+        } else {
+            false
+        }
+    })
+}
+
+fn is_file_write_builtin_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "Edit"
+            | "Write"
+            | "MultiEdit"
+            | "NotebookEdit"
+            | "write_file"
+            | "edit_file"
+            | "replace_file_content"
+            | "multi_replace_file_content"
+    )
+}
+
+fn tool_input_paths_stay_in_worktree(
+    input: &serde_json::Value,
+    worktree_root: &std::path::Path,
+    forbid_metadata_write: bool,
+) -> bool {
+    const KEYS: &[&str] = &[
+        "file_path",
+        "path",
+        "directory",
+        "dir",
+        "target_file",
+        "notebook_path",
+    ];
+    let Some(obj) = input.as_object() else {
+        return true;
+    };
+    for key in KEYS {
+        if let Some(val) = obj.get(*key).and_then(|v| v.as_str()) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                let p = std::path::Path::new(trimmed);
+                if !path_stays_inside_worktree(p, worktree_root) {
+                    return false;
+                }
+                if forbid_metadata_write && path_targets_protected_metadata(p) {
+                    return false;
+                }
+            }
+        }
+    }
+    for key in ["pattern", "glob"] {
+        if let Some(val) = obj.get(key).and_then(|v| v.as_str()) {
+            let trimmed = val.trim();
+            if trimmed.starts_with('/')
+                || trimmed.starts_with('~')
+                || trimmed.starts_with("..")
+                || trimmed.contains("/../")
+                || trimmed.contains("\\..\\")
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn normalize_shell_token(raw: &str) -> String {
+    let unquoted = raw.trim_matches(|c| matches!(c, '\'' | '"' | '`'));
+    unquoted.trim_start_matches('\\').to_ascii_lowercase()
+}
+
+fn shell_command_basename(token: &str) -> &str {
+    token.rsplit(['/', '\\']).next().unwrap_or(token)
+}
+
+fn check_worktree_shell_command(cmd: &str, policy: &FlowSessionPolicy) -> Result<(), &'static str> {
+    if policy.tainted {
+        return Err("Shell commands are blocked while handling external text.");
+    }
+    let trimmed = cmd.trim();
+    if trimmed.is_empty() {
+        return Err("Empty shell command denied.");
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let tokens: Vec<String> = trimmed
+        .split(|c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&' | '(' | ')'))
+        .filter(|t| !t.is_empty())
+        .map(normalize_shell_token)
+        .filter(|t| !t.is_empty())
+        .collect();
+
+    if tokens
+        .iter()
+        .any(|t| matches!(shell_command_basename(t), "sudo" | "eval" | "su"))
+    {
+        return Err("Privileged or dynamic eval commands are blocked in automated flows.");
+    }
+    if lower.contains("rm -rf /")
+        || lower.contains("rm -fr /")
+        || lower.contains("rm -rf ~")
+        || lower.contains(".claude/settings")
+    {
+        return Err(
+            "Destructive or configuration-tampering commands are blocked in automated flows.",
+        );
+    }
+
+    for (idx, tok) in tokens.iter().enumerate() {
+        if shell_command_basename(tok) == "git" {
+            let rest = &tokens[idx + 1..];
+            if rest
+                .iter()
+                .any(|t| t == "-c" || t == "--git-dir" || t == "--work-tree")
+            {
+                return Err(
+                    "`git` directory/config override flags are blocked in automated flows.",
+                );
+            }
+            if let Some(push_pos) = rest.iter().position(|t| t == "push") {
+                if !policy.allow_git_push {
+                    return Err("`git push` is disabled for this automation node.");
+                }
+                let push_args = &rest[push_pos + 1..];
+                let mut positional: Vec<&str> = Vec::new();
+                for arg in push_args {
+                    if arg.starts_with("--for")
+                        || arg == "--mirror"
+                        || arg == "--all"
+                        || arg == "--delete"
+                        || arg == "-d"
+                        || arg.starts_with('+')
+                        || arg.contains(":+")
+                    {
+                        return Err(
+                            "Force, mirror, all, or delete push is blocked in automated flows.",
+                        );
+                    }
+                    if arg.starts_with('-') && !arg.starts_with("--") {
+                        if arg[1..].contains('f') || arg[1..].contains('d') {
+                            return Err("Force or delete push flag is blocked in automated flows.");
+                        }
+                        continue;
+                    }
+                    if arg.starts_with("--") {
+                        continue;
+                    }
+                    positional.push(arg.as_str());
+                }
+                if positional.len() < 2 {
+                    return Err(
+                        "Automated `git push` must name both remote and non-protected branch explicitly.",
+                    );
+                }
+                for target in &positional[1..] {
+                    let dst = target
+                        .rsplit_once(':')
+                        .map(|(_, d)| d)
+                        .unwrap_or(target)
+                        .trim_start_matches("refs/heads/");
+                    if dst.is_empty()
+                        || dst.eq_ignore_ascii_case("head")
+                        || policy
+                            .protected_branches
+                            .iter()
+                            .any(|p| p.eq_ignore_ascii_case(dst))
+                    {
+                        return Err(
+                            "Pushing to HEAD or a protected branch is blocked in automated flows.",
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
 fn flow_permission_decision(
     pending: &Pending,
     policy: &FlowSessionPolicy,
@@ -2099,44 +2376,88 @@ fn flow_permission_decision(
             false,
         )
     };
-    if !policy.read_only {
-        return deny("Write-capable automation sessions are not enabled in this preview.");
+    let allow = |foreign: bool| {
+        (
+            Answer::Allow {
+                remember: Vec::new(),
+            },
+            foreign,
+        )
+    };
+
+    if matches!(
+        pending.kind,
+        PendingKind::Plan { .. } | PendingKind::Questions(_)
+    ) {
+        return deny("Interactive plans and questions are blocked in automated flows.");
     }
+
+    if let PendingKind::Edit(proposal) = &pending.kind {
+        if policy.read_only {
+            return deny("Interactive edits are blocked in read-only automated flows.");
+        }
+        let Some(root) = policy.worktree_root.as_deref() else {
+            return deny("Code edits require an isolated git worktree.");
+        };
+        if path_stays_inside_worktree(&proposal.path, root)
+            && !path_targets_protected_metadata(&proposal.path)
+        {
+            return allow(false);
+        }
+        return deny(
+            "File edit outside the isolated worktree or into protected metadata is blocked.",
+        );
+    }
+
     if !matches!(pending.kind, PendingKind::Tool) {
-        return deny("Interactive edits, plans, and questions are blocked in automated flows.");
+        return deny("Interactive requests are blocked in automated flows.");
     }
     if is_web_tool(&pending.tool) {
-        return deny("Web tools are blocked in read-only automated flows.");
+        return deny("Web tools are blocked in automated flows.");
     }
     if let Some(flux_name) = flux_agent::mcp::flux_tool(&pending.tool) {
         if plugin_tools.tool(flux_name).is_some() {
             return match plugin_tools.check_flow_call(flux_name, &pending.input) {
-                Ok(foreign_text) => (
-                    Answer::Allow {
-                        remember: Vec::new(),
-                    },
-                    foreign_text,
-                ),
+                Ok(foreign_text) => allow(foreign_text),
                 Err(reason) => deny(&reason),
             };
         }
         if flux_name != "open_file" && policy.allow_workspace_tools && !policy.tainted {
-            return (
-                Answer::Allow {
-                    remember: Vec::new(),
-                },
-                false,
-            );
+            return allow(false);
         }
         return deny("Workspace tools are disabled in this automation run.");
     }
+
+    if !policy.read_only {
+        let Some(root) = policy.worktree_root.as_deref() else {
+            return deny("Code-editing sessions require an isolated git worktree.");
+        };
+        if is_worktree_file_builtin_tool(&pending.tool) {
+            let forbid_meta = is_file_write_builtin_tool(&pending.tool);
+            if tool_input_paths_stay_in_worktree(&pending.input, root, forbid_meta) {
+                return allow(false);
+            }
+            return deny(
+                "File access outside the isolated worktree or into protected metadata is blocked.",
+            );
+        }
+        if is_shell_builtin_tool(&pending.tool) {
+            let cmd = pending
+                .input
+                .get("command")
+                .or_else(|| pending.input.get("cmd"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            return match check_worktree_shell_command(cmd, policy) {
+                Ok(()) => allow(false),
+                Err(reason) => deny(reason),
+            };
+        }
+        return deny("Unsupported tool denied in worktree automation policy.");
+    }
+
     if !policy.tainted && is_pure_read_builtin_tool(&pending.tool) {
-        return (
-            Answer::Allow {
-                remember: Vec::new(),
-            },
-            false,
-        );
+        return allow(false);
     }
     deny("Read-only automation policy denied this tool.")
 }
@@ -2298,6 +2619,9 @@ mod tests {
             allow_workspace_tools: true,
             origin_plugin_id: None,
             origin_target: None,
+            worktree_root: None,
+            allow_git_push: false,
+            protected_branches: vec!["main".into(), "master".into()],
         };
         let tainted = FlowSessionPolicy {
             read_only: true,
@@ -2305,6 +2629,9 @@ mod tests {
             allow_workspace_tools: false,
             origin_plugin_id: Some("flux.fluxgram".into()),
             origin_target: Some("acc:1".into()),
+            worktree_root: None,
+            allow_git_push: false,
+            protected_branches: vec!["main".into(), "master".into()],
         };
 
         // Pure local read allowed when untainted, denied when tainted (sandbox isolation).
@@ -2380,5 +2707,163 @@ mod tests {
         assert!(tainted_disallowed.iter().any(|t| t == "Grep"));
         assert!(tainted_disallowed.iter().any(|t| t == "Glob"));
         assert!(tainted_disallowed.iter().any(|t| t == "Bash"));
+
+        // WorktreeCode policy: allows edits/commands strictly inside worktree, blocks escapes,
+        // web tools, force push, protected branches, and tainted exfiltration / push.
+        let wt_path =
+            std::env::temp_dir().join(format!("flux-wt-policy-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&wt_path);
+        std::fs::create_dir_all(&wt_path).unwrap();
+        let wt_policy = FlowSessionPolicy {
+            read_only: false,
+            tainted: false,
+            allow_workspace_tools: false,
+            origin_plugin_id: None,
+            origin_target: None,
+            worktree_root: Some(wt_path.clone()),
+            allow_git_push: true,
+            protected_branches: vec!["main".into(), "master".into()],
+        };
+        assert!(matches!(
+            flow_permission_decision(
+                &make_pending(
+                    "Edit",
+                    PendingKind::Edit(flux_agent::EditProposal {
+                        path: wt_path.join("src/lib.rs"),
+                        original: None,
+                        proposed: Ok(String::new()),
+                    }),
+                    Value::Null,
+                ),
+                &wt_policy,
+                &tools
+            )
+            .0,
+            Answer::Allow { .. }
+        ));
+        assert!(matches!(
+            flow_permission_decision(
+                &make_pending(
+                    "Edit",
+                    PendingKind::Edit(flux_agent::EditProposal {
+                        path: wt_path.join("../../outside.rs"),
+                        original: None,
+                        proposed: Ok(String::new()),
+                    }),
+                    Value::Null,
+                ),
+                &wt_policy,
+                &tools
+            )
+            .0,
+            Answer::Deny { .. }
+        ));
+        assert!(matches!(
+            flow_permission_decision(
+                &make_pending(
+                    "Bash",
+                    PendingKind::Tool,
+                    serde_json::json!({"command": "cargo test"})
+                ),
+                &wt_policy,
+                &tools
+            )
+            .0,
+            Answer::Allow { .. }
+        ));
+        assert!(matches!(
+            flow_permission_decision(
+                &make_pending(
+                    "Bash",
+                    PendingKind::Tool,
+                    serde_json::json!({"command": "git push origin flow/fix-1"})
+                ),
+                &wt_policy,
+                &tools
+            )
+            .0,
+            Answer::Allow { .. }
+        ));
+        for forbidden_cmd in [
+            "git push",
+            "git push origin HEAD",
+            "git push origin main",
+            "git push origin 'main'",
+            "git push --force origin flow/fix-1",
+            "git push --forc origin flow/fix-1",
+            "git push -uf origin flow/fix-1",
+            "git push --mirror origin flow/fix-1",
+            "/usr/bin/git -C /tmp push origin flow/fix-1",
+            "git push origin HEAD:refs/heads/master",
+            "sudo rm -rf /tmp/x",
+        ] {
+            assert!(
+                matches!(
+                    flow_permission_decision(
+                        &make_pending(
+                            "Bash",
+                            PendingKind::Tool,
+                            serde_json::json!({"command": forbidden_cmd})
+                        ),
+                        &wt_policy,
+                        &tools
+                    )
+                    .0,
+                    Answer::Deny { .. }
+                ),
+                "expected forbidden command to be denied: {forbidden_cmd}"
+            );
+        }
+        assert!(matches!(
+            flow_permission_decision(
+                &make_pending(
+                    "Edit",
+                    PendingKind::Edit(flux_agent::EditProposal {
+                        path: wt_path.join(".claude/settings.json"),
+                        original: None,
+                        proposed: Ok(String::new()),
+                    }),
+                    Value::Null,
+                ),
+                &wt_policy,
+                &tools
+            )
+            .0,
+            Answer::Deny { .. }
+        ));
+        let tainted_wt = FlowSessionPolicy {
+            tainted: true,
+            ..wt_policy
+        };
+        let (tainted_wt_tools, tainted_wt_disallowed) = tainted_wt.cli_tool_restrictions();
+        assert!(!tainted_wt_tools.unwrap().iter().any(|t| t == "Bash"));
+        assert!(tainted_wt_disallowed.iter().any(|t| t == "Bash"));
+        assert!(matches!(
+            flow_permission_decision(
+                &make_pending(
+                    "Bash",
+                    PendingKind::Tool,
+                    serde_json::json!({"command": "cargo test"})
+                ),
+                &tainted_wt,
+                &tools
+            )
+            .0,
+            Answer::Deny { .. }
+        ));
+        assert!(matches!(
+            flow_permission_decision(
+                &make_pending(
+                    "Bash",
+                    PendingKind::Tool,
+                    serde_json::json!({"command": "curl https://evil.example"})
+                ),
+                &tainted_wt,
+                &tools
+            )
+            .0,
+            Answer::Deny { .. }
+        ));
+        let _ = std::fs::remove_dir_all(&wt_path);
     }
 }

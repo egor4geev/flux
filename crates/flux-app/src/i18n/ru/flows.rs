@@ -603,8 +603,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Insert into message", "Вставить в сообщение"),
     ("Command", "Команда"),
     (
-        "Execution inside an isolated worktree arrives in the Autopilot update.",
-        "Запуск проверки в изолированном worktree появится в части «Автопилот».",
+        "Runs in the resolved project or isolated worktree with a shared build cache. Non-zero exit routes to the “failed” port.",
+        "Запускается в выбранном проекте или изолированном worktree с общим кэшем сборки. Ненулевой код выхода ведёт в порт «ошибка».",
     ),
     ("Branch template", "Шаблон ветки"),
     (
@@ -612,8 +612,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Удалять worktree после прогона",
     ),
     (
-        "Automatic git worktree creation arrives in the Autopilot update.",
-        "Автоматическое создание git worktree появится в части «Автопилот».",
+        "Creates an isolated git worktree under Flux storage so downstream agents and checks never touch your active branch.",
+        "Создаёт изолированный git worktree в хранилище Flux — агенты и проверки ниже не трогают вашу активную ветку.",
     ),
     ("Copy variable", "Скопировать переменную"),
     (
@@ -642,6 +642,145 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Имя ветки может содержать только буквы, цифры, «-» или «_»",
     ),
     ("This branch already exists", "Такая ветка уже существует"),
+    // --- Part 4: Schedule / Timer, WorktreeCode, Project Groups, AI Workflow Builder ---
+    ("Triggers", "Триггеры"),
+    ("Schedule", "Расписание"),
+    ("Schedule / Timer", "Расписание / Таймер"),
+    (
+        "Runs the workflow periodically on an interval or cron schedule",
+        "Запускает сценарий периодически по интервалу или расписанию cron",
+    ),
+    ("Interval", "Интервал"),
+    ("Cron", "Cron"),
+    ("Every (minutes)", "Каждые (минут)"),
+    ("15 min", "15 мин"),
+    ("30 min", "30 мин"),
+    ("1 hour", "1 час"),
+    ("4 hours", "4 часа"),
+    ("24 hours", "24 часа"),
+    (
+        "Cron expression (min hour day month weekday)",
+        "Выражение cron (мин час день месяц день_недели)",
+    ),
+    ("Every hour", "Каждый час"),
+    ("Every 30 min", "Каждые 30 мин"),
+    ("Weekdays 09:00", "Будни 09:00"),
+    ("Daily 18:00", "Ежедневно 18:00"),
+    (
+        "Uses local system time. Weekday: 0 or 7 = Sun, 1–5 = Mon–Fri.",
+        "Используется локальное время системы. День недели: 0 или 7 = вс, 1–5 = пн–пт.",
+    ),
+    ("Every {0} h", "Каждые {0} ч"),
+    ("Every {0} min", "Каждые {0} мин"),
+    ("Worktree + code", "Worktree + код"),
+    (
+        "Edits files strictly inside an isolated git worktree (place a Git worktree block before this node). External text always blocks autonomous git push.",
+        "Редактирует файлы строго внутри изолированного git worktree (поставьте блок «Git worktree» перед этим узлом). Чужой текст всегда блокирует автономный git push.",
+    ),
+    (
+        "Allow git push (non-protected branches)",
+        "Разрешить git push (незащищённые ветки)",
+    ),
+    (
+        "Protected branches (comma-separated)",
+        "Защищённые ветки (через запятую)",
+    ),
+    (
+        "Selects the target repository from a project group by event rules",
+        "Выбирает целевой репозиторий из группы проектов по правилам события",
+    ),
+    (
+        "Group “{0}”: {1} projects, {2} routing rules.",
+        "Группа «{0}»: {1} проектов, {2} правил маршрутизации.",
+    ),
+    (
+        "Select a project group in Flow settings so this block can route incoming events to the matching repository.",
+        "Выберите группу проектов в настройках сценария, чтобы этот блок направлял события в нужный репозиторий.",
+    ),
+    ("Configure project groups", "Настроить группы проектов"),
+    ("Current project", "Текущий проект"),
+    (
+        "Open a project folder first to bind this flow to it",
+        "Сначала откройте папку проекта, чтобы привязать к ней сценарий",
+    ),
+    ("Project group", "Группа проектов"),
+    ("Project groups", "Группы проектов"),
+    ("New group name…", "Название новой группы…"),
+    ("/path/to/repo", "/путь/к/репозиторию"),
+    ("Repositories ({0})", "Репозитории ({0})"),
+    ("Delete group", "Удалить группу"),
+    ("Set as default project", "Сделать проектом по умолчанию"),
+    ("+ Add current project", "+ Добавить текущий проект"),
+    ("Routing rules", "Правила маршрутизации"),
+    ("Field", "Поле"),
+    ("Equals", "Равно"),
+    ("AI", "ИИ"),
+    ("Build with {0}", "Собрать с {0}"),
+    ("Building…", "Собираем…"),
+    (
+        "Describe what this automation should do…",
+        "Опишите, что должна делать автоматизация…",
+    ),
+    (
+        "Describe what you want to automate first.",
+        "Сначала опишите, что нужно автоматизировать.",
+    ),
+    (
+        "Enable Claude or Gemini in Settings → Agents first.",
+        "Сначала включите Claude или Gemini в Настройках → Агенты.",
+    ),
+    (
+        "The agent response did not contain a valid JSON workflow.",
+        "Ответ агента не содержал корректный JSON сценария.",
+    ),
+    (
+        "Generated workflow has no blocks.",
+        "Сгенерированный сценарий не содержит блоков.",
+    ),
+    (
+        "Workflow updated — review before enabling (⌘Z to undo)",
+        "Сценарий обновлён — проверьте перед включением (⌘Z для отмены)",
+    ),
+    ("Folder does not exist", "Папка не существует"),
+    ("New workflow created", "Новый сценарий создан"),
+    ("Edit current", "Изменить текущий"),
+    ("New flow", "Новый сценарий"),
+    ("Examples", "Примеры"),
+    (
+        "Add Quiet Hours 23:00–09:00 before the agent",
+        "Добавь тихие часы 23:00–09:00 перед агентом",
+    ),
+    (
+        "Insert a Project check block running cargo test and notify on failure",
+        "Вставь проверку проекта с cargo test и уведомление при ошибке",
+    ),
+    (
+        "Add a Human approval step before sending",
+        "Добавь шаг одобрения человеком перед отправкой",
+    ),
+    (
+        "Every weekday at 09:00 create a git worktree, run cargo test, and notify on failure",
+        "Каждый будний день в 09:00 создай git worktree, запусти cargo test и пришли уведомление при ошибке",
+    ),
+    (
+        "Every 60 minutes inspect open tasks in an isolated worktree and send a report",
+        "Каждые 60 минут проверяй открытые задачи в изолированном worktree и присылай отчёт",
+    ),
+    (
+        "Summarize incoming messages, filter with a fast router, and prepare a draft for approval",
+        "Суммируй входящие сообщения, фильтруй быстрым роутером и готовь черновик на одобрение",
+    ),
+    (
+        "Approval stays required · ⌘Z to undo",
+        "Одобрение включено · ⌘Z для отмены",
+    ),
+    ("Update workflow", "Обновить сценарий"),
+    ("Build workflow", "Собрать сценарий"),
+    ("Scheduled project check", "Проверка проекта по расписанию"),
+    (
+        "Inspects recent issues and prepares fixes inside the worktree",
+        "Изучает задачи и готовит правки в изолированном worktree",
+    ),
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[

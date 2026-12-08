@@ -20,6 +20,7 @@ pub mod model;
 pub mod ports;
 pub mod queue;
 pub mod quota;
+pub mod schedule;
 pub mod security;
 pub mod storage;
 pub mod template;
@@ -45,6 +46,10 @@ pub use ports::{
 };
 pub use queue::{DigestEntry, PausedCheckpoint, QueuedEvent};
 pub use quota::ResourceBudgets;
+pub use schedule::{
+    CronExpr, TIMER_CRON_TRIGGER, TIMER_INTERVAL_TRIGGER, TIMER_PLUGIN_ID, interval_period_secs,
+    next_timer_fire, validate_timer_settings,
+};
 pub use security::{
     ApprovalDecision, ApprovalReason, EffectiveAgentPolicy, RunSecurityContext,
     evaluate_agent_write_tool_call, evaluate_outbound_write, is_git_push_allowed,

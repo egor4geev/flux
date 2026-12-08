@@ -17,6 +17,8 @@
 //! - When `max_per_flow` is reached, the evicted oldest entry is returned to the caller so the
 //!   engine moves it to the digest instead of silently losing work.
 
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -55,6 +57,12 @@ pub struct PausedCheckpoint {
     /// True once at least one external/agent step ran before the pause (so re-running from the
     /// trigger would duplicate work or side effects).
     pub has_prior_steps: bool,
+    /// Active project/worktree directory resolved before the pause (preserved across resume).
+    #[serde(default)]
+    pub resolved_project: Option<PathBuf>,
+    /// Temporary worktrees `(repo_root, worktree_path, cleanup_on_finish)` created earlier in this run.
+    #[serde(default)]
+    pub active_worktrees: Vec<(PathBuf, PathBuf, bool)>,
 }
 
 /// One coalesced entry (or mid-run checkpoint) waiting in the pause queue.
@@ -278,8 +286,19 @@ impl PausedQueue {
     }
 
     /// Removes all queued entries belonging to `flow_id`.
-    pub fn remove_flow(&mut self, flow_id: &FlowId) {
-        self.items.retain(|i| &i.flow_id != flow_id);
+    /// Removes and returns all queued items belonging to `flow_id`.
+    pub fn remove_flow(&mut self, flow_id: &FlowId) -> Vec<QueuedEvent> {
+        let mut removed = Vec::new();
+        let mut kept = Vec::with_capacity(self.items.len());
+        for item in self.items.drain(..) {
+            if &item.flow_id == flow_id {
+                removed.push(item);
+            } else {
+                kept.push(item);
+            }
+        }
+        self.items = kept;
+        removed
     }
 
     /// Earliest future unix timestamp when any enabled queued item either becomes eligible for

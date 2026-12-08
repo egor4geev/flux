@@ -11,6 +11,7 @@
 //!   plugin tool/trigger JSON-schema parameters, live Data (I/O), and Duplicate / Delete actions.
 //! - Per-flow Undo/Redo (`⌘Z` / `⇧⌘Z`), grounded bottom Pulse ("Пульт"), and floating dock.
 
+mod ai_builder;
 mod canvas_view;
 mod catalog;
 mod geometry;
@@ -21,6 +22,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(feature = "scenario")]
 use std::time::SystemTime;
 use std::time::{Duration, Instant};
@@ -28,8 +31,9 @@ use std::time::{Duration, Instant};
 use flux_flow::model::DEFAULT_STALE_AFTER_SECS;
 use flux_flow::{
     AgentCandidate, AgentSelection, ApprovalMode, ApprovalResolution, Condition, EdgeId, Flow,
-    FlowId, FluxOpConfig, NodeId, NodeKind, PausePolicy, QuietHours, RunId, RunStatus,
-    SandboxProfile,
+    FlowId, FlowScope, FluxOpConfig, NodeId, NodeKind, PausePolicy, ProjectEntry, ProjectGroup,
+    ProjectRouteRule, QuietHours, RunId, RunStatus, SandboxProfile, TIMER_CRON_TRIGGER,
+    TIMER_PLUGIN_ID,
 };
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable, FontWeight,
@@ -38,6 +42,10 @@ use gpui::{
 };
 use serde_json::{Map, Value};
 
+use self::ai_builder::{
+    AiBuilderMode, build_ai_flow_prompt, builder_agent_short_name,
+    collect_available_catalog_summary, default_builder_factory, parse_and_sanitize_ai_flow,
+};
 use self::catalog::{
     CatalogItem, SchemaValueKind, collect_block_catalog, load_tool_schema_properties,
     load_trigger_schema_properties, plugin_display_name,
@@ -556,9 +564,19 @@ pub struct FlowsView {
     picker_scroll_handle: ScrollHandle,
     picker_needs_scroll: Cell<bool>,
     picker_search_input: Entity<TextInput>,
+    // AI Workflow Builder modal state ("Build with Claude / Gemini")
+    ai_builder_open: bool,
+    ai_builder_mode: AiBuilderMode,
+    ai_builder_input: Entity<TextInput>,
+    ai_builder_task: Option<Task<()>>,
+    ai_builder_stop: Option<Arc<AtomicBool>>,
+    ai_builder_error: Option<String>,
+    ai_builder_wait_gen: u64,
+    needs_canvas_focus: bool,
     catalog_cache: RefCell<Option<CatalogCacheEntry>>,
     // Shared & per-node Inspector inputs (bound strictly to `selected_node` / Flow Settings).
     name_input: Entity<TextInput>,
+    form_scope: FlowScope,
     node_title_input: Entity<TextInput>,
     blocks_search_input: Entity<TextInput>,
     dry_run_input: Entity<TextInput>,
@@ -572,6 +590,8 @@ pub struct FlowsView {
     trigger_params: Vec<ParamEditorField>,
     trigger_last_focused_param: Option<usize>,
     trigger_settings_json_input: Entity<TextInput>,
+    timer_interval_input: Entity<TextInput>,
+    timer_cron_input: Entity<TextInput>,
     // Guard & Condition inspector fields
     cooldown_input: Entity<TextInput>,
     streak_input: Entity<TextInput>,
@@ -590,12 +610,20 @@ pub struct FlowsView {
     prompt_input: Entity<PromptInput>,
     form_agent_selection: AgentSelection,
     form_sandbox: SandboxProfile,
+    form_allow_git_push: bool,
+    agent_protected_branches_input: Entity<TextInput>,
     agent_max_turns_input: Entity<TextInput>,
     agent_timeout_input: Entity<TextInput>,
     form_reuse_session: bool,
     form_branches: Vec<String>,
     form_default_port: String,
     branch_add_input: Entity<TextInput>,
+    // Project Groups editor inputs (Flow Settings)
+    group_name_input: Entity<TextInput>,
+    group_project_path_input: Entity<TextInput>,
+    group_rule_field_input: Entity<TextInput>,
+    group_rule_equals_input: Entity<TextInput>,
+    group_rule_target_project: Option<String>,
     // Approval inspector fields
     form_approval_mode: ApprovalMode,
     approval_title_input: Entity<TextInput>,
@@ -630,6 +658,8 @@ impl FlowsView {
         let node_title_input = cx.new(|cx| TextInput::new(tr("Block title"), cx));
         let blocks_search_input = cx.new(|cx| TextInput::new(tr("Search blocks…"), cx));
         let picker_search_input = cx.new(|cx| TextInput::new(tr("Search blocks…"), cx));
+        let ai_builder_input =
+            cx.new(|cx| TextInput::new(tr("Describe what this automation should do…"), cx));
         let prompt_input = cx.new(|cx| PromptInput::new(tr("Instructions for the agent…"), cx));
         let cooldown_input = cx.new(|cx| TextInput::new("60", cx));
         let streak_input = cx.new(|cx| TextInput::new("3", cx));
@@ -644,9 +674,16 @@ impl FlowsView {
         let trigger_stale_mins_input = cx.new(|cx| TextInput::new("30", cx));
         let trigger_coalesce_input = cx.new(|cx| TextInput::new("chat", cx));
         let trigger_settings_json_input = cx.new(|cx| TextInput::new("{}", cx));
+        let timer_interval_input = cx.new(|cx| TextInput::new("60", cx));
+        let timer_cron_input = cx.new(|cx| TextInput::new("0 9 * * 1-5", cx));
+        let agent_protected_branches_input = cx.new(|cx| TextInput::new("main, master", cx));
         let agent_max_turns_input = cx.new(|cx| TextInput::new("6", cx));
         let agent_timeout_input = cx.new(|cx| TextInput::new("180", cx));
         let branch_add_input = cx.new(|cx| TextInput::new(tr("New branch name…"), cx));
+        let group_name_input = cx.new(|cx| TextInput::new(tr("New group name…"), cx));
+        let group_project_path_input = cx.new(|cx| TextInput::new(tr("/path/to/repo"), cx));
+        let group_rule_field_input = cx.new(|cx| TextInput::new("queue", cx));
+        let group_rule_equals_input = cx.new(|cx| TextInput::new("BACKEND", cx));
         let approval_title_input = cx.new(|cx| TextInput::new(tr("Card title"), cx));
         let approval_channel_input = cx.new(|cx| TextInput::new("{{trigger.chat_title}}", cx));
         let approval_target_input = cx.new(|cx| TextInput::new("{{trigger.chat}}", cx));
@@ -669,6 +706,9 @@ impl FlowsView {
             &trigger_stale_mins_input,
             &trigger_coalesce_input,
             &trigger_settings_json_input,
+            &timer_interval_input,
+            &timer_cron_input,
+            &agent_protected_branches_input,
             &agent_max_turns_input,
             &agent_timeout_input,
             &approval_title_input,
@@ -753,8 +793,17 @@ impl FlowsView {
             picker_scroll_handle: ScrollHandle::new(),
             picker_needs_scroll: Cell::new(false),
             picker_search_input,
+            ai_builder_open: false,
+            ai_builder_mode: AiBuilderMode::CreateNew,
+            ai_builder_input,
+            ai_builder_task: None,
+            ai_builder_stop: None,
+            ai_builder_error: None,
+            ai_builder_wait_gen: 0,
+            needs_canvas_focus: false,
             catalog_cache: RefCell::new(None),
             name_input,
+            form_scope: FlowScope::Global,
             node_title_input,
             blocks_search_input,
             dry_run_input,
@@ -767,6 +816,8 @@ impl FlowsView {
             trigger_params: Vec::new(),
             trigger_last_focused_param: None,
             trigger_settings_json_input,
+            timer_interval_input,
+            timer_cron_input,
             cooldown_input,
             streak_input,
             allow_targets_input,
@@ -782,12 +833,19 @@ impl FlowsView {
             prompt_input,
             form_agent_selection: AgentSelection::FromRouter,
             form_sandbox: SandboxProfile::ReadOnly,
+            form_allow_git_push: false,
+            agent_protected_branches_input,
             agent_max_turns_input,
             agent_timeout_input,
             form_reuse_session: true,
             form_branches: Vec::new(),
             form_default_port: String::from("done"),
             branch_add_input,
+            group_name_input,
+            group_project_path_input,
+            group_rule_field_input,
+            group_rule_equals_input,
+            group_rule_target_project: None,
             form_approval_mode: ApprovalMode::RequireApproval,
             approval_title_input,
             approval_channel_input,
@@ -827,6 +885,7 @@ impl FlowsView {
             &self.node_title_input,
             &self.blocks_search_input,
             &self.picker_search_input,
+            &self.ai_builder_input,
             &self.dry_run_input,
             &self.cooldown_input,
             &self.streak_input,
@@ -838,9 +897,16 @@ impl FlowsView {
             &self.trigger_stale_mins_input,
             &self.trigger_coalesce_input,
             &self.trigger_settings_json_input,
+            &self.timer_interval_input,
+            &self.timer_cron_input,
+            &self.agent_protected_branches_input,
             &self.agent_max_turns_input,
             &self.agent_timeout_input,
             &self.branch_add_input,
+            &self.group_name_input,
+            &self.group_project_path_input,
+            &self.group_rule_field_input,
+            &self.group_rule_equals_input,
             &self.approval_title_input,
             &self.approval_channel_input,
             &self.approval_target_input,
@@ -1063,6 +1129,33 @@ impl FlowsView {
         );
         self.camera.zoom_around(center, zoom);
         cx.notify();
+    }
+
+    #[cfg(feature = "scenario")]
+    pub fn scenario_open_ai_builder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_ai_builder(window, cx);
+    }
+
+    #[cfg(feature = "scenario")]
+    pub fn scenario_run_ai_builder(&mut self, prompt: &str, cx: &mut Context<Self>) {
+        self.ai_builder_input
+            .update(cx, |inp, cx| inp.set_text(prompt, cx));
+        self.submit_ai_builder(cx);
+    }
+
+    #[cfg(feature = "scenario")]
+    pub fn scenario_close_ai_builder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_ai_builder(window, cx);
+    }
+
+    #[cfg(feature = "scenario")]
+    pub fn scenario_open_flow_settings(&mut self, cx: &mut Context<Self>) {
+        self.open_flow_settings(cx);
+    }
+
+    #[cfg(feature = "scenario")]
+    pub fn scenario_create_project_group(&mut self, name: &str, cx: &mut Context<Self>) {
+        self.create_project_group(name, cx);
     }
 
     // --- State synchronization, Undo/Redo, and Graph Editing Actions ---
@@ -1460,6 +1553,248 @@ impl FlowsView {
         cx.notify();
     }
 
+    // --- AI Workflow Builder ("Build with Claude / Gemini") ---
+
+    pub(super) fn open_ai_builder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.picker_open = false;
+        self.picker_insert_edge = None;
+        let has_nodes = self.current_flow(cx).is_some_and(|f| !f.nodes.is_empty());
+        self.ai_builder_mode = if has_nodes {
+            AiBuilderMode::EditCurrent
+        } else {
+            AiBuilderMode::CreateNew
+        };
+        self.ai_builder_error = None;
+        self.ai_builder_open = true;
+        let handle = self.ai_builder_input.focus_handle(cx);
+        window.focus(&handle);
+        cx.notify();
+    }
+
+    pub(super) fn close_ai_builder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.ai_builder_open {
+            return;
+        }
+        self.cancel_ai_builder(cx);
+        self.ai_builder_open = false;
+        self.ai_builder_error = None;
+        window.focus(&self.focus_handle);
+        cx.notify();
+    }
+
+    pub(super) fn cancel_ai_builder(&mut self, cx: &mut Context<Self>) {
+        self.ai_builder_wait_gen = self.ai_builder_wait_gen.wrapping_add(1);
+        self.ai_builder_task = None;
+        if let Some(stop) = self.ai_builder_stop.take() {
+            stop.store(true, Ordering::Relaxed);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn submit_ai_builder(&mut self, cx: &mut Context<Self>) {
+        if self.ai_builder_task.is_some() {
+            return;
+        }
+        let instruction = self.ai_builder_input.read(cx).text().trim().to_string();
+        if instruction.is_empty() {
+            self.ai_builder_error =
+                Some(tr("Describe what you want to automate first.").to_string());
+            cx.notify();
+            return;
+        }
+        if self.dirty {
+            self.save_current(false, cx);
+        }
+        self.ai_builder_error = None;
+
+        let mode = self.ai_builder_mode;
+        let base_flow = (mode == AiBuilderMode::EditCurrent)
+            .then(|| self.current_flow(cx))
+            .flatten();
+        let existing_ids: Vec<FlowId> = self
+            .model(cx)
+            .map(|m| {
+                m.read(cx)
+                    .snapshot()
+                    .flows
+                    .iter()
+                    .map(|f| f.id.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let default_project = self.project_root.clone();
+
+        // Deterministic offline path for headless UI scenarios (`FLUX_FLOW_FAKE_AGENT=1`).
+        #[cfg(feature = "scenario")]
+        if std::env::var("FLUX_FLOW_FAKE_AGENT").as_deref() == Ok("1") {
+            let built = ai_builder::fake_ai_build_flow(
+                &instruction,
+                mode,
+                base_flow.as_ref(),
+                &existing_ids,
+                default_project.as_deref(),
+            );
+            self.apply_ai_built_flow(built, mode, cx);
+            return;
+        }
+
+        let Some(factory) = default_builder_factory(cx) else {
+            self.ai_builder_error =
+                Some(tr("Enable Claude or Gemini in Settings → Agents first.").to_string());
+            cx.notify();
+            return;
+        };
+        let agent_id = factory.descriptor().id.as_str().to_string();
+        let agent_name = builder_agent_short_name(cx);
+        match crate::region_guard::gate_for(&agent_id, true, cx) {
+            crate::region_guard::Gate::Go => {}
+            crate::region_guard::Gate::Wait => {
+                self.ai_builder_wait_gen = self.ai_builder_wait_gen.wrapping_add(1);
+                let expected_gen = self.ai_builder_wait_gen;
+                let this = cx.weak_entity();
+                let wait_name = agent_name.clone();
+                crate::region_guard::wait_for(&agent_id, cx, move |outcome, cx| {
+                    this.update(cx, |this, cx| {
+                        if this.ai_builder_wait_gen != expected_gen || !this.ai_builder_open {
+                            return;
+                        }
+                        match outcome {
+                            Ok(()) => this.submit_ai_builder(cx),
+                            Err(refusal) => {
+                                this.ai_builder_error = Some(refusal.message_for(&wait_name));
+                                cx.notify();
+                            }
+                        }
+                    })
+                    .ok();
+                });
+                return;
+            }
+            crate::region_guard::Gate::Refuse(refusal) => {
+                self.ai_builder_error = Some(refusal.message_for(&agent_name));
+                cx.notify();
+                return;
+            }
+        }
+        let cfg_probe = crate::settings::agent_config(&agent_id, cx);
+        let agent_ready = cx
+            .try_global::<crate::claude::ReadyAgents>()
+            .is_some_and(|r| r.contains(&agent_id))
+            || crate::claude::cached_agent_state(&agent_id, cfg_probe.path.as_deref())
+                .is_some_and(|s| matches!(s.cli, crate::claude::CliState::Ready { .. }));
+        if !agent_ready {
+            self.ai_builder_error = Some(trf("{0} isn't ready", &[&agent_name]));
+            cx.notify();
+            return;
+        }
+
+        let mut agent_settings = crate::agent_registry::agent_settings(&agent_id, cx);
+        agent_settings.extra_args.clear();
+        let catalog_summary = collect_available_catalog_summary(cx);
+        let enabled_agents: Vec<String> = crate::agent_registry::enabled_factories(cx)
+            .into_iter()
+            .map(|f| f.descriptor().id.as_str().to_string())
+            .collect();
+        let project_groups = self.project_groups(cx);
+        let prompt = build_ai_flow_prompt(
+            &instruction,
+            mode,
+            base_flow.as_ref(),
+            &catalog_summary,
+            &enabled_agents,
+            &project_groups,
+            default_project.as_deref(),
+        );
+        let cwd = default_project
+            .clone()
+            .filter(|p| p.is_dir())
+            .unwrap_or_else(std::env::temp_dir);
+        let stop = crate::region_guard::stop_flag_for(&agent_id, cx);
+        self.ai_builder_stop = Some(Arc::clone(&stop));
+        let expected_target_flow = base_flow.as_ref().map(|f| f.id.clone());
+
+        self.ai_builder_task = Some(cx.spawn(async move |this, cx| {
+            let answer = cx
+                .background_spawn(async move {
+                    factory.ask(&agent_settings, &cwd, &prompt, None, &stop)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.ai_builder_task = None;
+                this.ai_builder_stop = None;
+                if mode == AiBuilderMode::EditCurrent
+                    && expected_target_flow.is_some()
+                    && this.selected_flow != expected_target_flow
+                {
+                    return;
+                }
+                if let Some(refusal) = crate::region_guard::verdict_for(&agent_id, cx).refusal()
+                    && matches!(answer, Err(flux_agent::AgentError::Stopped))
+                {
+                    this.ai_builder_error = Some(refusal.message_for(&agent_name));
+                    cx.notify();
+                    return;
+                }
+                match answer {
+                    Ok(raw) => match parse_and_sanitize_ai_flow(
+                        &raw,
+                        mode,
+                        base_flow.as_ref(),
+                        &existing_ids,
+                        default_project.as_deref(),
+                    ) {
+                        Ok(built) => this.apply_ai_built_flow(built, mode, cx),
+                        Err(err) => {
+                            this.ai_builder_error = Some(err);
+                            cx.notify();
+                        }
+                    },
+                    Err(flux_agent::AgentError::Stopped) => {
+                        cx.notify();
+                    }
+                    Err(err) => {
+                        this.ai_builder_error = Some(err.to_string());
+                        cx.notify();
+                    }
+                }
+            });
+        }));
+        cx.notify();
+    }
+
+    fn apply_ai_built_flow(&mut self, built: Flow, mode: AiBuilderMode, cx: &mut Context<Self>) {
+        self.ai_builder_open = false;
+        self.ai_builder_error = None;
+        self.needs_canvas_focus = true;
+        self.ai_builder_input
+            .update(cx, |inp, cx| inp.set_text("", cx));
+
+        if mode == AiBuilderMode::EditCurrent && self.current_flow(cx).is_some() {
+            let edited = built.clone();
+            let ok = self.mutate_current_flow(cx, move |flow| {
+                *flow = edited;
+                true
+            });
+            if ok {
+                self.selected_node = None;
+                self.inspector_open = false;
+                self.load_flow_header(&built, cx);
+                self.fit_view(cx);
+                self.show_notice(
+                    tr("Workflow updated — review before enabling (⌘Z to undo)"),
+                    false,
+                    cx,
+                );
+            }
+        } else if let Some(model) = self.model(cx) {
+            let id = built.id.clone();
+            model.update(cx, |m, cx| m.save_flow(built, cx));
+            self.select_flow(id, cx);
+            self.fit_view(cx);
+            self.show_notice(tr("New workflow created"), false, cx);
+        }
+    }
+
     fn filtered_picker_ids(&self, cx: &App) -> Vec<String> {
         let ui = Theme::ui(cx);
         let inserting_wire = self.picker_insert_edge.is_some();
@@ -1649,6 +1984,7 @@ impl FlowsView {
         if self.selected_flow.as_ref() == Some(&id) {
             return;
         }
+        self.cancel_ai_builder(cx);
         if self.dirty {
             self.save_current(false, cx);
         }
@@ -1822,6 +2158,7 @@ impl FlowsView {
         self.loading_form = true;
         self.loaded_flow = Some(flow.id.clone());
         self.autonomy_revoked_notice = false;
+        self.form_scope = flow.scope.clone();
         self.name_input
             .update(cx, |input, cx| input.set_text(&flow.name, cx));
         self.form_approval_mode = if flow.is_full_autonomy_valid() {
@@ -1843,6 +2180,7 @@ impl FlowsView {
             return;
         };
         self.loading_form = true;
+        self.form_scope = flow.scope.clone();
         self.name_input
             .update(cx, |i, cx| i.set_text(&flow.name, cx));
         self.node_title_input
@@ -1867,11 +2205,31 @@ impl FlowsView {
                     .update(cx, |i, cx| i.set_text(&coalesce, cx));
                 self.trigger_settings_json_input
                     .update(cx, |i, cx| i.set_text(&settings_json, cx));
-                self.trigger_params = self.build_schema_param_editors(
-                    load_trigger_schema_properties(&cfg.plugin_id, &cfg.trigger_id, cx),
-                    &cfg.settings,
-                    cx,
-                );
+                if cfg.plugin_id == TIMER_PLUGIN_ID {
+                    let mins = cfg
+                        .settings
+                        .get("interval_mins")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(60)
+                        .to_string();
+                    let cron = cfg
+                        .settings
+                        .get("cron")
+                        .and_then(Value::as_str)
+                        .unwrap_or("0 9 * * 1-5")
+                        .to_string();
+                    self.timer_interval_input
+                        .update(cx, |i, cx| i.set_text(&mins, cx));
+                    self.timer_cron_input
+                        .update(cx, |i, cx| i.set_text(&cron, cx));
+                    self.trigger_params.clear();
+                } else {
+                    self.trigger_params = self.build_schema_param_editors(
+                        load_trigger_schema_properties(&cfg.plugin_id, &cfg.trigger_id, cx),
+                        &cfg.settings,
+                        cx,
+                    );
+                }
                 self.trigger_last_focused_param = None;
             }
             NodeKind::Guard(cfg) => {
@@ -1912,6 +2270,10 @@ impl FlowsView {
             NodeKind::Agent(cfg) => {
                 self.form_agent_selection = cfg.agent.clone();
                 self.form_sandbox = cfg.sandbox;
+                self.form_allow_git_push = cfg.allow_git_push;
+                let protected = cfg.protected_branches.join(", ");
+                self.agent_protected_branches_input
+                    .update(cx, |i, cx| i.set_text(&protected, cx));
                 self.form_reuse_session = cfg.reuse_session;
                 self.form_branches = cfg.branches.clone();
                 self.form_default_port = cfg.default_port.clone();
@@ -2300,6 +2662,258 @@ impl FlowsView {
         self.on_form_edited(cx);
     }
 
+    // --- Project Groups Helpers (Flow Settings) ---
+
+    pub(super) fn project_groups(&self, cx: &App) -> Vec<ProjectGroup> {
+        self.model(cx)
+            .map(|m| m.read(cx).snapshot().project_groups.clone())
+            .unwrap_or_default()
+    }
+
+    fn mutate_project_groups(
+        &mut self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut Vec<ProjectGroup>),
+    ) {
+        let Some(model) = self.model(cx) else {
+            return;
+        };
+        let mut groups = model.read(cx).snapshot().project_groups.clone();
+        f(&mut groups);
+        model.update(cx, |m, cx| m.set_project_groups(groups, cx));
+        cx.notify();
+    }
+
+    pub(super) fn create_project_group(&mut self, raw_name: &str, cx: &mut Context<Self>) {
+        let name = raw_name.trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        let slug: String = name
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    c.to_ascii_lowercase()
+                } else {
+                    '-'
+                }
+            })
+            .collect::<String>()
+            .trim_matches('-')
+            .to_string();
+        let base_id = if slug.is_empty() {
+            "group".to_string()
+        } else {
+            slug
+        };
+        let existing = self.project_groups(cx);
+        let mut id = base_id.clone();
+        let mut n = 2usize;
+        while existing.iter().any(|g| g.id == id) {
+            id = format!("{base_id}-{n}");
+            n += 1;
+        }
+        let initial_projects = self
+            .project_root
+            .as_ref()
+            .map(|path| {
+                let pname = path
+                    .file_name()
+                    .map(|f| f.to_string_lossy().into_owned())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "project".to_string());
+                vec![ProjectEntry {
+                    id: pname.to_ascii_lowercase(),
+                    name: pname,
+                    path: path.clone(),
+                }]
+            })
+            .unwrap_or_default();
+        let default_project = initial_projects.first().map(|p| p.id.clone());
+        let created_id = id.clone();
+        self.mutate_project_groups(cx, move |groups| {
+            groups.push(ProjectGroup {
+                id,
+                name,
+                projects: initial_projects,
+                rules: Vec::new(),
+                default_project,
+            });
+        });
+        self.group_name_input.update(cx, |i, cx| i.set_text("", cx));
+        self.form_scope = FlowScope::ProjectGroup {
+            group_id: created_id,
+        };
+        self.on_form_edited(cx);
+    }
+
+    pub(super) fn delete_project_group(&mut self, group_id: &str, cx: &mut Context<Self>) {
+        let gid = group_id.to_string();
+        self.mutate_project_groups(cx, move |groups| {
+            groups.retain(|g| g.id != gid);
+        });
+        if matches!(&self.form_scope, FlowScope::ProjectGroup { group_id: cur } if cur == group_id)
+        {
+            self.form_scope = FlowScope::Global;
+            self.on_form_edited(cx);
+        }
+    }
+
+    pub(super) fn add_project_to_group(
+        &mut self,
+        group_id: &str,
+        raw_path: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let trimmed = raw_path.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let path = if let Some(rest) = trimmed.strip_prefix("~/")
+            && let Some(home) = flux_platform::paths::home()
+        {
+            home.join(rest)
+        } else {
+            PathBuf::from(trimmed)
+        };
+        if !path.is_dir() {
+            self.show_notice(tr("Folder does not exist"), true, cx);
+            return;
+        }
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| trimmed.to_string());
+        let base_pid: String = name
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    c.to_ascii_lowercase()
+                } else {
+                    '-'
+                }
+            })
+            .collect::<String>()
+            .trim_matches('-')
+            .to_string();
+        let gid = group_id.to_string();
+        self.mutate_project_groups(cx, move |groups| {
+            if let Some(group) = groups.iter_mut().find(|g| g.id == gid) {
+                if group.projects.iter().any(|p| p.path == path) {
+                    return;
+                }
+                let base = if base_pid.is_empty() {
+                    "repo".to_string()
+                } else {
+                    base_pid
+                };
+                let mut pid = base.clone();
+                let mut n = 2usize;
+                while group.projects.iter().any(|p| p.id == pid) {
+                    pid = format!("{base}-{n}");
+                    n += 1;
+                }
+                if group.default_project.is_none() {
+                    group.default_project = Some(pid.clone());
+                }
+                group.projects.push(ProjectEntry {
+                    id: pid,
+                    name,
+                    path,
+                });
+            }
+        });
+        self.group_project_path_input
+            .update(cx, |i, cx| i.set_text("", cx));
+    }
+
+    pub(super) fn remove_project_from_group(
+        &mut self,
+        group_id: &str,
+        project_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let gid = group_id.to_string();
+        let pid = project_id.to_string();
+        self.mutate_project_groups(cx, move |groups| {
+            if let Some(group) = groups.iter_mut().find(|g| g.id == gid) {
+                group.projects.retain(|p| p.id != pid);
+                group.rules.retain(|r| r.project_id != pid);
+                if group.default_project.as_deref() == Some(pid.as_str()) {
+                    group.default_project = group.projects.first().map(|p| p.id.clone());
+                }
+            }
+        });
+    }
+
+    pub(super) fn set_group_default_project(
+        &mut self,
+        group_id: &str,
+        project_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let gid = group_id.to_string();
+        let pid = project_id.to_string();
+        self.mutate_project_groups(cx, move |groups| {
+            if let Some(group) = groups.iter_mut().find(|g| g.id == gid) {
+                group.default_project = Some(pid);
+            }
+        });
+    }
+
+    pub(super) fn add_rule_to_group(&mut self, group_id: &str, cx: &mut Context<Self>) {
+        let field = self
+            .group_rule_field_input
+            .read(cx)
+            .text()
+            .trim()
+            .to_string();
+        let equals = self
+            .group_rule_equals_input
+            .read(cx)
+            .text()
+            .trim()
+            .to_string();
+        if field.is_empty() || equals.is_empty() {
+            return;
+        }
+        let target = self.group_rule_target_project.clone();
+        let gid = group_id.to_string();
+        self.mutate_project_groups(cx, move |groups| {
+            if let Some(group) = groups.iter_mut().find(|g| g.id == gid) {
+                let project_id = target
+                    .filter(|t| group.projects.iter().any(|p| &p.id == t))
+                    .or_else(|| group.projects.first().map(|p| p.id.clone()));
+                if let Some(project_id) = project_id {
+                    group.rules.push(ProjectRouteRule {
+                        field,
+                        equals,
+                        project_id,
+                    });
+                }
+            }
+        });
+        self.group_rule_equals_input
+            .update(cx, |i, cx| i.set_text("", cx));
+    }
+
+    pub(super) fn remove_rule_from_group(
+        &mut self,
+        group_id: &str,
+        idx: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let gid = group_id.to_string();
+        self.mutate_project_groups(cx, move |groups| {
+            if let Some(group) = groups.iter_mut().find(|g| g.id == gid)
+                && idx < group.rules.len()
+            {
+                group.rules.remove(idx);
+            }
+        });
+    }
+
     pub(super) fn on_form_edited(&mut self, cx: &mut Context<Self>) {
         if self.loading_form {
             return;
@@ -2325,6 +2939,7 @@ impl FlowsView {
         if !name.is_empty() {
             flow.name = name;
         }
+        flow.scope = self.form_scope.clone();
 
         struct AgentBranchChange {
             node_id: NodeId,
@@ -2366,7 +2981,22 @@ impl FlowsView {
                         .trim()
                         .to_string();
                     cfg.coalesce_key_path = (!coal.is_empty()).then_some(coal);
-                    if !self.trigger_params.is_empty() {
+                    if cfg.plugin_id == TIMER_PLUGIN_ID {
+                        if cfg.trigger_id == TIMER_CRON_TRIGGER {
+                            let expr = self.timer_cron_input.read(cx).text().trim().to_string();
+                            cfg.settings = serde_json::json!({ "cron": expr });
+                        } else {
+                            let mins = self
+                                .timer_interval_input
+                                .read(cx)
+                                .text()
+                                .trim()
+                                .parse::<u64>()
+                                .unwrap_or(60)
+                                .clamp(1, 10_080);
+                            cfg.settings = serde_json::json!({ "interval_mins": mins });
+                        }
+                    } else if !self.trigger_params.is_empty() {
                         cfg.settings = collect_params_json(&self.trigger_params, cx);
                     } else {
                         let raw = self.trigger_settings_json_input.read(cx).text();
@@ -2414,6 +3044,12 @@ impl FlowsView {
                     cfg.prompt = self.prompt_input.read(cx).text();
                     cfg.agent = self.form_agent_selection.clone();
                     cfg.sandbox = self.form_sandbox;
+                    cfg.allow_git_push =
+                        cfg.sandbox == SandboxProfile::WorktreeCode && self.form_allow_git_push;
+                    let protected = split_csv(&self.agent_protected_branches_input.read(cx).text());
+                    if !protected.is_empty() {
+                        cfg.protected_branches = protected;
+                    }
                     cfg.reuse_session = self.form_reuse_session;
                     if let Ok(turns) = self
                         .agent_max_turns_input
@@ -2925,6 +3561,10 @@ impl FlowsView {
 impl Render for FlowsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
+        if self.needs_canvas_focus {
+            self.needs_canvas_focus = false;
+            window.focus(&self.focus_handle);
+        }
         let style = ui::style(cx);
         let flow = self.current_flow(cx);
         let kill_switch = self
@@ -3015,7 +3655,7 @@ impl Render for FlowsView {
 
         div()
             .id("flows-view")
-            .key_context(if self.picker_open {
+            .key_context(if self.picker_open || self.ai_builder_open {
                 "FlowsPicker"
             } else {
                 "FlowsCanvas"
@@ -3046,7 +3686,9 @@ impl Render for FlowsView {
                 }
             }))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| {
-                if this.picker_open {
+                if this.ai_builder_open {
+                    this.close_ai_builder(window, cx);
+                } else if this.picker_open {
                     this.close_block_picker(window, cx);
                 } else if this.interaction.is_some() {
                     this.interaction = None;
@@ -3074,7 +3716,9 @@ impl Render for FlowsView {
                 }
             }))
             .on_action(cx.listener(|this, _: &PickerConfirm, window, cx| {
-                if this.picker_open {
+                if this.ai_builder_open {
+                    this.submit_ai_builder(cx);
+                } else if this.picker_open {
                     this.confirm_picker_selection(cx);
                     window.focus(&this.focus_handle);
                 }
@@ -3152,7 +3796,9 @@ impl Render for FlowsView {
             ))
             // 8. Centered Block Picker popover (`+ Block` or mid-wire `+`)
             .children(self.render_block_picker(metrics, ui, cx))
-            // 9. Floating drag ghost while dragging a block from the sidebar catalog
+            // 9. Centered AI Workflow Builder modal (`Build with Claude / Gemini`)
+            .children(self.render_ai_builder_modal(metrics, ui, cx))
+            // 10. Floating drag ghost while dragging a block from the sidebar catalog
             .children(self.render_catalog_drag_ghost(ui))
     }
 }
@@ -3171,6 +3817,8 @@ pub(super) fn trigger_label(trigger_id: &str) -> &'static str {
         "summoned" => tr("Summoned"),
         "assigned" => tr("Assigned to me"),
         "board-update" => tr("Board updated"),
+        "interval" => tr("Interval"),
+        "cron" => tr("Cron"),
         _ => tr("Trigger"),
     }
 }
@@ -3181,6 +3829,7 @@ pub(super) fn port_label(port_id: &str) -> String {
         "pass" => tr("pass").to_string(),
         "skip" => tr("skip").to_string(),
         "ok" => tr("quota ok").to_string(),
+        "fail" => tr("failed").to_string(),
         "pause" => tr("paused").to_string(),
         "done" => tr("finished").to_string(),
         "approved" => tr("approved").to_string(),

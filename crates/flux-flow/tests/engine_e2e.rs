@@ -98,6 +98,14 @@ impl Clock for FakeClock {
             (secs % 60) as u8,
         )
     }
+
+    fn local_datetime(&self, unix_secs: u64) -> (i64, u32, u32, u32, u32, u32, u8) {
+        let secs = unix_secs as i64;
+        let (y, m, d, h, min, s) = flux_platform::time::civil(secs);
+        let days = secs.div_euclid(86_400);
+        let dow = (days + 4).rem_euclid(7) as u8;
+        (y, m, d, h, min, s, dow)
+    }
 }
 
 #[derive(Default)]
@@ -456,22 +464,51 @@ impl Notifier for FakeNotifier {
     }
 }
 
+type FluxOpHook = Box<dyn Fn(&FluxOpRequest) -> Result<Value, String> + Send + Sync>;
+
 struct FakeFluxOps {
     calls: Mutex<Vec<FluxOpRequest>>,
+    cleaned_up: Mutex<Vec<(PathBuf, PathBuf)>>,
+    hook: Mutex<Option<Arc<FluxOpHook>>>,
 }
 
 impl FakeFluxOps {
     fn new() -> Self {
         Self {
             calls: Mutex::new(Vec::new()),
+            cleaned_up: Mutex::new(Vec::new()),
+            hook: Mutex::new(None),
         }
+    }
+
+    fn set_hook<F>(&self, f: F)
+    where
+        F: Fn(&FluxOpRequest) -> Result<Value, String> + Send + Sync + 'static,
+    {
+        *self.hook.lock().unwrap() = Some(Arc::new(Box::new(f)));
     }
 }
 
 impl FluxOpsHost for FakeFluxOps {
     fn execute(&self, request: FluxOpRequest) -> Result<Value, String> {
-        self.calls.lock().unwrap().push(request);
+        self.calls.lock().unwrap().push(request.clone());
+        let hook = self.hook.lock().unwrap().clone();
+        if let Some(hook) = hook {
+            return hook(&request);
+        }
         Ok(json!({ "ok": true, "errors": 0 }))
+    }
+
+    fn cleanup_worktree(
+        &self,
+        repo_root: &std::path::Path,
+        worktree_path: &std::path::Path,
+    ) -> Result<(), String> {
+        self.cleaned_up
+            .lock()
+            .unwrap()
+            .push((repo_root.to_path_buf(), worktree_path.to_path_buf()));
+        Ok(())
     }
 }
 
@@ -1176,9 +1213,9 @@ fn pause_queue_coalesces_expires_chats_drops_timers_and_drains_without_bursting_
                     description: String::new(),
                     position: LayoutPoint::default(),
                     kind: NodeKind::Trigger(TriggerConfig {
-                        plugin_id: "flux.timer".into(),
-                        trigger_id: "tick".into(),
-                        settings: Value::Null,
+                        plugin_id: TIMER_PLUGIN_ID.into(),
+                        trigger_id: TIMER_INTERVAL_TRIGGER.into(),
+                        settings: json!({ "interval_mins": 60 }),
                         filter_self: true,
                         stale_after_secs: 1800,
                         coalesce_key_path: None,
@@ -1224,8 +1261,8 @@ fn pause_queue_coalesces_expires_chats_drops_timers_and_drains_without_bursting_
 
         let rt = engine.ingest_event(TriggerEvent {
             event_id: "tick-1".into(),
-            plugin_id: "flux.timer".into(),
-            trigger_id: "tick".into(),
+            plugin_id: TIMER_PLUGIN_ID.into(),
+            trigger_id: TIMER_INTERVAL_TRIGGER.into(),
             created_at_unix: 50_005,
             source: EventSource::System,
             is_self_echo: false,
@@ -3358,4 +3395,319 @@ fn run_io_merges_pre_and_post_approval_steps() {
         ids.contains(&"t1") && ids.contains(&"ag") && ids.contains(&"send_ok"),
         "expected merged pre- and post-approval steps, got {ids:?}"
     );
+}
+
+#[test]
+fn native_timer_interval_and_cron_schedules_fire_and_respect_kill_switch() {
+    // 2026-01-05 08:50:00 UTC (Monday) = 1_767_603_000
+    let start = 1_767_603_000u64;
+    let rig = TestRig::new(start);
+    let engine = rig.open_engine();
+
+    let interval_flow = base_flow(
+        "timer-interval",
+        FlowScope::Global,
+        vec![
+            Node {
+                id: NodeId::from("t1"),
+                title: "Every 15m".into(),
+                description: String::new(),
+                position: LayoutPoint::default(),
+                kind: NodeKind::Trigger(TriggerConfig {
+                    plugin_id: TIMER_PLUGIN_ID.into(),
+                    trigger_id: TIMER_INTERVAL_TRIGGER.into(),
+                    settings: json!({ "interval_mins": 15 }),
+                    filter_self: true,
+                    stale_after_secs: 0,
+                    pause_policy: PausePolicy::DropWhilePaused,
+                    coalesce_key_path: None,
+                    output_port: "out".into(),
+                }),
+            },
+            agent_node(
+                "ag",
+                AgentSelection::Specific {
+                    agent_id: "claude".into(),
+                },
+                SandboxProfile::ReadOnly,
+                false,
+            ),
+        ],
+        vec![edge("e1", "t1", "out", "ag")],
+    );
+
+    let cron_flow = base_flow(
+        "timer-cron",
+        FlowScope::Global,
+        vec![
+            Node {
+                id: NodeId::from("t1"),
+                title: "Weekdays 09:00".into(),
+                description: String::new(),
+                position: LayoutPoint::default(),
+                kind: NodeKind::Trigger(TriggerConfig {
+                    plugin_id: TIMER_PLUGIN_ID.into(),
+                    trigger_id: TIMER_CRON_TRIGGER.into(),
+                    settings: json!({ "cron": "0 9 * * 1-5" }),
+                    filter_self: true,
+                    stale_after_secs: 0,
+                    pause_policy: PausePolicy::DropWhilePaused,
+                    coalesce_key_path: None,
+                    output_port: "out".into(),
+                }),
+            },
+            agent_node(
+                "ag",
+                AgentSelection::Specific {
+                    agent_id: "gemini".into(),
+                },
+                SandboxProfile::ReadOnly,
+                false,
+            ),
+        ],
+        vec![edge("e1", "t1", "out", "ag")],
+    );
+
+    engine.save_flow(interval_flow).unwrap();
+    engine.save_flow(cron_flow).unwrap();
+
+    // Built-in timer triggers must NOT be registered as external plugin subscriptions.
+    assert!(
+        engine.active_trigger_subscriptions().is_empty(),
+        "flux.timer triggers must be handled natively, not subscribed on external plugins"
+    );
+
+    // Earliest wake is 09:00 UTC (10 minutes from 08:50), before the 15-minute interval (09:05).
+    assert_eq!(engine.next_wake_at(), Some(start + 600));
+    assert!(engine.pop_due_timer_events().is_empty());
+
+    // Advance to 09:00 UTC: cron fires, interval not yet due.
+    rig.clock.set(start + 600);
+    let mut due = engine.pop_due_timer_events();
+    assert_eq!(due.len(), 1);
+    let (flow, node_id, cfg, ev) = due.remove(0);
+    assert_eq!(flow.id.as_str(), "timer-cron");
+    assert!(matches!(
+        engine.run_timer_event(flow, node_id, cfg, ev),
+        IngestOutcome::Started(_)
+    ));
+    assert_eq!(rig.runner.call_count(), 1);
+
+    // Advance to 09:05 UTC: 15-minute interval fires.
+    rig.clock.set(start + 900);
+    let mut due = engine.pop_due_timer_events();
+    assert_eq!(due.len(), 1);
+    let (flow, node_id, cfg, ev) = due.remove(0);
+    assert_eq!(flow.id.as_str(), "timer-interval");
+    assert!(matches!(
+        engine.run_timer_event(flow, node_id, cfg, ev),
+        IngestOutcome::Started(_)
+    ));
+    assert_eq!(rig.runner.call_count(), 2);
+
+    // Kill switch suppresses timer firing & wake scheduling.
+    engine.set_kill_switch(true);
+    rig.clock.set(start + 1800);
+    assert_eq!(engine.next_wake_at(), None);
+    assert!(engine.pop_due_timer_events().is_empty());
+}
+
+#[test]
+fn git_worktree_and_project_check_propagate_cwd_route_fail_and_cleanup() {
+    let rig = TestRig::new(1_080_000);
+    let engine = rig.open_engine();
+
+    // Expose project groups in snapshot.
+    let group = ProjectGroup {
+        id: "grp-flux".into(),
+        name: "Flux repos".into(),
+        projects: vec![ProjectEntry {
+            id: "flux".into(),
+            name: "Flux".into(),
+            path: PathBuf::from("/repos/flux"),
+        }],
+        rules: vec![],
+        default_project: Some("flux".into()),
+    };
+    engine.set_project_groups(vec![group.clone()]).unwrap();
+    assert_eq!(engine.snapshot().project_groups.len(), 1);
+    assert_eq!(engine.snapshot().project_groups[0].id, "grp-flux");
+
+    // Configure fake FluxOps: GitWorktree returns a worktree path; ProjectCheck fails first, then succeeds.
+    let check_should_fail = Arc::new(AtomicBool::new(true));
+    let check_flag = Arc::clone(&check_should_fail);
+    rig.flux_ops.set_hook(move |req| match &req.op {
+        FluxOpConfig::GitWorktree { .. } => Ok(json!({
+            "worktree_path": "/tmp/flux-wt/run-1",
+            "branch": req.rendered_branch.clone().unwrap_or_else(|| "flow/task".into()),
+            "repo_root": "/repos/flux",
+            "created_branch": true,
+        })),
+        FluxOpConfig::ProjectCheck { .. } => {
+            if check_flag.load(Ordering::SeqCst) {
+                Ok(json!({
+                    "ok": false,
+                    "exit_code": 101,
+                    "stdout": "",
+                    "stderr": "test failed",
+                }))
+            } else {
+                Ok(json!({
+                    "ok": true,
+                    "exit_code": 0,
+                    "stdout": "ok",
+                    "stderr": "",
+                }))
+            }
+        }
+        _ => Ok(json!({ "ok": true })),
+    });
+
+    let flow = base_flow(
+        "wt-check-flow",
+        FlowScope::Project {
+            project_id: "flux".into(),
+            path: PathBuf::from("/repos/flux"),
+        },
+        vec![
+            tracker_trigger("t1", PausePolicy::QueueAndRun),
+            Node {
+                id: NodeId::from("wt"),
+                title: "Worktree".into(),
+                description: String::new(),
+                position: LayoutPoint::default(),
+                kind: NodeKind::FluxOp(FluxOpConfig::GitWorktree {
+                    branch_template: "flow/{{trigger.task.key}}".into(),
+                    cleanup_on_finish: true,
+                }),
+            },
+            agent_node(
+                "coder",
+                AgentSelection::Specific {
+                    agent_id: "claude".into(),
+                },
+                SandboxProfile::WorktreeCode,
+                false,
+            ),
+            Node {
+                id: NodeId::from("chk"),
+                title: "Check".into(),
+                description: String::new(),
+                position: LayoutPoint::default(),
+                kind: NodeKind::FluxOp(FluxOpConfig::ProjectCheck {
+                    command: "cargo test".into(),
+                    timeout_secs: 120,
+                }),
+            },
+            Node {
+                id: NodeId::from("fail_notify"),
+                title: "Notify failure".into(),
+                description: String::new(),
+                position: LayoutPoint::default(),
+                kind: NodeKind::FluxOp(FluxOpConfig::Notify {
+                    title_template: "Check failed".into(),
+                    body_template: "exit={{check.exit_code}}".into(),
+                    also_remote: false,
+                }),
+            },
+            Node {
+                id: NodeId::from("ok_notify"),
+                title: "Notify ok".into(),
+                description: String::new(),
+                position: LayoutPoint::default(),
+                kind: NodeKind::FluxOp(FluxOpConfig::Notify {
+                    title_template: "Check ok".into(),
+                    body_template: "wt={{worktree.branch}}".into(),
+                    also_remote: false,
+                }),
+            },
+        ],
+        vec![
+            edge("e1", "t1", "out", "wt"),
+            edge("e2", "wt", "ok", "coder"),
+            edge("e3", "coder", "done", "chk"),
+            edge("e4", "chk", "ok", "ok_notify"),
+            edge("e5", "chk", "fail", "fail_notify"),
+        ],
+    );
+    engine.save_flow(flow).unwrap();
+
+    // 1. Low disk space pauses BEFORE creating a git worktree.
+    rig.power.set_free_disk_gib(1);
+    let paused = engine.ingest_event(tracker_event(
+        "wt-low-disk",
+        1_080_000,
+        "FLUX-42",
+        "FLUX",
+        EventSource::Author,
+    ));
+    assert!(
+        matches!(paused[0].1, IngestOutcome::Queued { .. }),
+        "expected Queued on low disk space, got {:?}",
+        paused[0].1
+    );
+    assert_eq!(rig.flux_ops.calls.lock().unwrap().len(), 0);
+    assert_eq!(engine.snapshot().paused_queue.len(), 1);
+    assert!(matches!(
+        engine.snapshot().paused_queue[0].reason,
+        PauseReason::LowDiskSpace { .. }
+    ));
+
+    // 2. Restore disk space & drain queue -> runs worktree -> coder (cwd == worktree!) -> chk (fails -> fail_notify) -> cleanup!
+    rig.power.set_free_disk_gib(50);
+    engine.drain_paused_queue();
+    assert_eq!(rig.runner.call_count(), 1);
+    assert_eq!(
+        rig.runner.calls.lock().unwrap()[0].project_path,
+        Some(PathBuf::from("/tmp/flux-wt/run-1")),
+        "WorktreeCode agent must execute inside the created worktree, not the user's open repo"
+    );
+    assert_eq!(
+        rig.flux_ops.calls.lock().unwrap()[1].project_path,
+        Some(PathBuf::from("/tmp/flux-wt/run-1")),
+        "ProjectCheck must execute inside the created worktree"
+    );
+    let flow_infos: Vec<_> = rig
+        .notifier
+        .items
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|n| n.kind == NotificationKind::FlowInfo)
+        .cloned()
+        .collect();
+    assert_eq!(flow_infos.len(), 1);
+    assert_eq!(flow_infos[0].title, "Check failed");
+    assert_eq!(flow_infos[0].body, "exit=101");
+    assert_eq!(
+        rig.flux_ops.cleaned_up.lock().unwrap().as_slice(),
+        &[(
+            PathBuf::from("/repos/flux"),
+            PathBuf::from("/tmp/flux-wt/run-1")
+        )],
+        "cleanup_on_finish worktree must be removed once the run reaches terminal state"
+    );
+
+    // 3. When ProjectCheck succeeds, it routes to ok_notify and sees {{worktree.branch}}.
+    check_should_fail.store(false, Ordering::SeqCst);
+    engine.ingest_event(tracker_event(
+        "wt-ok",
+        1_080_010,
+        "FLUX-43",
+        "FLUX",
+        EventSource::Author,
+    ));
+    let flow_infos: Vec<_> = rig
+        .notifier
+        .items
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|n| n.kind == NotificationKind::FlowInfo)
+        .cloned()
+        .collect();
+    assert_eq!(flow_infos.len(), 2);
+    assert_eq!(flow_infos[1].title, "Check ok");
+    assert_eq!(flow_infos[1].body, "wt=flow/FLUX-43");
+    assert_eq!(rig.flux_ops.cleaned_up.lock().unwrap().len(), 2);
 }

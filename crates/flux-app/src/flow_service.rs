@@ -20,8 +20,8 @@ use flux_flow::{
     AgentRunRequest, AgentRunResult, ApprovalMode, ApprovalResolution, ApprovalSummary,
     DigestReason, DryRunOptions, DryRunReport, EdgeId, EngineConfig, EngineSnapshot, EventSource,
     Flow, FlowEngine, FlowId, FlowNotification, FlowService, FlowStorage, NodeId, NodeKind,
-    NotificationKind as FlowNoticeKind, PauseReason, RegionVerdict, RunId, RunIoSnapshot,
-    RunLogEntry, RunStatus, TraceEvent, TriggerEvent,
+    NotificationKind as FlowNoticeKind, PauseReason, ProjectGroup, RegionVerdict, RunId,
+    RunIoSnapshot, RunLogEntry, RunStatus, TraceEvent, TriggerEvent,
 };
 use flux_plugin::automation::{
     self as plugin_auto, ApprovalAction, ApprovalItem, AutomationCall, AutomationEvent,
@@ -111,6 +111,7 @@ enum FlowMutation {
     Save(Box<Flow>),
     Delete(FlowId),
     SetEnabled(FlowId, bool),
+    SetProjectGroups(Vec<ProjectGroup>),
 }
 
 /// Global GPUI entity representing the live state of `flux-flow`.
@@ -157,6 +158,7 @@ impl FlowsModel {
             active_code_runs: 0,
             active_flow_ids: Vec::new(),
             flows: Vec::new(),
+            project_groups: Vec::new(),
             pending_approvals: Vec::new(),
             paused_queue: Vec::new(),
             digest: Vec::new(),
@@ -298,6 +300,16 @@ impl FlowsModel {
             self.mutation_gen,
             FlowMutation::SetEnabled(flow_id, enabled),
         ));
+        cx.notify();
+    }
+
+    pub fn set_project_groups(&mut self, groups: Vec<ProjectGroup>, cx: &mut Context<Self>) {
+        let Some(tx) = self.mutation_tx.clone() else {
+            return;
+        };
+        self.snapshot.project_groups = groups.clone();
+        self.mutation_gen = self.mutation_gen.wrapping_add(1);
+        let _ = tx.unbounded_send((self.mutation_gen, FlowMutation::SetProjectGroups(groups)));
         cx.notify();
     }
 
@@ -479,6 +491,7 @@ impl FlowsModel {
                     FlowMutation::SetEnabled(flow_id, enabled) => {
                         engine.set_flow_enabled(&flow_id, enabled)
                     }
+                    FlowMutation::SetProjectGroups(groups) => engine.set_project_groups(groups),
                 };
                 let outcome = match res {
                     Ok(()) => Ok((engine.snapshot(), engine.active_trigger_subscriptions())),
@@ -499,6 +512,9 @@ impl FlowsModel {
                         match outcome {
                             Ok((snapshot, subs)) => {
                                 this.last_error = None;
+                                if let Some(service) = &this.service {
+                                    service.wake();
+                                }
                                 if seq == this.mutation_gen {
                                     this.apply_snapshot_and_subscriptions(snapshot, subs, cx);
                                 } else {
@@ -549,9 +565,10 @@ impl FlowsModel {
     fn on_trace_event(&mut self, event: TraceEvent, cx: &mut Context<Self>) {
         if let Some(engine) = self.engine() {
             let mut next = engine.snapshot();
-            // Never let a trace event revert optimistically saved flows still in the FIFO queue.
+            // Never let a trace event revert optimistically saved flows/groups still in the FIFO queue.
             if self.applied_mutation_gen != self.mutation_gen {
                 next.flows = std::mem::take(&mut self.snapshot.flows);
+                next.project_groups = std::mem::take(&mut self.snapshot.project_groups);
             }
             self.snapshot = next;
         }
@@ -939,8 +956,10 @@ impl FlowsModel {
             HostUiCommand::StartAgentRun {
                 request,
                 cwd,
+                worktree_root,
+                cargo_target_dir,
                 reply,
-            } => self.start_agent_run(*request, cwd, reply, cx),
+            } => self.start_agent_run(*request, cwd, worktree_root, cargo_target_dir, reply, cx),
             HostUiCommand::CancelAgentRun(run_id) => self.cancel_agent_run(&run_id, cx),
             HostUiCommand::CloseSession {
                 agent_id,
@@ -982,6 +1001,8 @@ impl FlowsModel {
         &mut self,
         request: AgentRunRequest,
         cwd: PathBuf,
+        worktree_root: Option<PathBuf>,
+        cargo_target_dir: Option<PathBuf>,
         reply: Sender<Result<AgentRunResult, String>>,
         cx: &mut Context<Self>,
     ) {
@@ -995,20 +1016,21 @@ impl FlowsModel {
             && !request.policy.allow_shell_writes
             && !request.policy.allow_git_push;
 
-        // Resolve required permission mode explicitly; never silently fall back to an unsafe mode.
+        // Resolve required permission mode explicitly; for `WorktreeCode` sessions ALWAYS start
+        // in `ModeRole::Default` (never `AcceptEdits` auto-approval) so every file edit and shell
+        // call goes through `flow_permission_decision` for worktree containment & git-push checks.
         let modes = factory.default_modes();
-        let resolved_mode = find_mode_by_role(&modes, request.policy.mode_role)
-            .or_else(|| {
-                if is_read_only {
-                    find_mode_by_role(&modes, ModeRole::Default)
-                } else {
-                    None
-                }
-            })
+        let desired_role = if is_read_only {
+            request.policy.mode_role
+        } else {
+            ModeRole::Default
+        };
+        let resolved_mode = find_mode_by_role(&modes, desired_role)
+            .or_else(|| find_mode_by_role(&modes, ModeRole::Default))
             .map(|m| m.id.clone());
         let Some(mode_id) = resolved_mode else {
             let _ = reply.send(Err(format!(
-                "Agent \"{agent_id}\" does not support a safe read-only permission mode."
+                "Agent \"{agent_id}\" does not support a safe automation permission mode."
             )));
             return;
         };
@@ -1020,6 +1042,9 @@ impl FlowsModel {
                 && request.project_path.is_some(),
             origin_plugin_id: request.policy.origin_plugin_id.clone(),
             origin_target: request.policy.origin_target.clone(),
+            worktree_root,
+            allow_git_push: request.policy.allow_git_push,
+            protected_branches: request.policy.protected_branches.clone(),
         };
 
         // Try reusing an existing live flow session ONLY when `cwd`, `mode_id`, and CLI-level
@@ -1061,6 +1086,13 @@ impl FlowsModel {
                 let mut settings = crate::agent_registry::agent_settings(&agent_id, cx);
                 settings.extra_args.clear();
                 let (builtin_tools, disallowed_tools) = policy.cli_tool_restrictions();
+                let mut extra_env = Vec::new();
+                if let Some(target_dir) = &cargo_target_dir {
+                    extra_env.push((
+                        "CARGO_TARGET_DIR".to_string(),
+                        target_dir.display().to_string(),
+                    ));
+                }
                 let mut options = SessionStartOptions {
                     cwd: cwd.clone(),
                     session_id: request.resume_session_id.clone(),
@@ -1069,6 +1101,7 @@ impl FlowsModel {
                     effort: request.effort.clone(),
                     mode: Some(mode_id),
                     settings,
+                    extra_env,
                     strip_user_extra_args: true,
                     builtin_tools,
                     disallowed_tools,

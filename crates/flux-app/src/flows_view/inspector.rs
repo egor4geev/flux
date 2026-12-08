@@ -365,7 +365,12 @@ impl FlowsView {
         cfg: &flux_flow::TriggerConfig,
         ui: UiColors,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
+        if cfg.plugin_id == flux_flow::TIMER_PLUGIN_ID {
+            return self
+                .render_timer_trigger_inspector(ui, cx)
+                .into_any_element();
+        }
         let plugin_choices = plugin_trigger_choices(&cfg.plugin_id, cx);
         let fallback_choices = trigger_choices_for_plugin(&cfg.plugin_id);
         let filter_self = self.form_filter_self;
@@ -525,6 +530,172 @@ impl FlowsView {
                         })
                     }),
             )
+            .into_any_element()
+    }
+
+    fn render_timer_trigger_inspector(
+        &self,
+        ui: UiColors,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let is_cron = self.form_trigger_id == flux_flow::TIMER_CRON_TRIGGER;
+        let interval_text = self.timer_interval_input.read(cx).text();
+        let cron_text = self.timer_cron_input.read(cx).text();
+        let preview_settings = if is_cron {
+            serde_json::json!({ "cron": cron_text.trim() })
+        } else {
+            let parsed = interval_text.trim().parse::<u64>().unwrap_or(0);
+            serde_json::json!({ "interval_mins": parsed })
+        };
+        let validation_err =
+            flux_flow::validate_timer_settings(&self.form_trigger_id, &preview_settings).err();
+
+        div().flex().flex_col().child(
+            insp_section(ui)
+                .child(ui::section_label(tr("Schedule"), ui))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_1p5()
+                        .child(
+                            chip_button("insp-timer-interval", tr("Interval"), !is_cron, ui)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.form_trigger_id =
+                                        flux_flow::TIMER_INTERVAL_TRIGGER.to_string();
+                                    this.on_form_edited(cx);
+                                })),
+                        )
+                        .child(
+                            chip_button("insp-timer-cron", tr("Cron"), is_cron, ui).on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.form_trigger_id =
+                                        flux_flow::TIMER_CRON_TRIGGER.to_string();
+                                    this.on_form_edited(cx);
+                                }),
+                            ),
+                        ),
+                )
+                .when(!is_cron, |sec| {
+                    let cur_mins = interval_text.trim().parse::<u64>().unwrap_or(60);
+                    sec.child(insp_field(
+                        tr("Every (minutes)"),
+                        self.timer_interval_input.clone(),
+                        ui,
+                    ))
+                    .child(
+                        div().flex().flex_wrap().gap_1().children(
+                            [
+                                (15u64, tr("15 min")),
+                                (30, tr("30 min")),
+                                (60, tr("1 hour")),
+                                (240, tr("4 hours")),
+                                (1440, tr("24 hours")),
+                            ]
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, (val, lbl))| {
+                                chip_button(("insp-timer-int-preset", i), lbl, cur_mins == val, ui)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.timer_interval_input.update(cx, |inp, cx| {
+                                            inp.set_text(&val.to_string(), cx);
+                                        });
+                                    }))
+                            }),
+                        ),
+                    )
+                })
+                .when(is_cron, |sec| {
+                    let cur_cron = cron_text.trim().to_string();
+                    sec.child(insp_field(
+                        tr("Cron expression (min hour day month weekday)"),
+                        self.timer_cron_input.clone(),
+                        ui,
+                    ))
+                    .child(
+                        div().flex().flex_wrap().gap_1().children(
+                            [
+                                ("0 * * * *", tr("Every hour")),
+                                ("*/30 * * * *", tr("Every 30 min")),
+                                ("0 9 * * 1-5", tr("Weekdays 09:00")),
+                                ("0 18 * * *", tr("Daily 18:00")),
+                            ]
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, (expr, lbl))| {
+                                chip_button(
+                                    ("insp-timer-cron-preset", i),
+                                    lbl,
+                                    cur_cron == expr,
+                                    ui,
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.timer_cron_input.update(cx, |inp, cx| {
+                                            inp.set_text(expr, cx);
+                                        });
+                                    },
+                                ))
+                            }),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(theme::TEXT_XS))
+                            .text_color(ui.dim)
+                            .child(tr(
+                                "Uses local system time. Weekday: 0 or 7 = Sun, 1–5 = Mon–Fri.",
+                            )),
+                    )
+                })
+                .children(validation_err.map(|err| {
+                    div()
+                        .p_2()
+                        .rounded(px(RADIUS_SM))
+                        .bg(UiColors::tint(ui.error, 0.12))
+                        .border_1()
+                        .border_color(UiColors::tint(ui.error, 0.36))
+                        .text_size(px(theme::TEXT_XS))
+                        .text_color(ui.error)
+                        .child(err)
+                }))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1p5()
+                        .child(
+                            div()
+                                .text_size(px(theme::TEXT_XS))
+                                .text_color(ui.text_muted)
+                                .child(tr("When paused (limits, country, or quiet hours)")),
+                        )
+                        .child(
+                            div().flex().flex_wrap().gap_1p5().children(
+                                [
+                                    PausePolicyChoice::DropWhilePaused,
+                                    PausePolicyChoice::QueueAndRun,
+                                ]
+                                .into_iter()
+                                .map(|choice| {
+                                    let active = self.form_pause_policy == choice;
+                                    chip_button(
+                                        ("insp-timer-pause", choice as usize),
+                                        choice.label(),
+                                        active,
+                                        ui,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            this.form_pause_policy = choice;
+                                            this.on_form_edited(cx);
+                                        },
+                                    ))
+                                }),
+                            ),
+                        ),
+                ),
+        )
     }
 
     fn render_guard_inspector(
@@ -1036,8 +1207,64 @@ impl FlowsView {
                                     this.form_sandbox = SandboxProfile::Plan;
                                     this.on_form_edited(cx);
                                 })),
+                            )
+                            .child(
+                                chip_button(
+                                    "insp-sandbox-worktree",
+                                    tr("Worktree + code"),
+                                    cur_sandbox == SandboxProfile::WorktreeCode,
+                                    ui,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.form_sandbox = SandboxProfile::WorktreeCode;
+                                    this.on_form_edited(cx);
+                                })),
                             ),
                     )
+                    .when(cur_sandbox == SandboxProfile::WorktreeCode, |sec| {
+                        let allow_push = self.form_allow_git_push;
+                        sec.child(
+                            div()
+                                .p_2()
+                                .rounded(px(RADIUS_SM))
+                                .bg(UiColors::tint(ui.warning, 0.08))
+                                .border_1()
+                                .border_color(UiColors::tint(ui.warning, 0.32))
+                                .text_size(px(theme::TEXT_XS))
+                                .text_color(ui.text_muted)
+                                .child(tr(
+                                    "Edits files strictly inside an isolated git worktree (place a Git worktree block before this node). External text always blocks autonomous git push.",
+                                )),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_size(px(theme::TEXT_SM))
+                                        .text_color(ui.foreground)
+                                        .child(tr("Allow git push (non-protected branches)")),
+                                )
+                                .child(div().flex_none().child(
+                                    ui::switch("insp-allow-git-push", allow_push, ui).on_click(
+                                        cx.listener(move |this, _, _, cx| {
+                                            this.form_allow_git_push = !allow_push;
+                                            this.on_form_edited(cx);
+                                        }),
+                                    ),
+                                )),
+                        )
+                        .child(insp_field(
+                            tr("Protected branches (comma-separated)"),
+                            self.agent_protected_branches_input.clone(),
+                            ui,
+                        ))
+                    })
                     .child(
                         div()
                             .flex()
@@ -1572,7 +1799,7 @@ impl FlowsView {
                         .text_size(px(theme::TEXT_XS))
                         .text_color(ui.dim)
                         .child(tr(
-                            "Execution inside an isolated worktree arrives in the Autopilot update.",
+                            "Runs in the resolved project or isolated worktree with a shared build cache. Non-zero exit routes to the “failed” port.",
                         )),
                 ),
             flux_flow::FluxOpConfig::GitWorktree { .. } => insp_section(ui)
@@ -1610,17 +1837,50 @@ impl FlowsView {
                         .text_size(px(theme::TEXT_XS))
                         .text_color(ui.dim)
                         .child(tr(
-                            "Automatic git worktree creation arrives in the Autopilot update.",
+                            "Creates an isolated git worktree under Flux storage so downstream agents and checks never touch your active branch.",
                         )),
                 ),
-            flux_flow::FluxOpConfig::RouteProjectGroup => insp_section(ui)
-                .child(ui::section_label(tr("Operation"), ui))
-                .child(
-                    div()
-                        .text_size(px(theme::TEXT_SM))
-                        .text_color(ui.foreground)
-                        .child(tr("Project routing")),
-                ),
+            flux_flow::FluxOpConfig::RouteProjectGroup => {
+                let groups = self.project_groups(cx);
+                let active_group = match &flow.scope {
+                    FlowScope::ProjectGroup { group_id } => {
+                        groups.iter().find(|g| &g.id == group_id).cloned()
+                    }
+                    _ => None,
+                };
+                insp_section(ui)
+                    .child(ui::section_label(tr("Project routing"), ui))
+                    .child(
+                        div()
+                            .text_size(px(theme::TEXT_XS))
+                            .text_color(ui.dim)
+                            .child(match &active_group {
+                                Some(g) => trf(
+                                    "Group “{0}”: {1} projects, {2} routing rules.",
+                                    &[
+                                        &g.name,
+                                        &g.projects.len().to_string(),
+                                        &g.rules.len().to_string(),
+                                    ],
+                                ),
+                                None => tr(
+                                    "Select a project group in Flow settings so this block can route incoming events to the matching repository.",
+                                )
+                                .to_string(),
+                            }),
+                    )
+                    .child(div().flex().child(
+                        ui::text_button(
+                            "insp-route-open-flow-settings",
+                            tr("Configure project groups"),
+                            false,
+                            ui,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.open_flow_settings(cx);
+                        })),
+                    ))
+            }
         }
     }
 
@@ -1907,11 +2167,20 @@ impl FlowsView {
         let last_error = model
             .as_ref()
             .and_then(|m| m.read(cx).last_error().map(str::to_string));
-        let scope_label = match &flow.scope {
-            FlowScope::Global => tr("Global").to_string(),
-            FlowScope::Project { project_id, .. } => project_id.clone(),
-            FlowScope::ProjectGroup { group_id } => group_id.clone(),
+        let groups = self.project_groups(cx);
+        let cur_scope = &self.form_scope;
+        let is_global = matches!(cur_scope, FlowScope::Global);
+        let is_project = matches!(cur_scope, FlowScope::Project { .. });
+        let is_group = matches!(cur_scope, FlowScope::ProjectGroup { .. });
+        let selected_group_id = match cur_scope {
+            FlowScope::ProjectGroup { group_id } => Some(group_id.clone()),
+            _ => None,
         };
+        let active_group = selected_group_id
+            .as_deref()
+            .and_then(|gid| groups.iter().find(|g| g.id == gid))
+            .cloned();
+        let current_project_root = self.project_root.clone();
 
         body.children(last_error.map(|err| {
             insp_section(ui).child(
@@ -1943,8 +2212,95 @@ impl FlowsView {
             insp_section(ui)
                 .child(ui::section_label(tr("Flow settings"), ui))
                 .child(insp_field(tr("Flow name"), self.name_input.clone(), ui))
-                .child(readonly_kv(tr("Scope"), &scope_label, ui)),
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1p5()
+                        .child(
+                            div()
+                                .text_size(px(theme::TEXT_XS))
+                                .text_color(ui.text_muted)
+                                .child(tr("Scope")),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap_1p5()
+                                .child(
+                                    chip_button("scope-global", tr("Global"), is_global, ui)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.form_scope = FlowScope::Global;
+                                            this.on_form_edited(cx);
+                                        })),
+                                )
+                                .child(
+                                    chip_button(
+                                        "scope-project",
+                                        tr("Current project"),
+                                        is_project,
+                                        ui,
+                                    )
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if let Some(root) = this.project_root.clone() {
+                                            let pid = root
+                                                .file_name()
+                                                .map(|n| n.to_string_lossy().into_owned())
+                                                .filter(|s| !s.is_empty())
+                                                .unwrap_or_else(|| "project".to_string());
+                                            this.form_scope = FlowScope::Project {
+                                                project_id: pid,
+                                                path: root,
+                                            };
+                                            this.on_form_edited(cx);
+                                        } else {
+                                            this.show_notice(
+                                                tr("Open a project folder first to bind this flow to it"),
+                                                true,
+                                                cx,
+                                            );
+                                        }
+                                    })),
+                                )
+                                .child(
+                                    chip_button(
+                                        "scope-group",
+                                        tr("Project group"),
+                                        is_group,
+                                        ui,
+                                    )
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let groups = this.project_groups(cx);
+                                        let gid = groups
+                                            .first()
+                                            .map(|g| g.id.clone())
+                                            .unwrap_or_default();
+                                        this.form_scope = FlowScope::ProjectGroup { group_id: gid };
+                                        this.on_form_edited(cx);
+                                    })),
+                                ),
+                        )
+                        .when_some(
+                            match cur_scope {
+                                FlowScope::Project { path, .. } => {
+                                    Some(path.display().to_string())
+                                }
+                                _ => None,
+                            },
+                            |col, path_str| col.child(readonly_kv(tr("Folder"), &path_str, ui)),
+                        ),
+                ),
         )
+        .when(is_group, |b| {
+            b.child(self.render_project_groups_section(
+                &groups,
+                active_group.as_ref(),
+                current_project_root.as_deref(),
+                ui,
+                cx,
+            ))
+        })
         .child(self.render_dry_run_inspector_section(dry_run_busy, last_dry_run.as_ref(), ui, cx))
         .child(
             insp_section(ui).child(
@@ -1972,6 +2328,303 @@ impl FlowsView {
                     })),
             ),
         )
+    }
+
+    fn render_project_groups_section(
+        &self,
+        groups: &[flux_flow::ProjectGroup],
+        active: Option<&flux_flow::ProjectGroup>,
+        current_project_root: Option<&std::path::Path>,
+        ui: UiColors,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let active_id = active.map(|g| g.id.clone());
+        insp_section(ui)
+            .child(ui::section_label(tr("Project groups"), ui))
+            .when(!groups.is_empty(), |sec| {
+                sec.child(div().flex().flex_wrap().gap_1p5().children(
+                    groups.iter().enumerate().map(|(i, group)| {
+                        let gid = group.id.clone();
+                        let selected = active_id.as_deref() == Some(group.id.as_str());
+                        chip_button(("pg-select", i), group.name.clone(), selected, ui).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.form_scope = FlowScope::ProjectGroup {
+                                    group_id: gid.clone(),
+                                };
+                                this.on_form_edited(cx);
+                            }),
+                        )
+                    }),
+                ))
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(self.group_name_input.clone()),
+                    )
+                    .child(
+                        ui::text_button("pg-create", tr("Create"), false, ui).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                let name = this.group_name_input.read(cx).text();
+                                this.create_project_group(&name, cx);
+                            }),
+                        ),
+                    ),
+            )
+            .when_some(active.cloned(), |sec, group| {
+                let gid_del = group.id.clone();
+                let gid_add_cur = group.id.clone();
+                let gid_add_path = group.id.clone();
+                let gid_add_rule = group.id.clone();
+                let rule_target = self
+                    .group_rule_target_project
+                    .clone()
+                    .filter(|t| group.projects.iter().any(|p| &p.id == t))
+                    .or_else(|| group.projects.first().map(|p| p.id.clone()));
+                let cur_path_str = current_project_root.map(|p| p.display().to_string());
+                let cur_already_in = current_project_root
+                    .is_some_and(|root| group.projects.iter().any(|p| p.path == root));
+
+                sec.child(
+                    div()
+                        .p_2()
+                        .rounded(px(RADIUS_SM))
+                        .bg(ui.input_background)
+                        .border_1()
+                        .border_color(ui.divider)
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .text_size(px(theme::TEXT_XS))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(ui.foreground)
+                                        .child(trf(
+                                            "Repositories ({0})",
+                                            &[&group.projects.len().to_string()],
+                                        )),
+                                )
+                                .child(
+                                    ui::icon_button("pg-delete", IconName::Trash, ui)
+                                        .tooltip(ui::tooltip(tr("Delete group"), None))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.delete_project_group(&gid_del, cx);
+                                        })),
+                                ),
+                        )
+                        .children(group.projects.iter().enumerate().map(|(pi, proj)| {
+                            let is_def = group.default_project.as_deref() == Some(proj.id.as_str());
+                            let gid_def = group.id.clone();
+                            let pid_def = proj.id.clone();
+                            let gid_rm = group.id.clone();
+                            let pid_rm = proj.id.clone();
+                            div()
+                                .px_2()
+                                .py_1()
+                                .rounded(px(RADIUS_XS))
+                                .bg(ui.island)
+                                .border_1()
+                                .border_color(ui.divider)
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_1p5()
+                                .child(
+                                    div()
+                                        .id(("pg-proj-def", pi))
+                                        .flex_1()
+                                        .min_w_0()
+                                        .cursor_pointer()
+                                        .tooltip(ui::tooltip(tr("Set as default project"), None))
+                                        .flex()
+                                        .flex_col()
+                                        .child(
+                                            div()
+                                                .truncate()
+                                                .text_size(px(theme::TEXT_XS))
+                                                .font_weight(if is_def {
+                                                    FontWeight::SEMIBOLD
+                                                } else {
+                                                    FontWeight::MEDIUM
+                                                })
+                                                .text_color(if is_def {
+                                                    ui.accent_text
+                                                } else {
+                                                    ui.foreground
+                                                })
+                                                .child(if is_def {
+                                                    format!("{} · {}", proj.name, tr("default"))
+                                                } else {
+                                                    proj.name.clone()
+                                                }),
+                                        )
+                                        .child(
+                                            div()
+                                                .truncate()
+                                                .font_family(theme::code_font())
+                                                .text_size(px(10.))
+                                                .text_color(ui.dim)
+                                                .child(proj.path.display().to_string()),
+                                        )
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.set_group_default_project(&gid_def, &pid_def, cx);
+                                        })),
+                                )
+                                .child(
+                                    ui::icon_button(("pg-proj-rm", pi), IconName::Close, ui)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.remove_project_from_group(&gid_rm, &pid_rm, cx);
+                                        })),
+                                )
+                        }))
+                        .when_some(
+                            cur_path_str.filter(|_| !cur_already_in),
+                            |card, path_str| {
+                                card.child(
+                                    div().flex().child(
+                                        chip_button(
+                                            "pg-add-current-proj",
+                                            tr("+ Add current project"),
+                                            false,
+                                            ui,
+                                        )
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.add_project_to_group(
+                                                    &gid_add_cur,
+                                                    &path_str,
+                                                    cx,
+                                                );
+                                            }),
+                                        ),
+                                    ),
+                                )
+                            },
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .flex()
+                                        .flex_col()
+                                        .child(self.group_project_path_input.clone()),
+                                )
+                                .child(
+                                    ui::text_button("pg-add-proj", tr("Add"), false, ui).on_click(
+                                        cx.listener(move |this, _, _, cx| {
+                                            let path =
+                                                this.group_project_path_input.read(cx).text();
+                                            this.add_project_to_group(&gid_add_path, &path, cx);
+                                        }),
+                                    ),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .pt_1()
+                                .border_t_1()
+                                .border_color(ui.divider)
+                                .text_size(px(theme::TEXT_XS))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(ui.foreground)
+                                .child(tr("Routing rules")),
+                        )
+                        .children(group.rules.iter().enumerate().map(|(ri, rule)| {
+                            let gid_r = group.id.clone();
+                            let target_name = group
+                                .projects
+                                .iter()
+                                .find(|p| p.id == rule.project_id)
+                                .map(|p| p.name.as_str())
+                                .unwrap_or(rule.project_id.as_str());
+                            div()
+                                .px_2()
+                                .py_1()
+                                .rounded(px(RADIUS_XS))
+                                .bg(ui.island)
+                                .border_1()
+                                .border_color(ui.divider)
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .font_family(theme::code_font())
+                                        .text_size(px(10.5))
+                                        .text_color(ui.foreground)
+                                        .child(format!(
+                                            "{} = {} → {}",
+                                            rule.field, rule.equals, target_name
+                                        )),
+                                )
+                                .child(
+                                    ui::icon_button(("pg-rule-rm", ri), IconName::Close, ui)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.remove_rule_from_group(&gid_r, ri, cx);
+                                        })),
+                                )
+                        }))
+                        .when(!group.projects.is_empty(), |card| {
+                            card.child(
+                                div()
+                                    .flex()
+                                    .gap_1p5()
+                                    .child(insp_field(
+                                        tr("Field"),
+                                        self.group_rule_field_input.clone(),
+                                        ui,
+                                    ))
+                                    .child(insp_field(
+                                        tr("Equals"),
+                                        self.group_rule_equals_input.clone(),
+                                        ui,
+                                    )),
+                            )
+                            .child(div().flex().flex_wrap().items_center().gap_1().children(
+                                group.projects.iter().enumerate().map(|(pi, proj)| {
+                                    let pid = proj.id.clone();
+                                    let sel = rule_target.as_deref() == Some(proj.id.as_str());
+                                    chip_button(("pg-rule-proj", pi), proj.name.clone(), sel, ui)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.group_rule_target_project = Some(pid.clone());
+                                            cx.notify();
+                                        }))
+                                }),
+                            ))
+                            .child(div().flex().child(
+                                ui::text_button("pg-add-rule", tr("Add rule"), false, ui).on_click(
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.add_rule_to_group(&gid_add_rule, cx);
+                                    }),
+                                ),
+                            ))
+                        }),
+                )
+            })
     }
 
     fn render_dry_run_inspector_section(

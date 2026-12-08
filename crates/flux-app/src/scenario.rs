@@ -1308,6 +1308,58 @@ fn flows_step(cmd: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration
             println!("FLOWS close-picker -> ok");
             return STEP_PAUSE;
         }
+        "open-ai-builder" => {
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, window, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_open_ai_builder(window, cx));
+                })
+            });
+            println!("FLOWS open-ai-builder -> ok");
+            return STEP_PAUSE * 2;
+        }
+        "close-ai-builder" => {
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, window, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_close_ai_builder(window, cx));
+                })
+            });
+            println!("FLOWS close-ai-builder -> ok");
+            return STEP_PAUSE;
+        }
+        other if other.starts_with("run-ai-builder:") => {
+            let prompt = other["run-ai-builder:".len()..].replace('_', " ");
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, _, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_run_ai_builder(&prompt, cx));
+                })
+            });
+            println!("FLOWS run-ai-builder -> ok");
+            return STEP_PAUSE * 2;
+        }
+        "open-flow-settings" => {
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, _, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_open_flow_settings(cx));
+                })
+            });
+            println!("FLOWS open-flow-settings -> ok");
+            return STEP_PAUSE * 2;
+        }
+        other if other.starts_with("create-group:") => {
+            let name = other["create-group:".len()..].replace('_', " ");
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, _, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_create_project_group(&name, cx));
+                })
+            });
+            println!("FLOWS create-group -> ok");
+            return STEP_PAUSE * 2;
+        }
         other if other.starts_with("add-block:") => {
             let catalog_id = &other["add-block:".len()..];
             let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
