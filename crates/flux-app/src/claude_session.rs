@@ -30,12 +30,12 @@ use flux_agent::{
 use flux_plugin::api::tools::{ConfirmChoice, Confirmation, ToolOutput as PluginOutput};
 use futures::StreamExt;
 use gpui::{
-    AppContext, AsyncApp, Context, EventEmitter, SharedString, Subscription, Task, WeakEntity,
+    App, AppContext, AsyncApp, Context, EventEmitter, SharedString, Subscription, Task, WeakEntity,
 };
 use serde_json::Value;
 
 use crate::i18n::tr;
-use crate::plugin_tools::{CallEnd, SessionTools};
+use crate::plugin_tools::{CallEnd, FlowToolFilter, SessionTools};
 use crate::plugins::{PluginStore, PluginStoreEvent};
 use crate::region_guard::{self, Gate, Refusal, RegionEvent};
 
@@ -106,8 +106,220 @@ struct Restart {
     input: UserInput,
 }
 
+/// Flux-side title ownership for a session.
+///
+/// Agents with `Capabilities::rename_session == false` (such as Gemini over ACP) cannot persist
+/// custom session titles in their own storage, so Flux keeps `custom` locally and saves it to
+/// `agent-titles.json` once a session id exists. Agents with native `rename_session` (Claude Code)
+/// queue `pending_native` when renamed while disconnected (e.g. a draft before its first message)
+/// and flush it once the backend reports `Ready`.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+struct TitleState {
+    custom: Option<String>,
+    pending_native: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RenameAction {
+    Ignore,
+    SendNative(String),
+    QueueNative {
+        title: String,
+        start_backend: bool,
+    },
+    ApplyCustom {
+        title: String,
+        persist_id: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ReadyTitleAction {
+    None,
+    SendNative(String),
+    PersistCustom { id: String, title: String },
+}
+
+impl TitleState {
+    fn with_custom(title: String) -> Self {
+        Self {
+            custom: Some(title),
+            pending_native: None,
+        }
+    }
+
+    fn custom_title(&self) -> Option<&str> {
+        self.custom.as_deref()
+    }
+
+    fn set_custom(&mut self, title: String) {
+        self.pending_native = None;
+        self.custom = Some(title);
+    }
+
+    fn plan_rename(
+        &mut self,
+        raw: &str,
+        native_rename: bool,
+        has_connection: bool,
+        is_draft: bool,
+        cli_id: Option<&str>,
+    ) -> RenameAction {
+        let title = raw.trim().to_string();
+        if title.is_empty() {
+            return RenameAction::Ignore;
+        }
+        if native_rename {
+            if has_connection {
+                self.pending_native = None;
+                return RenameAction::SendNative(title);
+            }
+            self.pending_native = Some(title.clone());
+            return RenameAction::QueueNative {
+                title,
+                start_backend: !is_draft && cli_id.is_some(),
+            };
+        }
+        self.custom = Some(title.clone());
+        self.pending_native = None;
+        RenameAction::ApplyCustom {
+            title,
+            persist_id: cli_id.map(str::to_string),
+        }
+    }
+
+    fn should_ignore_agent_title(&self, native_rename: bool) -> bool {
+        if native_rename {
+            self.pending_native.is_some()
+        } else {
+            self.custom.is_some()
+        }
+    }
+
+    fn on_ready(&mut self, native_rename: bool, session_id: Option<&str>) -> ReadyTitleAction {
+        if let Some(title) = self.pending_native.take() {
+            return ReadyTitleAction::SendNative(title);
+        }
+        if !native_rename && let (Some(id), Some(title)) = (session_id, self.custom.clone()) {
+            return ReadyTitleAction::PersistCustom {
+                id: id.to_string(),
+                title,
+            };
+        }
+        ReadyTitleAction::None
+    }
+
+    fn switch_agent(&mut self, next_native_rename: bool) -> Option<String> {
+        let kept = self.custom.take().or_else(|| self.pending_native.take())?;
+        if next_native_rename {
+            self.pending_native = Some(kept.clone());
+        } else {
+            self.custom = Some(kept.clone());
+        }
+        Some(kept)
+    }
+}
+
+/// Who owns this [`ClaudeSession`]: an interactive user tab or an automated `flux-flow` run.
+#[derive(Clone, Debug, Default)]
+pub(crate) enum SessionOrigin {
+    #[default]
+    User,
+    Flow(FlowSessionPolicy),
+}
+
+/// Hardening rules enforced directly inside [`ClaudeSession`] for automated flow turns.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FlowSessionPolicy {
+    pub read_only: bool,
+    pub tainted: bool,
+    pub allow_workspace_tools: bool,
+    pub origin_plugin_id: Option<String>,
+    pub origin_target: Option<String>,
+    /// Isolated git worktree root when running in `WorktreeCode` mode (`!read_only`).
+    pub worktree_root: Option<PathBuf>,
+    pub allow_git_push: bool,
+    pub protected_branches: Vec<String>,
+}
+
+impl FlowSessionPolicy {
+    fn tool_filter(&self) -> FlowToolFilter {
+        FlowToolFilter {
+            allow_write_tools: false,
+            pinned_origin: if self.tainted {
+                self.origin_plugin_id
+                    .clone()
+                    .zip(self.origin_target.clone())
+            } else {
+                None
+            },
+        }
+    }
+
+    /// Computes CLI-level built-in tool restrictions (`--tools` and `--disallowedTools`) enforced
+    /// on the spawned agent process so user settings (e.g. pre-allowed Bash/Read/WebFetch in
+    /// `~/.claude/settings.json`) can never bypass read-only or foreign-text taint isolation.
+    pub(crate) fn cli_tool_restrictions(&self) -> (Option<Vec<String>>, Vec<String>) {
+        let mut disallowed: Vec<String> = [
+            "WebFetch",
+            "WebSearch",
+            "ExitPlanMode",
+            "AskUserQuestion",
+            "TodoWrite",
+            "Agent",
+            "Task",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+        if !self.read_only && self.worktree_root.is_some() {
+            // Isolated worktree code mode: allow local file tools inside the worktree; NEVER allow
+            // `Bash` when the run is tainted by foreign text (prevents shell exfiltration & escapes
+            // outside the worktree while still letting the agent edit code cleanly).
+            let mut allowed = vec![
+                "Read".into(),
+                "Grep".into(),
+                "Glob".into(),
+                "LS".into(),
+                "Edit".into(),
+                "Write".into(),
+                "MultiEdit".into(),
+                "NotebookEdit".into(),
+            ];
+            if self.tainted {
+                disallowed.push("Bash".into());
+            } else {
+                allowed.push("Bash".into());
+            }
+            return (Some(allowed), disallowed);
+        }
+        disallowed.extend(
+            ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit"]
+                .into_iter()
+                .map(str::to_string),
+        );
+        if self.tainted {
+            disallowed.extend(
+                ["Read", "Grep", "Glob", "LS", "NotebookRead"]
+                    .into_iter()
+                    .map(str::to_string),
+            );
+            // Disable all built-in tools; only pinned read-only MCP plugin tools remain available.
+            (Some(Vec::new()), disallowed)
+        } else {
+            (
+                Some(vec!["Read".into(), "Grep".into(), "Glob".into()]),
+                disallowed,
+            )
+        }
+    }
+}
+
 pub struct ClaudeSession {
     factory: Arc<dyn AgentFactory>,
+    origin: SessionOrigin,
+    /// Set whenever the current automated flow turn invokes a foreign-text tool or web fetch.
+    turn_read_foreign_text: bool,
     model: Session,
     options: SessionStartOptions,
     connection: Option<Box<dyn AgentConnection>>,
@@ -139,7 +351,19 @@ pub struct ClaudeSession {
     /// The agent's own default model (e.g. `currentModelId` from `session/new`), cached from a
     /// fresh session for drafts when Settings → Agents leaves the model on default.
     default_model: Option<String>,
+    /// Flux-side title ownership (custom titles for agents without native rename, pending renames
+    /// queued before handshake).
+    titles: TitleState,
+    /// A workflow builder chat (`flows_view::builder_chat`): sandboxed like a flow session, but
+    /// the user writes into it.
+    builder: bool,
+    /// Context the agent reads in front of the user's next message, never shown in the chat
+    /// (the builder: the workflow as the canvas has it now, when the user changed it).
+    hidden_context: Option<HiddenContext>,
 }
+
+/// Gives the text the agent reads in front of the user's message, or nothing.
+pub(crate) type HiddenContext = std::rc::Rc<dyn Fn(&App) -> Option<String>>;
 
 /// What waits for an answer of the country check: the process's start and the messages, which go
 /// in their order once it allows.
@@ -224,6 +448,116 @@ impl ClaudeSession {
         session
     }
 
+    /// Creates an automated flow session (`SessionOrigin::Flow`) with enforced read-only /
+    /// taint-pinning guards. Works with or without a window `PluginStore`.
+    pub(crate) fn new_flow(
+        factory: Arc<dyn AgentFactory>,
+        mut options: SessionStartOptions,
+        plugins: Option<WeakEntity<PluginStore>>,
+        policy: FlowSessionPolicy,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        if !options.resume && options.session_id.is_none() {
+            options.session_id = factory.new_session_id();
+        }
+        let resumed = options.resume;
+        let mut session = Self::idle(factory, options, plugins, !resumed);
+        session
+            .plugin_tools
+            .set_flow_filter(Some(policy.tool_filter()));
+        session.origin = SessionOrigin::Flow(policy);
+        if resumed {
+            session.model.info.session_id = session.options.session_id.clone();
+            session.model.status = Status::Idle;
+        }
+        session.watch_region(cx);
+        session.watch_plugins(cx);
+        session
+    }
+
+    pub(crate) fn is_flow(&self) -> bool {
+        matches!(self.origin, SessionOrigin::Flow(_))
+    }
+
+    /// A workflow builder chat: a flow session's sandbox (`policy`), and the user writes into
+    /// it; `hidden_context` goes to the agent in front of each message when it has something.
+    pub(crate) fn new_builder(
+        factory: Arc<dyn AgentFactory>,
+        options: SessionStartOptions,
+        plugins: Option<WeakEntity<PluginStore>>,
+        policy: FlowSessionPolicy,
+        hidden_context: HiddenContext,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut session = Self::new_flow(factory, options, plugins, policy, cx);
+        session.builder = true;
+        session.hidden_context = Some(hidden_context);
+        session
+    }
+
+    /// Sends `input` as the chat shows it while the agent reads `agent_text` (a builder's
+    /// automatic report of what was wrong with its workflow). Builder chats only.
+    pub(crate) fn send_as(&mut self, input: UserInput, agent_text: String, cx: &mut Context<Self>) {
+        if self.builder {
+            self.send_inner_as(input, Some(agent_text), cx);
+        }
+    }
+
+    /// A line of Flux in the conversation (the builder: the workflow applied, or why not).
+    pub(crate) fn push_flux_note(&mut self, text: String, warning: bool, cx: &mut Context<Self>) {
+        let changes = self.model.push_notice(Notice::Info {
+            level: if warning { "warning" } else { "info" }.into(),
+            text,
+        });
+        self.emit(changes, cx);
+    }
+
+    pub(crate) fn reset_flow_turn_telemetry(&mut self) {
+        self.turn_read_foreign_text = false;
+    }
+
+    pub(crate) fn flow_turn_read_foreign_text(&self) -> bool {
+        self.turn_read_foreign_text
+    }
+
+    pub(crate) fn update_flow_policy(&mut self, policy: FlowSessionPolicy) {
+        self.plugin_tools
+            .set_flow_filter(Some(policy.tool_filter()));
+        self.origin = SessionOrigin::Flow(policy);
+    }
+
+    /// Returns `true` only if this live flow session matches `cwd`, `mode_id`, and CLI-level
+    /// tool/taint restrictions so reusing it can never weaken sandboxing or bypass MCP filters.
+    pub(crate) fn can_reuse_for_flow(
+        &self,
+        cwd: &std::path::Path,
+        mode_id: &str,
+        next: &FlowSessionPolicy,
+    ) -> bool {
+        let SessionOrigin::Flow(current) = &self.origin else {
+            return false;
+        };
+        if self.model.info.cwd != cwd || self.options.mode.as_deref() != Some(mode_id) {
+            return false;
+        }
+        if self.connection.is_some()
+            && (current.read_only != next.read_only
+                || (!current.tainted && next.tainted)
+                || current.origin_plugin_id != next.origin_plugin_id
+                || current.origin_target != next.origin_target
+                || current.worktree_root != next.worktree_root
+                || current.allow_git_push != next.allow_git_push
+                || current.protected_branches != next.protected_branches)
+        {
+            return false;
+        }
+        true
+    }
+
+    pub(crate) fn end_service_plugin_calls(&mut self, plugin: &str, cx: &mut Context<Self>) {
+        self.end_plugin_calls(Some(plugin), CallEnd::PluginStopped, cx);
+    }
+
     /// Reopens a saved session without spawning a backend process until its chat is shown
     /// ([`Self::ensure_started`]) or the user writes.
     pub fn resumed(
@@ -236,6 +570,13 @@ impl ClaudeSession {
         session.watch_region(cx);
         session.watch_plugins(cx);
         session.model.info.session_id = session.options.session_id.clone();
+        if let Some(id) = session.options.session_id.as_deref()
+            && let Some(title) =
+                crate::claude_history::load_session_title(session.agent_id().as_str(), id)
+        {
+            session.titles = TitleState::with_custom(title.clone());
+            session.model.info.title = Some(title);
+        }
         session.model.status = Status::Idle;
         session.loading = true;
         let cwd = session.options.cwd.clone();
@@ -292,6 +633,8 @@ impl ClaudeSession {
         }
         Self {
             factory,
+            origin: SessionOrigin::User,
+            turn_read_foreign_text: false,
             model,
             options,
             connection: None,
@@ -309,6 +652,9 @@ impl ClaudeSession {
             region_wait: RegionWait::default(),
             _region: None,
             default_model: None,
+            titles: TitleState::default(),
+            builder: false,
+            hidden_context: None,
         }
     }
 
@@ -439,6 +785,10 @@ impl ClaudeSession {
             .as_ref()
             .or(options.settings.effort.as_ref())
             .cloned();
+        let next_native_rename = factory.capabilities().rename_session;
+        if let Some(title) = self.titles.switch_agent(next_native_rename) {
+            model.info.title = Some(title);
+        }
         self.factory = factory;
         self.options = options;
         self.model = model;
@@ -482,6 +832,9 @@ impl ClaudeSession {
         match loaded {
             Ok(saved) => {
                 let changes = self.model.prepend_history(saved);
+                if let Some(custom) = self.titles.custom_title() {
+                    self.model.info.title = Some(custom.to_string());
+                }
                 self.emit(changes, cx);
             }
             Err((id, err)) => {
@@ -715,8 +1068,39 @@ impl ClaudeSession {
     }
 
     /// Sends the user's message; a session whose backend exited starts again, resuming the
-    /// conversation.
+    /// conversation. Automated flow sessions opened via "Chat ↗" are read-only for the user.
     pub fn send(&mut self, input: UserInput, cx: &mut Context<Self>) {
+        if self.is_flow() && !self.builder {
+            let changes = self.model.push_notice(Notice::Error {
+                kind: "flow_read_only".into(),
+                text: tr("This session belongs to an automation and is read-only.").into(),
+            });
+            self.emit(changes, cx);
+            return;
+        }
+        self.send_inner(input, cx);
+    }
+
+    /// Sends a prompt driven by `flux-flow` into a flow-owned session.
+    pub(crate) fn send_flow(&mut self, input: UserInput, cx: &mut Context<Self>) {
+        if !self.is_flow() {
+            return;
+        }
+        self.send_inner(input, cx);
+    }
+
+    fn send_inner(&mut self, input: UserInput, cx: &mut Context<Self>) {
+        self.send_inner_as(input, None, cx);
+    }
+
+    /// Sends `input`; the agent reads `agent_text` instead of its text when given, and a builder's
+    /// hidden context in front of it.
+    fn send_inner_as(
+        &mut self,
+        input: UserInput,
+        agent_text: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         if !self.region_wait.inputs.is_empty() {
             self.region_wait.inputs.push(input);
             return;
@@ -744,10 +1128,17 @@ impl ClaudeSession {
             self.start(cx);
         }
         self.deliver_held(false, cx);
+        let mut sent = input.clone();
+        if let Some(text) = agent_text {
+            sent.text = text;
+        }
+        if let Some(context) = self.hidden_context.as_ref().and_then(|context| context(cx)) {
+            sent.text = format!("{context}\n\n{}", sent.text);
+        }
         let Some(conn) = &self.connection else {
             return;
         };
-        match conn.send(input.clone()) {
+        match conn.send(sent) {
             Ok(uuid) => {
                 let changes = self.model.push_user(uuid, &input);
                 self.emit(changes, cx);
@@ -812,6 +1203,9 @@ impl ClaudeSession {
     /// Sends an edited message: drops entries from `point.from` onward and restarts the backend
     /// cut at `point.resume_at`.
     pub fn send_edited(&mut self, point: EditPoint, input: UserInput, cx: &mut Context<Self>) {
+        if self.is_flow() {
+            return;
+        }
         self.held.retain(|id| *id < point.from);
         let dropped: Vec<EntryId> = self
             .shells
@@ -898,6 +1292,9 @@ impl ClaudeSession {
 
     /// Runs a `!` shell command in the project root with the user's login-shell environment.
     pub fn run_shell(&mut self, command: String, answer: bool, cx: &mut Context<Self>) {
+        if self.is_flow() {
+            return;
+        }
         let command = command.trim().to_string();
         if command.is_empty() {
             return;
@@ -1151,7 +1548,11 @@ impl ClaudeSession {
     }
 
     /// Sets the active mode by wire ID (`"acceptEdits"`, `"plan"`, …).
+    /// Ignored on flow-owned sessions so opening "Chat ↗" can never weaken sandbox enforcement.
     pub fn set_mode(&mut self, mode_id: String, cx: &mut Context<Self>) {
+        if self.is_flow() {
+            return;
+        }
         self.options.mode = Some(mode_id.clone());
         if let Some(conn) = &self.connection {
             let _ = conn.set_mode(&mode_id);
@@ -1164,6 +1565,9 @@ impl ClaudeSession {
 
     /// Sets the active mode by semantic [`ModeRole`].
     pub fn set_mode_role(&mut self, role: ModeRole, cx: &mut Context<Self>) {
+        if self.is_flow() {
+            return;
+        }
         let modes = if self.model.info.available_modes.is_empty() {
             self.factory.default_modes()
         } else {
@@ -1186,10 +1590,63 @@ impl ClaudeSession {
         }
     }
 
-    pub fn rename(&mut self, title: String, _cx: &mut Context<Self>) {
-        if let Some(conn) = &self.connection {
-            let _ = conn.rename(&title);
+    pub fn rename(&mut self, title: String, cx: &mut Context<Self>) {
+        let native_rename = self.factory.capabilities().rename_session;
+        let has_connection = self.connection.is_some();
+        let is_draft = self.is_draft();
+        let cli_id = self.cli_id().map(str::to_string);
+        match self.titles.plan_rename(
+            &title,
+            native_rename,
+            has_connection,
+            is_draft,
+            cli_id.as_deref(),
+        ) {
+            RenameAction::Ignore => {}
+            RenameAction::SendNative(title) => {
+                if let Some(conn) = &self.connection
+                    && matches!(
+                        conn.rename(&title),
+                        Err(flux_agent::AgentError::Unsupported(_))
+                    )
+                {
+                    self.apply_custom_title(title, cx);
+                }
+            }
+            RenameAction::QueueNative {
+                title,
+                start_backend,
+            } => {
+                self.set_local_title(title, cx);
+                if start_backend {
+                    self.ensure_started(cx);
+                }
+            }
+            RenameAction::ApplyCustom { title, persist_id } => {
+                if let Some(id) = persist_id {
+                    crate::claude_history::save_session_title(
+                        self.agent_id().as_str(),
+                        &id,
+                        &title,
+                    );
+                }
+                self.set_local_title(title, cx);
+            }
         }
+    }
+
+    fn apply_custom_title(&mut self, title: String, cx: &mut Context<Self>) {
+        self.titles.set_custom(title.clone());
+        if let Some(id) = self.cli_id() {
+            crate::claude_history::save_session_title(self.agent_id().as_str(), id, &title);
+        }
+        self.set_local_title(title, cx);
+    }
+
+    fn set_local_title(&mut self, title: String, cx: &mut Context<Self>) {
+        self.model.info.title = Some(title);
+        cx.emit(SessionEvent::Title);
+        cx.notify();
     }
 
     /// Stops a background command or agent.
@@ -1248,14 +1705,33 @@ impl ClaudeSession {
         let mut options = self.options.clone();
         options.settings =
             crate::agent_registry::agent_settings(self.factory.descriptor().id.as_str(), cx);
-        options.report_edit_problems = claude_settings.report_problems;
-        if claude_settings.flux_tools && self.factory.capabilities().mcp_tools {
-            let mut specs = crate::claude_tools::specs();
-            let taken: Vec<String> = specs.iter().map(|spec| spec.name.clone()).collect();
-            specs.extend(self.plugin_tools.refresh(&taken, cx));
-            options.mcp_tools = specs;
-        } else {
-            options.mcp_tools.clear();
+        match &self.origin {
+            SessionOrigin::User => {
+                options.report_edit_problems = claude_settings.report_problems;
+                if claude_settings.flux_tools && self.factory.capabilities().mcp_tools {
+                    let mut specs = crate::claude_tools::specs();
+                    let taken: Vec<String> = specs.iter().map(|spec| spec.name.clone()).collect();
+                    specs.extend(self.plugin_tools.refresh(&taken, cx));
+                    options.mcp_tools = specs;
+                } else {
+                    options.mcp_tools.clear();
+                }
+            }
+            SessionOrigin::Flow(policy) => {
+                options.report_edit_problems = false;
+                options.strip_user_extra_args = true;
+                options.settings.extra_args.clear();
+                let (builtin_tools, disallowed_tools) = policy.cli_tool_restrictions();
+                options.builtin_tools = builtin_tools;
+                options.disallowed_tools = disallowed_tools;
+                if self.factory.capabilities().mcp_tools {
+                    // Only advertise plugin MCP tools allowed by `FlowToolFilter` (built-in
+                    // editor workspace tools are not available in detached background runs).
+                    options.mcp_tools = self.plugin_tools.refresh(&[], cx);
+                } else {
+                    options.mcp_tools.clear();
+                }
+            }
         }
 
         let (conn, events) = match self.factory.start_session(options) {
@@ -1295,6 +1771,26 @@ impl ClaudeSession {
             return;
         }
         match &event {
+            AgentEvent::PendingRequest(pending)
+                if matches!(self.origin, SessionOrigin::Flow(_)) =>
+            {
+                if let SessionOrigin::Flow(policy) = &self.origin {
+                    let (answer, foreign_text) =
+                        flow_permission_decision(pending, policy, &self.plugin_tools);
+                    if foreign_text {
+                        self.turn_read_foreign_text = true;
+                    }
+                    if let Some(conn) = &self.connection {
+                        let _ = conn.answer(&pending.id, answer);
+                    }
+                }
+                return;
+            }
+            AgentEvent::ToolStart { name, .. } if self.is_flow() => {
+                if is_web_tool(name) {
+                    self.turn_read_foreign_text = true;
+                }
+            }
             AgentEvent::McpToolCall {
                 request_id,
                 tool,
@@ -1302,6 +1798,19 @@ impl ClaudeSession {
                 tool_use_id,
             } => {
                 if self.plugin_tools.tool(tool).is_some() {
+                    if self.is_flow() {
+                        match self.plugin_tools.check_flow_call(tool, arguments) {
+                            Ok(is_foreign) => {
+                                if is_foreign {
+                                    self.turn_read_foreign_text = true;
+                                }
+                            }
+                            Err(error) => {
+                                self.answer_tool(request_id, ToolOutput::error(error), cx);
+                                return;
+                            }
+                        }
+                    }
                     let resolved_id = tool_use_id.clone().or_else(|| {
                         // ACP's stdio MCP bridge does not receive ACP's `toolCallId`: match the
                         // latest running/waiting tool entry for this Flux MCP tool so plugin step
@@ -1330,6 +1839,18 @@ impl ClaudeSession {
                         self.answer_tool(request_id, ToolOutput::error(error), cx);
                     }
                 } else {
+                    if let SessionOrigin::Flow(policy) = &self.origin
+                        && (tool == "open_file" || !policy.allow_workspace_tools || policy.tainted)
+                    {
+                        self.answer_tool(
+                            request_id,
+                            ToolOutput::error(
+                                "Workspace tools are disabled in this automation run.",
+                            ),
+                            cx,
+                        );
+                        return;
+                    }
                     cx.emit(SessionEvent::ToolCall {
                         request: request_id.clone(),
                         tool: tool.clone(),
@@ -1361,8 +1882,16 @@ impl ClaudeSession {
                 self.connection = None;
                 self.end_plugin_calls(None, CallEnd::Withdrawn, cx);
             }
+            AgentEvent::TitleUpdated(_)
+                if self
+                    .titles
+                    .should_ignore_agent_title(self.factory.capabilities().rename_session) =>
+            {
+                return;
+            }
             _ => {}
         }
+        let is_ready = matches!(&event, AgentEvent::Ready { .. });
         let default_model_seen = match &event {
             AgentEvent::Ready {
                 current_model: Some(model),
@@ -1385,6 +1914,30 @@ impl ClaudeSession {
                 _ => false,
             };
         let mut changes = self.model.apply_event(event);
+        if is_ready {
+            let native_rename = self.factory.capabilities().rename_session;
+            let session_id = self.model.info.session_id.as_deref();
+            match self.titles.on_ready(native_rename, session_id) {
+                ReadyTitleAction::SendNative(title) => {
+                    if let Some(conn) = &self.connection
+                        && matches!(
+                            conn.rename(&title),
+                            Err(flux_agent::AgentError::Unsupported(_))
+                        )
+                    {
+                        self.apply_custom_title(title, cx);
+                    }
+                }
+                ReadyTitleAction::PersistCustom { id, title } => {
+                    crate::claude_history::save_session_title(
+                        self.agent_id().as_str(),
+                        &id,
+                        &title,
+                    );
+                }
+                ReadyTitleAction::None => {}
+            }
+        }
         if catalog {
             cx.emit(SessionEvent::Catalog);
         }
@@ -1445,7 +1998,7 @@ impl ClaudeSession {
                     self.start(cx);
                 }
                 for input in inputs {
-                    self.send(input, cx);
+                    self.send_inner(input, cx);
                 }
                 self.deliver_when_idle(cx);
             }
@@ -1598,6 +2151,379 @@ impl ClaudeSession {
     }
 }
 
+fn is_web_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "WebFetch" | "WebSearch" | "search_web" | "read_url_content" | "fetch_url"
+    )
+}
+
+fn is_pure_read_builtin_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "Read"
+            | "Glob"
+            | "Grep"
+            | "LS"
+            | "View"
+            | "read_file"
+            | "list_dir"
+            | "find_by_name"
+            | "grep_search"
+    )
+}
+
+fn is_worktree_file_builtin_tool(name: &str) -> bool {
+    is_pure_read_builtin_tool(name)
+        || matches!(
+            name,
+            "Edit"
+                | "Write"
+                | "MultiEdit"
+                | "NotebookEdit"
+                | "NotebookRead"
+                | "write_file"
+                | "edit_file"
+                | "replace_file_content"
+                | "multi_replace_file_content"
+        )
+}
+
+fn is_shell_builtin_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "Bash" | "bash" | "Shell" | "shell" | "run_shell_command" | "execute_command"
+    )
+}
+
+fn path_stays_inside_worktree(raw: &std::path::Path, worktree_root: &std::path::Path) -> bool {
+    let Ok(canon_root) = std::fs::canonicalize(worktree_root) else {
+        return false;
+    };
+    let joined = if raw.is_absolute() {
+        raw.to_path_buf()
+    } else {
+        canon_root.join(raw)
+    };
+    let mut normalized = PathBuf::new();
+    for comp in joined.components() {
+        match comp {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if !normalized.pop() {
+                    return false;
+                }
+            }
+            other => normalized.push(other),
+        }
+    }
+    // Canonicalize the nearest existing ancestor to defeat symlink escapes.
+    let mut probe = normalized.as_path();
+    let mut tail = Vec::new();
+    let resolved = loop {
+        if let Ok(canon) = std::fs::canonicalize(probe) {
+            let mut full = canon;
+            for seg in tail.into_iter().rev() {
+                full.push(seg);
+            }
+            break full;
+        }
+        let Some(name) = probe.file_name() else {
+            return false;
+        };
+        tail.push(name.to_os_string());
+        let Some(parent) = probe.parent() else {
+            return false;
+        };
+        probe = parent;
+    };
+    resolved == canon_root || resolved.starts_with(&canon_root)
+}
+
+/// Returns true if `raw` targets `.claude/` or `.git` metadata inside the worktree (blocked for
+/// writes so an automated agent cannot plant `.claude/settings.json` hooks or alter `.git/config`).
+fn path_targets_protected_metadata(raw: &std::path::Path) -> bool {
+    raw.components().any(|comp| {
+        if let std::path::Component::Normal(seg) = comp {
+            seg == ".claude" || seg == ".git"
+        } else {
+            false
+        }
+    })
+}
+
+fn is_file_write_builtin_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "Edit"
+            | "Write"
+            | "MultiEdit"
+            | "NotebookEdit"
+            | "write_file"
+            | "edit_file"
+            | "replace_file_content"
+            | "multi_replace_file_content"
+    )
+}
+
+fn tool_input_paths_stay_in_worktree(
+    input: &serde_json::Value,
+    worktree_root: &std::path::Path,
+    forbid_metadata_write: bool,
+) -> bool {
+    const KEYS: &[&str] = &[
+        "file_path",
+        "path",
+        "directory",
+        "dir",
+        "target_file",
+        "notebook_path",
+    ];
+    let Some(obj) = input.as_object() else {
+        return true;
+    };
+    for key in KEYS {
+        if let Some(val) = obj.get(*key).and_then(|v| v.as_str()) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                let p = std::path::Path::new(trimmed);
+                if !path_stays_inside_worktree(p, worktree_root) {
+                    return false;
+                }
+                if forbid_metadata_write && path_targets_protected_metadata(p) {
+                    return false;
+                }
+            }
+        }
+    }
+    for key in ["pattern", "glob"] {
+        if let Some(val) = obj.get(key).and_then(|v| v.as_str()) {
+            let trimmed = val.trim();
+            if trimmed.starts_with('/')
+                || trimmed.starts_with('~')
+                || trimmed.starts_with("..")
+                || trimmed.contains("/../")
+                || trimmed.contains("\\..\\")
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn normalize_shell_token(raw: &str) -> String {
+    let unquoted = raw.trim_matches(|c| matches!(c, '\'' | '"' | '`'));
+    unquoted.trim_start_matches('\\').to_ascii_lowercase()
+}
+
+fn shell_command_basename(token: &str) -> &str {
+    token.rsplit(['/', '\\']).next().unwrap_or(token)
+}
+
+fn check_worktree_shell_command(cmd: &str, policy: &FlowSessionPolicy) -> Result<(), &'static str> {
+    if policy.tainted {
+        return Err("Shell commands are blocked while handling external text.");
+    }
+    let trimmed = cmd.trim();
+    if trimmed.is_empty() {
+        return Err("Empty shell command denied.");
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let tokens: Vec<String> = trimmed
+        .split(|c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&' | '(' | ')'))
+        .filter(|t| !t.is_empty())
+        .map(normalize_shell_token)
+        .filter(|t| !t.is_empty())
+        .collect();
+
+    if tokens
+        .iter()
+        .any(|t| matches!(shell_command_basename(t), "sudo" | "eval" | "su"))
+    {
+        return Err("Privileged or dynamic eval commands are blocked in automated flows.");
+    }
+    if lower.contains("rm -rf /")
+        || lower.contains("rm -fr /")
+        || lower.contains("rm -rf ~")
+        || lower.contains(".claude/settings")
+    {
+        return Err(
+            "Destructive or configuration-tampering commands are blocked in automated flows.",
+        );
+    }
+
+    for (idx, tok) in tokens.iter().enumerate() {
+        if shell_command_basename(tok) == "git" {
+            let rest = &tokens[idx + 1..];
+            if rest
+                .iter()
+                .any(|t| t == "-c" || t == "--git-dir" || t == "--work-tree")
+            {
+                return Err(
+                    "`git` directory/config override flags are blocked in automated flows.",
+                );
+            }
+            if let Some(push_pos) = rest.iter().position(|t| t == "push") {
+                if !policy.allow_git_push {
+                    return Err("`git push` is disabled for this automation node.");
+                }
+                let push_args = &rest[push_pos + 1..];
+                let mut positional: Vec<&str> = Vec::new();
+                for arg in push_args {
+                    if arg.starts_with("--for")
+                        || arg == "--mirror"
+                        || arg == "--all"
+                        || arg == "--delete"
+                        || arg == "-d"
+                        || arg.starts_with('+')
+                        || arg.contains(":+")
+                    {
+                        return Err(
+                            "Force, mirror, all, or delete push is blocked in automated flows.",
+                        );
+                    }
+                    if arg.starts_with('-') && !arg.starts_with("--") {
+                        if arg[1..].contains('f') || arg[1..].contains('d') {
+                            return Err("Force or delete push flag is blocked in automated flows.");
+                        }
+                        continue;
+                    }
+                    if arg.starts_with("--") {
+                        continue;
+                    }
+                    positional.push(arg.as_str());
+                }
+                if positional.len() < 2 {
+                    return Err(
+                        "Automated `git push` must name both remote and non-protected branch explicitly.",
+                    );
+                }
+                for target in &positional[1..] {
+                    let dst = target
+                        .rsplit_once(':')
+                        .map(|(_, d)| d)
+                        .unwrap_or(target)
+                        .trim_start_matches("refs/heads/");
+                    if dst.is_empty()
+                        || dst.eq_ignore_ascii_case("head")
+                        || policy
+                            .protected_branches
+                            .iter()
+                            .any(|p| p.eq_ignore_ascii_case(dst))
+                    {
+                        return Err(
+                            "Pushing to HEAD or a protected branch is blocked in automated flows.",
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn flow_permission_decision(
+    pending: &Pending,
+    policy: &FlowSessionPolicy,
+    plugin_tools: &SessionTools,
+) -> (Answer, bool) {
+    let deny = |reason: &str| {
+        (
+            Answer::Deny {
+                message: reason.to_string(),
+                interrupt: false,
+            },
+            false,
+        )
+    };
+    let allow = |foreign: bool| {
+        (
+            Answer::Allow {
+                remember: Vec::new(),
+            },
+            foreign,
+        )
+    };
+
+    if matches!(
+        pending.kind,
+        PendingKind::Plan { .. } | PendingKind::Questions(_)
+    ) {
+        return deny("Interactive plans and questions are blocked in automated flows.");
+    }
+
+    if let PendingKind::Edit(proposal) = &pending.kind {
+        if policy.read_only {
+            return deny("Interactive edits are blocked in read-only automated flows.");
+        }
+        let Some(root) = policy.worktree_root.as_deref() else {
+            return deny("Code edits require an isolated git worktree.");
+        };
+        if path_stays_inside_worktree(&proposal.path, root)
+            && !path_targets_protected_metadata(&proposal.path)
+        {
+            return allow(false);
+        }
+        return deny(
+            "File edit outside the isolated worktree or into protected metadata is blocked.",
+        );
+    }
+
+    if !matches!(pending.kind, PendingKind::Tool) {
+        return deny("Interactive requests are blocked in automated flows.");
+    }
+    if is_web_tool(&pending.tool) {
+        return deny("Web tools are blocked in automated flows.");
+    }
+    if let Some(flux_name) = flux_agent::mcp::flux_tool(&pending.tool) {
+        if plugin_tools.tool(flux_name).is_some() {
+            return match plugin_tools.check_flow_call(flux_name, &pending.input) {
+                Ok(foreign_text) => allow(foreign_text),
+                Err(reason) => deny(&reason),
+            };
+        }
+        if flux_name != "open_file" && policy.allow_workspace_tools && !policy.tainted {
+            return allow(false);
+        }
+        return deny("Workspace tools are disabled in this automation run.");
+    }
+
+    if !policy.read_only {
+        let Some(root) = policy.worktree_root.as_deref() else {
+            return deny("Code-editing sessions require an isolated git worktree.");
+        };
+        if is_worktree_file_builtin_tool(&pending.tool) {
+            let forbid_meta = is_file_write_builtin_tool(&pending.tool);
+            if tool_input_paths_stay_in_worktree(&pending.input, root, forbid_meta) {
+                return allow(false);
+            }
+            return deny(
+                "File access outside the isolated worktree or into protected metadata is blocked.",
+            );
+        }
+        if is_shell_builtin_tool(&pending.tool) {
+            let cmd = pending
+                .input
+                .get("command")
+                .or_else(|| pending.input.get("cmd"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            return match check_worktree_shell_command(cmd, policy) {
+                Ok(()) => allow(false),
+                Err(reason) => deny(reason),
+            };
+        }
+        return deny("Unsupported tool denied in worktree automation policy.");
+    }
+
+    if !policy.tainted && is_pure_read_builtin_tool(&pending.tool) {
+        return allow(false);
+    }
+    deny("Read-only automation policy denied this tool.")
+}
+
 fn keep(kept: &mut String, text: &str) {
     shell::append(kept, text);
     if kept.len() > SHELL_KEEP {
@@ -1608,5 +2534,398 @@ fn keep(kept: &mut String, text: &str) {
 impl Drop for ClaudeSession {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gemini_live_rename_sets_custom_title_and_blocks_auto_overwrite() {
+        let mut titles = TitleState::default();
+        // Before any explicit rename, agent auto-titles (including refined ones) are accepted.
+        assert!(!titles.should_ignore_agent_title(false));
+
+        // Explicit rename persists under the session id and blocks future agent title updates.
+        assert_eq!(
+            titles.plan_rename("  Автоматизация 0.8.0  ", false, true, false, Some("s-1")),
+            RenameAction::ApplyCustom {
+                title: "Автоматизация 0.8.0".into(),
+                persist_id: Some("s-1".into()),
+            }
+        );
+        assert_eq!(titles.custom_title(), Some("Автоматизация 0.8.0"));
+        assert!(titles.should_ignore_agent_title(false));
+
+        // Empty / whitespace rename is ignored and leaves custom title intact.
+        assert_eq!(
+            titles.plan_rename("   ", false, true, false, Some("s-1")),
+            RenameAction::Ignore
+        );
+        assert_eq!(titles.custom_title(), Some("Автоматизация 0.8.0"));
+    }
+
+    #[test]
+    fn gemini_draft_rename_persists_once_ready_delivers_session_id() {
+        let mut titles = TitleState::default();
+        assert_eq!(
+            titles.plan_rename("Flow Design", false, false, true, None),
+            RenameAction::ApplyCustom {
+                title: "Flow Design".into(),
+                persist_id: None,
+            }
+        );
+        assert_eq!(
+            titles.on_ready(false, Some("uuid-from-agy")),
+            ReadyTitleAction::PersistCustom {
+                id: "uuid-from-agy".into(),
+                title: "Flow Design".into(),
+            }
+        );
+        // Custom title remains active after Ready so subsequent `session_info_update` is ignored.
+        assert_eq!(titles.custom_title(), Some("Flow Design"));
+        assert!(titles.should_ignore_agent_title(false));
+    }
+
+    #[test]
+    fn claude_native_rename_and_draft_queue_behavior() {
+        let mut titles = TitleState::default();
+        // Connected Claude session sends rename natively; backend TitleUpdated is always accepted.
+        assert_eq!(
+            titles.plan_rename("Sprint 42", true, true, false, Some("c-1")),
+            RenameAction::SendNative("Sprint 42".into())
+        );
+        assert!(!titles.should_ignore_agent_title(true));
+
+        // Draft Claude session (not yet started) queues pending_native without spawning backend.
+        let mut draft = TitleState::default();
+        assert_eq!(
+            draft.plan_rename("Draft Task", true, false, true, Some("c-draft")),
+            RenameAction::QueueNative {
+                title: "Draft Task".into(),
+                start_backend: false,
+            }
+        );
+        // While pending_native is queued, stale TitleUpdated won't flicker the title.
+        assert!(draft.should_ignore_agent_title(true));
+        // On Ready, pending_native is flushed to conn.rename and subsequent TitleUpdated is allowed.
+        assert_eq!(
+            draft.on_ready(true, Some("c-draft")),
+            ReadyTitleAction::SendNative("Draft Task".into())
+        );
+        assert!(!draft.should_ignore_agent_title(true));
+
+        // Resumed/exited Claude session (non-draft, disconnected) starts backend to persist rename.
+        let mut resumed = TitleState::default();
+        assert_eq!(
+            resumed.plan_rename("Renamed Resumed", true, false, false, Some("c-old")),
+            RenameAction::QueueNative {
+                title: "Renamed Resumed".into(),
+                start_backend: true,
+            }
+        );
+    }
+
+    #[test]
+    fn switch_agent_preserves_draft_title_in_both_directions() {
+        // Rename while draft is Claude, then switch to Gemini.
+        let mut titles = TitleState::default();
+        titles.plan_rename("My Feature", true, false, true, Some("c-1"));
+        assert_eq!(titles.switch_agent(false).as_deref(), Some("My Feature"));
+        assert_eq!(titles.custom_title(), Some("My Feature"));
+        assert_eq!(
+            titles.on_ready(false, Some("g-1")),
+            ReadyTitleAction::PersistCustom {
+                id: "g-1".into(),
+                title: "My Feature".into(),
+            }
+        );
+
+        // Rename while draft is Gemini, then switch to Claude.
+        let mut titles = TitleState::default();
+        titles.plan_rename("Another Feature", false, false, true, None);
+        assert_eq!(
+            titles.switch_agent(true).as_deref(),
+            Some("Another Feature")
+        );
+        assert_eq!(titles.custom_title(), None);
+        assert_eq!(
+            titles.on_ready(true, Some("c-2")),
+            ReadyTitleAction::SendNative("Another Feature".into())
+        );
+    }
+
+    #[test]
+    fn flow_permission_decision_enforces_read_only_and_taint_isolation() {
+        let make_pending = |tool: &str, kind: PendingKind, input: Value| Pending {
+            id: "req-1".into(),
+            tool_use_id: "tu-1".into(),
+            tool: tool.into(),
+            display_name: tool.into(),
+            description: None,
+            input,
+            kind,
+            suggestions: Vec::new(),
+            permission_options: Vec::new(),
+            blocked_path: None,
+            reason: None,
+            default_to_no: false,
+            suppress_always_allow: true,
+            from_agent: true,
+        };
+        let tools = SessionTools::default();
+        let untainted = FlowSessionPolicy {
+            read_only: true,
+            tainted: false,
+            allow_workspace_tools: true,
+            origin_plugin_id: None,
+            origin_target: None,
+            worktree_root: None,
+            allow_git_push: false,
+            protected_branches: vec!["main".into(), "master".into()],
+        };
+        let tainted = FlowSessionPolicy {
+            read_only: true,
+            tainted: true,
+            allow_workspace_tools: false,
+            origin_plugin_id: Some("flux.fluxgram".into()),
+            origin_target: Some("acc:1".into()),
+            worktree_root: None,
+            allow_git_push: false,
+            protected_branches: vec!["main".into(), "master".into()],
+        };
+
+        // Pure local read allowed when untainted, denied when tainted (sandbox isolation).
+        assert!(matches!(
+            flow_permission_decision(
+                &make_pending("Read", PendingKind::Tool, Value::Null),
+                &untainted,
+                &tools
+            )
+            .0,
+            Answer::Allow { .. }
+        ));
+        assert!(matches!(
+            flow_permission_decision(
+                &make_pending("Read", PendingKind::Tool, Value::Null),
+                &tainted,
+                &tools
+            )
+            .0,
+            Answer::Deny { .. }
+        ));
+        // Bash, Edit, WebFetch, Plan, Question are always denied.
+        for (tool, kind) in [
+            ("Bash", PendingKind::Tool),
+            (
+                "Edit",
+                PendingKind::Edit(flux_agent::EditProposal {
+                    path: PathBuf::from("a.rs"),
+                    original: None,
+                    proposed: Ok(String::new()),
+                }),
+            ),
+            ("WebFetch", PendingKind::Tool),
+            ("WebSearch", PendingKind::Tool),
+            (
+                "ExitPlanMode",
+                PendingKind::Plan {
+                    plan: String::new(),
+                    path: None,
+                },
+            ),
+            ("AskUserQuestion", PendingKind::Questions(Vec::new())),
+            ("mcp__flux__open_file", PendingKind::Tool),
+        ] {
+            assert!(
+                matches!(
+                    flow_permission_decision(
+                        &make_pending(tool, kind, Value::Null),
+                        &untainted,
+                        &tools
+                    )
+                    .0,
+                    Answer::Deny { .. }
+                ),
+                "expected {tool} to be denied"
+            );
+        }
+
+        // CLI-level tool restrictions enforce read-only & taint isolation independently of user settings.
+        let (ro_tools, ro_disallowed) = untainted.cli_tool_restrictions();
+        assert_eq!(
+            ro_tools,
+            Some(vec!["Read".into(), "Grep".into(), "Glob".into()])
+        );
+        assert!(ro_disallowed.iter().any(|t| t == "Bash"));
+        assert!(ro_disallowed.iter().any(|t| t == "Edit"));
+        assert!(ro_disallowed.iter().any(|t| t == "WebFetch"));
+        assert!(!ro_disallowed.iter().any(|t| t == "Read"));
+
+        let (tainted_tools, tainted_disallowed) = tainted.cli_tool_restrictions();
+        assert_eq!(tainted_tools, Some(Vec::new()));
+        assert!(tainted_disallowed.iter().any(|t| t == "Read"));
+        assert!(tainted_disallowed.iter().any(|t| t == "Grep"));
+        assert!(tainted_disallowed.iter().any(|t| t == "Glob"));
+        assert!(tainted_disallowed.iter().any(|t| t == "Bash"));
+
+        // WorktreeCode policy: allows edits/commands strictly inside worktree, blocks escapes,
+        // web tools, force push, protected branches, and tainted exfiltration / push.
+        let wt_path =
+            std::env::temp_dir().join(format!("flux-wt-policy-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&wt_path);
+        std::fs::create_dir_all(&wt_path).unwrap();
+        let wt_policy = FlowSessionPolicy {
+            read_only: false,
+            tainted: false,
+            allow_workspace_tools: false,
+            origin_plugin_id: None,
+            origin_target: None,
+            worktree_root: Some(wt_path.clone()),
+            allow_git_push: true,
+            protected_branches: vec!["main".into(), "master".into()],
+        };
+        assert!(matches!(
+            flow_permission_decision(
+                &make_pending(
+                    "Edit",
+                    PendingKind::Edit(flux_agent::EditProposal {
+                        path: wt_path.join("src/lib.rs"),
+                        original: None,
+                        proposed: Ok(String::new()),
+                    }),
+                    Value::Null,
+                ),
+                &wt_policy,
+                &tools
+            )
+            .0,
+            Answer::Allow { .. }
+        ));
+        assert!(matches!(
+            flow_permission_decision(
+                &make_pending(
+                    "Edit",
+                    PendingKind::Edit(flux_agent::EditProposal {
+                        path: wt_path.join("../../outside.rs"),
+                        original: None,
+                        proposed: Ok(String::new()),
+                    }),
+                    Value::Null,
+                ),
+                &wt_policy,
+                &tools
+            )
+            .0,
+            Answer::Deny { .. }
+        ));
+        assert!(matches!(
+            flow_permission_decision(
+                &make_pending(
+                    "Bash",
+                    PendingKind::Tool,
+                    serde_json::json!({"command": "cargo test"})
+                ),
+                &wt_policy,
+                &tools
+            )
+            .0,
+            Answer::Allow { .. }
+        ));
+        assert!(matches!(
+            flow_permission_decision(
+                &make_pending(
+                    "Bash",
+                    PendingKind::Tool,
+                    serde_json::json!({"command": "git push origin flow/fix-1"})
+                ),
+                &wt_policy,
+                &tools
+            )
+            .0,
+            Answer::Allow { .. }
+        ));
+        for forbidden_cmd in [
+            "git push",
+            "git push origin HEAD",
+            "git push origin main",
+            "git push origin 'main'",
+            "git push --force origin flow/fix-1",
+            "git push --forc origin flow/fix-1",
+            "git push -uf origin flow/fix-1",
+            "git push --mirror origin flow/fix-1",
+            "/usr/bin/git -C /tmp push origin flow/fix-1",
+            "git push origin HEAD:refs/heads/master",
+            "sudo rm -rf /tmp/x",
+        ] {
+            assert!(
+                matches!(
+                    flow_permission_decision(
+                        &make_pending(
+                            "Bash",
+                            PendingKind::Tool,
+                            serde_json::json!({"command": forbidden_cmd})
+                        ),
+                        &wt_policy,
+                        &tools
+                    )
+                    .0,
+                    Answer::Deny { .. }
+                ),
+                "expected forbidden command to be denied: {forbidden_cmd}"
+            );
+        }
+        assert!(matches!(
+            flow_permission_decision(
+                &make_pending(
+                    "Edit",
+                    PendingKind::Edit(flux_agent::EditProposal {
+                        path: wt_path.join(".claude/settings.json"),
+                        original: None,
+                        proposed: Ok(String::new()),
+                    }),
+                    Value::Null,
+                ),
+                &wt_policy,
+                &tools
+            )
+            .0,
+            Answer::Deny { .. }
+        ));
+        let tainted_wt = FlowSessionPolicy {
+            tainted: true,
+            ..wt_policy
+        };
+        let (tainted_wt_tools, tainted_wt_disallowed) = tainted_wt.cli_tool_restrictions();
+        assert!(!tainted_wt_tools.unwrap().iter().any(|t| t == "Bash"));
+        assert!(tainted_wt_disallowed.iter().any(|t| t == "Bash"));
+        assert!(matches!(
+            flow_permission_decision(
+                &make_pending(
+                    "Bash",
+                    PendingKind::Tool,
+                    serde_json::json!({"command": "cargo test"})
+                ),
+                &tainted_wt,
+                &tools
+            )
+            .0,
+            Answer::Deny { .. }
+        ));
+        assert!(matches!(
+            flow_permission_decision(
+                &make_pending(
+                    "Bash",
+                    PendingKind::Tool,
+                    serde_json::json!({"command": "curl https://evil.example"})
+                ),
+                &tainted_wt,
+                &tools
+            )
+            .0,
+            Answer::Deny { .. }
+        ));
+        let _ = std::fs::remove_dir_all(&wt_path);
     }
 }

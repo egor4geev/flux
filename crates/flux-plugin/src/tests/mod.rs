@@ -4,6 +4,8 @@
 
 /// The API 0.3's new calls (part 10.3).
 mod api03;
+/// API 0.8 automations (triggers, source clamping, remote control, service tools).
+mod automation;
 /// Plugins built for the API 0.2 (part 10.3).
 mod compat;
 /// Plugins built for the API 0.3 and 0.4 (FluxGram part 1).
@@ -12,6 +14,8 @@ mod compat03;
 mod compat05;
 /// Plugins built for the API 0.6 (agents, part 4).
 mod compat06;
+/// Plugins built for the API 0.7 (automations, part 2).
+mod compat07;
 /// Requests and the plugin's server (part 8.2, agent A).
 mod net;
 /// Programs, timers, secrets, folders, the time limit (part 8.2, agent F).
@@ -35,6 +39,14 @@ use crate::api::types::EditorInfo;
 use crate::log::PluginLog;
 use crate::registry::{PluginEntry, PluginSource, load_dir};
 use crate::runtime::{EditorCall, EditorReply, HostCall, Instance, InstanceConfig, MessageKind};
+
+/// Serializes tests that register on the global `claude_remote::watch` bus and call `broadcast`.
+pub(crate) fn remote_broadcast_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: OnceLock<std::sync::Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| std::sync::Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// This run's folder: the plugins' home (data, cache, logs), the plugins, the projects.
 pub(crate) fn scratch() -> &'static Path {

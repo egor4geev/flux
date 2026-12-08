@@ -32,6 +32,7 @@ mod conflicts;
 mod dialog;
 mod diff;
 mod feedback;
+mod flows;
 mod fluxgram_chat;
 mod fluxgram_media;
 mod fluxgram_panel;
@@ -202,6 +203,7 @@ pub(super) const STRINGS: &[&[(&str, &str)]] = &[
     welcome_shortcuts::STRINGS,
     welcome_whats_new::STRINGS,
     updates::STRINGS,
+    flows::STRINGS,
     fluxgram_runtime::STRINGS,
     fluxgram_chat::STRINGS,
     fluxgram_select::STRINGS,
@@ -287,6 +289,7 @@ pub(super) const PLURALS: &[&[(&str, [&str; 3])]] = &[
     welcome_shortcuts::PLURALS,
     welcome_whats_new::PLURALS,
     motion::PLURALS,
+    flows::PLURALS,
     fluxgram_runtime::PLURALS,
     fluxgram_chat::PLURALS,
     fluxgram_select::PLURALS,

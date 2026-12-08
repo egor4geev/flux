@@ -265,9 +265,15 @@ impl AcpTranslator {
                 }
             }
             "session_info_update" => {
-                // Do not let the agent auto-rename sessions behind the user's back; Flux keeps
-                // the title derived from the user's prompt or explicit rename.
-                Vec::new()
+                if let Some(title) = update["title"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    vec![AgentEvent::TitleUpdated(title.to_string())]
+                } else {
+                    Vec::new()
+                }
             }
             "available_commands_update" => {
                 vec![AgentEvent::CommandsUpdated(parse_available_commands(
@@ -1426,6 +1432,7 @@ mod tests {
         );
         assert_eq!(session.commands.len(), 13);
         assert!(session.context.is_some());
+        assert_eq!(session.info.title.as_deref(), Some("Hello From Hydrogen"));
     }
 
     #[test]

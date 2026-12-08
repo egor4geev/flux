@@ -56,6 +56,7 @@
 
 pub mod agent;
 pub mod agents;
+pub mod automation;
 pub mod claude;
 pub mod contexts;
 pub mod conversation;
@@ -85,11 +86,11 @@ mod url;
 
 pub use text::{offset, slice};
 
-/// The bindings generated from `crates/flux-plugin/wit/v0.7/flux-plugin.wit`.
+/// The bindings generated from `crates/flux-plugin/wit/v0.8/flux-plugin.wit`.
 #[allow(clippy::too_many_arguments)]
 pub mod bindings {
     wit_bindgen::generate!({
-        path: "../flux-plugin/wit/v0.7",
+        path: "../flux-plugin/wit/v0.8",
         world: "plugin",
         pub_export_macro: true,
         export_macro_name: "export_plugin",
@@ -105,10 +106,10 @@ pub mod bindings {
 /// `host::ui::set_view`…).
 pub mod host {
     pub use crate::bindings::flux::plugin::{
-        agent, agent_remote, agents, commands, contexts, diagnostics, dialogs, editors, events,
-        git, http, i18n, links, log, notifications, picker, process, project, review, secrets,
-        server, service, settings, status_bar, storage, system, tasks, terminal, timers, tools,
-        types, ui,
+        agent, agent_remote, agents, automation, commands, contexts, diagnostics, dialogs, editors,
+        events, git, http, i18n, links, log, notifications, picker, process, project, review,
+        secrets, server, service, settings, status_bar, storage, system, tasks, terminal, timers,
+        tools, types, ui,
     };
 }
 

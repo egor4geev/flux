@@ -65,6 +65,7 @@ struct Service {
     instance: Option<Instance>,
     /// What it runs: a window that starts another version starts it again.
     version: Version,
+    entry: Arc<PluginEntry>,
     name: String,
     log: PluginLog,
     stopped: Option<(SharedString, SharedString)>,
@@ -138,18 +139,111 @@ pub(crate) fn window_started(
     services.update(cx, |this, _| this.start(entry, log, settings));
 }
 
+/// Starts an enabled `service = true` plugin even when no project window is open (e.g. a trigger
+/// source referenced by an enabled automation flow). Returns `true` if the service is running.
+pub(crate) fn ensure_started(plugin_id: &str, cx: &mut App) -> bool {
+    let Some(services) = services(cx) else {
+        return false;
+    };
+    if services
+        .read(cx)
+        .services
+        .get(plugin_id)
+        .is_some_and(|service| service.instance.is_some())
+    {
+        return true;
+    }
+    if !crate::settings::plugin_enabled(plugin_id, cx) {
+        return false;
+    }
+    let dev = crate::settings::dev_plugins(cx);
+    let scan = flux_plugin::registry::scan(crate::bundled::plugins(), &dev);
+    let Some(entry) = scan.plugins.into_iter().find(|entry| {
+        entry.id() == plugin_id
+            && entry.problem.is_none()
+            && entry.manifest.service
+            && entry.manifest.wasm.is_some()
+    }) else {
+        return false;
+    };
+    let entry = Arc::new(entry);
+    let log = PluginLog::open(plugin_id);
+    let values = crate::plugins::settings_values(&entry, cx);
+    services.update(cx, |this, _| this.start(&entry, &log, values));
+    true
+}
+
+/// Sends an event directly to a running plugin service instance. Returns `true` if delivered.
+pub(crate) fn send_to(plugin_id: &str, event: Event, cx: &App) -> bool {
+    let Some(services) = services(cx) else {
+        return false;
+    };
+    let services = services.read(cx);
+    let Some(instance) = services
+        .services
+        .get(plugin_id)
+        .and_then(|service| service.instance.as_ref())
+    else {
+        return false;
+    };
+    instance.send_event(event);
+    true
+}
+
+/// Manifest entry of a currently running service plugin.
+pub(crate) fn service_entry(plugin_id: &str, cx: &App) -> Option<Arc<PluginEntry>> {
+    let services = services(cx)?;
+    let services = services.read(cx);
+    let service = services.services.get(plugin_id)?;
+    service.instance.as_ref()?;
+    Some(service.entry.clone())
+}
+
+/// Running services that expose service-role `[[tools]]` (API ≥ 0.8 and `service = true`).
+pub(crate) fn running_tool_services(cx: &App) -> Vec<Arc<PluginEntry>> {
+    let Some(services) = services(cx) else {
+        return Vec::new();
+    };
+    services
+        .read(cx)
+        .services
+        .values()
+        .filter(|service| {
+            service.instance.is_some()
+                && service.entry.manifest.supports_service_tools()
+                && !service.entry.manifest.tools.is_empty()
+        })
+        .map(|service| service.entry.clone())
+        .collect()
+}
+
+/// Writes a diagnostic line to a running service's plugin log.
+pub(crate) fn log_line(plugin_id: &str, level: Level, text: &str, cx: &App) {
+    if let Some(services) = services(cx)
+        && let Some(service) = services.read(cx).services.get(plugin_id)
+    {
+        service.log.write(level, text);
+    }
+}
+
 /// The plugin was turned off or removed: its service stops.
 pub(crate) fn stop(plugin: &str, cx: &mut App) {
     let Some(services) = services(cx) else {
         return;
     };
-    services.update(cx, |this, _| {
+    let stopped = services.update(cx, |this, _| {
         if let Some(service) = this.services.remove(plugin) {
             service
                 .log
                 .write(Level::Info, "The service stopped: the plugin is off");
+            true
+        } else {
+            false
         }
     });
+    if stopped {
+        crate::plugin_tools::service_stopped(plugin, cx);
+    }
 }
 
 /// The plugin's settings changed (Settings, once per change): the service gets the new values and
@@ -187,6 +281,24 @@ pub(crate) fn stop_reason(plugin: &str, cx: &App) -> Option<(SharedString, Share
 }
 
 impl PluginServices {
+    pub(crate) fn send_to_running(&self, plugin: &str, event: Event) -> bool {
+        let Some(instance) = self
+            .services
+            .get(plugin)
+            .and_then(|service| service.instance.as_ref())
+        else {
+            return false;
+        };
+        instance.send_event(event);
+        true
+    }
+
+    pub(crate) fn log_service_line(&self, plugin: &str, level: Level, text: &str) {
+        if let Some(service) = self.services.get(plugin) {
+            service.log.write(level, text);
+        }
+    }
+
     fn start(&mut self, entry: &Arc<PluginEntry>, log: &PluginLog, settings: Map<String, Value>) {
         let id: Arc<str> = entry.id().into();
         let version = Version::of(entry);
@@ -214,6 +326,7 @@ impl PluginServices {
             Service {
                 instance: Some(instance),
                 version,
+                entry: entry.clone(),
                 name: entry.manifest.name.clone(),
                 log: log.clone(),
                 stopped: None,
@@ -283,6 +396,8 @@ impl PluginServices {
                 if let Some(store) = active_store(cx) {
                     store.update(cx, |store, cx| store.notify_for_service(notification, cx));
                 }
+                let stopped_plugin = plugin.clone();
+                cx.defer(move |cx| crate::plugin_tools::service_stopped(&stopped_plugin, cx));
             }
             MessageKind::Call(call) => self.handle_call(plugin, call, cx),
         }
@@ -325,10 +440,27 @@ impl PluginServices {
             HostCall::SetSetting { key, value } => {
                 crate::settings::set_plugin_value(&plugin, &key, value, cx);
             }
-            HostCall::Claude { call, reply } => crate::claude_hub::handle(&plugin, call, reply, cx),
-            HostCall::Agents { call, reply } => crate::claude_hub::handle_agents(call, reply, cx),
+            HostCall::ToolRespond { call, output } => {
+                crate::plugin_tools::respond_from_service(self, &plugin, call, output, cx)
+            }
+            HostCall::ToolConfirm { call, card } => {
+                crate::plugin_tools::confirm_from_service(self, &plugin, call, card, cx)
+            }
+            HostCall::Claude { call, reply } => {
+                // Defer out of `PluginServices::update` so starting/resuming a session (which
+                // reads `PluginServices` while building MCP plugin tools) never double-borrows it.
+                cx.defer(move |cx| crate::claude_hub::handle(&plugin, call, reply, cx));
+            }
+            HostCall::Agents { call, reply } => {
+                cx.defer(move |cx| crate::claude_hub::handle_agents(call, reply, cx));
+            }
+            HostCall::Automation { call, reply } => {
+                cx.defer(move |cx| {
+                    crate::flow_service::handle_plugin_call(&plugin, call, reply, cx)
+                });
+            }
             HostCall::ProjectWindow { project, reply } => {
-                crate::plugin_tasks::project_window(&project, reply, cx)
+                cx.defer(move |cx| crate::plugin_tasks::project_window(&project, reply, cx));
             }
             call @ (HostCall::HelperProgress { .. } | HostCall::Window { .. }) => {
                 if let Some(store) = active_store(cx) {

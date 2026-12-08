@@ -281,6 +281,12 @@ impl AgentFactory for ClaudeFactory {
             Cli::locate(options.settings.executable.as_deref()).ok_or(AgentError::NotInstalled)?;
         let mut extra_env = proxy_env(&options.settings.proxy);
         extra_env.extend(options.extra_env.iter().cloned());
+        let append_system_prompt_file = match options.system_prompt_append.as_deref() {
+            Some(text) if !text.trim().is_empty() => Some(
+                system_prompt_file(options.session_id.as_deref(), text).map_err(AgentError::Io)?,
+            ),
+            _ => None,
+        };
         let launch = LaunchOptions {
             cwd: options.cwd.clone(),
             model: options.model.or(options.settings.model),
@@ -300,8 +306,16 @@ impl AgentFactory for ClaudeFactory {
                 .flatten(),
             resume_at: options.resume_at,
             session_id: (!options.resume).then_some(options.session_id).flatten(),
-            extra_args: options.settings.extra_args,
+            extra_args: if options.strip_user_extra_args {
+                Vec::new()
+            } else {
+                options.settings.extra_args
+            },
             extra_env,
+            disallow_skip_permissions: options.strip_user_extra_args,
+            builtin_tools: options.builtin_tools,
+            disallowed_tools: options.disallowed_tools,
+            append_system_prompt_file,
         };
         let (process, proc_events) = Process::spawn(&cli, &launch)
             .map_err(|err| AgentError::Other(format!("{}: {err}", cli.path.display())))?;
@@ -854,4 +868,20 @@ fn recv_with_deadline<T>(
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|err| err.into_inner())
+}
+
+/// Writes a session's system prompt addition to a file the CLI reads
+/// (`--append-system-prompt-file`: a long text doesn't fit a Windows command line), one per
+/// session id, rewritten at each start.
+fn system_prompt_file(session_id: Option<&str>, text: &str) -> std::io::Result<std::path::PathBuf> {
+    let dir = std::env::temp_dir().join("flux-system-prompts");
+    std::fs::create_dir_all(&dir)?;
+    let name: String = session_id
+        .unwrap_or("session")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    let path = dir.join(format!("{name}.md"));
+    std::fs::write(&path, text)?;
+    Ok(path)
 }

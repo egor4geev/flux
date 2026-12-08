@@ -39,6 +39,8 @@ pub enum NotificationGroup {
     Plugins,
     /// Claude Code: it waits for the user, finished, failed (stage 9).
     Claude,
+    /// Visual workflow automations (`flux-flow`, ADR-045).
+    Flows,
     /// Updates of Flux (part 10.8): a new version, its download, a restart to finish.
     Updates,
     /// A plugin, by its id.
@@ -47,7 +49,7 @@ pub enum NotificationGroup {
 
 impl NotificationGroup {
     /// The built-in groups, in the order of the settings page.
-    pub const BUILT_IN: [NotificationGroup; 9] = [
+    pub const BUILT_IN: [NotificationGroup; 10] = [
         NotificationGroup::General,
         NotificationGroup::Git,
         NotificationGroup::LanguageServers,
@@ -56,6 +58,7 @@ impl NotificationGroup {
         NotificationGroup::Editor,
         NotificationGroup::Plugins,
         NotificationGroup::Claude,
+        NotificationGroup::Flows,
         NotificationGroup::Updates,
     ];
 
@@ -70,6 +73,7 @@ impl NotificationGroup {
             NotificationGroup::Editor => "editor".into(),
             NotificationGroup::Plugins => "plugins".into(),
             NotificationGroup::Claude => "claude".into(),
+            NotificationGroup::Flows => "flows".into(),
             NotificationGroup::Updates => "updates".into(),
             NotificationGroup::Plugin(id) => format!("plugin:{id}").into(),
         }
@@ -96,6 +100,7 @@ impl NotificationGroup {
             NotificationGroup::Editor => tr("Editor").into(),
             NotificationGroup::Plugins => tr("Plugins").into(),
             NotificationGroup::Claude => tr("Agents").into(),
+            NotificationGroup::Flows => tr("Automations").into(),
             NotificationGroup::Updates => tr("Updates").into(),
             NotificationGroup::Plugin(id) => id.clone(),
         }

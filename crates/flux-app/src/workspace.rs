@@ -307,6 +307,10 @@ pub struct Workspace {
     /// The window's plugins: their commands, tool windows (in the island on the right), status
     /// bar items; they learn what happens in the window.
     pub(crate) plugins: Entity<PluginStore>,
+    /// Full-content Automations workspace mode (ADR-045 Part 2, ⇧⌘2); not persisted in project layout.
+    flows_open: bool,
+    /// Per-window Automations UI observing global `FlowsModel` (created lazily on first open).
+    flows_view: Option<Entity<crate::flows_view::FlowsView>>,
     /// Claude Code: the window's sessions (stage 9).
     pub(crate) claude: Entity<ClaudeStore>,
     /// The Claude console: the sessions of the project, in the left island.
@@ -834,7 +838,7 @@ impl Workspace {
         cx.defer(move |cx| {
             this.update(cx, crate::plugin_updates::check_on_start).ok();
         });
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.observe_window_appearance(window, |_, _, cx| {
                 crate::theme::system_appearance_changed(cx)
             }),
@@ -882,6 +886,9 @@ impl Workspace {
                 },
             ),
         ];
+        if let Some(flows) = crate::flow_service::global(cx) {
+            subscriptions.push(cx.observe(&flows, |_, _, cx| cx.notify()));
+        }
         let recent = match &root {
             Some(root) => record_recent(root, cx),
             None => recent::load(),
@@ -943,6 +950,8 @@ impl Workspace {
             bell: Default::default(),
             notifications_panel,
             plugins,
+            flows_open: false,
+            flows_view: None,
             claude,
             claude_console,
             claude_last_chat: None,
@@ -1026,6 +1035,9 @@ impl Workspace {
         self.root = Some(root.clone());
         self.terminal_panel
             .update(cx, |panel, _| panel.set_root(Some(root.clone())));
+        if let Some(flows) = &self.flows_view {
+            flows.update(cx, |view, _| view.set_project_root(Some(root.clone())));
+        }
         self.lsp = Self::build_lsp(Some(root.clone()), cx);
         // The plugins hear the new hubs: `git-changed`, `diagnostics-changed`, their problems.
         let (git, lsp) = (self.git.clone(), self.lsp.clone());
@@ -1849,13 +1861,32 @@ impl Workspace {
 
     // --- Tabs ---
 
-    /// Makes the tab active and moves focus into it (its editor, or its terminal).
+    /// Makes the tab active and moves focus into it (its editor, or its terminal); Automations
+    /// covering the editor go.
     fn activate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if index < self.tabs.len() {
+            self.active = index;
+        }
+        self.leave_flows(window, cx);
+        self.select_tab(index, true, window, cx);
+    }
+
+    /// The tab becomes the active one; `focus` — the keyboard goes into it (a tab closed behind
+    /// Automations leaves the keyboard in them).
+    fn select_tab(
+        &mut self,
+        index: usize,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(tab) = self.tabs.get(index) else {
             return;
         };
         let item = tab.item.clone();
-        window.focus(&item.focus_handle(cx));
+        if focus {
+            window.focus(&item.focus_handle(cx));
+        }
         self.active = index;
         // ⌘Esc from the console comes back here.
         if let TabItem::Claude(chat) = &item {
@@ -1865,22 +1896,7 @@ impl Workspace {
             self.claude
                 .update(cx, |store, cx| store.mark_seen(session, cx));
         }
-        // A plugin's tab is drawn only while it is the active one: its elements' places (a picker
-        // under one) count then. A tab of a window with tabs is in sight then too (API 0.5).
-        let mut in_sight = Vec::new();
-        for (position, tab) in self.tabs.iter().enumerate() {
-            if let TabItem::Plugin(key, view) = &tab.item {
-                let shown = position == index;
-                if view.read(cx).is_visible() != shown {
-                    view.update(cx, |view, cx| view.set_visible(shown, cx));
-                }
-                in_sight.push((*key, shown));
-            }
-        }
-        if !in_sight.is_empty() {
-            self.plugins
-                .update(cx, |store, _| store.tabs_in_sight(&in_sight));
-        }
+        self.sync_tabs_in_sight(cx);
         // Into view, gliding (`TabStrip::reveal`).
         self.tab_strip.reveal(index);
         self.status_message = None;
@@ -2122,7 +2138,10 @@ impl Workspace {
         drop(tab);
         if self.tabs.is_empty() {
             self.active = 0;
-            window.focus(&self.focus_handle);
+            // Behind Automations the keyboard stays in them.
+            if !self.flows_open {
+                window.focus(&self.focus_handle);
+            }
             self.plugins
                 .update(cx, |store, cx| store.set_active_editor(None, cx));
             self.find_bar
@@ -2135,7 +2154,12 @@ impl Workspace {
         } else {
             self.active.min(self.tabs.len() - 1)
         };
-        self.activate(active, window, cx);
+        // A tab closed behind Automations (its plugin, its session): they stay.
+        if self.flows_open {
+            self.select_tab(active, false, window, cx);
+        } else {
+            self.activate(active, window, cx);
+        }
     }
 
     // --- Opening ---
@@ -3058,6 +3082,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.leave_flows(window, cx);
         let panel = self.commit_panel(window, cx);
         if self.console_open {
             self.console_open = false;
@@ -3432,20 +3457,27 @@ impl Workspace {
     /// Whether a launchpad tool window is open: its button is highlighted.
     pub(crate) fn tool_open(&self, tool: Tool, cx: &App) -> bool {
         match tool {
-            Tool::Project => self.tree_open && self.file_tree.is_some(),
-            Tool::Commit => self.commit_open,
+            Tool::Project => !self.flows_open && self.tree_open && self.file_tree.is_some(),
+            Tool::Commit => !self.flows_open && self.commit_open,
             Tool::FindInFiles => self.project_search.read(cx).is_open(),
-            Tool::Terminal => self.terminal_open && !self.git_open,
-            Tool::Git => self.git_open,
-            Tool::Claude => self.console_open,
-            Tool::Notifications => self.right_tool == Some(RightTool::Notifications),
+            Tool::Terminal => !self.flows_open && self.terminal_open && !self.git_open,
+            Tool::Git => !self.flows_open && self.git_open,
+            Tool::Claude => !self.flows_open && self.console_open,
+            Tool::Flows => self.flows_open,
+            Tool::Notifications => {
+                !self.flows_open && self.right_tool == Some(RightTool::Notifications)
+            }
         }
     }
 
-    /// A count on a launchpad tool: the number of changes on Commit.
+    /// A count on a launchpad tool: the number of changes on Commit, unread notifications, or
+    /// pending automation approvals.
     pub(crate) fn tool_badge(&self, tool: Tool, cx: &App) -> Option<usize> {
         match tool {
             Tool::Commit => Some(self.git.read(cx).change_count()).filter(|count| *count > 0),
+            Tool::Flows => {
+                Some(crate::flow_service::pending_approvals_count(cx)).filter(|count| *count > 0)
+            }
             Tool::Notifications => {
                 Some(self.notification_center.read(cx).unread_count()).filter(|count| *count > 0)
             }
@@ -3454,7 +3486,7 @@ impl Workspace {
     }
 
     /// A dot on a launchpad tool instead of a count: Claude working (the accent) or waiting for
-    /// the user (the warning color).
+    /// the user (the warning color), or Automations active / paused / stopped.
     pub(crate) fn tool_dot(&self, tool: Tool, cx: &App) -> Option<gpui::Hsla> {
         let ui = Theme::ui(cx);
         match tool {
@@ -3463,6 +3495,17 @@ impl Workspace {
                 claude::Activity::Waiting => Some(ui.warning),
                 _ => None,
             },
+            Tool::Flows => {
+                if crate::flow_service::is_kill_switch_active(cx) {
+                    Some(ui.error)
+                } else if crate::flow_service::active_runs_count(cx) > 0 {
+                    Some(ui.accent)
+                } else if crate::flow_service::has_paused_queue(cx) {
+                    Some(ui.warning)
+                } else {
+                    None
+                }
+            }
             _ => None,
         }
     }
@@ -3472,11 +3515,142 @@ impl Workspace {
         tool != Tool::Claude || claude::enabled(cx)
     }
 
-    /// The badge of a tool is an alarm (the error color): unread error notifications.
+    /// The badge of a tool is an alarm (the error color): unread error notifications or pending
+    /// automation approvals / active kill switch.
     pub(crate) fn tool_badge_alarm(&self, tool: Tool, cx: &App) -> bool {
-        tool == Tool::Notifications
-            && self.notification_center.read(cx).unread_kind()
-                == Some(crate::notifications::NotificationKind::Error)
+        match tool {
+            Tool::Notifications => {
+                self.notification_center.read(cx).unread_kind()
+                    == Some(crate::notifications::NotificationKind::Error)
+            }
+            Tool::Flows => {
+                crate::flow_service::is_kill_switch_active(cx)
+                    || crate::flow_service::pending_approvals_count(cx) > 0
+            }
+            _ => false,
+        }
+    }
+
+    /// Toggles the full-content Automations workspace mode (⇧⌘2).
+    pub(crate) fn toggle_flows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.flows_open {
+            self.leave_flows(window, cx);
+        } else {
+            self.open_flows(window, cx);
+        }
+    }
+
+    /// Opens the full-content Automations view without toggling it closed if already open.
+    pub(crate) fn open_flows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let root = self.root.clone();
+        let view = self
+            .flows_view
+            .get_or_insert_with(|| cx.new(|cx| crate::flows_view::FlowsView::new(root, cx)))
+            .clone();
+        self.flows_open = true;
+        self.sync_covered(cx);
+        view.read(cx).focus(window);
+        cx.notify();
+    }
+
+    /// Automations go and the islands and the editor come back: any other tool, a tab, a file
+    /// brought forward leaves them first. The keyboard, if it was in them, goes to the editor.
+    /// `true` — they were open.
+    fn leave_flows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.flows_open {
+            return false;
+        }
+        let focused = self
+            .flows_view
+            .as_ref()
+            .is_some_and(|view| view.read(cx).contains_focus(window, cx));
+        self.flows_open = false;
+        self.sync_covered(cx);
+        if focused {
+            self.focus_active(window, cx);
+        }
+        cx.notify();
+        true
+    }
+
+    /// What Automations cover is out of sight while they are open, and back in sight after: the
+    /// plugins hear it (FluxGram notifies about a chat whose tab is behind them), and the journal on
+    /// the right lets the cards show in the corner. The left island's window follows as the window
+    /// draws ([`Self::sync_left_in_sight`]).
+    fn sync_covered(&mut self, cx: &mut Context<Self>) {
+        self.sync_tabs_in_sight(cx);
+        let in_sight = !self.flows_open;
+        match self.right_tool {
+            Some(RightTool::Notifications) => {
+                self.notification_center
+                    .update(cx, |center, cx| center.set_journal_in_sight(in_sight, cx));
+                self.notifications_panel
+                    .update(cx, |panel, cx| panel.set_visible(in_sight, cx));
+            }
+            Some(RightTool::Plugin(key)) => {
+                if let Some(view) = self.plugin_tool_view(key, cx) {
+                    view.update(cx, |view, cx| view.set_visible(in_sight, cx));
+                }
+                self.plugins
+                    .update(cx, |store, _| store.tool_window_visibility(key, in_sight));
+            }
+            None => {}
+        }
+    }
+
+    /// A plugin's tab is drawn only while it is the active one and Automations don't cover the
+    /// editor: its elements' places (a picker under one) count then. A tab of a window with tabs
+    /// is in sight then too (API 0.5).
+    fn sync_tabs_in_sight(&mut self, cx: &mut Context<Self>) {
+        let mut in_sight = Vec::new();
+        for (position, tab) in self.tabs.iter().enumerate() {
+            if let TabItem::Plugin(key, view) = &tab.item {
+                let shown = !self.flows_open && position == self.active;
+                if view.read(cx).is_visible() != shown {
+                    view.update(cx, |view, cx| view.set_visible(shown, cx));
+                }
+                in_sight.push((*key, shown));
+            }
+        }
+        if !in_sight.is_empty() {
+            self.plugins
+                .update(cx, |store, _| store.tabs_in_sight(&in_sight));
+        }
+    }
+
+    /// Scenario helper: returns the window's Automations view entity (creating it if needed).
+    #[cfg(feature = "scenario")]
+    pub(crate) fn flows_view_entity(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Entity<crate::flows_view::FlowsView> {
+        let root = self.root.clone();
+        self.flows_view
+            .get_or_insert_with(|| cx.new(|cx| crate::flows_view::FlowsView::new(root, cx)))
+            .clone()
+    }
+
+    /// Opens a flow run's agent session in an editor chat tab ("Chat ↗" in Pulse).
+    pub(crate) fn open_flow_session_tab(
+        &mut self,
+        session: Entity<crate::claude_session::ClaudeSession>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.leave_flows(window, cx);
+        if let Some(chat) = self.claude_chat(&session, cx)
+            && let Some(index) = self
+                .tabs
+                .iter()
+                .position(|tab| tab.item.claude() == Some(&chat))
+        {
+            self.activate(index, window, cx);
+            return;
+        }
+        let chat = self.new_claude_chat(&session, window, cx);
+        let subscriptions = vec![cx.observe(&chat, |_, _, cx| cx.notify())];
+        self.insert_tab(TabItem::Claude(chat), subscriptions, None, window, cx);
+        cx.notify();
     }
 
     // --- The island on the right ---
@@ -3484,6 +3658,10 @@ impl Workspace {
     /// The launchpad, the bell, the palette: shows the window focused, or hides it (with no shortcut,
     /// it is reached by the mouse — a second click hides, whatever has the focus).
     fn toggle_notifications(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Behind Automations: the journal comes into sight as it was.
+        if self.leave_flows(window, cx) && self.right_tool == Some(RightTool::Notifications) {
+            return window.focus(&self.notifications_panel.focus_handle(cx));
+        }
         if self.right_tool == Some(RightTool::Notifications) {
             return self.hide_right(window, cx);
         }
@@ -3507,6 +3685,13 @@ impl Workspace {
         if !openable {
             return;
         }
+        // Behind Automations: the window comes into sight as it was, not hidden by the toggle.
+        if self.leave_flows(window, cx) && self.plugin_tool_open(key) {
+            if let Some(view) = self.plugin_tool_view(key, cx) {
+                window.focus(&view.focus_handle(cx));
+            }
+            return;
+        }
         if left {
             return if self.left_tool() == Some(LeftTool::Plugin(key)) {
                 self.hide_left_plugin(window, cx)
@@ -3523,10 +3708,12 @@ impl Workspace {
         self.show_right(RightTool::Plugin(key), window, cx);
     }
 
-    /// Whether a plugin's tool window is shown: its launchpad icon is highlighted.
+    /// Whether a plugin's tool window is shown: its launchpad icon is highlighted (not while
+    /// Automations cover it).
     pub(crate) fn plugin_tool_open(&self, key: ToolKey) -> bool {
-        self.right_tool == Some(RightTool::Plugin(key))
-            || self.left_tool() == Some(LeftTool::Plugin(key))
+        !self.flows_open
+            && (self.right_tool == Some(RightTool::Plugin(key))
+                || self.left_tool() == Some(LeftTool::Plugin(key)))
     }
 
     /// Whether a plugin's tool window is a dialog (API 0.5).
@@ -3558,6 +3745,10 @@ impl Workspace {
         let Some(view) = self.plugin_tool_view(key, cx) else {
             return;
         };
+        // Brought forward with the keyboard (its icon, the plugin's own `show`): Automations go.
+        if focus {
+            self.leave_flows(window, cx);
+        }
         self.pending_left = None;
         if self.console_open {
             let (tree, commit) = self.left_before_console;
@@ -3604,10 +3795,11 @@ impl Workspace {
     }
 
     /// The plugin of the left island's window hears when it comes into sight and when it goes
-    /// (its icon, the console over it, the tree in its place): checked as the window draws.
+    /// (its icon, the console over it, the tree in its place, Automations over the islands):
+    /// checked as the window draws.
     fn sync_left_in_sight(&mut self, cx: &mut Context<Self>) {
         let shown = match self.left_tool() {
-            Some(LeftTool::Plugin(key)) => Some(key),
+            Some(LeftTool::Plugin(key)) if !self.flows_open => Some(key),
             _ => None,
         };
         if shown == self.left_in_sight {
@@ -3759,6 +3951,7 @@ impl Workspace {
     }
 
     fn show_right(&mut self, tool: RightTool, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_flows(window, cx);
         // One window at a time in the island: the one shown before goes.
         if self.right_tool.is_some_and(|shown| shown != tool) {
             self.hide_right(window, cx);
@@ -3963,6 +4156,10 @@ impl Workspace {
                 cx,
             );
         };
+        // Behind Automations: the tree comes into sight as it was, not hidden by the toggle.
+        if self.leave_flows(window, cx) && self.left_tool() == Some(LeftTool::Tree) {
+            return;
+        }
         let focused = panel.focus_handle(cx).contains_focused(window, cx);
         // The commit window gives its place back to the tree, and its focus with it: a hidden panel
         // that keeps focus would take the keys away — gpui finds no path from it to the window, and
@@ -4007,6 +4204,7 @@ impl Workspace {
                 cx,
             );
         };
+        self.leave_flows(window, cx);
         let handle = panel.focus_handle(cx);
         if self.tree_open && handle.contains_focused(window, cx) {
             return self.focus_active(window, cx);
@@ -4274,6 +4472,7 @@ impl Workspace {
         if let Some(index) = self.index_of_log(view) {
             return self.activate(index, window, cx);
         }
+        self.leave_flows(window, cx);
         let git_window = self.git_window(window, cx);
         self.git_open = true;
         git_window.update(cx, |git_window, cx| {
@@ -4285,6 +4484,7 @@ impl Workspace {
     /// ⌘9, as the Git tool window of JetBrains IDEs: shows the window with the log focused; from
     /// the window, hides it.
     fn toggle_git_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_flows(window, cx);
         let focused = self
             .git_window
             .as_ref()
@@ -4439,6 +4639,7 @@ impl Workspace {
     /// ⌥F12, as the Terminal tool window in JetBrains IDEs: shows the panel and focuses the
     /// terminal (starting one in an empty panel); from the terminal, hides the panel.
     fn toggle_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_flows(window, cx);
         if self.terminal_open && self.terminal_panel.read(cx).contains_focus(window, cx) {
             return self.hide_terminal(window, cx);
         }
@@ -4461,6 +4662,7 @@ impl Workspace {
 
     /// ⌘T: a new terminal tab in the panel.
     fn new_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_flows(window, cx);
         self.terminal_open = true;
         self.git_open = false;
         self.terminal_panel
@@ -4573,6 +4775,9 @@ impl Workspace {
             .terminal_panel
             .update(cx, |panel, cx| panel.show_group(group, focus, window, cx));
         if shown {
+            if focus {
+                self.leave_flows(window, cx);
+            }
             self.terminal_open = true;
             self.git_open = false;
             cx.notify();
@@ -6360,6 +6565,16 @@ impl Render for Workspace {
                 .map(|root| crate::editor_menu::workspace_actions(root, cx))
                 .map(|root| crate::task_contexts::workspace_actions(root, cx))
                 .map(|root| Self::claude_actions(root, claude_chat, cx))
+                .on_action(
+                    cx.listener(|this, _: &crate::flows_view::Toggle, window, cx| {
+                        this.toggle_flows(window, cx)
+                    }),
+                )
+                .on_action(
+                    cx.listener(|this, _: &crate::flows_view::Open, window, cx| {
+                        this.open_flows(window, cx)
+                    }),
+                )
                 .on_action(cx.listener(|this, action: &OpenProject, window, cx| {
                     this.open_project(action.0.clone(), Vec::new(), window, cx)
                 }))
@@ -6782,8 +6997,8 @@ impl Render for Workspace {
                 }
             });
         // The cards in the corner, unless the journal is in sight (then they go there, as in
-        // JetBrains).
-        let cards = (self.right_tool != Some(RightTool::Notifications))
+        // JetBrains); Automations cover the journal, so over them the cards show.
+        let cards = (self.flows_open || self.right_tool != Some(RightTool::Notifications))
             .then(|| notifications::overlay(self.notification_center.read(cx).cards(), cx))
             .flatten();
         // On the left, the launchpad (the tool strip) on the frame, followed by the islands. Flat:
@@ -6801,9 +7016,20 @@ impl Render for Workspace {
                     .gap(px(gap))
                     .when(flat, |row| row.border_y_1().border_color(line))
                     .child(launchpad::render(self, cx))
-                    .children(tree)
-                    .child(main)
-                    .children(right),
+                    .when(self.flows_open, |row| {
+                        let view = self.flows_view.clone();
+                        row.child(
+                            ui::island(ui, style)
+                                .flex_1()
+                                .min_w_0()
+                                .min_h_0()
+                                .overflow_hidden()
+                                .children(view),
+                        )
+                    })
+                    .when(!self.flows_open, |row| {
+                        row.children(tree).child(main).children(right)
+                    }),
             )
             .child(
                 div()
@@ -7888,9 +8114,11 @@ impl Workspace {
     }
 
     /// The chat is on the screen and the window is active: no notification about it is needed.
+    /// Behind Automations it isn't on the screen.
     fn claude_chat_in_sight(&self, chat: &Entity<ClaudeChat>, window: &Window, cx: &App) -> bool {
         let _ = cx;
         window.is_window_active()
+            && !self.flows_open
             && matches!(self.active_item(), Some(TabItem::Claude(active)) if &active == chat)
     }
 
@@ -7908,6 +8136,7 @@ impl Workspace {
     /// ⌘Esc (part «Пульт Claude»): from the console — back to the last chat (else the editor);
     /// from anywhere else the console comes with the focus.
     fn toggle_claude(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_flows(window, cx);
         if self.console_open && self.claude_console.read(cx).contains_focus(window, cx) {
             return self.back_from_console(window, cx);
         }
@@ -7916,6 +8145,10 @@ impl Workspace {
 
     /// The launchpad's Claude icon: the console shows, or goes when shown.
     fn toggle_claude_icon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Behind Automations: the console comes into sight as it was.
+        if self.leave_flows(window, cx) && self.console_open {
+            return self.show_console(window, cx);
+        }
         if self.console_open {
             self.hide_console(window, cx);
         } else {
@@ -7925,6 +8158,7 @@ impl Workspace {
 
     /// The console in the left island, in place of the tree or the commit window, with the focus.
     fn show_console(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_flows(window, cx);
         if !self.console_open {
             self.left_before_console = (self.tree_open, self.commit_open);
             self.tree_open = false;
@@ -8394,10 +8628,11 @@ impl Workspace {
         let Some(root) = self.claude.read(cx).root().map(Path::to_path_buf) else {
             return;
         };
-        // A session of another project (the root changed while it ran) isn't this one's.
+        // A session of another project (the root changed while it ran) or a background automation
+        // session isn't persisted into the project's interactive tabs.
         let id_of = |chat: &Entity<ClaudeChat>, cx: &App| {
             let session = chat.read(cx).session().read(cx);
-            (session.model().info.cwd == root)
+            (!session.is_flow() && session.model().info.cwd == root)
                 .then(|| session.session_id().map(str::to_string))
                 .flatten()
         };

@@ -632,7 +632,8 @@ impl PluginStore {
             return;
         }
         if self.plugins[index].source() == PluginSource::Dev {
-            return self.reload_from_disk(id, true, cx);
+            self.reload_from_disk(id, true, cx);
+            return;
         }
         self.start(id, false, cx);
         self.changed(cx);
@@ -641,7 +642,9 @@ impl PluginStore {
     /// Rebuilds a plugin under development (cargo) and reloads it; any other plugin restarts.
     pub fn reload(&mut self, id: &str, cx: &mut Context<Self>) {
         match self.plugin(id).map(PluginState::source) {
-            Some(PluginSource::Dev) => self.reload_from_disk(id, true, cx),
+            Some(PluginSource::Dev) => {
+                self.reload_from_disk(id, true, cx);
+            }
             Some(_) => self.restart(id, cx),
             None => {}
         }
@@ -1447,6 +1450,7 @@ impl PluginStore {
         if let Some(instance) = self.instances.remove(id) {
             instance.stop();
             cx.emit(PluginStoreEvent::PluginStopped(Arc::from(id)));
+            crate::plugin_tools::store_plugin_stopped(cx.entity_id(), id, cx);
         }
         self.clear_diagnostics(id, cx);
         self.forget_window_state(id, cx);
@@ -1504,22 +1508,24 @@ impl PluginStore {
 
     /// Re-reads a plugin under development from its folder (the manifest may have changed) and
     /// starts it again, built first when `build`.
-    fn reload_from_disk(&mut self, id: &str, build: bool, cx: &mut Context<Self>) {
+    fn reload_from_disk(&mut self, id: &str, build: bool, cx: &mut Context<Self>) -> bool {
         let Some(index) = self.index(id) else {
-            return;
+            return false;
         };
         if !settings::plugin_enabled(id, cx) {
-            return;
+            return false;
         }
         let Some(dir) = self.plugins[index].entry.files.dir().map(Path::to_path_buf) else {
             self.start(id, false, cx);
-            return self.changed(cx);
+            self.changed(cx);
+            return true;
         };
-        match flux_plugin::registry::load_dir(&dir, PluginSource::Dev) {
+        let loaded = match flux_plugin::registry::load_dir(&dir, PluginSource::Dev) {
             Ok(entry) if entry.id() == id => {
                 icons::register_plugin_files(id, entry.files.clone());
                 self.plugins[index].entry = Arc::new(entry);
                 self.start(id, build, cx);
+                true
             }
             Ok(entry) => {
                 // The folder now holds another plugin: the list is read again.
@@ -1528,18 +1534,28 @@ impl PluginStore {
                     .write(Level::Warn, &format!("The folder now holds {}", entry.id()));
                 self.stop(id, cx);
                 self.rescan(cx);
+                false
             }
             Err(error) => {
+                let entry = self.plugins[index].entry.clone();
                 self.stop(id, cx);
+                // Record the current mtimes so `check_dev_components` waits for a real edit
+                // instead of reload-looping every tick while the plugin stays Stopped.
+                let key: Arc<str> = Arc::from(id);
+                self.dev_components
+                    .insert(key.clone(), flux_plugin::dev::component_mtime(&entry));
+                self.dev_files.insert(key, declarative_files(&entry));
                 self.plugins[index].status = PluginStatus::Stopped {
                     error: error.clone().into(),
                     details: SharedString::default(),
                 };
                 self.plugins[index].log.write(Level::Error, &error);
                 self.show_placeholders(id, Some(&error), cx);
+                false
             }
-        }
+        };
         self.changed(cx);
+        loaded
     }
 
     /// Builds a plugin under development in the background, then starts it.
@@ -1657,12 +1673,13 @@ impl PluginStore {
             };
             let name = self.plugins[index].name().to_string();
             self.plugins[index].log.write(Level::Info, why);
-            self.reload_from_disk(&id, false, cx);
-            self.post(
-                Notification::success(trf("Plugin «{0}» reloaded", &[&name]))
-                    .group(NotificationGroup::Plugins),
-                cx,
-            );
+            if self.reload_from_disk(&id, false, cx) {
+                self.post(
+                    Notification::success(trf("Plugin «{0}» reloaded", &[&name]))
+                        .group(NotificationGroup::Plugins),
+                    cx,
+                );
+            }
         }
     }
 
@@ -2137,6 +2154,7 @@ impl PluginStore {
             MessageKind::Stopped { error, details } => {
                 self.instances.remove(&plugin);
                 cx.emit(PluginStoreEvent::PluginStopped(plugin.clone()));
+                crate::plugin_tools::store_plugin_stopped(cx.entity_id(), &plugin, cx);
                 self.clear_diagnostics(&plugin, cx);
                 self.bump_generation(&plugin);
                 self.status_items.retain(|item| item.plugin != *plugin);
@@ -2357,6 +2375,9 @@ impl PluginStore {
             }
             HostCall::Claude { call, reply } => crate::claude_hub::handle(&plugin, call, reply, cx),
             HostCall::Agents { call, reply } => crate::claude_hub::handle_agents(call, reply, cx),
+            HostCall::Automation { call, reply } => {
+                crate::flow_service::handle_plugin_call(&plugin, call, reply, cx)
+            }
             HostCall::ProjectWindow { project, reply } => {
                 crate::plugin_tasks::project_window(&project, reply, cx)
             }

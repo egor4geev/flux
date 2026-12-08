@@ -8,6 +8,7 @@
 //! warning in the plugin's log: that's where the plugin's author looks. Calls the manifest's
 //! permissions don't allow fail with an error that names the permission.
 
+pub(crate) mod automation;
 pub(crate) mod claude_remote;
 mod http;
 mod process;
@@ -108,6 +109,10 @@ pub(crate) struct HostState {
     /// The instance answers queries for tasks (API 0.6, `task-source = true`): its place among
     /// the sources.
     pub task_source: Option<tasks::Source>,
+    /// The instance watches automation events (API 0.8, `automation.watch`).
+    pub watching_automations: Option<crate::automation::Watch>,
+    /// The instance listens to active trigger subscriptions (API 0.8, `[[triggers]]`).
+    pub _trigger_listener: Option<crate::automation::TriggerListener>,
 }
 
 /// The first id of the service's notifications (API 0.5): they go to the windows, whose stores
