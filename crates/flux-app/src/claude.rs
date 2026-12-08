@@ -1976,6 +1976,12 @@ fn session_effort(configured: Option<&str>) -> String {
 #[derive(Default)]
 pub(crate) struct ReadyAgents(HashSet<String>);
 
+impl ReadyAgents {
+    pub(crate) fn contains(&self, agent_id: &str) -> bool {
+        self.0.contains(agent_id)
+    }
+}
+
 impl Global for ReadyAgents {}
 
 /// Notes whether `agent_id` is ready for [`connected_factories`] (observers hear only a change).

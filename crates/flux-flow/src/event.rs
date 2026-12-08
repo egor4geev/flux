@@ -138,6 +138,12 @@ pub struct RunLogEntry {
     pub step_durations_ms: Vec<(NodeId, u64)>,
     /// Safe summary (<= 200 chars, no chat or comment body text).
     pub summary: String,
+    /// Agent that ran during this flow run, if any (for "Chat ↗" inspection).
+    #[serde(default)]
+    pub agent_id: Option<String>,
+    /// Agent session ID produced during this flow run, if any (for "Chat ↗" inspection).
+    #[serde(default)]
+    pub session_id: Option<String>,
 }
 
 /// Full input/output captured for a single step — held ONLY in RAM (never written to disk).
@@ -178,6 +184,9 @@ pub struct ApprovalSummary {
     #[serde(default)]
     pub expires_at_unix: Option<u64>,
     pub agent_id: Option<String>,
+    /// True when the run was tainted by foreign text authored by another person.
+    #[serde(default)]
+    pub tainted: bool,
 }
 
 /// User's decision on a pending approval card.

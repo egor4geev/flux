@@ -590,7 +590,7 @@ fn tracker_event(id: &str, at: u64, key: &str, queue: &str, source: EventSource)
         created_at_unix: at,
         source,
         is_self_echo: false,
-        origin_target: Some(format!("tracker:{key}")),
+        origin_target: Some(key.into()),
         label: key.into(),
         payload: json!({
             "task": { "key": key, "queue": queue, "summary": format!("Fix {key}") },
@@ -895,7 +895,7 @@ fn branching_and_project_group_routing_select_right_repo_and_branch() {
                     arguments_template: json!({ "key": "{{trigger.task.key}}", "text": "Answer" }),
                     write: true,
                     approval: ApprovalMode::FullAutonomy,
-                    target_template: Some("tracker:{{trigger.task.key}}".into()),
+                    target_template: Some("{{trigger.task.key}}".into()),
                     target_arg_field: Some("key".into()),
                     channel_template: None,
                     draft_field: Some("text".into()),
@@ -1080,7 +1080,7 @@ fn quota_router_respects_priority_reserves_region_and_disabled_agents() {
             ..Capabilities::default()
         },
     );
-    assert_eq!(engine.on_region_changed(), 1);
+    assert_eq!(engine.tick(), 1);
     assert_eq!(
         rig.runner.calls.lock().unwrap().last().unwrap().agent_id,
         AgentId::from("qwen")
@@ -1250,12 +1250,12 @@ fn pause_queue_coalesces_expires_chats_drops_timers_and_drains_without_bursting_
     );
 
     rig.limits.set_5h("claude", 0.60, 70_000);
-    assert_eq!(engine.on_limits_changed(), 2);
+    assert_eq!(engine.tick(), 2);
     assert_eq!(engine.snapshot().paused_queue.len(), 1);
     assert_eq!(engine.snapshot().paused_queue[0].coalesce_key, "FLUX-3");
 
     rig.limits.set_5h("claude", 0.0, 80_000);
-    assert_eq!(engine.on_limits_changed(), 1);
+    assert_eq!(engine.tick(), 1);
     assert!(engine.snapshot().paused_queue.is_empty());
 }
 
@@ -1415,7 +1415,7 @@ fn foreign_text_rule_blocks_cross_target_and_code_write_autonomy() {
                     arguments_template: json!({ "key": "{{trigger.task.key}}", "text": "Fixed" }),
                     write: true,
                     approval: ApprovalMode::FullAutonomy,
-                    target_template: Some("tracker:{{trigger.task.key}}".into()),
+                    target_template: Some("{{trigger.task.key}}".into()),
                     target_arg_field: Some("key".into()),
                     channel_template: None,
                     draft_field: Some("text".into()),
@@ -1609,7 +1609,8 @@ fn battery_thermal_disk_quiet_hours_and_keep_awake_budgets() {
 
     engine.save_flow(code_flow).unwrap();
     engine.save_flow(chat_flow).unwrap();
-    assert!(rig.power.is_awake_held());
+    // Idle enabled flow does NOT hold keep-awake 24/7.
+    assert!(!rig.power.is_awake_held());
 
     rig.power.set_on_power(false);
     let out_code = engine.ingest_event(tracker_event(
@@ -1626,13 +1627,16 @@ fn battery_thermal_disk_quiet_hours_and_keep_awake_budgets() {
             ..
         }
     ));
+    // Queued work on a keep_awake flow holds keep-awake (in flux-app via AwakeMode::OnPower).
+    assert!(rig.power.is_awake_held());
     assert!(matches!(
         engine.ingest_event(telegram_event("m1", 400_000, "chat-1", "hi"))[0].1,
         IngestOutcome::Started(_)
     ));
 
     rig.power.set_on_power(true);
-    assert_eq!(engine.on_power_changed(), 1);
+    assert_eq!(engine.tick(), 1);
+    assert!(!rig.power.is_awake_held());
 
     rig.power.set_thermal(ThermalLevel::Serious);
     let out_hot = engine.ingest_event(telegram_event("m2", 400_005, "chat-2", "hot"));
@@ -1644,7 +1648,7 @@ fn battery_thermal_disk_quiet_hours_and_keep_awake_budgets() {
         }
     ));
     rig.power.set_thermal(ThermalLevel::Nominal);
-    assert_eq!(engine.on_power_changed(), 1);
+    assert_eq!(engine.tick(), 1);
 
     rig.power.set_free_disk_gib(10);
     let out_disk = engine.ingest_event(tracker_event(
@@ -1662,7 +1666,7 @@ fn battery_thermal_disk_quiet_hours_and_keep_awake_budgets() {
         }
     ));
     rig.power.set_free_disk_gib(50);
-    assert_eq!(engine.on_power_changed(), 1);
+    assert_eq!(engine.tick(), 1);
 
     rig.clock.set_local_hms(Some((23, 30, 0)));
     let out_night = engine.ingest_event(tracker_event(
@@ -1759,7 +1763,7 @@ fn concurrency_cap_and_kill_switch_cancel_running_sessions() {
         vec![edge("e1", "t1", "out", "qr"), edge("e2", "qr", "ok", "ag")],
     );
     engine.save_flow(flow).unwrap();
-    assert!(rig.power.is_awake_held());
+    assert!(!rig.power.is_awake_held());
 
     let e1 = Arc::clone(&engine);
     let h1 = std::thread::spawn(move || {
@@ -1774,6 +1778,7 @@ fn concurrency_cap_and_kill_switch_cancel_running_sessions() {
         entered.wait_for(2, Duration::from_secs(3)),
         "2 worker runs did not enter runner"
     );
+    assert!(rig.power.is_awake_held());
     assert_eq!(engine.snapshot().active_runs, 2);
 
     let out3 = engine.ingest_event(telegram_event("r3", 500_000, "c3", "three"));
@@ -2123,7 +2128,7 @@ fn drain_does_not_reexecute_side_effects_before_pause_point() {
 
     // Plug in AC -> resumes DIRECTLY from code_ag WITHOUT re-calling chat_ag or send!
     rig.power.set_on_power(true);
-    assert_eq!(engine.on_power_changed(), 1);
+    assert_eq!(engine.tick(), 1);
     assert_eq!(
         rig.tools.call_count(),
         1,
@@ -2545,7 +2550,7 @@ fn approval_then_downstream_pause_is_queued_and_resumes_cleanly() {
 
     // Plug power back in -> approved coder run drains and executes!
     rig.power.set_on_power(true);
-    assert_eq!(engine.on_power_changed(), 1);
+    assert_eq!(engine.tick(), 1);
     assert_eq!(rig.runner.call_count(), 1);
 }
 
@@ -2807,7 +2812,7 @@ fn cooldown_during_drain_requeues_instead_of_dropping() {
     // Quota recovers at t+20 while cooldown still has 100s left -> MUST stay queued, NOT dropped!
     rig.clock.set(980_020);
     rig.limits.set_5h("gemini", 0.10, 985_000);
-    assert_eq!(engine.on_limits_changed(), 0);
+    assert_eq!(engine.tick(), 0);
     assert_eq!(
         engine.snapshot().paused_queue.len(),
         1,
@@ -3100,4 +3105,191 @@ fn crash_mid_run_recovers_in_flight_event_into_digest() {
     assert_eq!(snap.digest.len(), 1);
     assert_eq!(snap.digest[0].reason, DigestReason::InterruptedByCrash);
     assert_eq!(snap.digest[0].coalesce_key, "FLUX-404");
+}
+
+// 29. Cross-account FluxGram target and cross-plugin action ALWAYS force human approval
+#[test]
+fn cross_account_and_cross_plugin_targets_force_approval() {
+    let rig = TestRig::new(1_040_000);
+    let engine = rig.open_engine();
+
+    // Case A: event arrives on account `acc1:-100`, flow tries to send to `acc2:-100`.
+    let mut cross_account = base_flow(
+        "cross-account",
+        FlowScope::Global,
+        vec![
+            tg_trigger("t1", PausePolicy::QueueAndRun),
+            Node {
+                id: NodeId::from("send"),
+                title: "Reply other account".into(),
+                description: String::new(),
+                position: LayoutPoint::default(),
+                kind: NodeKind::PluginAction(PluginActionConfig {
+                    plugin_id: "flux.fluxgram".into(),
+                    tool_name: "send_message".into(),
+                    arguments_template: json!({
+                        "chat": "acc2:-100",
+                        "text": "leaked"
+                    }),
+                    write: true,
+                    approval: ApprovalMode::FullAutonomy,
+                    target_template: Some("acc2:-100".into()),
+                    target_arg_field: Some("chat".into()),
+                    channel_template: None,
+                    draft_field: Some("text".into()),
+                    output_port: "done".into(),
+                }),
+            },
+        ],
+        vec![edge("e1", "t1", "out", "send")],
+    );
+    cross_account.confirm_full_autonomy();
+    engine.save_flow(cross_account).unwrap();
+
+    // Case B: Telegram event `acc1:-100` tries to write into `flux.yandex` with identical target string.
+    let mut cross_plugin = base_flow(
+        "cross-plugin",
+        FlowScope::Global,
+        vec![
+            tg_trigger("t1", PausePolicy::QueueAndRun),
+            Node {
+                id: NodeId::from("comment"),
+                title: "Comment on Tracker".into(),
+                description: String::new(),
+                position: LayoutPoint::default(),
+                kind: NodeKind::PluginAction(PluginActionConfig {
+                    plugin_id: "flux.yandex".into(),
+                    tool_name: "add_comment".into(),
+                    arguments_template: json!({
+                        "key": "{{event.origin_target}}",
+                        "text": "leaked"
+                    }),
+                    write: true,
+                    approval: ApprovalMode::FullAutonomy,
+                    target_template: Some("{{event.origin_target}}".into()),
+                    target_arg_field: Some("key".into()),
+                    channel_template: None,
+                    draft_field: Some("text".into()),
+                    output_port: "done".into(),
+                }),
+            },
+        ],
+        vec![edge("e1", "t1", "out", "comment")],
+    );
+    cross_plugin.confirm_full_autonomy();
+    engine.save_flow(cross_plugin).unwrap();
+
+    engine.ingest_event(telegram_event("ev-ca", 1_040_000, "acc1:-100", "hello"));
+    assert_eq!(rig.tools.call_count(), 0);
+    assert_eq!(engine.snapshot().pending_approvals.len(), 2);
+}
+
+// 30. FlowService non-blocking DryRun, ProcessDigest, SetKillSwitch, and trigger subscriptions
+#[test]
+fn flow_service_non_blocking_commands_and_subscriptions() {
+    let rig = TestRig::new(1_050_000);
+    let engine = Arc::new(rig.open_engine());
+    let flow = base_flow(
+        "sub-flow",
+        FlowScope::Global,
+        vec![
+            tg_trigger("t1", PausePolicy::QueueAndRun),
+            agent_node(
+                "ag",
+                AgentSelection::Specific {
+                    agent_id: "gemini".into(),
+                },
+                SandboxProfile::ReadOnly,
+                false,
+            ),
+        ],
+        vec![edge("e1", "t1", "out", "ag")],
+    );
+    engine.save_flow(flow.clone()).unwrap();
+    assert_eq!(engine.active_trigger_subscriptions().len(), 1);
+    assert_eq!(
+        engine.active_trigger_subscriptions()[0].plugin_id,
+        "flux.fluxgram"
+    );
+
+    let service = FlowService::start(Arc::clone(&engine)).unwrap();
+
+    // Non-blocking dry-run returns report over channel.
+    let (tx, rx) = std::sync::mpsc::channel();
+    service.post_dry_run(
+        flow.id.clone(),
+        telegram_event("dry-1", 1_050_000, "acc1:1", "test"),
+        DryRunOptions::default(),
+        tx,
+    );
+    let report = rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("dry run timed out")
+        .expect("dry run failed");
+    assert_eq!(report.status, RunStatus::Completed);
+
+    // Non-blocking kill switch empties active trigger subscriptions.
+    service.post_set_kill_switch(true);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !engine.snapshot().kill_switch && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(engine.snapshot().kill_switch);
+    assert!(engine.active_trigger_subscriptions().is_empty());
+
+    service.post_set_kill_switch(false);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while engine.snapshot().kill_switch && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!engine.snapshot().kill_switch);
+    assert_eq!(engine.active_trigger_subscriptions().len(), 1);
+
+    // Stale event goes to digest, then non-blocking post_process_digest runs it.
+    let out = engine.ingest_event(telegram_event("stale-1", 1_040_000, "acc1:1", "old"));
+    let digest_id = match &out[0].1 {
+        IngestOutcome::Digested { digest_id, .. } => digest_id.clone(),
+        other => panic!("expected Digested, got {other:?}"),
+    };
+    service.post_process_digest(digest_id);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while rig.runner.call_count() == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(rig.runner.call_count(), 1);
+}
+
+#[test]
+fn non_reuse_agent_node_closes_session_immediately_after_run() {
+    let rig = TestRig::new(1_060_000);
+    let engine = rig.open_engine();
+    let mut node = agent_node(
+        "ag",
+        AgentSelection::Specific {
+            agent_id: "claude".into(),
+        },
+        SandboxProfile::ReadOnly,
+        false,
+    );
+    if let NodeKind::Agent(cfg) = &mut node.kind {
+        cfg.reuse_session = false;
+    }
+    let flow = base_flow(
+        "no-reuse-flow",
+        FlowScope::Global,
+        vec![tg_trigger("t1", PausePolicy::QueueAndRun), node],
+        vec![edge("e1", "t1", "out", "ag")],
+    );
+    engine.save_flow(flow).unwrap();
+
+    let out = engine.ingest_event(telegram_event("nr-1", 1_060_000, "acc1:1", "hello"));
+    assert!(matches!(out[0].1, IngestOutcome::Started(_)));
+
+    let closed = rig.runner.closed_sessions.lock().unwrap();
+    assert_eq!(
+        closed.len(),
+        1,
+        "non-reuse agent node must close its session immediately so no CLI process leaks"
+    );
+    assert_eq!(closed[0].0, "claude");
 }

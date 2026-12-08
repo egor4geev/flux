@@ -102,6 +102,7 @@ impl CommandPalette {
             .filter(|action| {
                 action.name() != Toggle.name()
                     && action.name() != crate::launchpad::ToggleClaude.name()
+                    && action.name() != crate::flows_view::Open.name()
             })
             .map(|action| {
                 let keys = keys_label(action.as_ref(), previous_focus.as_ref(), window, cx);
@@ -110,6 +111,8 @@ impl CommandPalette {
                 // The chip and the title are looked up as «Editor» and «Move Word Left».
                 let chip = if matches!(namespace, "claude" | "claude composer" | "claude panel") {
                     tr("Agents").to_string()
+                } else if namespace == "flows" {
+                    tr("Automations").to_string()
                 } else {
                     tr(&title_case(namespace)).to_string()
                 };
@@ -468,6 +471,7 @@ fn namespace_color(namespace: &str, ui: &UiColors) -> Hsla {
         "command palette" | "file finder" | "go to line" | "picker" => ui.teal,
         PLUGIN_NAMESPACE | "plugins" => ui.pink,
         "claude" | "claude composer" | "claude panel" => ui.orange,
+        "flows" => ui.indigo,
         _ => ui.indigo,
     }
 }
@@ -477,6 +481,7 @@ fn own_title_for(action: &str, cx: &App) -> Option<String> {
     let default_name = crate::agent_registry::default_agent_name(cx);
     match action {
         "claude::ToggleClaude" => Some(tr("Open Agents").to_string()),
+        "flows::Toggle" => Some(tr("Automations").to_string()),
         "claude::OpenSettings" => Some(tr("Agents Settings…").to_string()),
         "claude::AddSelectionToClaude" => Some(match &default_name {
             Some(name) => trf("Send Selection to {0}", &[&name]),

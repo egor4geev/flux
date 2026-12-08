@@ -300,8 +300,15 @@ impl AgentFactory for ClaudeFactory {
                 .flatten(),
             resume_at: options.resume_at,
             session_id: (!options.resume).then_some(options.session_id).flatten(),
-            extra_args: options.settings.extra_args,
+            extra_args: if options.strip_user_extra_args {
+                Vec::new()
+            } else {
+                options.settings.extra_args
+            },
             extra_env,
+            disallow_skip_permissions: options.strip_user_extra_args,
+            builtin_tools: options.builtin_tools,
+            disallowed_tools: options.disallowed_tools,
         };
         let (process, proc_events) = Process::spawn(&cli, &launch)
             .map_err(|err| AgentError::Other(format!("{}: {err}", cli.path.display())))?;

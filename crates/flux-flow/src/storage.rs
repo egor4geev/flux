@@ -724,6 +724,7 @@ mod tests {
                 target: Some("chat-1".into()),
                 draft_text: secret_msg.into(),
                 allow_edit: true,
+                tainted: false,
                 reason: "node".into(),
                 created_at_unix: 1000,
                 expires_at_unix: None,
@@ -734,6 +735,7 @@ mod tests {
             selected_agent: Some("gemini".into()),
             security: RunSecurityContext::from_event(
                 crate::event::EventSource::OtherPerson,
+                Some("flux.fluxgram".into()),
                 Some("chat-1".into()),
                 false,
             ),
@@ -805,6 +807,8 @@ mod tests {
             edges: Vec::new(),
             step_durations_ms: vec![(NodeId::from("t1"), 5)],
             summary: "Очень длинная выжимка ".repeat(30),
+            agent_id: None,
+            session_id: None,
         };
         let fresh_ts = 100 + RUN_LOG_RETENTION_SECS + 500;
         let fresh = RunLogEntry {
@@ -818,6 +822,8 @@ mod tests {
             edges: Vec::new(),
             step_durations_ms: vec![(NodeId::from("t1"), 7)],
             summary: "Fresh run".into(),
+            agent_id: None,
+            session_id: None,
         };
 
         storage.append_run_log(&old).unwrap();

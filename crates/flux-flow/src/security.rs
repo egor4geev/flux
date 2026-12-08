@@ -29,7 +29,13 @@ pub struct RunSecurityContext {
     pub did_write_code: bool,
     /// Whether the user explicitly confirmed full-autonomy mode on this flow.
     pub flow_full_autonomy_confirmed: bool,
-    /// Originating chat or task ID from the trigger event (e.g. `"telegram:-100123"`).
+    /// Originating plugin ID from the trigger event (e.g. `"flux.fluxgram"`).
+    /// Compared strictly alongside [`origin_target`] so an event from plugin A can never
+    /// authorize an autonomous action on plugin B.
+    #[serde(default)]
+    pub origin_plugin_id: Option<String>,
+    /// Originating chat or task ID from the trigger event in the exact form the plugin's tools
+    /// accept (e.g. `"1:-100123"` for FluxGram or `"FLUX-412"` for Tracker).
     pub origin_target: Option<String>,
     /// Set when an explicit `Approval` node was approved by a human, cleared as soon as any
     /// subsequent `Agent` node runs (preventing post-approval mutation from bypassing review).
@@ -47,6 +53,7 @@ pub struct ApprovedDraftGrant {
 impl RunSecurityContext {
     pub fn from_event(
         source: EventSource,
+        origin_plugin_id: Option<String>,
         origin_target: Option<String>,
         flow_full_autonomy_confirmed: bool,
     ) -> Self {
@@ -54,6 +61,7 @@ impl RunSecurityContext {
             tainted_by_foreign_text: source == EventSource::OtherPerson,
             did_write_code: false,
             flow_full_autonomy_confirmed,
+            origin_plugin_id,
             origin_target,
             human_approved_draft: None,
         }
@@ -73,7 +81,9 @@ impl RunSecurityContext {
 /// Concrete permission profile Flux enforces on an agent session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EffectiveAgentPolicy {
-    /// Semantic mode role requested from the agent factory (`ModeRole::Plan` vs `AcceptEdits`).
+    /// Semantic mode role requested from the agent factory (`ModeRole::Default` for read-only
+    /// runs so every tool call not blocked at CLI level goes through Flux's permission handler,
+    /// or `AcceptEdits` for worktree code).
     pub mode_role: ModeRole,
     /// Whether file edits inside the isolated worktree are allowed.
     pub allow_file_edits: bool,
@@ -85,6 +95,12 @@ pub struct EffectiveAgentPolicy {
     pub protected_branches: Vec<String>,
     /// Mirrors whether this session is tainted by foreign text.
     pub tainted_by_foreign_text: bool,
+    /// Originating plugin ID for pinning plugin read tools in tainted sessions.
+    #[serde(default)]
+    pub origin_plugin_id: Option<String>,
+    /// Originating chat/task target for pinning plugin read tools in tainted sessions.
+    #[serde(default)]
+    pub origin_target: Option<String>,
     /// Target chat/task allowed for autonomous write tools in read-only tainted sessions
     /// (only `Some` when read-only, tainted, and flow confirmed full autonomy).
     pub allowed_autonomous_target: Option<String>,
@@ -99,12 +115,14 @@ pub fn effective_agent_policy(
 ) -> EffectiveAgentPolicy {
     match requested_sandbox {
         SandboxProfile::ReadOnly | SandboxProfile::Plan => EffectiveAgentPolicy {
-            mode_role: ModeRole::Plan,
+            mode_role: ModeRole::Default,
             allow_file_edits: false,
             allow_shell_writes: false,
             allow_git_push: false,
             protected_branches: protected_branches.to_vec(),
             tainted_by_foreign_text: ctx.tainted_by_foreign_text,
+            origin_plugin_id: ctx.origin_plugin_id.clone(),
+            origin_target: ctx.origin_target.clone(),
             allowed_autonomous_target: if ctx.flow_full_autonomy_confirmed && !ctx.did_write_code {
                 ctx.origin_target.clone()
             } else {
@@ -123,6 +141,8 @@ pub fn effective_agent_policy(
                 allow_git_push,
                 protected_branches: protected_branches.to_vec(),
                 tainted_by_foreign_text: ctx.tainted_by_foreign_text,
+                origin_plugin_id: ctx.origin_plugin_id.clone(),
+                origin_target: ctx.origin_target.clone(),
                 allowed_autonomous_target: None,
             }
         }
@@ -186,6 +206,7 @@ pub fn evaluate_outbound_write(
     ctx: &RunSecurityContext,
     is_write_tool: bool,
     node_mode: ApprovalMode,
+    action_plugin_id: &str,
     target: Option<&str>,
     draft_text: Option<&str>,
 ) -> ApprovalDecision {
@@ -223,11 +244,17 @@ pub fn evaluate_outbound_write(
                 reason: ApprovalReason::ForeignTextWithCodeWrite,
             };
         }
-        match (ctx.origin_target.as_deref(), target) {
-            (Some(origin), Some(dest)) if !origin.is_empty() && origin == dest => {
+        let same_plugin = ctx
+            .origin_plugin_id
+            .as_deref()
+            .is_some_and(|origin_plugin| {
+                !origin_plugin.is_empty() && origin_plugin == action_plugin_id
+            });
+        match (same_plugin, ctx.origin_target.as_deref(), target) {
+            (true, Some(origin), Some(dest)) if !origin.is_empty() && origin == dest => {
                 return ApprovalDecision::AutoApprove;
             }
-            (Some(_), Some(_)) => {
+            (_, Some(_), Some(_)) => {
                 return ApprovalDecision::RequireApproval {
                     reason: ApprovalReason::ForeignTextCrossTarget,
                 };
@@ -249,6 +276,7 @@ pub fn evaluate_agent_write_tool_call(
     policy: &EffectiveAgentPolicy,
     node_approval_mode: ApprovalMode,
     flow_full_autonomy_confirmed: bool,
+    action_plugin_id: &str,
     target: Option<&str>,
 ) -> ApprovalDecision {
     if node_approval_mode == ApprovalMode::RequireApproval {
@@ -267,11 +295,21 @@ pub fn evaluate_agent_write_tool_call(
                 reason: ApprovalReason::ForeignTextWithCodeWrite,
             };
         }
-        match (policy.allowed_autonomous_target.as_deref(), target) {
-            (Some(origin), Some(dest)) if !origin.is_empty() && origin == dest => {
+        let same_plugin = policy
+            .origin_plugin_id
+            .as_deref()
+            .is_some_and(|origin_plugin| {
+                !origin_plugin.is_empty() && origin_plugin == action_plugin_id
+            });
+        match (
+            same_plugin,
+            policy.allowed_autonomous_target.as_deref(),
+            target,
+        ) {
+            (true, Some(origin), Some(dest)) if !origin.is_empty() && origin == dest => {
                 return ApprovalDecision::AutoApprove;
             }
-            (Some(_), Some(_)) => {
+            (_, Some(_), Some(_)) => {
                 return ApprovalDecision::RequireApproval {
                     reason: ApprovalReason::ForeignTextCrossTarget,
                 };
@@ -307,7 +345,7 @@ pub fn resolve_verified_action_target(
             return None;
         }
         if let Some(tpl) = target_template.map(str::trim).filter(|s| !s.is_empty())
-            && !targets_equivalent(tpl, &actual)
+            && tpl != actual
         {
             return None;
         }
@@ -344,18 +382,17 @@ pub fn resolve_verified_action_target(
         arg_targets.as_slice(),
         target_template.map(str::trim).filter(|s| !s.is_empty()),
     ) {
-        // Every destination field in arguments must agree with each other and with target_template.
+        // Every destination field in arguments must match identically with each other and with
+        // target_template — never strip `:` prefixes (FluxGram keys are `<account>:<chat_id>`).
         ([first, rest @ ..], Some(tpl)) => {
-            if rest.iter().all(|other| targets_equivalent(first, other))
-                && targets_equivalent(tpl, first)
-            {
+            if rest.iter().all(|other| other == first) && tpl == first {
                 Some(tpl.to_string())
             } else {
                 None
             }
         }
         ([first, rest @ ..], None) => {
-            if rest.iter().all(|other| targets_equivalent(first, other)) {
+            if rest.iter().all(|other| other == first) {
                 Some(first.clone())
             } else {
                 None
@@ -365,14 +402,6 @@ pub fn resolve_verified_action_target(
         // are non-empty (prevents hiding destination under an unrecognized key).
         ([], _) => None,
     }
-}
-
-/// Checks whether a destination string matches a prefixed target like `"tracker:FLUX-412"` vs `"FLUX-412"`.
-fn targets_equivalent(a: &str, b: &str) -> bool {
-    fn strip_prefix(s: &str) -> &str {
-        s.split_once(':').map_or(s, |(_, rhs)| rhs)
-    }
-    a == b || strip_prefix(a) == strip_prefix(b)
 }
 
 /// Checks whether pushing to `branch` is allowed under `policy`.
@@ -401,20 +430,52 @@ mod tests {
     fn foreign_text_read_only_allows_autonomous_reply_only_to_origin_target() {
         let ctx = RunSecurityContext::from_event(
             EventSource::OtherPerson,
-            Some("telegram:-100123".into()),
+            Some("flux.fluxgram".into()),
+            Some("acc1:-100123".into()),
             true,
         );
 
-        // Same chat with FullAutonomy -> allowed.
+        // Same plugin + exact same account:chat with FullAutonomy -> allowed.
         assert_eq!(
             evaluate_outbound_write(
                 &ctx,
                 true,
                 ApprovalMode::FullAutonomy,
-                Some("telegram:-100123"),
+                "flux.fluxgram",
+                Some("acc1:-100123"),
                 Some("hello"),
             ),
             ApprovalDecision::AutoApprove
+        );
+
+        // Different FluxGram account with same chat suffix -> forced approval!
+        assert_eq!(
+            evaluate_outbound_write(
+                &ctx,
+                true,
+                ApprovalMode::FullAutonomy,
+                "flux.fluxgram",
+                Some("acc2:-100123"),
+                Some("cross-account"),
+            ),
+            ApprovalDecision::RequireApproval {
+                reason: ApprovalReason::ForeignTextCrossTarget
+            }
+        );
+
+        // Different plugin even with identical target string -> forced approval!
+        assert_eq!(
+            evaluate_outbound_write(
+                &ctx,
+                true,
+                ApprovalMode::FullAutonomy,
+                "flux.yandex",
+                Some("acc1:-100123"),
+                Some("cross-plugin"),
+            ),
+            ApprovalDecision::RequireApproval {
+                reason: ApprovalReason::ForeignTextCrossTarget
+            }
         );
 
         // Prompt injection attempting to message another chat -> forced approval!
@@ -423,7 +484,8 @@ mod tests {
                 &ctx,
                 true,
                 ApprovalMode::FullAutonomy,
-                Some("telegram:-100999"),
+                "flux.fluxgram",
+                Some("acc1:-100999"),
                 Some("leaked"),
             ),
             ApprovalDecision::RequireApproval {
@@ -433,10 +495,27 @@ mod tests {
 
         // Unknown destination -> forced approval!
         assert_eq!(
-            evaluate_outbound_write(&ctx, true, ApprovalMode::FullAutonomy, None, Some("hi")),
+            evaluate_outbound_write(
+                &ctx,
+                true,
+                ApprovalMode::FullAutonomy,
+                "flux.fluxgram",
+                None,
+                Some("hi"),
+            ),
             ApprovalDecision::RequireApproval {
                 reason: ApprovalReason::ForeignTextUnknownTarget
             }
+        );
+
+        // Verify resolve_verified_action_target never strips `:` prefixes across accounts.
+        assert_eq!(
+            resolve_verified_action_target(
+                &serde_json::json!({ "chat": "acc2:-100123", "text": "hi" }),
+                Some("chat"),
+                Some("acc1:-100123"),
+            ),
+            None
         );
     }
 
@@ -444,7 +523,8 @@ mod tests {
     fn foreign_text_with_code_write_forces_approval_even_on_same_target_and_blocks_push() {
         let mut ctx = RunSecurityContext::from_event(
             EventSource::OtherPerson,
-            Some("tracker:FLUX-412".into()),
+            Some("flux.yandex".into()),
+            Some("FLUX-412".into()),
             true,
         );
         let policy = effective_agent_policy(
@@ -464,7 +544,8 @@ mod tests {
                 &ctx,
                 true,
                 ApprovalMode::FullAutonomy,
-                Some("tracker:FLUX-412"),
+                "flux.yandex",
+                Some("FLUX-412"),
                 Some("Fixed!"),
             ),
             ApprovalDecision::RequireApproval {
@@ -477,7 +558,8 @@ mod tests {
     fn author_task_allows_worktree_code_and_push_except_protected_branches() {
         let ctx = RunSecurityContext::from_event(
             EventSource::Author,
-            Some("tracker:FLUX-500".into()),
+            Some("flux.yandex".into()),
+            Some("FLUX-500".into()),
             true,
         );
         let policy = effective_agent_policy(
@@ -498,13 +580,14 @@ mod tests {
     fn human_approval_grant_prevents_double_prompt_and_clears_after_agent() {
         let mut ctx = RunSecurityContext::from_event(
             EventSource::OtherPerson,
-            Some("telegram:-100123".into()),
+            Some("flux.fluxgram".into()),
+            Some("acc1:-100123".into()),
             false,
         );
         ctx.did_write_code = true;
         ctx.human_approved_draft = Some(ApprovedDraftGrant {
             approval_id: "appr-1".into(),
-            target: Some("telegram:-100123".into()),
+            target: Some("acc1:-100123".into()),
             text: "Approved text".into(),
         });
 
@@ -514,7 +597,8 @@ mod tests {
                 &ctx,
                 true,
                 ApprovalMode::RequireApproval,
-                Some("telegram:-100123"),
+                "flux.fluxgram",
+                Some("acc1:-100123"),
                 Some("Approved text"),
             ),
             ApprovalDecision::AutoApproveByGrant
@@ -526,7 +610,8 @@ mod tests {
                 &ctx,
                 true,
                 ApprovalMode::RequireApproval,
-                Some("telegram:-100123"),
+                "flux.fluxgram",
+                Some("acc1:-100123"),
                 None,
             ),
             ApprovalDecision::RequireApproval {
@@ -542,7 +627,8 @@ mod tests {
                 &targetless,
                 true,
                 ApprovalMode::RequireApproval,
-                Some("telegram:-100999"),
+                "flux.fluxgram",
+                Some("acc1:-100999"),
                 Some("Approved text"),
             ),
             ApprovalDecision::RequireApproval {
@@ -556,7 +642,8 @@ mod tests {
                 &ctx,
                 true,
                 ApprovalMode::RequireApproval,
-                Some("telegram:-100123"),
+                "flux.fluxgram",
+                Some("acc1:-100123"),
                 Some("Different text"),
             ),
             ApprovalDecision::RequireApproval {
@@ -571,7 +658,8 @@ mod tests {
                 &ctx,
                 true,
                 ApprovalMode::RequireApproval,
-                Some("telegram:-100123"),
+                "flux.fluxgram",
+                Some("acc1:-100123"),
                 Some("Approved text"),
             ),
             ApprovalDecision::RequireApproval {

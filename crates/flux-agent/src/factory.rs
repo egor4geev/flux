@@ -164,6 +164,14 @@ pub struct SessionStartOptions {
     pub settings: AgentSettings,
     /// Additional environment variables (e.g. resolved proxy vars).
     pub extra_env: Vec<(String, String)>,
+    /// When true (automated flow runs), strips user-configured `extra_args` and bypass flags so
+    /// user settings cannot override Flux's sandbox or permission policy.
+    pub strip_user_extra_args: bool,
+    /// Optional explicit allow-list of built-in CLI tools (`Some(vec![])` disables all built-in
+    /// tools, leaving only MCP tools; `None` uses the agent's default built-in tool set).
+    pub builtin_tools: Option<Vec<String>>,
+    /// Built-in CLI tool names explicitly denied at the process level (e.g. `--disallowedTools`).
+    pub disallowed_tools: Vec<String>,
 }
 
 /// Protocol-agnostic events streamed from an [`AgentConnection`] to the session model and host.

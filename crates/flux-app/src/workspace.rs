@@ -307,6 +307,10 @@ pub struct Workspace {
     /// The window's plugins: their commands, tool windows (in the island on the right), status
     /// bar items; they learn what happens in the window.
     pub(crate) plugins: Entity<PluginStore>,
+    /// Full-content Automations workspace mode (ADR-045 Part 2, ⇧⌘2); not persisted in project layout.
+    flows_open: bool,
+    /// Per-window Automations UI observing global `FlowsModel` (created lazily on first open).
+    flows_view: Option<Entity<crate::flows_view::FlowsView>>,
     /// Claude Code: the window's sessions (stage 9).
     pub(crate) claude: Entity<ClaudeStore>,
     /// The Claude console: the sessions of the project, in the left island.
@@ -834,7 +838,7 @@ impl Workspace {
         cx.defer(move |cx| {
             this.update(cx, crate::plugin_updates::check_on_start).ok();
         });
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.observe_window_appearance(window, |_, _, cx| {
                 crate::theme::system_appearance_changed(cx)
             }),
@@ -882,6 +886,9 @@ impl Workspace {
                 },
             ),
         ];
+        if let Some(flows) = crate::flow_service::global(cx) {
+            subscriptions.push(cx.observe(&flows, |_, _, cx| cx.notify()));
+        }
         let recent = match &root {
             Some(root) => record_recent(root, cx),
             None => recent::load(),
@@ -943,6 +950,8 @@ impl Workspace {
             bell: Default::default(),
             notifications_panel,
             plugins,
+            flows_open: false,
+            flows_view: None,
             claude,
             claude_console,
             claude_last_chat: None,
@@ -1026,6 +1035,9 @@ impl Workspace {
         self.root = Some(root.clone());
         self.terminal_panel
             .update(cx, |panel, _| panel.set_root(Some(root.clone())));
+        if let Some(flows) = &self.flows_view {
+            flows.update(cx, |view, _| view.set_project_root(Some(root.clone())));
+        }
         self.lsp = Self::build_lsp(Some(root.clone()), cx);
         // The plugins hear the new hubs: `git-changed`, `diagnostics-changed`, their problems.
         let (git, lsp) = (self.git.clone(), self.lsp.clone());
@@ -3432,20 +3444,27 @@ impl Workspace {
     /// Whether a launchpad tool window is open: its button is highlighted.
     pub(crate) fn tool_open(&self, tool: Tool, cx: &App) -> bool {
         match tool {
-            Tool::Project => self.tree_open && self.file_tree.is_some(),
-            Tool::Commit => self.commit_open,
+            Tool::Project => !self.flows_open && self.tree_open && self.file_tree.is_some(),
+            Tool::Commit => !self.flows_open && self.commit_open,
             Tool::FindInFiles => self.project_search.read(cx).is_open(),
-            Tool::Terminal => self.terminal_open && !self.git_open,
-            Tool::Git => self.git_open,
-            Tool::Claude => self.console_open,
-            Tool::Notifications => self.right_tool == Some(RightTool::Notifications),
+            Tool::Terminal => !self.flows_open && self.terminal_open && !self.git_open,
+            Tool::Git => !self.flows_open && self.git_open,
+            Tool::Claude => !self.flows_open && self.console_open,
+            Tool::Flows => self.flows_open,
+            Tool::Notifications => {
+                !self.flows_open && self.right_tool == Some(RightTool::Notifications)
+            }
         }
     }
 
-    /// A count on a launchpad tool: the number of changes on Commit.
+    /// A count on a launchpad tool: the number of changes on Commit, unread notifications, or
+    /// pending automation approvals.
     pub(crate) fn tool_badge(&self, tool: Tool, cx: &App) -> Option<usize> {
         match tool {
             Tool::Commit => Some(self.git.read(cx).change_count()).filter(|count| *count > 0),
+            Tool::Flows => {
+                Some(crate::flow_service::pending_approvals_count(cx)).filter(|count| *count > 0)
+            }
             Tool::Notifications => {
                 Some(self.notification_center.read(cx).unread_count()).filter(|count| *count > 0)
             }
@@ -3454,7 +3473,7 @@ impl Workspace {
     }
 
     /// A dot on a launchpad tool instead of a count: Claude working (the accent) or waiting for
-    /// the user (the warning color).
+    /// the user (the warning color), or Automations active / paused / stopped.
     pub(crate) fn tool_dot(&self, tool: Tool, cx: &App) -> Option<gpui::Hsla> {
         let ui = Theme::ui(cx);
         match tool {
@@ -3463,6 +3482,17 @@ impl Workspace {
                 claude::Activity::Waiting => Some(ui.warning),
                 _ => None,
             },
+            Tool::Flows => {
+                if crate::flow_service::is_kill_switch_active(cx) {
+                    Some(ui.error)
+                } else if crate::flow_service::active_runs_count(cx) > 0 {
+                    Some(ui.accent)
+                } else if crate::flow_service::has_paused_queue(cx) {
+                    Some(ui.warning)
+                } else {
+                    None
+                }
+            }
             _ => None,
         }
     }
@@ -3472,11 +3502,84 @@ impl Workspace {
         tool != Tool::Claude || claude::enabled(cx)
     }
 
-    /// The badge of a tool is an alarm (the error color): unread error notifications.
+    /// The badge of a tool is an alarm (the error color): unread error notifications or pending
+    /// automation approvals / active kill switch.
     pub(crate) fn tool_badge_alarm(&self, tool: Tool, cx: &App) -> bool {
-        tool == Tool::Notifications
-            && self.notification_center.read(cx).unread_kind()
-                == Some(crate::notifications::NotificationKind::Error)
+        match tool {
+            Tool::Notifications => {
+                self.notification_center.read(cx).unread_kind()
+                    == Some(crate::notifications::NotificationKind::Error)
+            }
+            Tool::Flows => {
+                crate::flow_service::is_kill_switch_active(cx)
+                    || crate::flow_service::pending_approvals_count(cx) > 0
+            }
+            _ => false,
+        }
+    }
+
+    /// Toggles the full-content Automations workspace mode (⇧⌘2).
+    pub(crate) fn toggle_flows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.flows_open {
+            let focused = self
+                .flows_view
+                .as_ref()
+                .is_some_and(|view| view.read(cx).contains_focus(window, cx));
+            self.flows_open = false;
+            if focused {
+                self.focus_active(window, cx);
+            }
+            cx.notify();
+        } else {
+            self.open_flows(window, cx);
+        }
+    }
+
+    /// Opens the full-content Automations view without toggling it closed if already open.
+    pub(crate) fn open_flows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let root = self.root.clone();
+        let view = self
+            .flows_view
+            .get_or_insert_with(|| cx.new(|cx| crate::flows_view::FlowsView::new(root, cx)))
+            .clone();
+        self.flows_open = true;
+        view.read(cx).focus(window);
+        cx.notify();
+    }
+
+    /// Scenario helper: returns the window's Automations view entity (creating it if needed).
+    #[cfg(feature = "scenario")]
+    pub(crate) fn flows_view_entity(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Entity<crate::flows_view::FlowsView> {
+        let root = self.root.clone();
+        self.flows_view
+            .get_or_insert_with(|| cx.new(|cx| crate::flows_view::FlowsView::new(root, cx)))
+            .clone()
+    }
+
+    /// Opens a flow run's agent session in an editor chat tab ("Chat ↗" in Pulse).
+    pub(crate) fn open_flow_session_tab(
+        &mut self,
+        session: Entity<crate::claude_session::ClaudeSession>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.flows_open = false;
+        if let Some(chat) = self.claude_chat(&session, cx)
+            && let Some(index) = self
+                .tabs
+                .iter()
+                .position(|tab| tab.item.claude() == Some(&chat))
+        {
+            self.activate(index, window, cx);
+            return;
+        }
+        let chat = self.new_claude_chat(&session, window, cx);
+        let subscriptions = vec![cx.observe(&chat, |_, _, cx| cx.notify())];
+        self.insert_tab(TabItem::Claude(chat), subscriptions, None, window, cx);
+        cx.notify();
     }
 
     // --- The island on the right ---
@@ -6360,6 +6463,16 @@ impl Render for Workspace {
                 .map(|root| crate::editor_menu::workspace_actions(root, cx))
                 .map(|root| crate::task_contexts::workspace_actions(root, cx))
                 .map(|root| Self::claude_actions(root, claude_chat, cx))
+                .on_action(
+                    cx.listener(|this, _: &crate::flows_view::Toggle, window, cx| {
+                        this.toggle_flows(window, cx)
+                    }),
+                )
+                .on_action(
+                    cx.listener(|this, _: &crate::flows_view::Open, window, cx| {
+                        this.open_flows(window, cx)
+                    }),
+                )
                 .on_action(cx.listener(|this, action: &OpenProject, window, cx| {
                     this.open_project(action.0.clone(), Vec::new(), window, cx)
                 }))
@@ -6801,9 +6914,20 @@ impl Render for Workspace {
                     .gap(px(gap))
                     .when(flat, |row| row.border_y_1().border_color(line))
                     .child(launchpad::render(self, cx))
-                    .children(tree)
-                    .child(main)
-                    .children(right),
+                    .when(self.flows_open, |row| {
+                        let view = self.flows_view.clone();
+                        row.child(
+                            ui::island(ui, style)
+                                .flex_1()
+                                .min_w_0()
+                                .min_h_0()
+                                .overflow_hidden()
+                                .children(view),
+                        )
+                    })
+                    .when(!self.flows_open, |row| {
+                        row.children(tree).child(main).children(right)
+                    }),
             )
             .child(
                 div()
@@ -8394,10 +8518,11 @@ impl Workspace {
         let Some(root) = self.claude.read(cx).root().map(Path::to_path_buf) else {
             return;
         };
-        // A session of another project (the root changed while it ran) isn't this one's.
+        // A session of another project (the root changed while it ran) or a background automation
+        // session isn't persisted into the project's interactive tabs.
         let id_of = |chat: &Entity<ClaudeChat>, cx: &App| {
             let session = chat.read(cx).session().read(cx);
-            (session.model().info.cwd == root)
+            (!session.is_flow() && session.model().info.cwd == root)
                 .then(|| session.session_id().map(str::to_string))
                 .flatten()
         };

@@ -2118,6 +2118,7 @@ dependencies = [
  "flux-agent",
  "flux-claude",
  "flux-core",
+ "flux-flow",
  "flux-fs",
  "flux-git",
  "flux-lsp",

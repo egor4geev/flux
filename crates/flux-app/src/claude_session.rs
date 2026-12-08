@@ -35,7 +35,7 @@ use gpui::{
 use serde_json::Value;
 
 use crate::i18n::tr;
-use crate::plugin_tools::{CallEnd, SessionTools};
+use crate::plugin_tools::{CallEnd, FlowToolFilter, SessionTools};
 use crate::plugins::{PluginStore, PluginStoreEvent};
 use crate::region_guard::{self, Gate, Refusal, RegionEvent};
 
@@ -220,8 +220,83 @@ impl TitleState {
     }
 }
 
+/// Who owns this [`ClaudeSession`]: an interactive user tab or an automated `flux-flow` run.
+#[derive(Clone, Debug, Default)]
+pub(crate) enum SessionOrigin {
+    #[default]
+    User,
+    Flow(FlowSessionPolicy),
+}
+
+/// Hardening rules enforced directly inside [`ClaudeSession`] for automated flow turns.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FlowSessionPolicy {
+    pub read_only: bool,
+    pub tainted: bool,
+    pub allow_workspace_tools: bool,
+    pub origin_plugin_id: Option<String>,
+    pub origin_target: Option<String>,
+}
+
+impl FlowSessionPolicy {
+    fn tool_filter(&self) -> FlowToolFilter {
+        FlowToolFilter {
+            allow_write_tools: false,
+            pinned_origin: if self.tainted {
+                self.origin_plugin_id
+                    .clone()
+                    .zip(self.origin_target.clone())
+            } else {
+                None
+            },
+        }
+    }
+
+    /// Computes CLI-level built-in tool restrictions (`--tools` and `--disallowedTools`) enforced
+    /// on the spawned agent process so user settings (e.g. pre-allowed Bash/Read/WebFetch in
+    /// `~/.claude/settings.json`) can never bypass read-only or foreign-text taint isolation.
+    pub(crate) fn cli_tool_restrictions(&self) -> (Option<Vec<String>>, Vec<String>) {
+        let mut disallowed: Vec<String> = [
+            "Bash",
+            "Edit",
+            "Write",
+            "MultiEdit",
+            "NotebookEdit",
+            "WebFetch",
+            "WebSearch",
+            "ExitPlanMode",
+            "AskUserQuestion",
+            "TodoWrite",
+            "Agent",
+            "Task",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+        if self.tainted {
+            disallowed.extend(
+                ["Read", "Grep", "Glob", "LS", "NotebookRead"]
+                    .into_iter()
+                    .map(str::to_string),
+            );
+            // Disable all built-in tools; only pinned read-only MCP plugin tools remain available.
+            (Some(Vec::new()), disallowed)
+        } else if self.read_only {
+            (
+                Some(vec!["Read".into(), "Grep".into(), "Glob".into()]),
+                disallowed,
+            )
+        } else {
+            (None, Vec::new())
+        }
+    }
+}
+
 pub struct ClaudeSession {
     factory: Arc<dyn AgentFactory>,
+    origin: SessionOrigin,
+    /// Set whenever the current automated flow turn invokes a foreign-text tool or web fetch.
+    turn_read_foreign_text: bool,
     model: Session,
     options: SessionStartOptions,
     connection: Option<Box<dyn AgentConnection>>,
@@ -341,6 +416,80 @@ impl ClaudeSession {
         session
     }
 
+    /// Creates an automated flow session (`SessionOrigin::Flow`) with enforced read-only /
+    /// taint-pinning guards. Works with or without a window `PluginStore`.
+    pub(crate) fn new_flow(
+        factory: Arc<dyn AgentFactory>,
+        mut options: SessionStartOptions,
+        plugins: Option<WeakEntity<PluginStore>>,
+        policy: FlowSessionPolicy,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        if !options.resume && options.session_id.is_none() {
+            options.session_id = factory.new_session_id();
+        }
+        let resumed = options.resume;
+        let mut session = Self::idle(factory, options, plugins, !resumed);
+        session
+            .plugin_tools
+            .set_flow_filter(Some(policy.tool_filter()));
+        session.origin = SessionOrigin::Flow(policy);
+        if resumed {
+            session.model.info.session_id = session.options.session_id.clone();
+            session.model.status = Status::Idle;
+        }
+        session.watch_region(cx);
+        session.watch_plugins(cx);
+        session
+    }
+
+    pub(crate) fn is_flow(&self) -> bool {
+        matches!(self.origin, SessionOrigin::Flow(_))
+    }
+
+    pub(crate) fn reset_flow_turn_telemetry(&mut self) {
+        self.turn_read_foreign_text = false;
+    }
+
+    pub(crate) fn flow_turn_read_foreign_text(&self) -> bool {
+        self.turn_read_foreign_text
+    }
+
+    pub(crate) fn update_flow_policy(&mut self, policy: FlowSessionPolicy) {
+        self.plugin_tools
+            .set_flow_filter(Some(policy.tool_filter()));
+        self.origin = SessionOrigin::Flow(policy);
+    }
+
+    /// Returns `true` only if this live flow session matches `cwd`, `mode_id`, and CLI-level
+    /// tool/taint restrictions so reusing it can never weaken sandboxing or bypass MCP filters.
+    pub(crate) fn can_reuse_for_flow(
+        &self,
+        cwd: &std::path::Path,
+        mode_id: &str,
+        next: &FlowSessionPolicy,
+    ) -> bool {
+        let SessionOrigin::Flow(current) = &self.origin else {
+            return false;
+        };
+        if self.model.info.cwd != cwd || self.options.mode.as_deref() != Some(mode_id) {
+            return false;
+        }
+        if self.connection.is_some()
+            && (current.read_only != next.read_only
+                || (!current.tainted && next.tainted)
+                || current.origin_plugin_id != next.origin_plugin_id
+                || current.origin_target != next.origin_target)
+        {
+            return false;
+        }
+        true
+    }
+
+    pub(crate) fn end_service_plugin_calls(&mut self, plugin: &str, cx: &mut Context<Self>) {
+        self.end_plugin_calls(Some(plugin), CallEnd::PluginStopped, cx);
+    }
+
     /// Reopens a saved session without spawning a backend process until its chat is shown
     /// ([`Self::ensure_started`]) or the user writes.
     pub fn resumed(
@@ -416,6 +565,8 @@ impl ClaudeSession {
         }
         Self {
             factory,
+            origin: SessionOrigin::User,
+            turn_read_foreign_text: false,
             model,
             options,
             connection: None,
@@ -847,8 +998,28 @@ impl ClaudeSession {
     }
 
     /// Sends the user's message; a session whose backend exited starts again, resuming the
-    /// conversation.
+    /// conversation. Automated flow sessions opened via "Chat ↗" are read-only for the user.
     pub fn send(&mut self, input: UserInput, cx: &mut Context<Self>) {
+        if self.is_flow() {
+            let changes = self.model.push_notice(Notice::Error {
+                kind: "flow_read_only".into(),
+                text: tr("This session belongs to an automation and is read-only.").into(),
+            });
+            self.emit(changes, cx);
+            return;
+        }
+        self.send_inner(input, cx);
+    }
+
+    /// Sends a prompt driven by `flux-flow` into a flow-owned session.
+    pub(crate) fn send_flow(&mut self, input: UserInput, cx: &mut Context<Self>) {
+        if !self.is_flow() {
+            return;
+        }
+        self.send_inner(input, cx);
+    }
+
+    fn send_inner(&mut self, input: UserInput, cx: &mut Context<Self>) {
         if !self.region_wait.inputs.is_empty() {
             self.region_wait.inputs.push(input);
             return;
@@ -944,6 +1115,9 @@ impl ClaudeSession {
     /// Sends an edited message: drops entries from `point.from` onward and restarts the backend
     /// cut at `point.resume_at`.
     pub fn send_edited(&mut self, point: EditPoint, input: UserInput, cx: &mut Context<Self>) {
+        if self.is_flow() {
+            return;
+        }
         self.held.retain(|id| *id < point.from);
         let dropped: Vec<EntryId> = self
             .shells
@@ -1030,6 +1204,9 @@ impl ClaudeSession {
 
     /// Runs a `!` shell command in the project root with the user's login-shell environment.
     pub fn run_shell(&mut self, command: String, answer: bool, cx: &mut Context<Self>) {
+        if self.is_flow() {
+            return;
+        }
         let command = command.trim().to_string();
         if command.is_empty() {
             return;
@@ -1283,7 +1460,11 @@ impl ClaudeSession {
     }
 
     /// Sets the active mode by wire ID (`"acceptEdits"`, `"plan"`, …).
+    /// Ignored on flow-owned sessions so opening "Chat ↗" can never weaken sandbox enforcement.
     pub fn set_mode(&mut self, mode_id: String, cx: &mut Context<Self>) {
+        if self.is_flow() {
+            return;
+        }
         self.options.mode = Some(mode_id.clone());
         if let Some(conn) = &self.connection {
             let _ = conn.set_mode(&mode_id);
@@ -1296,6 +1477,9 @@ impl ClaudeSession {
 
     /// Sets the active mode by semantic [`ModeRole`].
     pub fn set_mode_role(&mut self, role: ModeRole, cx: &mut Context<Self>) {
+        if self.is_flow() {
+            return;
+        }
         let modes = if self.model.info.available_modes.is_empty() {
             self.factory.default_modes()
         } else {
@@ -1433,14 +1617,33 @@ impl ClaudeSession {
         let mut options = self.options.clone();
         options.settings =
             crate::agent_registry::agent_settings(self.factory.descriptor().id.as_str(), cx);
-        options.report_edit_problems = claude_settings.report_problems;
-        if claude_settings.flux_tools && self.factory.capabilities().mcp_tools {
-            let mut specs = crate::claude_tools::specs();
-            let taken: Vec<String> = specs.iter().map(|spec| spec.name.clone()).collect();
-            specs.extend(self.plugin_tools.refresh(&taken, cx));
-            options.mcp_tools = specs;
-        } else {
-            options.mcp_tools.clear();
+        match &self.origin {
+            SessionOrigin::User => {
+                options.report_edit_problems = claude_settings.report_problems;
+                if claude_settings.flux_tools && self.factory.capabilities().mcp_tools {
+                    let mut specs = crate::claude_tools::specs();
+                    let taken: Vec<String> = specs.iter().map(|spec| spec.name.clone()).collect();
+                    specs.extend(self.plugin_tools.refresh(&taken, cx));
+                    options.mcp_tools = specs;
+                } else {
+                    options.mcp_tools.clear();
+                }
+            }
+            SessionOrigin::Flow(policy) => {
+                options.report_edit_problems = false;
+                options.strip_user_extra_args = true;
+                options.settings.extra_args.clear();
+                let (builtin_tools, disallowed_tools) = policy.cli_tool_restrictions();
+                options.builtin_tools = builtin_tools;
+                options.disallowed_tools = disallowed_tools;
+                if self.factory.capabilities().mcp_tools {
+                    // Only advertise plugin MCP tools allowed by `FlowToolFilter` (built-in
+                    // editor workspace tools are not available in detached background runs).
+                    options.mcp_tools = self.plugin_tools.refresh(&[], cx);
+                } else {
+                    options.mcp_tools.clear();
+                }
+            }
         }
 
         let (conn, events) = match self.factory.start_session(options) {
@@ -1480,6 +1683,26 @@ impl ClaudeSession {
             return;
         }
         match &event {
+            AgentEvent::PendingRequest(pending)
+                if matches!(self.origin, SessionOrigin::Flow(_)) =>
+            {
+                if let SessionOrigin::Flow(policy) = &self.origin {
+                    let (answer, foreign_text) =
+                        flow_permission_decision(pending, policy, &self.plugin_tools);
+                    if foreign_text {
+                        self.turn_read_foreign_text = true;
+                    }
+                    if let Some(conn) = &self.connection {
+                        let _ = conn.answer(&pending.id, answer);
+                    }
+                }
+                return;
+            }
+            AgentEvent::ToolStart { name, .. } if self.is_flow() => {
+                if is_web_tool(name) {
+                    self.turn_read_foreign_text = true;
+                }
+            }
             AgentEvent::McpToolCall {
                 request_id,
                 tool,
@@ -1487,6 +1710,19 @@ impl ClaudeSession {
                 tool_use_id,
             } => {
                 if self.plugin_tools.tool(tool).is_some() {
+                    if self.is_flow() {
+                        match self.plugin_tools.check_flow_call(tool, arguments) {
+                            Ok(is_foreign) => {
+                                if is_foreign {
+                                    self.turn_read_foreign_text = true;
+                                }
+                            }
+                            Err(error) => {
+                                self.answer_tool(request_id, ToolOutput::error(error), cx);
+                                return;
+                            }
+                        }
+                    }
                     let resolved_id = tool_use_id.clone().or_else(|| {
                         // ACP's stdio MCP bridge does not receive ACP's `toolCallId`: match the
                         // latest running/waiting tool entry for this Flux MCP tool so plugin step
@@ -1515,6 +1751,18 @@ impl ClaudeSession {
                         self.answer_tool(request_id, ToolOutput::error(error), cx);
                     }
                 } else {
+                    if let SessionOrigin::Flow(policy) = &self.origin
+                        && (tool == "open_file" || !policy.allow_workspace_tools || policy.tainted)
+                    {
+                        self.answer_tool(
+                            request_id,
+                            ToolOutput::error(
+                                "Workspace tools are disabled in this automation run.",
+                            ),
+                            cx,
+                        );
+                        return;
+                    }
                     cx.emit(SessionEvent::ToolCall {
                         request: request_id.clone(),
                         tool: tool.clone(),
@@ -1662,7 +1910,7 @@ impl ClaudeSession {
                     self.start(cx);
                 }
                 for input in inputs {
-                    self.send(input, cx);
+                    self.send_inner(input, cx);
                 }
                 self.deliver_when_idle(cx);
             }
@@ -1815,6 +2063,84 @@ impl ClaudeSession {
     }
 }
 
+fn is_web_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "WebFetch" | "WebSearch" | "search_web" | "read_url_content" | "fetch_url"
+    )
+}
+
+fn is_pure_read_builtin_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "Read"
+            | "Glob"
+            | "Grep"
+            | "LS"
+            | "View"
+            | "read_file"
+            | "list_dir"
+            | "find_by_name"
+            | "grep_search"
+    )
+}
+
+fn flow_permission_decision(
+    pending: &Pending,
+    policy: &FlowSessionPolicy,
+    plugin_tools: &SessionTools,
+) -> (Answer, bool) {
+    let deny = |reason: &str| {
+        (
+            Answer::Deny {
+                message: reason.to_string(),
+                interrupt: false,
+            },
+            false,
+        )
+    };
+    if !policy.read_only {
+        return deny("Write-capable automation sessions are not enabled in this preview.");
+    }
+    if !matches!(pending.kind, PendingKind::Tool) {
+        return deny("Interactive edits, plans, and questions are blocked in automated flows.");
+    }
+    if is_web_tool(&pending.tool) {
+        return deny("Web tools are blocked in read-only automated flows.");
+    }
+    if let Some(flux_name) = flux_agent::mcp::flux_tool(&pending.tool) {
+        if plugin_tools.tool(flux_name).is_some() {
+            return match plugin_tools.check_flow_call(flux_name, &pending.input) {
+                Ok(foreign_text) => (
+                    Answer::Allow {
+                        remember: Vec::new(),
+                    },
+                    foreign_text,
+                ),
+                Err(reason) => deny(&reason),
+            };
+        }
+        if flux_name != "open_file" && policy.allow_workspace_tools && !policy.tainted {
+            return (
+                Answer::Allow {
+                    remember: Vec::new(),
+                },
+                false,
+            );
+        }
+        return deny("Workspace tools are disabled in this automation run.");
+    }
+    if !policy.tainted && is_pure_read_builtin_tool(&pending.tool) {
+        return (
+            Answer::Allow {
+                remember: Vec::new(),
+            },
+            false,
+        );
+    }
+    deny("Read-only automation policy denied this tool.")
+}
+
 fn keep(kept: &mut String, text: &str) {
     shell::append(kept, text);
     if kept.len() > SHELL_KEEP {
@@ -1945,5 +2271,114 @@ mod tests {
             titles.on_ready(true, Some("c-2")),
             ReadyTitleAction::SendNative("Another Feature".into())
         );
+    }
+
+    #[test]
+    fn flow_permission_decision_enforces_read_only_and_taint_isolation() {
+        let make_pending = |tool: &str, kind: PendingKind, input: Value| Pending {
+            id: "req-1".into(),
+            tool_use_id: "tu-1".into(),
+            tool: tool.into(),
+            display_name: tool.into(),
+            description: None,
+            input,
+            kind,
+            suggestions: Vec::new(),
+            permission_options: Vec::new(),
+            blocked_path: None,
+            reason: None,
+            default_to_no: false,
+            suppress_always_allow: true,
+            from_agent: true,
+        };
+        let tools = SessionTools::default();
+        let untainted = FlowSessionPolicy {
+            read_only: true,
+            tainted: false,
+            allow_workspace_tools: true,
+            origin_plugin_id: None,
+            origin_target: None,
+        };
+        let tainted = FlowSessionPolicy {
+            read_only: true,
+            tainted: true,
+            allow_workspace_tools: false,
+            origin_plugin_id: Some("flux.fluxgram".into()),
+            origin_target: Some("acc:1".into()),
+        };
+
+        // Pure local read allowed when untainted, denied when tainted (sandbox isolation).
+        assert!(matches!(
+            flow_permission_decision(
+                &make_pending("Read", PendingKind::Tool, Value::Null),
+                &untainted,
+                &tools
+            )
+            .0,
+            Answer::Allow { .. }
+        ));
+        assert!(matches!(
+            flow_permission_decision(
+                &make_pending("Read", PendingKind::Tool, Value::Null),
+                &tainted,
+                &tools
+            )
+            .0,
+            Answer::Deny { .. }
+        ));
+        // Bash, Edit, WebFetch, Plan, Question are always denied.
+        for (tool, kind) in [
+            ("Bash", PendingKind::Tool),
+            (
+                "Edit",
+                PendingKind::Edit(flux_agent::EditProposal {
+                    path: PathBuf::from("a.rs"),
+                    original: None,
+                    proposed: Ok(String::new()),
+                }),
+            ),
+            ("WebFetch", PendingKind::Tool),
+            ("WebSearch", PendingKind::Tool),
+            (
+                "ExitPlanMode",
+                PendingKind::Plan {
+                    plan: String::new(),
+                    path: None,
+                },
+            ),
+            ("AskUserQuestion", PendingKind::Questions(Vec::new())),
+            ("mcp__flux__open_file", PendingKind::Tool),
+        ] {
+            assert!(
+                matches!(
+                    flow_permission_decision(
+                        &make_pending(tool, kind, Value::Null),
+                        &untainted,
+                        &tools
+                    )
+                    .0,
+                    Answer::Deny { .. }
+                ),
+                "expected {tool} to be denied"
+            );
+        }
+
+        // CLI-level tool restrictions enforce read-only & taint isolation independently of user settings.
+        let (ro_tools, ro_disallowed) = untainted.cli_tool_restrictions();
+        assert_eq!(
+            ro_tools,
+            Some(vec!["Read".into(), "Grep".into(), "Glob".into()])
+        );
+        assert!(ro_disallowed.iter().any(|t| t == "Bash"));
+        assert!(ro_disallowed.iter().any(|t| t == "Edit"));
+        assert!(ro_disallowed.iter().any(|t| t == "WebFetch"));
+        assert!(!ro_disallowed.iter().any(|t| t == "Read"));
+
+        let (tainted_tools, tainted_disallowed) = tainted.cli_tool_restrictions();
+        assert_eq!(tainted_tools, Some(Vec::new()));
+        assert!(tainted_disallowed.iter().any(|t| t == "Read"));
+        assert!(tainted_disallowed.iter().any(|t| t == "Grep"));
+        assert!(tainted_disallowed.iter().any(|t| t == "Glob"));
+        assert!(tainted_disallowed.iter().any(|t| t == "Bash"));
     }
 }

@@ -94,6 +94,7 @@ icons! {
     File => "file",
     FilePlus => "file-plus",
     FindInFiles => "find-in-files",
+    Flows => "flows",
     Forward => "forward",
     Fit => "fit",
     Folder => "folder",

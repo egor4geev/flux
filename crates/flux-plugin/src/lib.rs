@@ -25,6 +25,7 @@
 //!   plugin under development, where everything lives on disk.
 
 pub mod api;
+pub mod automation;
 pub mod catalog;
 pub mod claude_remote;
 pub(crate) mod compat;
@@ -53,13 +54,17 @@ pub use host::login_env;
 /// the file dialog and tools; 0.6 (the bot) — remote work, the computer's sleep and screen lock,
 /// the actions at a session in the pult, tasks between plugins; 0.7 (multi-agent) — `agents`,
 /// `agent.new-session` with agent choice, `agent-remote` with per-agent limits/region and context
-/// usage, `[[agent-actions]]`, `{agent}` substitution in manifest titles, and `agent` record field.
-pub const API_VERSION: &str = "0.7";
+/// usage, `[[agent-actions]]`, `{agent}` substitution in manifest titles, and `agent` record field;
+/// 0.8 (automations) — `automation` (`[[triggers]]`, `emit`, `subscriptions`, `triggers-changed`,
+/// `automations` remote control permission), `target-arg` / `foreign-text` on `[[tools]]`, and
+/// service-role tool calls.
+pub const API_VERSION: &str = "0.8";
 
 /// The versions this Flux runs, oldest first: a plugin built for an older one keeps working (its
-/// calls are answered through `wit/v0.2`, `wit/v0.3`, `wit/v0.5`, `wit/v0.6`), and a plugin
+/// calls are answered through `wit/v0.2` through `wit/v0.7`), and a plugin
 /// without code (a language, a theme) names any of them.
-pub const SUPPORTED_API_VERSIONS: &[&str] = &["0.2", "0.3", "0.4", "0.5", "0.6", API_VERSION];
+pub const SUPPORTED_API_VERSIONS: &[&str] =
+    &["0.2", "0.3", "0.4", "0.5", "0.6", "0.7", API_VERSION];
 
 /// This Flux runs plugins built for `api`.
 pub fn supports_api(api: &str) -> bool {

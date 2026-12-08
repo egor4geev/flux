@@ -24,7 +24,7 @@ pub mod security;
 pub mod storage;
 pub mod template;
 
-pub use engine::{EngineConfig, EngineSnapshot, FlowEngine, FlowService};
+pub use engine::{EngineConfig, EngineSnapshot, FlowEngine, FlowService, TriggerSubscription};
 pub use event::{
     ApprovalResolution, ApprovalSummary, DigestReason, DryRunOptions, DryRunReport, EventSource,
     FlowNotification, IngestOutcome, NotificationKind, PauseReason, RunId, RunIoSnapshot,

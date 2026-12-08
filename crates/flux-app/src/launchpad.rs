@@ -20,7 +20,7 @@ use crate::settings::UiStyle;
 use crate::theme::{Theme, UiColors};
 use crate::ui;
 use crate::workspace::Workspace;
-use crate::{file_tree, git, notifications_panel, project_search, terminal_panel};
+use crate::{file_tree, flows_view, git, notifications_panel, project_search, terminal_panel};
 
 actions!(
     launchpad,
@@ -53,6 +53,8 @@ pub enum Tool {
     Git,
     /// The Claude console: the left island, in place of the tree (part «Пульт Claude»).
     Claude,
+    /// Full-content Automations workspace (ADR-045, ⇧⌘2).
+    Flows,
     /// The Notifications window: the island on the right. At the bottom of the strip, apart from
     /// the tools of the left and the bottom.
     Notifications,
@@ -63,10 +65,11 @@ impl Tool {
     pub const BOTTOM: [Tool; 1] = [Tool::Notifications];
 
     /// Order in the strip, top to bottom.
-    pub const ALL: [Tool; 6] = [
+    pub const ALL: [Tool; 7] = [
         Tool::Project,
         Tool::Commit,
         Tool::Claude,
+        Tool::Flows,
         Tool::FindInFiles,
         Tool::Terminal,
         Tool::Git,
@@ -80,6 +83,7 @@ impl Tool {
             Tool::Terminal => IconName::Terminal,
             Tool::Git => IconName::GitLog,
             Tool::Claude => IconName::Agents,
+            Tool::Flows => IconName::Flows,
             Tool::Notifications => IconName::Bell,
         }
     }
@@ -92,6 +96,7 @@ impl Tool {
             Tool::Terminal => tr("Terminal"),
             Tool::Git => tr("Git"),
             Tool::Claude => tr("Agents"),
+            Tool::Flows => tr("Automations"),
             Tool::Notifications => tr("Notifications"),
         }
     }
@@ -105,6 +110,7 @@ impl Tool {
             Tool::Terminal => Box::new(terminal_panel::TogglePanel),
             Tool::Git => Box::new(git::ToggleGitWindow),
             Tool::Claude => Box::new(ToggleClaude),
+            Tool::Flows => Box::new(flows_view::Toggle),
             Tool::Notifications => Box::new(notifications_panel::Toggle),
         }
     }

@@ -81,6 +81,15 @@ impl Default for EngineConfig {
     }
 }
 
+/// An active trigger subscription advertised to plugins so idle plugins emit nothing unless an
+/// enabled flow actually listens to their trigger.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TriggerSubscription {
+    pub plugin_id: String,
+    pub trigger_id: String,
+    pub settings: Value,
+}
+
 /// Read-only point-in-time snapshot of engine state for UI panels (Pulse, sidebar, badges).
 #[derive(Debug, Clone)]
 pub struct EngineSnapshot {
@@ -291,6 +300,31 @@ impl FlowEngine {
 
     pub fn storage(&self) -> &FlowStorage {
         &self.storage
+    }
+
+    /// Lists active trigger subscriptions across all enabled flows (empty when kill switch is on
+    /// or no flows are enabled) so plugins only emit events that an active flow consumes.
+    pub fn active_trigger_subscriptions(&self) -> Vec<TriggerSubscription> {
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if state.persisted.kill_switch {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for flow in state.flows.values() {
+            if !flow.enabled {
+                continue;
+            }
+            for node in &flow.nodes {
+                if let NodeKind::Trigger(cfg) = &node.kind {
+                    out.push(TriggerSubscription {
+                        plugin_id: cfg.plugin_id.clone(),
+                        trigger_id: cfg.trigger_id.clone(),
+                        settings: cfg.settings.clone(),
+                    });
+                }
+            }
+        }
+        out
     }
 
     /// Returns a consistent snapshot for UI rendering.
@@ -540,6 +574,79 @@ impl FlowEngine {
         results
     }
 
+    /// Places a rate-limited trigger event directly into each matching enabled flow's digest so
+    /// bursty plugins never flood runs while still surfacing missed items for manual review.
+    pub fn digest_rate_limited_event(&self, event: TriggerEvent) {
+        let matches = self.matching_triggers(&event);
+        if matches.is_empty() {
+            return;
+        }
+        let now = self.host.clock.now_unix_secs();
+        let mut added = Vec::new();
+        let (snap, rev) = {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if state.persisted.kill_switch {
+                return;
+            }
+            for (flow, trigger_node_id, trigger_cfg) in matches {
+                if trigger_cfg.filter_self && event.is_self_echo {
+                    continue;
+                }
+                let dedup_key = format!("{}\u{0000}{}", flow.id.as_str(), event.event_id);
+                if !state.persisted.dedup.record(dedup_key, now) {
+                    continue;
+                }
+                state.persisted.next_seq = state.persisted.next_seq.saturating_add(1);
+                let digest_id = format!("dig-{}", state.persisted.next_seq);
+                let context_key = resolve_context_key(&flow.id, &trigger_cfg, &event);
+                let entry = DigestEntry {
+                    digest_id: digest_id.clone(),
+                    flow_id: flow.id.clone(),
+                    trigger_node_id,
+                    coalesce_key: context_key,
+                    reason: DigestReason::QueueOverflow,
+                    added_at_unix: now,
+                    coalesced_count: 1,
+                    event: event.clone(),
+                };
+                push_digest_bounded(
+                    &mut state.persisted.digest,
+                    entry.clone(),
+                    self.config.max_digest_entries,
+                );
+                added.push(entry);
+            }
+            if added.is_empty() {
+                return;
+            }
+            state.snapshot_for_save()
+        };
+        self.persist_best_effort(&snap, rev, "rate_limited_digest");
+        for entry in added {
+            self.emit_trace(TraceEvent::DigestEntryAdded {
+                digest_id: entry.digest_id.clone(),
+                flow_id: entry.flow_id.clone(),
+                event_id: entry.event.event_id.clone(),
+                label: entry.event.label.clone(),
+                reason: DigestReason::QueueOverflow,
+            });
+            self.host.notifier.notify(FlowNotification {
+                kind: NotificationKind::DigestReady,
+                flow_id: Some(entry.flow_id),
+                title: "Event rate limit reached".into(),
+                body: safe_summary(&format!(
+                    "Rate-limited event '{}' was moved to the digest.",
+                    entry.event.label
+                )),
+                send_to_remote: true,
+                metadata: BTreeMap::from([
+                    ("label".into(), entry.event.label),
+                    ("digest_id".into(), entry.digest_id),
+                ]),
+            });
+        }
+    }
+
     /// Runs a Dry-Run ("Тестовый прогон") with default options on `flow_id`.
     pub fn dry_run(&self, flow_id: &FlowId, event: TriggerEvent) -> Result<DryRunReport, String> {
         self.dry_run_with_options(flow_id, event, DryRunOptions::default())
@@ -609,6 +716,7 @@ impl FlowEngine {
             resolved_project,
             security: RunSecurityContext::from_event(
                 event.source,
+                Some(event.plugin_id.clone()),
                 event.origin_target.clone(),
                 autonomy_valid,
             ),
@@ -1146,28 +1254,13 @@ impl FlowEngine {
     /// stale chat queue items into the digest, and drains eligible queued items without bursting
     /// (stopping at concurrency or quota reserve).
     ///
-    /// Returns the number of queued runs launched during this tick.
+    /// **Headless / test-only synchronous entry point**: runs drained items on the caller's thread.
+    /// `flux-app` MUST NOT call this on the GPUI main thread — call [`FlowService::wake`] instead.
     pub fn tick(&self) -> usize {
         self.reap_idle_sessions();
         self.sweep_expired_approvals();
         self.sweep_expired_queue();
         self.drain_paused_queue()
-    }
-
-    /// Convenience hooks invoked by `flux-app` whenever limits, region, or power state updates.
-    pub fn on_limits_changed(&self) -> usize {
-        self.notify_service();
-        self.tick()
-    }
-
-    pub fn on_region_changed(&self) -> usize {
-        self.notify_service();
-        self.tick()
-    }
-
-    pub fn on_power_changed(&self) -> usize {
-        self.notify_service();
-        self.tick()
     }
 
     /// Closes reusable live agent processes that have seen no events for `session_idle_timeout_secs`.
@@ -1317,6 +1410,7 @@ impl FlowEngine {
         };
 
         self.persist_best_effort(&snapshot, rev, "sweep_expired_queue");
+        self.sync_keep_awake();
         let count = added_entries.len();
         for entry in added_entries {
             self.emit_trace(TraceEvent::DigestEntryAdded {
@@ -1335,7 +1429,10 @@ impl FlowEngine {
                     entry.event.label
                 )),
                 send_to_remote: true,
-                metadata: BTreeMap::from([("label".into(), entry.event.label)]),
+                metadata: BTreeMap::from([
+                    ("label".into(), entry.event.label),
+                    ("digest_id".into(), entry.digest_id),
+                ]),
             });
         }
         count
@@ -1412,6 +1509,7 @@ impl FlowEngine {
                 (popped, flow, snap, rev)
             };
             self.persist_best_effort(&snapshot, rev, "pop_drainable");
+            self.sync_keep_awake();
 
             let (Some(item), Some(flow)) = (popped, flow) else {
                 continue;
@@ -1815,7 +1913,10 @@ impl FlowEngine {
                             event.label
                         )),
                         send_to_remote: true,
-                        metadata: BTreeMap::from([("label".into(), event.label.clone())]),
+                        metadata: BTreeMap::from([
+                            ("label".into(), event.label.clone()),
+                            ("digest_id".into(), digest_id.clone()),
+                        ]),
                     });
                     return IngestOutcome::Digested {
                         digest_id,
@@ -1946,6 +2047,7 @@ impl FlowEngine {
                     resolved_project,
                     security: RunSecurityContext::from_event(
                         event.source,
+                        Some(event.plugin_id.clone()),
                         event.origin_target.clone(),
                         flow.is_full_autonomy_valid(),
                     ),
@@ -2121,7 +2223,7 @@ impl FlowEngine {
 
         if let Some(entry) = evicted_digest {
             self.emit_trace(TraceEvent::DigestEntryAdded {
-                digest_id: entry.digest_id,
+                digest_id: entry.digest_id.clone(),
                 flow_id: entry.flow_id.clone(),
                 event_id: entry.event.event_id,
                 label: entry.event.label.clone(),
@@ -2136,7 +2238,10 @@ impl FlowEngine {
                     entry.event.label
                 )),
                 send_to_remote: true,
-                metadata: BTreeMap::from([("label".into(), entry.event.label)]),
+                metadata: BTreeMap::from([
+                    ("label".into(), entry.event.label),
+                    ("digest_id".into(), entry.digest_id),
+                ]),
             });
         }
 
@@ -2154,6 +2259,7 @@ impl FlowEngine {
                 if notify {
                     self.notify_pause(flow_id, &reason);
                 }
+                self.sync_keep_awake();
                 self.notify_service();
                 IngestOutcome::Queued {
                     flow_id: flow_id.clone(),
@@ -2816,6 +2922,11 @@ impl FlowEngine {
 
         match self.host.runner.run(request) {
             Ok(result) => {
+                if !cfg.reuse_session && !result.session_id.is_empty() {
+                    self.host
+                        .runner
+                        .close_session(&agent_id, &result.session_id);
+                }
                 if ctx.cancel.load(Ordering::SeqCst) || self.is_kill_switch_active() {
                     return StepOutcome::Cancelled;
                 }
@@ -2916,6 +3027,7 @@ impl FlowEngine {
             &ctx.security,
             true,
             cfg.mode,
+            &ctx.event.plugin_id,
             target.as_deref(),
             Some(&draft_text),
         ) {
@@ -2950,6 +3062,7 @@ impl FlowEngine {
                     created_at_unix: now,
                     expires_at_unix,
                     agent_id: ctx.selected_agent.as_ref().map(|a| a.as_str().to_string()),
+                    tainted: ctx.security.tainted_by_foreign_text,
                 };
 
                 if ctx.dry_run {
@@ -3068,6 +3181,7 @@ impl FlowEngine {
             &ctx.security,
             is_write,
             cfg.approval,
+            &cfg.plugin_id,
             verified_target.as_deref(),
             draft_text.as_deref(),
         );
@@ -3090,6 +3204,7 @@ impl FlowEngine {
                     created_at_unix: now,
                     expires_at_unix,
                     agent_id: ctx.selected_agent.as_ref().map(|a| a.as_str().to_string()),
+                    tainted: ctx.security.tainted_by_foreign_text,
                 };
 
                 if ctx.dry_run {
@@ -3398,6 +3513,8 @@ impl FlowEngine {
             edges: ctx.edges.clone(),
             step_durations_ms: ctx.step_durations_ms.clone(),
             summary: safe.clone(),
+            agent_id: ctx.selected_agent.as_ref().map(|a| a.as_str().to_string()),
+            session_id: last_session_id(&ctx.variables),
         };
         if let Err(err) = self.storage.append_run_log(&log_entry) {
             log::error!("Failed to append flow run log: {err}");
@@ -3433,6 +3550,11 @@ impl FlowEngine {
             edges: pending.edges.clone(),
             step_durations_ms: pending.step_durations_ms.clone(),
             summary: safe.clone(),
+            agent_id: pending
+                .selected_agent
+                .clone()
+                .or_else(|| pending.summary.agent_id.clone()),
+            session_id: last_session_id(&pending.variables),
         };
         if let Err(err) = self.storage.append_run_log(&entry) {
             log::error!("Failed to append flow run log: {err}");
@@ -3562,6 +3684,8 @@ impl FlowEngine {
                 cancel,
             },
         );
+        drop(active);
+        self.sync_keep_awake();
         Ok(())
     }
 
@@ -3598,15 +3722,32 @@ impl FlowEngine {
             }
         };
         if removed {
+            self.sync_keep_awake();
             self.notify_service();
         }
     }
 
     fn sync_keep_awake(&self) {
+        let active_flow_ids: Vec<FlowId> = self
+            .active_runs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .runs
+            .values()
+            .map(|r| r.flow_id.clone())
+            .collect();
         let update = {
             let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-            let want =
-                !state.persisted.kill_switch && state.flows.values().any(Flow::wants_keep_awake);
+            let want = !state.persisted.kill_switch
+                && (active_flow_ids
+                    .iter()
+                    .any(|id| state.flows.get(id).is_some_and(Flow::wants_keep_awake))
+                    || state.persisted.paused_queue.items().iter().any(|item| {
+                        state
+                            .flows
+                            .get(&item.flow_id)
+                            .is_some_and(Flow::wants_keep_awake)
+                    }));
             if want != state.keep_awake_held {
                 state.keep_awake_held = want;
                 Some(want)
@@ -3718,6 +3859,28 @@ enum StepOutcome {
         input: Value,
     },
     Cancelled,
+}
+
+fn last_session_id(variables: &Value) -> Option<String> {
+    if let Some(id) = variables
+        .get("last")
+        .and_then(|v| v.get("session_id"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        return Some(id.to_string());
+    }
+    variables
+        .get("nodes")
+        .and_then(Value::as_object)
+        .and_then(|nodes| {
+            nodes.values().rev().find_map(|v| {
+                v.get("session_id")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+            })
+        })
 }
 
 fn initial_variables(event: &TriggerEvent) -> Value {
@@ -3864,9 +4027,18 @@ struct ServiceMailbox {
 
 enum ServiceCommand {
     Ingest(TriggerEvent),
+    DigestRateLimited(TriggerEvent),
     ResolveApproval {
         approval_id: String,
         resolution: ApprovalResolution,
+    },
+    ProcessDigest(String),
+    SetKillSwitch(bool),
+    DryRun {
+        flow_id: FlowId,
+        event: TriggerEvent,
+        options: DryRunOptions,
+        reply: std::sync::mpsc::Sender<Result<DryRunReport, String>>,
     },
     Tick,
 }
@@ -3917,11 +4089,42 @@ impl FlowService {
         self.push_command(ServiceCommand::Ingest(event));
     }
 
+    /// Posts a rate-limited trigger event to the background engine so it is recorded in the digest.
+    pub fn post_rate_limited_event(&self, event: TriggerEvent) {
+        self.push_command(ServiceCommand::DigestRateLimited(event));
+    }
+
     /// Posts an approval resolution to the background engine without blocking the UI thread.
     pub fn post_approval_resolution(&self, approval_id: String, resolution: ApprovalResolution) {
         self.push_command(ServiceCommand::ResolveApproval {
             approval_id,
             resolution,
+        });
+    }
+
+    /// Posts manual digest processing ("Process" / "Разобрать") without blocking the caller.
+    pub fn post_process_digest(&self, digest_id: String) {
+        self.push_command(ServiceCommand::ProcessDigest(digest_id));
+    }
+
+    /// Posts a global kill-switch toggle without blocking the caller.
+    pub fn post_set_kill_switch(&self, active: bool) {
+        self.push_command(ServiceCommand::SetKillSwitch(active));
+    }
+
+    /// Posts a dry-run on a worker thread and delivers its report via `reply`.
+    pub fn post_dry_run(
+        &self,
+        flow_id: FlowId,
+        event: TriggerEvent,
+        options: DryRunOptions,
+        reply: std::sync::mpsc::Sender<Result<DryRunReport, String>>,
+    ) {
+        self.push_command(ServiceCommand::DryRun {
+            flow_id,
+            event,
+            options,
+            reply,
         });
     }
 
@@ -4021,6 +4224,14 @@ fn service_loop(engine: Arc<FlowEngine>, mailbox: Arc<(Mutex<ServiceMailbox>, Co
                         wake_coordinator(&mailbox_worker);
                     });
             }
+            Some(ServiceCommand::DigestRateLimited(event)) => {
+                let engine_worker = Arc::clone(&engine);
+                let _ = thread::Builder::new()
+                    .name("flux-flow-ratelimit".into())
+                    .spawn(move || {
+                        engine_worker.digest_rate_limited_event(event);
+                    });
+            }
             Some(ServiceCommand::ResolveApproval {
                 approval_id,
                 resolution,
@@ -4032,6 +4243,35 @@ fn service_loop(engine: Arc<FlowEngine>, mailbox: Arc<(Mutex<ServiceMailbox>, Co
                     .spawn(move || {
                         let _ = engine_worker.resolve_approval(&approval_id, resolution);
                         wake_coordinator(&mailbox_worker);
+                    });
+            }
+            Some(ServiceCommand::ProcessDigest(digest_id)) => {
+                let engine_worker = Arc::clone(&engine);
+                let mailbox_worker = Arc::clone(&mailbox);
+                let _ = thread::Builder::new()
+                    .name("flux-flow-digest".into())
+                    .spawn(move || {
+                        let _ = engine_worker.process_digest_entry(&digest_id);
+                        wake_coordinator(&mailbox_worker);
+                    });
+            }
+            Some(ServiceCommand::SetKillSwitch(active)) => {
+                // Execute synchronously on the coordinator thread so rapid Stop/Resume toggles
+                // always apply in strict FIFO order without racing across worker threads.
+                engine.set_kill_switch(active);
+            }
+            Some(ServiceCommand::DryRun {
+                flow_id,
+                event,
+                options,
+                reply,
+            }) => {
+                let engine_worker = Arc::clone(&engine);
+                let _ = thread::Builder::new()
+                    .name("flux-flow-dry".into())
+                    .spawn(move || {
+                        let report = engine_worker.dry_run_with_options(&flow_id, event, options);
+                        let _ = reply.send(report);
                     });
             }
             Some(ServiceCommand::Tick) | None => {

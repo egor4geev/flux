@@ -188,6 +188,7 @@ impl Flow {
                     "plugin_id": cfg.plugin_id,
                     "trigger_id": cfg.trigger_id,
                     "filter_self": cfg.filter_self,
+                    "pause_policy": cfg.pause_policy,
                     "settings": cfg.settings,
                 }),
                 NodeKind::Agent(cfg) => serde_json::json!({
@@ -218,6 +219,10 @@ impl Flow {
                     "kind": "guard",
                     "allow_targets": cfg.allow_targets,
                     "deny_targets": cfg.deny_targets,
+                    "cooldown_secs": cfg.cooldown_secs,
+                    "max_streak": cfg.max_streak,
+                    "quiet_hours": cfg.quiet_hours,
+                    "condition": cfg.condition,
                 }),
                 NodeKind::QuotaRouter(cfg) => serde_json::json!({
                     "kind": "quota",
@@ -259,6 +264,30 @@ impl Flow {
     pub fn is_full_autonomy_valid(&self) -> bool {
         self.full_autonomy_confirmed
             && self.full_autonomy_hash.as_deref() == Some(self.security_fingerprint().as_str())
+    }
+
+    /// Downgrades all approval / plugin-action nodes back to [`ApprovalMode::RequireApproval`] and
+    /// clears confirmation whenever full autonomy is no longer valid for the current security
+    /// fingerprint. Returns `true` if a downgrade took place.
+    pub fn revoke_if_autonomy_invalid(&mut self) -> bool {
+        let has_autonomy = self.full_autonomy_confirmed
+            || self.nodes.iter().any(|n| match &n.kind {
+                NodeKind::Approval(cfg) => cfg.mode == ApprovalMode::FullAutonomy,
+                NodeKind::PluginAction(cfg) => cfg.approval == ApprovalMode::FullAutonomy,
+                _ => false,
+            });
+        if !has_autonomy || self.is_full_autonomy_valid() {
+            return false;
+        }
+        for node in &mut self.nodes {
+            match &mut node.kind {
+                NodeKind::Approval(cfg) => cfg.mode = ApprovalMode::RequireApproval,
+                NodeKind::PluginAction(cfg) => cfg.approval = ApprovalMode::RequireApproval,
+                _ => {}
+            }
+        }
+        self.revoke_full_autonomy();
+        true
     }
 
     /// Validates structural invariants: non-empty IDs, unique node/edge IDs, valid edge endpoints,
@@ -1074,5 +1103,94 @@ mod tests {
         };
         assert!(lunch.contains(13, 15));
         assert!(!lunch.contains(14, 0));
+    }
+
+    #[test]
+    fn revoke_if_autonomy_invalid_downgrades_nodes_after_edit() {
+        let mut flow = Flow {
+            schema_version: FLOW_SCHEMA_VERSION,
+            id: FlowId::from("auto-downgrade"),
+            name: "Demo".into(),
+            description: String::new(),
+            enabled: true,
+            full_autonomy_confirmed: false,
+            full_autonomy_hash: None,
+            scope: FlowScope::Global,
+            nodes: vec![
+                Node {
+                    id: NodeId::from("g"),
+                    title: "Guard".into(),
+                    description: String::new(),
+                    position: LayoutPoint::default(),
+                    kind: NodeKind::Guard(GuardConfig {
+                        allow_targets: Vec::new(),
+                        deny_targets: Vec::new(),
+                        cooldown_secs: 60,
+                        max_streak: 3,
+                        quiet_hours: None,
+                        condition: None,
+                    }),
+                },
+                Node {
+                    id: NodeId::from("ap"),
+                    title: "Approve".into(),
+                    description: String::new(),
+                    position: LayoutPoint::default(),
+                    kind: NodeKind::Approval(ApprovalConfig {
+                        mode: ApprovalMode::FullAutonomy,
+                        title_template: "Reply".into(),
+                        channel_template: "TG".into(),
+                        target_template: "{{trigger.chat}}".into(),
+                        body_template: "{{last.text}}".into(),
+                        allow_edit: true,
+                    }),
+                },
+                Node {
+                    id: NodeId::from("act"),
+                    title: "Send".into(),
+                    description: String::new(),
+                    position: LayoutPoint::default(),
+                    kind: NodeKind::PluginAction(PluginActionConfig {
+                        plugin_id: "flux.fluxgram".into(),
+                        tool_name: "send_message".into(),
+                        arguments_template: serde_json::json!({}),
+                        write: true,
+                        approval: ApprovalMode::FullAutonomy,
+                        target_template: Some("{{trigger.chat}}".into()),
+                        target_arg_field: Some("chat".into()),
+                        channel_template: None,
+                        draft_field: Some("text".into()),
+                        output_port: "done".into(),
+                    }),
+                },
+            ],
+            edges: Vec::new(),
+            zones: Vec::new(),
+            metadata: HashMap::new(),
+            extra: BTreeMap::new(),
+        };
+        flow.confirm_full_autonomy();
+        assert!(!flow.revoke_if_autonomy_invalid());
+
+        // Cosmetic rename preserves valid confirmation.
+        flow.name = "Renamed".into();
+        assert!(!flow.revoke_if_autonomy_invalid());
+        assert!(flow.is_full_autonomy_valid());
+
+        // Changing guard cooldown invalidates and downgrades back to RequireApproval.
+        if let NodeKind::Guard(ref mut cfg) = flow.nodes[0].kind {
+            cfg.cooldown_secs = 0;
+        }
+        assert!(flow.revoke_if_autonomy_invalid());
+        assert!(!flow.full_autonomy_confirmed);
+        assert!(flow.full_autonomy_hash.is_none());
+        assert!(matches!(
+            &flow.nodes[1].kind,
+            NodeKind::Approval(cfg) if cfg.mode == ApprovalMode::RequireApproval
+        ));
+        assert!(matches!(
+            &flow.nodes[2].kind,
+            NodeKind::PluginAction(cfg) if cfg.approval == ApprovalMode::RequireApproval
+        ));
     }
 }
