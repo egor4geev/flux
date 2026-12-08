@@ -473,6 +473,7 @@ impl AgentFactory for AcpFactory {
             let desired_model = options.model.or(options.settings.model);
             let desired_effort = options.effort.or(options.settings.effort);
             let desired_mode = options.mode.or(options.settings.mode);
+            let system_prompt_append = options.system_prompt_append.clone();
 
             thread::Builder::new()
                 .name("acp-init".into())
@@ -491,6 +492,7 @@ impl AgentFactory for AcpFactory {
                         desired_model.as_deref(),
                         desired_effort.as_deref(),
                         desired_mode.as_deref(),
+                        system_prompt_append.as_deref(),
                     );
                 })
                 .map_err(AgentError::Io)?;
@@ -1170,6 +1172,7 @@ fn run_handshake(
     desired_model: Option<&str>,
     desired_effort: Option<&str>,
     desired_mode: Option<&str>,
+    system_prompt_append: Option<&str>,
 ) {
     let init = match process.request_sync(
         "initialize",
@@ -1194,7 +1197,7 @@ fn run_handshake(
         ),
         _ => process.request_sync(
             "session/new",
-            session_new_params(cwd, mcp_servers, additional_dirs, None),
+            session_new_params(cwd, mcp_servers, additional_dirs, system_prompt_append),
             RPC_TIMEOUT,
         ),
     };

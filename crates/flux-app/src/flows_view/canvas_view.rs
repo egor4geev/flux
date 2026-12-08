@@ -1981,7 +1981,8 @@ impl FlowsView {
             .absolute()
             .top(px(56.))
             .left(px(left_inset))
-            .right(px(metrics.margin))
+            // Centered in the visible canvas: clear of the Inspector or the builder chat.
+            .right(px(metrics.notice_right() - 8.0))
             .bottom(px(bottom_inset))
             .flex()
             .items_center()

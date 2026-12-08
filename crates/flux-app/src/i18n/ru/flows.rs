@@ -787,6 +787,28 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Inspects recent issues and prepares fixes inside the worktree",
         "Изучает задачи и готовит правки в изолированном worktree",
     ),
+    // AI builder progress (fixes 2026-12-09)
+    ("Building with {0}", "Сборка с {0}"),
+    ("New chat", "Новый чат"),
+    ("Couldn't apply: {0}", "Не получилось применить: {0}"),
+    (
+        "Fix the workflow's errors and send it again",
+        "Исправь ошибки в сценарии и пришли его заново",
+    ),
+    (
+        "Workflow updated: {0} · ⌘Z to undo",
+        "Сценарий обновлён: {0} · ⌘Z — отменить",
+    ),
+    ("The workflow is already like this", "Сценарий уже такой"),
+    ("Created the workflow «{0}»", "Создан сценарий «{0}»"),
+    (
+        "Describe the automation. The agent asks what is unclear and puts each version on the canvas.",
+        "Опишите автоматизацию. Агент уточнит непонятное и сразу выложит каждую версию на канву.",
+    ),
+    (
+        "Back to the new workflow's chat",
+        "Вернуться к чату нового сценария",
+    ),
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[
@@ -809,6 +831,15 @@ pub(super) const PLURALS: &[(&str, [&str; 3])] = &[
             "{n} ждёт одобрения",
             "{n} ждут одобрения",
             "{n} ждут одобрения",
+        ],
+    ),
+    // AI builder progress (fixes 2026-12-09)
+    (
+        "Workflow · {n} line of JSON",
+        [
+            "Сценарий · {n} строка JSON",
+            "Сценарий · {n} строки JSON",
+            "Сценарий · {n} строк JSON",
         ],
     ),
 ];

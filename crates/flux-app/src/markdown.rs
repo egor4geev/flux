@@ -1431,6 +1431,11 @@ fn render_blocks(
                     .border_color(ui.divider)
                     .child(text(spans, ui.text_muted, FontWeight::NORMAL))
                     .into_any_element(),
+                // A workflow the builder chat proposed (`flows_view::builder_chat`): a line in
+                // place of the JSON; Flux's note under the message says what came of it.
+                Block::Code(code) if chat && code.language.as_deref() == Some(FLOW_BLOCK_LANG) => {
+                    flow_block_chip(code, ui)
+                }
                 Block::Code(code) => match &copy {
                     Some(prefix) => chat_code_block(
                         code,
@@ -1447,6 +1452,33 @@ fn render_blocks(
                 }
             }
         }))
+        .into_any_element()
+}
+
+/// The info string of a builder chat's workflow block.
+const FLOW_BLOCK_LANG: &str = "flux-flow";
+
+/// A builder chat's workflow block, folded: one line instead of a wall of JSON.
+fn flow_block_chip(code: &CodeBlock, ui: UiColors) -> AnyElement {
+    let lines = code.text.lines().count();
+    div()
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .px_2()
+        .py_1()
+        .rounded(px(RADIUS_SM))
+        .border_1()
+        .border_color(ui.divider)
+        .bg(ui.input_background)
+        .text_size(px(theme::TEXT_XS))
+        .text_color(ui.text_muted)
+        .child(crate::icons::icon(crate::icons::IconName::Flows, ui.accent_text).size(px(12.)))
+        .child(crate::i18n::trn(
+            lines,
+            "Workflow · {n} line of JSON",
+            "Workflow · {n} lines of JSON",
+        ))
         .into_any_element()
 }
 

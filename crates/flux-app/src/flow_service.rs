@@ -1669,7 +1669,10 @@ fn sync_plugin_subscriptions(subs: &[flux_flow::TriggerSubscription], cx: &mut A
     }
 }
 
-fn find_plugin_store_for_cwd(cwd: &std::path::Path, cx: &App) -> Option<WeakEntity<PluginStore>> {
+pub(crate) fn find_plugin_store_for_cwd(
+    cwd: &std::path::Path,
+    cx: &App,
+) -> Option<WeakEntity<PluginStore>> {
     let mut fallback = None;
     for window in cx.active_window().into_iter().chain(cx.windows()) {
         if let Some(window) = window.downcast::<Workspace>()

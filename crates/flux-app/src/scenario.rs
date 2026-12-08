@@ -1331,9 +1331,11 @@ fn flows_step(cmd: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration
         other if other.starts_with("run-ai-builder:") => {
             let prompt = other["run-ai-builder:".len()..].replace('_', " ");
             let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
-                win.update(cx, |workspace, _, cx| {
+                win.update(cx, |workspace, window, cx| {
                     let view = workspace.flows_view_entity(cx);
-                    view.update(cx, |view, cx| view.scenario_run_ai_builder(&prompt, cx));
+                    view.update(cx, |view, cx| {
+                        view.scenario_run_ai_builder(&prompt, window, cx)
+                    });
                 })
             });
             println!("FLOWS run-ai-builder -> ok");

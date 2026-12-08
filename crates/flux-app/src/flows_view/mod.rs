@@ -12,6 +12,9 @@
 //! - Per-flow Undo/Redo (`⌘Z` / `⇧⌘Z`), grounded bottom Pulse ("Пульт"), and floating dock.
 
 mod ai_builder;
+mod builder_chat;
+#[cfg(feature = "scenario")]
+mod builder_fake;
 mod canvas_view;
 mod catalog;
 mod geometry;
@@ -23,8 +26,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(feature = "scenario")]
 use std::time::SystemTime;
 use std::time::{Duration, Instant};
@@ -43,10 +44,8 @@ use gpui::{
 };
 use serde_json::{Map, Value};
 
-use self::ai_builder::{
-    AiBuilderMode, build_ai_flow_prompt, builder_agent_short_name,
-    collect_available_catalog_summary, default_builder_factory, parse_and_sanitize_ai_flow,
-};
+use self::ai_builder::AiBuilderMode;
+use self::builder_chat::BuilderChat;
 use self::catalog::{
     CatalogItem, SchemaValueKind, collect_block_catalog, load_tool_schema_properties,
     load_trigger_schema_properties, plugin_display_name,
@@ -521,6 +520,11 @@ impl OverlayMetrics {
     }
 }
 
+/// The builder chat's width: wider than the Inspector, a conversation needs the room.
+pub(super) fn builder_panel_width(viewport_w: f32) -> f32 {
+    (viewport_w * 0.44).clamp(300.0, 440.0)
+}
+
 /// Per-window Automations UI observing the app-wide [`FlowsModel`].
 pub struct FlowsView {
     focus_handle: FocusHandle,
@@ -568,14 +572,20 @@ pub struct FlowsView {
     picker_scroll_handle: ScrollHandle,
     picker_needs_scroll: Cell<bool>,
     picker_search_input: Entity<TextInput>,
-    // AI Workflow Builder modal state ("Build with Claude / Gemini")
+    // Workflow builder chat panel ("Build with Claude / Gemini", `builder_chat`)
     ai_builder_open: bool,
+    /// Before a chat's first message: edit the open workflow or make a new one.
     ai_builder_mode: AiBuilderMode,
+    /// The first message, in the panel's empty state.
     ai_builder_input: Entity<TextInput>,
-    ai_builder_task: Option<Task<()>>,
-    ai_builder_stop: Option<Arc<AtomicBool>>,
     ai_builder_error: Option<String>,
-    ai_builder_wait_gen: u64,
+    /// One builder chat per workflow while Flux runs.
+    builder_chats: HashMap<FlowId, BuilderChat>,
+    /// The chat of a new workflow before its first version created it.
+    builder_new: Option<BuilderChat>,
+    /// The panel shows `builder_new` (until the user selects a workflow).
+    builder_show_new: bool,
+    builder_glide: PanelGlide,
     needs_canvas_focus: bool,
     catalog_cache: RefCell<Option<CatalogCacheEntry>>,
     // Shared & per-node Inspector inputs (bound strictly to `selected_node` / Flow Settings).
@@ -806,10 +816,11 @@ impl FlowsView {
             ai_builder_open: false,
             ai_builder_mode: AiBuilderMode::CreateNew,
             ai_builder_input,
-            ai_builder_task: None,
-            ai_builder_stop: None,
             ai_builder_error: None,
-            ai_builder_wait_gen: 0,
+            builder_chats: HashMap::new(),
+            builder_new: None,
+            builder_show_new: false,
+            builder_glide: PanelGlide::new(false),
             needs_canvas_focus: false,
             catalog_cache: RefCell::new(None),
             name_input,
@@ -893,6 +904,9 @@ impl FlowsView {
     }
 
     fn is_any_text_input_focused(&self, window: &Window, cx: &App) -> bool {
+        if self.builder_has_focus(window, cx) {
+            return true;
+        }
         let fixed_focused = [
             &self.name_input,
             &self.node_title_input,
@@ -1150,10 +1164,30 @@ impl FlowsView {
     }
 
     #[cfg(feature = "scenario")]
-    pub fn scenario_run_ai_builder(&mut self, prompt: &str, cx: &mut Context<Self>) {
+    pub fn scenario_run_ai_builder(
+        &mut self,
+        prompt: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(builder) = self.visible_builder() {
+            // A chat is open: the message goes into it.
+            let session = builder.session.clone();
+            session.update(cx, |s, cx| {
+                s.send(
+                    flux_agent::UserInput {
+                        text: prompt.to_string(),
+                        images: Vec::new(),
+                        priority: None,
+                    },
+                    cx,
+                )
+            });
+            return;
+        }
         self.ai_builder_input
             .update(cx, |inp, cx| inp.set_text(prompt, cx));
-        self.submit_ai_builder(cx);
+        self.submit_ai_builder(window, cx);
     }
 
     #[cfg(feature = "scenario")]
@@ -1287,27 +1321,42 @@ impl FlowsView {
         if vw <= 1.0 || vh <= 1.0 {
             return false;
         }
-        let metrics = OverlayMetrics::compute(
-            vw,
-            vh,
-            ui::style(cx),
-            self.left_menu_open,
-            self.pulse_open,
-            self.inspector_open,
-            if self.left_menu_open { 1.0 } else { 0.0 },
-            if self.pulse_open { 1.0 } else { 0.0 },
-            if self.inspector_open { 1.0 } else { 0.0 },
-        );
+        let metrics = self.settled_metrics(vw, vh, ui::style(cx));
         if self.left_menu_open && local.x < metrics.pulse_left() {
             return true;
         }
-        if self.inspector_open && local.x > vw - metrics.notice_right() + 8.0 {
+        if self.right_panel_open() && local.x > vw - metrics.notice_right() + 8.0 {
             return true;
         }
         if self.pulse_open && local.y > vh - metrics.margin - metrics.pulse_h {
             return true;
         }
         false
+    }
+
+    /// The right slot is taken: the Inspector, or the builder chat in its place.
+    pub(super) fn right_panel_open(&self) -> bool {
+        self.inspector_open || self.builder_visible()
+    }
+
+    /// The panels' geometry with no glide under way.
+    fn settled_metrics(&self, vw: f32, vh: f32, style: UiStyle) -> OverlayMetrics {
+        let right = self.right_panel_open();
+        let mut metrics = OverlayMetrics::compute(
+            vw,
+            vh,
+            style,
+            self.left_menu_open,
+            self.pulse_open,
+            right,
+            if self.left_menu_open { 1.0 } else { 0.0 },
+            if self.pulse_open { 1.0 } else { 0.0 },
+            if right { 1.0 } else { 0.0 },
+        );
+        if self.builder_visible() {
+            metrics.inspector_w = builder_panel_width(vw);
+        }
+        metrics
     }
 
     fn push_undo_snapshot(&mut self, flow_id: FlowId, before: Flow) {
@@ -1568,44 +1617,45 @@ impl FlowsView {
 
     // --- AI Workflow Builder ("Build with Claude / Gemini") ---
 
+    /// Opens the builder panel: the selected workflow's chat, or the empty state with the
+    /// examples. The Inspector makes way (its edits are kept).
     pub(super) fn open_ai_builder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.picker_open = false;
         self.picker_insert_edge = None;
-        let has_nodes = self.current_flow(cx).is_some_and(|f| !f.nodes.is_empty());
-        self.ai_builder_mode = if has_nodes {
-            AiBuilderMode::EditCurrent
-        } else {
-            AiBuilderMode::CreateNew
-        };
+        if self.inspector_open {
+            self.close_inspector_commit(cx);
+        }
         self.ai_builder_error = None;
         self.ai_builder_open = true;
-        let handle = self.ai_builder_input.focus_handle(cx);
-        window.focus(&handle);
+        if let Some(builder) = self.visible_builder() {
+            builder.chat.read(cx).focus_composer(window, cx);
+        } else {
+            let has_nodes = self.current_flow(cx).is_some_and(|f| !f.nodes.is_empty());
+            self.ai_builder_mode = if has_nodes {
+                AiBuilderMode::EditCurrent
+            } else {
+                AiBuilderMode::CreateNew
+            };
+            let handle = self.ai_builder_input.focus_handle(cx);
+            window.focus(&handle);
+        }
         cx.notify();
     }
 
+    /// Hides the builder panel; its chat goes on and comes back with it.
     pub(super) fn close_ai_builder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.ai_builder_open {
             return;
         }
-        self.cancel_ai_builder(cx);
         self.ai_builder_open = false;
         self.ai_builder_error = None;
         window.focus(&self.focus_handle);
         cx.notify();
     }
 
-    pub(super) fn cancel_ai_builder(&mut self, cx: &mut Context<Self>) {
-        self.ai_builder_wait_gen = self.ai_builder_wait_gen.wrapping_add(1);
-        self.ai_builder_task = None;
-        if let Some(stop) = self.ai_builder_stop.take() {
-            stop.store(true, Ordering::Relaxed);
-        }
-        cx.notify();
-    }
-
-    pub(super) fn submit_ai_builder(&mut self, cx: &mut Context<Self>) {
-        if self.ai_builder_task.is_some() {
+    /// The empty state's «Build workflow»: a chat starts with the request as its first message.
+    pub(super) fn submit_ai_builder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.visible_builder().is_some() {
             return;
         }
         let instruction = self.ai_builder_input.read(cx).text().trim().to_string();
@@ -1619,193 +1669,16 @@ impl FlowsView {
             self.save_current(false, cx);
         }
         self.ai_builder_error = None;
-
         let mode = self.ai_builder_mode;
-        let base_flow = (mode == AiBuilderMode::EditCurrent)
-            .then(|| self.current_flow(cx))
-            .flatten();
-        let existing_ids: Vec<FlowId> = self
-            .model(cx)
-            .map(|m| {
-                m.read(cx)
-                    .snapshot()
-                    .flows
-                    .iter()
-                    .map(|f| f.id.clone())
-                    .collect()
+        // In an update of its own: the session looks up the window's plugins, which an update
+        // of the window (a scenario step) would hold.
+        cx.spawn_in(window, async move |this, cx| {
+            this.update_in(cx, |this, window, cx| {
+                this.start_builder_chat(instruction, mode, window, cx)
             })
-            .unwrap_or_default();
-        let default_project = self.project_root.clone();
-
-        // Deterministic offline path for headless UI scenarios (`FLUX_FLOW_FAKE_AGENT=1`).
-        #[cfg(feature = "scenario")]
-        if std::env::var("FLUX_FLOW_FAKE_AGENT").as_deref() == Ok("1") {
-            let built = ai_builder::fake_ai_build_flow(
-                &instruction,
-                mode,
-                base_flow.as_ref(),
-                &existing_ids,
-                default_project.as_deref(),
-            );
-            self.apply_ai_built_flow(built, mode, cx);
-            return;
-        }
-
-        let Some(factory) = default_builder_factory(cx) else {
-            self.ai_builder_error =
-                Some(tr("Enable Claude or Gemini in Settings → Agents first.").to_string());
-            cx.notify();
-            return;
-        };
-        let agent_id = factory.descriptor().id.as_str().to_string();
-        let agent_name = builder_agent_short_name(cx);
-        match crate::region_guard::gate_for(&agent_id, true, cx) {
-            crate::region_guard::Gate::Go => {}
-            crate::region_guard::Gate::Wait => {
-                self.ai_builder_wait_gen = self.ai_builder_wait_gen.wrapping_add(1);
-                let expected_gen = self.ai_builder_wait_gen;
-                let this = cx.weak_entity();
-                let wait_name = agent_name.clone();
-                crate::region_guard::wait_for(&agent_id, cx, move |outcome, cx| {
-                    this.update(cx, |this, cx| {
-                        if this.ai_builder_wait_gen != expected_gen || !this.ai_builder_open {
-                            return;
-                        }
-                        match outcome {
-                            Ok(()) => this.submit_ai_builder(cx),
-                            Err(refusal) => {
-                                this.ai_builder_error = Some(refusal.message_for(&wait_name));
-                                cx.notify();
-                            }
-                        }
-                    })
-                    .ok();
-                });
-                return;
-            }
-            crate::region_guard::Gate::Refuse(refusal) => {
-                self.ai_builder_error = Some(refusal.message_for(&agent_name));
-                cx.notify();
-                return;
-            }
-        }
-        let cfg_probe = crate::settings::agent_config(&agent_id, cx);
-        let agent_ready = cx
-            .try_global::<crate::claude::ReadyAgents>()
-            .is_some_and(|r| r.contains(&agent_id))
-            || crate::claude::cached_agent_state(&agent_id, cfg_probe.path.as_deref())
-                .is_some_and(|s| matches!(s.cli, crate::claude::CliState::Ready { .. }));
-        if !agent_ready {
-            self.ai_builder_error = Some(trf("{0} isn't ready", &[&agent_name]));
-            cx.notify();
-            return;
-        }
-
-        let mut agent_settings = crate::agent_registry::agent_settings(&agent_id, cx);
-        agent_settings.extra_args.clear();
-        let catalog_summary = collect_available_catalog_summary(cx);
-        let enabled_agents: Vec<String> = crate::agent_registry::enabled_factories(cx)
-            .into_iter()
-            .map(|f| f.descriptor().id.as_str().to_string())
-            .collect();
-        let project_groups = self.project_groups(cx);
-        let prompt = build_ai_flow_prompt(
-            &instruction,
-            mode,
-            base_flow.as_ref(),
-            &catalog_summary,
-            &enabled_agents,
-            &project_groups,
-            default_project.as_deref(),
-        );
-        let cwd = default_project
-            .clone()
-            .filter(|p| p.is_dir())
-            .unwrap_or_else(std::env::temp_dir);
-        let stop = crate::region_guard::stop_flag_for(&agent_id, cx);
-        self.ai_builder_stop = Some(Arc::clone(&stop));
-        let expected_target_flow = base_flow.as_ref().map(|f| f.id.clone());
-
-        self.ai_builder_task = Some(cx.spawn(async move |this, cx| {
-            let answer = cx
-                .background_spawn(async move {
-                    factory.ask(&agent_settings, &cwd, &prompt, None, &stop)
-                })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.ai_builder_task = None;
-                this.ai_builder_stop = None;
-                if mode == AiBuilderMode::EditCurrent
-                    && expected_target_flow.is_some()
-                    && this.selected_flow != expected_target_flow
-                {
-                    return;
-                }
-                if let Some(refusal) = crate::region_guard::verdict_for(&agent_id, cx).refusal()
-                    && matches!(answer, Err(flux_agent::AgentError::Stopped))
-                {
-                    this.ai_builder_error = Some(refusal.message_for(&agent_name));
-                    cx.notify();
-                    return;
-                }
-                match answer {
-                    Ok(raw) => match parse_and_sanitize_ai_flow(
-                        &raw,
-                        mode,
-                        base_flow.as_ref(),
-                        &existing_ids,
-                        default_project.as_deref(),
-                    ) {
-                        Ok(built) => this.apply_ai_built_flow(built, mode, cx),
-                        Err(err) => {
-                            this.ai_builder_error = Some(err);
-                            cx.notify();
-                        }
-                    },
-                    Err(flux_agent::AgentError::Stopped) => {
-                        cx.notify();
-                    }
-                    Err(err) => {
-                        this.ai_builder_error = Some(err.to_string());
-                        cx.notify();
-                    }
-                }
-            });
-        }));
-        cx.notify();
-    }
-
-    fn apply_ai_built_flow(&mut self, built: Flow, mode: AiBuilderMode, cx: &mut Context<Self>) {
-        self.ai_builder_open = false;
-        self.ai_builder_error = None;
-        self.needs_canvas_focus = true;
-        self.ai_builder_input
-            .update(cx, |inp, cx| inp.set_text("", cx));
-
-        if mode == AiBuilderMode::EditCurrent && self.current_flow(cx).is_some() {
-            let edited = built.clone();
-            let ok = self.mutate_current_flow(cx, move |flow| {
-                *flow = edited;
-                true
-            });
-            if ok {
-                self.selected_node = None;
-                self.inspector_open = false;
-                self.load_flow_header(&built, cx);
-                self.fit_view(cx);
-                self.show_notice(
-                    tr("Workflow updated — review before enabling (⌘Z to undo)"),
-                    false,
-                    cx,
-                );
-            }
-        } else if let Some(model) = self.model(cx) {
-            let id = built.id.clone();
-            model.update(cx, |m, cx| m.save_flow(built, cx));
-            self.select_flow(id, cx);
-            self.fit_view(cx);
-            self.show_notice(tr("New workflow created"), false, cx);
-        }
+            .ok();
+        })
+        .detach();
     }
 
     fn filtered_picker_ids(&self, cx: &App) -> Vec<String> {
@@ -1997,10 +1870,12 @@ impl FlowsView {
         if self.selected_flow.as_ref() == Some(&id) {
             return;
         }
-        self.cancel_ai_builder(cx);
         if self.dirty {
             self.save_current(false, cx);
         }
+        // The builder panel follows: the workflow's own chat, or its empty state.
+        self.builder_show_new = false;
+        self.ai_builder_error = None;
         self.selected_flow = Some(id.clone());
         self.loaded_flow = None;
         self.selected_node = None;
@@ -2146,17 +2021,7 @@ impl FlowsView {
             return;
         }
         let style = ui::style(cx);
-        let metrics = OverlayMetrics::compute(
-            vw,
-            vh,
-            style,
-            self.left_menu_open,
-            self.pulse_open,
-            self.inspector_open,
-            if self.left_menu_open { 1.0 } else { 0.0 },
-            if self.pulse_open { 1.0 } else { 0.0 },
-            if self.inspector_open { 1.0 } else { 0.0 },
-        );
+        let metrics = self.settled_metrics(vw, vh, style);
         let agent_count = crate::agent_registry::enabled_factories(cx).len().max(1);
         let bounds = flow_content_bounds(&flow, &self.measured_heights.borrow(), agent_count);
         self.camera
@@ -3576,7 +3441,7 @@ impl Render for FlowsView {
             (f32::from(win_sz.height) - 76.0).max(240.0)
         };
 
-        if vh < 440.0 && self.inspector_open && self.pulse_open {
+        if vh < 440.0 && self.right_panel_open() && self.pulse_open {
             self.pulse_open = false;
         }
 
@@ -3586,18 +3451,31 @@ impl Render for FlowsView {
         if !self.inspector_open && inspector_t <= 0.001 {
             self.leaving_inspector_node = None;
         }
+        self.prune_builder_chats(cx);
+        let builder_t = self.builder_glide.sample(self.builder_visible(), window);
 
-        let metrics = OverlayMetrics::compute(
+        // The right slot holds the Inspector or the builder chat: the canvas, the dock and the
+        // notices make room for whichever is there.
+        let mut metrics = OverlayMetrics::compute(
             vw,
             vh,
             style,
             self.left_menu_open,
             self.pulse_open,
-            self.inspector_open,
+            self.right_panel_open(),
             left_t,
             pulse_t,
-            inspector_t,
+            inspector_t.max(builder_t),
         );
+        if self.builder_visible() {
+            metrics.inspector_w = builder_panel_width(vw);
+        }
+        let inspector_metrics = OverlayMetrics {
+            inspector_open: self.inspector_open,
+            inspector_t,
+            inspector_w: (vw * 0.42).clamp(248.0, 328.0),
+            ..metrics
+        };
 
         if self.needs_fit
             && let Some(flow_ref) = flow.as_ref()
@@ -3645,7 +3523,9 @@ impl Render for FlowsView {
 
         div()
             .id("flows-view")
-            .key_context(if self.picker_open || self.ai_builder_open {
+            .key_context(if self.picker_open
+                || (self.builder_visible() && self.visible_builder().is_none())
+            {
                 "FlowsPicker"
             } else {
                 "FlowsCanvas"
@@ -3677,7 +3557,7 @@ impl Render for FlowsView {
                 }
             }))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| {
-                if this.ai_builder_open {
+                if this.builder_visible() {
                     this.close_ai_builder(window, cx);
                 } else if this.picker_open {
                     this.close_block_picker(window, cx);
@@ -3707,8 +3587,8 @@ impl Render for FlowsView {
                 }
             }))
             .on_action(cx.listener(|this, _: &PickerConfirm, window, cx| {
-                if this.ai_builder_open {
-                    this.submit_ai_builder(cx);
+                if this.builder_visible() {
+                    this.submit_ai_builder(window, cx);
                 } else if this.picker_open {
                     this.confirm_picker_selection(cx);
                     window.focus(&this.focus_handle);
@@ -3780,15 +3660,15 @@ impl Render for FlowsView {
             .children(self.render_inspector(
                 flow.as_ref(),
                 trace.as_ref(),
-                metrics,
+                inspector_metrics,
                 style,
                 ui,
                 cx,
             ))
             // 8. Centered Block Picker popover (`+ Block` or mid-wire `+`)
             .children(self.render_block_picker(metrics, ui, cx))
-            // 9. Centered AI Workflow Builder modal (`Build with Claude / Gemini`)
-            .children(self.render_ai_builder_modal(metrics, ui, cx))
+            // 9. Right builder chat panel (`Build with Claude / Gemini`), in the Inspector's place
+            .children(self.render_builder_panel(metrics, builder_t, style, ui, cx))
             // 10. Floating drag ghost while dragging a block from the sidebar catalog
             .children(self.render_catalog_drag_ghost(ui))
             // 11. The menu of the right button over a row of «My automations»

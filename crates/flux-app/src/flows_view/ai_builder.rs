@@ -1,7 +1,7 @@
 //! AI workflow builder & editor ("Build with Claude / Gemini", ADR-045 Part 4).
 //!
 //! Serializes only the user's currently installed & enabled plugin catalog + built-in core blocks
-//! into a compact one-shot prompt for `AgentFactory::ask`, parses the returned JSON strictly, and
+//! into the builder chat's system prompt (`flows_view::builder_chat`), parses the proposed JSON strictly, and
 //! enforces Flux security invariants in Rust before applying the workflow (never trusting LLM output
 //! to enable `FullAutonomy`, `enabled = true`, or autonomous `git push`).
 
@@ -13,12 +13,15 @@ use std::sync::Arc;
 
 use flux_agent::AgentFactory;
 use flux_flow::model::{DEFAULT_PROTECTED_BRANCHES, FLOW_SCHEMA_VERSION};
+use flux_flow::{
+    AgentNodeConfig, AgentSelection, ApprovalMode, EdgeId, Flow, FlowId, NodeKind, ProjectGroup,
+    TIMER_PLUGIN_ID,
+};
 #[cfg(feature = "scenario")]
 use flux_flow::{
-    AgentNodeConfig, AgentSelection, Edge, FlowScope, FluxOpConfig, GuardConfig, LayoutPoint, Node,
-    NodeId, PausePolicy, QuietHours, SandboxProfile, TIMER_INTERVAL_TRIGGER, TriggerConfig,
+    Edge, FlowScope, FluxOpConfig, GuardConfig, LayoutPoint, Node, NodeId, PausePolicy, QuietHours,
+    SandboxProfile, TIMER_INTERVAL_TRIGGER, TriggerConfig,
 };
-use flux_flow::{ApprovalMode, EdgeId, Flow, FlowId, NodeKind, ProjectGroup, TIMER_PLUGIN_ID};
 use gpui::App;
 use serde_json::{Value, json};
 
@@ -36,17 +39,17 @@ pub(crate) enum AiBuilderMode {
     CreateNew,
 }
 
-/// Resolves the user's preferred enabled agent factory that supports one-shot `ask`.
+/// The agent the builder chats with: the user's default agent when enabled, otherwise the first
+/// enabled one.
 pub(crate) fn default_builder_factory(cx: &App) -> Option<Arc<dyn AgentFactory>> {
     let preferred = crate::agent_registry::default_factory(cx);
     let pref_id = preferred.descriptor().id.as_str().to_string();
-    if crate::settings::agent_config(&pref_id, cx).enabled && preferred.capabilities().one_shot_ask
-    {
+    if crate::settings::agent_config(&pref_id, cx).enabled {
         return Some(preferred);
     }
     crate::agent_registry::enabled_factories(cx)
         .into_iter()
-        .find(|f| f.capabilities().one_shot_ask)
+        .next()
 }
 
 /// Short display name for the default builder agent (`"Claude"`, `"Gemini"`, or agent name).
@@ -60,6 +63,90 @@ pub(crate) fn builder_agent_short_name(cx: &App) -> String {
         "gemini" => "Gemini".to_string(),
         _ => desc.name.clone(),
     }
+}
+
+/// A model an agent offers to Agent blocks: its id, display name and effort ids.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ModelChoice {
+    pub id: String,
+    pub name: String,
+    pub efforts: Vec<String>,
+}
+
+/// What one enabled agent offers for an Agent block's `model`/`effort` (its probe cache).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AgentModelChoices {
+    pub agent_id: String,
+    pub models: Vec<ModelChoice>,
+    /// The agent's effort ids when no model is chosen.
+    pub efforts: Vec<String>,
+}
+
+/// Effort ids every agent understands: an Agent block fed by a router may get only these.
+const ROUTER_EFFORTS: [&str; 3] = ["low", "medium", "high"];
+
+/// The models and efforts of `agent_ids` from the agents' cached probes (Settings → Agents);
+/// an agent never probed offers none. The `default` alias is left out: `null` already means the
+/// agent's own settings.
+pub(crate) fn collect_agent_model_choices(
+    agent_ids: &[String],
+    cx: &App,
+) -> Vec<AgentModelChoices> {
+    agent_ids
+        .iter()
+        .filter_map(|agent_id| {
+            let config = crate::settings::agent_config(agent_id, cx);
+            let state = crate::claude::cached_agent_state(agent_id, config.path.as_deref())?;
+            Some(AgentModelChoices {
+                agent_id: agent_id.clone(),
+                models: state
+                    .models
+                    .iter()
+                    .filter(|m| !m.disabled && m.id != "default")
+                    .map(|m| ModelChoice {
+                        id: m.id.clone(),
+                        name: m.display_name.clone(),
+                        efforts: m.efforts.iter().map(|e| e.id.clone()).collect(),
+                    })
+                    .collect(),
+                efforts: state.efforts.iter().map(|e| e.id.clone()).collect(),
+            })
+        })
+        .collect()
+}
+
+/// The prompt's section on per-block models and efforts.
+fn agent_models_section(agent_models: &[AgentModelChoices]) -> String {
+    let listed: Vec<Value> = agent_models
+        .iter()
+        .filter(|a| !a.models.is_empty() || !a.efforts.is_empty())
+        .map(|a| {
+            json!({
+                "agent_id": a.agent_id,
+                "models": a.models.iter().map(|m| json!({
+                    "id": m.id,
+                    "name": m.name,
+                    "efforts": m.efforts,
+                })).collect::<Vec<_>>(),
+                "efforts_without_model": a.efforts,
+            })
+        })
+        .collect();
+    if listed.is_empty() {
+        return "AGENT MODELS: unknown — always set \"model\": null and \"effort\": null on agent nodes.\n"
+            .to_string();
+    }
+    let listed = serde_json::to_string(&listed).unwrap_or_else(|_| "[]".to_string());
+    format!(
+        "AGENT MODELS (per agent node \"model\" and \"effort\"; use ONLY ids listed for that node's agent):\n\
+         {listed}\n\
+         MODEL RULES:\n\
+         - Simple replies, classification, routing, summaries → the agent's fast model + \"low\" effort.\n\
+         - Code changes in a worktree (sandbox \"worktree_code\") or deep analysis → the agent's strongest model + \"high\" effort.\n\
+         - Unsure → \"model\": null, \"effort\": null (the user's own agent settings).\n\
+         - With \"agent\": {{\"kind\": \"from_router\"}} the agent is unknown in advance: \"model\": null, \"effort\" only \"low\", \"medium\", \"high\" or null.\n\
+         - An effort must be one the chosen model lists; with \"model\": null, one of efforts_without_model.\n"
+    )
 }
 
 /// Collects a compact JSON description of all blocks available to this user right now.
@@ -124,17 +211,19 @@ pub(crate) fn collect_available_catalog_summary(cx: &App) -> Value {
     })
 }
 
-/// Builds the one-shot system + user prompt sent to `AgentFactory::ask`.
+/// The builder chat's system prompt: how to talk, how to propose a version, the exact schema,
+/// the user's catalog, agents with their models, project groups and, in edit mode, the workflow.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn build_ai_flow_prompt(
-    user_instruction: &str,
+pub(crate) fn build_builder_system_prompt(
     mode: AiBuilderMode,
     current_flow: Option<&Flow>,
     catalog_summary: &Value,
     enabled_agents: &[String],
+    agent_models: &[AgentModelChoices],
     project_groups: &[ProjectGroup],
     project_root: Option<&Path>,
 ) -> String {
+    let models_section = agent_models_section(agent_models);
     let groups_json: Vec<Value> = project_groups
         .iter()
         .map(|g| {
@@ -157,22 +246,30 @@ pub(crate) fn build_ai_flow_prompt(
         (AiBuilderMode::EditCurrent, Some(flow)) => {
             let flow_json = serde_json::to_string_pretty(flow).unwrap_or_else(|_| "{}".to_string());
             format!(
-                "TASK MODE: Edit the existing workflow below according to the user's request.\n\
-                 Preserve existing node IDs and settings unless the request asks to change them.\n\
+                "TASK MODE: Edit the existing workflow below according to the user's requests.\n\
+                 Preserve existing node IDs and settings unless the user asks to change them.\n\
                  CURRENT WORKFLOW JSON:\n```json\n{flow_json}\n```\n"
             )
         }
-        _ => "TASK MODE: Create a new workflow from scratch matching the user's request.\n"
+        _ => "TASK MODE: Create a new workflow from scratch matching the user's requests.\n"
             .to_string(),
     };
 
     format!(
-        "You are Flux's visual automation workflow architect.\n\
-         Return ONLY a single valid fenced ```json ... ``` object describing a Flux `Flow`.\n\
-         Do NOT include commentary outside the JSON block.\n\n\
+        "You are Flux's visual automation workflow architect, chatting with the user in a side panel next to the workflow canvas.\n\
+         Reply in the user's language, short and plain.\n\
+         CONVERSATION RULES:\n\
+         - If the request is ambiguous (schedule, which chat or queue, what to do with the result), first ask short clarifying questions: one message, at most 3 questions, no workflow yet.\n\
+         - To propose a version, write one or two sentences on what it does, then END the message with exactly one fenced block:\n\
+           ```{BLOCK}\n{{ full workflow JSON }}\n```\n\
+           Flux applies it to the canvas at once (the user can undo). Always send the FULL workflow, never a fragment, and only one such block per message.\n\
+         - If Flux reports that it could not apply your workflow, fix exactly those problems and send the full corrected workflow.\n\
+         - A message may start with a <flux-current-workflow> block: the user edited the canvas, that JSON is the current state — build on it.\n\
+         - You may use read-only plugin tools to look up real ids (chats, queues, boards); never try to change anything.\n\n\
          AVAILABLE TRIGGERS & PLUGIN TOOLS (use ONLY these plugin_id/trigger_id/tool_name values):\n\
          {catalog_str}\n\n\
          ENABLED AGENTS: {agents_str}\n\
+         {models_section}\
          PROJECT GROUPS: {groups_str}\n\
          OPEN PROJECT FOLDER: {project_info}\n\n\
          SCHEMA RULES:\n\
@@ -183,7 +280,7 @@ pub(crate) fn build_ai_flow_prompt(
            1. {{\"type\": \"trigger\", \"plugin_id\": \"flux.timer\"|..., \"trigger_id\": \"interval\"|\"cron\"|..., \"settings\": {{...}}, \"filter_self\": true/false, \"stale_after_secs\": 1800, \"pause_policy\": {{\"kind\": \"queue_and_run\"}}|{{\"kind\": \"drop_while_paused\"}}, \"output_port\": \"out\"}}\n\
            2. {{\"type\": \"guard\", \"allow_targets\": [], \"deny_targets\": [], \"cooldown_secs\": 60, \"max_streak\": 3, \"quiet_hours\": null | {{\"start_hour\": 23, \"start_minute\": 0, \"end_hour\": 9, \"end_minute\": 0}}, \"condition\": null}}\n\
            3. {{\"type\": \"quota_router\", \"agents\": [{{\"agent_id\": \"claude\", \"reserve_5h_pct\": 25}}], \"work_kind\": \"chat\"|\"code\", \"requires_worktree\": false, \"keep_awake\": false, \"ok_port\": \"ok\", \"routes\": []}}\n\
-           4. {{\"type\": \"agent\", \"agent\": {{\"kind\": \"from_router\"}}|{{\"kind\": \"specific\", \"agent_id\": \"...\"}}, \"sandbox\": \"read_only\"|\"plan\"|\"worktree_code\", \"allow_git_push\": false, \"protected_branches\": [\"main\", \"master\"], \"prompt\": \"...\", \"max_turns\": 6, \"timeout_secs\": 180, \"reuse_session\": true, \"default_port\": \"done\", \"branches\": []}}\n\
+           4. {{\"type\": \"agent\", \"agent\": {{\"kind\": \"from_router\"}}|{{\"kind\": \"specific\", \"agent_id\": \"...\"}}, \"sandbox\": \"read_only\"|\"plan\"|\"worktree_code\", \"allow_git_push\": false, \"protected_branches\": [\"main\", \"master\"], \"prompt\": \"...\", \"max_turns\": 6, \"timeout_secs\": 180, \"model\": null, \"effort\": null, \"reuse_session\": true, \"default_port\": \"done\", \"branches\": []}}\n\
               (For a Fast AI Router, set max_turns: 1, reuse_session: false, branches: [\"reply\", \"ignore\"], default_port: \"ignore\".)\n\
               (Whenever sandbox is \"worktree_code\", ALWAYS place a flux_op git_worktree node immediately upstream!)\n\
            5. {{\"type\": \"approval\", \"mode\": \"require_approval\", \"title_template\": \"...\", \"channel_template\": \"...\", \"target_template\": \"...\", \"body_template\": \"{{{{last.text}}}}\", \"allow_edit\": true}} (outputs: \"approved\", \"rejected\")\n\
@@ -194,8 +291,8 @@ pub(crate) fn build_ai_flow_prompt(
               OR {{\"type\": \"flux_op\", \"op\": \"route_project_group\"}} (output: \"ok\")\n\
          - Each edge: {{\"id\": \"e1\", \"from\": \"node_a\", \"from_port\": \"out\", \"to\": \"node_b\", \"to_port\": \"in\"}}.\n\
          - Graph MUST be a valid acyclic DAG with at least one node. Always use \"require_approval\" for approvals & write actions.\n\n\
-         {mode_section}\n\
-         USER REQUEST:\n{user_instruction}\n"
+         {mode_section}",
+        BLOCK = FLOW_BLOCK_LANG,
     )
 }
 
@@ -207,6 +304,7 @@ pub(crate) fn parse_and_sanitize_ai_flow(
     base_flow: Option<&Flow>,
     existing_ids: &[FlowId],
     default_project: Option<&Path>,
+    agent_models: &[AgentModelChoices],
 ) -> Result<Flow, String> {
     let json_text = extract_json_object(raw_response).ok_or_else(|| {
         tr("The agent response did not contain a valid JSON workflow.").to_string()
@@ -276,6 +374,13 @@ pub(crate) fn parse_and_sanitize_ai_flow(
                 cfg.approval = ApprovalMode::RequireApproval;
             }
             NodeKind::Agent(cfg) => {
+                let base_cfg = base_flow
+                    .and_then(|b| b.nodes.iter().find(|n| n.id == node.id))
+                    .and_then(|n| match &n.kind {
+                        NodeKind::Agent(base_cfg) => Some(base_cfg),
+                        _ => None,
+                    });
+                sanitize_agent_model(cfg, base_cfg, agent_models);
                 cfg.allow_git_push = false;
                 if cfg.protected_branches.is_empty() {
                     cfg.protected_branches = DEFAULT_PROTECTED_BRANCHES
@@ -347,6 +452,61 @@ pub(crate) fn parse_and_sanitize_ai_flow(
     Ok(flow)
 }
 
+/// Keeps an Agent block's `model`/`effort` only when its agent offers them (`agent_models`), or
+/// when they are what the block already had before an edit (`base`: the user's own choice).
+/// A block fed by a router gets no model and only a common effort.
+fn sanitize_agent_model(
+    cfg: &mut AgentNodeConfig,
+    base: Option<&AgentNodeConfig>,
+    agent_models: &[AgentModelChoices],
+) {
+    let kept_from_base = |value: &Option<String>, base_value: Option<&Option<String>>| {
+        value.is_some() && base_value == Some(value)
+    };
+    let base_model = base.map(|b| &b.model);
+    let base_effort = base.map(|b| &b.effort);
+    if kept_from_base(&cfg.model, base_model) && kept_from_base(&cfg.effort, base_effort) {
+        return;
+    }
+    match &cfg.agent {
+        AgentSelection::FromRouter => {
+            if !kept_from_base(&cfg.model, base_model) {
+                cfg.model = None;
+            }
+            if !kept_from_base(&cfg.effort, base_effort)
+                && !cfg
+                    .effort
+                    .as_deref()
+                    .is_some_and(|e| ROUTER_EFFORTS.contains(&e))
+            {
+                cfg.effort = None;
+            }
+        }
+        AgentSelection::Specific { agent_id } => {
+            let choices = agent_models.iter().find(|a| &a.agent_id == agent_id);
+            let model = cfg
+                .model
+                .as_deref()
+                .and_then(|id| choices.and_then(|c| c.models.iter().find(|m| m.id == id)));
+            if model.is_none() && !kept_from_base(&cfg.model, base_model) {
+                cfg.model = None;
+            }
+            let effort_ok = cfg.effort.as_deref().is_some_and(|effort| match model {
+                Some(model) => model.efforts.iter().any(|e| e == effort),
+                None if cfg.model.is_none() => {
+                    choices.is_some_and(|c| c.efforts.iter().any(|e| e == effort))
+                }
+                // A model kept from before the edit that this machine doesn't list: only the
+                // effort it had too.
+                None => false,
+            });
+            if !effort_ok && !kept_from_base(&cfg.effort, base_effort) {
+                cfg.effort = None;
+            }
+        }
+    }
+}
+
 fn sanitize_flow_slug(raw: &str) -> String {
     let slug: String = raw
         .chars()
@@ -393,6 +553,20 @@ fn needs_auto_layout(flow: &Flow) -> bool {
         }
     }
     false
+}
+
+/// The info string of the fenced block that carries a proposed workflow in the builder chat.
+pub(crate) const FLOW_BLOCK_LANG: &str = "flux-flow";
+
+/// The body of the last complete ```flux-flow block in an assistant message, if any.
+pub(crate) fn extract_flow_block(text: &str) -> Option<&str> {
+    let opener = format!("```{FLOW_BLOCK_LANG}");
+    let start = text.rfind(&opener)?;
+    let after = &text[start + opener.len()..];
+    let body_start = after.find('\n')? + 1;
+    let body = &after[body_start..];
+    let end = body.find("```")?;
+    Some(body[..end].trim())
 }
 
 /// Extracts the last fenced ```json block, or falls back to the outermost `{ ... }` JSON object.
@@ -714,9 +888,15 @@ Sure, here is your workflow:
 ```
 "#;
 
-        let flow =
-            parse_and_sanitize_ai_flow(hostile_reply, AiBuilderMode::CreateNew, None, &[], None)
-                .expect("valid sanitized flow");
+        let flow = parse_and_sanitize_ai_flow(
+            hostile_reply,
+            AiBuilderMode::CreateNew,
+            None,
+            &[],
+            None,
+            &[],
+        )
+        .expect("valid sanitized flow");
 
         assert!(!flow.enabled, "AI-created flow must start disabled");
         assert!(
@@ -760,7 +940,8 @@ Sure, here is your workflow:
         }
         ```"#;
         assert!(
-            parse_and_sanitize_ai_flow(cyclic, AiBuilderMode::CreateNew, None, &[], None).is_err(),
+            parse_and_sanitize_ai_flow(cyclic, AiBuilderMode::CreateNew, None, &[], None, &[])
+                .is_err(),
             "cyclic AI workflow must be rejected"
         );
 
@@ -784,6 +965,7 @@ Sure, here is your workflow:
             Some(&base),
             &[],
             None,
+            &[],
         )
         .unwrap();
         assert_eq!(edited.id, FlowId::from("keep-my-id"));
@@ -791,5 +973,205 @@ Sure, here is your workflow:
             !edited.enabled,
             "AI-edited flows must be disabled for human review before going live"
         );
+    }
+
+    fn claude_choices() -> Vec<AgentModelChoices> {
+        let efforts = |ids: &[&str]| ids.iter().map(|e| (*e).to_string()).collect::<Vec<_>>();
+        vec![AgentModelChoices {
+            agent_id: "claude".into(),
+            models: vec![
+                ModelChoice {
+                    id: "opus".into(),
+                    name: "Opus".into(),
+                    efforts: efforts(&["low", "medium", "high", "xhigh", "max"]),
+                },
+                ModelChoice {
+                    id: "haiku".into(),
+                    name: "Haiku".into(),
+                    efforts: Vec::new(),
+                },
+            ],
+            efforts: efforts(&["low", "medium", "high", "xhigh", "max"]),
+        }]
+    }
+
+    /// A one-node flow with an Agent block `agent` (JSON) carrying `model`/`effort` (JSON values).
+    fn agent_reply(agent: &str, model: &str, effort: &str) -> String {
+        format!(
+            r#"```json
+{{ "name": "M", "nodes": [ {{ "id": "a", "title": "A", "kind": {{
+  "type": "agent", "agent": {agent}, "sandbox": "read_only", "allow_git_push": false,
+  "protected_branches": ["main"], "prompt": "p", "max_turns": 1, "timeout_secs": 60,
+  "model": {model}, "effort": {effort}, "reuse_session": false, "default_port": "done",
+  "branches": [] }} }} ], "edges": [] }}
+```"#
+        )
+    }
+
+    fn sanitized_model(
+        reply: &str,
+        base: Option<&Flow>,
+        choices: &[AgentModelChoices],
+    ) -> (Option<String>, Option<String>) {
+        let mode = if base.is_some() {
+            AiBuilderMode::EditCurrent
+        } else {
+            AiBuilderMode::CreateNew
+        };
+        let flow = parse_and_sanitize_ai_flow(reply, mode, base, &[], None, choices).unwrap();
+        match &flow.nodes[0].kind {
+            NodeKind::Agent(cfg) => (cfg.model.clone(), cfg.effort.clone()),
+            other => panic!("expected an agent node, got {other:?}"),
+        }
+    }
+
+    const CLAUDE: &str = r#"{ "kind": "specific", "agent_id": "claude" }"#;
+    const ROUTER: &str = r#"{ "kind": "from_router" }"#;
+
+    #[test]
+    fn sanitizer_keeps_listed_model_and_effort_of_specific_agent() {
+        let choices = claude_choices();
+        let some = |s: &str| Some(s.to_string());
+        assert_eq!(
+            sanitized_model(
+                &agent_reply(CLAUDE, r#""opus""#, r#""high""#),
+                None,
+                &choices
+            ),
+            (some("opus"), some("high"))
+        );
+        // No model: an effort the agent lists stays.
+        assert_eq!(
+            sanitized_model(&agent_reply(CLAUDE, "null", r#""low""#), None, &choices),
+            (None, some("low"))
+        );
+        assert_eq!(
+            sanitized_model(&agent_reply(CLAUDE, "null", "null"), None, &choices),
+            (None, None)
+        );
+    }
+
+    #[test]
+    fn sanitizer_drops_unknown_model_and_effort() {
+        let choices = claude_choices();
+        // A model the agent doesn't offer goes; the effort stays only if the agent lists it.
+        assert_eq!(
+            sanitized_model(
+                &agent_reply(CLAUDE, r#""gpt-9""#, r#""high""#),
+                None,
+                &choices
+            ),
+            (None, Some("high".into()))
+        );
+        assert_eq!(
+            sanitized_model(
+                &agent_reply(CLAUDE, r#""gpt-9""#, r#""turbo""#),
+                None,
+                &choices
+            ),
+            (None, None)
+        );
+        // A model without efforts: no effort.
+        assert_eq!(
+            sanitized_model(
+                &agent_reply(CLAUDE, r#""haiku""#, r#""high""#),
+                None,
+                &choices
+            ),
+            (Some("haiku".into()), None)
+        );
+        // An agent with no known models (not probed / not enabled): nothing stays.
+        let gemini = r#"{ "kind": "specific", "agent_id": "gemini" }"#;
+        assert_eq!(
+            sanitized_model(
+                &agent_reply(gemini, r#""opus""#, r#""low""#),
+                None,
+                &choices
+            ),
+            (None, None)
+        );
+    }
+
+    #[test]
+    fn sanitizer_router_agent_gets_no_model_and_only_common_effort() {
+        let choices = claude_choices();
+        assert_eq!(
+            sanitized_model(
+                &agent_reply(ROUTER, r#""opus""#, r#""medium""#),
+                None,
+                &choices
+            ),
+            (None, Some("medium".into()))
+        );
+        assert_eq!(
+            sanitized_model(&agent_reply(ROUTER, "null", r#""max""#), None, &choices),
+            (None, None)
+        );
+    }
+
+    #[test]
+    fn sanitizer_keeps_users_own_choice_on_edit() {
+        // The block already had a model this machine doesn't list: an edit keeps it.
+        let reply = agent_reply(CLAUDE, r#""claude-opus-4-1""#, r#""high""#);
+        let mut base = parse_and_sanitize_ai_flow(
+            &agent_reply(CLAUDE, "null", "null"),
+            AiBuilderMode::CreateNew,
+            None,
+            &[],
+            None,
+            &[],
+        )
+        .unwrap();
+        if let NodeKind::Agent(cfg) = &mut base.nodes[0].kind {
+            cfg.model = Some("claude-opus-4-1".into());
+            cfg.effort = Some("high".into());
+        }
+        assert_eq!(
+            sanitized_model(&reply, Some(&base), &claude_choices()),
+            (Some("claude-opus-4-1".into()), Some("high".into()))
+        );
+        // A new unknown value in the same edit is still dropped.
+        let changed = agent_reply(CLAUDE, r#""claude-opus-4-1""#, r#""ultra""#);
+        assert_eq!(
+            sanitized_model(&changed, Some(&base), &claude_choices()),
+            (Some("claude-opus-4-1".into()), None)
+        );
+    }
+
+    #[test]
+    fn prompt_lists_agent_models_and_rules() {
+        let prompt = build_builder_system_prompt(
+            AiBuilderMode::CreateNew,
+            None,
+            &json!({}),
+            &["claude".to_string()],
+            &claude_choices(),
+            &[],
+            None,
+        );
+        assert!(prompt.contains(r#""agent_id":"claude""#));
+        assert!(prompt.contains(r#""id":"opus""#));
+        assert!(prompt.contains("MODEL RULES"));
+        let without = build_builder_system_prompt(
+            AiBuilderMode::CreateNew,
+            None,
+            &json!({}),
+            &[],
+            &[],
+            &[],
+            None,
+        );
+        assert!(without.contains("AGENT MODELS: unknown"));
+        assert!(prompt.contains("```flux-flow"));
+    }
+
+    #[test]
+    fn flow_block_is_found_only_when_complete() {
+        let reply = "Вот вариант.\n```flux-flow\n{\"name\": \"A\"}\n```\n";
+        assert_eq!(extract_flow_block(reply), Some("{\"name\": \"A\"}"));
+        assert_eq!(extract_flow_block("```flux-flow\n{\"name\""), None);
+        assert_eq!(extract_flow_block("```json\n{}\n```"), None);
+        let two = "```flux-flow\n{\"v\": 1}\n```\nи\n```flux-flow\n{\"v\": 2}\n```";
+        assert_eq!(extract_flow_block(two), Some("{\"v\": 2}"));
     }
 }

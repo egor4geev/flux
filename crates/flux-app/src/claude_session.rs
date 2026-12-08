@@ -30,7 +30,7 @@ use flux_agent::{
 use flux_plugin::api::tools::{ConfirmChoice, Confirmation, ToolOutput as PluginOutput};
 use futures::StreamExt;
 use gpui::{
-    AppContext, AsyncApp, Context, EventEmitter, SharedString, Subscription, Task, WeakEntity,
+    App, AppContext, AsyncApp, Context, EventEmitter, SharedString, Subscription, Task, WeakEntity,
 };
 use serde_json::Value;
 
@@ -354,7 +354,16 @@ pub struct ClaudeSession {
     /// Flux-side title ownership (custom titles for agents without native rename, pending renames
     /// queued before handshake).
     titles: TitleState,
+    /// A workflow builder chat (`flows_view::builder_chat`): sandboxed like a flow session, but
+    /// the user writes into it.
+    builder: bool,
+    /// Context the agent reads in front of the user's next message, never shown in the chat
+    /// (the builder: the workflow as the canvas has it now, when the user changed it).
+    hidden_context: Option<HiddenContext>,
 }
+
+/// Gives the text the agent reads in front of the user's message, or nothing.
+pub(crate) type HiddenContext = std::rc::Rc<dyn Fn(&App) -> Option<String>>;
 
 /// What waits for an answer of the country check: the process's start and the messages, which go
 /// in their order once it allows.
@@ -468,6 +477,39 @@ impl ClaudeSession {
 
     pub(crate) fn is_flow(&self) -> bool {
         matches!(self.origin, SessionOrigin::Flow(_))
+    }
+
+    /// A workflow builder chat: a flow session's sandbox (`policy`), and the user writes into
+    /// it; `hidden_context` goes to the agent in front of each message when it has something.
+    pub(crate) fn new_builder(
+        factory: Arc<dyn AgentFactory>,
+        options: SessionStartOptions,
+        plugins: Option<WeakEntity<PluginStore>>,
+        policy: FlowSessionPolicy,
+        hidden_context: HiddenContext,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut session = Self::new_flow(factory, options, plugins, policy, cx);
+        session.builder = true;
+        session.hidden_context = Some(hidden_context);
+        session
+    }
+
+    /// Sends `input` as the chat shows it while the agent reads `agent_text` (a builder's
+    /// automatic report of what was wrong with its workflow). Builder chats only.
+    pub(crate) fn send_as(&mut self, input: UserInput, agent_text: String, cx: &mut Context<Self>) {
+        if self.builder {
+            self.send_inner_as(input, Some(agent_text), cx);
+        }
+    }
+
+    /// A line of Flux in the conversation (the builder: the workflow applied, or why not).
+    pub(crate) fn push_flux_note(&mut self, text: String, warning: bool, cx: &mut Context<Self>) {
+        let changes = self.model.push_notice(Notice::Info {
+            level: if warning { "warning" } else { "info" }.into(),
+            text,
+        });
+        self.emit(changes, cx);
     }
 
     pub(crate) fn reset_flow_turn_telemetry(&mut self) {
@@ -611,6 +653,8 @@ impl ClaudeSession {
             _region: None,
             default_model: None,
             titles: TitleState::default(),
+            builder: false,
+            hidden_context: None,
         }
     }
 
@@ -1026,7 +1070,7 @@ impl ClaudeSession {
     /// Sends the user's message; a session whose backend exited starts again, resuming the
     /// conversation. Automated flow sessions opened via "Chat ↗" are read-only for the user.
     pub fn send(&mut self, input: UserInput, cx: &mut Context<Self>) {
-        if self.is_flow() {
+        if self.is_flow() && !self.builder {
             let changes = self.model.push_notice(Notice::Error {
                 kind: "flow_read_only".into(),
                 text: tr("This session belongs to an automation and is read-only.").into(),
@@ -1046,6 +1090,17 @@ impl ClaudeSession {
     }
 
     fn send_inner(&mut self, input: UserInput, cx: &mut Context<Self>) {
+        self.send_inner_as(input, None, cx);
+    }
+
+    /// Sends `input`; the agent reads `agent_text` instead of its text when given, and a builder's
+    /// hidden context in front of it.
+    fn send_inner_as(
+        &mut self,
+        input: UserInput,
+        agent_text: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         if !self.region_wait.inputs.is_empty() {
             self.region_wait.inputs.push(input);
             return;
@@ -1073,10 +1128,17 @@ impl ClaudeSession {
             self.start(cx);
         }
         self.deliver_held(false, cx);
+        let mut sent = input.clone();
+        if let Some(text) = agent_text {
+            sent.text = text;
+        }
+        if let Some(context) = self.hidden_context.as_ref().and_then(|context| context(cx)) {
+            sent.text = format!("{context}\n\n{}", sent.text);
+        }
         let Some(conn) = &self.connection else {
             return;
         };
-        match conn.send(input.clone()) {
+        match conn.send(sent) {
             Ok(uuid) => {
                 let changes = self.model.push_user(uuid, &input);
                 self.emit(changes, cx);

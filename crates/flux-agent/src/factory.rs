@@ -172,6 +172,9 @@ pub struct SessionStartOptions {
     pub builtin_tools: Option<Vec<String>>,
     /// Built-in CLI tool names explicitly denied at the process level (e.g. `--disallowedTools`).
     pub disallowed_tools: Vec<String>,
+    /// Instructions appended to the agent's system prompt (never shown as a message): Claude —
+    /// `--append-system-prompt-file`, ACP — `session/new` `_meta` (new sessions only).
+    pub system_prompt_append: Option<String>,
 }
 
 /// Protocol-agnostic events streamed from an [`AgentConnection`] to the session model and host.

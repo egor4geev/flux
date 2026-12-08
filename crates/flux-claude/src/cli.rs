@@ -289,6 +289,8 @@ pub struct LaunchOptions {
     pub builtin_tools: Option<Vec<String>>,
     /// Built-in tool names denied at the CLI level (`--disallowedTools=...`).
     pub disallowed_tools: Vec<String>,
+    /// A file whose text is appended to the system prompt (`--append-system-prompt-file`).
+    pub append_system_prompt_file: Option<PathBuf>,
 }
 
 impl LaunchOptions {
@@ -349,6 +351,10 @@ impl LaunchOptions {
                 "--disallowedTools={}",
                 self.disallowed_tools.join(",")
             ));
+        }
+        if let Some(file) = &self.append_system_prompt_file {
+            args.push("--append-system-prompt-file".into());
+            args.push(file.display().to_string());
         }
         args.extend(self.extra_args.iter().cloned());
         args
@@ -596,6 +602,17 @@ mod tests {
         assert!(!args.iter().any(|a| a == ALLOW_SKIPPING_PERMISSIONS));
         assert!(!args.iter().any(|a| a == "--dangerously-skip-permissions"));
         assert!(args.iter().any(|a| a == "--tools="));
+        assert!(!args.iter().any(|a| a == "--append-system-prompt-file"));
+        let builder = LaunchOptions {
+            append_system_prompt_file: Some(PathBuf::from("/tmp/rules.md")),
+            ..LaunchOptions::default()
+        };
+        assert!(
+            builder
+                .args()
+                .windows(2)
+                .any(|w| w == ["--append-system-prompt-file", "/tmp/rules.md"])
+        );
         assert!(args.iter().any(|a| a == "--disallowedTools=Bash,Edit,Read"));
 
         let read_only = LaunchOptions {
