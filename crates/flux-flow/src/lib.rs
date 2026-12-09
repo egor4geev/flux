@@ -27,9 +27,10 @@ pub mod template;
 
 pub use engine::{EngineConfig, EngineSnapshot, FlowEngine, FlowService, TriggerSubscription};
 pub use event::{
-    ApprovalResolution, ApprovalSummary, DigestReason, DryRunOptions, DryRunReport, EventSource,
-    FlowNotification, IngestOutcome, NotificationKind, PauseReason, RunId, RunIoSnapshot,
-    RunLogEntry, RunStatus, StepIoRecord, TraceEvent, TriggerEvent,
+    AgentStepSession, ApprovalResolution, ApprovalSummary, DigestReason, DryRunOptions,
+    DryRunReport, EventSource, FlowNotification, IngestOutcome, NotificationKind, PauseReason,
+    RunId, RunIoSnapshot, RunLogEntry, RunStatus, StepIoRecord, TraceEvent, TriggerEvent,
+    latest_run_entries,
 };
 pub use model::{
     AgentCandidate, AgentNodeConfig, AgentSelection, ApprovalConfig, ApprovalMode, Condition, Edge,

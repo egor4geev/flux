@@ -1,6 +1,7 @@
 //! Trigger events, run identifiers, live trace events, dry-run reports, and sanitized log entries.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 
 use flux_agent::AgentId;
 use serde::{Deserialize, Serialize};
@@ -144,6 +145,83 @@ pub struct RunLogEntry {
     /// Agent session ID produced during this flow run, if any (for "Chat ↗" inspection).
     #[serde(default)]
     pub session_id: Option<String>,
+    /// Every agent step of the run in path order, so each node opens its own session ("Chat ↗").
+    /// Ids and paths only; entries written before it existed load with none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agent_steps: Vec<AgentStepSession>,
+}
+
+/// The session one agent step of a run worked in (a [`RunLogEntry`]'s `agent_steps`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentStepSession {
+    pub node_id: NodeId,
+    pub agent_id: String,
+    pub session_id: String,
+    /// The folder the agent worked in: agents keep their transcripts per working folder, so the
+    /// step's history is found by it after its session left memory.
+    #[serde(default)]
+    pub cwd: Option<PathBuf>,
+}
+
+impl RunLogEntry {
+    /// The session of the agent step `node_id`, if the run had one there.
+    pub fn agent_step(&self, node_id: &NodeId) -> Option<AgentStepSession> {
+        self.agent_steps
+            .iter()
+            .find(|s| &s.node_id == node_id)
+            .cloned()
+    }
+
+    /// The run's agent steps; an entry from before per-step records gives its single session to
+    /// the last agent node of its path (`is_agent`), the step it was taken from.
+    pub fn agent_steps_or_legacy(
+        &self,
+        is_agent: impl Fn(&NodeId) -> bool,
+    ) -> Vec<AgentStepSession> {
+        if !self.agent_steps.is_empty() {
+            return self.agent_steps.clone();
+        }
+        let (Some(agent_id), Some(session_id)) = (&self.agent_id, &self.session_id) else {
+            return Vec::new();
+        };
+        let Some(node_id) = self.path.iter().rev().find(|id| is_agent(id)) else {
+            return Vec::new();
+        };
+        vec![AgentStepSession {
+            node_id: node_id.clone(),
+            agent_id: agent_id.clone(),
+            session_id: session_id.clone(),
+            cwd: None,
+        }]
+    }
+}
+
+/// One entry per run, newest last: a run is logged once per state it ended in (paused, then
+/// completed), and the journal shows its latest state at the place of its last record. Agent
+/// steps of earlier records the latest one lacks are kept in front of its own.
+pub fn latest_run_entries(entries: Vec<RunLogEntry>) -> Vec<RunLogEntry> {
+    let mut slots: Vec<Option<RunLogEntry>> = Vec::with_capacity(entries.len());
+    let mut index: HashMap<RunId, usize> = HashMap::new();
+    for mut entry in entries {
+        if let Some(prev_slot) = index.get(&entry.run_id).copied()
+            && let Some(prev) = slots[prev_slot].take()
+        {
+            let mut steps: Vec<AgentStepSession> = prev
+                .agent_steps
+                .into_iter()
+                .filter(|s| !entry.agent_steps.iter().any(|n| n.node_id == s.node_id))
+                .collect();
+            steps.append(&mut entry.agent_steps);
+            entry.agent_steps = steps;
+            if entry.session_id.is_none() {
+                entry.agent_id = entry.agent_id.or(prev.agent_id);
+                entry.session_id = prev.session_id;
+            }
+        }
+        index.insert(entry.run_id.clone(), slots.len());
+        slots.push(Some(entry));
+    }
+    slots.into_iter().flatten().collect()
 }
 
 /// Full input/output captured for a single step — held ONLY in RAM (never written to disk).
@@ -383,4 +461,84 @@ pub fn safe_summary(text: &str) -> String {
 /// Utility for attaching an optional [`AgentId`] into a serializable field.
 pub fn agent_id_string(agent: Option<&AgentId>) -> Option<String> {
     agent.map(|id| id.as_str().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(run: &str, status: RunStatus, steps: &[(&str, &str)]) -> RunLogEntry {
+        RunLogEntry {
+            run_id: RunId::new(run),
+            flow_id: FlowId::from("f"),
+            event_id: format!("ev-{run}"),
+            started_at_unix: 1,
+            finished_at_unix: 2,
+            status,
+            path: steps.iter().map(|(n, _)| NodeId::new(*n)).collect(),
+            edges: Vec::new(),
+            step_durations_ms: Vec::new(),
+            summary: String::new(),
+            agent_id: steps.last().map(|_| "claude".to_string()),
+            session_id: steps.last().map(|(_, s)| s.to_string()),
+            agent_steps: steps
+                .iter()
+                .map(|(n, s)| AgentStepSession {
+                    node_id: NodeId::new(*n),
+                    agent_id: "claude".into(),
+                    session_id: s.to_string(),
+                    cwd: Some(PathBuf::from("/work")),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn latest_run_entries_keeps_one_row_per_run_at_its_last_record() {
+        let runs = latest_run_entries(vec![
+            entry("run-1", RunStatus::Paused, &[("a", "s1")]),
+            entry("run-2", RunStatus::Completed, &[]),
+            entry("run-1", RunStatus::Completed, &[("b", "s2")]),
+        ]);
+        let ids: Vec<(&str, RunStatus)> = runs
+            .iter()
+            .map(|r| (r.run_id.as_str(), r.status.clone()))
+            .collect();
+        assert_eq!(
+            ids,
+            vec![
+                ("run-2", RunStatus::Completed),
+                ("run-1", RunStatus::Completed)
+            ]
+        );
+        // The paused record's step is kept in front of the completed record's own.
+        let steps: Vec<&str> = runs[1]
+            .agent_steps
+            .iter()
+            .map(|s| s.session_id.as_str())
+            .collect();
+        assert_eq!(steps, vec!["s1", "s2"]);
+    }
+
+    #[test]
+    fn old_entries_without_agent_steps_load_and_map_to_the_last_agent_node() {
+        let old = r#"{"run_id":"run-9","flow_id":"f","event_id":"e","started_at_unix":1,
+            "finished_at_unix":2,"status":"completed","path":["t","ag","send"],"edges":[],
+            "step_durations_ms":[],"summary":"","agent_id":"claude","session_id":"s9"}"#;
+        let entry: RunLogEntry = serde_json::from_str(old).unwrap();
+        assert!(entry.agent_steps.is_empty());
+        let steps = entry.agent_steps_or_legacy(|id| id.as_str() == "ag");
+        assert_eq!(steps.len(), 1);
+        assert_eq!(steps[0].node_id.as_str(), "ag");
+        assert_eq!(steps[0].session_id, "s9");
+        assert_eq!(steps[0].cwd, None);
+        // A new entry without steps writes no empty field.
+        let mut fresh = entry.clone();
+        fresh.session_id = None;
+        assert!(
+            !serde_json::to_string(&fresh)
+                .unwrap()
+                .contains("agent_steps")
+        );
+    }
 }

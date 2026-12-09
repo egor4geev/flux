@@ -304,6 +304,8 @@ pub struct Workspace {
     bell: std::cell::Cell<crate::badge::Bump>,
     /// The Notifications window (the journal of the notification center).
     notifications_panel: Entity<NotificationsPanel>,
+    /// The journal of notifications floats over the window ([`Self::open_journal`]).
+    journal_open: bool,
     /// The window's plugins: their commands, tool windows (in the island on the right), status
     /// bar items; they learn what happens in the window.
     pub(crate) plugins: Entity<PluginStore>,
@@ -362,7 +364,6 @@ struct LayoutKey {
 /// A tool window of the island on the right: Notifications or a plugin's window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RightTool {
-    Notifications,
     Plugin(ToolKey),
 }
 
@@ -949,6 +950,7 @@ impl Workspace {
             // The first frame takes the count as it is, without a bump.
             bell: Default::default(),
             notifications_panel,
+            journal_open: false,
             plugins,
             flows_open: false,
             flows_view: None,
@@ -1284,7 +1286,7 @@ impl Workspace {
             }
         }
         if state.right == Some(RightIsland::Notifications) {
-            self.show_right(RightTool::Notifications, window, cx)
+            self.open_journal(window, cx)
         }
         self.focus_active(window, cx);
         cx.notify();
@@ -1497,10 +1499,7 @@ impl Workspace {
         } else {
             LeftIsland::Hidden
         };
-        let right = match self.right_tool {
-            Some(RightTool::Notifications) => Some(RightIsland::Notifications),
-            Some(RightTool::Plugin(_)) | None => None,
-        };
+        let right = self.journal_open.then_some(RightIsland::Notifications);
         ProjectState {
             tabs,
             active,
@@ -3464,9 +3463,7 @@ impl Workspace {
             Tool::Git => !self.flows_open && self.git_open,
             Tool::Claude => !self.flows_open && self.console_open,
             Tool::Flows => self.flows_open,
-            Tool::Notifications => {
-                !self.flows_open && self.right_tool == Some(RightTool::Notifications)
-            }
+            Tool::Notifications => self.journal_open,
         }
     }
 
@@ -3580,13 +3577,8 @@ impl Workspace {
     fn sync_covered(&mut self, cx: &mut Context<Self>) {
         self.sync_tabs_in_sight(cx);
         let in_sight = !self.flows_open;
+        // The journal floats over Automations too: it stays in sight.
         match self.right_tool {
-            Some(RightTool::Notifications) => {
-                self.notification_center
-                    .update(cx, |center, cx| center.set_journal_in_sight(in_sight, cx));
-                self.notifications_panel
-                    .update(cx, |panel, cx| panel.set_visible(in_sight, cx));
-            }
             Some(RightTool::Plugin(key)) => {
                 if let Some(view) = self.plugin_tool_view(key, cx) {
                     view.update(cx, |view, cx| view.set_visible(in_sight, cx));
@@ -3658,14 +3650,41 @@ impl Workspace {
     /// The launchpad, the bell, the palette: shows the window focused, or hides it (with no shortcut,
     /// it is reached by the mouse — a second click hides, whatever has the focus).
     fn toggle_notifications(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Behind Automations: the journal comes into sight as it was.
-        if self.leave_flows(window, cx) && self.right_tool == Some(RightTool::Notifications) {
-            return window.focus(&self.notifications_panel.focus_handle(cx));
+        if self.journal_open {
+            self.close_journal(window, cx);
+        } else {
+            self.open_journal(window, cx);
         }
-        if self.right_tool == Some(RightTool::Notifications) {
-            return self.hide_right(window, cx);
+    }
+
+    /// The journal of notifications floats on the right over everything, Automations too, like
+    /// the system's notification center: the layout stays as it is.
+    fn open_journal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.journal_open = true;
+        self.notification_center
+            .update(cx, |center, cx| center.set_journal_in_sight(true, cx));
+        self.notifications_panel
+            .update(cx, |panel, cx| panel.set_visible(true, cx));
+        window.focus(&self.notifications_panel.focus_handle(cx));
+        cx.notify();
+    }
+
+    /// The bell, Esc, a click beside the journal: it goes, and the focus, if it was there, goes
+    /// back.
+    fn close_journal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.journal_open {
+            return;
         }
-        self.show_right(RightTool::Notifications, window, cx);
+        self.journal_open = false;
+        self.notification_center
+            .update(cx, |center, cx| center.set_journal_in_sight(false, cx));
+        let focused = self.notifications_panel.read(cx).contains_focus(window, cx);
+        self.notifications_panel
+            .update(cx, |panel, cx| panel.set_visible(false, cx));
+        if focused || window.focused(cx).is_none() {
+            self.focus_active(window, cx);
+        }
+        cx.notify();
     }
 
     /// A plugin's tool window: its launchpad icon, its keys, the palette — shows it focused, or
@@ -3958,13 +3977,6 @@ impl Workspace {
         }
         self.right_tool = Some(tool);
         match tool {
-            RightTool::Notifications => {
-                self.notification_center
-                    .update(cx, |center, cx| center.set_journal_in_sight(true, cx));
-                self.notifications_panel
-                    .update(cx, |panel, cx| panel.set_visible(true, cx));
-                window.focus(&self.notifications_panel.focus_handle(cx));
-            }
             RightTool::Plugin(key) => {
                 let Some(view) = self.plugin_tool_view(key, cx) else {
                     self.right_tool = None;
@@ -3986,14 +3998,6 @@ impl Workspace {
             return;
         };
         let focused = match tool {
-            RightTool::Notifications => {
-                self.notification_center
-                    .update(cx, |center, cx| center.set_journal_in_sight(false, cx));
-                let focused = self.notifications_panel.read(cx).contains_focus(window, cx);
-                self.notifications_panel
-                    .update(cx, |panel, cx| panel.set_visible(false, cx));
-                focused
-            }
             RightTool::Plugin(key) => {
                 self.plugins
                     .update(cx, |store, _| store.tool_window_visibility(key, false));
@@ -4109,7 +4113,6 @@ impl Workspace {
     /// is the panel's (`w(right width)`, full height); `cached` — not while it glides or fades.
     fn render_right_tool(&self, tool: RightTool, cached: bool, cx: &App) -> AnyElement {
         let view: Option<AnyView> = match tool {
-            RightTool::Notifications => Some(self.notifications_panel.clone().into()),
             RightTool::Plugin(key) => self.plugin_tool_view(key, cx).map(AnyView::from),
         };
         match view {
@@ -5658,7 +5661,7 @@ impl Workspace {
         } else {
             ui.accent_text
         };
-        let open = self.right_tool == Some(RightTool::Notifications);
+        let open = self.journal_open;
         div().flex_none().pr(px(GAP + 2.)).child(
             div()
                 .id("status-bell")
@@ -6996,11 +6999,54 @@ impl Render for Workspace {
                     slot
                 }
             });
-        // The cards in the corner, unless the journal is in sight (then they go there, as in
-        // JetBrains); Automations cover the journal, so over them the cards show.
-        let cards = (self.flows_open || self.right_tool != Some(RightTool::Notifications))
+        // The cards in the corner, unless the journal is in sight (then they go there).
+        let cards = (!self.journal_open)
             .then(|| notifications::overlay(self.notification_center.read(cx).cards(), cx))
             .flatten();
+        // The journal over everything on the right; a click beside it hides it.
+        let journal = self.journal_open.then(|| {
+            div()
+                .id("journal-backdrop")
+                .absolute()
+                .inset_0()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| this.close_journal(window, cx)),
+                )
+                .child(
+                    ui::island(ui, style)
+                        .id("journal")
+                        .absolute()
+                        .top(px(ui::TITLE_BAR_HEIGHT + gap))
+                        .right(px(gap))
+                        .bottom(px(ui::STATUS_BAR_HEIGHT + gap))
+                        .w(px(self.right_width.get()))
+                        .shadow_lg()
+                        .overflow_hidden()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_action(cx.listener(
+                            |this, _: &notifications_panel::Hide, window, cx| {
+                                this.close_journal(window, cx)
+                            },
+                        ))
+                        .on_action(cx.listener(
+                            |this, _: &notifications_panel::FocusEditor, window, cx| {
+                                this.focus_active(window, cx)
+                            },
+                        ))
+                        .on_action(cx.listener(
+                            |this, _: &notifications_panel::OpenSettings, window, cx| {
+                                crate::settings_view::open(
+                                    this,
+                                    crate::settings_view::Section::Notifications,
+                                    window,
+                                    cx,
+                                )
+                            },
+                        ))
+                        .child(self.notifications_panel.clone()),
+                )
+        });
         // On the left, the launchpad (the tool strip) on the frame, followed by the islands. Flat:
         // no glow, and lines under the title bar and over the status bar.
         root.when(!flat, |root| root.child(ui::frame_glow(ui)))
@@ -7055,6 +7101,7 @@ impl Render for Workspace {
                     .child(self.render_bell(window, cx)),
             )
             .children(cards)
+            .children(journal)
             .children(self.render_project_search(cx))
             .children(self.render_modal(window, cx))
             .child(crate::context_menu::ContextMenu::slot(

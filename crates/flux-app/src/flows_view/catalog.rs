@@ -470,6 +470,29 @@ pub(crate) fn load_trigger_schema_properties(
     Vec::new()
 }
 
+/// Loads the fields of a plugin trigger's events (`payload-schema`), if declared: what
+/// `{{trigger.<field>}}` holds in its workflows.
+pub(crate) fn load_trigger_payload_properties(
+    plugin_id: &str,
+    trigger_id: &str,
+    cx: &App,
+) -> Vec<SchemaProperty> {
+    for entry in installed_plugin_entries(cx) {
+        if entry.id() == plugin_id
+            && let Some(trig) = entry.manifest.triggers.iter().find(|t| t.id == trigger_id)
+        {
+            let Some(schema_path) = trig.payload_schema.as_deref() else {
+                return Vec::new();
+            };
+            let Some(bytes) = entry.files.read(schema_path) else {
+                return Vec::new();
+            };
+            return parse_json_schema_properties(&bytes);
+        }
+    }
+    Vec::new()
+}
+
 /// Parses `"properties"` and `"required"` from a standard JSON Schema object file.
 pub(crate) fn parse_json_schema_properties(bytes: &[u8]) -> Vec<SchemaProperty> {
     let Ok(root) = serde_json::from_slice::<Value>(bytes) else {

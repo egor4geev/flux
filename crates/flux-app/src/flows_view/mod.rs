@@ -583,6 +583,8 @@ pub struct FlowsView {
     builder_chats: HashMap<FlowId, BuilderChat>,
     /// The chat of a new workflow before its first version created it.
     builder_new: Option<BuilderChat>,
+    /// An agent step's chat in the builder's panel («Chat ↗»).
+    step_chat: Option<builder_chat::StepChat>,
     /// The panel shows `builder_new` (until the user selects a workflow).
     builder_show_new: bool,
     builder_glide: PanelGlide,
@@ -819,6 +821,7 @@ impl FlowsView {
             ai_builder_error: None,
             builder_chats: HashMap::new(),
             builder_new: None,
+            step_chat: None,
             builder_show_new: false,
             builder_glide: PanelGlide::new(false),
             needs_canvas_focus: false,
@@ -1649,6 +1652,7 @@ impl FlowsView {
         }
         self.ai_builder_open = false;
         self.ai_builder_error = None;
+        self.step_chat = None;
         window.focus(&self.focus_handle);
         cx.notify();
     }
@@ -2924,10 +2928,14 @@ impl FlowsView {
                 NodeKind::Agent(cfg) => {
                     cfg.prompt = self.prompt_input.read(cx).text();
                     cfg.agent = self.form_agent_selection.clone();
-                    // Models are the agent's own: with the router choosing, its settings apply.
+                    // Models are the agent's own: with the router choosing, only a class
+                    // («Fast», «Strong») and a common effort.
                     let specific = matches!(cfg.agent, AgentSelection::Specific { .. });
-                    cfg.model = self.form_model.clone().filter(|_| specific);
-                    cfg.effort = self.form_effort.clone().filter(|_| specific);
+                    cfg.model = self
+                        .form_model
+                        .clone()
+                        .filter(|model| specific || crate::flow_models::is_model_class(model));
+                    cfg.effort = self.form_effort.clone();
                     cfg.sandbox = self.form_sandbox;
                     cfg.allow_git_push =
                         cfg.sandbox == SandboxProfile::WorktreeCode && self.form_allow_git_push;
@@ -3524,7 +3532,9 @@ impl Render for FlowsView {
         div()
             .id("flows-view")
             .key_context(if self.picker_open
-                || (self.builder_visible() && self.visible_builder().is_none())
+                || (self.builder_visible()
+                    && self.step_chat.is_none()
+                    && self.visible_builder().is_none())
             {
                 "FlowsPicker"
             } else {
@@ -3557,7 +3567,9 @@ impl Render for FlowsView {
                 }
             }))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| {
-                if this.builder_visible() {
+                if this.step_chat.is_some() {
+                    this.close_step_chat(window, cx);
+                } else if this.builder_visible() {
                     this.close_ai_builder(window, cx);
                 } else if this.picker_open {
                     this.close_block_picker(window, cx);
@@ -3587,7 +3599,7 @@ impl Render for FlowsView {
                 }
             }))
             .on_action(cx.listener(|this, _: &PickerConfirm, window, cx| {
-                if this.builder_visible() {
+                if this.builder_visible() && this.step_chat.is_none() {
                     this.submit_ai_builder(window, cx);
                 } else if this.picker_open {
                     this.confirm_picker_selection(cx);

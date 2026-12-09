@@ -91,6 +91,23 @@ impl BuilderChat {
     }
 }
 
+/// The builder's effort: «High» — enough for a workflow, minutes faster than «Max» — unless the
+/// model has no effort levels.
+fn builder_effort(agent_id: &str, model: Option<&str>, cx: &App) -> Option<String> {
+    let config = crate::settings::agent_config(agent_id, cx);
+    let no_levels = crate::claude::cached_agent_state(agent_id, config.path.as_deref())
+        .and_then(|state| {
+            let model = model?;
+            state
+                .models
+                .into_iter()
+                .find(|m| m.id == model)
+                .map(|m| m.efforts.is_empty())
+        })
+        .unwrap_or(false);
+    (!no_levels).then(|| "high".to_string())
+}
+
 /// The folder builder sessions run in: outside every project, so their records never show in a
 /// project's session history.
 fn builder_dir() -> PathBuf {
@@ -200,12 +217,17 @@ impl FlowsView {
         let (builtin_tools, disallowed_tools) = policy.cli_tool_restrictions();
         let mode_id =
             find_mode_by_role(&factory.default_modes(), ModeRole::Default).map(|m| m.id.clone());
+        let effort = builder_effort(&agent_id, settings.model.as_deref(), cx);
         let options = SessionStartOptions {
             cwd: builder_dir(),
-            // The agent's own model and effort from Settings → Agents; the chat's chips change
-            // them.
+            // The agent's own model from Settings → Agents, thinking at «High»; the chat's chips
+            // change them.
             model: settings.model.clone(),
-            effort: settings.effort.clone(),
+            effort,
+            // No memories of its own, no claude.ai connectors: only the catalog's plugins.
+            extra_env: crate::flow_service::FLOW_SESSION_ENV
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .to_vec(),
             mode: mode_id,
             settings,
             strip_user_extra_args: true,
@@ -554,4 +576,69 @@ fn hidden_context(link: &Rc<RefCell<BuilderLink>>, cx: &App) -> Option<String> {
 fn short_reason(err: &str) -> String {
     let first = err.lines().next().unwrap_or(err).trim();
     crate::claude::shorten(first, 160)
+}
+
+/// An agent step's conversation in the builder's panel («Chat ↗»): read-only.
+pub(super) struct StepChat {
+    /// `None`: nothing to show — the session left memory and the step's folder isn't known.
+    pub chat: Option<Entity<ClaudeChat>>,
+    pub title: String,
+    pub agent: String,
+    /// The builder was in sight before: closing the step's chat brings it back.
+    pub builder_was_open: bool,
+}
+
+impl FlowsView {
+    /// «Chat ↗» of an agent step: its conversation in the builder's panel, live while the step
+    /// runs, read from the agent's history after; Automations stay open.
+    pub(super) fn open_step_chat(
+        &mut self,
+        flow_id: &flux_flow::FlowId,
+        step: flux_flow::AgentStepSession,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let title = self
+            .model(cx)
+            .and_then(|model| {
+                let model = model.read(cx);
+                let flow = model.snapshot().flows.iter().find(|f| &f.id == flow_id)?;
+                let node = flow.nodes.iter().find(|n| n.id == step.node_id)?;
+                Some(node.title.clone())
+            })
+            .unwrap_or_default();
+        let agent = match step.agent_id.as_str() {
+            "claude" => "Claude".to_string(),
+            "gemini" => "Gemini".to_string(),
+            other => other.to_string(),
+        };
+        let chat = crate::flow_service::step_session(&step, cx)
+            .map(|session| cx.new(|cx| ClaudeChat::new(session, window, cx)));
+        if self.inspector_open {
+            self.close_inspector_commit(cx);
+        }
+        self.picker_open = false;
+        let builder_was_open = self
+            .step_chat
+            .as_ref()
+            .map_or(self.ai_builder_open, |open| open.builder_was_open);
+        self.step_chat = Some(StepChat {
+            chat,
+            title,
+            agent,
+            builder_was_open,
+        });
+        self.ai_builder_open = true;
+        cx.notify();
+    }
+
+    /// Closes the step's chat: the builder comes back if it was in sight.
+    pub(super) fn close_step_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.step_chat.take() else {
+            return;
+        };
+        self.ai_builder_open = open.builder_was_open;
+        window.focus(&self.focus_handle);
+        cx.notify();
+    }
 }

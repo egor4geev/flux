@@ -25,10 +25,14 @@ use flux_flow::{
 use gpui::App;
 use serde_json::{Value, json};
 
-use super::catalog::{installed_plugin_entries, load_tool_schema_properties};
+use super::catalog::{
+    SchemaProperty, SchemaValueKind, installed_plugin_entries, load_tool_schema_properties,
+    load_trigger_payload_properties, load_trigger_schema_properties,
+};
 #[cfg(feature = "scenario")]
 use super::geometry::unique_node_id;
 use super::geometry::{NODE_WIDTH, auto_layout_flow};
+use crate::flow_models::is_model_class;
 use crate::flow_templates::unique_flow_id;
 use crate::i18n::{self, tr};
 
@@ -133,7 +137,7 @@ fn agent_models_section(agent_models: &[AgentModelChoices]) -> String {
         })
         .collect();
     if listed.is_empty() {
-        return "AGENT MODELS: unknown — always set \"model\": null and \"effort\": null on agent nodes.\n"
+        return "AGENT MODELS: unknown — set \"model\": null, \"@fast\" or \"@strong\" and \"effort\": null on agent nodes.\n"
             .to_string();
     }
     let listed = serde_json::to_string(&listed).unwrap_or_else(|_| "[]".to_string());
@@ -141,15 +145,17 @@ fn agent_models_section(agent_models: &[AgentModelChoices]) -> String {
         "AGENT MODELS (per agent node \"model\" and \"effort\"; use ONLY ids listed for that node's agent):\n\
          {listed}\n\
          MODEL RULES:\n\
-         - Simple replies, classification, routing, summaries → the agent's fast model + \"low\" effort.\n\
-         - Code changes in a worktree (sandbox \"worktree_code\") or deep analysis → the agent's strongest model + \"high\" effort.\n\
+         - \"model\" may also be a class: \"@fast\" (the running agent's fast model) or \"@strong\" (its strongest everyday model); Flux picks the model when the step starts.\n\
+         - Simple replies, classification, routing, summaries → \"@fast\" (or the agent's fast model) + \"low\" effort.\n\
+         - Code changes in a worktree (sandbox \"worktree_code\") or deep analysis → \"@strong\" (or the agent's strongest model) + \"high\" effort.\n\
          - Unsure → \"model\": null, \"effort\": null (the user's own agent settings).\n\
-         - With \"agent\": {{\"kind\": \"from_router\"}} the agent is unknown in advance: \"model\": null, \"effort\" only \"low\", \"medium\", \"high\" or null.\n\
-         - An effort must be one the chosen model lists; with \"model\": null, one of efforts_without_model.\n"
+         - With \"agent\": {{\"kind\": \"from_router\"}} the agent is unknown in advance: \"model\" only \"@fast\", \"@strong\" or null; \"effort\" only \"low\", \"medium\", \"high\" or null. Never pin a specific agent just to get a strong model — use \"@strong\".\n\
+         - An effort must be one the chosen model lists; with \"model\": null or a class, one of efforts_without_model.\n"
     )
 }
 
-/// Collects a compact JSON description of all blocks available to this user right now.
+/// Collects a compact JSON description of all blocks available to this user right now: each
+/// trigger with what its events carry, each plugin tool with its parameters.
 pub(crate) fn collect_available_catalog_summary(cx: &App) -> Value {
     let lang = i18n::lang_code();
     let mut plugins = Vec::new();
@@ -163,10 +169,20 @@ pub(crate) fn collect_available_catalog_summary(cx: &App) -> Value {
             .triggers
             .iter()
             .map(|t| {
-                json!({
+                let mut trigger = json!({
                     "trigger_id": t.id,
                     "title": entry.translate(lang, &t.title),
-                })
+                    "description": entry.translate(lang, &t.description),
+                });
+                let settings = load_trigger_schema_properties(&pid, &t.id, cx);
+                if !settings.is_empty() {
+                    trigger["settings"] = schema_summary(&settings);
+                }
+                let payload = load_trigger_payload_properties(&pid, &t.id, cx);
+                if !payload.is_empty() {
+                    trigger["payload"] = schema_summary(&payload);
+                }
+                trigger
             })
             .collect();
         let tools: Vec<Value> = entry
@@ -174,21 +190,12 @@ pub(crate) fn collect_available_catalog_summary(cx: &App) -> Value {
             .tools
             .iter()
             .map(|t| {
-                let props: Vec<String> = load_tool_schema_properties(&pid, &t.name, cx)
-                    .into_iter()
-                    .map(|p| {
-                        if p.required {
-                            format!("{}*", p.name)
-                        } else {
-                            p.name
-                        }
-                    })
-                    .collect();
                 json!({
                     "tool_name": t.name,
+                    "description": entry.translate(lang, &t.description),
                     "write": t.write,
                     "target_arg": t.target_arg,
-                    "params": props,
+                    "params": schema_summary(&load_tool_schema_properties(&pid, &t.name, cx)),
                 })
             })
             .collect();
@@ -203,13 +210,63 @@ pub(crate) fn collect_available_catalog_summary(cx: &App) -> Value {
         "builtin_timer": {
             "plugin_id": TIMER_PLUGIN_ID,
             "triggers": [
-                { "trigger_id": "interval", "settings": { "interval_mins": 60 } },
-                { "trigger_id": "cron", "settings": { "cron": "0 9 * * 1-5" } }
+                { "trigger_id": "interval", "settings": { "interval_mins": 60 }, "payload": {} },
+                { "trigger_id": "cron", "settings": { "cron": "0 9 * * 1-5" }, "payload": {} }
             ]
         },
         "installed_plugins": plugins,
     })
 }
+
+/// Schema fields as `{"name*": "type — description"}` (`*` — required), the way the prompt
+/// lists parameters and event fields.
+fn schema_summary(props: &[SchemaProperty]) -> Value {
+    let fields = props
+        .iter()
+        .map(|p| {
+            let name = if p.required {
+                format!("{}*", p.name)
+            } else {
+                p.name.clone()
+            };
+            let kind = match p.kind {
+                SchemaValueKind::String => "string",
+                SchemaValueKind::Integer => "integer",
+                SchemaValueKind::Number => "number",
+                SchemaValueKind::Boolean => "boolean",
+                SchemaValueKind::Json => "json",
+            };
+            let mut text = kind.to_string();
+            if !p.enum_values.is_empty() {
+                text.push_str(&format!(" ({})", p.enum_values.join(" | ")));
+            }
+            if !p.description.is_empty() {
+                text.push_str(" — ");
+                text.push_str(&p.description);
+            }
+            (name, Value::String(text))
+        })
+        .collect::<serde_json::Map<String, Value>>();
+    Value::Object(fields)
+}
+
+/// How Flux runs a workflow, for the builder: what it would otherwise dig out of Flux's code.
+const FLOW_REFERENCE: &str = r#"HOW FLUX RUNS A WORKFLOW — everything you need about Flux is here and in the catalog above. Never read Flux's source code, its settings files or other projects to learn it. Read files only inside the workflow's project folder, and only for its build/test commands or conventions. Use read-only plugin tools for real ids (chats, queues, tasks). Don't save memories.
+- Templates "{{path}}" work in prompts, titles, bodies and plugin arguments: dot paths, array indexes as numbers; a missing path renders empty; in plugin arguments a string that is exactly one placeholder keeps its JSON type.
+- Variables: trigger.* — the trigger's payload (its fields are the catalog's "payload"; timer triggers have none); event.* — id, plugin_id, trigger_id, source, origin_target (the chat or task the event came from), label, created_at_unix; last.* — the previous block's output; nodes.<node_id>.* — any earlier block's output; router.selected_agent; approved.text (the approved, possibly edited text); worktree.worktree_path, worktree.branch; check.ok, check.stdout, check.stderr; project.project_path.
+- Outputs and ports (edges go from these "from_port" values; every input port is "in"):
+  trigger — its payload; its output_port ("out").
+  guard — {allowed}; "pass", or "skip" when blocked (allow/deny lists match event.origin_target, cooldown, max_streak, condition false); quiet hours pause the run until they end.
+  quota_router — {selected_agent, work_kind, route}; ok_port ("ok") or a route's output_port; an optional "pause" branch runs once when the router pauses (e.g. to notify).
+  agent — {text, structured, chosen_branch, agent_id, session_id, turns_used}; a port per name in "branches" (the agent picks one), else default_port ("done"). With branches Flux asks the agent to end its reply with ```json {"branch": "..."}```; other fields you ask for in that block land in nodes.<id>.structured (ask for {"branch": "...", "key": "DE-1"}, then use {{nodes.<id>.structured.key}}).
+  approval — {text, target, approved_by_human}; "approved" / "rejected"; the approved text becomes last.text.
+  plugin_action — {text (the tool's answer), output: {text, summary, detail}, summary}; its output_port ("done").
+  flux_op — git_worktree {worktree_path, branch, repo_root} "ok"; project_check {ok, exit_code, stdout, stderr} "ok" / "fail"; notify "ok"; route_project_group {project_path} "ok".
+- Trigger "settings": {"filter": {"<payload field>": value | [values]}} runs only matching events; "filter_self": true skips the user's own messages.
+- Guard "condition": {"op": "equals" | "not_equals", "field": "trigger.text", "value": ...} | {"op": "contains", "field": ..., "substring": "..."} | {"op": "in", "field": ..., "values": [...]} | {"op": "exists", "field": ...} | {"op": "all" | "any", "conditions": [...]} | {"op": "not", "condition": {...}}; fields are variable paths.
+- Limits and country (quota_router): Flux checks heat, power (code work waits on battery), free disk (worktrees) and concurrency (2 runs, 1 code run), then tries "agents" in order: enabled, signed in, allowed in the user's current country, and above its reserve of the 5-hour limit (and of the 7-day one when reserve_7d_pct is set). The first that passes runs the agent steps after it; if none passes, the run pauses and resumes by itself. Agent steps after a router use {"kind": "from_router"} — a pinned agent ignores the router's choice; pick their strength with "model": "@fast" or "@strong".
+- Safety (Flux enforces it): a run that read someone else's text (messages, comments) is tainted — its write actions and outgoing messages wait for the user's approval; you can't turn on full autonomy, git push or "enabled": true; a "worktree_code" agent needs a flux_op git_worktree right before it.
+"#;
 
 /// The builder chat's system prompt: how to talk, how to propose a version, the exact schema,
 /// the user's catalog, agents with their models, project groups and, in edit mode, the workflow.
@@ -272,6 +329,7 @@ pub(crate) fn build_builder_system_prompt(
          {models_section}\
          PROJECT GROUPS: {groups_str}\n\
          OPEN PROJECT FOLDER: {project_info}\n\n\
+         {FLOW_REFERENCE}\n\
          SCHEMA RULES:\n\
          - Top-level keys: schema_version (1), id (slug), name (concise title in user's language), description, enabled (false), full_autonomy_confirmed (false), scope, nodes, edges, zones ([]).\n\
          - scope: {{\"kind\": \"global\"}} OR {{\"kind\": \"project\", \"project_id\": \"...\", \"path\": \"...\"}} OR {{\"kind\": \"project_group\", \"group_id\": \"...\"}}.\n\
@@ -293,6 +351,7 @@ pub(crate) fn build_builder_system_prompt(
          - Graph MUST be a valid acyclic DAG with at least one node. Always use \"require_approval\" for approvals & write actions.\n\n\
          {mode_section}",
         BLOCK = FLOW_BLOCK_LANG,
+        FLOW_REFERENCE = FLOW_REFERENCE,
     )
 }
 
@@ -454,7 +513,8 @@ pub(crate) fn parse_and_sanitize_ai_flow(
 
 /// Keeps an Agent block's `model`/`effort` only when its agent offers them (`agent_models`), or
 /// when they are what the block already had before an edit (`base`: the user's own choice).
-/// A block fed by a router gets no model and only a common effort.
+/// A model class (`@fast`, `@strong`) stays on any block; a block fed by a router gets only a
+/// class and a common effort.
 fn sanitize_agent_model(
     cfg: &mut AgentNodeConfig,
     base: Option<&AgentNodeConfig>,
@@ -468,9 +528,11 @@ fn sanitize_agent_model(
     if kept_from_base(&cfg.model, base_model) && kept_from_base(&cfg.effort, base_effort) {
         return;
     }
+    let class = cfg.model.as_deref().is_some_and(is_model_class);
     match &cfg.agent {
         AgentSelection::FromRouter => {
-            if !kept_from_base(&cfg.model, base_model) {
+            // The router's agent is known only when the run gets there: a class, not a model.
+            if !class && !kept_from_base(&cfg.model, base_model) {
                 cfg.model = None;
             }
             if !kept_from_base(&cfg.effort, base_effort)
@@ -488,12 +550,12 @@ fn sanitize_agent_model(
                 .model
                 .as_deref()
                 .and_then(|id| choices.and_then(|c| c.models.iter().find(|m| m.id == id)));
-            if model.is_none() && !kept_from_base(&cfg.model, base_model) {
+            if model.is_none() && !class && !kept_from_base(&cfg.model, base_model) {
                 cfg.model = None;
             }
             let effort_ok = cfg.effort.as_deref().is_some_and(|effort| match model {
                 Some(model) => model.efforts.iter().any(|e| e == effort),
-                None if cfg.model.is_none() => {
+                None if cfg.model.is_none() || class => {
                     choices.is_some_and(|c| c.efforts.iter().any(|e| e == effort))
                 }
                 // A model kept from before the edit that this machine doesn't list: only the

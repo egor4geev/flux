@@ -367,6 +367,12 @@ impl AgentRunner for FakeRunner {
             changed_files: Vec::new(),
             read_foreign_text: false,
             sent_outbound_write: false,
+            cwd: Some(
+                request
+                    .project_path
+                    .clone()
+                    .unwrap_or_else(|| PathBuf::from("/tmp/flux-fake-sandbox")),
+            ),
         })
     }
 
@@ -741,6 +747,7 @@ fn telegram_approval_survives_restart_with_edit_and_zero_plaintext_on_disk() {
             changed_files: Vec::new(),
             read_foreign_text: false,
             sent_outbound_write: false,
+            cwd: None,
         })
     });
 
@@ -864,6 +871,7 @@ fn branching_and_project_group_routing_select_right_repo_and_branch() {
             changed_files: Vec::new(),
             read_foreign_text: false,
             sent_outbound_write: false,
+            cwd: None,
         })
     });
 
@@ -1146,6 +1154,7 @@ fn pause_queue_coalesces_expires_chats_drops_timers_and_drains_without_bursting_
             changed_files: Vec::new(),
             read_foreign_text: false,
             sent_outbound_write: false,
+            cwd: None,
         })
     });
 
@@ -1761,6 +1770,7 @@ fn concurrency_cap_and_kill_switch_cancel_running_sessions() {
                 changed_files: Vec::new(),
                 read_foreign_text: false,
                 sent_outbound_write: false,
+                cwd: None,
             })
         }
     });
@@ -2221,6 +2231,7 @@ fn target_template_spoofing_cannot_bypass_actual_argument_check() {
             changed_files: Vec::new(),
             read_foreign_text: false,
             sent_outbound_write: false,
+            cwd: None,
         })
     });
     let engine = rig.open_engine();
@@ -2615,6 +2626,7 @@ fn same_context_events_never_run_concurrently() {
             changed_files: Vec::new(),
             read_foreign_text: false,
             sent_outbound_write: false,
+            cwd: None,
         })
     });
 
@@ -3070,6 +3082,7 @@ fn flow_service_drop_returns_quickly_while_drain_runs_slow_agent() {
             changed_files: Vec::new(),
             read_foreign_text: false,
             sent_outbound_write: false,
+            cwd: None,
         })
     });
 
@@ -3710,4 +3723,86 @@ fn git_worktree_and_project_check_propagate_cwd_route_fail_and_cleanup() {
     assert_eq!(flow_infos[1].title, "Check ok");
     assert_eq!(flow_infos[1].body, "wt=flow/FLUX-43");
     assert_eq!(rig.flux_ops.cleaned_up.lock().unwrap().len(), 2);
+}
+
+// ---------------------------------------------------------------------------
+// Per-step sessions: each agent step keeps its own session and working folder in the run log.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn run_log_keeps_each_agent_step_session_and_its_folder() {
+    let rig = TestRig::new(1_080_000);
+    let engine = rig.open_engine();
+    let agent = |id: &str| {
+        agent_node(
+            id,
+            AgentSelection::Specific {
+                agent_id: "claude".into(),
+            },
+            SandboxProfile::ReadOnly,
+            false,
+        )
+    };
+    let flow = base_flow(
+        "two-agents-flow",
+        FlowScope::Global,
+        vec![
+            tg_trigger("t1", PausePolicy::QueueAndRun),
+            agent("classify"),
+            agent("draft"),
+            Node {
+                id: NodeId::from("ap"),
+                title: "Approve".into(),
+                description: String::new(),
+                position: LayoutPoint::default(),
+                kind: NodeKind::Approval(ApprovalConfig {
+                    mode: ApprovalMode::RequireApproval,
+                    title_template: "Send?".into(),
+                    channel_template: "TG".into(),
+                    target_template: "{{trigger.chat_id}}".into(),
+                    body_template: "{{last.text}}".into(),
+                    allow_edit: true,
+                }),
+            },
+            send_tg_node("send_ok", ApprovalMode::RequireApproval),
+        ],
+        vec![
+            edge("e1", "t1", "out", "classify"),
+            edge("e2", "classify", "done", "draft"),
+            edge("e3", "draft", "done", "ap"),
+            edge("e4", "ap", "approved", "send_ok"),
+        ],
+    );
+    engine.save_flow(flow).unwrap();
+
+    let out = engine.ingest_event(telegram_event("steps-1", 1_080_000, "acc1:1", "hello"));
+    let run_id = match &out[0].1 {
+        IngestOutcome::Started(id) => id.clone(),
+        other => panic!("expected Started, got {other:?}"),
+    };
+    let approval_id = engine.snapshot().pending_approvals[0].approval_id.clone();
+
+    engine
+        .resolve_approval(&approval_id, ApprovalResolution::Approve)
+        .unwrap();
+
+    // The run's record names each step's session and working folder (ids and paths only).
+    let runs = engine.run_log(10).unwrap();
+    assert_eq!(runs.len(), 1);
+    let run = &runs[0];
+    assert_eq!(run.run_id, run_id);
+    assert_eq!(run.status, RunStatus::Completed);
+    assert_eq!(run.session_id.as_deref(), Some("sess-2"));
+    let classify = run.agent_step(&NodeId::from("classify")).unwrap();
+    assert_eq!(classify.agent_id, "claude");
+    assert_eq!(classify.session_id, "sess-1");
+    assert_eq!(
+        classify.cwd.as_deref(),
+        Some(std::path::Path::new("/tmp/flux-fake-sandbox"))
+    );
+    assert_eq!(
+        run.agent_step(&NodeId::from("draft")).unwrap().session_id,
+        "sess-2"
+    );
+    assert!(run.agent_step(&NodeId::from("ap")).is_none());
 }

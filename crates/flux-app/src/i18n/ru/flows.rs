@@ -148,9 +148,18 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     // Fixes after the 0.8.0 check (2026-12-09): the block's model and effort
     ("As in settings", "Как в настройках"),
+    // Fixes after the beta.1 check (2026-12-09): model classes after a router
+    ("Fast", "Быстрая"),
+    ("Strong", "Сильная"),
+    ("Always {0}", "Всегда {0}"),
+    ("Open in a tab", "Открыть во вкладке"),
     (
-        "Model and effort — as in the chosen agent's settings",
-        "Модель и усилие — как в настройках выбранного агента",
+        "The history of this step is unavailable.",
+        "История этого шага недоступна.",
+    ),
+    (
+        "The router above doesn't choose this step's agent: it always runs on {0}.",
+        "Роутер выше не выбирает агента для этого шага: он всегда идёт в {0}.",
     ),
     ("Agent: {0}", "Агент: {0}"),
     ("Foreign text", "Чужой текст"),

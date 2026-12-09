@@ -75,6 +75,10 @@ pub trait AgentDirectory: Send + Sync {
 /// Subscription quota snapshots (mirrors `LatestLimits` in `flux-app/src/claude.rs`).
 pub trait LimitsProvider: Send + Sync {
     fn limits_for(&self, agent_id: &AgentId) -> Option<RateLimits>;
+
+    /// Asks for fresh limits of `agents` whose cached ones are old, waiting up to `wait` for
+    /// them: a router decides right after. By default there is nothing to refresh.
+    fn refresh_stale(&self, _agents: &[AgentId], _wait: Duration) {}
 }
 
 /// Region check verdict for an agent (mirrors `RegionGuard::verdict_for` in `flux-app`).
@@ -183,6 +187,10 @@ pub struct AgentRunResult {
     /// turn (counted toward per-target cooldown and `max_streak` anti-loop limits).
     #[serde(default)]
     pub sent_outbound_write: bool,
+    /// The folder the agent worked in, filled by the host (the run log keeps it so the step's
+    /// history can be read later; agents keep transcripts per working folder).
+    #[serde(default)]
+    pub cwd: Option<PathBuf>,
 }
 
 /// Executes and manages background agent sessions (`ClaudeHub` / `ClaudeStore` in `flux-app`).

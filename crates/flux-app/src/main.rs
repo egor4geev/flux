@@ -54,6 +54,7 @@ mod file_finder;
 mod file_tree;
 mod find_bar;
 mod flow_host;
+mod flow_models;
 mod flow_service;
 mod flow_templates;
 mod flows_view;
