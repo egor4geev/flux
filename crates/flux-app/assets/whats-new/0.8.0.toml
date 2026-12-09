@@ -7,9 +7,9 @@ icon = "flows"
 color = "violet"
 action = "flows::Toggle"
 title = "Automations (⇧⌘2)"
-text = "Build workflows on a visual canvas: a trigger — a new chat message, a task event or a schedule — then conditions and limits, an agent step and actions. Start from a template, try it with a test run, and watch every run, approval and queued event in Pulse."
+text = "Build workflows on a visual canvas: a trigger — a new chat message, a task event or a schedule — then conditions and limits, an agent step and actions; ⌘G groups the blocks of a stage under a coloured frame. Start from a template, try it with a test run, and watch every run, approval and queued event in Pulse — a queued one can run right away."
 ru.title = "Автоматизации (⇧⌘2)"
-ru.text = "Собирайте сценарии на визуальной канве: триггер — новое сообщение в чате, событие задачи или расписание, — затем условия и лимиты, шаг агента и действия. Начните с шаблона, проверьте тестовым прогоном и следите за каждым прогоном, одобрением и событием в очереди в «Пульте»."
+ru.text = "Собирайте сценарии на визуальной канве: триггер — новое сообщение в чате, событие задачи или расписание, — затем условия и лимиты, шаг агента и действия; ⌘G объединяет блоки одного этапа в цветную группу. Начните с шаблона, проверьте тестовым прогоном и следите за каждым прогоном, одобрением и событием в очереди в «Пульте» — событие из очереди можно выполнить сразу."
 
 [[items]]
 icon = "sparkle"
