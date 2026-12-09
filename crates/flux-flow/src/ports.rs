@@ -187,6 +187,10 @@ pub struct AgentRunResult {
     /// turn (counted toward per-target cooldown and `max_streak` anti-loop limits).
     #[serde(default)]
     pub sent_outbound_write: bool,
+    /// The folder the agent worked in, filled by the host (the run log keeps it so the step's
+    /// history can be read later; agents keep transcripts per working folder).
+    #[serde(default)]
+    pub cwd: Option<PathBuf>,
 }
 
 /// Executes and manages background agent sessions (`ClaudeHub` / `ClaudeStore` in `flux-app`).

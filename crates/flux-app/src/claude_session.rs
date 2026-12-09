@@ -360,6 +360,11 @@ pub struct ClaudeSession {
     /// Context the agent reads in front of the user's next message, never shown in the chat
     /// (the builder: the workflow as the canvas has it now, when the user changed it).
     hidden_context: Option<HiddenContext>,
+    /// A flow step's saved conversation, only to be read ([`Self::flow_history`]): its backend
+    /// never starts.
+    history_only: bool,
+    /// The saved conversation couldn't be read (gone, or never written).
+    history_failed: bool,
 }
 
 /// Gives the text the agent reads in front of the user's message, or nothing.
@@ -477,6 +482,39 @@ impl ClaudeSession {
 
     pub(crate) fn is_flow(&self) -> bool {
         matches!(self.origin, SessionOrigin::Flow(_))
+    }
+
+    /// An automation's session the user only looks at: no message field, no process started
+    /// by showing it (a builder chat is the user's own).
+    pub(crate) fn is_flow_view_only(&self) -> bool {
+        self.is_flow() && !self.builder
+    }
+
+    /// A flow step's conversation read from the agent's own history (its session gone from
+    /// memory): read-only like a flow session, and its backend never starts — nothing resumes.
+    pub(crate) fn flow_history(
+        factory: Arc<dyn AgentFactory>,
+        options: SessionStartOptions,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut session = Self::resumed(factory, options, None, cx);
+        session.origin = SessionOrigin::Flow(FlowSessionPolicy {
+            read_only: true,
+            tainted: false,
+            allow_workspace_tools: false,
+            origin_plugin_id: None,
+            origin_target: None,
+            worktree_root: None,
+            allow_git_push: false,
+            protected_branches: Vec::new(),
+        });
+        session.history_only = true;
+        session
+    }
+
+    /// The conversation is a flow step's history that couldn't be read.
+    pub(crate) fn history_failed(&self) -> bool {
+        self.history_failed
     }
 
     /// A workflow builder chat: a flow session's sandbox (`policy`), and the user writes into
@@ -655,6 +693,8 @@ impl ClaudeSession {
             titles: TitleState::default(),
             builder: false,
             hidden_context: None,
+            history_only: false,
+            history_failed: false,
         }
     }
 
@@ -838,6 +878,7 @@ impl ClaudeSession {
                 self.emit(changes, cx);
             }
             Err((id, err)) => {
+                self.history_failed = true;
                 eprintln!(
                     "flux: can't read {} session {id}: {err}",
                     self.factory.descriptor().name
@@ -1684,6 +1725,10 @@ impl ClaudeSession {
     }
 
     fn start(&mut self, cx: &mut Context<Self>) {
+        // A flow step's history is only read: no backend, no resume.
+        if self.history_only {
+            return;
+        }
         let agent_id = self.agent_id().clone();
         match region_guard::gate_for(agent_id.as_str(), true, cx) {
             Gate::Go => {}

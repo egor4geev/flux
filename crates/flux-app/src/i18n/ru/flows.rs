@@ -152,6 +152,11 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Fast", "Быстрая"),
     ("Strong", "Сильная"),
     ("Always {0}", "Всегда {0}"),
+    ("Open in a tab", "Открыть во вкладке"),
+    (
+        "The history of this step is unavailable.",
+        "История этого шага недоступна.",
+    ),
     (
         "The router above doesn't choose this step's agent: it always runs on {0}.",
         "Роутер выше не выбирает агента для этого шага: он всегда идёт в {0}.",

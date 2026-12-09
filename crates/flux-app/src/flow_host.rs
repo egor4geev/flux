@@ -425,6 +425,8 @@ impl AgentRunner for FlowAgentRunner {
         let run_id = request.run_id.clone();
         let timeout = request.timeout.max(Duration::from_secs(5));
         let cancel = Arc::clone(&request.cancel);
+        // The step's folder goes back with its result: the run log finds its history by it.
+        let step_cwd = cwd.clone();
         let (reply_tx, reply_rx) = std::sync::mpsc::channel();
         if self
             .ui_tx
@@ -459,7 +461,12 @@ impl AgentRunner for FlowAgentRunner {
                 ));
             }
             match reply_rx.recv_timeout(remaining.min(CANCEL_POLL)) {
-                Ok(result) => return result,
+                Ok(result) => {
+                    return result.map(|mut result| {
+                        result.cwd = Some(step_cwd);
+                        result
+                    });
+                }
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                     return Err("Agent run aborted before producing a response.".into());
@@ -1132,6 +1139,7 @@ fn maybe_run_fake_agent(
         changed_files: Vec::new(),
         read_foreign_text: false,
         sent_outbound_write: false,
+        cwd: Some(cwd.to_path_buf()),
     }))
 }
 

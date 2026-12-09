@@ -13,9 +13,10 @@ use futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use serde_json::{Value, json};
 
 use crate::event::{
-    ApprovalResolution, ApprovalSummary, DigestReason, DryRunOptions, DryRunReport,
-    FlowNotification, IngestOutcome, NotificationKind, PauseReason, RunId, RunIoSnapshot,
-    RunLogEntry, RunStatus, StepIoRecord, TraceEvent, TriggerEvent, safe_summary,
+    AgentStepSession, ApprovalResolution, ApprovalSummary, DigestReason, DryRunOptions,
+    DryRunReport, FlowNotification, IngestOutcome, NotificationKind, PauseReason, RunId,
+    RunIoSnapshot, RunLogEntry, RunStatus, StepIoRecord, TraceEvent, TriggerEvent,
+    latest_run_entries, safe_summary,
 };
 use crate::guards::{
     GuardOutcome, GuardReject, evaluate_guard, is_stale_on_arrival, resolve_context_key,
@@ -412,8 +413,14 @@ impl FlowEngine {
     }
 
     /// Reads recent sanitized run entries from `flow-runs.jsonl`.
+    /// One entry per run with its latest state ([`latest_run_entries`]), newest last.
     pub fn run_log(&self, max_entries: usize) -> Result<Vec<RunLogEntry>, String> {
-        self.storage.read_run_log(max_entries)
+        let mut entries = latest_run_entries(self.storage.read_run_log(0)?);
+        if max_entries > 0 && entries.len() > max_entries {
+            let start = entries.len() - max_entries;
+            entries.drain(..start);
+        }
+        Ok(entries)
     }
 
     /// Validates, saves to `flows/<id>.json`, and registers `flow`.
@@ -3256,6 +3263,7 @@ impl FlowEngine {
                 let output = json!({
                     "agent_id": agent_id.as_str(),
                     "session_id": result.session_id,
+                    "cwd": result.cwd.as_ref().map(|p| p.display().to_string()),
                     "text": result.text,
                     "structured": result.structured,
                     "chosen_branch": result.chosen_branch,
@@ -3910,6 +3918,7 @@ impl FlowEngine {
             summary: safe.clone(),
             agent_id: ctx.selected_agent.as_ref().map(|a| a.as_str().to_string()),
             session_id: last_session_id(&ctx.variables),
+            agent_steps: agent_step_sessions(&ctx.path, &ctx.variables),
         };
         if let Err(err) = self.storage.append_run_log(&log_entry) {
             log::error!("Failed to append flow run log: {err}");
@@ -3950,6 +3959,7 @@ impl FlowEngine {
                 .clone()
                 .or_else(|| pending.summary.agent_id.clone()),
             session_id: last_session_id(&pending.variables),
+            agent_steps: agent_step_sessions(&pending.path, &pending.variables),
         };
         if let Err(err) = self.storage.append_run_log(&entry) {
             log::error!("Failed to append flow run log: {err}");
@@ -4295,6 +4305,40 @@ fn last_session_id(variables: &Value) -> Option<String> {
                     .map(str::to_string)
             })
         })
+}
+
+/// The session of every agent step the run took, in path order: an agent node's output carries
+/// its agent, session and working folder (a node visited twice gives its last session).
+fn agent_step_sessions(path: &[NodeId], variables: &Value) -> Vec<AgentStepSession> {
+    let Some(nodes) = variables.get("nodes").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let mut steps: Vec<AgentStepSession> = Vec::new();
+    for node_id in path {
+        if steps.iter().any(|s| &s.node_id == node_id) {
+            continue;
+        }
+        let Some(output) = nodes.get(node_id.as_str()) else {
+            continue;
+        };
+        let text = |key: &str| {
+            output
+                .get(key)
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        };
+        let (Some(agent_id), Some(session_id)) = (text("agent_id"), text("session_id")) else {
+            continue;
+        };
+        steps.push(AgentStepSession {
+            node_id: node_id.clone(),
+            agent_id,
+            session_id,
+            cwd: text("cwd").map(PathBuf::from),
+        });
+    }
+    steps
 }
 
 fn initial_variables(event: &TriggerEvent) -> Value {

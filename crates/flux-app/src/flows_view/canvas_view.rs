@@ -13,8 +13,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use flux_flow::{
-    AgentSelection, ApprovalMode, EdgeId, Flow, FlowScope, Node, NodeId, NodeKind, PausePolicy,
-    SandboxProfile, ZoneTone,
+    AgentSelection, AgentStepSession, ApprovalMode, EdgeId, Flow, FlowId, FlowScope, Node, NodeId,
+    NodeKind, PausePolicy, SandboxProfile, ZoneTone,
 };
 use gpui::{
     AnyElement, App, Bounds, BoxShadow, Context, Corners, Div, FontWeight, Hsla, IntoElement,
@@ -33,7 +33,7 @@ use super::{
     format_duration_ms, plugin_short_name, port_label_for_node, trigger_label,
 };
 use crate::claude::{self, LimitLevel};
-use crate::flow_service::{self, LiveNodeState};
+use crate::flow_service::LiveNodeState;
 use crate::flow_templates::TemplateKind;
 use crate::i18n::{tr, trf};
 use crate::icons::{self, IconName, icon};
@@ -1269,7 +1269,7 @@ impl FlowsView {
             NodeKind::QuotaRouter(cfg) => Some(self.render_quota_node_widget(cfg, z, ui, cx)),
             NodeKind::Agent(_) => self
                 .agent_node_live_info(flow, node, trace, cx)
-                .map(|info| self.render_agent_live_strip(info, z, ui, cx)),
+                .map(|info| self.render_agent_live_strip(&flow.id, info, z, ui, cx)),
             _ => None,
         }
     }
@@ -1480,7 +1480,12 @@ impl FlowsView {
             return Some(AgentLiveStripInfo {
                 label: active.label,
                 working: active.working,
-                chat_target: active.session_id.map(|sid| (active.agent_id, sid)),
+                chat_target: active.session_id.map(|session_id| AgentStepSession {
+                    node_id: node.id.clone(),
+                    agent_id: active.agent_id,
+                    session_id,
+                    cwd: None,
+                }),
             });
         }
         // Surface the matching real run's session only if that run actually visited this node
@@ -1500,8 +1505,16 @@ impl FlowsView {
                 r.flow_id == flow.id && r.session_id.is_some() && r.path.contains(&node.id)
             })
         };
+        let is_agent = |id: &NodeId| {
+            flow.nodes
+                .iter()
+                .any(|n| &n.id == id && matches!(n.kind, NodeKind::Agent(_)))
+        };
         if let Some(entry) = run_entry
-            && let (Some(agent_id), Some(session_id)) = (&entry.agent_id, &entry.session_id)
+            && let Some(step) = entry
+                .agent_steps_or_legacy(is_agent)
+                .into_iter()
+                .find(|step| step.node_id == node.id)
         {
             let dur_ms = entry
                 .step_durations_ms
@@ -1517,7 +1530,7 @@ impl FlowsView {
             return Some(AgentLiveStripInfo {
                 label,
                 working: false,
-                chat_target: Some((agent_id.clone(), session_id.clone())),
+                chat_target: Some(step),
             });
         }
         None
@@ -1525,6 +1538,7 @@ impl FlowsView {
 
     fn render_agent_live_strip(
         &self,
+        flow_id: &FlowId,
         info: AgentLiveStripInfo,
         z: f32,
         ui: UiColors,
@@ -1560,8 +1574,9 @@ impl FlowsView {
                     .text_color(ui.foreground)
                     .child(info.label),
             )
-            .children(info.chat_target.map(|(agent_id, session_id)| {
-                let sid_key = session_id.clone();
+            .children(info.chat_target.map(|step| {
+                let sid_key = step.session_id.clone();
+                let flow_id = flow_id.clone();
                 div()
                     .id(SharedString::from(format!("node-open-chat-{sid_key}")))
                     .flex_none()
@@ -1574,13 +1589,9 @@ impl FlowsView {
                     .hover(move |s| s.bg(UiColors::tint(ui.accent, 0.20)))
                     .child(tr("Chat ↗"))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |_, _, _, cx| {
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
-                        // After the click: the window is busy dispatching it.
-                        let (agent_id, session_id) = (agent_id.clone(), session_id.clone());
-                        cx.defer(move |cx| {
-                            flow_service::open_session_chat(&agent_id, &session_id, cx);
-                        });
+                        this.open_step_chat(&flow_id, step.clone(), window, cx);
                     }))
             }))
             .into_any_element()
@@ -2383,7 +2394,7 @@ impl FlowsView {
 struct AgentLiveStripInfo {
     label: String,
     working: bool,
-    chat_target: Option<(String, String)>,
+    chat_target: Option<AgentStepSession>,
 }
 
 fn short_agent_name(id: &str, full_name: &str) -> String {

@@ -1579,7 +1579,11 @@ impl FlowsView {
                                 })
                             })
                             .on_click(cx.listener(|this, _, window, cx| {
-                                if this.builder_visible() {
+                                if this.step_chat.is_some() {
+                                    // From an agent step's chat back to the builder.
+                                    this.step_chat = None;
+                                    this.open_ai_builder(window, cx);
+                                } else if this.builder_visible() {
                                     this.close_ai_builder(window, cx);
                                 } else {
                                     this.open_ai_builder(window, cx);
@@ -2046,6 +2050,10 @@ impl FlowsView {
             None => self.render_builder_empty_state(ui, cx).into_any_element(),
         };
 
+        let (header, body) = match &self.step_chat {
+            Some(step) => self.step_chat_parts(step, ui, cx),
+            None => (header.into_any_element(), body),
+        };
         let panel = overlay_panel(style, ui)
             .id("flows-builder-panel")
             .absolute()
@@ -2065,6 +2073,99 @@ impl FlowsView {
         } else {
             Some(motion::inert(panel).into_any_element())
         }
+    }
+
+    /// The panel's header and body for an agent step's chat («Chat ↗»): read-only.
+    fn step_chat_parts(
+        &self,
+        step: &super::builder_chat::StepChat,
+        ui: UiColors,
+        cx: &mut Context<Self>,
+    ) -> (AnyElement, AnyElement) {
+        let tab_button = step.chat.as_ref().map(|chat| {
+            let session = chat.read(cx).session().clone();
+            ui::icon_button("step-chat-tab", IconName::ArrowUpRight, ui)
+                .tooltip(ui::tooltip(tr("Open in a tab"), None))
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    let session = session.clone();
+                    // After the click: the window is busy dispatching it.
+                    cx.defer(move |cx| flow_service::open_session_tab(session, cx));
+                }))
+        });
+        let header = div()
+            .flex_none()
+            .px_3()
+            .py_2()
+            .border_b_1()
+            .border_color(ui.divider)
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .min_w_0()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_none()
+                            .size(px(22.))
+                            .rounded(px(7.))
+                            .bg(ui.accent_soft)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(icon(IconName::Chat, ui.accent_text).size(px(12.))),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(theme::TEXT_SM))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(ui.foreground)
+                            .child(format!("{} · {}", step.title, step.agent)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .children(tab_button)
+                    .child(
+                        ui::icon_button("step-chat-close", IconName::Close, ui)
+                            .tooltip(ui::tooltip(tr("Close"), Some("Esc".into())))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.close_step_chat(window, cx);
+                            })),
+                    ),
+            )
+            .into_any_element();
+        let unavailable = step
+            .chat
+            .as_ref()
+            .is_none_or(|chat| chat.read(cx).session().read(cx).history_failed());
+        let body = if unavailable {
+            div()
+                .flex_1()
+                .p_4()
+                .text_size(px(theme::TEXT_SM))
+                .text_color(ui.text_muted)
+                .child(tr("The history of this step is unavailable."))
+                .into_any_element()
+        } else {
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .children(step.chat.clone())
+                .into_any_element()
+        };
+        (header, body)
     }
 
     /// The builder panel before a chat: the request field, examples, and the mode.
@@ -2616,6 +2717,10 @@ impl FlowsView {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
 
+        let flows = self
+            .model(cx)
+            .map(|m| m.read(cx).snapshot().flows.clone())
+            .unwrap_or_default();
         container.children(runs.iter().rev().take(40).map(|entry| {
             let status_color = match entry.status {
                 RunStatus::Completed => ui.success,
@@ -2631,7 +2736,17 @@ impl FlowsView {
             };
             let dur_text = format_duration_ms(total_ms);
             let ago_text = relative_time_label(now_unix.saturating_sub(entry.finished_at_unix));
-            let chat_target = entry.agent_id.clone().zip(entry.session_id.clone());
+            let is_agent = |id: &flux_flow::NodeId| {
+                flows.iter().any(|flow| {
+                    flow.id == entry.flow_id
+                        && flow
+                            .nodes
+                            .iter()
+                            .any(|n| &n.id == id && matches!(n.kind, flux_flow::NodeKind::Agent(_)))
+                })
+            };
+            let chat_target = entry.agent_steps_or_legacy(is_agent).pop();
+            let chat_flow = entry.flow_id.clone();
             let run_id_click = entry.run_id.clone();
             let flow_id_click = entry.flow_id.clone();
 
@@ -2693,8 +2808,9 @@ impl FlowsView {
                         ),
                 )
                 .child(ui::badge(run_status_label(&entry.status), status_color))
-                .children(chat_target.map(|(agent_id, session_id)| {
+                .children(chat_target.map(|step| {
                     let run_id = entry.run_id.0.clone();
+                    let flow_id = chat_flow.clone();
                     ui::text_button(
                         SharedString::from(format!("open-chat-{run_id}")),
                         tr("Chat ↗"),
@@ -2702,13 +2818,9 @@ impl FlowsView {
                         ui,
                     )
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |_, _, _, cx| {
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
-                        // After the click: the window is busy dispatching it.
-                        let (agent_id, session_id) = (agent_id.clone(), session_id.clone());
-                        cx.defer(move |cx| {
-                            flow_service::open_session_chat(&agent_id, &session_id, cx);
-                        });
+                        this.open_step_chat(&flow_id, step.clone(), window, cx);
                     }))
                 }))
         }))

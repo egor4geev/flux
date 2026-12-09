@@ -817,6 +817,7 @@ mod tests {
             summary: "Очень длинная выжимка ".repeat(30),
             agent_id: None,
             session_id: None,
+            agent_steps: Vec::new(),
         };
         let fresh_ts = 100 + RUN_LOG_RETENTION_SECS + 500;
         let fresh = RunLogEntry {
@@ -832,6 +833,7 @@ mod tests {
             summary: "Fresh run".into(),
             agent_id: None,
             session_id: None,
+            agent_steps: Vec::new(),
         };
 
         storage.append_run_log(&old).unwrap();

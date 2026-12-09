@@ -1245,6 +1245,8 @@ impl FlowsModel {
                         changed_files: Vec::new(),
                         read_foreign_text,
                         sent_outbound_write: false,
+                        // The host fills in the folder it chose for the step.
+                        cwd: None,
                     })
                 };
                 if let Some(reply) = active.reply.take() {
@@ -1631,24 +1633,44 @@ pub(crate) fn has_paused_queue(cx: &App) -> bool {
     global(cx).is_some_and(|m| !m.read(cx).snapshot.paused_queue.is_empty())
 }
 
-/// Opens the live agent session chat of a flow run in the active Workspace window ("Chat ↗").
-pub(crate) fn open_session_chat(agent_id: &str, session_id: &str, cx: &mut App) -> bool {
-    let Some(session) = global(cx).and_then(|m| m.read(cx).live_session(agent_id, session_id))
-    else {
-        return false;
-    };
+/// Opens an agent step's conversation in an editor tab of the active Workspace window (the
+/// step chat's «Open in a tab»). Call it outside the window's own event: it updates the window.
+pub(crate) fn open_session_tab(session: Entity<ClaudeSession>, cx: &mut App) {
     let Some(window) = cx
         .active_window()
         .into_iter()
         .chain(cx.windows())
         .find_map(|window| window.downcast::<Workspace>())
     else {
-        return false;
+        return;
     };
     let _ = window.update(cx, |workspace, window, cx| {
         workspace.open_flow_session_tab(session, window, cx);
     });
-    true
+}
+
+/// The conversation "Chat ↗" shows for an agent step: its session while it is live or recent,
+/// otherwise one read from the agent's own history in the step's folder — read-only, and its
+/// backend never starts. `None`: nothing can be shown (no folder recorded, or no such agent).
+pub(crate) fn step_session(
+    step: &flux_flow::AgentStepSession,
+    cx: &mut App,
+) -> Option<Entity<ClaudeSession>> {
+    if let Some(session) =
+        global(cx).and_then(|m| m.read(cx).live_session(&step.agent_id, &step.session_id))
+    {
+        return Some(session);
+    }
+    let cwd = step.cwd.clone()?;
+    let factory = crate::agent_registry::factory(&step.agent_id, cx)?;
+    let options = SessionStartOptions {
+        cwd,
+        session_id: Some(step.session_id.clone()),
+        resume: true,
+        settings: crate::agent_registry::agent_settings(&step.agent_id, cx),
+        ..SessionStartOptions::default()
+    };
+    Some(cx.new(|cx| ClaudeSession::flow_history(factory, options, cx)))
 }
 
 // --- Helpers & conversions ---
