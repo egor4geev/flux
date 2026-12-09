@@ -53,6 +53,12 @@ use crate::workspace::Workspace;
 const MAX_CACHED_RUNS: usize = 80;
 /// Maximum number of in-memory step I/O snapshots cached for the Inspector's "Data" tab.
 const MAX_CACHED_IO: usize = 40;
+/// The environment of automation and builder sessions: no auto-memory, no claude.ai connectors.
+pub(crate) const FLOW_SESSION_ENV: [(&str, &str); 2] = [
+    ("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1"),
+    ("ENABLE_CLAUDEAI_MCP_SERVERS", "false"),
+];
+
 /// Maximum number of shut-down completed flow session transcripts kept for "Chat ↗" inspection.
 const MAX_COMPLETED_SESSIONS: usize = 20;
 /// Maximum age before proactively refreshing subscription limits for an agent.
@@ -1093,12 +1099,20 @@ impl FlowsModel {
                         target_dir.display().to_string(),
                     ));
                 }
+                // An automation doesn't keep memories or reach the account's connectors.
+                extra_env.extend(FLOW_SESSION_ENV.map(|(k, v)| (k.to_string(), v.to_string())));
+                let step = crate::flow_models::resolve_step_model(
+                    &agent_id,
+                    request.model.as_deref(),
+                    request.effort.as_deref(),
+                    cx,
+                );
                 let mut options = SessionStartOptions {
                     cwd: cwd.clone(),
                     session_id: request.resume_session_id.clone(),
                     resume: request.resume_session_id.is_some(),
-                    model: request.model.clone(),
-                    effort: request.effort.clone(),
+                    model: step.model,
+                    effort: step.effort,
                     mode: Some(mode_id),
                     settings,
                     extra_env,
@@ -1107,7 +1121,10 @@ impl FlowsModel {
                     disallowed_tools,
                     ..SessionStartOptions::default()
                 };
-                if options.effort.is_none() && !factory.default_efforts().is_empty() {
+                if options.effort.is_none()
+                    && !step.no_efforts
+                    && !factory.default_efforts().is_empty()
+                {
                     options.effort = Some(
                         options
                             .settings

@@ -226,17 +226,19 @@ impl SessionTools {
         {
             RouteTarget::Service
         } else {
-            let store = self.store.clone().filter(|store| store.upgrade().is_some());
-            let running = store
-                .as_ref()
-                .and_then(WeakEntity::upgrade)
-                .is_some_and(|store| {
-                    store.read(cx).plugin(&tool.plugin).is_some_and(|plugin| {
-                        plugin.status == PluginStatus::Running
-                            && plugin.entry.manifest.wasm.is_some()
-                    })
-                });
-            let (Some(store), true) = (store, running) else {
+            let own = self
+                .store
+                .clone()
+                .filter(|store| runs_plugin(store, &tool.plugin, cx));
+            // A session of an automation or of the builder belongs to no window: the plugin may
+            // run in another project's window.
+            let store = own.or_else(|| {
+                self.flow_filter
+                    .is_some()
+                    .then(|| window_running(&tool.plugin, cx))
+                    .flatten()
+            });
+            let Some(store) = store else {
                 return Err(format!(
                     "The plugin {} isn't running in Flux (it is turned off, starting or stopped).",
                     tool.plugin_name
@@ -625,6 +627,26 @@ fn check_filter(tool: &PluginTool, input: &Value, filter: &FlowToolFilter) -> Re
 /// Starts a direct `PluginAction` tool call from `flux-flow`.
 /// Routes to `PluginServices` only when `manifest.supports_service_tools()`, otherwise to a
 /// running window's `PluginStore`.
+/// Whether the plugin runs (with its program) in the window's `store`.
+fn runs_plugin(store: &WeakEntity<PluginStore>, plugin: &str, cx: &App) -> bool {
+    store.upgrade().is_some_and(|store| {
+        store.read(cx).plugin(plugin).is_some_and(|plugin| {
+            plugin.status == PluginStatus::Running && plugin.entry.manifest.wasm.is_some()
+        })
+    })
+}
+
+/// The store of a window where the plugin runs, the active window first.
+fn window_running(plugin: &str, cx: &App) -> Option<WeakEntity<PluginStore>> {
+    cx.active_window()
+        .into_iter()
+        .chain(cx.windows())
+        .filter_map(|window| window.downcast::<Workspace>())
+        .filter_map(|window| window.read(cx).ok())
+        .map(|workspace| workspace.plugins.downgrade())
+        .find(|store| runs_plugin(store, plugin, cx))
+}
+
 pub(crate) fn start_flow_call(
     plugin_id: &str,
     tool_name: &str,

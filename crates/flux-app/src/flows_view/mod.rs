@@ -2924,10 +2924,14 @@ impl FlowsView {
                 NodeKind::Agent(cfg) => {
                     cfg.prompt = self.prompt_input.read(cx).text();
                     cfg.agent = self.form_agent_selection.clone();
-                    // Models are the agent's own: with the router choosing, its settings apply.
+                    // Models are the agent's own: with the router choosing, only a class
+                    // («Fast», «Strong») and a common effort.
                     let specific = matches!(cfg.agent, AgentSelection::Specific { .. });
-                    cfg.model = self.form_model.clone().filter(|_| specific);
-                    cfg.effort = self.form_effort.clone().filter(|_| specific);
+                    cfg.model = self
+                        .form_model
+                        .clone()
+                        .filter(|model| specific || crate::flow_models::is_model_class(model));
+                    cfg.effort = self.form_effort.clone();
                     cfg.sandbox = self.form_sandbox;
                     cfg.allow_git_push =
                         cfg.sandbox == SandboxProfile::WorktreeCode && self.form_allow_git_push;

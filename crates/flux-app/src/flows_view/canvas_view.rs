@@ -1576,7 +1576,11 @@ impl FlowsView {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.stop_propagation();
-                        let _ = flow_service::open_session_chat(&agent_id, &session_id, cx);
+                        // After the click: the window is busy dispatching it.
+                        let (agent_id, session_id) = (agent_id.clone(), session_id.clone());
+                        cx.defer(move |cx| {
+                            flow_service::open_session_chat(&agent_id, &session_id, cx);
+                        });
                     }))
             }))
             .into_any_element()
@@ -1682,6 +1686,35 @@ impl FlowsView {
                     SandboxProfile::WorktreeCode => (tr("Worktree + code"), Some(ui.warning)),
                 };
                 chips.push(node_chip(None, sandbox_lbl, sandbox_col, z, ui));
+                match &cfg.agent {
+                    // Pinned after a router: the router's choice doesn't reach it.
+                    AgentSelection::Specific { agent_id }
+                        if crate::flow_models::router_upstream(flow, &node.id) =>
+                    {
+                        let name = match agent_id.as_str() {
+                            "claude" => "Claude",
+                            "gemini" => "Gemini",
+                            other => other,
+                        };
+                        chips.push(node_chip(
+                            None,
+                            trf("Always {0}", &[&name]),
+                            Some(ui.warning),
+                            z,
+                            ui,
+                        ));
+                    }
+                    AgentSelection::FromRouter => {
+                        if let Some(class) = cfg
+                            .model
+                            .as_deref()
+                            .and_then(crate::flow_models::class_label)
+                        {
+                            chips.push(node_chip(None, class, Some(ui.info), z, ui));
+                        }
+                    }
+                    AgentSelection::Specific { .. } => {}
+                }
                 if cfg.sandbox == SandboxProfile::WorktreeCode && cfg.allow_git_push {
                     chips.push(node_chip(
                         Some(IconName::Branch),

@@ -47,6 +47,8 @@ use crate::template::{lookup_path, render_json, render_str};
 
 /// Defense-in-depth limit on steps executed in a single run even for validated acyclic graphs.
 const MAX_STEPS_PER_RUN: usize = 64;
+/// How long a limits router waits for fresh limits of its agents before choosing.
+const ROUTER_LIMITS_WAIT: Duration = Duration::from_secs(8);
 
 /// Default number of recent runs whose full step I/O is kept in RAM for the Inspector "Data" tab.
 pub const DEFAULT_MAX_IO_HISTORY: usize = 100;
@@ -2933,6 +2935,13 @@ impl FlowEngine {
                     "trigger_id": ctx.event.trigger_id,
                     "candidates": cfg.agents.iter().map(|c| &c.agent_id).collect::<Vec<_>>(),
                 });
+                if !ctx.dry_run {
+                    // The choice needs today's limits, not an hours-old snapshot.
+                    let candidates: Vec<AgentId> = cfg.agents.iter().map(|c| c.id()).collect();
+                    self.host
+                        .limits
+                        .refresh_stale(&candidates, ROUTER_LIMITS_WAIT);
+                }
                 match evaluate_quota_router(
                     cfg,
                     &ctx.event.trigger_id,
@@ -3588,12 +3597,15 @@ impl FlowEngine {
                         if is_write {
                             ctx.did_send_action = true;
                         }
+                        // The tool's answer is `last.text` too, as after an agent or an approval.
+                        let text = output.get("text").cloned().unwrap_or(Value::Null);
                         StepOutcome::Next {
                             port: cfg.output_port.clone(),
                             input,
                             output: json!({
                                 "plugin_id": cfg.plugin_id,
                                 "tool_name": cfg.tool_name,
+                                "text": text,
                                 "output": output,
                                 "summary": summary,
                             }),

@@ -75,6 +75,10 @@ pub trait AgentDirectory: Send + Sync {
 /// Subscription quota snapshots (mirrors `LatestLimits` in `flux-app/src/claude.rs`).
 pub trait LimitsProvider: Send + Sync {
     fn limits_for(&self, agent_id: &AgentId) -> Option<RateLimits>;
+
+    /// Asks for fresh limits of `agents` whose cached ones are old, waiting up to `wait` for
+    /// them: a router decides right after. By default there is nothing to refresh.
+    fn refresh_stale(&self, _agents: &[AgentId], _wait: Duration) {}
 }
 
 /// Region check verdict for an agent (mirrors `RegionGuard::verdict_for` in `flux-app`).

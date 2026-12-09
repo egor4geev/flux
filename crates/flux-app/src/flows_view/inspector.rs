@@ -26,6 +26,7 @@ use super::{
     PausePolicyChoice, ResolvedTrace, format_duration_ms, has_invalid_quiet_hours,
     plugin_short_name, port_label, port_label_for_node, run_status_label, trigger_label,
 };
+use crate::flow_models::{MODEL_FAST, MODEL_STRONG, router_upstream};
 use crate::flow_service::pause_reason_label;
 use crate::flow_templates::trigger_choices_for_plugin;
 use crate::i18n::{tr, trf};
@@ -1107,17 +1108,93 @@ impl FlowsView {
             })
     }
 
-    /// The block's model and effort: «As in settings» first, then what the agent's last check
-    /// listed; with the router choosing the agent there is nothing to pick — that agent's settings
-    /// apply.
-    fn render_model_effort(&self, ui: UiColors, cx: &mut Context<Self>) -> AnyElement {
-        let AgentSelection::Specific { agent_id } = &self.form_agent_selection else {
-            return div()
-                .text_size(px(theme::TEXT_XS))
-                .text_color(ui.text_muted)
-                .child(tr("Model and effort — as in the chosen agent's settings"))
-                .into_any_element();
+    /// The block's model and effort with the router choosing the agent: a class of its models
+    /// («Fast», «Strong») and an effort every agent has.
+    fn render_router_model_effort(&self, ui: UiColors, cx: &mut Context<Self>) -> AnyElement {
+        let models = [
+            (None, tr("As in settings")),
+            (Some(MODEL_FAST), tr("Fast")),
+            (Some(MODEL_STRONG), tr("Strong")),
+        ];
+        let model_chips: Vec<AnyElement> = models
+            .into_iter()
+            .enumerate()
+            .map(|(i, (value, label))| {
+                let value = value.map(str::to_string);
+                let active = self.form_model == value;
+                chip_button(("insp-model", i), label, active, ui)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.form_model = value.clone();
+                        this.on_form_edited(cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        let effort_chips: Vec<AnyElement> = [None, Some("low"), Some("medium"), Some("high")]
+            .into_iter()
+            .enumerate()
+            .map(|(i, value)| {
+                let label = value.map_or_else(
+                    || tr("As in settings").to_string(),
+                    |id| crate::claude_composer::effort_short(id, &[]),
+                );
+                let value = value.map(str::to_string);
+                let active = self.form_effort == value;
+                chip_button(("insp-effort", i), label, active, ui)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.form_effort = value.clone();
+                        this.on_form_edited(cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        let row = |label: &'static str, chips: Vec<AnyElement>| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .text_size(px(theme::TEXT_XS))
+                        .text_color(ui.text_muted)
+                        .child(label),
+                )
+                .child(div().flex().flex_wrap().gap_1p5().children(chips))
         };
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(row(tr("Model"), model_chips))
+            .child(row(tr("Effort"), effort_chips))
+            .into_any_element()
+    }
+
+    /// The block's model and effort: «As in settings» first, then what the agent's last check
+    /// listed; with the router choosing the agent, a class of models.
+    fn render_model_effort(&self, flow: &Flow, ui: UiColors, cx: &mut Context<Self>) -> AnyElement {
+        let AgentSelection::Specific { agent_id } = &self.form_agent_selection else {
+            return self.render_router_model_effort(ui, cx);
+        };
+        // A pinned agent after a router: the router's choice doesn't reach this block.
+        let pinned_hint = self
+            .selected_node
+            .as_ref()
+            .is_some_and(|node| router_upstream(flow, node))
+            .then(|| {
+                let name = match agent_id.as_str() {
+                    "claude" => "Claude".to_string(),
+                    "gemini" => "Gemini".to_string(),
+                    other => other.to_string(),
+                };
+                div()
+                    .text_size(px(theme::TEXT_XS))
+                    .text_color(ui.warning)
+                    .child(trf(
+                        "The router above doesn't choose this step's agent: it always runs on {0}.",
+                        &[&name],
+                    ))
+            });
         let choices = self.agent_choices_for(agent_id, cx);
         let efforts_of = |model: Option<&str>| -> Vec<EffortOption> {
             model
@@ -1202,6 +1279,7 @@ impl FlowsView {
             .flex()
             .flex_col()
             .gap_2()
+            .children(pinned_hint)
             .child(row(tr("Model"), model_chips))
             .when(!effort_chips.is_empty(), |col| {
                 col.child(row(tr("Effort"), effort_chips))
@@ -1305,7 +1383,7 @@ impl FlowsView {
                                     }),
                             ),
                     )
-                    .child(self.render_model_effort(ui, cx))
+                    .child(self.render_model_effort(flow, ui, cx))
                     .child(
                         div()
                             .flex()

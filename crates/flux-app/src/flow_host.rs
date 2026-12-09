@@ -165,6 +165,18 @@ impl FlowHostMirrors {
         state.tool_writes = next;
     }
 
+    /// The agent's limits are old (or unknown) and it is enabled and ready to run.
+    fn limits_wanted(&self, agent_id: &str) -> bool {
+        let ready = {
+            let state = self.inner.read().unwrap_or_else(|p| p.into_inner());
+            state
+                .agents
+                .get(agent_id)
+                .is_some_and(|a| a.enabled && a.ready)
+        };
+        ready && self.limits_stale_for(agent_id)
+    }
+
     fn limits_stale_for(&self, agent_id: &str) -> bool {
         let state = self.inner.read().unwrap_or_else(|p| p.into_inner());
         let supports = state
@@ -197,6 +209,7 @@ pub(crate) fn build_host_services(
         }),
         limits: Arc::new(FlowLimitsProvider {
             mirrors: mirrors.clone(),
+            ui_tx: ui_tx.clone(),
         }),
         region: Arc::new(FlowRegionProvider {
             mirrors: mirrors.clone(),
@@ -267,6 +280,7 @@ impl AgentDirectory for FlowAgentDirectory {
 
 struct FlowLimitsProvider {
     mirrors: FlowHostMirrors,
+    ui_tx: UnboundedSender<HostUiCommand>,
 }
 
 impl LimitsProvider for FlowLimitsProvider {
@@ -278,6 +292,30 @@ impl LimitsProvider for FlowLimitsProvider {
             .limits
             .get(agent_id.as_str())
             .map(|(_, limits)| limits.clone())
+    }
+
+    fn refresh_stale(&self, agents: &[AgentId], wait: Duration) {
+        // Only agents that can run: one signed out never gets fresh limits.
+        let stale: Vec<&AgentId> = agents
+            .iter()
+            .filter(|id| self.mirrors.limits_wanted(id.as_str()))
+            .collect();
+        if stale.is_empty() {
+            return;
+        }
+        for id in &stale {
+            let _ = self
+                .ui_tx
+                .unbounded_send(HostUiCommand::RefreshLimitsIfStale(id.as_str().to_string()));
+        }
+        let started = Instant::now();
+        while started.elapsed() < wait
+            && stale
+                .iter()
+                .any(|id| self.mirrors.limits_stale_for(id.as_str()))
+        {
+            std::thread::sleep(Duration::from_millis(200));
+        }
     }
 }
 

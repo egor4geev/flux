@@ -2704,7 +2704,11 @@ impl FlowsView {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.stop_propagation();
-                        let _ = flow_service::open_session_chat(&agent_id, &session_id, cx);
+                        // After the click: the window is busy dispatching it.
+                        let (agent_id, session_id) = (agent_id.clone(), session_id.clone());
+                        cx.defer(move |cx| {
+                            flow_service::open_session_chat(&agent_id, &session_id, cx);
+                        });
                     }))
                 }))
         }))
