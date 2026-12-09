@@ -364,6 +364,20 @@ impl FlowsModel {
         cx.notify();
     }
 
+    /// «Выполнить сейчас» in Pulse: runs a paused-queue item at once, past the soft limits that
+    /// paused it (`FlowEngine::run_queued_now`).
+    pub fn run_queued_now(
+        &mut self,
+        flow_id: FlowId,
+        coalesce_key: String,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(service) = &self.service {
+            service.post_run_queued_now(flow_id, coalesce_key);
+        }
+        cx.notify();
+    }
+
     pub fn dismiss_digest(&mut self, digest_id: String, cx: &mut Context<Self>) {
         let Some(engine) = self.engine() else {
             return;

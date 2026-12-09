@@ -23,10 +23,12 @@ use crate::guards::{
 };
 use crate::model::{
     AgentCandidate, AgentNodeConfig, AgentSelection, EdgeId, Flow, FlowId, FlowScope, FluxOpConfig,
-    Node, NodeId, NodeKind, PausePolicy, ProjectGroup, SandboxProfile, TriggerConfig, WorkKind,
+    GuardConfig, Node, NodeId, NodeKind, PausePolicy, ProjectGroup, QuotaRouterConfig,
+    SandboxProfile, TriggerConfig, WorkKind,
 };
 use crate::ports::{
     AgentRunRequest, FluxOpRequest, HostServices, PluginToolOutcome, PluginToolRequest,
+    ThermalLevel,
 };
 use crate::queue::{
     DEFAULT_MAX_DIGEST_ENTRIES, DEFAULT_MAX_QUEUE_PER_FLOW, DigestEntry, EnqueueResult,
@@ -771,6 +773,7 @@ impl FlowEngine {
             None,
             None,
             false,
+            false,
         )
     }
 
@@ -789,6 +792,7 @@ impl FlowEngine {
                 false,
                 None,
                 None,
+                false,
                 false,
             );
             results.push((flow_id, outcome));
@@ -955,6 +959,7 @@ impl FlowEngine {
             did_send_action: false,
             has_prior_steps: false,
             is_drained: false,
+            forced: false,
             pause_notified: false,
             dry_run: true,
             dry_run_options: options,
@@ -1146,6 +1151,7 @@ impl FlowEngine {
             did_send_action: false,
             has_prior_steps: true,
             is_drained: false,
+            forced: false,
             pause_notified: false,
             dry_run: false,
             dry_run_options: DryRunOptions::default(),
@@ -1159,6 +1165,7 @@ impl FlowEngine {
             ctx.context_key.clone(),
             ctx.work_kind,
             Arc::clone(&cancel),
+            false,
         ) {
             let reason = match admit_err {
                 AdmitError::ConcurrencyLimit(wk) => PauseReason::ConcurrencyLimit { work_kind: wk },
@@ -1459,6 +1466,56 @@ impl FlowEngine {
             None,
             None,
             false,
+            false,
+        ))
+    }
+
+    /// Runs a paused-queue item at once, by the user's hand («Выполнить сейчас» in Pulse): the soft
+    /// limits that paused it don't hold this run (see `RunExecution::forced`). The item leaves the
+    /// queue first; a run stopped again by a hard limit (the country check, an exhausted quota)
+    /// goes back to it.
+    pub fn run_queued_now(
+        &self,
+        flow_id: &FlowId,
+        coalesce_key: &str,
+    ) -> Result<IngestOutcome, String> {
+        let (item, flow, snapshot, rev) = {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if state.persisted.kill_switch {
+                return Err("kill switch is active".to_string());
+            }
+            let flow = state
+                .flows
+                .get(flow_id)
+                .cloned()
+                .ok_or_else(|| format!("flow '{flow_id}' not found"))?;
+            let item = state
+                .persisted
+                .paused_queue
+                .pop_first_matching(|q| &q.flow_id == flow_id && q.coalesce_key == coalesce_key)
+                .ok_or_else(|| format!("queued item '{coalesce_key}' not found"))?;
+            let (snap, rev) = state.snapshot_for_save();
+            (item, flow, snap, rev)
+        };
+        self.persist_best_effort(&snapshot, rev, "run_queued_now");
+        self.sync_keep_awake();
+        let trigger_cfg = flow
+            .node(&item.trigger_node_id)
+            .and_then(|n| match &n.kind {
+                NodeKind::Trigger(cfg) => Some(cfg.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(fallback_trigger_config);
+        Ok(self.ingest_for_flow(
+            flow,
+            item.trigger_node_id,
+            trigger_cfg,
+            &item.latest_event,
+            true,
+            item.checkpoint,
+            Some(item.coalesced_count),
+            item.pause_notified,
+            true,
         ))
     }
 
@@ -1782,6 +1839,7 @@ impl FlowEngine {
             item.checkpoint,
             Some(item.coalesced_count),
             item.pause_notified,
+            false,
         )
     }
 
@@ -2089,6 +2147,7 @@ impl FlowEngine {
         resume_checkpoint: Option<PausedCheckpoint>,
         preserved_coalesced_count: Option<u32>,
         already_pause_notified: bool,
+        forced: bool,
     ) -> IngestOutcome {
         let now = self.host.clock.now_unix_secs();
         let context_key = resume_checkpoint
@@ -2193,6 +2252,7 @@ impl FlowEngine {
             context_key.clone(),
             initial_work_kind,
             Arc::clone(&cancel),
+            forced,
         ) {
             let reason = match admit_err {
                 AdmitError::ConcurrencyLimit(wk) => PauseReason::ConcurrencyLimit { work_kind: wk },
@@ -2268,6 +2328,7 @@ impl FlowEngine {
                     did_send_action: cp.did_send_action,
                     has_prior_steps: cp.has_prior_steps,
                     is_drained: bypass_arrival_guards,
+                    forced,
                     pause_notified: already_pause_notified,
                     dry_run: false,
                     dry_run_options: DryRunOptions::default(),
@@ -2307,6 +2368,7 @@ impl FlowEngine {
                     did_send_action: false,
                     has_prior_steps: false,
                     is_drained: bypass_arrival_guards,
+                    forced,
                     pause_notified: already_pause_notified,
                     dry_run: false,
                     dry_run_options: DryRunOptions::default(),
@@ -2881,6 +2943,13 @@ impl FlowEngine {
                 output: ctx.event.payload.clone(),
             },
             NodeKind::Guard(cfg) => {
+                let forced_cfg;
+                let cfg = if ctx.forced {
+                    forced_cfg = forced_guard(cfg);
+                    &forced_cfg
+                } else {
+                    cfg
+                };
                 let tracker = {
                     let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
                     state.persisted.guards.clone()
@@ -2932,6 +3001,13 @@ impl FlowEngine {
                 }
             }
             NodeKind::QuotaRouter(cfg) => {
+                let forced_cfg;
+                let cfg = if ctx.forced {
+                    forced_cfg = forced_router(cfg);
+                    &forced_cfg
+                } else {
+                    cfg
+                };
                 let now = self.host.clock.now_unix_secs();
                 let active = if ctx.dry_run {
                     ActiveCounts::default()
@@ -2956,7 +3032,7 @@ impl FlowEngine {
                     self.host.limits.as_ref(),
                     self.host.region.as_ref(),
                     self.host.power.as_ref(),
-                    &self.config.budgets,
+                    &self.run_budgets(ctx.forced),
                     active,
                     now,
                 ) {
@@ -2967,7 +3043,7 @@ impl FlowEngine {
                     } => {
                         if !ctx.dry_run
                             && work_kind == WorkKind::Code
-                            && !self.try_upgrade_to_code(&ctx.run_id)
+                            && !self.try_upgrade_to_code(&ctx.run_id, ctx.forced)
                         {
                             return StepOutcome::Paused {
                                 reason: PauseReason::ConcurrencyLimit {
@@ -3053,7 +3129,9 @@ impl FlowEngine {
         };
 
         // Enforce enabled, ready, region, AND quota reserve even on standalone/pinned Agent nodes.
-        let reserve_pct = if ctx.selected_agent.as_ref() == Some(&agent_id) {
+        let reserve_pct = if ctx.forced {
+            0
+        } else if ctx.selected_agent.as_ref() == Some(&agent_id) {
             ctx.selected_agent_reserve_5h
                 .unwrap_or(DEFAULT_STANDALONE_RESERVE_5H_PCT)
         } else {
@@ -3091,7 +3169,7 @@ impl FlowEngine {
         };
         if let Some(reason) = check_system_resources(
             self.host.power.as_ref(),
-            &self.config.budgets,
+            &self.run_budgets(ctx.forced),
             active,
             work_kind,
             cfg.sandbox == SandboxProfile::WorktreeCode,
@@ -3105,7 +3183,7 @@ impl FlowEngine {
         if !ctx.dry_run
             && work_kind == WorkKind::Code
             && ctx.work_kind != WorkKind::Code
-            && !self.try_upgrade_to_code(&ctx.run_id)
+            && !self.try_upgrade_to_code(&ctx.run_id, ctx.forced)
         {
             return StepOutcome::Paused {
                 reason: PauseReason::ConcurrencyLimit {
@@ -3708,7 +3786,7 @@ impl FlowEngine {
                     let active = self.active_counts(Some(&ctx.run_id));
                     if let Some(reason) = check_system_resources(
                         self.host.power.as_ref(),
-                        &self.config.budgets,
+                        &self.run_budgets(ctx.forced),
                         active,
                         WorkKind::Code,
                         true,
@@ -3719,7 +3797,7 @@ impl FlowEngine {
                             input,
                         };
                     }
-                    if !self.try_upgrade_to_code(&ctx.run_id) {
+                    if !self.try_upgrade_to_code(&ctx.run_id, ctx.forced) {
                         return StepOutcome::Paused {
                             reason: PauseReason::ConcurrencyLimit {
                                 work_kind: WorkKind::Code,
@@ -4032,6 +4110,23 @@ impl FlowEngine {
         format!("{prefix}-{}", state.persisted.next_seq)
     }
 
+    /// The resource budgets a run is held to: a forced run («Выполнить сейчас») has no run caps,
+    /// no disk minimum and no battery pause, and stops only at critical heat.
+    fn run_budgets(&self, forced: bool) -> ResourceBudgets {
+        let budgets = self.config.budgets.clone();
+        if !forced {
+            return budgets;
+        }
+        ResourceBudgets {
+            max_concurrent_runs: usize::MAX,
+            max_concurrent_code_runs: usize::MAX,
+            min_free_disk_bytes: 0,
+            pause_code_on_battery: false,
+            thermal_pause_at: ThermalLevel::Critical,
+            ..budgets
+        }
+    }
+
     fn is_kill_switch_active(&self) -> bool {
         self.state
             .lock()
@@ -4073,6 +4168,7 @@ impl FlowEngine {
         context_key: String,
         work_kind: WorkKind,
         cancel: Arc<AtomicBool>,
+        forced: bool,
     ) -> Result<(), AdmitError> {
         let mut active = self
             .active_runs
@@ -4082,10 +4178,10 @@ impl FlowEngine {
         if active.contexts.contains(&ctx_pair) {
             return Err(AdmitError::ContextBusy);
         }
-        if active.runs.len() >= self.config.budgets.max_concurrent_runs {
+        if !forced && active.runs.len() >= self.config.budgets.max_concurrent_runs {
             return Err(AdmitError::ConcurrencyLimit(work_kind));
         }
-        if work_kind == WorkKind::Code {
+        if !forced && work_kind == WorkKind::Code {
             let code = active
                 .runs
                 .values()
@@ -4110,7 +4206,7 @@ impl FlowEngine {
         Ok(())
     }
 
-    fn try_upgrade_to_code(&self, run_id: &RunId) -> bool {
+    fn try_upgrade_to_code(&self, run_id: &RunId, forced: bool) -> bool {
         let mut active = self
             .active_runs
             .lock()
@@ -4120,7 +4216,7 @@ impl FlowEngine {
             .iter()
             .filter(|(id, r)| *id != run_id && r.work_kind == WorkKind::Code)
             .count();
-        if other_code >= self.config.budgets.max_concurrent_code_runs {
+        if !forced && other_code >= self.config.budgets.max_concurrent_code_runs {
             return false;
         }
         if let Some(entry) = active.runs.get_mut(run_id) {
@@ -4229,6 +4325,10 @@ struct RunExecution {
     did_send_action: bool,
     has_prior_steps: bool,
     is_drained: bool,
+    /// Started by hand from the pause queue («Выполнить сейчас»): the soft limits — quiet hours,
+    /// cooldown, streak, quota reserve, battery, heat below critical, disk, run caps — don't stop
+    /// it. The country check, a missing agent, an exhausted quota and the kill switch still do.
+    forced: bool,
     pause_notified: bool,
     dry_run: bool,
     dry_run_options: DryRunOptions,
@@ -4453,6 +4553,28 @@ fn push_digest_bounded(list: &mut Vec<DigestEntry>, entry: DigestEntry, max: usi
     list.push(entry);
 }
 
+/// A guard as a forced run sees it: its targets and condition still decide, its timing — quiet
+/// hours, cooldown, streak — doesn't.
+fn forced_guard(cfg: &GuardConfig) -> GuardConfig {
+    GuardConfig {
+        cooldown_secs: 0,
+        max_streak: 0,
+        quiet_hours: None,
+        ..cfg.clone()
+    }
+}
+
+/// A limits router as a forced run sees it: no quota reserve, so an agent with any quota left is
+/// chosen; an exhausted one or one blocked by the country check still isn't.
+fn forced_router(cfg: &QuotaRouterConfig) -> QuotaRouterConfig {
+    let mut cfg = cfg.clone();
+    for candidate in &mut cfg.agents {
+        candidate.reserve_5h_pct = 0;
+        candidate.reserve_7d_pct = None;
+    }
+    cfg
+}
+
 fn fallback_trigger_config() -> TriggerConfig {
     TriggerConfig {
         plugin_id: String::new(),
@@ -4491,6 +4613,10 @@ enum ServiceCommand {
         resolution: ApprovalResolution,
     },
     ProcessDigest(String),
+    RunQueuedNow {
+        flow_id: FlowId,
+        coalesce_key: String,
+    },
     SetKillSwitch(bool),
     DryRun {
         flow_id: FlowId,
@@ -4563,6 +4689,14 @@ impl FlowService {
     /// Posts manual digest processing ("Process" / "Разобрать") without blocking the caller.
     pub fn post_process_digest(&self, digest_id: String) {
         self.push_command(ServiceCommand::ProcessDigest(digest_id));
+    }
+
+    /// Posts «Выполнить сейчас» for a paused-queue item without blocking the caller.
+    pub fn post_run_queued_now(&self, flow_id: FlowId, coalesce_key: String) {
+        self.push_command(ServiceCommand::RunQueuedNow {
+            flow_id,
+            coalesce_key,
+        });
     }
 
     /// Posts a global kill-switch toggle without blocking the caller.
@@ -4710,6 +4844,21 @@ fn service_loop(engine: Arc<FlowEngine>, mailbox: Arc<(Mutex<ServiceMailbox>, Co
                     .name("flux-flow-digest".into())
                     .spawn(move || {
                         let _ = engine_worker.process_digest_entry(&digest_id);
+                        wake_coordinator(&mailbox_worker);
+                    });
+            }
+            Some(ServiceCommand::RunQueuedNow {
+                flow_id,
+                coalesce_key,
+            }) => {
+                let engine_worker = Arc::clone(&engine);
+                let mailbox_worker = Arc::clone(&mailbox);
+                let _ = thread::Builder::new()
+                    .name("flux-flow-run-now".into())
+                    .spawn(move || {
+                        if let Err(err) = engine_worker.run_queued_now(&flow_id, &coalesce_key) {
+                            log::warn!("Run queued item now failed: {err}");
+                        }
                         wake_coordinator(&mailbox_worker);
                     });
             }

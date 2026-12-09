@@ -10,7 +10,8 @@ use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use flux_flow::{
-    ApprovalResolution, ApprovalSummary, Flow, FlowScope, NodeKind, RunLogEntry, RunStatus,
+    ApprovalResolution, ApprovalSummary, Flow, FlowScope, NodeKind, PauseReason, RunLogEntry,
+    RunStatus,
 };
 use gpui::{
     AnyElement, App, Context, Div, FontWeight, Hsla, IntoElement, MouseButton, MouseDownEvent,
@@ -24,7 +25,8 @@ use super::{
     format_duration_ms, plugin_short_name, run_status_label,
 };
 use crate::claude::{self, LimitLevel};
-use crate::flow_service::{self, digest_reason_label, pause_reason_label};
+use crate::flow_service::{self, digest_reason_label};
+use crate::flow_summary::{localized_run_summary, pause_reason_until};
 use crate::flow_templates::TemplateKind;
 use crate::i18n::{tr, trf, trn};
 use crate::icons::{IconName, icon};
@@ -1304,7 +1306,7 @@ impl FlowsView {
             .min_h_0()
             .flex()
             .flex_row()
-            // Left column: Recent runs (click highlights path on canvas)
+            // Left column: recent runs (a click highlights the run's path on the canvas)
             .child(
                 div()
                     .flex_1()
@@ -1321,10 +1323,7 @@ impl FlowsView {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .child(ui::section_label(
-                                tr("Recent runs (click highlights path)"),
-                                ui,
-                            ))
+                            .child(ui::section_label(tr("Recent runs"), ui))
                             .child(
                                 div()
                                     .text_size(px(theme::TEXT_XS))
@@ -2792,7 +2791,7 @@ impl FlowsView {
                                 .child(if entry.summary.is_empty() {
                                     entry.flow_id.0.clone()
                                 } else {
-                                    entry.summary.clone()
+                                    localized_run_summary(&entry.summary)
                                 }),
                         )
                         .child(
@@ -2845,8 +2844,22 @@ impl FlowsView {
         }
         container
             .when(!queue.is_empty(), |col| {
+                let kill_switch = self
+                    .model(cx)
+                    .is_some_and(|m| m.read(cx).snapshot().kill_switch);
                 col.child(ui::section_label(tr("Paused queue"), ui))
                     .children(queue.iter().map(|item| {
+                        // The country check and a missing agent aren't soft limits: running now
+                        // would only put the item back.
+                        let can_run_now = !kill_switch
+                            && !matches!(
+                                item.reason,
+                                PauseReason::RegionBlocked { .. }
+                                    | PauseReason::RegionChecking
+                                    | PauseReason::NoReadyAgent
+                            );
+                        let run_flow = item.flow_id.clone();
+                        let run_key = item.coalesce_key.clone();
                         div()
                             .px_2p5()
                             .py_1p5()
@@ -2885,7 +2898,39 @@ impl FlowsView {
                                             ui.dim,
                                         ))
                                     })
-                                    .child(ui::badge(pause_reason_label(&item.reason), ui.warning)),
+                                    .child(ui::badge(pause_reason_until(&item.reason), ui.warning))
+                                    .when(can_run_now, |row| {
+                                        row.child(
+                                            ui::primary_button(
+                                                SharedString::from(format!(
+                                                    "run-queued-{}-{}",
+                                                    item.flow_id.0, item.coalesce_key
+                                                )),
+                                                tr("Run now"),
+                                                true,
+                                                ui,
+                                            )
+                                            .tooltip(ui::tooltip(
+                                                tr("Run without waiting: quiet hours, the pause \
+                                                    between replies and the quota reserve don't \
+                                                    hold this run"),
+                                                None,
+                                            ))
+                                            .on_click(
+                                                cx.listener(move |this, _, _, cx| {
+                                                    if let Some(model) = this.model(cx) {
+                                                        model.update(cx, |m, cx| {
+                                                            m.run_queued_now(
+                                                                run_flow.clone(),
+                                                                run_key.clone(),
+                                                                cx,
+                                                            );
+                                                        });
+                                                    }
+                                                }),
+                                            ),
+                                        )
+                                    }),
                             )
                     }))
             })

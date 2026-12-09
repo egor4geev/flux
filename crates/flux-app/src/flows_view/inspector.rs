@@ -2902,7 +2902,7 @@ impl FlowsView {
                         div()
                             .text_size(px(theme::TEXT_XS))
                             .text_color(ui.foreground)
-                            .child(report.summary.clone()),
+                            .child(crate::flow_summary::localized_run_summary(&report.summary)),
                     )
                     .children(report.pause_reason.as_ref().map(|reason| {
                         div()

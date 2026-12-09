@@ -43,6 +43,20 @@ use crate::settings::UiStyle;
 use crate::theme::{self, UiColors};
 use crate::ui::{self, RADIUS_MD, RADIUS_SM, RADIUS_XL};
 
+/// Below this zoom a node card shows its compact face: the icon, the category and a large title
+/// over the same footprint (the full card is still laid out, invisibly, so the card keeps its
+/// height and its ports stay where the wires end).
+const COMPACT_ZOOM: f32 = 0.5;
+/// Screen sizes of the compact face, fixed so the titles stay readable however far it zooms out.
+const COMPACT_PAD: f32 = 7.0;
+const COMPACT_CATEGORY_PX: f32 = 7.5;
+const COMPACT_TITLE_PX: f32 = 9.5;
+const COMPACT_TITLE_LINE: f32 = 12.0;
+const COMPACT_HEAD_H: f32 = 14.0;
+const COMPACT_GAP: f32 = 3.0;
+/// The header icon of the compact face is drawn as at this zoom (a 14 px tile).
+const COMPACT_ICON_ZOOM: f32 = 0.5;
+
 /// Mixes two [`Hsla`] colors in RGBA space and forces full opacity for opaque canvas surfaces.
 pub(super) fn mix_opaque(a: Hsla, b: Hsla, t: f32) -> Hsla {
     let t = t.clamp(0.0, 1.0);
@@ -856,10 +870,56 @@ impl FlowsView {
         let extra_widget = self.render_node_extra_widget(flow, node, trace, z, ui, cx);
         let chips = self.render_node_chips(flow, node, z, ui);
 
-        let cat_font = (10.0 * z).clamp(5.5, 14.0);
-        let title_font = (13.0 * z).clamp(6.8, 19.0);
-        let desc_font = (11.5 * z).clamp(6.0, 16.0);
-        let port_font = (11.0 * z).clamp(6.0, 15.0);
+        // Everything laid out inside the card scales exactly with the zoom — no floors, no caps —
+        // so the card's world height is the same at every zoom and zoomed-out cards never grow
+        // into their neighbours. Below `COMPACT_ZOOM` the compact face takes over the text.
+        let cat_font = 10.0 * z;
+        let title_font = 13.0 * z;
+        let desc_font = 11.5 * z;
+        let port_font = 11.0 * z;
+        let compact = z < COMPACT_ZOOM;
+        let compact_face = compact.then(|| {
+            let icon = self.render_node_header_icon(node, trace, accent, COMPACT_ICON_ZOOM, ui, cx);
+            let card_h = node_h * z;
+            let room = card_h - COMPACT_PAD * 2.0 - COMPACT_HEAD_H - COMPACT_GAP;
+            let lines = (room / COMPACT_TITLE_LINE).floor().clamp(1.0, 4.0) as usize;
+            div()
+                .absolute()
+                .inset_0()
+                .pl(px(COMPACT_PAD))
+                .pr(px(COMPACT_PAD + 4.0))
+                .py(px(COMPACT_PAD))
+                .overflow_hidden()
+                .flex()
+                .flex_col()
+                .gap(px(COMPACT_GAP))
+                .child(
+                    div()
+                        .h(px(COMPACT_HEAD_H))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .child(icon)
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(COMPACT_CATEGORY_PX))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(accent)
+                                .child(node_category_label(&node.kind).to_uppercase()),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_size(px(COMPACT_TITLE_PX))
+                        .line_height(px(COMPACT_TITLE_LINE))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(ui.foreground)
+                        .line_clamp(lines)
+                        .child(node.title.clone()),
+                )
+        });
 
         // Compute world anchor for every output port so dragging from a port starts dead-center.
         let mut node_effective = node.clone();
@@ -880,6 +940,7 @@ impl FlowsView {
             // Header
             .child(
                 div()
+                    .when(compact, |d| d.invisible())
                     .px(px(11.0 * z))
                     .pt(px(9.0 * z))
                     .pb(px(8.0 * z))
@@ -927,7 +988,7 @@ impl FlowsView {
                                                 .font_weight(FontWeight::MEDIUM)
                                                 .child(
                                                     div()
-                                                        .size(px((5.5 * z).clamp(3.5, 8.0)))
+                                                        .size(px(5.5 * z))
                                                         .rounded_full()
                                                         .bg(ui.success),
                                                 )
@@ -950,6 +1011,7 @@ impl FlowsView {
             // Body (description + semantic widget + chips)
             .child(
                 div()
+                    .when(compact, |d| d.invisible())
                     .px(px(11.0 * z))
                     .py(px(8.0 * z))
                     .flex()
@@ -974,7 +1036,11 @@ impl FlowsView {
                 card.child(
                     div()
                         .border_t_1()
-                        .border_color(ui.divider)
+                        .border_color(if compact {
+                            gpui::transparent_black()
+                        } else {
+                            ui.divider
+                        })
                         .px(px(11.0 * z))
                         .pt(px(PORT_TOP_PAD * z))
                         .pb(px(PORT_BOTTOM_PAD * z))
@@ -996,7 +1062,11 @@ impl FlowsView {
                                 .pr(px(3.0 * z))
                                 .text_size(px(port_font))
                                 .text_color(ui.text_muted)
-                                .child(port_label_for_node(&node.kind, &port.id))
+                                .child(
+                                    div()
+                                        .when(compact, |d| d.invisible())
+                                        .child(port_label_for_node(&node.kind, &port.id)),
+                                )
                                 // Interactive port hit area perched cleanly on the right edge
                                 .child(
                                     div()
@@ -1038,7 +1108,8 @@ impl FlowsView {
                                 )
                         })),
                 )
-            });
+            })
+            .children(compact_face);
 
         // For terminal PluginAction nodes with no outgoing ports yet, expose a subtle right-edge
         // port handle at `PORT_IN_Y` so the user can still chain downstream blocks (e.g. Notify).
@@ -1165,8 +1236,8 @@ impl FlowsView {
         ui: UiColors,
         cx: &App,
     ) -> AnyElement {
-        let tile = (28.0 * z).clamp(16.0, 42.0);
-        let glyph = (15.0 * z).clamp(10.0, 22.0);
+        let tile = 28.0 * z;
+        let glyph = 15.0 * z;
         if let NodeKind::Agent(cfg) = &node.kind {
             if !cfg.branches.is_empty() && cfg.max_turns <= 1 {
                 return div()
@@ -1281,7 +1352,7 @@ impl FlowsView {
         ui: UiColors,
         cx: &App,
     ) -> AnyElement {
-        let font_px = (10.5 * z).clamp(5.8, 14.0);
+        let font_px = 10.5 * z;
         let radius = (8.0 * z).clamp(4.0, 11.0);
         let region_banner = self.quota_region_banner(cfg, cx);
 
@@ -1355,7 +1426,7 @@ impl FlowsView {
                         div()
                             .relative()
                             .flex_1()
-                            .h(px((5.0 * z).clamp(2.5, 7.0)))
+                            .h(px(5.0 * z))
                             .rounded(px(3.0 * z))
                             .bg(ui.divider)
                             .child(
@@ -1402,9 +1473,9 @@ impl FlowsView {
                     .flex()
                     .items_center()
                     .gap(px(5.0 * z))
-                    .text_size(px((10.5 * z).clamp(5.8, 14.0)))
+                    .text_size(px(10.5 * z))
                     .text_color(tone)
-                    .child(icon(IconName::Warning, tone).size(px((12.0 * z).clamp(7.0, 16.0))))
+                    .child(icon(IconName::Warning, tone).size(px(12.0 * z)))
                     .child(div().flex_1().min_w_0().child(text))
             }))
             .into_any_element()
@@ -1544,8 +1615,8 @@ impl FlowsView {
         ui: UiColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let font_px = (10.5 * z).clamp(5.8, 14.0);
-        let dot_px = (6.0 * z).clamp(3.5, 8.0);
+        let font_px = 10.5 * z;
+        let dot_px = 6.0 * z;
         let dot_color = if info.working { ui.accent } else { ui.success };
 
         div()
@@ -2412,26 +2483,29 @@ fn node_chip(
     z: f32,
     ui: UiColors,
 ) -> AnyElement {
-    let font_px = (10.5 * z).clamp(5.5, 14.0);
-    let icon_px = (11.0 * z).clamp(6.0, 15.0);
+    let font_px = 10.5 * z;
+    let icon_px = 11.0 * z;
     let (bg, border, fg) = match tone {
         Some(col) => (UiColors::tint(col, 0.13), UiColors::tint(col, 0.34), col),
         None => (ui.hover, ui.divider, ui.text_muted),
     };
     div()
-        .px(px((6.0 * z).clamp(3.0, 9.0)))
-        .py(px((2.0 * z).clamp(1.0, 4.0)))
+        .max_w_full()
+        .min_w_0()
+        .overflow_hidden()
+        .px(px(6.0 * z))
+        .py(px(2.0 * z))
         .rounded(px((5.0 * z).clamp(3.0, 8.0)))
         .bg(bg)
         .border_1()
         .border_color(border)
         .flex()
         .items_center()
-        .gap(px((4.0 * z).clamp(2.0, 6.0)))
+        .gap(px(4.0 * z))
         .text_size(px(font_px))
         .text_color(fg)
-        .children(glyph.map(|g| icon(g, fg).size(px(icon_px))))
-        .child(text.into())
+        .children(glyph.map(|g| icon(g, fg).size(px(icon_px)).flex_none()))
+        .child(div().min_w_0().truncate().child(text.into()))
         .into_any_element()
 }
 

@@ -1742,6 +1742,132 @@ fn battery_thermal_disk_quiet_hours_and_keep_awake_budgets() {
     assert!(!rig.power.is_awake_held());
 }
 
+// «Выполнить сейчас» in Pulse: a queued item runs at once past quiet hours, the guard's streak and
+// the quota reserve, but not past the country check.
+#[test]
+fn run_queued_now_skips_soft_limits_but_not_the_country_check() {
+    let rig = TestRig::new(500_000);
+    rig.clock.set_local_hms(Some((23, 30, 0)));
+    let engine = rig.open_engine();
+    let flow = base_flow(
+        "night-chat",
+        FlowScope::Global,
+        vec![
+            tg_trigger("t1", PausePolicy::QueueAndRun),
+            Node {
+                id: NodeId::from("g1"),
+                title: "Quiet".into(),
+                description: String::new(),
+                position: LayoutPoint::default(),
+                kind: NodeKind::Guard(GuardConfig {
+                    allow_targets: Vec::new(),
+                    deny_targets: Vec::new(),
+                    cooldown_secs: 600,
+                    max_streak: 1,
+                    quiet_hours: Some(QuietHours {
+                        start_hour: 23,
+                        start_minute: 0,
+                        end_hour: 9,
+                        end_minute: 0,
+                    }),
+                    condition: None,
+                }),
+            },
+            Node {
+                id: NodeId::from("qr"),
+                title: "Router".into(),
+                description: String::new(),
+                position: LayoutPoint::default(),
+                kind: NodeKind::QuotaRouter(QuotaRouterConfig {
+                    agents: vec![AgentCandidate {
+                        agent_id: "claude".into(),
+                        reserve_5h_pct: 25,
+                        reserve_7d_pct: None,
+                    }],
+                    work_kind: WorkKind::Chat,
+                    requires_worktree: false,
+                    keep_awake: false,
+                    pause_policy: None,
+                    ok_port: "ok".into(),
+                    routes: Vec::new(),
+                }),
+            },
+            agent_node(
+                "ag",
+                AgentSelection::FromRouter,
+                SandboxProfile::ReadOnly,
+                false,
+            ),
+        ],
+        vec![
+            edge("e1", "t1", "out", "g1"),
+            edge("e2", "g1", "pass", "qr"),
+            edge("e3", "qr", "ok", "ag"),
+        ],
+    );
+    engine.save_flow(flow).unwrap();
+    let flow_id = FlowId::from("night-chat");
+    let queued_key = |engine: &FlowEngine| {
+        let snapshot = engine.snapshot();
+        assert_eq!(snapshot.paused_queue.len(), 1);
+        snapshot.paused_queue[0].coalesce_key.clone()
+    };
+
+    // Quiet hours hold the message; the forced run goes through them.
+    let out = engine.ingest_event(telegram_event("m1", 500_000, "chat-1", "hi"));
+    assert!(matches!(
+        out[0].1,
+        IngestOutcome::Queued {
+            reason: PauseReason::QuietHours { .. },
+            ..
+        }
+    ));
+    let key = queued_key(&engine);
+    assert!(matches!(
+        engine.run_queued_now(&flow_id, &key).unwrap(),
+        IngestOutcome::Started(_)
+    ));
+    assert!(engine.snapshot().paused_queue.is_empty());
+    assert_eq!(rig.runner.calls.lock().unwrap().len(), 1);
+    // The queue is empty, so nothing is left for the drain either.
+    assert_eq!(engine.tick(), 0);
+
+    // The same chat again under quiet hours, and Claude is past its 25 % reserve: the forced run
+    // still reaches the agent.
+    rig.limits.set_5h("claude", 0.90, 510_000);
+    let out = engine.ingest_event(telegram_event("m2", 500_010, "chat-1", "again"));
+    assert!(matches!(out[0].1, IngestOutcome::Queued { .. }));
+    let key = queued_key(&engine);
+    assert!(matches!(
+        engine.run_queued_now(&flow_id, &key).unwrap(),
+        IngestOutcome::Started(_)
+    ));
+    assert_eq!(rig.runner.calls.lock().unwrap().len(), 2);
+
+    // The country check is not a soft limit: the forced run is queued again.
+    rig.region.set(
+        "claude",
+        RegionVerdict::Blocked {
+            country: Some("RU".into()),
+        },
+    );
+    let out = engine.ingest_event(telegram_event("m3", 500_020, "chat-2", "hello"));
+    assert!(matches!(out[0].1, IngestOutcome::Queued { .. }));
+    let key = queued_key(&engine);
+    assert!(matches!(
+        engine.run_queued_now(&flow_id, &key).unwrap(),
+        IngestOutcome::Queued {
+            reason: PauseReason::RegionBlocked { .. },
+            ..
+        }
+    ));
+    assert_eq!(engine.snapshot().paused_queue.len(), 1);
+    assert_eq!(rig.runner.calls.lock().unwrap().len(), 2);
+
+    // An item that is gone is an error, not a panic.
+    assert!(engine.run_queued_now(&flow_id, "no-such-key").is_err());
+}
+
 // ---------------------------------------------------------------------------
 // 9. Concurrency limit + Kill switch (with bounded TimedGate, never hangs!)
 // ---------------------------------------------------------------------------
