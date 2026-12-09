@@ -33,6 +33,8 @@
 //!     `right-click:x,y` — the same with the right button: a context menu (FluxGram part 5) —
 //!     gpui's events to the scenario's window (AppKit's synthesized events carry no button);
 //!     `shift-click:x,y` — a left click with ⇧ held, the same way (selecting a run of messages);
+//!     `shift-drag:x1,y1,x2,y2` — a left-button drag with ⇧ held, the same way (the marquee of
+//!     the Automations canvas);
 //!     `press:x,y` and `release:x,y` — the left button only goes down, or only up, there: a click
 //!     held for a moment with `wait:` between them, as a hand clicks — a link of a text (gpui's
 //!     `InteractiveText`) takes the release only after a frame drawn since the press (FluxGram
@@ -621,6 +623,9 @@ fn run_step(step: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration 
         };
         return right_click(point, gpui::MouseButton::Left, shift, window, cx);
     }
+    if let Some(points) = step.strip_prefix("shift-drag:") {
+        return shift_drag(points, window, cx);
+    }
     if let Some(point) = step.strip_prefix("click:") {
         let point = point
             .split_once(',')
@@ -853,6 +858,61 @@ fn right_click(
     });
     println!(
         "RIGHT-CLICK {step} -> {}",
+        if sent.is_ok() { "sent" } else { "no window" }
+    );
+    STEP_PAUSE
+}
+
+/// `shift-drag:x1,y1,x2,y2`: the left button goes down with ⇧ at the first point, moves to the
+/// second in steps and goes up there — gpui's events to the scenario's window.
+fn shift_drag(step: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration {
+    use gpui::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput};
+    let numbers: Vec<f32> = step.split(',').filter_map(|n| n.parse().ok()).collect();
+    let [x1, y1, x2, y2] = numbers[..] else {
+        println!("BAD STEP shift-drag:{step}: x1,y1,x2,y2");
+        return STEP_PAUSE;
+    };
+    let modifiers = Modifiers {
+        shift: true,
+        ..Modifiers::default()
+    };
+    let sent = window.update(cx, |_, window, cx| {
+        let scale = 1. / window.ui_scale();
+        let at = |x: f32, y: f32| gpui::point(gpui::px(x), gpui::px(y)) * scale;
+        window.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position: at(x1, y1),
+                modifiers,
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        let steps = 8;
+        for i in 1..=steps {
+            let t = i as f32 / steps as f32;
+            window.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position: at(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t),
+                    pressed_button: Some(MouseButton::Left),
+                    modifiers,
+                }),
+                cx,
+            );
+        }
+        window.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position: at(x2, y2),
+                modifiers,
+                click_count: 1,
+            }),
+            cx,
+        );
+    });
+    println!(
+        "SHIFT-DRAG {step} -> {}",
         if sent.is_ok() { "sent" } else { "no window" }
     );
     STEP_PAUSE
@@ -1220,6 +1280,28 @@ fn flows_step(cmd: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration
             });
             println!("FLOWS select-node {node_id}:{tab} -> ok");
             return STEP_PAUSE * 2;
+        }
+        other if other.starts_with("select-nodes:") => {
+            let ids: Vec<&str> = other["select-nodes:".len()..].split(',').collect();
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, _, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_select_nodes(&ids, cx));
+                })
+            });
+            println!("FLOWS {other} -> ok");
+            return STEP_PAUSE * 2;
+        }
+        other if other.starts_with("select-zone:") => {
+            let zone_id = &other["select-zone:".len()..];
+            let _ = window.downcast::<crate::workspace::Workspace>().map(|win| {
+                win.update(cx, |workspace, _, cx| {
+                    let view = workspace.flows_view_entity(cx);
+                    view.update(cx, |view, cx| view.scenario_select_zone(zone_id, cx));
+                })
+            });
+            println!("FLOWS {other} -> ok");
+            return STEP_PAUSE;
         }
         other if other.starts_with("left:") => {
             let arg = &other["left:".len()..];

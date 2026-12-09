@@ -288,6 +288,41 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     ("Cooldown active", "Активна пауза между ответами"),
     ("Quiet hours", "Тихие часы"),
+    // Run journal lines (`flow_summary.rs`) and «Выполнить сейчас» (0.8.0-beta.3)
+    ("Recent runs", "Последние прогоны"),
+    ("Run now", "Выполнить сейчас"),
+    ("{0} tomorrow", "{0} завтра"),
+    (
+        "Run without waiting: quiet hours, the pause between replies and the quota reserve don't hold this run",
+        "Запустить без ожидания: тихие часы, пауза между ответами и запас лимита к этому запуску не применяются",
+    ),
+    ("after approval", "после одобрения"),
+    ("waiting for approval", "ждёт одобрения"),
+    ("skipped by a condition", "пропущено условием"),
+    ("decision made", "решение принято"),
+    ("action rejected", "действие отклонено"),
+    (
+        "project check failed with code {0}",
+        "проверка проекта не прошла, код {0}",
+    ),
+    ("agent error", "ошибка агента"),
+    ("storage error", "ошибка хранилища"),
+    ("plugin tool error", "ошибка инструмента плагина"),
+    ("Flux operation error", "ошибка операции Flux"),
+    (
+        "Plugin action “{0}” failed",
+        "Действие плагина «{0}» не выполнено",
+    ),
+    ("Step limit exceeded ({0})", "Превышен лимит шагов ({0})"),
+    ("Unknown block “{0}”", "Неизвестный блок «{0}»"),
+    (
+        "Stopped by “Stop All”",
+        "Остановлено кнопкой «Остановить все»",
+    ),
+    (
+        "The flow was deleted before the approval was decided",
+        "Сценарий удалён до решения по одобрению",
+    ),
     ("Expired during pause", "Устарело во время паузы"),
     ("Queue overflow", "Переполнение очереди"),
     ("Approval expired", "Срок одобрения истёк"),
@@ -428,10 +463,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Flow settings", "Настройки сценария"),
     ("Clear path", "Сбросить путь"),
     ("Collapse Pulse", "Свернуть Пульт"),
-    (
-        "Recent runs (click highlights path)",
-        "Последние прогоны (клик подсветит путь)",
-    ),
     ("Trace", "Путь"),
     ("Synced with Flux Remote", "Синхр. с Flux Remote"),
     ("Pulse ▾", "Пульт ▾"),
@@ -818,6 +849,18 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Back to the new workflow's chat",
         "Вернуться к чату нового сценария",
     ),
+    // --- Canvas groups (0.8.0-beta.3) ---
+    ("Block group", "Группа"),
+    ("Group title", "Название группы"),
+    ("Group", "Сгруппировать"),
+    ("Group selected blocks", "Сгруппировать выбранные блоки"),
+    ("Ungroup", "Разгруппировать"),
+    ("Select group blocks", "Выделить блоки группы"),
+    ("New group", "Новая группа"),
+    ("Cyan", "Голубой"),
+    ("Green", "Зелёный"),
+    ("Yellow", "Жёлтый"),
+    ("Gray", "Серый"),
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[
@@ -850,5 +893,10 @@ pub(super) const PLURALS: &[(&str, [&str; 3])] = &[
             "Сценарий · {n} строки JSON",
             "Сценарий · {n} строк JSON",
         ],
+    ),
+    // Canvas groups (0.8.0-beta.3)
+    (
+        "{n} block selected",
+        ["Выбран {n} блок", "Выбрано {n} блока", "Выбрано {n} блоков"],
     ),
 ];

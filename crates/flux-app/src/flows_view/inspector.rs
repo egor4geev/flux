@@ -98,6 +98,9 @@ impl FlowsView {
                     .flex()
                     .flex_col()
                     .map(|body| match selected_node {
+                        _ if self.multi_selection.len() >= 2 => {
+                            self.render_multi_select_body(body, ui, cx)
+                        }
                         Some(node) => match self.inspector_tab {
                             InspectorTab::Settings => {
                                 self.render_node_settings_tab(body, flow, node, ui, cx)
@@ -2902,7 +2905,7 @@ impl FlowsView {
                         div()
                             .text_size(px(theme::TEXT_XS))
                             .text_color(ui.foreground)
-                            .child(report.summary.clone()),
+                            .child(crate::flow_summary::localized_run_summary(&report.summary)),
                     )
                     .children(report.pause_reason.as_ref().map(|reason| {
                         div()

@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use flux_flow::{
     AgentSelection, AgentStepSession, ApprovalMode, EdgeId, Flow, FlowId, FlowScope, Node, NodeId,
-    NodeKind, PausePolicy, SandboxProfile, ZoneTone,
+    NodeKind, PausePolicy, SandboxProfile, Zone, ZoneTone,
 };
 use gpui::{
     AnyElement, App, Bounds, BoxShadow, Context, Corners, Div, FontWeight, Hsla, IntoElement,
@@ -28,9 +28,10 @@ use super::geometry::{
     PORT_ROW_GAP, PORT_ROW_H, PORT_TOP_PAD, PortTone, Pt, Rect, WireCubic, can_connect,
     input_port_world, node_output_ports, output_port_world, resolved_node_height,
 };
+use super::groups::zone_title_size;
 use super::{
-    CanvasInteraction, FlowsView, NodeDrag, NodeTraceBadge, ResolvedTrace, WireDraw,
-    format_duration_ms, plugin_short_name, port_label_for_node, trigger_label,
+    CanvasInteraction, FlowsView, NodeTraceBadge, ResolvedTrace, WireDraw, format_duration_ms,
+    plugin_short_name, port_label_for_node, trigger_label,
 };
 use crate::claude::{self, LimitLevel};
 use crate::flow_service::LiveNodeState;
@@ -42,6 +43,20 @@ use crate::region_guard::{self, Verdict};
 use crate::settings::UiStyle;
 use crate::theme::{self, UiColors};
 use crate::ui::{self, RADIUS_MD, RADIUS_SM, RADIUS_XL};
+
+/// Below this zoom a node card shows its compact face: the icon, the category and a large title
+/// over the same footprint (the full card is still laid out, invisibly, so the card keeps its
+/// height and its ports stay where the wires end).
+const COMPACT_ZOOM: f32 = 0.5;
+/// Screen sizes of the compact face, fixed so the titles stay readable however far it zooms out.
+const COMPACT_PAD: f32 = 7.0;
+const COMPACT_CATEGORY_PX: f32 = 7.5;
+const COMPACT_TITLE_PX: f32 = 9.5;
+const COMPACT_TITLE_LINE: f32 = 12.0;
+const COMPACT_HEAD_H: f32 = 14.0;
+const COMPACT_GAP: f32 = 3.0;
+/// The header icon of the compact face is drawn as at this zoom (a 14 px tile).
+const COMPACT_ICON_ZOOM: f32 = 0.5;
 
 /// Mixes two [`Hsla`] colors in RGBA space and forces full opacity for opaque canvas surfaces.
 pub(super) fn mix_opaque(a: Hsla, b: Hsla, t: f32) -> Hsla {
@@ -172,7 +187,7 @@ fn port_tone_color(tone: PortTone, ui: UiColors) -> Hsla {
     }
 }
 
-fn zone_tone_color(tone: ZoneTone, ui: UiColors) -> Hsla {
+pub(super) fn zone_tone_color(tone: ZoneTone, ui: UiColors) -> Hsla {
     match tone {
         ZoneTone::Input => ui.cyan,
         ZoneTone::Autonomous => ui.success,
@@ -193,12 +208,18 @@ struct PaintedWire {
     hovered: bool,
 }
 
-/// Precomputed zone geometry for canvas painting.
+/// Precomputed zone geometry for canvas painting (`rect` on screen, `world` in the flow).
 #[derive(Clone)]
-struct PaintedZone {
-    rect: Rect,
-    color: Hsla,
-    title: String,
+pub(super) struct PaintedZone {
+    pub id: String,
+    pub rect: Rect,
+    pub world: Rect,
+    pub color: Hsla,
+    pub title: String,
+    pub selected: bool,
+    /// Screen x where the title strip starts: the frame's left edge, or further right when another
+    /// group's title already sits there (a group made inside a template group shares its top edge).
+    pub title_left: f32,
 }
 
 /// Live temporary Bezier wire painted while the user drags from an output port.
@@ -213,12 +234,41 @@ struct TempPaintedWire {
 impl FlowsView {
     /// Returns a node's effective world position, overlaying live drag offsets without disk I/O.
     pub(super) fn effective_node_pos(&self, node: &Node) -> Pt {
-        if let Some(CanvasInteraction::NodeDrag(drag)) = &self.interaction
-            && drag.node_id == node.id
-        {
-            return drag.current_pos;
+        let stored = Pt::new(node.position.x, node.position.y);
+        match &self.interaction {
+            Some(CanvasInteraction::NodeDrag(drag)) => {
+                if drag.node_id == node.id {
+                    return drag.current_pos;
+                }
+                if let Some((_, orig)) = drag.companions.iter().find(|(id, _)| id == &node.id) {
+                    return Pt::new(
+                        orig.x + drag.current_pos.x - drag.orig_pos.x,
+                        orig.y + drag.current_pos.y - drag.orig_pos.y,
+                    );
+                }
+                stored
+            }
+            Some(CanvasInteraction::ZoneDrag(drag)) if drag.members.contains(&node.id) => {
+                Pt::new(stored.x + drag.delta.x, stored.y + drag.delta.y)
+            }
+            _ => stored,
         }
-        Pt::new(node.position.x, node.position.y)
+    }
+
+    /// A group's world frame, overlaying a live drag or resize of it.
+    fn effective_zone_rect(&self, zone: &Zone) -> Rect {
+        match &self.interaction {
+            Some(CanvasInteraction::ZoneDrag(drag)) if drag.zone_id == zone.id => Rect::from_xywh(
+                zone.x + drag.delta.x,
+                zone.y + drag.delta.y,
+                zone.width,
+                zone.height,
+            ),
+            Some(CanvasInteraction::ZoneResize(resize)) if resize.zone_id == zone.id => {
+                Rect::from_xywh(zone.x, zone.y, resize.size.0, resize.size.1)
+            }
+            _ => Rect::from_xywh(zone.x, zone.y, zone.width, zone.height),
+        }
     }
 
     /// Renders the full-bleed interactive canvas layer (backdrop, zones, wires, nodes, empty card).
@@ -287,30 +337,30 @@ impl FlowsView {
             // Paint semantic zones, auto-expanding their bottom slightly if a live banner
             // (e.g. country pause or active chat strip) makes an enclosed node taller.
             for zone in &flow.zones {
-                let mut max_bottom = zone.y + zone.height;
+                let zr = self.effective_zone_rect(zone);
+                let mut max_bottom = zr.max_y;
                 for node in &flow.nodes {
                     let (nh, _, pos) = node_port_cache
                         .get(&node.id)
                         .map(|(h, _, p)| (*h, (), *p))
                         .unwrap_or((140.0, (), Pt::new(node.position.x, node.position.y)));
-                    let in_x =
-                        pos.x >= zone.x - 8.0 && pos.x + NODE_WIDTH <= zone.x + zone.width + 8.0;
-                    let in_y = pos.y >= zone.y - 8.0 && pos.y <= zone.y + zone.height + 8.0;
+                    let in_x = pos.x >= zr.min_x - 8.0 && pos.x + NODE_WIDTH <= zr.max_x + 8.0;
+                    let in_y = pos.y >= zr.min_y - 8.0 && pos.y <= zr.max_y + 8.0;
                     if in_x && in_y {
                         max_bottom = max_bottom.max(pos.y + nh + 22.0);
                     }
                 }
-                let rect = camera.world_rect_to_screen(Rect::from_xywh(
-                    zone.x,
-                    zone.y,
-                    zone.width,
-                    max_bottom - zone.y,
-                ));
+                let world = Rect::from_xywh(zr.min_x, zr.min_y, zr.width(), max_bottom - zr.min_y);
+                let rect = camera.world_rect_to_screen(world);
                 if rect.padded(24.0).intersects(vp_screen) {
                     zones_paint.push(PaintedZone {
+                        id: zone.id.clone(),
                         rect,
+                        world,
                         color: zone_tone_color(zone.tone, ui),
                         title: zone.title.clone(),
+                        selected: self.selected_zone.as_ref() == Some(&zone.id),
+                        title_left: rect.min_x,
                     });
                 }
             }
@@ -445,36 +495,31 @@ impl FlowsView {
             pulse_phase,
         );
 
-        let zone_labels: Vec<AnyElement> = zones_paint
+        // Title strips of larger groups first, so a group inside another draws its strip on top of
+        // its parent's; a title that would land on one already placed moves right past it.
+        let mut overlay_zones = zones_paint;
+        overlay_zones.sort_by(|a, b| {
+            let area = |zone: &PaintedZone| zone.world.width() * zone.world.height();
+            area(b).total_cmp(&area(a))
+        });
+        let mut placed_titles: Vec<Rect> = Vec::new();
+        for zone in &mut overlay_zones {
+            let (width, height) = zone_title_size(&zone.title, camera.zoom);
+            let mut title = Rect::from_xywh(zone.rect.min_x, zone.rect.min_y, width, height);
+            while let Some(taken) = placed_titles.iter().find(|taken| taken.intersects(title)) {
+                title = Rect::from_xywh(taken.max_x + 8.0, title.min_y, width, height);
+            }
+            zone.title_left = title.min_x.min(zone.rect.max_x - 24.0).max(zone.rect.min_x);
+            placed_titles.push(title);
+        }
+        let zone_labels: Vec<AnyElement> = overlay_zones
             .into_iter()
-            .map(|zone| {
-                let z = camera.zoom;
-                let font_px = (10.0 * z).clamp(7.0, 14.0);
-                let dot_px = (6.0 * z).clamp(4.0, 9.0);
-                div()
-                    .absolute()
-                    .left(px(zone.rect.min_x + 14.0 * z))
-                    .top(px(zone.rect.min_y + 10.0 * z))
-                    .flex()
-                    .items_center()
-                    .gap(px((6.0 * z).max(3.0)))
-                    .child(
-                        div()
-                            .flex_none()
-                            .size(px(dot_px))
-                            .rounded_full()
-                            .bg(zone.color),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(font_px))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(ui.dim)
-                            .child(zone.title.to_uppercase()),
-                    )
-                    .into_any_element()
-            })
+            .flat_map(|zone| self.render_zone_overlay(zone, ui, cx))
             .collect();
+        let marquee_rect = match &self.interaction {
+            Some(CanvasInteraction::Marquee(m)) => Some(m.rect()),
+            _ => None,
+        };
 
         // Update hovered wire action box so moving the pointer onto `+` or `×` never drops hover.
         // Static wire pills live below node cards; hovered wire pills + `+`/`×` render ABOVE cards
@@ -663,6 +708,10 @@ impl FlowsView {
             .when(is_dragging_wire, |el| el.cursor_crosshair())
             .when(!is_panning && !is_dragging_wire, |el| el.cursor_grab())
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_canvas_mouse_down))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(Self::on_canvas_right_mouse_down),
+            )
             .on_scroll_wheel(cx.listener(Self::on_canvas_wheel))
             .on_pinch(cx.listener(Self::on_canvas_pinch))
             // Layer 1: dot grid + dashed zones + gradient Bezier wires + temp drag wire + run pulse
@@ -674,6 +723,19 @@ impl FlowsView {
             .children(node_elements)
             // Layer 4: hovered wire label + `+` / `×` controls floating above cards
             .children(hovered_wire_pills)
+            // Layer 5: the ⇧-drag selection marquee
+            .children(marquee_rect.map(|r| {
+                div()
+                    .absolute()
+                    .left(px(r.min_x))
+                    .top(px(r.min_y))
+                    .w(px(r.width()))
+                    .h(px(r.height()))
+                    .rounded(px(RADIUS_SM))
+                    .border_1()
+                    .border_color(UiColors::tint(ui.accent, 0.7))
+                    .bg(UiColors::tint(ui.accent, 0.08))
+            }))
             // Empty canvas card when no flows exist or a flow has zero nodes
             .when(show_empty_card, |stage| {
                 stage.child(self.render_empty_canvas_card(flow.is_some(), metrics, style, ui, cx))
@@ -743,7 +805,7 @@ impl FlowsView {
         let radius = (12.0 * z).clamp(4.0, 18.0);
         let accent = node_accent_color(&node.kind, ui);
         let is_trigger = matches!(node.kind, NodeKind::Trigger(_));
-        let is_selected = self.selected_node.as_ref() == Some(&node.id);
+        let is_selected = self.is_node_selected(&node.id);
         let is_dragging_this = matches!(
             &self.interaction,
             Some(CanvasInteraction::NodeDrag(d)) if d.node_id == node.id && d.moved
@@ -856,10 +918,56 @@ impl FlowsView {
         let extra_widget = self.render_node_extra_widget(flow, node, trace, z, ui, cx);
         let chips = self.render_node_chips(flow, node, z, ui);
 
-        let cat_font = (10.0 * z).clamp(5.5, 14.0);
-        let title_font = (13.0 * z).clamp(6.8, 19.0);
-        let desc_font = (11.5 * z).clamp(6.0, 16.0);
-        let port_font = (11.0 * z).clamp(6.0, 15.0);
+        // Everything laid out inside the card scales exactly with the zoom — no floors, no caps —
+        // so the card's world height is the same at every zoom and zoomed-out cards never grow
+        // into their neighbours. Below `COMPACT_ZOOM` the compact face takes over the text.
+        let cat_font = 10.0 * z;
+        let title_font = 13.0 * z;
+        let desc_font = 11.5 * z;
+        let port_font = 11.0 * z;
+        let compact = z < COMPACT_ZOOM;
+        let compact_face = compact.then(|| {
+            let icon = self.render_node_header_icon(node, trace, accent, COMPACT_ICON_ZOOM, ui, cx);
+            let card_h = node_h * z;
+            let room = card_h - COMPACT_PAD * 2.0 - COMPACT_HEAD_H - COMPACT_GAP;
+            let lines = (room / COMPACT_TITLE_LINE).floor().clamp(1.0, 4.0) as usize;
+            div()
+                .absolute()
+                .inset_0()
+                .pl(px(COMPACT_PAD))
+                .pr(px(COMPACT_PAD + 4.0))
+                .py(px(COMPACT_PAD))
+                .overflow_hidden()
+                .flex()
+                .flex_col()
+                .gap(px(COMPACT_GAP))
+                .child(
+                    div()
+                        .h(px(COMPACT_HEAD_H))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .child(icon)
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(COMPACT_CATEGORY_PX))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(accent)
+                                .child(node_category_label(&node.kind).to_uppercase()),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_size(px(COMPACT_TITLE_PX))
+                        .line_height(px(COMPACT_TITLE_LINE))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(ui.foreground)
+                        .line_clamp(lines)
+                        .child(node.title.clone()),
+                )
+        });
 
         // Compute world anchor for every output port so dragging from a port starts dead-center.
         let mut node_effective = node.clone();
@@ -880,6 +988,7 @@ impl FlowsView {
             // Header
             .child(
                 div()
+                    .when(compact, |d| d.invisible())
                     .px(px(11.0 * z))
                     .pt(px(9.0 * z))
                     .pb(px(8.0 * z))
@@ -927,7 +1036,7 @@ impl FlowsView {
                                                 .font_weight(FontWeight::MEDIUM)
                                                 .child(
                                                     div()
-                                                        .size(px((5.5 * z).clamp(3.5, 8.0)))
+                                                        .size(px(5.5 * z))
                                                         .rounded_full()
                                                         .bg(ui.success),
                                                 )
@@ -950,6 +1059,7 @@ impl FlowsView {
             // Body (description + semantic widget + chips)
             .child(
                 div()
+                    .when(compact, |d| d.invisible())
                     .px(px(11.0 * z))
                     .py(px(8.0 * z))
                     .flex()
@@ -974,7 +1084,11 @@ impl FlowsView {
                 card.child(
                     div()
                         .border_t_1()
-                        .border_color(ui.divider)
+                        .border_color(if compact {
+                            gpui::transparent_black()
+                        } else {
+                            ui.divider
+                        })
                         .px(px(11.0 * z))
                         .pt(px(PORT_TOP_PAD * z))
                         .pb(px(PORT_BOTTOM_PAD * z))
@@ -996,7 +1110,11 @@ impl FlowsView {
                                 .pr(px(3.0 * z))
                                 .text_size(px(port_font))
                                 .text_color(ui.text_muted)
-                                .child(port_label_for_node(&node.kind, &port.id))
+                                .child(
+                                    div()
+                                        .when(compact, |d| d.invisible())
+                                        .child(port_label_for_node(&node.kind, &port.id)),
+                                )
                                 // Interactive port hit area perched cleanly on the right edge
                                 .child(
                                     div()
@@ -1038,7 +1156,8 @@ impl FlowsView {
                                 )
                         })),
                 )
-            });
+            })
+            .children(compact_face);
 
         // For terminal PluginAction nodes with no outgoing ports yet, expose a subtle right-edge
         // port handle at `PORT_IN_Y` so the user can still chain downstream blocks (e.g. Notify).
@@ -1101,15 +1220,7 @@ impl FlowsView {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    window.focus(&this.focus_handle);
-                    this.interaction = Some(CanvasInteraction::NodeDrag(NodeDrag {
-                        node_id: node_id_drag.clone(),
-                        start_window: event.position,
-                        orig_pos: world_pos,
-                        current_pos: world_pos,
-                        moved: false,
-                    }));
-                    cx.notify();
+                    this.on_node_mouse_down(node_id_drag.clone(), world_pos, event, window, cx);
                 }),
             )
             .child(inner_card)
@@ -1165,8 +1276,8 @@ impl FlowsView {
         ui: UiColors,
         cx: &App,
     ) -> AnyElement {
-        let tile = (28.0 * z).clamp(16.0, 42.0);
-        let glyph = (15.0 * z).clamp(10.0, 22.0);
+        let tile = 28.0 * z;
+        let glyph = 15.0 * z;
         if let NodeKind::Agent(cfg) = &node.kind {
             if !cfg.branches.is_empty() && cfg.max_turns <= 1 {
                 return div()
@@ -1281,7 +1392,7 @@ impl FlowsView {
         ui: UiColors,
         cx: &App,
     ) -> AnyElement {
-        let font_px = (10.5 * z).clamp(5.8, 14.0);
+        let font_px = 10.5 * z;
         let radius = (8.0 * z).clamp(4.0, 11.0);
         let region_banner = self.quota_region_banner(cfg, cx);
 
@@ -1355,7 +1466,7 @@ impl FlowsView {
                         div()
                             .relative()
                             .flex_1()
-                            .h(px((5.0 * z).clamp(2.5, 7.0)))
+                            .h(px(5.0 * z))
                             .rounded(px(3.0 * z))
                             .bg(ui.divider)
                             .child(
@@ -1402,9 +1513,9 @@ impl FlowsView {
                     .flex()
                     .items_center()
                     .gap(px(5.0 * z))
-                    .text_size(px((10.5 * z).clamp(5.8, 14.0)))
+                    .text_size(px(10.5 * z))
                     .text_color(tone)
-                    .child(icon(IconName::Warning, tone).size(px((12.0 * z).clamp(7.0, 16.0))))
+                    .child(icon(IconName::Warning, tone).size(px(12.0 * z)))
                     .child(div().flex_1().min_w_0().child(text))
             }))
             .into_any_element()
@@ -1544,8 +1655,8 @@ impl FlowsView {
         ui: UiColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let font_px = (10.5 * z).clamp(5.8, 14.0);
-        let dot_px = (6.0 * z).clamp(3.5, 8.0);
+        let font_px = 10.5 * z;
+        let dot_px = 6.0 * z;
         let dot_color = if info.working { ui.accent } else { ui.success };
 
         div()
@@ -2125,6 +2236,16 @@ impl FlowsView {
         cx: &mut Context<Self>,
     ) {
         window.focus(&self.focus_handle);
+        self.commit_zone_rename(cx);
+        if event.modifiers.shift {
+            let vp = self.viewport_bounds.get();
+            let local = Pt::new(
+                f32::from(event.position.x - vp.origin.x),
+                f32::from(event.position.y - vp.origin.y),
+            );
+            self.start_marquee(local, cx);
+            return;
+        }
         self.interaction = Some(CanvasInteraction::Pan(super::PanDrag {
             start_window: event.position,
             orig_pan_x: self.camera.pan_x,
@@ -2152,6 +2273,11 @@ impl FlowsView {
             f32::from(event.position.x - vp.origin.x),
             f32::from(event.position.y - vp.origin.y),
         );
+
+        if self.update_zone_gesture(event.position) || self.update_marquee(local) {
+            cx.notify();
+            return;
+        }
 
         match &mut self.interaction {
             Some(CanvasInteraction::Pan(drag)) => {
@@ -2222,6 +2348,11 @@ impl FlowsView {
                 }
                 return;
             }
+            Some(
+                CanvasInteraction::ZoneDrag(_)
+                | CanvasInteraction::ZoneResize(_)
+                | CanvasInteraction::Marquee(_),
+            ) => return,
             None => {}
         }
 
@@ -2288,13 +2419,28 @@ impl FlowsView {
         };
         match interaction {
             CanvasInteraction::Pan(drag) => {
-                if !drag.moved && self.inspector_open {
-                    self.close_inspector_commit(cx);
+                if !drag.moved {
+                    self.selected_zone = None;
+                    if self.inspector_open {
+                        self.close_inspector_commit(cx);
+                    }
                 }
                 cx.notify();
             }
             CanvasInteraction::NodeDrag(drag) => {
-                if drag.moved {
+                if drag.moved && !drag.companions.is_empty() {
+                    let (dx, dy) = (
+                        drag.current_pos.x - drag.orig_pos.x,
+                        drag.current_pos.y - drag.orig_pos.y,
+                    );
+                    let mut moves = vec![(drag.node_id, drag.current_pos)];
+                    moves.extend(
+                        drag.companions
+                            .into_iter()
+                            .map(|(id, orig)| (id, Pt::new(orig.x + dx, orig.y + dy))),
+                    );
+                    self.commit_nodes_move(moves, cx);
+                } else if drag.moved {
                     self.commit_node_move(drag.node_id, drag.current_pos, cx);
                 } else {
                     self.select_node(drag.node_id, true, cx);
@@ -2309,6 +2455,9 @@ impl FlowsView {
                     cx.notify();
                 }
             }
+            CanvasInteraction::ZoneDrag(drag) => self.finish_zone_drag(drag, cx),
+            CanvasInteraction::ZoneResize(resize) => self.finish_zone_resize(resize, cx),
+            CanvasInteraction::Marquee(marquee) => self.finish_marquee(marquee, cx),
             CanvasInteraction::CatalogDrag(drag) => {
                 if !drag.moved {
                     self.spawn_catalog_item(&drag.item_id, None, None, cx);
@@ -2412,26 +2561,29 @@ fn node_chip(
     z: f32,
     ui: UiColors,
 ) -> AnyElement {
-    let font_px = (10.5 * z).clamp(5.5, 14.0);
-    let icon_px = (11.0 * z).clamp(6.0, 15.0);
+    let font_px = 10.5 * z;
+    let icon_px = 11.0 * z;
     let (bg, border, fg) = match tone {
         Some(col) => (UiColors::tint(col, 0.13), UiColors::tint(col, 0.34), col),
         None => (ui.hover, ui.divider, ui.text_muted),
     };
     div()
-        .px(px((6.0 * z).clamp(3.0, 9.0)))
-        .py(px((2.0 * z).clamp(1.0, 4.0)))
+        .max_w_full()
+        .min_w_0()
+        .overflow_hidden()
+        .px(px(6.0 * z))
+        .py(px(2.0 * z))
         .rounded(px((5.0 * z).clamp(3.0, 8.0)))
         .bg(bg)
         .border_1()
         .border_color(border)
         .flex()
         .items_center()
-        .gap(px((4.0 * z).clamp(2.0, 6.0)))
+        .gap(px(4.0 * z))
         .text_size(px(font_px))
         .text_color(fg)
-        .children(glyph.map(|g| icon(g, fg).size(px(icon_px))))
-        .child(text.into())
+        .children(glyph.map(|g| icon(g, fg).size(px(icon_px)).flex_none()))
+        .child(div().min_w_0().truncate().child(text.into()))
         .into_any_element()
 }
 
@@ -2547,10 +2699,16 @@ fn paint_canvas_scene(
 
         let dash_on = (6.0 * camera.zoom).clamp(3.0, 10.0);
         let dash_off = (5.0 * camera.zoom).clamp(2.5, 8.0);
+        // A selected group gets a stronger accent border (`groups.rs`).
+        let (stroke_w, border) = if zone.selected {
+            (1.6, UiColors::tint(ui.accent, 0.9))
+        } else {
+            (1.0, UiColors::tint(zone.color, zone_border_alpha))
+        };
         if let Some(border_path) =
-            build_rounded_rect_stroke(zx, zy, zw, zh, zone_radius, 1.0, &[dash_on, dash_off])
+            build_rounded_rect_stroke(zx, zy, zw, zh, zone_radius, stroke_w, &[dash_on, dash_off])
         {
-            window.paint_path(border_path, UiColors::tint(zone.color, zone_border_alpha));
+            window.paint_path(border_path, border);
         }
     }
 

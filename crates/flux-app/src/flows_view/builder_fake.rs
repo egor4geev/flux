@@ -174,7 +174,13 @@ fn script(turn: u32, text: &str) -> (&'static str, String) {
         &[],
         None,
     );
-    let json = serde_json::to_string_pretty(&flow).unwrap_or_else(|_| "{}".into());
+    // The groups go as a real agent writes them: by their blocks, without frames.
+    let mut value = serde_json::to_value(&flow).unwrap_or_default();
+    value["zones"] = serde_json::json!([
+        { "id": "z-prepare", "title": "Подготовка", "tone": "input", "nodes": ["schedule", "worktree"] },
+        { "id": "z-work", "title": "Работа агента", "tone": "autonomous", "nodes": ["agent", "check", "notify"] }
+    ]);
+    let json = serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".into());
     (
         "Выбираю блоки: таймер, рабочая копия, агент, проверка, уведомление.",
         format!(

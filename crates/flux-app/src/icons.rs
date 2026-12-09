@@ -91,6 +91,7 @@ icons! {
     Copy => "copy",
     CornerDownRight => "corner-down-right",
     Diff => "diff",
+    Dot => "dot",
     Download => "download",
     Error => "error",
     ExpandAll => "expand-all",
