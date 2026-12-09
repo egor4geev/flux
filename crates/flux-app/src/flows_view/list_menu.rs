@@ -1,6 +1,7 @@
 //! What a row of «My automations» offers besides selecting it: the trash on the row under the mouse
 //! and on the selected one, the menu of the right button (Turn On / Turn Off, Delete…) and ⌘⌫ for
-//! the selected automation. Deleting asks first, in one calm question.
+//! the selected automation. Deleting asks first, in one calm question. The canvas menus of blocks
+//! and groups (`groups.rs`) open in the same slot.
 
 use flux_flow::FlowId;
 use gpui::{
@@ -58,6 +59,17 @@ impl FlowsView {
                 .separator()
                 .entry(tr("Delete…"), DeleteFlow)
         });
+        self.show_canvas_menu(menu, position, window, cx);
+    }
+
+    /// Shows `menu` at `position` in the view's one menu slot (rows of the list, the canvas).
+    pub(super) fn show_canvas_menu(
+        &mut self,
+        menu: Entity<ContextMenu>,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let focus = menu.focus_handle(cx);
         let subscriptions = [
             cx.subscribe_in(&menu, window, |this, menu, _: &DismissEvent, window, cx| {

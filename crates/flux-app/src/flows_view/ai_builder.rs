@@ -14,12 +14,12 @@ use std::sync::Arc;
 use flux_agent::AgentFactory;
 use flux_flow::model::{DEFAULT_PROTECTED_BRANCHES, FLOW_SCHEMA_VERSION};
 use flux_flow::{
-    AgentNodeConfig, AgentSelection, ApprovalMode, EdgeId, Flow, FlowId, NodeKind, ProjectGroup,
-    TIMER_PLUGIN_ID,
+    AgentNodeConfig, AgentSelection, ApprovalMode, EdgeId, Flow, FlowId, NodeId, NodeKind,
+    ProjectGroup, TIMER_PLUGIN_ID, Zone, ZoneTone,
 };
 #[cfg(feature = "scenario")]
 use flux_flow::{
-    Edge, FlowScope, FluxOpConfig, GuardConfig, LayoutPoint, Node, NodeId, PausePolicy, QuietHours,
+    Edge, FlowScope, FluxOpConfig, GuardConfig, LayoutPoint, Node, PausePolicy, QuietHours,
     SandboxProfile, TIMER_INTERVAL_TRIGGER, TriggerConfig,
 };
 use gpui::App;
@@ -32,6 +32,7 @@ use super::catalog::{
 #[cfg(feature = "scenario")]
 use super::geometry::unique_node_id;
 use super::geometry::{NODE_WIDTH, auto_layout_flow};
+use super::zones::{clean_zone_title, fit_zone_around, node_world_rects, parse_zone_tone};
 use crate::flow_models::is_model_class;
 use crate::flow_templates::unique_flow_id;
 use crate::i18n::{self, tr};
@@ -331,7 +332,8 @@ pub(crate) fn build_builder_system_prompt(
          OPEN PROJECT FOLDER: {project_info}\n\n\
          {FLOW_REFERENCE}\n\
          SCHEMA RULES:\n\
-         - Top-level keys: schema_version (1), id (slug), name (concise title in user's language), description, enabled (false), full_autonomy_confirmed (false), scope, nodes, edges, zones ([]).\n\
+         - Top-level keys: schema_version (1), id (slug), name (concise title in user's language), description, enabled (false), full_autonomy_confirmed (false), scope, nodes, edges, zones.\n\
+         - zones are optional groups: coloured frames behind blocks on the canvas. Each: {{\"id\": \"z-intake\", \"title\": \"<short title in the user's language>\", \"tone\": \"input\"|\"autonomous\"|\"approval\"|\"neutral\", \"nodes\": [\"<node ids>\"]}}; Flux fits each frame around its nodes, so omit x/y/width/height. Group consecutive steps of one stage (intake & limits, the agent's work, approval & sending): 2–4 groups for workflows of 6+ blocks, none for tiny ones. When editing, keep existing zones (they have x/y/width/height) unless the user's request changes them; to regroup, send \"nodes\" instead.\n\
          - scope: {{\"kind\": \"global\"}} OR {{\"kind\": \"project\", \"project_id\": \"...\", \"path\": \"...\"}} OR {{\"kind\": \"project_group\", \"group_id\": \"...\"}}.\n\
          - Node structure: {{\"id\": \"unique_slug\", \"title\": \"...\", \"description\": \"...\", \"position\": {{\"x\": 0, \"y\": 0}}, \"kind\": {{...}}}}.\n\
          - \"kind\" object (tagged by \"type\"):\n\
@@ -386,7 +388,18 @@ pub(crate) fn parse_and_sanitize_ai_flow(
     obj.entry("full_autonomy_confirmed")
         .or_insert_with(|| json!(false));
     obj.entry("edges").or_insert_with(|| json!([]));
-    obj.entry("zones").or_insert_with(|| json!([]));
+    // Groups: an edit that leaves `zones` out keeps the workflow's groups; frames listed by
+    // `nodes` are fitted once the positions are final (below).
+    if !obj.contains_key("zones") {
+        let kept = match (mode, base_flow) {
+            (AiBuilderMode::EditCurrent, Some(base)) => {
+                serde_json::to_value(&base.zones).unwrap_or_else(|_| json!([]))
+            }
+            _ => json!([]),
+        };
+        obj.insert("zones".to_string(), kept);
+    }
+    let member_zones = split_builder_zones(obj);
     if !obj.contains_key("scope") {
         let default_scope = match (mode, base_flow, default_project) {
             (AiBuilderMode::EditCurrent, Some(base), _) => {
@@ -507,8 +520,117 @@ pub(crate) fn parse_and_sanitize_ai_flow(
     if needs_auto_layout(&flow) {
         auto_layout_flow(&mut flow, &HashMap::new(), 2);
     }
+    add_member_zones(&mut flow, member_zones);
 
     Ok(flow)
+}
+
+/// A group the builder described by its blocks (`"nodes"`); its frame is computed later.
+struct MemberZone {
+    id: String,
+    title: String,
+    tone: ZoneTone,
+    nodes: Vec<NodeId>,
+}
+
+/// Cleans the builder's `zones` in place: ids made unique, titles trimmed, unknown tones
+/// neutral. Groups with explicit geometry and no `nodes` stay in the JSON as they are; groups with
+/// `nodes` are taken out and returned (the stored [`flux_flow::Zone`] has no `nodes` field);
+/// anything else is dropped.
+fn split_builder_zones(obj: &mut serde_json::Map<String, Value>) -> Vec<MemberZone> {
+    let raw = match obj.remove("zones") {
+        Some(Value::Array(items)) => items,
+        _ => Vec::new(),
+    };
+    let mut fixed = Vec::new();
+    let mut members = Vec::new();
+    let mut ids: Vec<String> = Vec::new();
+    for (idx, item) in raw.into_iter().enumerate() {
+        let Value::Object(zone) = item else {
+            continue;
+        };
+        let mut id = zone
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map_or_else(|| format!("z-{}", idx + 1), str::to_string);
+        let mut n = 2;
+        while ids.contains(&id) {
+            id = format!("z-{}-{n}", idx + 1);
+            n += 1;
+        }
+        let title = zone
+            .get("title")
+            .and_then(Value::as_str)
+            .map(clean_zone_title)
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| tr("Block group").to_string());
+        let tone = parse_zone_tone(zone.get("tone").and_then(Value::as_str).unwrap_or(""));
+        if let Some(Value::Array(listed)) = zone.get("nodes") {
+            let mut nodes: Vec<NodeId> = Vec::new();
+            for node in listed.iter().filter_map(Value::as_str) {
+                let node = NodeId::from(node.trim());
+                if !nodes.contains(&node) {
+                    nodes.push(node);
+                }
+            }
+            ids.push(id.clone());
+            members.push(MemberZone {
+                id,
+                title,
+                tone,
+                nodes,
+            });
+            continue;
+        }
+        let number = |key: &str| zone.get(key).and_then(Value::as_f64).map(|v| v as f32);
+        if let (Some(x), Some(y), Some(width), Some(height)) =
+            (number("x"), number("y"), number("width"), number("height"))
+            && width > 0.0
+            && height > 0.0
+        {
+            ids.push(id.clone());
+            fixed.push(json!({
+                "id": id,
+                "title": title,
+                "tone": tone,
+                "x": x,
+                "y": y,
+                "width": width,
+                "height": height,
+            }));
+        }
+    }
+    obj.insert("zones".to_string(), Value::Array(fixed));
+    members
+}
+
+/// Adds the builder's groups around their blocks (unknown blocks dropped, empty groups too).
+fn add_member_zones(flow: &mut Flow, zones: Vec<MemberZone>) {
+    if zones.is_empty() {
+        return;
+    }
+    let rects = node_world_rects(flow, &HashMap::new(), 2);
+    for zone in zones {
+        let member_rects: Vec<_> = rects
+            .iter()
+            .filter(|(id, _)| zone.nodes.contains(id))
+            .map(|(_, r)| *r)
+            .collect();
+        let Some(frame) = fit_zone_around(&member_rects) else {
+            continue;
+        };
+        flow.zones.push(Zone {
+            id: zone.id,
+            title: zone.title,
+            tone: zone.tone,
+            x: frame.min_x,
+            y: frame.min_y,
+            width: frame.width(),
+            height: frame.height(),
+        });
+    }
 }
 
 /// Keeps an Agent block's `model`/`effort` only when its agent offers them (`agent_models`), or
@@ -1235,5 +1357,130 @@ Sure, here is your workflow:
         assert_eq!(extract_flow_block("```json\n{}\n```"), None);
         let two = "```flux-flow\n{\"v\": 1}\n```\nи\n```flux-flow\n{\"v\": 2}\n```";
         assert_eq!(extract_flow_block(two), Some("{\"v\": 2}"));
+    }
+
+    use super::super::zones::{ZONE_PAD_X, zone_contains_node, zone_rect};
+
+    const THREE_NOTIFIES: &str = r#"
+          "nodes": [
+            { "id": "a", "title": "A", "kind": { "type": "flux_op", "op": "notify", "title_template": "x", "body_template": "y", "also_remote": false } },
+            { "id": "b", "title": "B", "kind": { "type": "flux_op", "op": "notify", "title_template": "x", "body_template": "y", "also_remote": false } },
+            { "id": "c", "title": "C", "kind": { "type": "flux_op", "op": "notify", "title_template": "x", "body_template": "y", "also_remote": false } }
+          ],
+          "edges": [
+            { "id": "e1", "from": "a", "from_port": "ok", "to": "b", "to_port": "in" },
+            { "id": "e2", "from": "b", "from_port": "ok", "to": "c", "to_port": "in" }
+          ]"#;
+
+    #[test]
+    fn sanitizer_fits_builder_groups_around_their_blocks_after_layout() {
+        let reply = format!(
+            r#"{{ "name": "Groups", {THREE_NOTIFIES},
+              "zones": [
+                {{ "id": "z-in", "title": "  Приём\nлишнее ", "tone": "input", "nodes": ["a", "b", "ghost", "a"] }},
+                {{ "id": "z-in", "title": "Отправка", "tone": "purple", "nodes": ["c"] }},
+                {{ "id": "z-empty", "title": "Пусто", "tone": "approval", "nodes": ["ghost"] }},
+                {{ "id": "z-bare", "title": "Без всего" }}
+              ] }}"#
+        );
+        let flow =
+            parse_and_sanitize_ai_flow(&reply, AiBuilderMode::CreateNew, None, &[], None, &[])
+                .unwrap();
+        assert_eq!(
+            flow.zones.len(),
+            2,
+            "empty and shapeless groups are dropped"
+        );
+        let intake = &flow.zones[0];
+        assert_eq!(intake.title, "Приём");
+        assert_eq!(intake.tone, ZoneTone::Input);
+        let send = &flow.zones[1];
+        assert_ne!(send.id, intake.id, "repeated ids are made unique");
+        assert_eq!(send.tone, ZoneTone::Neutral, "unknown tones are neutral");
+
+        // The frames wrap the blocks where auto-layout finally put them.
+        let rects = node_world_rects(&flow, &HashMap::new(), 2);
+        let rect_of = |id: &str| rects.iter().find(|(n, _)| n.as_str() == id).unwrap().1;
+        let expected = fit_zone_around(&[rect_of("a"), rect_of("b")]).unwrap();
+        assert_eq!((intake.x, intake.y), (expected.min_x, expected.min_y));
+        assert_eq!(
+            (intake.width, intake.height),
+            (expected.width(), expected.height())
+        );
+        let r = zone_rect(send);
+        assert!(zone_contains_node(r, rect_of("c")));
+        assert!(!zone_contains_node(r, rect_of("a")));
+    }
+
+    #[test]
+    fn sanitizer_keeps_existing_groups_on_edit() {
+        let mut base = crate::flow_templates::create_blank_flow(&[], None);
+        base.zones.push(Zone {
+            id: "z-old".into(),
+            title: "Old".into(),
+            tone: ZoneTone::Approval,
+            x: 10.0,
+            y: 20.0,
+            width: 400.0,
+            height: 300.0,
+        });
+        let positioned = THREE_NOTIFIES
+            .replace(
+                r#""title": "A","#,
+                r#""title": "A", "position": {"x": 40, "y": 80},"#,
+            )
+            .replace(
+                r#""title": "B","#,
+                r#""title": "B", "position": {"x": 400, "y": 80},"#,
+            )
+            .replace(
+                r#""title": "C","#,
+                r#""title": "C", "position": {"x": 760, "y": 80},"#,
+            );
+
+        // The agent left `zones` out: the workflow's groups survive.
+        let omitted = format!(r#"{{ "name": "Edit", {positioned} }}"#);
+        let edited = parse_and_sanitize_ai_flow(
+            &omitted,
+            AiBuilderMode::EditCurrent,
+            Some(&base),
+            &[],
+            None,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(edited.zones, base.zones);
+
+        // The agent sent them back with their geometry and added one by blocks.
+        let sent = format!(
+            r#"{{ "name": "Edit", {positioned}, "zones": [
+                {{ "id": "z-old", "title": "Old", "tone": "approval", "x": 10, "y": 20, "width": 400, "height": 300 }},
+                {{ "id": "z-new", "title": "New", "tone": "autonomous", "nodes": ["c"] }}
+            ] }}"#
+        );
+        let edited = parse_and_sanitize_ai_flow(
+            &sent,
+            AiBuilderMode::EditCurrent,
+            Some(&base),
+            &[],
+            None,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(edited.zones[0], base.zones[0]);
+        assert_eq!(edited.zones[1].id, "z-new");
+        assert_eq!(edited.zones[1].x, 760.0 - ZONE_PAD_X);
+
+        // A new workflow never inherits groups it did not describe.
+        let fresh = parse_and_sanitize_ai_flow(
+            &omitted,
+            AiBuilderMode::CreateNew,
+            Some(&base),
+            &[],
+            None,
+            &[],
+        )
+        .unwrap();
+        assert!(fresh.zones.is_empty());
     }
 }

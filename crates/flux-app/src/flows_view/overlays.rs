@@ -1484,6 +1484,7 @@ impl FlowsView {
         let can_undo = self.can_undo();
         let can_redo = self.can_redo();
         let has_nodes = self.current_flow(cx).is_some_and(|f| !f.nodes.is_empty());
+        let can_group = !self.selected_node_ids().is_empty();
         let builder_agent = builder_agent_short_name(cx);
         let builder_label = trf("Build with {0}", &[&builder_agent]);
         let builder_busy = self
@@ -1685,6 +1686,36 @@ impl FlowsView {
                             .child(icon(IconName::LayoutSplit, ui.text_muted).size(px(12.)))
                             .when(!compact_dock, |b| b.child(tr("Align")))
                             .on_click(cx.listener(|this, _, _, cx| this.auto_layout_current(cx))),
+                    )
+                    // Group the selected blocks (⌘G), `groups.rs`
+                    .child(
+                        div()
+                            .id("dock-group")
+                            .h(px(24.))
+                            .when(compact_dock, |b| b.w(px(26.)).justify_center())
+                            .when(!compact_dock, |b| b.px_2().gap_1())
+                            .rounded(px(RADIUS_SM))
+                            .border_1()
+                            .border_color(ui.input_border)
+                            .bg(ui.hover)
+                            .flex()
+                            .items_center()
+                            .text_size(px(theme::TEXT_XS))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(ui.foreground)
+                            .when(!can_group, |b| b.opacity(0.42))
+                            .when(can_group, |b| {
+                                b.cursor_pointer().hover(move |s| s.bg(ui.pressed))
+                            })
+                            .tooltip(ui::tooltip(
+                                tr("Group selected blocks"),
+                                ui::shortcut_for(&super::groups::GroupSelection, cx),
+                            ))
+                            .child(icon(IconName::Board, ui.text_muted).size(px(12.)))
+                            .when(!compact_dock, |b| b.child(tr("Group")))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.group_selection(window, cx);
+                            })),
                     )
                     .child(div().w(px(1.)).h(px(16.)).bg(ui.divider))
                     .child(

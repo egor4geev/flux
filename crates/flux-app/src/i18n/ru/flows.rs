@@ -849,6 +849,18 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Back to the new workflow's chat",
         "Вернуться к чату нового сценария",
     ),
+    // --- Canvas groups (0.8.0-beta.3) ---
+    ("Block group", "Группа"),
+    ("Group title", "Название группы"),
+    ("Group", "Сгруппировать"),
+    ("Group selected blocks", "Сгруппировать выбранные блоки"),
+    ("Ungroup", "Разгруппировать"),
+    ("Select group blocks", "Выделить блоки группы"),
+    ("New group", "Новая группа"),
+    ("Cyan", "Голубой"),
+    ("Green", "Зелёный"),
+    ("Yellow", "Жёлтый"),
+    ("Gray", "Серый"),
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[
@@ -881,5 +893,10 @@ pub(super) const PLURALS: &[(&str, [&str; 3])] = &[
             "Сценарий · {n} строки JSON",
             "Сценарий · {n} строк JSON",
         ],
+    ),
+    // Canvas groups (0.8.0-beta.3)
+    (
+        "{n} block selected",
+        ["Выбран {n} блок", "Выбрано {n} блока", "Выбрано {n} блоков"],
     ),
 ];

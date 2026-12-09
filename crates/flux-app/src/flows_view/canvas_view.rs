@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use flux_flow::{
     AgentSelection, AgentStepSession, ApprovalMode, EdgeId, Flow, FlowId, FlowScope, Node, NodeId,
-    NodeKind, PausePolicy, SandboxProfile, ZoneTone,
+    NodeKind, PausePolicy, SandboxProfile, Zone, ZoneTone,
 };
 use gpui::{
     AnyElement, App, Bounds, BoxShadow, Context, Corners, Div, FontWeight, Hsla, IntoElement,
@@ -28,9 +28,10 @@ use super::geometry::{
     PORT_ROW_GAP, PORT_ROW_H, PORT_TOP_PAD, PortTone, Pt, Rect, WireCubic, can_connect,
     input_port_world, node_output_ports, output_port_world, resolved_node_height,
 };
+use super::groups::zone_title_size;
 use super::{
-    CanvasInteraction, FlowsView, NodeDrag, NodeTraceBadge, ResolvedTrace, WireDraw,
-    format_duration_ms, plugin_short_name, port_label_for_node, trigger_label,
+    CanvasInteraction, FlowsView, NodeTraceBadge, ResolvedTrace, WireDraw, format_duration_ms,
+    plugin_short_name, port_label_for_node, trigger_label,
 };
 use crate::claude::{self, LimitLevel};
 use crate::flow_service::LiveNodeState;
@@ -186,7 +187,7 @@ fn port_tone_color(tone: PortTone, ui: UiColors) -> Hsla {
     }
 }
 
-fn zone_tone_color(tone: ZoneTone, ui: UiColors) -> Hsla {
+pub(super) fn zone_tone_color(tone: ZoneTone, ui: UiColors) -> Hsla {
     match tone {
         ZoneTone::Input => ui.cyan,
         ZoneTone::Autonomous => ui.success,
@@ -207,12 +208,18 @@ struct PaintedWire {
     hovered: bool,
 }
 
-/// Precomputed zone geometry for canvas painting.
+/// Precomputed zone geometry for canvas painting (`rect` on screen, `world` in the flow).
 #[derive(Clone)]
-struct PaintedZone {
-    rect: Rect,
-    color: Hsla,
-    title: String,
+pub(super) struct PaintedZone {
+    pub id: String,
+    pub rect: Rect,
+    pub world: Rect,
+    pub color: Hsla,
+    pub title: String,
+    pub selected: bool,
+    /// Screen x where the title strip starts: the frame's left edge, or further right when another
+    /// group's title already sits there (a group made inside a template group shares its top edge).
+    pub title_left: f32,
 }
 
 /// Live temporary Bezier wire painted while the user drags from an output port.
@@ -227,12 +234,41 @@ struct TempPaintedWire {
 impl FlowsView {
     /// Returns a node's effective world position, overlaying live drag offsets without disk I/O.
     pub(super) fn effective_node_pos(&self, node: &Node) -> Pt {
-        if let Some(CanvasInteraction::NodeDrag(drag)) = &self.interaction
-            && drag.node_id == node.id
-        {
-            return drag.current_pos;
+        let stored = Pt::new(node.position.x, node.position.y);
+        match &self.interaction {
+            Some(CanvasInteraction::NodeDrag(drag)) => {
+                if drag.node_id == node.id {
+                    return drag.current_pos;
+                }
+                if let Some((_, orig)) = drag.companions.iter().find(|(id, _)| id == &node.id) {
+                    return Pt::new(
+                        orig.x + drag.current_pos.x - drag.orig_pos.x,
+                        orig.y + drag.current_pos.y - drag.orig_pos.y,
+                    );
+                }
+                stored
+            }
+            Some(CanvasInteraction::ZoneDrag(drag)) if drag.members.contains(&node.id) => {
+                Pt::new(stored.x + drag.delta.x, stored.y + drag.delta.y)
+            }
+            _ => stored,
         }
-        Pt::new(node.position.x, node.position.y)
+    }
+
+    /// A group's world frame, overlaying a live drag or resize of it.
+    fn effective_zone_rect(&self, zone: &Zone) -> Rect {
+        match &self.interaction {
+            Some(CanvasInteraction::ZoneDrag(drag)) if drag.zone_id == zone.id => Rect::from_xywh(
+                zone.x + drag.delta.x,
+                zone.y + drag.delta.y,
+                zone.width,
+                zone.height,
+            ),
+            Some(CanvasInteraction::ZoneResize(resize)) if resize.zone_id == zone.id => {
+                Rect::from_xywh(zone.x, zone.y, resize.size.0, resize.size.1)
+            }
+            _ => Rect::from_xywh(zone.x, zone.y, zone.width, zone.height),
+        }
     }
 
     /// Renders the full-bleed interactive canvas layer (backdrop, zones, wires, nodes, empty card).
@@ -301,30 +337,30 @@ impl FlowsView {
             // Paint semantic zones, auto-expanding their bottom slightly if a live banner
             // (e.g. country pause or active chat strip) makes an enclosed node taller.
             for zone in &flow.zones {
-                let mut max_bottom = zone.y + zone.height;
+                let zr = self.effective_zone_rect(zone);
+                let mut max_bottom = zr.max_y;
                 for node in &flow.nodes {
                     let (nh, _, pos) = node_port_cache
                         .get(&node.id)
                         .map(|(h, _, p)| (*h, (), *p))
                         .unwrap_or((140.0, (), Pt::new(node.position.x, node.position.y)));
-                    let in_x =
-                        pos.x >= zone.x - 8.0 && pos.x + NODE_WIDTH <= zone.x + zone.width + 8.0;
-                    let in_y = pos.y >= zone.y - 8.0 && pos.y <= zone.y + zone.height + 8.0;
+                    let in_x = pos.x >= zr.min_x - 8.0 && pos.x + NODE_WIDTH <= zr.max_x + 8.0;
+                    let in_y = pos.y >= zr.min_y - 8.0 && pos.y <= zr.max_y + 8.0;
                     if in_x && in_y {
                         max_bottom = max_bottom.max(pos.y + nh + 22.0);
                     }
                 }
-                let rect = camera.world_rect_to_screen(Rect::from_xywh(
-                    zone.x,
-                    zone.y,
-                    zone.width,
-                    max_bottom - zone.y,
-                ));
+                let world = Rect::from_xywh(zr.min_x, zr.min_y, zr.width(), max_bottom - zr.min_y);
+                let rect = camera.world_rect_to_screen(world);
                 if rect.padded(24.0).intersects(vp_screen) {
                     zones_paint.push(PaintedZone {
+                        id: zone.id.clone(),
                         rect,
+                        world,
                         color: zone_tone_color(zone.tone, ui),
                         title: zone.title.clone(),
+                        selected: self.selected_zone.as_ref() == Some(&zone.id),
+                        title_left: rect.min_x,
                     });
                 }
             }
@@ -459,36 +495,31 @@ impl FlowsView {
             pulse_phase,
         );
 
-        let zone_labels: Vec<AnyElement> = zones_paint
+        // Title strips of larger groups first, so a group inside another draws its strip on top of
+        // its parent's; a title that would land on one already placed moves right past it.
+        let mut overlay_zones = zones_paint;
+        overlay_zones.sort_by(|a, b| {
+            let area = |zone: &PaintedZone| zone.world.width() * zone.world.height();
+            area(b).total_cmp(&area(a))
+        });
+        let mut placed_titles: Vec<Rect> = Vec::new();
+        for zone in &mut overlay_zones {
+            let (width, height) = zone_title_size(&zone.title, camera.zoom);
+            let mut title = Rect::from_xywh(zone.rect.min_x, zone.rect.min_y, width, height);
+            while let Some(taken) = placed_titles.iter().find(|taken| taken.intersects(title)) {
+                title = Rect::from_xywh(taken.max_x + 8.0, title.min_y, width, height);
+            }
+            zone.title_left = title.min_x.min(zone.rect.max_x - 24.0).max(zone.rect.min_x);
+            placed_titles.push(title);
+        }
+        let zone_labels: Vec<AnyElement> = overlay_zones
             .into_iter()
-            .map(|zone| {
-                let z = camera.zoom;
-                let font_px = (10.0 * z).clamp(7.0, 14.0);
-                let dot_px = (6.0 * z).clamp(4.0, 9.0);
-                div()
-                    .absolute()
-                    .left(px(zone.rect.min_x + 14.0 * z))
-                    .top(px(zone.rect.min_y + 10.0 * z))
-                    .flex()
-                    .items_center()
-                    .gap(px((6.0 * z).max(3.0)))
-                    .child(
-                        div()
-                            .flex_none()
-                            .size(px(dot_px))
-                            .rounded_full()
-                            .bg(zone.color),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(font_px))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(ui.dim)
-                            .child(zone.title.to_uppercase()),
-                    )
-                    .into_any_element()
-            })
+            .flat_map(|zone| self.render_zone_overlay(zone, ui, cx))
             .collect();
+        let marquee_rect = match &self.interaction {
+            Some(CanvasInteraction::Marquee(m)) => Some(m.rect()),
+            _ => None,
+        };
 
         // Update hovered wire action box so moving the pointer onto `+` or `×` never drops hover.
         // Static wire pills live below node cards; hovered wire pills + `+`/`×` render ABOVE cards
@@ -677,6 +708,10 @@ impl FlowsView {
             .when(is_dragging_wire, |el| el.cursor_crosshair())
             .when(!is_panning && !is_dragging_wire, |el| el.cursor_grab())
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_canvas_mouse_down))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(Self::on_canvas_right_mouse_down),
+            )
             .on_scroll_wheel(cx.listener(Self::on_canvas_wheel))
             .on_pinch(cx.listener(Self::on_canvas_pinch))
             // Layer 1: dot grid + dashed zones + gradient Bezier wires + temp drag wire + run pulse
@@ -688,6 +723,19 @@ impl FlowsView {
             .children(node_elements)
             // Layer 4: hovered wire label + `+` / `×` controls floating above cards
             .children(hovered_wire_pills)
+            // Layer 5: the ⇧-drag selection marquee
+            .children(marquee_rect.map(|r| {
+                div()
+                    .absolute()
+                    .left(px(r.min_x))
+                    .top(px(r.min_y))
+                    .w(px(r.width()))
+                    .h(px(r.height()))
+                    .rounded(px(RADIUS_SM))
+                    .border_1()
+                    .border_color(UiColors::tint(ui.accent, 0.7))
+                    .bg(UiColors::tint(ui.accent, 0.08))
+            }))
             // Empty canvas card when no flows exist or a flow has zero nodes
             .when(show_empty_card, |stage| {
                 stage.child(self.render_empty_canvas_card(flow.is_some(), metrics, style, ui, cx))
@@ -757,7 +805,7 @@ impl FlowsView {
         let radius = (12.0 * z).clamp(4.0, 18.0);
         let accent = node_accent_color(&node.kind, ui);
         let is_trigger = matches!(node.kind, NodeKind::Trigger(_));
-        let is_selected = self.selected_node.as_ref() == Some(&node.id);
+        let is_selected = self.is_node_selected(&node.id);
         let is_dragging_this = matches!(
             &self.interaction,
             Some(CanvasInteraction::NodeDrag(d)) if d.node_id == node.id && d.moved
@@ -1172,15 +1220,7 @@ impl FlowsView {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    window.focus(&this.focus_handle);
-                    this.interaction = Some(CanvasInteraction::NodeDrag(NodeDrag {
-                        node_id: node_id_drag.clone(),
-                        start_window: event.position,
-                        orig_pos: world_pos,
-                        current_pos: world_pos,
-                        moved: false,
-                    }));
-                    cx.notify();
+                    this.on_node_mouse_down(node_id_drag.clone(), world_pos, event, window, cx);
                 }),
             )
             .child(inner_card)
@@ -2196,6 +2236,16 @@ impl FlowsView {
         cx: &mut Context<Self>,
     ) {
         window.focus(&self.focus_handle);
+        self.commit_zone_rename(cx);
+        if event.modifiers.shift {
+            let vp = self.viewport_bounds.get();
+            let local = Pt::new(
+                f32::from(event.position.x - vp.origin.x),
+                f32::from(event.position.y - vp.origin.y),
+            );
+            self.start_marquee(local, cx);
+            return;
+        }
         self.interaction = Some(CanvasInteraction::Pan(super::PanDrag {
             start_window: event.position,
             orig_pan_x: self.camera.pan_x,
@@ -2223,6 +2273,11 @@ impl FlowsView {
             f32::from(event.position.x - vp.origin.x),
             f32::from(event.position.y - vp.origin.y),
         );
+
+        if self.update_zone_gesture(event.position) || self.update_marquee(local) {
+            cx.notify();
+            return;
+        }
 
         match &mut self.interaction {
             Some(CanvasInteraction::Pan(drag)) => {
@@ -2293,6 +2348,11 @@ impl FlowsView {
                 }
                 return;
             }
+            Some(
+                CanvasInteraction::ZoneDrag(_)
+                | CanvasInteraction::ZoneResize(_)
+                | CanvasInteraction::Marquee(_),
+            ) => return,
             None => {}
         }
 
@@ -2359,13 +2419,28 @@ impl FlowsView {
         };
         match interaction {
             CanvasInteraction::Pan(drag) => {
-                if !drag.moved && self.inspector_open {
-                    self.close_inspector_commit(cx);
+                if !drag.moved {
+                    self.selected_zone = None;
+                    if self.inspector_open {
+                        self.close_inspector_commit(cx);
+                    }
                 }
                 cx.notify();
             }
             CanvasInteraction::NodeDrag(drag) => {
-                if drag.moved {
+                if drag.moved && !drag.companions.is_empty() {
+                    let (dx, dy) = (
+                        drag.current_pos.x - drag.orig_pos.x,
+                        drag.current_pos.y - drag.orig_pos.y,
+                    );
+                    let mut moves = vec![(drag.node_id, drag.current_pos)];
+                    moves.extend(
+                        drag.companions
+                            .into_iter()
+                            .map(|(id, orig)| (id, Pt::new(orig.x + dx, orig.y + dy))),
+                    );
+                    self.commit_nodes_move(moves, cx);
+                } else if drag.moved {
                     self.commit_node_move(drag.node_id, drag.current_pos, cx);
                 } else {
                     self.select_node(drag.node_id, true, cx);
@@ -2380,6 +2455,9 @@ impl FlowsView {
                     cx.notify();
                 }
             }
+            CanvasInteraction::ZoneDrag(drag) => self.finish_zone_drag(drag, cx),
+            CanvasInteraction::ZoneResize(resize) => self.finish_zone_resize(resize, cx),
+            CanvasInteraction::Marquee(marquee) => self.finish_marquee(marquee, cx),
             CanvasInteraction::CatalogDrag(drag) => {
                 if !drag.moved {
                     self.spawn_catalog_item(&drag.item_id, None, None, cx);
@@ -2621,10 +2699,16 @@ fn paint_canvas_scene(
 
         let dash_on = (6.0 * camera.zoom).clamp(3.0, 10.0);
         let dash_off = (5.0 * camera.zoom).clamp(2.5, 8.0);
+        // A selected group gets a stronger accent border (`groups.rs`).
+        let (stroke_w, border) = if zone.selected {
+            (1.6, UiColors::tint(ui.accent, 0.9))
+        } else {
+            (1.0, UiColors::tint(zone.color, zone_border_alpha))
+        };
         if let Some(border_path) =
-            build_rounded_rect_stroke(zx, zy, zw, zh, zone_radius, 1.0, &[dash_on, dash_off])
+            build_rounded_rect_stroke(zx, zy, zw, zh, zone_radius, stroke_w, &[dash_on, dash_off])
         {
-            window.paint_path(border_path, UiColors::tint(zone.color, zone_border_alpha));
+            window.paint_path(border_path, border);
         }
     }
 

@@ -18,9 +18,11 @@ mod builder_fake;
 mod canvas_view;
 mod catalog;
 mod geometry;
+mod groups;
 mod inspector;
 mod list_menu;
 mod overlays;
+mod zones;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -113,6 +115,11 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("cmd-d", DuplicateSelected, Some("FlowsCanvas")),
             KeyBinding::new("cmd-backspace", list_menu::DeleteFlow, Some("FlowsCanvas")),
             KeyBinding::new("escape", Cancel, Some("FlowsCanvas")),
+            KeyBinding::new("cmd-a", groups::SelectAllNodes, Some("FlowsCanvas")),
+            KeyBinding::new("cmd-g", groups::GroupSelection, Some("FlowsCanvas")),
+            KeyBinding::new("cmd-shift-g", groups::Ungroup, Some("FlowsCanvas")),
+            KeyBinding::new("enter", groups::ConfirmZoneRename, Some("FlowsZoneRename")),
+            KeyBinding::new("escape", groups::CancelZoneRename, Some("FlowsZoneRename")),
             KeyBinding::new("escape", Cancel, Some("FlowsPicker")),
             KeyBinding::new("up", PickerUp, Some("FlowsPicker")),
             KeyBinding::new("down", PickerDown, Some("FlowsPicker")),
@@ -265,6 +272,9 @@ pub(super) enum CanvasInteraction {
     NodeDrag(NodeDrag),
     WireDraw(WireDraw),
     CatalogDrag(CatalogDrag),
+    ZoneDrag(groups::ZoneDrag),
+    ZoneResize(groups::ZoneResize),
+    Marquee(groups::Marquee),
 }
 
 /// Active canvas pan drag gesture state.
@@ -284,6 +294,8 @@ pub(super) struct NodeDrag {
     pub orig_pos: Pt,
     pub current_pos: Pt,
     pub moved: bool,
+    /// The other selected blocks moving along, with their positions at the start.
+    pub companions: Vec<(NodeId, Pt)>,
 }
 
 /// Active wire creation gesture dragged from an output port.
@@ -532,6 +544,14 @@ pub struct FlowsView {
     selected_flow: Option<FlowId>,
     loaded_flow: Option<FlowId>,
     selected_node: Option<NodeId>,
+    /// Several selected blocks (two or more; `selected_node` is then `None`), `groups.rs`.
+    multi_selection: Vec<NodeId>,
+    /// The selected group (`Flow.zones`), its title in edit, and where «New group» goes.
+    selected_zone: Option<String>,
+    renaming_zone: Option<String>,
+    zone_title_input: Entity<TextInput>,
+    zone_rename_focus_out: Option<Subscription>,
+    new_zone_point: Option<Pt>,
     loading_form: bool,
     dirty: bool,
     autonomy_revoked_notice: bool,
@@ -677,6 +697,7 @@ impl FlowsView {
     pub fn new(project_root: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
         let name_input = cx.new(|cx| TextInput::new(tr("Flow name"), cx));
         let node_title_input = cx.new(|cx| TextInput::new(tr("Block title"), cx));
+        let zone_title_input = cx.new(|cx| TextInput::new(tr("Group title"), cx).compact());
         let blocks_search_input = cx.new(|cx| TextInput::new(tr("Search blocks…"), cx));
         let picker_search_input = cx.new(|cx| TextInput::new(tr("Search blocks…"), cx));
         let ai_builder_input =
@@ -779,6 +800,12 @@ impl FlowsView {
             selected_flow: None,
             loaded_flow: None,
             selected_node: None,
+            multi_selection: Vec::new(),
+            selected_zone: None,
+            renaming_zone: None,
+            zone_title_input,
+            zone_rename_focus_out: None,
+            new_zone_point: None,
             loading_form: false,
             dirty: false,
             autonomy_revoked_notice: false,
@@ -913,6 +940,7 @@ impl FlowsView {
         let fixed_focused = [
             &self.name_input,
             &self.node_title_input,
+            &self.zone_title_input,
             &self.blocks_search_input,
             &self.picker_search_input,
             &self.ai_builder_input,
@@ -997,6 +1025,7 @@ impl FlowsView {
         self.selected_flow = Some(id.clone());
         self.loaded_flow = None;
         self.selected_node = None;
+        self.reset_canvas_selection();
         self.inspector_open = false;
         self.highlighted_run = None;
         self.dirty = false;
@@ -1400,6 +1429,7 @@ impl FlowsView {
                 self.inspector_open = false;
             }
         }
+        self.prune_canvas_selection(&updated, cx);
         cx.notify();
         true
     }
@@ -1505,6 +1535,7 @@ impl FlowsView {
                 self.inspector_open = false;
             }
         }
+        self.prune_canvas_selection(flow, cx);
         self.dirty = false;
     }
 
@@ -1814,6 +1845,7 @@ impl FlowsView {
             self.selected_flow = flows.first().map(|f| f.id.clone());
             self.loaded_flow = None;
             self.selected_node = None;
+            self.reset_canvas_selection();
             self.inspector_open = false;
             self.highlighted_run = None;
             self.dirty = false;
@@ -1883,6 +1915,7 @@ impl FlowsView {
         self.selected_flow = Some(id.clone());
         self.loaded_flow = None;
         self.selected_node = None;
+        self.reset_canvas_selection();
         self.inspector_open = false;
         self.highlighted_run = None;
         self.dirty = false;
@@ -1901,6 +1934,7 @@ impl FlowsView {
         }
         self.inspector_open = false;
         self.selected_node = None;
+        self.multi_selection.clear();
         cx.notify();
     }
 
@@ -1910,6 +1944,8 @@ impl FlowsView {
             self.save_current(false, cx);
         }
         self.selected_node = Some(id.clone());
+        self.multi_selection.clear();
+        self.selected_zone = None;
         self.leaving_inspector_node = Some(id.clone());
         if open_inspector {
             self.inspector_open = true;
@@ -1935,6 +1971,7 @@ impl FlowsView {
             self.save_current(false, cx);
         }
         self.selected_node = None;
+        self.multi_selection.clear();
         self.leaving_inspector_node = None;
         self.inspector_open = true;
         if let Some(flow) = self.current_flow(cx) {
@@ -3122,6 +3159,7 @@ impl FlowsView {
         self.selected_flow = Some(id);
         self.loaded_flow = None;
         self.selected_node = None;
+        self.reset_canvas_selection();
         self.inspector_open = false;
         self.highlighted_run = None;
         self.dirty = false;
@@ -3150,6 +3188,7 @@ impl FlowsView {
         self.selected_flow = Some(id);
         self.loaded_flow = None;
         self.selected_node = None;
+        self.reset_canvas_selection();
         self.inspector_open = false;
         self.highlighted_run = None;
         self.dirty = false;
@@ -3552,13 +3591,19 @@ impl Render for FlowsView {
                 }
             }))
             .on_action(cx.listener(|this, _: &DeleteSelected, window, cx| {
-                if !this.is_any_text_input_focused(window, cx)
-                    && let Some(nid) = this.selected_node.clone()
-                {
+                if this.is_any_text_input_focused(window, cx) {
+                    return;
+                }
+                if this.selected_zone.is_some() {
+                    this.ungroup(cx);
+                } else if this.multi_selection.len() >= 2 {
+                    this.delete_selected_nodes(cx);
+                } else if let Some(nid) = this.selected_node.clone() {
                     this.delete_node_by_id(nid, cx);
                 }
             }))
             .map(|root| Self::list_actions(root, cx))
+            .map(|root| Self::group_actions(root, cx))
             .on_action(cx.listener(|this, _: &DuplicateSelected, window, cx| {
                 if !this.is_any_text_input_focused(window, cx)
                     && let Some(nid) = this.selected_node.clone()
@@ -3576,6 +3621,8 @@ impl Render for FlowsView {
                 } else if this.interaction.is_some() {
                     this.interaction = None;
                     cx.notify();
+                } else if this.clear_canvas_selection(cx) {
+                    window.focus(&this.focus_handle);
                 } else if this.inspector_open {
                     this.close_inspector_commit(cx);
                     window.focus(&this.focus_handle);
