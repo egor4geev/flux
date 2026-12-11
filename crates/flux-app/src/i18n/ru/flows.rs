@@ -861,6 +861,31 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Green", "Зелёный"),
     ("Yellow", "Жёлтый"),
     ("Gray", "Серый"),
+    // Automations bound to chats (plugin API 0.9)
+    (
+        "This agent saves its conversations to disk — choose Claude for hidden chats.",
+        "Этот агент сохраняет переписку на диск — для скрытых чатов выберите Claude.",
+    ),
+    (
+        "This run is private — its data isn't shown.",
+        "Прогон приватный — его данные не показываются.",
+    ),
+    ("Private", "Приватный"),
+    ("Hidden chat", "Скрытый чат"),
+    ("Chat unavailable", "Чат недоступен"),
+    ("All available to agents", "Все доступные агентам"),
+    ("Choose a chat…", "Выбрать чат…"),
+    ("From trigger", "Из триггера"),
+    ("Search chats…", "Поиск чатов…"),
+    ("No matching chats.", "Нет подходящих чатов."),
+    (
+        "No chats — add a chat in {0}",
+        "Нет чатов — добавьте чат во {0}",
+    ),
+    (
+        "A hidden chat works after the hidden chats phrase is entered in {0} — until you quit Flux.",
+        "Скрытый чат работает после ввода фразы скрытых чатов во {0} — до выхода из Flux.",
+    ),
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[

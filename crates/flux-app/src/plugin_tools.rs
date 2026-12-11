@@ -18,7 +18,7 @@
 //! sessions', the newest [`KEPT_STEPS`] steps): a resumed session shows the same step lines.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -69,6 +69,11 @@ pub(crate) struct FlowToolFilter {
     pub allow_write_tools: bool,
     /// When tainted by foreign text, pin plugin reads to this exact `(plugin_id, origin_target)`.
     pub pinned_origin: Option<(String, String)>,
+    /// The targets the flow binds, by plugin (API 0.9): each call of a plugin's tool carries its
+    /// plugin's ones (`tools.call-grants`).
+    pub grants: BTreeMap<String, Vec<String>>,
+    /// A private step's session (API 0.9): how its tool steps look is never kept on disk.
+    pub private: bool,
 }
 
 /// Reply sent back to `flux-flow` when a direct `PluginAction` tool call finishes.
@@ -247,6 +252,13 @@ impl SessionTools {
             RouteTarget::Window { store }
         };
         let id = next_id();
+        if let Some(grants) = self
+            .flow_filter
+            .as_ref()
+            .and_then(|filter| filter.grants.get(&*tool.plugin))
+        {
+            flux_plugin::automation::set_call_grants(&tool.plugin, id, grants.clone());
+        }
         cx.default_global::<Calls>().0.insert(
             id,
             Route {
@@ -281,7 +293,13 @@ impl SessionTools {
         let pending = self.calls.remove(&call)?;
         if let Some(id) = &pending.tool_use_id {
             self.steps.insert(id.clone(), StepOutput::of(output));
-            kept::keep(id, output);
+            if !self
+                .flow_filter
+                .as_ref()
+                .is_some_and(|filter| filter.private)
+            {
+                kept::keep(id, output);
+            }
         }
         Some((pending.request, pending.card.is_some()))
     }
@@ -586,6 +604,7 @@ fn route_target(id: u64, cx: &App) -> Option<RouteTarget> {
 }
 
 fn forget_route(id: u64, cx: &mut App) -> Option<Route> {
+    flux_plugin::automation::clear_call_grants(id);
     if cx.has_global::<Calls>() {
         cx.global_mut::<Calls>().0.remove(&id)
     } else {
@@ -637,7 +656,7 @@ fn runs_plugin(store: &WeakEntity<PluginStore>, plugin: &str, cx: &App) -> bool 
 }
 
 /// The store of a window where the plugin runs, the active window first.
-fn window_running(plugin: &str, cx: &App) -> Option<WeakEntity<PluginStore>> {
+pub(crate) fn window_running(plugin: &str, cx: &App) -> Option<WeakEntity<PluginStore>> {
     cx.active_window()
         .into_iter()
         .chain(cx.windows())
@@ -647,11 +666,13 @@ fn window_running(plugin: &str, cx: &App) -> Option<WeakEntity<PluginStore>> {
         .find(|store| runs_plugin(store, plugin, cx))
 }
 
+/// `grants` — the targets the calling flow binds on this plugin (API 0.9, `tools.call-grants`).
 pub(crate) fn start_flow_call(
     plugin_id: &str,
     tool_name: &str,
     arguments: Value,
     auto_confirm: bool,
+    grants: Vec<String>,
     reply: Sender<FlowToolReply>,
     cx: &mut App,
 ) -> Result<u64, String> {
@@ -689,6 +710,7 @@ pub(crate) fn start_flow_call(
     };
     let foreign_text = spec.is_foreign_text();
     let id = next_id();
+    flux_plugin::automation::set_call_grants(plugin_id, id, grants);
     cx.default_global::<Calls>().0.insert(
         id,
         Route {
@@ -1284,6 +1306,8 @@ mod tests {
     #[test]
     fn flow_tool_filter_blocks_writes_broad_tools_and_wrong_targets() {
         let filter = FlowToolFilter {
+            private: false,
+            grants: Default::default(),
             allow_write_tools: false,
             pinned_origin: Some(("flux.fluxgram".into(), "acc1:42".into())),
         };

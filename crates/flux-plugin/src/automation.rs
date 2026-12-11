@@ -6,6 +6,11 @@
 //! - Plugins with the `automations` permission (e.g. `flux.remote`) watch and control automations
 //!   remotely ([`AutomationCall`], [`AutomationEvent`]): all mutating calls are post-only so a
 //!   plugin's thread can never deadlock with a flow calling back into a tool.
+//! - API 0.9 (automations bound to chats): an event has an [`EventScope`]; a plugin offers its
+//!   targets to the Automations window's pickers ([`targets_for`], [`subscribe_targets`]); the
+//!   app tells the plugin which targets the automation behind a tool call bound
+//!   ([`set_call_grants`]) and which private approvals it may resolve itself
+//!   ([`allow_private_approval`]). All three registries live in memory only.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -26,6 +31,10 @@ pub const MAX_LABEL_CHARS: usize = 200;
 const RATE_BUCKET_BURST: f64 = 30.0;
 /// Token bucket refill rate per plugin (events per second).
 const RATE_REFILL_PER_SEC: f64 = 5.0;
+/// The most targets a plugin offers to the pickers (`set-targets`); the rest are dropped.
+pub const MAX_TARGETS: usize = 2000;
+/// Maximum characters of a target's title and detail (longer ones are cut).
+pub const MAX_TARGET_TITLE_CHARS: usize = 200;
 
 /// Who authored the content carried by a trigger event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +42,18 @@ pub enum TriggerSource {
     Author,
     OtherPerson,
     System,
+}
+
+/// Which flows may receive an emitted event (API 0.9, `event-scope`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum EventScope {
+    /// Every flow listening to the trigger (`emit`).
+    #[default]
+    Open,
+    /// Only flows whose trigger filter names the event's target.
+    Bound,
+    /// As [`EventScope::Bound`], and the run is private.
+    Private,
 }
 
 /// A validated, sanitized trigger event emitted by a plugin.
@@ -52,6 +73,8 @@ pub struct EmittedTrigger {
     pub created_at_unix: u64,
     /// Set when the plugin exceeded its per-plugin rate limit; `flux-app` moves overflow to digest.
     pub rate_limited: bool,
+    /// Which flows may receive it (API 0.9); `Bound` and `Private` always carry `origin_target`.
+    pub scope: EventScope,
 }
 
 /// An active trigger subscription advertised to a plugin.
@@ -337,6 +360,205 @@ pub fn set_subscriptions(next: HashMap<String, Vec<TriggerSub>>) {
     }
 }
 
+// --- Targets offered to the pickers (`set-targets`, API 0.9) ---
+
+/// A target (a chat, a task) a plugin offers to the pickers of the Automations window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutomationTarget {
+    /// What a flow stores: the form the plugin's tools take and its triggers' `target-field` holds.
+    pub id: String,
+    pub title: String,
+    pub detail: Option<String>,
+    /// Its events reach flows that bind no target.
+    pub open: bool,
+    /// Binding it makes the flow private (FluxGram's hidden chat, offered only while shown).
+    pub private: bool,
+}
+
+#[derive(Default)]
+struct TargetRegistry {
+    /// By plugin: the instance that set them, and the targets.
+    by_plugin: HashMap<String, (u64, Vec<AutomationTarget>)>,
+    subscribers: Vec<futures::channel::mpsc::UnboundedSender<String>>,
+}
+
+fn target_registry() -> &'static Mutex<TargetRegistry> {
+    static REG: OnceLock<Mutex<TargetRegistry>> = OnceLock::new();
+    REG.get_or_init(|| Mutex::new(TargetRegistry::default()))
+}
+
+/// The instance's targets in the registry: dropped with the instance (the plugin stopped,
+/// reloaded, turned off), they go — unless another instance of the plugin set newer ones.
+pub(crate) struct OfferedTargets {
+    id: u64,
+    plugin: String,
+}
+
+impl Drop for OfferedTargets {
+    fn drop(&mut self) {
+        let mut reg = target_registry().lock().unwrap_or_else(|p| p.into_inner());
+        if reg
+            .by_plugin
+            .get(&self.plugin)
+            .is_some_and(|(owner, _)| *owner == self.id)
+        {
+            reg.by_plugin.remove(&self.plugin);
+            notify_targets(&mut reg, &self.plugin);
+        }
+    }
+}
+
+fn notify_targets(reg: &mut TargetRegistry, plugin: &str) {
+    reg.subscribers
+        .retain(|tx| tx.unbounded_send(plugin.to_string()).is_ok());
+}
+
+/// Replaces `plugin`'s targets (deduplicated by id, capped at [`MAX_TARGETS`], titles cut at
+/// [`MAX_TARGET_TITLE_CHARS`]; an empty or over-long id is dropped, never cut) and tells the
+/// subscribers. `guard` is the calling instance's slot: reused, or made on the first call.
+pub(crate) fn set_targets(
+    plugin: &str,
+    targets: Vec<AutomationTarget>,
+    guard: &mut Option<OfferedTargets>,
+) {
+    let mut seen = std::collections::HashSet::new();
+    let clean: Vec<AutomationTarget> = targets
+        .into_iter()
+        .filter(|t| {
+            let id = t.id.trim();
+            !id.is_empty() && id.chars().count() <= MAX_LABEL_CHARS && seen.insert(id.to_string())
+        })
+        .take(MAX_TARGETS)
+        .map(|t| AutomationTarget {
+            id: t.id.trim().to_string(),
+            title: cut_chars(&t.title, MAX_TARGET_TITLE_CHARS),
+            detail: t
+                .detail
+                .map(|d| cut_chars(&d, MAX_TARGET_TITLE_CHARS))
+                .filter(|d| !d.is_empty()),
+            open: t.open,
+            private: t.private,
+        })
+        .collect();
+    let id = guard
+        .get_or_insert_with(|| OfferedTargets {
+            id: NEXT_WATCHER.fetch_add(1, Ordering::Relaxed),
+            plugin: plugin.to_string(),
+        })
+        .id;
+    let mut reg = target_registry().lock().unwrap_or_else(|p| p.into_inner());
+    let changed = reg
+        .by_plugin
+        .get(plugin)
+        .is_none_or(|(_, old)| *old != clean);
+    reg.by_plugin.insert(plugin.to_string(), (id, clean));
+    if changed {
+        notify_targets(&mut reg, plugin);
+    }
+}
+
+fn cut_chars(text: &str, max_chars: usize) -> String {
+    text.trim().chars().take(max_chars).collect()
+}
+
+/// The targets `plugin` offers to the pickers right now (empty when it offers none or stopped).
+pub fn targets_for(plugin: &str) -> Vec<AutomationTarget> {
+    target_registry()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .by_plugin
+        .get(plugin)
+        .map(|(_, targets)| targets.clone())
+        .unwrap_or_default()
+}
+
+/// A stream of plugin ids whose offered targets changed (set, or gone with the instance).
+pub fn subscribe_targets() -> futures::channel::mpsc::UnboundedReceiver<String> {
+    let (tx, rx) = futures::channel::mpsc::unbounded();
+    target_registry()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .subscribers
+        .push(tx);
+    rx
+}
+
+// --- Grants of the automation behind a tool call (`tools.call-grants`, API 0.9) ---
+
+/// By call id: the plugin the call went to, and the targets its automation binds.
+type CallGrants = HashMap<u64, (String, Vec<String>)>;
+
+fn call_grant_registry() -> &'static Mutex<CallGrants> {
+    static REG: OnceLock<Mutex<CallGrants>> = OnceLock::new();
+    REG.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Records the targets the automation behind tool call `call` of `plugin` bound: set by the app
+/// before it sends `tool-called`, cleared with [`clear_call_grants`] when the call ends. No
+/// grants — nothing is kept.
+pub fn set_call_grants(plugin: &str, call: u64, grants: Vec<String>) {
+    let mut reg = call_grant_registry()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    if grants.is_empty() {
+        reg.remove(&call);
+    } else {
+        reg.insert(call, (plugin.to_string(), grants));
+    }
+}
+
+/// Forgets the grants of a call that ended (answered, cancelled, its plugin stopped).
+pub fn clear_call_grants(call: u64) {
+    call_grant_registry()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .remove(&call);
+}
+
+/// The grants of `plugin`'s call `call`; another plugin's call gives none.
+pub(crate) fn call_grants(plugin: &str, call: u64) -> Vec<String> {
+    call_grant_registry()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(&call)
+        .filter(|(owner, _)| owner == plugin)
+        .map(|(_, grants)| grants.clone())
+        .unwrap_or_default()
+}
+
+// --- Private approvals delivered to a plugin (API 0.9) ---
+
+fn private_approval_registry() -> &'static Mutex<HashMap<String, String>> {
+    static REG: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    REG.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Lets `plugin` resolve the private approval `approval_id` the app delivered to it, without the
+/// `automations` permission.
+pub fn allow_private_approval(plugin: &str, approval_id: &str) {
+    private_approval_registry()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert(approval_id.to_string(), plugin.to_string());
+}
+
+/// Forgets a private approval that was resolved or expired.
+pub fn forget_private_approval(approval_id: &str) {
+    private_approval_registry()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .remove(approval_id);
+}
+
+/// Whether `plugin` may resolve `approval_id` as a private approval delivered to it.
+pub fn may_resolve_private_approval(plugin: &str, approval_id: &str) -> bool {
+    private_approval_registry()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(approval_id)
+        .is_some_and(|owner| owner == plugin)
+}
+
 // --- Per-plugin token-bucket rate limiter ---
 
 struct Bucket {
@@ -377,7 +599,8 @@ pub(crate) fn to_wit_sub(sub: TriggerSub) -> wit::TriggerSubscription {
     }
 }
 
-pub(crate) fn to_wit_approval(item: ApprovalItem) -> wit::ApprovalItem {
+/// An approval as the plugin API's `approval-item` (for `Event::FlowApproval`).
+pub fn to_wit_approval(item: ApprovalItem) -> wit::ApprovalItem {
     wit::ApprovalItem {
         id: item.id,
         flow_id: item.flow_id,

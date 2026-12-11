@@ -175,6 +175,10 @@ pub struct SessionStartOptions {
     /// Instructions appended to the agent's system prompt (never shown as a message): Claude —
     /// `--append-system-prompt-file`, ACP — `session/new` `_meta` (new sessions only).
     pub system_prompt_append: Option<String>,
+    /// Save nothing of the conversation to disk (an automation's private step): Claude —
+    /// `--no-session-persistence`. Only for a factory whose
+    /// [`AgentFactory::supports_ephemeral_sessions`]; others refuse to start.
+    pub ephemeral: bool,
 }
 
 /// Protocol-agnostic events streamed from an [`AgentConnection`] to the session model and host.
@@ -461,6 +465,12 @@ pub trait AgentFactory: Send + Sync {
     /// Claude's `--session-id <uuid>` so remote plugins can address the session before turn 1).
     fn new_session_id(&self) -> Option<String> {
         None
+    }
+
+    /// Whether a session can run without saving its conversation to disk
+    /// ([`SessionStartOptions::ephemeral`]).
+    fn supports_ephemeral_sessions(&self) -> bool {
+        false
     }
 
     /// Preferred shell executable for `!` commands run in this agent's sessions (`None` uses the

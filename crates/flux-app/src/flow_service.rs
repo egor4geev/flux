@@ -4,6 +4,13 @@
 //! the GPUI thread, mirrors host state (`ReadyAgents`, `LatestLimits`, `RegionGuard`, `Settings`,
 //! plugin manifests) without blocking background threads, synchronizes active trigger subscriptions
 //! to plugins, and handles API 0.8 `automation` plugin calls.
+//!
+//! API 0.9 (automations bound to chats): a flow's bindings are the grants of its plugin tool calls
+//! ([`flow_grants`]); a private run's approvals never reach the Pulse or remote watchers — each is
+//! delivered to its plugin ([`FlowsModel::sync_private_approvals`]); a private agent step runs in a
+//! fresh session that saves nothing and is shut down after it; the plugins' targets for the
+//! pickers are read with [`FlowsModel::plugin_targets`], their changes bump
+//! [`FlowsModel::targets_gen`].
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
@@ -18,15 +25,16 @@ use flux_agent::{
 };
 use flux_flow::{
     AgentRunRequest, AgentRunResult, ApprovalMode, ApprovalResolution, ApprovalSummary,
-    DigestReason, DryRunOptions, DryRunReport, EdgeId, EngineConfig, EngineSnapshot, EventSource,
-    Flow, FlowEngine, FlowId, FlowNotification, FlowService, FlowStorage, NodeId, NodeKind,
-    NotificationKind as FlowNoticeKind, PauseReason, ProjectGroup, RegionVerdict, RunId,
+    DigestReason, DryRunOptions, DryRunReport, EdgeId, EngineConfig, EngineSnapshot, EventScope,
+    EventSource, Flow, FlowEngine, FlowId, FlowNotification, FlowService, FlowStorage, NodeId,
+    NodeKind, NotificationKind as FlowNoticeKind, PauseReason, ProjectGroup, RegionVerdict, RunId,
     RunIoSnapshot, RunLogEntry, RunStatus, TraceEvent, TriggerEvent,
 };
+use flux_plugin::api::events::Event as PluginEvent;
 use flux_plugin::automation::{
     self as plugin_auto, ApprovalAction, ApprovalItem, AutomationCall, AutomationEvent,
-    AutomationReply, DigestItem, EmittedTrigger, EngineStatus, FlowInfo, FlowNotice,
-    NoticeKind as PluginNoticeKind, TriggerSource, TriggerSub,
+    AutomationReply, AutomationTarget, DigestItem, EmittedTrigger, EngineStatus, FlowInfo,
+    FlowNotice, NoticeKind as PluginNoticeKind, TriggerSource, TriggerSub,
 };
 use flux_plugin::claude_remote::AwakeMode;
 use flux_plugin::registry::PluginEntry;
@@ -103,6 +111,8 @@ struct ActiveAgentRun {
     flow_id: FlowId,
     node_id: NodeId,
     agent_id: String,
+    /// A private step (API 0.9): its session is never kept for «Chat ↗» or reuse.
+    private: bool,
     session: Entity<ClaudeSession>,
     branches: Vec<String>,
     max_turns: u32,
@@ -148,11 +158,23 @@ pub(crate) struct FlowsModel {
     completed_sessions: VecDeque<((String, String), Entity<ClaudeSession>)>,
     /// Currently executing agent turns keyed by `RunId`.
     active_agent_runs: HashMap<RunId, ActiveAgentRun>,
+    /// Private runs' pending approvals by id (API 0.9): the plugin each goes to, and whether it
+    /// got it.
+    private_approvals: HashMap<String, PrivateApproval>,
+    /// Bumped whenever a plugin's targets for the pickers change (API 0.9).
+    targets_gen: u64,
+    _targets_pump: Task<()>,
     _ui_pump: Task<()>,
     _trace_pump: Option<Task<()>>,
     _startup: Option<Task<()>>,
     _observers: Vec<Subscription>,
     _quit: Subscription,
+}
+
+/// A private run's approval on its way to its plugin.
+struct PrivateApproval {
+    plugin: String,
+    delivered: bool,
 }
 
 impl FlowsModel {
@@ -166,6 +188,7 @@ impl FlowsModel {
             flows: Vec::new(),
             project_groups: Vec::new(),
             pending_approvals: Vec::new(),
+            private_approvals: Vec::new(),
             paused_queue: Vec::new(),
             digest: Vec::new(),
         }
@@ -190,6 +213,18 @@ impl FlowsModel {
 
     pub fn recent_runs(&self) -> &[RunLogEntry] {
         &self.recent_runs
+    }
+
+    /// The targets (chats, tasks) `plugin_id` offers to the pickers right now (API 0.9); private
+    /// ones only while the plugin shows them. In memory only.
+    pub fn plugin_targets(&self, plugin_id: &str) -> Vec<AutomationTarget> {
+        plugin_auto::targets_for(plugin_id)
+    }
+
+    /// Changes whenever a plugin's targets for the pickers change: observers of the model are
+    /// notified at the same time.
+    pub fn targets_gen(&self) -> u64 {
+        self.targets_gen
     }
 
     pub fn last_dry_run(&self, flow_id: &FlowId) -> Option<&DryRunReport> {
@@ -246,7 +281,8 @@ impl FlowsModel {
         let (working, label, session_id) = compute_session_activity(active.session.read(cx));
         Some(ActiveNodeActivity {
             agent_id: active.agent_id.clone(),
-            session_id,
+            // A private step's chat is never offered.
+            session_id: session_id.filter(|_| !active.private),
             label,
             working,
         })
@@ -268,10 +304,12 @@ impl FlowsModel {
 
     // --- Mutations called by Automations UI and plugin API ---
 
-    pub fn save_flow(&mut self, flow: Flow, cx: &mut Context<Self>) {
+    pub fn save_flow(&mut self, mut flow: Flow, cx: &mut Context<Self>) {
         let Some(tx) = self.mutation_tx.clone() else {
             return;
         };
+        let existing = self.snapshot.flows.iter().find(|f| f.id == flow.id);
+        keep_private_targets(existing, &mut flow, cx);
         if let Some(existing) = self.snapshot.flows.iter_mut().find(|f| f.id == flow.id) {
             *existing = flow.clone();
         } else {
@@ -579,7 +617,84 @@ impl FlowsModel {
         self.snapshot = snapshot;
         sync_plugin_subscriptions(&subs, cx);
         plugin_auto::broadcast(AutomationEvent::Changed);
+        self.sync_private_approvals(cx);
         cx.notify();
+    }
+
+    /// Delivers private runs' approvals to their plugins and tells them of the ones that are gone
+    /// (resolved, expired, their run cancelled), by the engine's current snapshot.
+    fn sync_private_approvals(&mut self, cx: &mut Context<Self>) {
+        let current: Vec<ApprovalSummary> = self.snapshot.private_approvals.clone();
+        let gone: Vec<String> = self
+            .private_approvals
+            .keys()
+            .filter(|id| !current.iter().any(|a| &a.approval_id == *id))
+            .cloned()
+            .collect();
+        for id in gone {
+            if let Some(approval) = self.private_approvals.remove(&id) {
+                plugin_auto::forget_private_approval(&id);
+                if approval.delivered {
+                    send_to_plugin(&approval.plugin, PluginEvent::FlowApprovalResolved(id), cx);
+                }
+            }
+        }
+        for approval in &current {
+            let delivered = self
+                .private_approvals
+                .get(&approval.approval_id)
+                .is_some_and(|a| a.delivered);
+            if !delivered {
+                self.deliver_private_approval(approval, cx);
+            }
+        }
+    }
+
+    /// Hands a private approval to its plugin (API 0.9 or later): the service, or a window's
+    /// instance when it has none. Not running — it waits for the next sync or the service's start.
+    fn deliver_private_approval(&mut self, approval: &ApprovalSummary, cx: &mut Context<Self>) {
+        let Some(plugin) = approval.plugin_id.clone() else {
+            return;
+        };
+        let item = to_plugin_approval(approval, &self.snapshot);
+        let delivered = plugin_takes_private_approvals(&plugin, cx)
+            && send_to_plugin(
+                &plugin,
+                PluginEvent::FlowApproval(plugin_auto::to_wit_approval(item)),
+                cx,
+            );
+        if delivered {
+            plugin_auto::allow_private_approval(&plugin, &approval.approval_id);
+        }
+        self.private_approvals.insert(
+            approval.approval_id.clone(),
+            PrivateApproval { plugin, delivered },
+        );
+    }
+
+    /// A plugin's service (re)started: it gets its pending private approvals again.
+    fn redeliver_private_approvals(&mut self, plugin: &str, cx: &mut Context<Self>) {
+        let pending: Vec<ApprovalSummary> = self
+            .snapshot
+            .private_approvals
+            .iter()
+            .filter(|a| a.plugin_id.as_deref() == Some(plugin))
+            .cloned()
+            .collect();
+        for approval in &pending {
+            self.deliver_private_approval(approval, cx);
+        }
+    }
+
+    /// The grants of `flow_id`'s calls of `plugin_id`'s tools: the targets the flow binds by the
+    /// plugin's triggers' `target-field`s and its action blocks' target argument.
+    fn flow_grants_for(&self, flow_id: &FlowId, plugin_id: &str, cx: &App) -> Vec<String> {
+        self.snapshot
+            .flows
+            .iter()
+            .find(|f| &f.id == flow_id)
+            .and_then(|flow| flow_grants(flow, cx).remove(plugin_id))
+            .unwrap_or_default()
     }
 
     fn on_trace_event(&mut self, event: TraceEvent, cx: &mut Context<Self>) {
@@ -701,7 +816,8 @@ impl FlowsModel {
                         self.run_io_cache.pop_front();
                     }
                 }
-                if !dry_run {
+                // A private approval goes to its plugin only (`sync_private_approvals`).
+                if !dry_run && !approval.private {
                     let item = to_plugin_approval(approval, &self.snapshot);
                     plugin_auto::broadcast(AutomationEvent::Approval(item));
                 }
@@ -731,7 +847,9 @@ impl FlowsModel {
                         trace.status = Some(RunStatus::Rejected);
                     }
                 }
-                plugin_auto::broadcast(AutomationEvent::ApprovalResolved(approval_id.clone()));
+                if !self.private_approvals.contains_key(approval_id) {
+                    plugin_auto::broadcast(AutomationEvent::ApprovalResolved(approval_id.clone()));
+                }
             }
             TraceEvent::KillSwitchChanged { active } => {
                 if *active {
@@ -803,6 +921,7 @@ impl FlowsModel {
             }
             _ => {}
         }
+        self.sync_private_approvals(cx);
         cx.notify();
     }
 
@@ -991,6 +1110,7 @@ impl FlowsModel {
                 }
             }
             HostUiCommand::StartPluginTool {
+                flow_id,
                 plugin_id,
                 tool_name,
                 arguments,
@@ -998,11 +1118,13 @@ impl FlowsModel {
                 started,
                 outcome,
             } => {
+                let grants = self.flow_grants_for(&flow_id, &plugin_id, cx);
                 let res = crate::plugin_tools::start_flow_call(
                     &plugin_id,
                     &tool_name,
                     arguments,
                     auto_confirm,
+                    grants,
                     outcome,
                     cx,
                 );
@@ -1031,6 +1153,17 @@ impl FlowsModel {
             let _ = reply.send(Err(format!("Unknown agent \"{agent_id}\".")));
             return;
         };
+        // A private step saves nothing of its conversation: an agent that can't do that fails it.
+        // The reason names no chat, so the window shows it too.
+        if request.private && !factory.supports_ephemeral_sessions() {
+            let error =
+                tr("This agent saves its conversations to disk — choose Claude for hidden chats.")
+                    .to_string();
+            self.last_error = Some(error.clone());
+            let _ = reply.send(Err(error));
+            cx.notify();
+            return;
+        }
 
         let is_read_only = !request.policy.allow_file_edits
             && !request.policy.allow_shell_writes
@@ -1065,11 +1198,24 @@ impl FlowsModel {
             worktree_root,
             allow_git_push: request.policy.allow_git_push,
             protected_branches: request.policy.protected_branches.clone(),
+            grants: self
+                .snapshot
+                .flows
+                .iter()
+                .find(|f| f.id == request.flow_id)
+                .map(|flow| flow_grants(flow, cx))
+                .unwrap_or_default(),
+            private: request.private,
         };
 
         // Try reusing an existing live flow session ONLY when `cwd`, `mode_id`, and CLI-level
         // sandbox/taint restrictions match (and no active run is currently driving that session).
-        let reused = request.resume_session_id.as_deref().and_then(|sid| {
+        // A private step never reuses one.
+        let resume_session_id = request
+            .resume_session_id
+            .clone()
+            .filter(|_| !request.private);
+        let reused = resume_session_id.as_deref().and_then(|sid| {
             let key = (agent_id.clone(), sid.to_string());
             let existing = self.live_sessions.get(&key).cloned()?;
             let busy = self
@@ -1123,8 +1269,9 @@ impl FlowsModel {
                 );
                 let mut options = SessionStartOptions {
                     cwd: cwd.clone(),
-                    session_id: request.resume_session_id.clone(),
-                    resume: request.resume_session_id.is_some(),
+                    session_id: resume_session_id.clone(),
+                    resume: resume_session_id.is_some(),
+                    ephemeral: request.private,
                     model: step.model,
                     effort: step.effort,
                     mode: Some(mode_id),
@@ -1155,6 +1302,7 @@ impl FlowsModel {
         let run_id = request.run_id.clone();
         let run_id_sub = run_id.clone();
         let agent_id_sub = agent_id.clone();
+        let private = request.private;
         let sub = cx.subscribe(&session, move |this, session, event, cx| {
             this.on_flow_session_event(&run_id_sub, &agent_id_sub, session, event, cx);
         });
@@ -1167,6 +1315,7 @@ impl FlowsModel {
                 flow_id: request.flow_id.clone(),
                 node_id: request.node_id.clone(),
                 agent_id: agent_id.clone(),
+                private,
                 session: session.clone(),
                 branches: request.branches,
                 max_turns: request.max_turns,
@@ -1175,7 +1324,7 @@ impl FlowsModel {
                 _sub: sub,
             },
         );
-        if let Some(sid) = session.read(cx).cli_id().map(str::to_string) {
+        if !private && let Some(sid) = session.read(cx).cli_id().map(str::to_string) {
             self.live_sessions.insert((agent_id, sid), session.clone());
         }
 
@@ -1200,9 +1349,25 @@ impl FlowsModel {
         event: &SessionEvent,
         cx: &mut Context<Self>,
     ) {
-        if let Some(sid) = session.read(cx).cli_id().map(str::to_string) {
+        // A private step's session is the run's alone: never kept for reuse or «Chat ↗», shut
+        // down as soon as its turn ends.
+        let private = self
+            .active_agent_runs
+            .get(run_id)
+            .is_some_and(|run| run.private);
+        if !private && let Some(sid) = session.read(cx).cli_id().map(str::to_string) {
             self.live_sessions
                 .insert((agent_id.to_string(), sid), session.clone());
+        }
+        let private_done = private
+            && matches!(
+                event,
+                SessionEvent::TurnFinished { .. } | SessionEvent::Exited | SessionEvent::Unsent(_)
+            );
+        if private_done {
+            // After the step's result is read below.
+            let session = session.clone();
+            cx.defer(move |cx| session.update(cx, |s, _| s.shutdown()));
         }
         match event {
             SessionEvent::Changed => {
@@ -1216,7 +1381,12 @@ impl FlowsModel {
                 if let Some((rounds, limit)) = exceeded
                     && let Some(mut active) = self.active_agent_runs.remove(run_id)
                 {
-                    session.update(cx, |s, cx| s.interrupt(cx));
+                    session.update(cx, |s, cx| {
+                        s.interrupt(cx);
+                        if active.private {
+                            s.shutdown();
+                        }
+                    });
                     if let Some(reply) = active.reply.take() {
                         let _ = reply.send(Err(format!(
                             "Agent exceeded maximum turns limit ({rounds} > {limit})."
@@ -1332,7 +1502,12 @@ impl FlowsModel {
 
     fn cancel_agent_run(&mut self, run_id: &RunId, cx: &mut Context<Self>) {
         if let Some(mut active) = self.active_agent_runs.remove(run_id) {
-            active.session.update(cx, |s, cx| s.interrupt(cx));
+            active.session.update(cx, |s, cx| {
+                s.interrupt(cx);
+                if active.private {
+                    s.shutdown();
+                }
+            });
             if let Some(reply) = active.reply.take() {
                 let _ = reply.send(Err("Automation run cancelled.".into()));
             }
@@ -1406,7 +1581,13 @@ impl FlowsModel {
         reply: Option<Sender<AutomationReply>>,
         cx: &mut Context<Self>,
     ) {
-        let is_control_call = !matches!(call, AutomationCall::Emit(_));
+        // A private approval delivered to the plugin is its own to resolve (API 0.9).
+        let own_private_approval = matches!(
+            &call,
+            AutomationCall::ResolveApproval { approval_id, .. }
+                if plugin_auto::may_resolve_private_approval(plugin, approval_id)
+        );
+        let is_control_call = !matches!(call, AutomationCall::Emit(_)) && !own_private_approval;
         if is_control_call && !plugin_has_automations_permission(plugin, cx) {
             if let Some(reply) = reply {
                 let _ = reply.send(AutomationReply::Failed(format!(
@@ -1516,6 +1697,21 @@ pub(crate) fn init(cx: &mut App) {
             async {}
         });
 
+        let mut target_changes = plugin_auto::subscribe_targets();
+        let targets_pump = cx.spawn(async move |this, cx| {
+            while target_changes.next().await.is_some() {
+                let alive = this
+                    .update(cx, |this, cx| {
+                        this.targets_gen = this.targets_gen.wrapping_add(1);
+                        cx.notify();
+                    })
+                    .is_ok();
+                if !alive {
+                    break;
+                }
+            }
+        });
+
         let mut model = FlowsModel {
             service: None,
             mirrors: mirrors.clone(),
@@ -1537,6 +1733,9 @@ pub(crate) fn init(cx: &mut App) {
             live_sessions: HashMap::new(),
             completed_sessions: VecDeque::new(),
             active_agent_runs: HashMap::new(),
+            private_approvals: HashMap::new(),
+            targets_gen: 0,
+            _targets_pump: targets_pump,
             _ui_pump: ui_pump,
             _trace_pump: None,
             _startup: None,
@@ -1850,6 +2049,117 @@ fn to_flow_event(trigger: EmittedTrigger) -> TriggerEvent {
         origin_target: trigger.origin_target,
         label: trigger.label,
         payload: trigger.payload,
+        scope: match trigger.scope {
+            plugin_auto::EventScope::Open => EventScope::Open,
+            plugin_auto::EventScope::Bound => EventScope::Bound,
+            plugin_auto::EventScope::Private => EventScope::Private,
+        },
+    }
+}
+
+/// The targets `flow` binds, by plugin (API 0.9): the grants of its tool calls. A plugin's
+/// trigger target fields come from its manifest (`target-field`), running or not.
+pub(crate) fn flow_grants(
+    flow: &Flow,
+    cx: &App,
+) -> std::collections::BTreeMap<String, Vec<String>> {
+    let mut plugins: Vec<&str> = flow
+        .nodes
+        .iter()
+        .filter_map(|node| match &node.kind {
+            NodeKind::Trigger(cfg) => Some(cfg.plugin_id.as_str()),
+            NodeKind::PluginAction(cfg) => Some(cfg.plugin_id.as_str()),
+            _ => None,
+        })
+        .collect();
+    plugins.sort_unstable();
+    plugins.dedup();
+    let mut grants = std::collections::BTreeMap::new();
+    for plugin in plugins {
+        let fields: Vec<String> = plugin_entry(plugin, cx)
+            .map(|entry| {
+                entry
+                    .manifest
+                    .triggers
+                    .iter()
+                    .filter_map(|t| t.target_field.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
+        let bound = flow.bound_targets(plugin, &fields);
+        if !bound.is_empty() {
+            grants.insert(plugin.to_string(), bound);
+        }
+    }
+    grants
+}
+
+/// Settles `flow.private_targets` (and so `flow.private`) when it is saved (API 0.9): the ids the
+/// window marked, plus the saved version's (an edit or the builder's rewrite never drops privacy by
+/// leaving the list out), plus every bound target its plugin offers as private right now — then
+/// only those still bound somewhere in the flow are kept.
+fn keep_private_targets(existing: Option<&Flow>, flow: &mut Flow, cx: &App) {
+    let offered_private: Vec<String> = flow_grants(flow, cx)
+        .iter()
+        .flat_map(|(plugin, targets)| {
+            plugin_auto::targets_for(plugin)
+                .into_iter()
+                .filter(|t| t.private && targets.contains(&t.id))
+                .map(|t| t.id)
+        })
+        .collect();
+    merge_private_targets(existing, flow, offered_private);
+}
+
+/// [`keep_private_targets`] without the plugins: `offered_private` are the bound ids their
+/// plugins offer as private.
+fn merge_private_targets(existing: Option<&Flow>, flow: &mut Flow, offered_private: Vec<String>) {
+    let saved = existing
+        .map(|old| old.private_targets.clone())
+        .unwrap_or_default();
+    for id in saved.into_iter().chain(offered_private) {
+        if !flow.private_targets.contains(&id) {
+            flow.private_targets.push(id);
+        }
+    }
+    flow.sync_private_targets();
+}
+
+/// A plugin's entry: its running service's, else a window's.
+fn plugin_entry(plugin: &str, cx: &App) -> Option<Arc<PluginEntry>> {
+    crate::plugin_services::service_entry(plugin, cx).or_else(|| {
+        crate::plugin_tools::window_running(plugin, cx)
+            .and_then(|store| store.upgrade())
+            .and_then(|store| store.read(cx).plugin(plugin).map(|p| p.entry.clone()))
+    })
+}
+
+/// Whether the running plugin is built for API 0.9 or later: older ones can't resolve a private
+/// approval.
+fn plugin_takes_private_approvals(plugin: &str, cx: &App) -> bool {
+    plugin_entry(plugin, cx).is_some_and(|entry| entry.manifest.supports_chat_automations())
+}
+
+/// Sends an event to the plugin's service, or to a window's instance when it has none.
+fn send_to_plugin(plugin: &str, event: PluginEvent, cx: &App) -> bool {
+    if crate::plugin_services::send_to(plugin, event.clone(), cx) {
+        return true;
+    }
+    let Some(store) = crate::plugin_tools::window_running(plugin, cx).and_then(|s| s.upgrade())
+    else {
+        return false;
+    };
+    store.read(cx).send_to(plugin, event);
+    true
+}
+
+/// A plugin's service started (again): it gets the private approvals that wait for it.
+pub(crate) fn service_started(plugin: &str, cx: &mut App) {
+    if let Some(model) = global(cx) {
+        model.update(cx, |model, cx| {
+            model.redeliver_private_approvals(plugin, cx)
+        });
     }
 }
 
@@ -2074,5 +2384,57 @@ fn map_notice_kind(kind: FlowNoticeKind) -> PluginNoticeKind {
         FlowNoticeKind::KillSwitch => PluginNoticeKind::KillSwitch,
         FlowNoticeKind::FlowError => PluginNoticeKind::RunFailed,
         FlowNoticeKind::FlowInfo => PluginNoticeKind::Resumed,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn flow(chat_filter: &[&str], action_chat: &str) -> Flow {
+        serde_json::from_value(serde_json::json!({
+            "id": "f",
+            "name": "f",
+            "nodes": [
+                { "id": "t", "title": "t", "kind": { "type": "trigger",
+                    "plugin_id": "flux.fluxgram", "trigger_id": "new-message",
+                    "settings": { "filter": { "chat": chat_filter } } } },
+                { "id": "a", "title": "a", "kind": { "type": "plugin_action",
+                    "plugin_id": "flux.fluxgram", "tool_name": "send_message",
+                    "arguments_template": { "chat": action_chat, "text": "hi" },
+                    "write": true, "target_arg_field": "chat" } }
+            ]
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn private_targets_survive_a_rewrite_that_still_binds_them() {
+        let mut saved = flow(&["hidden:a"], "{{trigger.chat}}");
+        saved.private_targets = vec!["hidden:a".into()];
+        saved.private = true;
+
+        // The builder's rewrite leaves the list out but still binds the handle.
+        let mut rewrite = flow(&["hidden:a", "1:-100"], "{{trigger.chat}}");
+        merge_private_targets(Some(&saved), &mut rewrite, Vec::new());
+        assert_eq!(rewrite.private_targets, ["hidden:a"]);
+        assert!(rewrite.private);
+
+        // Unbound everywhere: the flow is no longer private.
+        let mut unbound = flow(&["1:-100"], "{{trigger.chat}}");
+        merge_private_targets(Some(&saved), &mut unbound, Vec::new());
+        assert!(unbound.private_targets.is_empty());
+        assert!(!unbound.private);
+
+        // Still bound by an action's literal target only.
+        let mut by_action = flow(&["1:-100"], "hidden:a");
+        merge_private_targets(Some(&saved), &mut by_action, Vec::new());
+        assert!(by_action.private);
+
+        // A bound target its plugin offers as private makes a new flow private.
+        let mut fresh = flow(&["hidden:b"], "{{trigger.chat}}");
+        merge_private_targets(None, &mut fresh, vec!["hidden:b".into()]);
+        assert_eq!(fresh.private_targets, ["hidden:b"]);
+        assert!(fresh.private);
     }
 }

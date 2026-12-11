@@ -169,6 +169,12 @@ impl AgentFactory for ClaudeFactory {
         Some(crate::process::new_uuid())
     }
 
+    /// `--no-session-persistence` skips the transcript; Flux's automation sessions also turn
+    /// auto-memory off (`CLAUDE_CODE_DISABLE_AUTO_MEMORY`), so nothing of the conversation stays.
+    fn supports_ephemeral_sessions(&self) -> bool {
+        true
+    }
+
     fn shell_program(&self) -> Option<String> {
         Some(crate::shell::user_shell())
     }
@@ -316,6 +322,7 @@ impl AgentFactory for ClaudeFactory {
             builtin_tools: options.builtin_tools,
             disallowed_tools: options.disallowed_tools,
             append_system_prompt_file,
+            no_session_persistence: options.ephemeral,
         };
         let (process, proc_events) = Process::spawn(&cli, &launch)
             .map_err(|err| AgentError::Other(format!("{}: {err}", cli.path.display())))?;

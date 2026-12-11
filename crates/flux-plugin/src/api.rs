@@ -1,11 +1,12 @@
-//! The types of the plugin API, generated from `wit/v0.8/flux-plugin.wit` (the current version):
+//! The types of the plugin API, generated from `wit/v0.9/flux-plugin.wit` (the current version):
 //! the window builds and reads them (a view, a notification, an event) without knowing about
 //! WebAssembly. Plugins built for an older version are answered by the same code
-//! (`wit/v0.2`, `wit/v0.3`, `wit/v0.5`, `wit/v0.6`, `wit/v0.7`) through conversions to these types.
+//! (`wit/v0.2`, `wit/v0.3`, `wit/v0.5`, `wit/v0.6`, `wit/v0.7`, `wit/v0.8`) through conversions to
+//! these types.
 
 pub(crate) mod bindings {
     wasmtime::component::bindgen!({
-        path: "wit/v0.8",
+        path: "wit/v0.9",
         world: "plugin",
         additional_derives: [PartialEq],
     });

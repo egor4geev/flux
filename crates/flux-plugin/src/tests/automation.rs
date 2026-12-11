@@ -1,5 +1,6 @@
 //! API 0.8 automations tests: manifest triggers, source clamping, service-only emit enforcement,
-//! subscriptions, remote watch/post-only control, and service-role tools.
+//! subscriptions, remote watch/post-only control, and service-role tools; API 0.9: scoped emits,
+//! targets for the pickers, a call's grants and private approvals.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -12,7 +13,7 @@ use crate::api::events::Event;
 use crate::api::tools::{ConfirmChoice, ToolCall};
 use crate::automation::{
     self, ApprovalAction, ApprovalItem, AutomationCall, AutomationEvent, AutomationReply,
-    EngineStatus, TriggerSource, TriggerSub,
+    EngineStatus, EventScope, TriggerSource, TriggerSub,
 };
 use crate::log::PluginLog;
 use crate::runtime::{HostCall, Instance, InstanceConfig, InstanceRole, MessageKind};
@@ -24,7 +25,7 @@ fn automation_emit_clamps_source_enforces_service_and_delivers_subscriptions() {
     };
     let entry = plugin_folder(
         "test.auto",
-        "0.8",
+        "0.9",
         wasm,
         "project = \"none\"\nautomations = true",
         &[
@@ -169,7 +170,7 @@ fn service_plugin_rejects_window_emit_and_handles_service_tools() {
     let manifest = r#"id = "test.svcauto"
 name = "SvcAuto"
 version = "0.1.0"
-api = "0.8"
+api = "0.9"
 wasm = "probe.wasm"
 service = true
 
@@ -249,5 +250,127 @@ target-arg = "chat"
             assert_eq!(output.text, "sent: from flow");
         }
         other => panic!("expected ToolRespond from service, got {other:?}"),
+    }
+}
+
+#[test]
+fn api_09_scoped_emits_targets_grants_and_private_approvals() {
+    let Some(wasm) = probe_wasm() else {
+        return;
+    };
+    let entry = plugin_folder(
+        "test.auto09",
+        "0.9",
+        wasm,
+        "project = \"none\"",
+        &[
+            "auto:emit-private",
+            "auto:emit-bound-untargeted",
+            "auto:targets",
+            "auto:resolve-private",
+        ],
+        r#"
+[[triggers]]
+id = "new-message"
+title = "New Message"
+target-field = "chat"
+target-title = "Chat"
+
+[[tools]]
+name = "grants"
+title = "Grants"
+description = "Answers with the call's grants."
+target-arg = "chat"
+"#,
+    );
+    let mut probe = start(entry, None, Map::new());
+
+    // A private event carries its scope and target.
+    probe.instance.run_command("auto:emit-private", palette());
+    match probe.next() {
+        MessageKind::Call(HostCall::Automation {
+            call: AutomationCall::Emit(ev),
+            ..
+        }) => {
+            assert_eq!(ev.scope, EventScope::Private);
+            assert_eq!(ev.origin_target.as_deref(), Some("hidden:abc"));
+            assert_eq!(ev.label, "Hidden chat");
+        }
+        other => panic!("expected Automation::Emit, got {other:?}"),
+    }
+    assert_eq!(probe.notification(), "emitted");
+
+    // A bound event must name its target.
+    probe
+        .instance
+        .run_command("auto:emit-bound-untargeted", palette());
+    assert!(probe.notification().contains("needs its origin-target"));
+
+    // Targets land in the registry and the subscribers hear of it.
+    let mut changes = automation::subscribe_targets();
+    probe.instance.run_command("auto:targets", palette());
+    assert_eq!(probe.notification(), "targets-set");
+    let targets = automation::targets_for("test.auto09");
+    assert_eq!(targets.len(), 2);
+    assert!(targets[0].open && !targets[0].private);
+    assert!(targets[1].private);
+    let mut heard = false;
+    while let Ok(plugin) = changes.try_recv() {
+        heard |= plugin == "test.auto09";
+    }
+    assert!(heard);
+
+    // A call's grants, only for this plugin's call.
+    automation::set_call_grants("test.auto09", 9001, vec!["hidden:abc".into(), "1:7".into()]);
+    probe.instance.send_event(Event::ToolCalled(ToolCall {
+        id: 9001,
+        tool: "grants".into(),
+        arguments: "{}".into(),
+    }));
+    match probe.next() {
+        MessageKind::Call(HostCall::ToolRespond { call, output }) => {
+            assert_eq!(call, 9001);
+            assert_eq!(output.text, "hidden:abc,1:7");
+        }
+        other => panic!("expected ToolRespond, got {other:?}"),
+    }
+    automation::clear_call_grants(9001);
+
+    // Without the automations permission, only a private approval delivered to the plugin
+    // resolves.
+    probe
+        .instance
+        .run_command("auto:resolve-private", palette());
+    assert!(probe.notification().contains("automations = true"));
+    automation::allow_private_approval("test.auto09", "appr-p");
+    probe
+        .instance
+        .run_command("auto:resolve-private", palette());
+    match probe.next() {
+        MessageKind::Call(HostCall::Automation {
+            call:
+                AutomationCall::ResolveApproval {
+                    approval_id,
+                    action,
+                },
+            ..
+        }) => {
+            assert_eq!(approval_id, "appr-p");
+            assert_eq!(action, ApprovalAction::Reject);
+        }
+        other => panic!("expected Automation::ResolveApproval, got {other:?}"),
+    }
+    assert_eq!(probe.notification(), "resolved-posted");
+    automation::forget_private_approval("appr-p");
+
+    // The targets go with the instance (its thread ends after the drop).
+    drop(probe);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !automation::targets_for("test.auto09").is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "targets outlived the instance"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }

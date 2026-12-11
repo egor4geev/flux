@@ -289,7 +289,9 @@ impl FlowsView {
         );
 
         let body = match &node.kind {
-            NodeKind::Trigger(cfg) => body.child(self.render_trigger_inspector(cfg, ui, cx)),
+            NodeKind::Trigger(cfg) => body
+                .children(self.render_trigger_target_section(flow, &cfg.plugin_id, ui, cx))
+                .child(self.render_trigger_inspector(cfg, ui, cx)),
             NodeKind::Guard(_) => body.child(self.render_guard_inspector(flow, ui, cx)),
             NodeKind::QuotaRouter(_) => body.child(self.render_quota_inspector(ui, cx)),
             NodeKind::Agent(_) => body.child(self.render_agent_inspector(flow, ui, cx)),
@@ -300,6 +302,7 @@ impl FlowsView {
                 .when(cfg.write, |b| {
                     b.child(self.render_approval_trust_section(autonomy_valid, ui, cx))
                 })
+                .children(self.render_action_target_section(flow, cfg, ui, cx))
                 .child(self.render_plugin_action_inspector(flow, cfg, ui, cx)),
             NodeKind::FluxOp(op) => body.child(self.render_flux_op_inspector(flow, op, ui, cx)),
         };
@@ -1801,6 +1804,9 @@ impl FlowsView {
         let raw_invalid =
             !raw_text.trim().is_empty() && serde_json::from_str::<Value>(raw_text.trim()).is_err();
         let vars = flow_template_vars(flow);
+        // The target argument has its own picker above.
+        let target_arg =
+            super::catalog::tool_target_arg(&cfg.plugin_id, &cfg.tool_name, cx).map(|t| t.field);
 
         insp_section(ui)
             .child(
@@ -1831,17 +1837,23 @@ impl FlowsView {
             ))
             .child(readonly_kv(tr("Tool"), &cfg.tool_name, ui))
             .when(!raw_mode, |sec| {
-                sec.children(self.action_params.iter().enumerate().map(|(i, param)| {
-                    render_param_field(
-                        ("act-param", i),
-                        param,
-                        ui,
-                        cx.listener(move |this, _, _, cx| {
-                            this.action_last_focused_param = Some(i);
-                            cx.notify();
+                sec.children(
+                    self.action_params
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, param)| target_arg.as_deref() != Some(param.name.as_str()))
+                        .map(|(i, param)| {
+                            render_param_field(
+                                ("act-param", i),
+                                param,
+                                ui,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.action_last_focused_param = Some(i);
+                                    cx.notify();
+                                }),
+                            )
                         }),
-                    )
-                }))
+                )
             })
             .when(raw_mode, |sec| {
                 sec.child(insp_field(
@@ -2194,6 +2206,16 @@ impl FlowsView {
         ui: UiColors,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
+        if self.run_is_private(flow, trace, cx) {
+            return body.child(
+                insp_section(ui).child(
+                    div()
+                        .text_size(px(theme::TEXT_SM))
+                        .text_color(ui.text_muted)
+                        .child(tr("This run is private — its data isn't shown.")),
+                ),
+            );
+        }
         let step_io = self.step_io_for_node(flow, node, trace, cx);
 
         let Some(record) = step_io else {
@@ -2318,6 +2340,24 @@ impl FlowsView {
                         }),
                     )),
             )
+        })
+    }
+
+    /// The inspected run is private (plugin API 0.9): a private flow's, or a run Flux recorded as
+    /// private — its steps keep no data to show.
+    fn run_is_private(&self, flow: &Flow, trace: Option<&ResolvedTrace>, cx: &App) -> bool {
+        if flow.private {
+            return true;
+        }
+        let Some(model) = self.model(cx) else {
+            return false;
+        };
+        let m = model.read(cx);
+        trace.and_then(|t| t.run_id.as_ref()).is_some_and(|run_id| {
+            m.run_io_for(run_id).is_some_and(|io| io.private)
+                || m.recent_runs()
+                    .iter()
+                    .any(|r| &r.run_id == run_id && r.private)
         })
     }
 

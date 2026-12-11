@@ -580,6 +580,8 @@ impl TestRig {
 
 fn base_flow(id: &str, scope: FlowScope, nodes: Vec<Node>, edges: Vec<Edge>) -> Flow {
     Flow {
+        private: false,
+        private_targets: Vec::new(),
         schema_version: 1,
         id: FlowId::from(id),
         name: id.into(),
@@ -609,6 +611,7 @@ fn edge(id: &str, from: &str, from_port: &str, to: &str) -> Edge {
 
 fn telegram_event(id: &str, at: u64, chat: &str, text: &str) -> TriggerEvent {
     TriggerEvent {
+        scope: Default::default(),
         event_id: id.into(),
         plugin_id: "flux.fluxgram".into(),
         trigger_id: "new_message".into(),
@@ -627,6 +630,7 @@ fn telegram_event(id: &str, at: u64, chat: &str, text: &str) -> TriggerEvent {
 
 fn tracker_event(id: &str, at: u64, key: &str, queue: &str, source: EventSource) -> TriggerEvent {
     TriggerEvent {
+        scope: Default::default(),
         event_id: id.into(),
         plugin_id: "flux.yandex".into(),
         trigger_id: "summoned".into(),
@@ -1269,6 +1273,7 @@ fn pause_queue_coalesces_expires_chats_drops_timers_and_drains_without_bursting_
         ));
 
         let rt = engine.ingest_event(TriggerEvent {
+            scope: Default::default(),
             event_id: "tick-1".into(),
             plugin_id: TIMER_PLUGIN_ID.into(),
             trigger_id: TIMER_INTERVAL_TRIGGER.into(),
@@ -3931,4 +3936,257 @@ fn run_log_keeps_each_agent_step_session_and_its_folder() {
         "sess-2"
     );
     assert!(run.agent_step(&NodeId::from("ap")).is_none());
+}
+
+// ---------------------------------------------------------------------------
+// Plugin API 0.9: scoped events, private runs, grants
+// ---------------------------------------------------------------------------
+
+fn bound_tg_trigger(id: &str, chats: &[&str], policy: PausePolicy) -> Node {
+    let mut node = tg_trigger(id, policy);
+    if let NodeKind::Trigger(cfg) = &mut node.kind {
+        cfg.settings = json!({ "filter": { "chat_id": chats } });
+    }
+    node
+}
+
+fn scoped(mut event: TriggerEvent, scope: EventScope) -> TriggerEvent {
+    event.scope = scope;
+    event
+}
+
+fn reached(outcomes: &[(FlowId, IngestOutcome)]) -> Vec<String> {
+    let mut ids: Vec<String> = outcomes.iter().map(|(id, _)| id.0.clone()).collect();
+    ids.sort();
+    ids
+}
+
+#[test]
+fn scoped_events_reach_only_flows_that_bind_their_target() {
+    let rig = TestRig::new(500_000);
+    let engine = rig.open_engine();
+    let agent = || {
+        agent_node(
+            "ag",
+            AgentSelection::Specific {
+                agent_id: "gemini".into(),
+            },
+            SandboxProfile::ReadOnly,
+            false,
+        )
+    };
+    engine
+        .save_flow(base_flow(
+            "open",
+            FlowScope::Global,
+            vec![tg_trigger("t1", PausePolicy::QueueAndRun), agent()],
+            vec![edge("e1", "t1", "out", "ag")],
+        ))
+        .unwrap();
+    engine
+        .save_flow(base_flow(
+            "bound",
+            FlowScope::Global,
+            vec![
+                bound_tg_trigger("t1", &["tg-2", "hidden:x"], PausePolicy::QueueAndRun),
+                agent(),
+            ],
+            vec![edge("e1", "t1", "out", "ag")],
+        ))
+        .unwrap();
+
+    // Open events: every listening flow whose filter passes.
+    let now = 500_000;
+    let open_1 = engine.ingest_event(telegram_event("o1", now, "tg-1", "hi"));
+    assert_eq!(reached(&open_1), ["open"]);
+    let open_2 = engine.ingest_event(telegram_event("o2", now, "tg-2", "hi"));
+    assert_eq!(reached(&open_2), ["bound", "open"]);
+
+    // Bound and private events: only the flow that names the target.
+    let bound_2 = engine.ingest_event(scoped(
+        telegram_event("b2", now, "tg-2", "hi"),
+        EventScope::Bound,
+    ));
+    assert_eq!(reached(&bound_2), ["bound"]);
+    let bound_1 = engine.ingest_event(scoped(
+        telegram_event("b1", now, "tg-1", "hi"),
+        EventScope::Bound,
+    ));
+    assert!(bound_1.is_empty());
+    let private = engine.ingest_event(scoped(
+        telegram_event("p1", now, "hidden:x", "hi"),
+        EventScope::Private,
+    ));
+    assert_eq!(reached(&private), ["bound"]);
+}
+
+#[test]
+fn private_runs_keep_no_data_no_digest_no_notifications_and_route_approvals() {
+    let rig = TestRig::new(600_000);
+    let secret_msg = "HIDDEN_CHAT_SECRET_MESSAGE";
+    let secret_draft = "HIDDEN_CHAT_SECRET_DRAFT";
+    rig.runner.set_hook(move |request| {
+        Ok(AgentRunResult {
+            session_id: "private-sess".into(),
+            text: secret_draft.into(),
+            structured: Value::Null,
+            chosen_branch: None,
+            turns_used: 1,
+            changed_files: Vec::new(),
+            read_foreign_text: false,
+            sent_outbound_write: false,
+            cwd: request.project_path.clone(),
+        })
+    });
+    let mut agent = agent_node(
+        "ag",
+        AgentSelection::Specific {
+            agent_id: "gemini".into(),
+        },
+        SandboxProfile::ReadOnly,
+        false,
+    );
+    if let NodeKind::Agent(cfg) = &mut agent.kind {
+        cfg.reuse_session = true;
+    }
+    let flow = base_flow(
+        "hidden",
+        FlowScope::Global,
+        vec![
+            bound_tg_trigger(
+                "t1",
+                &["hidden:x"],
+                PausePolicy::WaitUntilStaleThenDigest {
+                    max_wait_secs: 1800,
+                },
+            ),
+            agent,
+            send_tg_node("send", ApprovalMode::RequireApproval),
+        ],
+        vec![
+            edge("e1", "t1", "out", "ag"),
+            edge("e2", "ag", "done", "send"),
+        ],
+    );
+
+    let engine = rig.open_engine();
+    engine.save_flow(flow.clone()).unwrap();
+    let outcomes = engine.ingest_event(scoped(
+        telegram_event("p1", 600_000, "hidden:x", secret_msg),
+        EventScope::Private,
+    ));
+    let IngestOutcome::Started(run_id) = &outcomes[0].1 else {
+        panic!("expected Started, got {outcomes:?}");
+    };
+
+    // The agent step is private: a fresh session, closed after the step.
+    {
+        let calls = rig.runner.calls.lock().unwrap();
+        assert!(calls[0].private);
+        assert_eq!(calls[0].resume_session_id, None);
+    }
+    assert!(
+        rig.runner
+            .closed_sessions
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(_, s)| s == "private-sess")
+    );
+
+    // The approval is private: not in the Pulse's list, routed to the action's plugin, and no
+    // notification at all.
+    let snap = engine.snapshot();
+    assert!(snap.pending_approvals.is_empty());
+    assert_eq!(snap.private_approvals.len(), 1);
+    let approval = snap.private_approvals[0].clone();
+    assert!(approval.private);
+    assert_eq!(approval.plugin_id.as_deref(), Some("flux.fluxgram"));
+    assert_eq!(rig.notifier.count(), 0);
+
+    // No step data on the Data tab.
+    let io = engine.run_io(run_id).unwrap();
+    assert!(io.private);
+    assert!(!io.steps.is_empty());
+    assert!(
+        io.steps
+            .iter()
+            .all(|s| s.input.is_null() && s.output.is_null())
+    );
+
+    // Nothing of it on disk: a restart forgets the private approval.
+    for entry in fs::read_dir(rig.dir.path()).unwrap().filter_map(Result::ok) {
+        if entry.path().is_file() {
+            let bytes = fs::read(entry.path()).unwrap();
+            for secret in [secret_msg, secret_draft] {
+                assert!(
+                    !bytes.windows(secret.len()).any(|w| w == secret.as_bytes()),
+                    "{secret} leaked in {}",
+                    entry.path().display()
+                );
+            }
+        }
+    }
+    let restarted = rig.open_engine();
+    assert!(restarted.snapshot().private_approvals.is_empty());
+    drop(restarted);
+
+    // Resolving it ends the run with a generic, session-free journal entry.
+    let status = engine
+        .resolve_approval(&approval.approval_id, ApprovalResolution::Reject)
+        .unwrap();
+    assert_eq!(status, RunStatus::Rejected);
+    let entry = engine
+        .run_log(10)
+        .unwrap()
+        .into_iter()
+        .find(|e| &e.run_id == run_id)
+        .unwrap();
+    assert!(entry.private);
+    assert_eq!(entry.summary, "hidden:x");
+    assert_eq!(entry.status, RunStatus::Rejected);
+    assert!(entry.session_id.is_none() && entry.agent_steps.is_empty());
+
+    // A stale private event is dropped, never digested.
+    let stale = engine.ingest_event(scoped(
+        telegram_event("p-stale", 600_000 - 3600, "hidden:x", secret_msg),
+        EventScope::Private,
+    ));
+    assert!(matches!(stale[0].1, IngestOutcome::Skipped { .. }));
+
+    // An expired private approval ends its run without a digest entry either.
+    let again = engine.ingest_event(scoped(
+        telegram_event("p2", 600_000, "hidden:x", secret_msg),
+        EventScope::Private,
+    ));
+    assert!(matches!(again[0].1, IngestOutcome::Started(_)));
+    assert_eq!(engine.snapshot().private_approvals.len(), 1);
+    rig.clock.advance(4000);
+    assert_eq!(engine.sweep_expired_approvals(), 1);
+    let snap = engine.snapshot();
+    assert!(snap.private_approvals.is_empty());
+    assert!(snap.digest.is_empty());
+    assert_eq!(rig.notifier.count(), 0);
+
+    // A flow bound to a private target makes even an open event's run private.
+    let mut private_flow = flow;
+    private_flow.id = FlowId::from("hidden-flow");
+    private_flow.private = true;
+    if let NodeKind::Trigger(cfg) = &mut private_flow.nodes[0].kind {
+        cfg.settings = Value::Null;
+    }
+    engine.save_flow(private_flow).unwrap();
+    let open = engine.ingest_event(telegram_event("o-1", 604_000, "tg-9", secret_msg));
+    let (_, IngestOutcome::Started(open_run)) = open
+        .iter()
+        .find(|(id, _)| id.as_str() == "hidden-flow")
+        .unwrap()
+    else {
+        panic!("expected the private flow to start");
+    };
+    assert!(engine.run_io(open_run).unwrap().private);
+    assert_eq!(engine.snapshot().private_approvals.len(), 1);
+    assert_eq!(rig.notifier.count(), 0);
+    let raw_log = fs::read_to_string(engine.storage().run_log_path()).unwrap();
+    assert!(!raw_log.contains(secret_msg) && !raw_log.contains(secret_draft));
 }

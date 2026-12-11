@@ -1132,6 +1132,8 @@ mod tests {
             }
         }
         let flow = Flow {
+            private: false,
+            private_targets: Vec::new(),
             schema_version: FLOW_SCHEMA_VERSION,
             id: FlowId::from("perf-50"),
             name: "Perf 50".into(),
@@ -1185,6 +1187,8 @@ mod tests {
 
     fn test_flow(nodes: Vec<Node>, edges: Vec<Edge>) -> Flow {
         Flow {
+            private: false,
+            private_targets: Vec::new(),
             schema_version: FLOW_SCHEMA_VERSION,
             id: FlowId::from("edit-test"),
             name: "Edit Test".into(),

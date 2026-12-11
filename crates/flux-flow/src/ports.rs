@@ -160,6 +160,10 @@ pub struct AgentRunRequest {
     pub branches: Vec<String>,
     /// Cooperative cancellation flag set on kill switch or shutdown.
     pub cancel: Arc<AtomicBool>,
+    /// A private run's step (plugin API 0.9): a fresh session that saves nothing to disk, shut
+    /// down when the step ends and never offered as the run's chat; an agent that can't run
+    /// without saving its conversation fails the step.
+    pub private: bool,
 }
 
 /// Result returned by [`AgentRunner::run`].

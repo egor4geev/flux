@@ -6,6 +6,10 @@
 //! API 0.8 allows `InstanceRole::Service` instances to respond/confirm when Flux explicitly routes
 //! a `tool-called` to the service (only for plugins built for API 0.8+). Older plugins only ever
 //! receive `tool-called` in window instances.
+//!
+//! API 0.9: `call-grants` reads the targets the automation behind a call bound — the app records
+//! them before it sends `tool-called` ([`crate::automation::set_call_grants`]); answered at once,
+//! without a round trip to the app.
 
 use crate::api::bindings::flux::plugin::tools;
 use crate::api::events::Event;
@@ -32,6 +36,10 @@ impl tools::Host for State {
             card: Box::new(card),
         });
         Ok(())
+    }
+
+    fn call_grants(&mut self, call: u64) -> Vec<String> {
+        crate::automation::call_grants(&self.host.id, call)
     }
 }
 

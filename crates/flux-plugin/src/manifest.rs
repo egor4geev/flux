@@ -177,6 +177,12 @@ pub struct TriggerSpec {
     pub settings_schema: Option<String>,
     /// Optional JSON schema file in the plugin's folder describing emitted payload fields.
     pub payload_schema: Option<String>,
+    /// The payload field that holds the event's target, the same value as its `origin-target`
+    /// (API 0.9): `"chat"`. Flux's picker binds a flow to chosen targets by writing
+    /// `settings.filter[<target-field>]`.
+    pub target_field: Option<String>,
+    /// The picker's label (API 0.9, translated by the plugin's locales): "Chat".
+    pub target_title: Option<String>,
 }
 
 /// An action at a Claude session in the pult (API 0.6, `[[claude-actions]]`).
@@ -945,6 +951,12 @@ impl Manifest {
         self.service && api_at_least(&self.api, 0, 8)
     }
 
+    /// Whether the plugin is built for automations bound to its targets (API 0.9+): it may get
+    /// private approvals (`flow-approval`) and resolve them itself.
+    pub fn supports_chat_automations(&self) -> bool {
+        api_at_least(&self.api, 0, 9)
+    }
+
     /// The plugin adds something without code: languages, servers, themes or icons.
     pub fn has_contributions(&self) -> bool {
         !self.languages.is_empty()
@@ -1428,6 +1440,7 @@ impl RawManifest {
         check_api_06(&self)?;
         check_api_07(&self)?;
         check_api_08(&self)?;
+        check_api_09(&self)?;
         let permissions = self.permissions.check()?;
         let settings = self
             .settings
@@ -1735,6 +1748,34 @@ fn check_api_08(raw: &RawManifest) -> Result<(), ManifestError> {
         }
         if let Some(schema) = &trigger.payload_schema {
             check_relative("triggers", schema)?;
+        }
+    }
+    Ok(())
+}
+
+/// The keys of API 0.9: `target-field` and `target-title` on `[[triggers]]` need `api = "0.9"` or
+/// later.
+fn check_api_09(raw: &RawManifest) -> Result<(), ManifestError> {
+    let new = api_at_least(&raw.api, 0, 9);
+    for trigger in &raw.triggers {
+        for (key, value) in [
+            ("target-field", &trigger.target_field),
+            ("target-title", &trigger.target_title),
+        ] {
+            let Some(value) = value else {
+                continue;
+            };
+            if !new {
+                return Err(ManifestError(format!(
+                    "triggers.{key} needs api = \"0.9\" or later"
+                )));
+            }
+            if value.trim().is_empty() {
+                return Err(ManifestError(format!(
+                    "trigger \"{}\": {key} is empty",
+                    trigger.id
+                )));
+            }
         }
     }
     Ok(())
@@ -3185,5 +3226,34 @@ type = "agent"
         let old = text.replace("api = \"0.7\"", "api = \"0.6\"");
         let err = Manifest::parse(&old).unwrap_err().0;
         assert!(err.contains("0.7"), "{err}");
+    }
+
+    #[test]
+    fn api_09_reads_a_triggers_target_field_and_title() {
+        let text = r#"
+id = "test.chats"
+name = "Chats"
+version = "0.1.0"
+api = "0.9"
+wasm = "plugin.wasm"
+service = true
+
+[[triggers]]
+id = "new-message"
+title = "New message"
+target-field = "chat"
+target-title = "Chat"
+"#;
+        let manifest = Manifest::parse(text).unwrap();
+        let trigger = manifest.trigger("new-message").unwrap();
+        assert_eq!(trigger.target_field.as_deref(), Some("chat"));
+        assert_eq!(trigger.target_title.as_deref(), Some("Chat"));
+
+        let old = text.replace("api = \"0.9\"", "api = \"0.8\"");
+        let err = Manifest::parse(&old).unwrap_err().0;
+        assert_eq!(err, "triggers.target-field needs api = \"0.9\" or later");
+        let empty = text.replace("target-field = \"chat\"", "target-field = \" \"");
+        let err = Manifest::parse(&empty).unwrap_err().0;
+        assert_eq!(err, "trigger \"new-message\": target-field is empty");
     }
 }

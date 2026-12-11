@@ -721,6 +721,8 @@ mod tests {
         };
         state.pending_approvals.push(PendingApproval {
             summary: ApprovalSummary {
+                private: false,
+                plugin_id: None,
                 approval_id: "appr-1".into(),
                 run_id: RunId::new("run-1"),
                 flow_id: FlowId::from("tg"),
@@ -805,6 +807,7 @@ mod tests {
         let storage = FlowStorage::new(dir.path().to_path_buf());
 
         let old = RunLogEntry {
+            private: false,
             run_id: RunId::new("r-old"),
             flow_id: FlowId::from("tg"),
             event_id: "e1".into(),
@@ -821,6 +824,7 @@ mod tests {
         };
         let fresh_ts = 100 + RUN_LOG_RETENTION_SECS + 500;
         let fresh = RunLogEntry {
+            private: false,
             run_id: RunId::new("r-fresh"),
             flow_id: FlowId::from("tg"),
             event_id: "e2".into(),
@@ -855,6 +859,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let storage = FlowStorage::new(dir.path().to_path_buf());
         let flow = Flow {
+            private: false,
+            private_targets: Vec::new(),
             schema_version: FLOW_SCHEMA_VERSION,
             id: FlowId::from("demo"),
             name: "Demo".into(),

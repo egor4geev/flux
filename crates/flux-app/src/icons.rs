@@ -111,6 +111,7 @@ icons! {
     GitLog => "git-log",
     Globe => "globe",
     Hash => "hash",
+    Hidden => "hidden",
     History => "history",
     Info => "info",
     Keyboard => "keyboard",

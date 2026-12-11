@@ -48,6 +48,20 @@ pub enum EventSource {
     System,
 }
 
+/// Which flows an event may reach (plugin API 0.9, `event-scope`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EventScope {
+    /// Every enabled flow listening to the trigger (and passing its settings filter).
+    #[default]
+    Open,
+    /// Only flows whose trigger `settings.filter` names the event's `origin_target`.
+    Bound,
+    /// As [`EventScope::Bound`], and the run is private: no step data, no digest, no
+    /// notifications, approvals go to the plugin instead of the Pulse.
+    Private,
+}
+
 /// An external or internal event fed into the flow engine.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TriggerEvent {
@@ -77,6 +91,9 @@ pub struct TriggerEvent {
     /// Structured event payload (kept encrypted when persisted, never written plaintext to logs).
     #[serde(default)]
     pub payload: Value,
+    /// Which flows it may reach (plugin API 0.9); events from before it are open.
+    #[serde(default)]
+    pub scope: EventScope,
 }
 
 /// Terminal or intermediate status of a flow run.
@@ -149,6 +166,13 @@ pub struct RunLogEntry {
     /// Ids and paths only; entries written before it existed load with none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agent_steps: Vec<AgentStepSession>,
+    /// A private run (plugin API 0.9): its label and status only, no sessions, a generic summary.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub private: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// The session one agent step of a run worked in (a [`RunLogEntry`]'s `agent_steps`).
@@ -242,6 +266,9 @@ pub struct RunIoSnapshot {
     pub flow_id: FlowId,
     pub dry_run: bool,
     pub steps: Vec<StepIoRecord>,
+    /// A private run: its steps keep their nodes, timing and ports, never their data.
+    #[serde(default)]
+    pub private: bool,
 }
 
 /// Summary of an approval card awaiting the user's decision.
@@ -265,6 +292,13 @@ pub struct ApprovalSummary {
     /// True when the run was tainted by foreign text authored by another person.
     #[serde(default)]
     pub tainted: bool,
+    /// A private run's approval (plugin API 0.9): never in the Pulse, the counts, notifications
+    /// or remote watchers — Flux delivers it to [`ApprovalSummary::plugin_id`].
+    #[serde(default)]
+    pub private: bool,
+    /// The plugin the approval belongs to: an action block's plugin, otherwise the trigger's.
+    #[serde(default)]
+    pub plugin_id: Option<String>,
 }
 
 /// User's decision on a pending approval card.
@@ -469,6 +503,7 @@ mod tests {
 
     fn entry(run: &str, status: RunStatus, steps: &[(&str, &str)]) -> RunLogEntry {
         RunLogEntry {
+            private: false,
             run_id: RunId::new(run),
             flow_id: FlowId::from("f"),
             event_id: format!("ev-{run}"),
