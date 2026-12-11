@@ -24,6 +24,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use flux_flow::ThermalLevel;
 use flux_plugin::claude_remote::{AwakeMode, RemoteEvent, SystemEvent, SystemState};
 use futures::StreamExt;
 use gpui::App;
@@ -38,6 +39,7 @@ const SLEEP_HOLD: Duration = Duration::from_secs(2);
 enum Signal {
     Event(SystemEvent),
     WillSleep(isize),
+    ThermalChanged,
 }
 
 #[derive(Default)]
@@ -68,12 +70,16 @@ pub(crate) fn init(cx: &mut App) {
         while let Some(signal) = received.next().await {
             match signal {
                 Signal::Event(event) => {
-                    cx.update(|_| on_event(event)).ok();
+                    cx.update(|cx| on_event(event, cx)).ok();
                 }
                 Signal::WillSleep(notification) => {
-                    cx.update(|_| on_event(SystemEvent::WillSleep)).ok();
+                    cx.update(|cx| on_event(SystemEvent::WillSleep, cx)).ok();
                     cx.background_executor().timer(SLEEP_HOLD).await;
                     platform::allow_sleep(notification);
+                }
+                Signal::ThermalChanged => {
+                    cx.update(crate::flow_service::on_power_or_thermal_changed)
+                        .ok();
                 }
             }
         }
@@ -81,7 +87,7 @@ pub(crate) fn init(cx: &mut App) {
     .detach();
 }
 
-fn on_event(event: SystemEvent) {
+fn on_event(event: SystemEvent, cx: &mut App) {
     let changed = with(|power| match event {
         SystemEvent::ScreenLocked => !std::mem::replace(&mut power.locked, true),
         SystemEvent::ScreenUnlocked => std::mem::replace(&mut power.locked, false),
@@ -95,6 +101,9 @@ fn on_event(event: SystemEvent) {
     });
     if changed {
         crate::claude_hub::post(RemoteEvent::System(event));
+        if matches!(event, SystemEvent::Power(_)) {
+            crate::flow_service::on_power_or_thermal_changed(cx);
+        }
     }
 }
 
@@ -117,6 +126,12 @@ pub(crate) fn state() -> SystemState {
         screen_locked: power.locked,
         on_power: on_power(power),
     })
+}
+
+/// Current thermal pressure level of the machine (macOS `NSProcessInfo.thermalState`; `Nominal`
+/// elsewhere).
+pub(crate) fn thermal_level() -> ThermalLevel {
+    platform::thermal_level()
 }
 
 fn on_power(power: &mut Power) -> bool {
@@ -160,7 +175,7 @@ mod platform {
     use objc::runtime::Object;
     use objc::{class, msg_send, sel, sel_impl};
 
-    use super::{Signal, SystemEvent};
+    use super::{Signal, SystemEvent, ThermalLevel};
 
     type Id = *mut Object;
     type IoConnect = u32;
@@ -251,8 +266,31 @@ mod platform {
                 let _: Id = msg_send![center, addObserverForName: name object: std::ptr::null_mut::<Object>()
                     queue: queue usingBlock: &*block];
             }
+            let local_center: Id = msg_send![class!(NSNotificationCenter), defaultCenter];
+            let thermal_block =
+                ConcreteBlock::new(move |_: Id| send(Signal::ThermalChanged)).copy();
+            let thermal_name = ns_string("NSProcessInfoThermalStateDidChangeNotification");
+            let _: Id = msg_send![local_center, addObserverForName: thermal_name object: std::ptr::null_mut::<Object>()
+                queue: queue usingBlock: &*thermal_block];
         }
         screen_locked()
+    }
+
+    pub(super) fn thermal_level() -> ThermalLevel {
+        // SAFETY: `NSProcessInfo.processInfo.thermalState` is thread-safe and returns an NSInteger.
+        let state: isize = unsafe {
+            let info: Id = msg_send![class!(NSProcessInfo), processInfo];
+            if info.is_null() {
+                return ThermalLevel::Nominal;
+            }
+            msg_send![info, thermalState]
+        };
+        match state {
+            0 => ThermalLevel::Nominal,
+            1 => ThermalLevel::Fair,
+            2 => ThermalLevel::Serious,
+            _ => ThermalLevel::Critical,
+        }
     }
 
     fn ns_string(text: &str) -> Id {
@@ -372,7 +410,7 @@ mod platform {
         WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
     };
 
-    use super::{Signal, SystemEvent};
+    use super::{Signal, SystemEvent, ThermalLevel};
 
     /// Where the system's signals go.
     static SIGNALS: Mutex<Option<UnboundedSender<Signal>>> = Mutex::new(None);
@@ -560,13 +598,17 @@ mod platform {
         // SAFETY: a plain flag call.
         unsafe { SetThreadExecutionState(state) };
     }
+
+    pub(super) fn thermal_level() -> ThermalLevel {
+        ThermalLevel::Nominal
+    }
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
 mod platform {
     use futures::channel::mpsc::UnboundedSender;
 
-    use super::Signal;
+    use super::{Signal, ThermalLevel};
 
     pub(super) fn watch(_: UnboundedSender<Signal>) -> bool {
         false
@@ -579,6 +621,10 @@ mod platform {
     }
 
     pub(super) fn hold_awake(_: bool) {}
+
+    pub(super) fn thermal_level() -> ThermalLevel {
+        ThermalLevel::Nominal
+    }
 }
 
 #[cfg(test)]

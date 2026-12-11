@@ -1,0 +1,45 @@
+# What's New in Flux 0.8: Automations — triggers, agents and actions on a visual canvas.
+version = "0.8.0"
+date = "2026-12-10"
+
+[[items]]
+icon = "flows"
+color = "violet"
+action = "flows::Toggle"
+title = "Automations (⇧⌘2)"
+text = "Build workflows on a visual canvas: a trigger — a new chat message, a task event or a schedule — then conditions and limits, an agent step and actions; ⌘G groups the blocks of a stage under a coloured frame. Start from a template, try it with a test run, and watch every run, approval and queued event in Pulse — a queued one can run right away."
+ru.title = "Автоматизации (⇧⌘2)"
+ru.text = "Собирайте сценарии на визуальной канве: триггер — новое сообщение в чате, событие задачи или расписание, — затем условия и лимиты, шаг агента и действия; ⌘G объединяет блоки одного этапа в цветную группу. Начните с шаблона, проверьте тестовым прогоном и следите за каждым прогоном, одобрением и событием в очереди в «Пульте» — событие из очереди можно выполнить сразу."
+
+[[items]]
+icon = "sparkle"
+color = "claude"
+action = "flows::Toggle"
+title = "Build a Workflow with Your Agent"
+text = "Describe what to automate in your own words: Claude or Gemini asks what is unclear in a chat beside the canvas and builds the workflow. Every version appears on the canvas right away, ⌘Z undoes it, and a new workflow stays off until you check it."
+ru.title = "Сборка сценария с агентом"
+ru.text = "Опишите своими словами, что автоматизировать: Claude или Gemini уточнит непонятное в чате рядом с канвой и соберёт сценарий. Каждая версия сразу появляется на канве, ⌘Z её отменяет, а новый сценарий остаётся выключенным, пока вы его не проверите."
+
+[[items]]
+icon = "shield"
+color = "green"
+title = "Safe by Default"
+text = "Every outgoing action waits for your approval unless you allow it, text from other people never triggers writes on its own, and Stop All halts everything at once — from Flux or from the Flux Remote bot. Each agent keeps a reserve of its limits, quiet hours hold events until morning, and the country check pauses agents that can't work from where you are."
+ru.title = "Безопасно по умолчанию"
+ru.text = "Каждое исходящее действие ждёт вашего одобрения, пока вы не разрешите иное, чужой текст сам по себе ничего не отправляет, а «Остановить все» сразу останавливает всё — из Flux или из бота Flux Remote. У каждого агента остаётся резерв лимитов, тихие часы откладывают события до утра, а проверка страны ставит на паузу агентов, которые не работают из вашего региона."
+
+[[items]]
+icon = "branch"
+color = "orange"
+title = "Code Changes in a Separate Copy"
+text = "An agent step in Worktree + Code mode works in its own git worktree of the project, runs your check command and reports back; it never pushes to protected branches, and the copy is cleaned up when the run ends. Pick each agent step's model and effort, or keep the agent's settings."
+ru.title = "Правки кода в отдельной копии"
+ru.text = "Шаг агента в режиме «Worktree + код» работает в своей копии проекта (git worktree), запускает вашу команду проверки и сообщает результат; в защищённые ветки он не пушит, а копия убирается после прогона. Модель и усилие можно выбрать для каждого шага агента или оставить как в настройках."
+
+[[items]]
+icon = "plug"
+color = "blue"
+title = "Plugins Start Workflows"
+text = "Plugin API 0.8–0.9: plugins bring triggers and actions to Automations. FluxGram starts workflows on new messages, mentions and direct messages in the chats you pick — hidden ones too, whose runs stay private: no texts, no notifications, the approval waits inside the hidden chat — and lets agents reply, react and forward messages; your tracker starts them when you are mentioned, assigned or a board changes, and lets agents comment and move tasks; in Flux Remote you approve actions, turn workflows on and off and stop them all from the bot. Plugins built for 0.2–0.8 keep working."
+ru.title = "Плагины запускают сценарии"
+ru.text = "API плагинов 0.8–0.9: плагины приносят в «Автоматизации» триггеры и действия. FluxGram запускает сценарии по новым сообщениям, упоминаниям и личным сообщениям в выбранных вами чатах — и в скрытых: их прогоны приватны, без текста и уведомлений, а одобрение ждёт внутри скрытого чата, — а агентам даёт отвечать, ставить реакции и пересылать сообщения; трекер — когда вас призвали, назначили задачу или изменилась доска, а агентам даёт комментировать и менять статус задач; во Flux Remote вы одобряете действия, включаете и выключаете сценарии и останавливаете всё прямо из бота. Плагины для 0.2–0.8 продолжают работать."

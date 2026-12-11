@@ -1,21 +1,25 @@
-//! `tools` (API 0.5): the answers to Claude's calls of the plugin's tools and the cards of the
-//! `write` ones. The app delivers a call to the instance of the session's window as `tool-called`;
-//! the instance keeps the calls in progress ([`HostState::track`]): one that is gone
-//! (`tool-cancelled`, or answered already) gets no answer and no card. Only the windows' instances
-//! get calls: the service's answers are dropped.
+//! `tools` (API 0.5, extended in API 0.8 for service-role tool calls): answers to coding-agent
+//! and automation calls of the plugin's tools and cards of the `write` ones. The app delivers a
+//! call as `tool-called`; the instance tracks calls in progress ([`HostState::track`]): one that
+//! is gone (`tool-cancelled`, or answered already) gets no answer and no card.
+//!
+//! API 0.8 allows `InstanceRole::Service` instances to respond/confirm when Flux explicitly routes
+//! a `tool-called` to the service (only for plugins built for API 0.8+). Older plugins only ever
+//! receive `tool-called` in window instances.
+//!
+//! API 0.9: `call-grants` reads the targets the automation behind a call bound — the app records
+//! them before it sends `tool-called` ([`crate::automation::set_call_grants`]); answered at once,
+//! without a round trip to the app.
 
 use crate::api::bindings::flux::plugin::tools;
 use crate::api::events::Event;
-use crate::runtime::{HostCall, InstanceRole, State};
+use crate::runtime::{HostCall, State};
 
 use super::HostState;
 
 impl tools::Host for State {
     fn respond(&mut self, call: u64, output: tools::ToolOutput) {
         let host = &mut self.host;
-        if host.role == InstanceRole::Service {
-            return host.warn("tools.respond: Claude's tools are called in the windows' instances");
-        }
         if !host.tool_calls.remove(&call) {
             return host.warn(&format!("tools.respond: the call {call} is gone"));
         }
@@ -24,11 +28,6 @@ impl tools::Host for State {
 
     fn confirm(&mut self, call: u64, card: tools::Confirmation) -> Result<(), String> {
         let host = &self.host;
-        if host.role == InstanceRole::Service {
-            return Err(
-                "tools.confirm: Claude's tools are called in the windows' instances".into(),
-            );
-        }
         if !host.tool_calls.contains(&call) {
             return Err(format!("tools.confirm: the call {call} is gone"));
         }
@@ -37,6 +36,10 @@ impl tools::Host for State {
             card: Box::new(card),
         });
         Ok(())
+    }
+
+    fn call_grants(&mut self, call: u64) -> Vec<String> {
+        crate::automation::call_grants(&self.host.id, call)
     }
 }
 

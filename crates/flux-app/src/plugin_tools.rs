@@ -18,22 +18,25 @@
 //! sessions', the newest [`KEPT_STEPS`] steps): a resumed session shows the same step lines.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::Sender;
 
 use flux_agent::mcp::{self, ToolSpec};
 use flux_plugin::api::events::Event;
 use flux_plugin::api::tools::{ConfirmChoice, Confirmation, ToolCall, ToolOutput as PluginOutput};
 use flux_plugin::log::Level;
-use gpui::{App, Context, Global, SharedString, WeakEntity};
+use flux_plugin::registry::PluginEntry;
+use gpui::{App, Context, EntityId, Global, SharedString, WeakEntity};
 use serde_json::{Value, json};
 
 use crate::claude_session::ClaudeSession;
 use crate::i18n::trn;
 use crate::markdown::{self, Block};
 use crate::plugins::{PluginStatus, PluginStore};
+use crate::workspace::Workspace;
 
 /// A plugin's tool as a session's server lists it.
 #[derive(Clone, Debug, PartialEq)]
@@ -49,6 +52,35 @@ pub(crate) struct PluginTool {
     pub plugin_name: SharedString,
     /// The plugin's icon (an asset path); none — the default.
     pub icon: Option<SharedString>,
+    /// Manifest `write = true` flag.
+    pub write: bool,
+    /// Optional target argument name (`target-arg` in manifest, API 0.8), e.g. `"chat"`, `"key"`.
+    pub target_arg: Option<String>,
+    /// Whether the tool's output can contain text authored by other people (`foreign-text`, API 0.8).
+    pub foreign_text: bool,
+    /// True when calls route to the plugin's app-wide `InstanceRole::Service` (API ≥ 0.8).
+    pub use_service: bool,
+}
+
+/// Security filter applied to [`SessionTools`] when a [`ClaudeSession`] runs for a flow.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FlowToolFilter {
+    /// Whether `write = true` plugin tools may be exposed or called (always `false` in Part 2).
+    pub allow_write_tools: bool,
+    /// When tainted by foreign text, pin plugin reads to this exact `(plugin_id, origin_target)`.
+    pub pinned_origin: Option<(String, String)>,
+    /// The targets the flow binds, by plugin (API 0.9): each call of a plugin's tool carries its
+    /// plugin's ones (`tools.call-grants`).
+    pub grants: BTreeMap<String, Vec<String>>,
+    /// A private step's session (API 0.9): how its tool steps look is never kept on disk.
+    pub private: bool,
+}
+
+/// Reply sent back to `flux-flow` when a direct `PluginAction` tool call finishes.
+#[derive(Clone, Debug)]
+pub(crate) struct FlowToolReply {
+    pub output: PluginOutput,
+    pub contains_foreign_text: bool,
 }
 
 /// How a finished call of a plugin's tool looks in the chat (the plugin's `tool-output`).
@@ -78,6 +110,7 @@ struct PendingCall {
 #[derive(Default)]
 pub(crate) struct SessionTools {
     store: Option<WeakEntity<PluginStore>>,
+    flow_filter: Option<FlowToolFilter>,
     tools: Vec<PluginTool>,
     calls: HashMap<u64, PendingCall>,
     /// By the step's tool use id.
@@ -111,14 +144,33 @@ impl SessionTools {
         self.store.as_ref()
     }
 
-    /// The tools of the plugins running in the window now, for a process about to start; the
-    /// names don't clash with `taken` (Flux's own tools). Their specs join the server.
-    pub fn refresh(&mut self, taken: &[String], cx: &mut App) -> Vec<ToolSpec> {
-        let Some(store) = self.store.as_ref().and_then(WeakEntity::upgrade) else {
-            self.tools.clear();
-            return Vec::new();
+    pub fn set_flow_filter(&mut self, filter: Option<FlowToolFilter>) {
+        self.flow_filter = filter;
+    }
+
+    /// Validates a flow session's MCP plugin tool call against [`FlowToolFilter`] before dispatch.
+    /// Returns `Ok(is_foreign_text)` when allowed, or `Err(reason)` when blocked.
+    pub fn check_flow_call(&self, name: &str, input: &Value) -> Result<bool, String> {
+        let Some(tool) = self.tool(name) else {
+            return Err(format!("Flux has no tool {name}."));
         };
-        let (tools, specs) = list(store.read(cx), taken, cx);
+        if let Some(filter) = &self.flow_filter {
+            check_filter(tool, input, filter)?;
+        }
+        Ok(tool.foreign_text)
+    }
+
+    /// The tools of the plugins running in the window (and API ≥ 0.8 tool services), for a process
+    /// about to start; the names don't clash with `taken` (Flux's own tools). Their specs join the
+    /// server.
+    pub fn refresh(&mut self, taken: &[String], cx: &mut App) -> Vec<ToolSpec> {
+        let store = self.store.as_ref().and_then(WeakEntity::upgrade);
+        let (tools, specs) = list(
+            store.as_ref().map(|s| s.read(cx)),
+            self.flow_filter.as_ref(),
+            taken,
+            cx,
+        );
         self.tools = tools;
         specs
     }
@@ -156,8 +208,8 @@ impl SessionTools {
         })
     }
 
-    /// Hands a call to the plugin's instance in the window: `Err` — why it can't run (Claude gets
-    /// it at once as the tool's error).
+    /// Hands a call to the plugin's service (API ≥ 0.8) or window instance: `Err` — why it can't
+    /// run (Claude gets it at once as the tool's error).
     pub fn start_call(
         &mut self,
         request: &str,
@@ -170,29 +222,51 @@ impl SessionTools {
         let Some(tool) = self.tool(name).cloned() else {
             return Err(format!("Flux has no tool {name}."));
         };
-        let store = self.store.clone().filter(|store| store.upgrade().is_some());
-        let running = store
-            .as_ref()
-            .and_then(WeakEntity::upgrade)
-            .is_some_and(|store| {
-                store.read(cx).plugin(&tool.plugin).is_some_and(|plugin| {
-                    plugin.status == PluginStatus::Running && plugin.entry.manifest.wasm.is_some()
-                })
+        if let Some(filter) = &self.flow_filter {
+            check_filter(&tool, &input, filter)?;
+        }
+        let target = if tool.use_service
+            && crate::plugin_services::service_entry(&tool.plugin, cx)
+                .is_some_and(|entry| entry.manifest.supports_service_tools())
+        {
+            RouteTarget::Service
+        } else {
+            let own = self
+                .store
+                .clone()
+                .filter(|store| runs_plugin(store, &tool.plugin, cx));
+            // A session of an automation or of the builder belongs to no window: the plugin may
+            // run in another project's window.
+            let store = own.or_else(|| {
+                self.flow_filter
+                    .is_some()
+                    .then(|| window_running(&tool.plugin, cx))
+                    .flatten()
             });
-        let (Some(store), true) = (store, running) else {
-            return Err(format!(
-                "The plugin {} isn't running in Flux (it is turned off, starting or stopped).",
-                tool.plugin_name
-            ));
+            let Some(store) = store else {
+                return Err(format!(
+                    "The plugin {} isn't running in Flux (it is turned off, starting or stopped).",
+                    tool.plugin_name
+                ));
+            };
+            RouteTarget::Window { store }
         };
         let id = next_id();
+        if let Some(grants) = self
+            .flow_filter
+            .as_ref()
+            .and_then(|filter| filter.grants.get(&*tool.plugin))
+        {
+            flux_plugin::automation::set_call_grants(&tool.plugin, id, grants.clone());
+        }
         cx.default_global::<Calls>().0.insert(
             id,
             Route {
-                session,
-                store: store.clone(),
+                target: target.clone(),
+                owner: RouteOwner::Session(session),
                 plugin: tool.plugin.clone(),
                 tool: tool.tool.clone(),
+                foreign_text: tool.foreign_text,
             },
         );
         let event = Event::ToolCalled(ToolCall {
@@ -200,7 +274,7 @@ impl SessionTools {
             tool: tool.tool.clone(),
             arguments: input.to_string(),
         });
-        send(&store, &tool.plugin, event, cx);
+        send_target(&target, &tool.plugin, event, cx);
         self.calls.insert(
             id,
             PendingCall {
@@ -219,7 +293,13 @@ impl SessionTools {
         let pending = self.calls.remove(&call)?;
         if let Some(id) = &pending.tool_use_id {
             self.steps.insert(id.clone(), StepOutput::of(output));
-            kept::keep(id, output);
+            if !self
+                .flow_filter
+                .as_ref()
+                .is_some_and(|filter| filter.private)
+            {
+                kept::keep(id, output);
+            }
         }
         Some((pending.request, pending.card.is_some()))
     }
@@ -253,8 +333,13 @@ impl SessionTools {
             return false;
         }
         let plugin = pending.tool.plugin.clone();
-        if let Some(store) = &self.store {
-            send(store, &plugin, Event::ToolConfirmed((id, choice)), cx);
+        let target = route_target(id, cx).or_else(|| {
+            self.store
+                .clone()
+                .map(|store| RouteTarget::Window { store })
+        });
+        if let Some(target) = target {
+            send_target(&target, &plugin, Event::ToolConfirmed((id, choice)), cx);
         }
         true
     }
@@ -278,11 +363,11 @@ impl SessionTools {
             let Some(pending) = self.calls.remove(&id) else {
                 continue;
             };
-            forget(id, cx);
+            let target = forget_route(id, cx).map(|route| route.target);
             if end != CallEnd::PluginStopped
-                && let Some(store) = &self.store
+                && let Some(target) = target
             {
-                send(store, &pending.tool.plugin, Event::ToolCancelled(id), cx);
+                send_target(&target, &pending.tool.plugin, Event::ToolCancelled(id), cx);
             }
             ended.push((pending.request, pending.card.is_some()));
         }
@@ -297,9 +382,13 @@ impl SessionTools {
             .find(|(_, call)| call.request == request)
             .map(|(id, _)| *id)?;
         let pending = self.calls.remove(&id)?;
-        forget(id, cx);
-        if let Some(store) = &self.store {
-            send(store, &pending.tool.plugin, Event::ToolCancelled(id), cx);
+        if let Some(route) = forget_route(id, cx) {
+            send_target(
+                &route.target,
+                &pending.tool.plugin,
+                Event::ToolCancelled(id),
+                cx,
+            );
         }
         Some(pending.card.is_some())
     }
@@ -463,13 +552,29 @@ struct Calls(HashMap<u64, Route>);
 
 impl Global for Calls {}
 
+#[derive(Clone)]
+enum RouteTarget {
+    Window { store: WeakEntity<PluginStore> },
+    Service,
+}
+
+enum RouteOwner {
+    Session(WeakEntity<ClaudeSession>),
+    Flow {
+        auto_confirm: bool,
+        reply: Option<Sender<FlowToolReply>>,
+    },
+}
+
 struct Route {
-    session: WeakEntity<ClaudeSession>,
-    store: WeakEntity<PluginStore>,
+    target: RouteTarget,
+    owner: RouteOwner,
     plugin: Arc<str>,
     /// The manifest's tool name (`"send_message"`, `"add_comment"`): matches the per-tool
     /// confirmation switch in `settings.json`.
     tool: String,
+    /// Whether this tool's output can contain untrusted text authored by another person.
+    foreign_text: bool,
 }
 
 /// The next call's id: unique in the app, so in every instance.
@@ -478,31 +583,276 @@ fn next_id() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-fn send(store: &WeakEntity<PluginStore>, plugin: &str, event: Event, cx: &mut App) {
-    if let Some(store) = store.upgrade() {
-        store.read(cx).send_to(plugin, event);
+fn send_target(target: &RouteTarget, plugin: &str, event: Event, cx: &App) {
+    match target {
+        RouteTarget::Window { store } => {
+            if let Some(store) = store.upgrade() {
+                store.read(cx).send_to(plugin, event);
+            }
+        }
+        RouteTarget::Service => {
+            let _ = crate::plugin_services::send_to(plugin, event, cx);
+        }
     }
 }
 
-fn forget(id: u64, cx: &mut App) {
+fn route_target(id: u64, cx: &App) -> Option<RouteTarget> {
+    cx.try_global::<Calls>()?
+        .0
+        .get(&id)
+        .map(|route| route.target.clone())
+}
+
+fn forget_route(id: u64, cx: &mut App) -> Option<Route> {
+    flux_plugin::automation::clear_call_grants(id);
     if cx.has_global::<Calls>() {
-        cx.global_mut::<Calls>().0.remove(&id);
+        cx.global_mut::<Calls>().0.remove(&id)
+    } else {
+        None
     }
 }
 
-/// The session and manifest tool name of a call of this plugin in this window, if in progress.
-fn route_of(
+fn check_filter(tool: &PluginTool, input: &Value, filter: &FlowToolFilter) -> Result<(), String> {
+    if tool.write && !filter.allow_write_tools {
+        return Err(
+            "Write plugin tools are blocked in flow sessions; use a PluginAction node instead."
+                .into(),
+        );
+    }
+    if let Some((origin_plugin, origin_target)) = &filter.pinned_origin {
+        if *tool.plugin != *origin_plugin {
+            return Err(format!(
+                "Cross-plugin tool call to \"{}\" is blocked while pinned to \"{}\".",
+                tool.plugin, origin_plugin
+            ));
+        }
+        let Some(target_arg) = tool.target_arg.as_deref() else {
+            return Err(format!(
+                "Broad tool \"{}\" without target-arg is blocked in a tainted flow session.",
+                tool.tool
+            ));
+        };
+        let actual = input.get(target_arg).and_then(Value::as_str);
+        if actual != Some(origin_target.as_str()) {
+            return Err(format!(
+                "Tool \"{}\" argument \"{}\" ({actual:?}) does not match trigger target ({origin_target:?}).",
+                tool.tool, target_arg
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Starts a direct `PluginAction` tool call from `flux-flow`.
+/// Routes to `PluginServices` only when `manifest.supports_service_tools()`, otherwise to a
+/// running window's `PluginStore`.
+/// Whether the plugin runs (with its program) in the window's `store`.
+fn runs_plugin(store: &WeakEntity<PluginStore>, plugin: &str, cx: &App) -> bool {
+    store.upgrade().is_some_and(|store| {
+        store.read(cx).plugin(plugin).is_some_and(|plugin| {
+            plugin.status == PluginStatus::Running && plugin.entry.manifest.wasm.is_some()
+        })
+    })
+}
+
+/// The store of a window where the plugin runs, the active window first.
+pub(crate) fn window_running(plugin: &str, cx: &App) -> Option<WeakEntity<PluginStore>> {
+    cx.active_window()
+        .into_iter()
+        .chain(cx.windows())
+        .filter_map(|window| window.downcast::<Workspace>())
+        .filter_map(|window| window.read(cx).ok())
+        .map(|workspace| workspace.plugins.downgrade())
+        .find(|store| runs_plugin(store, plugin, cx))
+}
+
+/// `grants` — the targets the calling flow binds on this plugin (API 0.9, `tools.call-grants`).
+pub(crate) fn start_flow_call(
+    plugin_id: &str,
+    tool_name: &str,
+    arguments: Value,
+    auto_confirm: bool,
+    grants: Vec<String>,
+    reply: Sender<FlowToolReply>,
+    cx: &mut App,
+) -> Result<u64, String> {
+    let (target, entry) = if let Some(entry) = crate::plugin_services::service_entry(plugin_id, cx)
+        && entry.manifest.supports_service_tools()
+    {
+        (RouteTarget::Service, entry)
+    } else {
+        let mut found: Option<(WeakEntity<PluginStore>, Arc<PluginEntry>)> = None;
+        for window in cx.active_window().into_iter().chain(cx.windows()) {
+            if let Some(window) = window.downcast::<Workspace>()
+                && let Ok(workspace) = window.read(cx)
+            {
+                let store = workspace.plugins.clone();
+                if let Some(plugin) = store.read(cx).plugin(plugin_id)
+                    && plugin.status == PluginStatus::Running
+                    && plugin.entry.manifest.wasm.is_some()
+                {
+                    found = Some((store.downgrade(), plugin.entry.clone()));
+                    break;
+                }
+            }
+        }
+        let Some((store, entry)) = found else {
+            return Err(format!(
+                "Plugin \"{plugin_id}\" is not running (enable it or open a project window)."
+            ));
+        };
+        (RouteTarget::Window { store }, entry)
+    };
+    let Some(spec) = entry.manifest.tool(tool_name) else {
+        return Err(format!(
+            "Plugin \"{plugin_id}\" does not declare tool \"{tool_name}\"."
+        ));
+    };
+    let foreign_text = spec.is_foreign_text();
+    let id = next_id();
+    flux_plugin::automation::set_call_grants(plugin_id, id, grants);
+    cx.default_global::<Calls>().0.insert(
+        id,
+        Route {
+            target: target.clone(),
+            owner: RouteOwner::Flow {
+                auto_confirm,
+                reply: Some(reply),
+            },
+            plugin: Arc::from(plugin_id),
+            tool: tool_name.to_string(),
+            foreign_text,
+        },
+    );
+    let event = Event::ToolCalled(ToolCall {
+        id,
+        tool: tool_name.to_string(),
+        arguments: arguments.to_string(),
+    });
+    send_target(&target, plugin_id, event, cx);
+    Ok(id)
+}
+
+/// Cancels an in-flight `PluginAction` tool call (timeout, kill switch, or shutdown).
+pub(crate) fn cancel_flow_call(call: u64, cx: &mut App) {
+    if let Some(route) = forget_route(call, cx) {
+        send_target(&route.target, &route.plugin, Event::ToolCancelled(call), cx);
+    }
+}
+
+/// Fails every in-flight call routed to a plugin service that just stopped.
+pub(crate) fn service_stopped(plugin: &str, cx: &mut App) {
+    let ids: Vec<u64> = cx
+        .try_global::<Calls>()
+        .map(|calls| {
+            calls
+                .0
+                .iter()
+                .filter(|(_, route)| {
+                    matches!(route.target, RouteTarget::Service) && *route.plugin == *plugin
+                })
+                .map(|(&id, _)| id)
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut sessions = Vec::new();
+    for id in ids {
+        let Some(route) = forget_route(id, cx) else {
+            continue;
+        };
+        match route.owner {
+            RouteOwner::Flow { reply, .. } => {
+                if let Some(reply) = reply {
+                    let _ = reply.send(FlowToolReply {
+                        output: PluginOutput {
+                            text: format!("Plugin \"{plugin}\" service stopped before answering."),
+                            error: true,
+                            summary: None,
+                            detail: None,
+                            excerpt: None,
+                        },
+                        contains_foreign_text: route.foreign_text,
+                    });
+                }
+            }
+            RouteOwner::Session(session) => sessions.push(session),
+        }
+    }
+    for session in sessions {
+        let plugin_name = plugin.to_string();
+        session
+            .update(cx, |session, cx| {
+                session.end_service_plugin_calls(&plugin_name, cx)
+            })
+            .ok();
+    }
+}
+
+/// Fails every in-flight flow call routed to a window plugin that just stopped.
+pub(crate) fn store_plugin_stopped(store_id: EntityId, plugin: &str, cx: &mut App) {
+    let ids: Vec<u64> = cx
+        .try_global::<Calls>()
+        .map(|calls| {
+            calls
+                .0
+                .iter()
+                .filter(|(_, route)| {
+                    matches!(
+                        &route.target,
+                        RouteTarget::Window { store } if store.entity_id() == store_id
+                    ) && matches!(route.owner, RouteOwner::Flow { .. })
+                        && *route.plugin == *plugin
+                })
+                .map(|(&id, _)| id)
+                .collect()
+        })
+        .unwrap_or_default();
+    for id in ids {
+        if let Some(Route {
+            owner: RouteOwner::Flow {
+                reply: Some(reply), ..
+            },
+            foreign_text,
+            ..
+        }) = forget_route(id, cx)
+        {
+            let _ = reply.send(FlowToolReply {
+                output: PluginOutput {
+                    text: format!("Plugin \"{plugin}\" stopped before answering."),
+                    error: true,
+                    summary: None,
+                    detail: None,
+                    excerpt: None,
+                },
+                contains_foreign_text: foreign_text,
+            });
+        }
+    }
+}
+
+fn take_matching_route(
     call: u64,
     plugin: &str,
-    cx: &mut Context<PluginStore>,
-) -> Option<(WeakEntity<ClaudeSession>, String)> {
-    let store = cx.entity_id();
-    let route = cx.try_global::<Calls>()?.0.get(&call)?;
-    (route.store.entity_id() == store && *route.plugin == *plugin)
-        .then(|| (route.session.clone(), route.tool.clone()))
+    expected_store: Option<EntityId>,
+    cx: &mut App,
+) -> Option<Route> {
+    let matches = {
+        let route = cx.try_global::<Calls>()?.0.get(&call)?;
+        *route.plugin == *plugin
+            && match (&route.target, expected_store) {
+                (RouteTarget::Window { store }, Some(id)) => store.entity_id() == id,
+                (RouteTarget::Service, None) => true,
+                _ => false,
+            }
+    };
+    if matches {
+        forget_route(call, cx)
+    } else {
+        None
+    }
 }
 
-/// `tools.respond`: the answer to a call of the plugin's tool goes to its session.
+/// `tools.respond` from a window instance.
 pub(crate) fn respond(
     store: &mut PluginStore,
     plugin: &str,
@@ -510,23 +860,109 @@ pub(crate) fn respond(
     output: PluginOutput,
     cx: &mut Context<PluginStore>,
 ) {
-    let Some((session, _)) = route_of(call, plugin, cx) else {
+    let Some(route) = take_matching_route(call, plugin, Some(cx.entity_id()), cx) else {
         return store.log_line(
             plugin,
             Level::Debug,
             &format!("tools.respond({call}): the call is gone"),
         );
     };
-    forget(call, cx);
-    session
-        .update(cx, |session, cx| {
-            session.plugin_tool_answered(call, output, cx)
-        })
-        .ok();
+    deliver_respond(call, route, output, cx);
 }
 
-/// `tools.confirm`: shows the card of a `write` tool's call in its session's chat, or confirms it
-/// immediately when the user turned off confirmation for this tool in the plugin's settings.
+/// `tools.respond` from a service instance (API ≥ 0.8).
+pub(crate) fn respond_from_service(
+    services: &crate::plugin_services::PluginServices,
+    plugin: &str,
+    call: u64,
+    output: PluginOutput,
+    cx: &mut Context<crate::plugin_services::PluginServices>,
+) {
+    let Some(route) = take_matching_route(call, plugin, None, cx) else {
+        return services.log_service_line(
+            plugin,
+            Level::Debug,
+            &format!("tools.respond({call}): the call is gone"),
+        );
+    };
+    deliver_respond(call, route, output, cx);
+}
+
+fn deliver_respond(call: u64, route: Route, output: PluginOutput, cx: &mut App) {
+    match route.owner {
+        RouteOwner::Session(session) => {
+            session
+                .update(cx, |session, cx| {
+                    session.plugin_tool_answered(call, output, cx)
+                })
+                .ok();
+        }
+        RouteOwner::Flow { reply, .. } => {
+            if let Some(reply) = reply {
+                let _ = reply.send(FlowToolReply {
+                    output,
+                    contains_foreign_text: route.foreign_text,
+                });
+            }
+        }
+    }
+}
+
+enum ConfirmDecision {
+    Missing,
+    ReplyNow(ConfirmChoice, &'static str),
+    ShowCard(WeakEntity<ClaudeSession>),
+}
+
+fn decide_confirm(
+    call: u64,
+    plugin: &str,
+    expected_store: Option<EntityId>,
+    cx: &App,
+) -> ConfirmDecision {
+    let Some(route) = cx
+        .try_global::<Calls>()
+        .and_then(|calls| calls.0.get(&call))
+    else {
+        return ConfirmDecision::Missing;
+    };
+    let target_ok = *route.plugin == *plugin
+        && match (&route.target, expected_store) {
+            (RouteTarget::Window { store }, Some(id)) => store.entity_id() == id,
+            (RouteTarget::Service, None) => true,
+            _ => false,
+        };
+    if !target_ok {
+        return ConfirmDecision::Missing;
+    }
+    match &route.owner {
+        RouteOwner::Flow { auto_confirm, .. } => {
+            if *auto_confirm {
+                ConfirmDecision::ReplyNow(ConfirmChoice::Confirmed, "flow auto-confirmed")
+            } else {
+                ConfirmDecision::ReplyNow(ConfirmChoice::Rejected, "flow denied confirmation")
+            }
+        }
+        RouteOwner::Session(session) => {
+            if session
+                .upgrade()
+                .is_some_and(|session| session.read(cx).is_flow())
+            {
+                return ConfirmDecision::ReplyNow(
+                    ConfirmChoice::Rejected,
+                    "blocked in flow session",
+                );
+            }
+            if !crate::settings::confirm_plugin_tool(plugin, &route.tool, cx) {
+                ConfirmDecision::ReplyNow(ConfirmChoice::Confirmed, "auto-confirmed")
+            } else {
+                ConfirmDecision::ShowCard(session.clone())
+            }
+        }
+    }
+}
+
+/// `tools.confirm` from a window instance.
 pub(crate) fn confirm(
     store: &mut PluginStore,
     plugin: &str,
@@ -534,83 +970,157 @@ pub(crate) fn confirm(
     card: Box<Confirmation>,
     cx: &mut Context<PluginStore>,
 ) {
-    let Some((session, tool)) = route_of(call, plugin, cx) else {
-        return store.log_line(
+    match decide_confirm(call, plugin, Some(cx.entity_id()), cx) {
+        ConfirmDecision::Missing => store.log_line(
             plugin,
             Level::Debug,
             &format!("tools.confirm({call}): the call is gone"),
-        );
-    };
-    if !crate::settings::confirm_plugin_tool(plugin, &tool, cx) {
-        store.log_line(
+        ),
+        ConfirmDecision::ReplyNow(choice, note) => {
+            store.log_line(
+                plugin,
+                Level::Debug,
+                &format!("tools.confirm({call}): {note}"),
+            );
+            store.send_to(plugin, Event::ToolConfirmed((call, choice)));
+        }
+        ConfirmDecision::ShowCard(session) => {
+            session
+                .update(cx, |session, cx| session.show_plugin_card(call, *card, cx))
+                .ok();
+        }
+    }
+}
+
+/// `tools.confirm` from a service instance (API ≥ 0.8).
+pub(crate) fn confirm_from_service(
+    services: &crate::plugin_services::PluginServices,
+    plugin: &str,
+    call: u64,
+    card: Box<Confirmation>,
+    cx: &mut Context<crate::plugin_services::PluginServices>,
+) {
+    match decide_confirm(call, plugin, None, cx) {
+        ConfirmDecision::Missing => services.log_service_line(
             plugin,
             Level::Debug,
-            &format!("tools.confirm({call}): auto-confirmed ({tool})"),
-        );
-        store.send_to(
-            plugin,
-            Event::ToolConfirmed((call, ConfirmChoice::Confirmed)),
-        );
-        return;
+            &format!("tools.confirm({call}): the call is gone"),
+        ),
+        ConfirmDecision::ReplyNow(choice, note) => {
+            services.log_service_line(
+                plugin,
+                Level::Debug,
+                &format!("tools.confirm({call}): {note}"),
+            );
+            services.send_to_running(plugin, Event::ToolConfirmed((call, choice)));
+        }
+        ConfirmDecision::ShowCard(session) => {
+            session
+                .update(cx, |session, cx| session.show_plugin_card(call, *card, cx))
+                .ok();
+        }
     }
-    session
-        .update(cx, |session, cx| session.show_plugin_card(call, *card, cx))
-        .ok();
 }
 
 // --- The tools a session lists ---
 
-/// The tools of the plugins running (or starting) in the window, with their specs: names unique
-/// among the plugins and apart from `taken`; a schema that can't be read is logged and replaced
-/// by "any object".
-fn list(store: &PluginStore, taken: &[String], cx: &App) -> (Vec<PluginTool>, Vec<ToolSpec>) {
-    let plugins: Vec<_> = store
-        .plugins()
-        .iter()
-        .filter(|plugin| {
-            matches!(
+struct ToolSource {
+    entry: Arc<PluginEntry>,
+    use_service: bool,
+}
+
+/// The tools of the plugins running (or starting) in the window and API ≥ 0.8 tool services, with
+/// their specs: names unique among the plugins and apart from `taken`; a schema that can't be read
+/// is logged and replaced by "any object".
+fn list(
+    store: Option<&PluginStore>,
+    flow_filter: Option<&FlowToolFilter>,
+    taken: &[String],
+    cx: &App,
+) -> (Vec<PluginTool>, Vec<ToolSpec>) {
+    let mut sources: Vec<ToolSource> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    if let Some(store) = store {
+        for plugin in store.plugins() {
+            if matches!(
                 plugin.status,
                 PluginStatus::Running | PluginStatus::Starting
             ) && plugin.entry.manifest.wasm.is_some()
                 && !plugin.entry.manifest.tools.is_empty()
-        })
-        .collect();
-    let ids: Vec<&str> = plugins.iter().map(|plugin| plugin.id()).collect();
+            {
+                let use_service = plugin.entry.manifest.supports_service_tools()
+                    && crate::plugin_services::service_entry(plugin.id(), cx).is_some();
+                seen.insert(plugin.id().to_string());
+                sources.push(ToolSource {
+                    entry: plugin.entry.clone(),
+                    use_service,
+                });
+            }
+        }
+    }
+    for entry in crate::plugin_services::running_tool_services(cx) {
+        if seen.insert(entry.id().to_string()) {
+            sources.push(ToolSource {
+                entry,
+                use_service: true,
+            });
+        }
+    }
+    let ids: Vec<&str> = sources.iter().map(|src| src.entry.id()).collect();
     let prefixes = prefixes(&ids);
     let mut names: Vec<String> = taken.to_vec();
     let (mut tools, mut specs) = (Vec::new(), Vec::new());
-    for (plugin, prefix) in plugins.iter().zip(prefixes) {
-        let manifest = &plugin.entry.manifest;
+    let lang = crate::i18n::lang_code();
+    for (source, prefix) in sources.iter().zip(prefixes) {
+        let entry = &source.entry;
+        let manifest = &entry.manifest;
         let icon = manifest
             .icon
             .as_deref()
-            .map(|file| crate::icons::plugin_asset(plugin.id(), file));
+            .map(|file| crate::icons::plugin_asset(entry.id(), file));
+        let plugin_name = entry.translate(lang, &manifest.name).to_string();
         for spec in &manifest.tools {
+            if let Some(filter) = flow_filter {
+                if spec.write && !filter.allow_write_tools {
+                    continue;
+                }
+                if let Some((origin_plugin, _)) = &filter.pinned_origin
+                    && (entry.id() != origin_plugin || spec.target_arg.is_none())
+                {
+                    continue;
+                }
+            }
             let name = server_name(&prefix, &spec.name);
             if names.contains(&name) {
-                store.log_line(
-                    plugin.id(),
-                    Level::Warn,
-                    &format!(
-                        "The tool {} isn't offered to Claude: its name {name} is taken",
-                        spec.name
-                    ),
+                let message = format!(
+                    "The tool {} isn't offered to Claude: its name {name} is taken",
+                    spec.name
                 );
+                if let Some(store) = store
+                    && store.plugin(entry.id()).is_some()
+                {
+                    store.log_line(entry.id(), Level::Warn, &message);
+                } else {
+                    crate::plugin_services::log_line(entry.id(), Level::Warn, &message, cx);
+                }
                 continue;
             }
             let file = spec.schema.as_deref();
-            let schema = match parse_schema(file.map(|file| plugin.entry.files.read(file))) {
+            let schema = match parse_schema(file.map(|file| entry.files.read(file))) {
                 Ok(schema) => schema,
                 Err(error) => {
-                    store.log_line(
-                        plugin.id(),
-                        Level::Warn,
-                        &format!(
-                            "The schema of the tool {} ({}): {error}; Claude may pass any object",
-                            spec.name,
-                            file.unwrap_or_default()
-                        ),
+                    let message = format!(
+                        "The schema of the tool {} ({}): {error}; Claude may pass any object",
+                        spec.name,
+                        file.unwrap_or_default()
                     );
+                    if let Some(store) = store
+                        && store.plugin(entry.id()).is_some()
+                    {
+                        store.log_line(entry.id(), Level::Warn, &message);
+                    } else {
+                        crate::plugin_services::log_line(entry.id(), Level::Warn, &message, cx);
+                    }
                     json!({ "type": "object" })
                 }
             };
@@ -625,11 +1135,19 @@ fn list(store: &PluginStore, taken: &[String], cx: &App) -> (Vec<PluginTool>, Ve
             });
             tools.push(PluginTool {
                 name,
-                plugin: Arc::from(plugin.id()),
+                plugin: Arc::from(entry.id()),
                 tool: spec.name.clone(),
-                title: crate::claude_actions::substitute_agent(plugin.tr(&spec.title), cx).into(),
-                plugin_name: plugin.name().to_string().into(),
+                title: crate::claude_actions::substitute_agent(
+                    entry.translate(lang, &spec.title),
+                    cx,
+                )
+                .into(),
+                plugin_name: plugin_name.clone().into(),
                 icon: icon.clone(),
+                write: spec.write,
+                target_arg: spec.target_arg.clone(),
+                foreign_text: spec.is_foreign_text(),
+                use_service: source.use_service,
             });
         }
     }
@@ -783,5 +1301,72 @@ mod tests {
         assert_eq!(step.summary.as_deref(), Some("Backend — 50 messages"));
         assert_eq!(step.detail, None);
         assert!(step.excerpt.is_some());
+    }
+
+    #[test]
+    fn flow_tool_filter_blocks_writes_broad_tools_and_wrong_targets() {
+        let filter = FlowToolFilter {
+            private: false,
+            grants: Default::default(),
+            allow_write_tools: false,
+            pinned_origin: Some(("flux.fluxgram".into(), "acc1:42".into())),
+        };
+        let make = |plugin: &str, tool: &str, write: bool, target_arg: Option<&str>| PluginTool {
+            name: format!("p_{tool}"),
+            plugin: Arc::from(plugin),
+            tool: tool.into(),
+            title: tool.to_string().into(),
+            plugin_name: plugin.to_string().into(),
+            icon: None,
+            write,
+            target_arg: target_arg.map(str::to_string),
+            foreign_text: !write,
+            use_service: true,
+        };
+        // Write tool is always blocked in flow sessions.
+        assert!(
+            check_filter(
+                &make("flux.fluxgram", "send_message", true, Some("chat")),
+                &json!({"chat": "acc1:42", "text": "hi"}),
+                &filter,
+            )
+            .is_err()
+        );
+        // Broad listing tool without target-arg is blocked when pinned.
+        assert!(
+            check_filter(
+                &make("flux.fluxgram", "chats", false, None),
+                &json!({}),
+                &filter,
+            )
+            .is_err()
+        );
+        // Cross-plugin read is blocked when pinned.
+        assert!(
+            check_filter(
+                &make("flux.yandex", "get_task", false, Some("key")),
+                &json!({"key": "acc1:42"}),
+                &filter,
+            )
+            .is_err()
+        );
+        // Same plugin, different target (or different account!) is blocked.
+        assert!(
+            check_filter(
+                &make("flux.fluxgram", "read_chat", false, Some("chat")),
+                &json!({"chat": "acc2:42"}),
+                &filter,
+            )
+            .is_err()
+        );
+        // Exact same plugin & exact target is allowed.
+        assert!(
+            check_filter(
+                &make("flux.fluxgram", "read_chat", false, Some("chat")),
+                &json!({"chat": "acc1:42"}),
+                &filter,
+            )
+            .is_ok()
+        );
     }
 }

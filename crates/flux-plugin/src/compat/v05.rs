@@ -195,7 +195,12 @@ pub(crate) fn event(event: &Event) -> Option<v5::events::Event> {
         | Event::AgentRegion(_)
         | Event::SystemChanged(_)
         | Event::AgentAction(_)
-        | Event::TaskQuery(_) => return None,
+        | Event::TaskQuery(_)
+        | Event::TriggersChanged(_)
+        | Event::FlowApproval(_)
+        | Event::FlowApprovalResolved(_)
+        | Event::FlowNotice(_)
+        | Event::FlowsChanged => return None,
     })
 }
 

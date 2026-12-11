@@ -33,6 +33,13 @@ pub fn confirm(call: u64, card: &Confirmation) -> Result<(), String> {
     raw::confirm(call, card)
 }
 
+/// The targets the automation behind `call` bound explicitly (API 0.9), in the form the tool's
+/// `target-arg` takes; empty for a call from a person's own agent session. The plugin may serve
+/// such a target to this call even when its own access rule wouldn't.
+pub fn call_grants(call: u64) -> Vec<String> {
+    raw::call_grants(call)
+}
+
 impl ToolCall {
     /// The arguments as a `T` (they are a JSON object, as the tool's schema describes); the error
     /// says what's wrong, for `ToolOutput::error`.

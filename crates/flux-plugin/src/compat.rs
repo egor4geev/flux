@@ -19,6 +19,10 @@ pub(crate) mod v03;
 pub(crate) mod v05;
 /// Plugins built for the API 0.6.
 pub(crate) mod v06;
+/// Plugins built for the API 0.7.
+pub(crate) mod v07;
+/// Plugins built for the API 0.8.
+pub(crate) mod v08;
 
 use wasmtime::component::{HasSelf, Linker};
 
@@ -86,7 +90,9 @@ pub(crate) fn add_to_linker(linker: &mut Linker<State>) -> wasmtime::Result<()> 
     v2::ui::add_to_linker::<State, HasSelf<State>>(linker, |state| state)?;
     v03::add_to_linker(linker)?;
     v05::add_to_linker(linker)?;
-    v06::add_to_linker(linker)
+    v06::add_to_linker(linker)?;
+    v07::add_to_linker(linker)?;
+    v08::add_to_linker(linker)
 }
 
 /// The API version a component was built for, by the names of its imports
@@ -367,7 +373,12 @@ pub(crate) fn event(event: &Event) -> Option<v2::events::Event> {
         | Event::AgentRegion(_)
         | Event::SystemChanged(_)
         | Event::AgentAction(_)
-        | Event::TaskQuery(_) => return None,
+        | Event::TaskQuery(_)
+        | Event::TriggersChanged(_)
+        | Event::FlowApproval(_)
+        | Event::FlowApprovalResolved(_)
+        | Event::FlowNotice(_)
+        | Event::FlowsChanged => return None,
     })
 }
 

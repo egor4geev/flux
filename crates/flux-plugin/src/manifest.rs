@@ -136,6 +136,53 @@ pub struct Manifest {
     /// The plugin gives Flux the user's tasks (API 0.6, `task-source = true`): other plugins ask
     /// for them with `tasks.find`, the query comes to it as `task-query`.
     pub task_source: bool,
+    /// Automation triggers declared by the plugin (API 0.8, `[[triggers]]`).
+    pub triggers: Vec<TriggerSpec>,
+}
+
+/// Who authored events emitted by a declared trigger (API 0.8).
+/// Enforced by Flux in `automation.emit` so a trigger declared `other-person` can never spoof
+/// `author` to unlock full autonomy.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TriggerSourceSpec {
+    /// Fail-closed default: events carry text written by another person.
+    #[default]
+    OtherPerson,
+    /// Events always come from the Flux user themselves.
+    Author,
+    /// Internal / timer / system events.
+    System,
+    /// Events may carry either user or other-person text; Flux honors the plugin's per-event source.
+    Mixed,
+}
+
+/// An automation trigger declared in `flux-plugin.toml` (`[[triggers]]`, API 0.8).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct TriggerSpec {
+    /// Lowercase letters, digits, dashes, or underscores: "new-message", "summoned".
+    pub id: String,
+    /// Display title (translated by the plugin's locales).
+    pub title: String,
+    /// Short description shown in the Automations builder (translated by the plugin's locales).
+    #[serde(default)]
+    pub description: String,
+    /// Named icon or SVG in the plugin's folder; none — the plugin's icon.
+    pub icon: Option<String>,
+    /// Author/foreign-text source policy enforced by Flux (defaults to `other-person`).
+    #[serde(default)]
+    pub source: TriggerSourceSpec,
+    /// Optional JSON schema file in the plugin's folder describing trigger node settings.
+    pub settings_schema: Option<String>,
+    /// Optional JSON schema file in the plugin's folder describing emitted payload fields.
+    pub payload_schema: Option<String>,
+    /// The payload field that holds the event's target, the same value as its `origin-target`
+    /// (API 0.9): `"chat"`. Flux's picker binds a flow to chosen targets by writing
+    /// `settings.filter[<target-field>]`.
+    pub target_field: Option<String>,
+    /// The picker's label (API 0.9, translated by the plugin's locales): "Chat".
+    pub target_title: Option<String>,
 }
 
 /// An action at a Claude session in the pult (API 0.6, `[[claude-actions]]`).
@@ -218,6 +265,23 @@ pub struct ClaudeToolSpec {
     /// (`tools.confirm`) before it acts.
     #[serde(default)]
     pub write: bool,
+    /// Name of the JSON argument carrying the destination/target identifier (API 0.8, e.g.
+    /// `"chat"` or `"key"`). Used by Flux to pin read tools in tainted automation sessions and
+    /// verify outbound write targets.
+    #[serde(default)]
+    pub target_arg: Option<String>,
+    /// Whether this tool returns text authored by another person (API 0.8). Fails closed:
+    /// `None` defaults to `true` for read tools (`!write`) and `false` for write tools.
+    #[serde(default)]
+    pub foreign_text: Option<bool>,
+}
+
+impl ClaudeToolSpec {
+    /// Fail-closed foreign-text classification: plugin read tools taint automation runs unless
+    /// explicitly declared `foreign-text = false`.
+    pub fn is_foreign_text(&self) -> bool {
+        self.foreign_text.unwrap_or(!self.write)
+    }
 }
 
 /// What a plugin may do beyond its own folder and the API's notifications, questions and windows.
@@ -247,6 +311,9 @@ pub struct Permissions {
     pub claude_remote: bool,
     /// The user's tasks other plugins give Flux (API 0.6, `tasks`): `tasks.find`.
     pub tasks: bool,
+    /// Remote inspection and control of Flux automations (API 0.8, `automations`): list/toggle
+    /// flows, kill switch, resolve approvals, process/dismiss digest.
+    pub automations: bool,
 }
 
 impl Permissions {
@@ -261,6 +328,7 @@ impl Permissions {
             && !self.claude
             && !self.claude_remote
             && !self.tasks
+            && !self.automations
     }
 
     /// Whether a request may go to `host`: a name or an IP address, without the port (IPv6 with
@@ -873,6 +941,22 @@ impl Manifest {
         self.grammars.iter().find(|grammar| grammar.id == id)
     }
 
+    pub fn trigger(&self, id: &str) -> Option<&TriggerSpec> {
+        self.triggers.iter().find(|trigger| trigger.id == id)
+    }
+
+    /// Whether this plugin's service instance supports handling `tool-called` directly (API 0.8+).
+    /// Older service plugins (e.g. FluxGram 0.2.1 on API 0.7) only handle tools in windows.
+    pub fn supports_service_tools(&self) -> bool {
+        self.service && api_at_least(&self.api, 0, 8)
+    }
+
+    /// Whether the plugin is built for automations bound to its targets (API 0.9+): it may get
+    /// private approvals (`flow-approval`) and resolve them itself.
+    pub fn supports_chat_automations(&self) -> bool {
+        api_at_least(&self.api, 0, 9)
+    }
+
     /// The plugin adds something without code: languages, servers, themes or icons.
     pub fn has_contributions(&self) -> bool {
         !self.languages.is_empty()
@@ -898,6 +982,10 @@ impl Manifest {
         files.extend(self.themes.iter().map(|theme| theme.file.as_str()));
         files.extend(self.icon_themes.iter().map(|icons| icons.file.as_str()));
         files.extend(self.tools.iter().filter_map(|tool| tool.schema.as_deref()));
+        for trigger in &self.triggers {
+            files.extend(trigger.settings_schema.as_deref());
+            files.extend(trigger.payload_schema.as_deref());
+        }
         files
     }
 
@@ -987,6 +1075,9 @@ struct RawManifest {
     /// API 0.6.
     #[serde(default)]
     task_source: bool,
+    /// API 0.8.
+    #[serde(default)]
+    triggers: Vec<TriggerSpec>,
 }
 
 #[derive(Deserialize)]
@@ -1156,6 +1247,9 @@ struct RawPermissions {
     /// API 0.6.
     #[serde(default)]
     tasks: bool,
+    /// API 0.8.
+    #[serde(default)]
+    automations: bool,
 }
 
 impl RawPermissions {
@@ -1210,6 +1304,7 @@ impl RawPermissions {
             claude: self.claude || self.agent,
             claude_remote: self.claude_remote || self.agent_remote,
             tasks: self.tasks,
+            automations: self.automations,
         })
     }
 }
@@ -1344,6 +1439,8 @@ impl RawManifest {
         check_api_05(&self)?;
         check_api_06(&self)?;
         check_api_07(&self)?;
+        check_api_08(&self)?;
+        check_api_09(&self)?;
         let permissions = self.permissions.check()?;
         let settings = self
             .settings
@@ -1401,6 +1498,7 @@ impl RawManifest {
             tools: self.tools,
             claude_actions,
             task_source: self.task_source,
+            triggers: self.triggers,
         })
     }
 }
@@ -1590,6 +1688,95 @@ fn check_api_07(raw: &RawManifest) -> Result<(), ManifestError> {
                 .chain(&raw.agent_actions)
                 .map(|a| a.id.as_str()),
         )?;
+    }
+    Ok(())
+}
+
+/// The keys of API 0.8: `[[triggers]]`, `permissions.automations`, and `target-arg` /
+/// `foreign-text` on `[[tools]]` need `api = "0.8"` or later.
+fn check_api_08(raw: &RawManifest) -> Result<(), ManifestError> {
+    let error = |message: String| Err(ManifestError(message));
+    let needs = |what: &str| {
+        Err(ManifestError(format!(
+            "{what} needs api = \"0.8\" or later"
+        )))
+    };
+    let new = api_at_least(&raw.api, 0, 8);
+    if raw.permissions.automations && !new {
+        return needs("the permission automations");
+    }
+    if !raw.triggers.is_empty() && !new {
+        return needs("[[triggers]]");
+    }
+    for tool in &raw.tools {
+        if tool.target_arg.is_some() && !new {
+            return needs("tools.target-arg");
+        }
+        if tool.foreign_text.is_some() && !new {
+            return needs("tools.foreign-text");
+        }
+        if let Some(arg) = &tool.target_arg
+            && arg.trim().is_empty()
+        {
+            return error(format!("tool \"{}\": target-arg is empty", tool.name));
+        }
+    }
+    unique("trigger", raw.triggers.iter().map(|t| t.id.as_str()))?;
+    for trigger in &raw.triggers {
+        let id_ok = !trigger.id.is_empty()
+            && trigger.id.len() <= 40
+            && trigger
+                .id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_'));
+        if !id_ok {
+            return error(format!(
+                "trigger \"{}\": lowercase letters, digits, - and _, up to 40",
+                trigger.id
+            ));
+        }
+        if trigger.title.trim().is_empty() {
+            return error(format!("trigger \"{}\": the title is empty", trigger.id));
+        }
+        if let Some(icon) = &trigger.icon
+            && icon.trim().is_empty()
+        {
+            return error(format!("trigger \"{}\": the icon is empty", trigger.id));
+        }
+        if let Some(schema) = &trigger.settings_schema {
+            check_relative("triggers", schema)?;
+        }
+        if let Some(schema) = &trigger.payload_schema {
+            check_relative("triggers", schema)?;
+        }
+    }
+    Ok(())
+}
+
+/// The keys of API 0.9: `target-field` and `target-title` on `[[triggers]]` need `api = "0.9"` or
+/// later.
+fn check_api_09(raw: &RawManifest) -> Result<(), ManifestError> {
+    let new = api_at_least(&raw.api, 0, 9);
+    for trigger in &raw.triggers {
+        for (key, value) in [
+            ("target-field", &trigger.target_field),
+            ("target-title", &trigger.target_title),
+        ] {
+            let Some(value) = value else {
+                continue;
+            };
+            if !new {
+                return Err(ManifestError(format!(
+                    "triggers.{key} needs api = \"0.9\" or later"
+                )));
+            }
+            if value.trim().is_empty() {
+                return Err(ManifestError(format!(
+                    "trigger \"{}\": {key} is empty",
+                    trigger.id
+                )));
+            }
+        }
     }
     Ok(())
 }
@@ -3039,5 +3226,34 @@ type = "agent"
         let old = text.replace("api = \"0.7\"", "api = \"0.6\"");
         let err = Manifest::parse(&old).unwrap_err().0;
         assert!(err.contains("0.7"), "{err}");
+    }
+
+    #[test]
+    fn api_09_reads_a_triggers_target_field_and_title() {
+        let text = r#"
+id = "test.chats"
+name = "Chats"
+version = "0.1.0"
+api = "0.9"
+wasm = "plugin.wasm"
+service = true
+
+[[triggers]]
+id = "new-message"
+title = "New message"
+target-field = "chat"
+target-title = "Chat"
+"#;
+        let manifest = Manifest::parse(text).unwrap();
+        let trigger = manifest.trigger("new-message").unwrap();
+        assert_eq!(trigger.target_field.as_deref(), Some("chat"));
+        assert_eq!(trigger.target_title.as_deref(), Some("Chat"));
+
+        let old = text.replace("api = \"0.9\"", "api = \"0.8\"");
+        let err = Manifest::parse(&old).unwrap_err().0;
+        assert_eq!(err, "triggers.target-field needs api = \"0.9\" or later");
+        let empty = text.replace("target-field = \"chat\"", "target-field = \" \"");
+        let err = Manifest::parse(&empty).unwrap_err().0;
+        assert_eq!(err, "trigger \"new-message\": target-field is empty");
     }
 }

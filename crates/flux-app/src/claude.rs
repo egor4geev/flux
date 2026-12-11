@@ -1368,6 +1368,7 @@ impl ClaudeStore {
                     all.append(&mut list);
                 }
             }
+            claude_history::apply_custom_titles(&mut all);
             all.sort_by_key(|a| std::cmp::Reverse(a.modified));
             all
         })
@@ -1573,8 +1574,11 @@ impl ClaudeStore {
         };
         let agent_settings = crate::agent_registry::agent_settings(agent_id, cx);
         let root = root.to_path_buf();
-        let list =
-            cx.background_spawn(async move { factory.list_sessions(&agent_settings, &root) });
+        let list = cx.background_spawn(async move {
+            let mut listed = factory.list_sessions(&agent_settings, &root)?;
+            claude_history::apply_custom_titles(&mut listed);
+            Ok(listed)
+        });
         let id = agent_id.to_string();
         let task = cx.spawn(async move |this, cx| {
             let listed = list.await;
@@ -1754,7 +1758,10 @@ impl ClaudeStore {
                 }
                 cx.emit(ClaudeStoreEvent::Changed);
             }
-            SessionEvent::Title => cx.emit(ClaudeStoreEvent::Changed),
+            SessionEvent::Title => {
+                self.sync_saved_title(&session, cx);
+                cx.emit(ClaudeStoreEvent::Changed);
+            }
             SessionEvent::Catalog => {
                 let (agent_id, catalog) = {
                     let session = session.read(cx);
@@ -1799,6 +1806,35 @@ impl ClaudeStore {
             self.persist_console(cx);
         }
         cx.notify();
+    }
+
+    /// Updates cached saved-history and unloaded-placeholder entries immediately when a live
+    /// session changes its title so the console doesn't flash the previous name before the next
+    /// background refresh.
+    fn sync_saved_title(&mut self, session: &Entity<ClaudeSession>, cx: &App) {
+        let (agent_id, id, title) = {
+            let session = session.read(cx);
+            (
+                session.agent_id().clone(),
+                session.cli_id().map(str::to_string),
+                session.model().info.title.clone(),
+            )
+        };
+        let (Some(id), Some(title)) = (id, title) else {
+            return;
+        };
+        if let Some(saved) = &mut self.saved {
+            for item in saved.iter_mut() {
+                if item.id == id && item.agent_id == agent_id {
+                    item.title = title.clone();
+                }
+            }
+        }
+        if let Some(placeholder) = self.placeholders.get_mut(&id)
+            && placeholder.agent_id == agent_id
+        {
+            placeholder.title = title;
+        }
     }
 }
 
@@ -1939,6 +1975,12 @@ fn session_effort(configured: Option<&str>) -> String {
 /// The agents whose CLI the last probe of any window found ready (installed and signed in).
 #[derive(Default)]
 pub(crate) struct ReadyAgents(HashSet<String>);
+
+impl ReadyAgents {
+    pub(crate) fn contains(&self, agent_id: &str) -> bool {
+        self.0.contains(agent_id)
+    }
+}
 
 impl Global for ReadyAgents {}
 
