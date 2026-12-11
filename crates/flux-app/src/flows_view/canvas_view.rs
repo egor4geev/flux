@@ -916,7 +916,7 @@ impl FlowsView {
         let node_id_drag = node.id.clone();
         let node_header_icon = self.render_node_header_icon(node, trace, accent, z, ui, cx);
         let extra_widget = self.render_node_extra_widget(flow, node, trace, z, ui, cx);
-        let chips = self.render_node_chips(flow, node, z, ui);
+        let chips = self.render_node_chips(flow, node, z, ui, cx);
 
         // Everything laid out inside the card scales exactly with the zoom — no floors, no caps —
         // so the card's world height is the same at every zoom and zoomed-out cards never grow
@@ -1708,8 +1708,32 @@ impl FlowsView {
             .into_any_element()
     }
 
-    fn render_node_chips(&self, flow: &Flow, node: &Node, z: f32, ui: UiColors) -> Vec<AnyElement> {
+    fn render_node_chips(
+        &self,
+        flow: &Flow,
+        node: &Node,
+        z: f32,
+        ui: UiColors,
+        cx: &App,
+    ) -> Vec<AnyElement> {
         let mut chips = Vec::new();
+        // The bound chats (plugin API 0.9): nothing for «all».
+        let targets = self.targets_by_plugin(flow, cx);
+        if let Some((text, private)) =
+            super::targets::node_target_chip(flow, &node.kind, &targets, cx)
+        {
+            chips.push(node_chip(
+                Some(if private {
+                    IconName::Hidden
+                } else {
+                    IconName::Chat
+                }),
+                text,
+                Some(if private { ui.violet } else { ui.info }),
+                z,
+                ui,
+            ));
+        }
         match &node.kind {
             NodeKind::Trigger(cfg) => {
                 if cfg.plugin_id == flux_flow::TIMER_PLUGIN_ID {

@@ -276,6 +276,11 @@ impl PausedQueue {
         expired
     }
 
+    /// Keeps only the entries matching `keep`.
+    pub fn retain(&mut self, keep: impl FnMut(&QueuedEvent) -> bool) {
+        self.items.retain(keep);
+    }
+
     /// Removes and returns the first entry matching `predicate` (FIFO order).
     pub fn pop_first_matching(
         &mut self,
@@ -373,6 +378,7 @@ mod tests {
             origin_target: Some("chat-1".into()),
             label: "chat-1".into(),
             payload: json!({ "text": text }),
+            scope: Default::default(),
         }
     }
 

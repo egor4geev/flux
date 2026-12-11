@@ -14,9 +14,10 @@ A plugin without code can add languages, their grammars and language servers: [L
 color themes: [Themes](themes.md); sets of file icons: [File icon sets](icon-themes.md).
 
 > [!NOTE]
-> The plugin API is version **0.8**. A manifest names the version it is built for; Flux keeps
-> running plugins built for **0.7**, **0.6**, **0.5**, **0.4**, **0.3** and **0.2**, the version
-> the [catalog](catalog.md) opened with ([From 0.7 to 0.8](#from-07-to-08),
+> The plugin API is version **0.9**. A manifest names the version it is built for; Flux keeps
+> running plugins built for **0.8**, **0.7**, **0.6**, **0.5**, **0.4**, **0.3** and **0.2**, the
+> version the [catalog](catalog.md) opened with ([From 0.8 to 0.9](#from-08-to-09),
+> [From 0.7 to 0.8](#from-07-to-08),
 > [From 0.6 to 0.7](#from-06-to-07), [From 0.5 to 0.6](#from-05-to-06),
 > [From 0.4 to 0.5](#from-04-to-05), [From 0.3 to 0.4](#from-03-to-04),
 > [From 0.2 to 0.3](#from-02-to-03)).
@@ -25,8 +26,8 @@ color themes: [Themes](themes.md); sets of file icons: [File icon sets](icon-the
 
 A plugin is a **WebAssembly component** of the `flux:plugin` world, run by
 [wasmtime](https://wasmtime.dev) inside Flux. The API is described in WIT —
-[`crates/flux-plugin/wit/v0.8/flux-plugin.wit`](../crates/flux-plugin/wit/v0.8/flux-plugin.wit) is
-the reference (`wit/v0.7`, `wit/v0.6`, `wit/v0.5`, `wit/v0.3` and `wit/v0.2` — the previous
+[`crates/flux-plugin/wit/v0.9/flux-plugin.wit`](../crates/flux-plugin/wit/v0.9/flux-plugin.wit) is
+the reference (`wit/v0.8`, `wit/v0.7`, `wit/v0.6`, `wit/v0.5`, `wit/v0.3` and `wit/v0.2` — the previous
 interfaces, which Flux still runs; API 0.4 kept the 0.3 interfaces and added keys of the manifest
 only); this guide summarizes it.
 Plugins are written in Rust with the SDK ([`crates/flux-plugin-api`](../crates/flux-plugin-api)) and
@@ -247,7 +248,7 @@ default = "Hello!"
 | `id` | required | Lowercase letters and digits, words joined by `.` or `-`: `someone.hello-world`. The plugin's key everywhere: its folder, settings, notification group, secrets. |
 | `name` | required | Shown in the manager, the palette's chips, Settings. |
 | `version` | required | The plugin's version. |
-| `api` | required | The plugin API it is built for: `"0.8"`. Flux runs 0.8, 0.7, 0.6, 0.5, 0.4, 0.3 and 0.2 ([From 0.7 to 0.8](#from-07-to-08), [From 0.6 to 0.7](#from-06-to-07), [From 0.5 to 0.6](#from-05-to-06), [From 0.4 to 0.5](#from-04-to-05), [From 0.3 to 0.4](#from-03-to-04), [From 0.2 to 0.3](#from-02-to-03)); a plugin with code names the version of the SDK it was built with — Flux checks it against the component (a 0.4 plugin's component imports the 0.3 interfaces). |
+| `api` | required | The plugin API it is built for: `"0.9"`. Flux runs 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3 and 0.2 ([From 0.8 to 0.9](#from-08-to-09), [From 0.7 to 0.8](#from-07-to-08), [From 0.6 to 0.7](#from-06-to-07), [From 0.5 to 0.6](#from-05-to-06), [From 0.4 to 0.5](#from-04-to-05), [From 0.3 to 0.4](#from-03-to-04), [From 0.2 to 0.3](#from-02-to-03)); a plugin with code names the version of the SDK it was built with — Flux checks it against the component (a 0.4 plugin's component imports the 0.3 interfaces). |
 | `authors` | `[]` | |
 | `description` | `""` | Shown in the manager. |
 | `repository` | — | A link for the manager. |
@@ -1092,6 +1093,83 @@ Yandex Tracker and Calendar — is built of these pieces:
    ([Tasks between plugins](#tasks-between-plugins)), the actions of item 6 as the task's
    `actions`, and a run of one in the project's window: item 3 asking nothing (the defaults of its
    form, Git's quiet calls), then item 6 — answered with `tasks::started`.
+
+## From 0.8 to 0.9
+
+API 0.9 (`wit/v0.9`) lets an automation work with **chosen targets** — a chat, a task — rather
+than with everything the plugin opens to automations, including targets that are private
+(FluxGram's hidden chats). It only adds functions and manifest keys: plugins built for **0.8**
+keep working unchanged (`compat/v08`). The SDK builds 0.9: a plugin built with it declares
+`api = "0.9"`.
+
+### Binding a flow to targets: `target-field` and `target-title`
+
+A trigger names the payload field that holds its event's target — the same value as the event's
+`origin_target`, in the form the plugin's tools take as their `target-arg`:
+
+```toml
+[[triggers]]
+id = "new-message"
+title = "New message"
+target-field = "chat"
+target-title = "Chat"   # the picker's label, translated by the plugin's locales
+```
+
+The Automations window's picker binds a flow by writing the chosen ids into the trigger's
+settings, `{"filter": {"chat": ["1:-100123", "1:42"]}}` — the same `filter` a flow could always
+set by hand: a flow with it runs only for those targets. An action block can address a chosen
+target instead of `{{trigger.chat}}` the same way, as a literal value of its target argument.
+
+### Which flows an event reaches: `EventScope`
+
+`automation::emit` sends an event to every flow listening to the trigger. `Trigger::scope` (or
+`automation::emit_scoped(&event, scope)`) narrows it:
+
+| Scope | Who receives the event |
+|---|---|
+| `EventScope::Open` | Every listening flow (as `emit`): the target is open to automations (FluxGram: «Available to agents»). |
+| `EventScope::Bound` | Only flows whose trigger filter names the event's `origin_target`. |
+| `EventScope::Private` | As `Bound`, and the run is **private**: Flux keeps its label, status and timing only — no payload, step data, agent chat or drafts on screen, nothing in the digest, no notifications, nothing to remote watchers. |
+
+A `Bound` or `Private` event without `origin_target` is refused. For a private event, make the
+`event_id` and `label` opaque too: Flux shows the label and keeps the run's record.
+
+```rust
+Trigger::new("new-message", &opaque_id)
+    .origin_target(&handle)            // "hidden:…": what the flow stored
+    .label(&tr("Hidden chat"))
+    .scope(EventScope::Private)
+    .payload(&json!({ "chat": handle, "text": text }))
+    .emit()?;
+```
+
+A flow bound to a private target is private as a whole: each of its runs is.
+
+### Targets for the pickers: `automation::set_targets`
+
+`automation::set_targets(&[AutomationTarget])` replaces what the plugin offers to the pickers:
+`id` (what a flow stores), `title`, `detail`, `open` (its events reach unbound flows) and `private`
+(binding it makes the flow private; offer such a target only while the user can see it). Flux
+keeps the list in memory, drops it when the instance stops and caps it at 2000 targets; call it
+again whenever the list changes.
+
+### Grants: `tools::call_grants`
+
+A binding is a grant: a flow bound to a chat may trigger on it and read or write it through the
+plugin's tools, even if the plugin wouldn't open the chat to automations otherwise.
+`tools::call_grants(call.id)` returns the targets the automation behind a `tool-called` bound —
+its trigger's target filter and its action blocks' literal target arguments; it is empty for calls
+from people's own agent sessions. Serve a target to that call when it is among them.
+
+### Private approvals
+
+An approval of a private run never shows in Flux's Pulse or goes to remote watchers: Flux sends it
+to the plugin — its service, or a window's instance without one — as `Event::FlowApproval(item)`
+(the plugin of the action block, or the trigger's for an approval block), and again when the
+service restarts. Show it where the target is (FluxGram: a card inside the hidden chat) and answer
+with `automation::resolve_approval(&item.id, &action)` — no `automations` permission needed for
+approvals delivered to the plugin. `Event::FlowApprovalResolved(id)` says it was resolved or
+expired.
 
 ## From 0.7 to 0.8
 

@@ -240,6 +240,11 @@ pub(crate) struct FlowSessionPolicy {
     pub worktree_root: Option<PathBuf>,
     pub allow_git_push: bool,
     pub protected_branches: Vec<String>,
+    /// The targets the flow binds, by plugin (API 0.9): the grants of the session's plugin tool
+    /// calls. None for the builder and the history view.
+    pub grants: std::collections::BTreeMap<String, Vec<String>>,
+    /// A private step's session (API 0.9): nothing of it is kept on disk.
+    pub private: bool,
 }
 
 impl FlowSessionPolicy {
@@ -253,6 +258,8 @@ impl FlowSessionPolicy {
             } else {
                 None
             },
+            grants: self.grants.clone(),
+            private: self.private,
         }
     }
 
@@ -499,6 +506,8 @@ impl ClaudeSession {
     ) -> Self {
         let mut session = Self::resumed(factory, options, None, cx);
         session.origin = SessionOrigin::Flow(FlowSessionPolicy {
+            private: false,
+            grants: Default::default(),
             read_only: true,
             tainted: false,
             allow_workspace_tools: false,
@@ -2721,6 +2730,8 @@ mod tests {
         };
         let tools = SessionTools::default();
         let untainted = FlowSessionPolicy {
+            private: false,
+            grants: Default::default(),
             read_only: true,
             tainted: false,
             allow_workspace_tools: true,
@@ -2731,6 +2742,8 @@ mod tests {
             protected_branches: vec!["main".into(), "master".into()],
         };
         let tainted = FlowSessionPolicy {
+            private: false,
+            grants: Default::default(),
             read_only: true,
             tainted: true,
             allow_workspace_tools: false,
@@ -2822,6 +2835,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&wt_path);
         std::fs::create_dir_all(&wt_path).unwrap();
         let wt_policy = FlowSessionPolicy {
+            private: false,
+            grants: Default::default(),
             read_only: false,
             tainted: false,
             allow_workspace_tools: false,

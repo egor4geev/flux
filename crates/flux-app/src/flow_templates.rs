@@ -128,6 +128,8 @@ pub(crate) fn create_blank_flow(existing_ids: &[FlowId], default_project: Option
         None => FlowScope::Global,
     };
     Flow {
+        private: false,
+        private_targets: Vec::new(),
         schema_version: FLOW_SCHEMA_VERSION,
         id,
         name: tr("New workflow").to_string(),
@@ -150,6 +152,8 @@ fn build_telegram_responder(id: FlowId, candidates: Vec<AgentCandidate>) -> Flow
         tr("Reads an incoming Telegram message and drafts a concise reply for approval.")
             .to_string();
     Flow {
+        private: false,
+        private_targets: Vec::new(),
         schema_version: FLOW_SCHEMA_VERSION,
         id,
         name,
@@ -324,6 +328,8 @@ fn build_tracker_summon(
         None => FlowScope::Global,
     };
     Flow {
+        private: false,
+        private_targets: Vec::new(),
         schema_version: FLOW_SCHEMA_VERSION,
         id,
         name,
@@ -507,6 +513,7 @@ pub(crate) fn synthetic_event_for_flow(
             .map(|c| c.settings.clone())
             .unwrap_or_else(|| json!({}));
         return TriggerEvent {
+            scope: Default::default(),
             event_id: format!("dry-run:{now_unix}"),
             plugin_id: plugin_id.into(),
             trigger_id: trigger_id.into(),
@@ -531,6 +538,7 @@ pub(crate) fn synthetic_event_for_flow(
             trimmed
         };
         TriggerEvent {
+            scope: Default::default(),
             event_id: format!("dry-run:{now_unix}"),
             plugin_id: plugin_id.into(),
             trigger_id: trigger_id.into(),
@@ -557,6 +565,7 @@ pub(crate) fn synthetic_event_for_flow(
             trimmed
         };
         TriggerEvent {
+            scope: Default::default(),
             event_id: format!("dry-run:{now_unix}"),
             plugin_id: plugin_id.into(),
             trigger_id: trigger_id.into(),

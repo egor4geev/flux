@@ -1,9 +1,12 @@
-//! Commands `auto:…`: API 0.8 automations (emit, subscriptions, remote watch/status/control).
+//! Commands `auto:…`: API 0.8 automations (emit, subscriptions, remote watch/status/control) and
+//! API 0.9 (scoped emits, targets for the pickers, private approvals, a call's grants).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use flux_plugin_api::automation::{self, ApprovalAction, EventSource, Trigger};
+use flux_plugin_api::automation::{
+    self, ApprovalAction, AutomationTarget, EventScope, EventSource, Trigger,
+};
 use flux_plugin_api::tools::{self, ConfirmChoice, Confirmation, ToolOutput};
 use flux_plugin_api::{Event, notify, service};
 
@@ -73,6 +76,64 @@ pub fn run(command: &str) {
                 notify::info(&format!("status-err: {err}"));
             }
         },
+        "emit-private" => {
+            let res = Trigger::new("new-message", "hidden-1")
+                .origin_target("hidden:abc")
+                .label("Hidden chat")
+                .scope(EventScope::Private)
+                .payload_json(r#"{"chat":"hidden:abc"}"#)
+                .emit();
+            match res {
+                Ok(()) => {
+                    notify::info("emitted");
+                }
+                Err(err) => {
+                    notify::info(&format!("emit-err: {err}"));
+                }
+            }
+        }
+        "emit-bound-untargeted" => {
+            match Trigger::new("new-message", "b-1")
+                .scope(EventScope::Bound)
+                .emit()
+            {
+                Ok(()) => {
+                    notify::info("unexpected-ok");
+                }
+                Err(err) => {
+                    notify::info(&format!("emit-err: {err}"));
+                }
+            }
+        }
+        "targets" => {
+            automation::set_targets(&[
+                AutomationTarget {
+                    id: "1:-100".into(),
+                    title: "Team".into(),
+                    detail: Some("Group".into()),
+                    open: true,
+                    private: false,
+                },
+                AutomationTarget {
+                    id: "hidden:abc".into(),
+                    title: "Secret".into(),
+                    detail: None,
+                    open: false,
+                    private: true,
+                },
+            ]);
+            notify::info("targets-set");
+        }
+        "resolve-private" => {
+            match automation::resolve_approval("appr-p", &ApprovalAction::Reject) {
+                Ok(()) => {
+                    notify::info("resolved-posted");
+                }
+                Err(err) => {
+                    notify::info(&format!("resolve-err: {err}"));
+                }
+            }
+        }
         "resolve" => match automation::resolve_approval("appr-1", &ApprovalAction::Approve) {
             Ok(()) => {
                 notify::info("resolved-posted");
@@ -106,6 +167,11 @@ pub fn on_event(event: &Event) -> bool {
         }
         Event::FlowsChanged => {
             notify::info("flows-changed");
+            true
+        }
+        Event::ToolCalled(call) if call.tool == "grants" => {
+            let grants = tools::call_grants(call.id);
+            tools::respond(call.id, ToolOutput::text(&grants.join(",")));
             true
         }
         Event::ToolCalled(call) if service::is_service() && call.tool == "svc_send" => {

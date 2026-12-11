@@ -911,6 +911,8 @@ enum Exports {
     V0_6(crate::compat::v06::bindings::Plugin),
     /// Built for 0.7 ([`crate::compat::v07`]).
     V0_7(crate::compat::v07::bindings::Plugin),
+    /// Built for 0.8 ([`crate::compat::v08`]): every interface is the current one's.
+    V0_8(crate::compat::v08::bindings::Plugin),
 }
 
 impl Exports {
@@ -922,6 +924,7 @@ impl Exports {
             Exports::V0_5(plugin) => plugin.call_activate(store),
             Exports::V0_6(plugin) => plugin.call_activate(store),
             Exports::V0_7(plugin) => plugin.call_activate(store),
+            Exports::V0_8(plugin) => plugin.call_activate(store),
         }
     }
 
@@ -933,6 +936,7 @@ impl Exports {
             Exports::V0_5(plugin) => plugin.call_deactivate(store),
             Exports::V0_6(plugin) => plugin.call_deactivate(store),
             Exports::V0_7(plugin) => plugin.call_deactivate(store),
+            Exports::V0_8(plugin) => plugin.call_deactivate(store),
         }
     }
 
@@ -952,10 +956,11 @@ impl Exports {
                 command,
                 &crate::compat::v03::command_context(context),
             ),
-            // 0.6, 0.7, and 0.8 kept 0.5's context: the same type.
+            // 0.6 through 0.9 kept 0.5's context: the same type.
             Exports::V0_5(plugin) => plugin.call_run_command(store, command, context),
             Exports::V0_6(plugin) => plugin.call_run_command(store, command, context),
             Exports::V0_7(plugin) => plugin.call_run_command(store, command, context),
+            Exports::V0_8(plugin) => plugin.call_run_command(store, command, context),
         }
     }
 
@@ -987,6 +992,8 @@ impl Exports {
                 // A 0.8 automation event: a 0.7 plugin doesn't know it.
                 None => Ok(()),
             },
+            // 0.9 added no events: a 0.8 plugin hears every one.
+            Exports::V0_8(plugin) => plugin.call_on_event(store, event),
         }
     }
 }
@@ -1125,6 +1132,12 @@ impl Runner {
                 &shared.linker,
             )
             .map(Exports::V0_7),
+            crate::compat::v08::API => crate::compat::v08::bindings::Plugin::instantiate(
+                &mut self.store,
+                component,
+                &shared.linker,
+            )
+            .map(Exports::V0_8),
             _ => Plugin::instantiate(&mut self.store, component, &shared.linker)
                 .map(Exports::Current),
         };
@@ -1317,6 +1330,7 @@ fn new_store(
         _trigger_listener: (!config.entry.manifest.triggers.is_empty()
             && (!config.entry.manifest.service || config.role == InstanceRole::Service))
             .then(|| crate::automation::listen_triggers(id, config.role, &config.events)),
+        offered_targets: None,
     };
     // A plugin that runs programs needs the login shell's environment: it is read in the
     // background now rather than when the first program starts.

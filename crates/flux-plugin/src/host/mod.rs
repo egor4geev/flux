@@ -113,6 +113,8 @@ pub(crate) struct HostState {
     pub watching_automations: Option<crate::automation::Watch>,
     /// The instance listens to active trigger subscriptions (API 0.8, `[[triggers]]`).
     pub _trigger_listener: Option<crate::automation::TriggerListener>,
+    /// The targets the instance offers to the pickers (API 0.9, `automation.set-targets`).
+    pub offered_targets: Option<crate::automation::OfferedTargets>,
 }
 
 /// The first id of the service's notifications (API 0.5): they go to the windows, whose stores

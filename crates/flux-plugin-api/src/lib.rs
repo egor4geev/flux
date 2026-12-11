@@ -22,7 +22,7 @@
 //! ```
 //!
 //! [`host`] has every interface of the API as generated from
-//! `crates/flux-plugin/wit/v0.6/flux-plugin.wit` (the reference); the rest are shortcuts for the common cases: [`view`] builds a tool window's
+//! `crates/flux-plugin/wit/v0.9/flux-plugin.wit` (the reference); the rest are shortcuts for the common cases: [`view`] builds a tool window's
 //! content, [`notify`] and [`dialog`] talk to the user, [`editor`] reads the documents,
 //! [`storage`] keeps the plugin's data, [`log`] writes its log, [`tr`] / [`trf`] translate and
 //! [`setting`] reads its settings; [`CommandContext`] says what a command acts on.
@@ -52,7 +52,15 @@
 //! computer's sleep and screen lock; [`tasks`] — the user's tasks between plugins: a tracker gives
 //! them (`task-source = true`) with its Claude actions on them, another plugin asks (the `tasks`
 //! permission) and runs an action; [`claude`]'s session gives its id; [`git`]'s new branch and
-//! checkout that ask nothing. Guide: `docs/plugins.md`.
+//! checkout that ask nothing.
+//!
+//! API 0.7: [`agents`] and [`agent`] — every coding agent, not only Claude. API 0.8:
+//! [`automation`] — triggers for the Automations window (`[[triggers]]`) and remote control of the
+//! automations; tools called by automations in the plugin's service. API 0.9: automations bound
+//! to chosen targets — [`automation::EventScope`] (open / bound / private events),
+//! [`automation::set_targets`] (what the pickers offer), [`tools::call_grants`] (the targets the
+//! automation behind a call bound) and private approvals the plugin resolves itself. Guide:
+//! `docs/plugins.md`.
 
 pub mod agent;
 pub mod agents;
@@ -86,11 +94,11 @@ mod url;
 
 pub use text::{offset, slice};
 
-/// The bindings generated from `crates/flux-plugin/wit/v0.8/flux-plugin.wit`.
+/// The bindings generated from `crates/flux-plugin/wit/v0.9/flux-plugin.wit`.
 #[allow(clippy::too_many_arguments)]
 pub mod bindings {
     wit_bindgen::generate!({
-        path: "../flux-plugin/wit/v0.8",
+        path: "../flux-plugin/wit/v0.9",
         world: "plugin",
         pub_export_macro: true,
         export_macro_name: "export_plugin",

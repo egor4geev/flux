@@ -93,7 +93,8 @@
 //!   frames itself on a timer and saves each `shot:` as `<FLUX_SCENARIO_OUT>/<name>-<window id>.png`,
 //!   rendered offscreen ([`headless`]): a locked screen stops gpui's display link and the window
 //!   server won't capture windows. A window is drawn only when something changed in it, as with the
-//!   display link.
+//!   display link. With `FLUX_SCENARIO_BACKGROUND` too, the windows are transparent: the user sees
+//!   nothing of the scenario.
 //! - `FLUX_SCENARIO_FRAMES=<file>` — every frame a window draws (the display link's or the headless
 //!   timer's) goes there as a line `<ms since start>\t<window>\t<draw µs>`, and `mark:` steps add
 //!   `MARK <name>` lines: frames drawn while idle and the time a frame takes to lay out and paint,
@@ -274,6 +275,11 @@ fn let_the_mouse_through() {
             let is_panel: BOOL = msg_send![window, isKindOfClass: panel];
             if is_panel {
                 let _: () = msg_send![window, setIgnoresMouseEvents: YES];
+                // Headless, the frames and the shots are Flux's own: the panel is transparent too,
+                // so nothing of the scenario floats over the app the user works in.
+                if headless() {
+                    let _: () = msg_send![window, setAlphaValue: 0.0f64];
+                }
             }
         }
     }
@@ -1160,6 +1166,7 @@ fn flows_step(cmd: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration
             let _ = cx.update(|cx| {
                 if let Some(model) = crate::flow_service::global(cx) {
                     let event = flux_flow::TriggerEvent {
+                        scope: Default::default(),
                         event_id: format!("scen:{}", crate::flows_view::now_unix_secs()),
                         plugin_id: "flux.fluxgram".into(),
                         trigger_id: "mention".into(),

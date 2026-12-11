@@ -2834,7 +2834,8 @@ impl FlowsView {
                                 .text_color(ui.dim)
                                 .child(ago_text)
                                 .child("·")
-                                .child(dur_text),
+                                .child(dur_text)
+                                .when(entry.private, |r| r.child("·").child(tr("Private"))),
                         ),
                 )
                 .child(ui::badge(run_status_label(&entry.status), status_color))

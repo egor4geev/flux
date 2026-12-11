@@ -379,6 +379,12 @@ impl AgentFactory for AcpFactory {
         ),
         AgentError,
     > {
+        // `agy acp` saves every conversation and has no switch to keep one off the disk.
+        if options.ephemeral {
+            return Err(AgentError::Other(
+                "This agent saves its conversations to disk and can't run a private step.".into(),
+            ));
+        }
         let cli = self
             .locate_cli(&options.settings)
             .ok_or(AgentError::NotInstalled)?;

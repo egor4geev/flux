@@ -125,6 +125,14 @@ pub struct Flow {
     pub full_autonomy_hash: Option<String>,
     #[serde(default)]
     pub scope: FlowScope,
+    /// Bound to a private target (plugin API 0.9, a FluxGram hidden chat): every run of the flow
+    /// is private. Set by the Automations window when such a target is bound.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
+    /// The bound target ids that came from a private target (plugin API 0.9): `private` is set
+    /// while any of them is still bound ([`Flow::sync_private_targets`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub private_targets: Vec<String>,
     #[serde(default)]
     pub nodes: Vec<Node>,
     #[serde(default)]
@@ -256,6 +264,10 @@ impl Flow {
             }
             ctx.update(b"\n");
         }
+        // Only a private flow adds to the digest, so the fingerprints confirmed before 0.9 hold.
+        if self.private {
+            ctx.update(b"private\n");
+        }
         let mut edges: Vec<&Edge> = self.edges.iter().collect();
         edges.sort_by(|a, b| {
             (&a.from, &a.from_port, &a.to, &a.to_port).cmp(&(
@@ -283,6 +295,95 @@ impl Flow {
             let _ = write!(&mut hex, "{b:02x}");
         }
         hex
+    }
+
+    /// The targets this flow binds explicitly on `plugin_id` (plugin API 0.9, its grants): the
+    /// values of `settings.filter[f]` of the plugin's trigger nodes for each of `target_fields`
+    /// (a string or an array of strings), and the literal (template-free) values at
+    /// `target_arg_field` of the plugin's action nodes. Deduplicated, in graph order.
+    pub fn bound_targets(&self, plugin_id: &str, target_fields: &[&str]) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let mut push = |value: &str| {
+            let value = value.trim();
+            if !value.is_empty() && !value.contains("{{") && !out.iter().any(|v| v == value) {
+                out.push(value.to_string());
+            }
+        };
+        for node in &self.nodes {
+            match &node.kind {
+                NodeKind::Trigger(cfg) if cfg.plugin_id == plugin_id => {
+                    let Some(filter) = cfg.settings.get("filter").and_then(Value::as_object) else {
+                        continue;
+                    };
+                    for field in target_fields {
+                        match filter.get(*field) {
+                            Some(Value::String(value)) => push(value),
+                            Some(Value::Array(values)) => {
+                                values.iter().filter_map(Value::as_str).for_each(&mut push)
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                NodeKind::PluginAction(cfg) if cfg.plugin_id == plugin_id => {
+                    if let Some(value) = cfg
+                        .target_arg_field
+                        .as_deref()
+                        .and_then(|field| cfg.arguments_template.get(field))
+                        .and_then(Value::as_str)
+                    {
+                        push(value);
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// Whether the flow binds `id` anywhere: a value of any trigger's `settings.filter` key (a
+    /// string or an array of strings), or the literal target argument of an action block.
+    /// Independent of plugin manifests, so a flow saved while its plugin is off keeps its
+    /// bindings.
+    pub fn binds_target(&self, id: &str) -> bool {
+        let id = id.trim();
+        !id.is_empty()
+            && self.nodes.iter().any(|node| match &node.kind {
+                NodeKind::Trigger(cfg) => cfg
+                    .settings
+                    .get("filter")
+                    .and_then(Value::as_object)
+                    .is_some_and(|filter| {
+                        filter.values().any(|value| match value {
+                            Value::String(v) => v.trim() == id,
+                            Value::Array(values) => values
+                                .iter()
+                                .any(|v| v.as_str().is_some_and(|v| v.trim() == id)),
+                            _ => false,
+                        })
+                    }),
+                NodeKind::PluginAction(cfg) => cfg
+                    .target_arg_field
+                    .as_deref()
+                    .and_then(|field| cfg.arguments_template.get(field))
+                    .and_then(Value::as_str)
+                    .is_some_and(|v| v.trim() == id),
+                _ => false,
+            })
+    }
+
+    /// Keeps only the `private_targets` still bound somewhere in the flow (deduplicated) and sets
+    /// `private` by them: the flow is private while it binds a private target.
+    pub fn sync_private_targets(&mut self) {
+        let mut kept: Vec<String> = Vec::new();
+        for id in std::mem::take(&mut self.private_targets) {
+            let id = id.trim().to_string();
+            if self.binds_target(&id) && !kept.contains(&id) {
+                kept.push(id);
+            }
+        }
+        self.private_targets = kept;
+        self.private = !self.private_targets.is_empty();
     }
 
     /// Marks full autonomy as explicitly confirmed for the current security-relevant graph state.
@@ -1062,6 +1163,8 @@ mod tests {
     #[test]
     fn validates_acyclic_flow_and_rejects_cycles() {
         let mut flow = Flow {
+            private: false,
+            private_targets: Vec::new(),
             schema_version: FLOW_SCHEMA_VERSION,
             id: FlowId::from("valid-flow"),
             name: "Valid".into(),
@@ -1145,6 +1248,8 @@ mod tests {
     #[test]
     fn revoke_if_autonomy_invalid_downgrades_nodes_after_edit() {
         let mut flow = Flow {
+            private: false,
+            private_targets: Vec::new(),
             schema_version: FLOW_SCHEMA_VERSION,
             id: FlowId::from("auto-downgrade"),
             name: "Demo".into(),
@@ -1258,5 +1363,100 @@ mod tests {
         }
         assert!(flow.revoke_if_autonomy_invalid());
         assert!(!flow.full_autonomy_confirmed);
+    }
+
+    #[test]
+    fn bound_targets_collect_trigger_filters_and_literal_action_targets() {
+        let trigger = |id: &str, plugin: &str, settings: Value| Node {
+            id: NodeId::from(id),
+            title: id.into(),
+            description: String::new(),
+            position: LayoutPoint::default(),
+            kind: NodeKind::Trigger(TriggerConfig {
+                plugin_id: plugin.into(),
+                trigger_id: "new-message".into(),
+                settings,
+                filter_self: true,
+                stale_after_secs: 0,
+                coalesce_key_path: None,
+                pause_policy: PausePolicy::default(),
+                output_port: "out".into(),
+            }),
+        };
+        let action = |id: &str, chat: &str| Node {
+            id: NodeId::from(id),
+            title: id.into(),
+            description: String::new(),
+            position: LayoutPoint::default(),
+            kind: NodeKind::PluginAction(PluginActionConfig {
+                plugin_id: "flux.fluxgram".into(),
+                tool_name: "send_message".into(),
+                arguments_template: serde_json::json!({ "chat": chat, "text": "hi" }),
+                write: true,
+                approval: ApprovalMode::RequireApproval,
+                target_template: None,
+                target_arg_field: Some("chat".into()),
+                channel_template: None,
+                draft_field: Some("text".into()),
+                output_port: "done".into(),
+            }),
+        };
+        let mut flow: Flow = serde_json::from_value(serde_json::json!({
+            "id": "f", "name": "f"
+        }))
+        .unwrap();
+        flow.nodes = vec![
+            trigger(
+                "t1",
+                "flux.fluxgram",
+                serde_json::json!({ "filter": { "chat": ["1:-100", "hidden:x"], "kind": "group" } }),
+            ),
+            trigger(
+                "t2",
+                "flux.fluxgram",
+                serde_json::json!({ "filter": { "chat": "1:-100" } }),
+            ),
+            trigger(
+                "t3",
+                "flux.yandex",
+                serde_json::json!({ "filter": { "chat": "DE-1" } }),
+            ),
+            action("a1", "{{trigger.chat}}"),
+            action("a2", "1:42"),
+        ];
+        assert_eq!(
+            flow.bound_targets("flux.fluxgram", &["chat"]),
+            ["1:-100", "hidden:x", "1:42"]
+        );
+        assert_eq!(flow.bound_targets("flux.yandex", &["chat"]), ["DE-1"]);
+        assert!(flow.bound_targets("flux.fluxgram", &[]).len() == 1);
+
+        // A private flow changes the fingerprint; a flow that isn't keeps its old one.
+        let before = flow.security_fingerprint();
+        flow.private = true;
+        assert_ne!(flow.security_fingerprint(), before);
+
+        // Private targets: kept while bound anywhere (a filter of any plugin, a literal action
+        // target), deduplicated; `private` follows them.
+        assert!(flow.binds_target("hidden:x"));
+        assert!(flow.binds_target("1:42"));
+        assert!(!flow.binds_target("hidden:gone"));
+        flow.private_targets = vec![
+            "hidden:x".into(),
+            "hidden:gone".into(),
+            " hidden:x ".into(),
+            "1:42".into(),
+        ];
+        flow.sync_private_targets();
+        assert_eq!(flow.private_targets, ["hidden:x", "1:42"]);
+        assert!(flow.private);
+        flow.nodes
+            .retain(|n| n.id.as_str() != "a2" && n.id.as_str() != "t1");
+        flow.sync_private_targets();
+        assert!(flow.private_targets.is_empty());
+        assert!(!flow.private);
+        // Never written when empty.
+        let json = serde_json::to_value(&flow).unwrap();
+        assert!(json.get("private_targets").is_none());
     }
 }

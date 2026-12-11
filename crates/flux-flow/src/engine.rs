@@ -14,8 +14,8 @@ use serde_json::{Value, json};
 
 use crate::event::{
     AgentStepSession, ApprovalResolution, ApprovalSummary, DigestReason, DryRunOptions,
-    DryRunReport, FlowNotification, IngestOutcome, NotificationKind, PauseReason, RunId,
-    RunIoSnapshot, RunLogEntry, RunStatus, StepIoRecord, TraceEvent, TriggerEvent,
+    DryRunReport, EventScope, FlowNotification, IngestOutcome, NotificationKind, PauseReason,
+    RunId, RunIoSnapshot, RunLogEntry, RunStatus, StepIoRecord, TraceEvent, TriggerEvent,
     latest_run_entries, safe_summary,
 };
 use crate::guards::{
@@ -106,7 +106,10 @@ pub struct EngineSnapshot {
     pub active_flow_ids: Vec<FlowId>,
     pub flows: Vec<Flow>,
     pub project_groups: Vec<ProjectGroup>,
+    /// The approvals for the Pulse, the counts and remote watchers: private ones are not here.
     pub pending_approvals: Vec<ApprovalSummary>,
+    /// Private runs' approvals (plugin API 0.9): the app delivers each to its plugin only.
+    pub private_approvals: Vec<ApprovalSummary>,
     pub paused_queue: Vec<QueuedEvent>,
     pub digest: Vec<DigestEntry>,
 }
@@ -158,9 +161,26 @@ struct EngineState {
 }
 
 impl EngineState {
+    /// The state to write to disk: private runs' approvals, queued events and in-flight markers
+    /// stay in memory only (plugin API 0.9), so a private target's work ends when Flux quits.
     fn snapshot_for_save(&mut self) -> (PersistedFlowState, u64) {
         self.generation = self.generation.saturating_add(1);
-        (self.persisted.clone(), self.generation)
+        let mut snapshot = self.persisted.clone();
+        let flows = &self.flows;
+        let private = |flow_id: &FlowId, event: &TriggerEvent| {
+            flows
+                .get(flow_id)
+                .is_some_and(|flow| is_private_run(flow, event))
+                || event.scope == EventScope::Private
+        };
+        snapshot.pending_approvals.retain(|p| !p.summary.private);
+        snapshot
+            .in_flight
+            .retain(|run| !private(&run.flow_id, &run.event));
+        snapshot
+            .paused_queue
+            .retain(|item| !private(&item.flow_id, &item.latest_event));
+        (snapshot, self.generation)
     }
 }
 
@@ -204,6 +224,11 @@ impl FlowEngine {
             recovered_crash = true;
             let interrupted = std::mem::take(&mut persisted.in_flight);
             for run in interrupted {
+                let private = run.event.scope == EventScope::Private
+                    || flows.get(&run.flow_id).is_some_and(|flow| flow.private);
+                if private {
+                    continue;
+                }
                 persisted.next_seq = persisted.next_seq.saturating_add(1);
                 let digest_id = format!("dig-{}", persisted.next_seq);
                 push_digest_bounded(
@@ -396,6 +421,14 @@ impl FlowEngine {
                 .persisted
                 .pending_approvals
                 .iter()
+                .filter(|p| !p.summary.private)
+                .map(|p| p.summary.clone())
+                .collect(),
+            private_approvals: state
+                .persisted
+                .pending_approvals
+                .iter()
+                .filter(|p| p.summary.private)
                 .map(|p| p.summary.clone())
                 .collect(),
             paused_queue: state.persisted.paused_queue.items().to_vec(),
@@ -747,6 +780,7 @@ impl FlowEngine {
                                 "trigger_id": cfg.trigger_id,
                                 "schedule": cfg.settings,
                             }),
+                            scope: EventScope::Open,
                         };
                         due.push((flow.clone(), node.id.clone(), cfg.clone(), event));
                     }
@@ -815,7 +849,9 @@ impl FlowEngine {
                 return;
             }
             for (flow, trigger_node_id, trigger_cfg) in matches {
-                if trigger_cfg.filter_self && event.is_self_echo {
+                // A private run never reaches the digest: the overflow is dropped.
+                if (trigger_cfg.filter_self && event.is_self_echo) || is_private_run(&flow, &event)
+                {
                     continue;
                 }
                 let dedup_key = format!("{}\u{0000}{}", flow.id.as_str(), event.event_id);
@@ -927,6 +963,7 @@ impl FlowEngine {
         let resolved_project =
             resolve_flow_project(&flow.scope, &project_groups, &event.payload, None);
         let autonomy_valid = flow.is_full_autonomy_valid();
+        let private = is_private_run(&flow, &event);
 
         let mut ctx = RunExecution {
             run_id: run_id.clone(),
@@ -964,6 +1001,7 @@ impl FlowEngine {
             dry_run: true,
             dry_run_options: options,
             cancel: Arc::new(AtomicBool::new(false)),
+            private,
         };
 
         self.emit_trace(TraceEvent::RunStarted {
@@ -976,6 +1014,14 @@ impl FlowEngine {
 
         let (status, summary) = self.execute_from(&mut ctx, vec![trigger_node_id]);
 
+        let summary = if ctx.private {
+            private_summary(&ctx.event.label)
+        } else {
+            summary
+        };
+        if ctx.private {
+            mask_private_steps(&mut ctx.steps_io);
+        }
         self.emit_trace(TraceEvent::RunFinished {
             run_id: run_id.clone(),
             flow_id: flow_id.clone(),
@@ -989,6 +1035,7 @@ impl FlowEngine {
             flow_id: flow_id.clone(),
             dry_run: true,
             steps: ctx.steps_io.clone(),
+            private: ctx.private,
         });
 
         Ok(DryRunReport {
@@ -1115,6 +1162,11 @@ impl FlowEngine {
                 .get("trigger")
                 .cloned()
                 .unwrap_or(Value::Null),
+            scope: if pending.summary.private {
+                EventScope::Private
+            } else {
+                EventScope::Open
+            },
         };
         let resolved_project =
             resolve_flow_project(&flow.scope, &project_groups, &synthetic_event.payload, None);
@@ -1156,6 +1208,7 @@ impl FlowEngine {
             dry_run: false,
             dry_run_options: DryRunOptions::default(),
             cancel: Arc::clone(&cancel),
+            private: pending.summary.private || flow.private,
         };
 
         // Respect concurrency cap & per-context exclusion even on approval resumption.
@@ -1406,6 +1459,7 @@ impl FlowEngine {
                 flow_id: ctx.flow.id.clone(),
                 dry_run: false,
                 steps: ctx.steps_io.clone(),
+                private: ctx.private,
             });
             return Ok(RunStatus::WaitingApproval);
         }
@@ -1587,6 +1641,7 @@ impl FlowEngine {
     /// Moves expired pending approval cards into the digest so stale drafts are never sent days later.
     pub fn sweep_expired_approvals(&self) -> usize {
         let now = self.host.clock.now_unix_secs();
+        let mut private_expired: Vec<PendingApproval> = Vec::new();
         let (expired_entries, expired_worktrees, snapshot, rev) = {
             let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             let mut expired = Vec::new();
@@ -1604,7 +1659,13 @@ impl FlowEngine {
             }
             let mut added = Vec::with_capacity(expired.len());
             let mut worktrees = Vec::new();
-            for pending in expired {
+            for mut pending in expired {
+                // A private approval never reaches the digest: its run ends as cancelled.
+                if pending.summary.private {
+                    worktrees.append(&mut pending.active_worktrees);
+                    private_expired.push(pending);
+                    continue;
+                }
                 worktrees.extend(pending.active_worktrees);
                 state.persisted.next_seq = state.persisted.next_seq.saturating_add(1);
                 let digest_id = format!("dig-{}", state.persisted.next_seq);
@@ -1639,6 +1700,7 @@ impl FlowEngine {
                             .get("trigger")
                             .cloned()
                             .unwrap_or(Value::Null),
+                        scope: EventScope::Open,
                     },
                 };
                 added.push(entry.clone());
@@ -1655,7 +1717,10 @@ impl FlowEngine {
         let mut expired_worktrees = expired_worktrees;
         self.cleanup_run_worktrees(&mut expired_worktrees);
         self.persist_best_effort(&snapshot, rev, "sweep_expired_approvals");
-        let count = expired_entries.len();
+        let count = expired_entries.len() + private_expired.len();
+        for pending in private_expired {
+            self.finish_persisted_run(&pending, RunStatus::Cancelled, String::new());
+        }
         for entry in expired_entries {
             self.emit_trace(TraceEvent::DigestEntryAdded {
                 digest_id: entry.digest_id,
@@ -1682,6 +1747,12 @@ impl FlowEngine {
             for item in expired {
                 if let Some(cp) = item.checkpoint {
                     worktrees.extend(cp.active_worktrees);
+                }
+                // A private run's stale event is dropped, never digested.
+                let private = item.latest_event.scope == EventScope::Private
+                    || state.flows.get(&item.flow_id).is_some_and(|f| f.private);
+                if private {
+                    continue;
                 }
                 state.persisted.next_seq = state.persisted.next_seq.saturating_add(1);
                 let digest_id = format!("dig-{}", state.persisted.next_seq);
@@ -2128,6 +2199,8 @@ impl FlowEngine {
                     && cfg.plugin_id == event.plugin_id
                     && cfg.trigger_id == event.trigger_id
                     && matches_trigger_settings(&cfg.settings, &event.payload)
+                    && (event.scope == EventScope::Open
+                        || filter_names_target(&cfg.settings, event.origin_target.as_deref()))
                 {
                     out.push((flow.clone(), node.id.clone(), cfg.clone()));
                 }
@@ -2175,6 +2248,12 @@ impl FlowEngine {
                 if !state.persisted.dedup.record(dedup_key, now) {
                     return IngestOutcome::Skipped {
                         reason: "duplicate event_id".into(),
+                    };
+                }
+                if is_stale_on_arrival(&trigger_cfg, event, now) && is_private_run(&flow, event) {
+                    // A private run never reaches the digest: a stale event is dropped.
+                    return IngestOutcome::Skipped {
+                        reason: "stale private event dropped".into(),
                     };
                 }
                 if is_stale_on_arrival(&trigger_cfg, event, now) {
@@ -2333,6 +2412,7 @@ impl FlowEngine {
                     dry_run: false,
                     dry_run_options: DryRunOptions::default(),
                     cancel,
+                    private: is_private_run(&flow, event),
                 };
                 (exec, resume_nodes)
             }
@@ -2373,6 +2453,7 @@ impl FlowEngine {
                     dry_run: false,
                     dry_run_options: DryRunOptions::default(),
                     cancel,
+                    private: is_private_run(&flow, event),
                 };
                 (exec, vec![trigger_node_id.clone()])
             }
@@ -2439,6 +2520,7 @@ impl FlowEngine {
                 flow_id: ctx.flow.id.clone(),
                 dry_run: false,
                 steps: ctx.steps_io.clone(),
+                private: ctx.private,
             });
         }
 
@@ -2483,8 +2565,10 @@ impl FlowEngine {
         preserved_count: Option<u32>,
     ) -> IngestOutcome {
         let now = self.host.clock.now_unix_secs();
-        let (result, evicted_digest, mut evicted_worktrees, snapshot, rev) = {
+        let (result, evicted_digest, mut evicted_worktrees, snapshot, rev, private) = {
             let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let private = event.scope == EventScope::Private
+                || state.flows.get(flow_id).is_some_and(|f| f.private);
             let res = state.persisted.paused_queue.enqueue(
                 flow_id.clone(),
                 trigger_node_id.clone(),
@@ -2499,6 +2583,19 @@ impl FlowEngine {
                 preserved_count,
             );
             let (evicted_digest, evicted_worktrees) = match &res {
+                // A private run's evicted event is dropped, never digested.
+                EnqueueResult::Queued {
+                    evicted: Some(old), ..
+                } if old.latest_event.scope == EventScope::Private
+                    || state.flows.get(&old.flow_id).is_some_and(|f| f.private) =>
+                {
+                    let wt = old
+                        .checkpoint
+                        .as_ref()
+                        .map(|cp| cp.active_worktrees.clone())
+                        .unwrap_or_default();
+                    (None, wt)
+                }
                 EnqueueResult::Queued {
                     evicted: Some(old), ..
                 } => {
@@ -2529,7 +2626,7 @@ impl FlowEngine {
                 _ => (None, Vec::new()),
             };
             let (snap, rev) = state.snapshot_for_save();
-            (res, evicted_digest, evicted_worktrees, snap, rev)
+            (res, evicted_digest, evicted_worktrees, snap, rev, private)
         };
         if !evicted_worktrees.is_empty() {
             self.cleanup_run_worktrees(&mut evicted_worktrees);
@@ -2570,7 +2667,7 @@ impl FlowEngine {
                     coalesced_count,
                     reason: reason.clone(),
                 });
-                if notify {
+                if notify && !private {
                     self.notify_pause(flow_id, &reason);
                 }
                 self.sync_keep_awake();
@@ -3201,7 +3298,9 @@ impl FlowEngine {
             node.id.clone(),
             ctx.context_key.clone(),
         );
-        let (resume_session_id, inherited_taint) = if !ctx.dry_run && cfg.reuse_session {
+        // A private step always starts a fresh session that is closed after it (plugin API 0.9).
+        let reuse_session = cfg.reuse_session && !ctx.private;
+        let (resume_session_id, inherited_taint) = if !ctx.dry_run && reuse_session {
             let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             match state
                 .reusable_sessions
@@ -3291,11 +3390,12 @@ impl FlowEngine {
             effort: cfg.effort.clone(),
             branches: cfg.branches.clone(),
             cancel: Arc::clone(&ctx.cancel),
+            private: ctx.private,
         };
 
         match self.host.runner.run(request) {
             Ok(result) => {
-                if !cfg.reuse_session && !result.session_id.is_empty() {
+                if !reuse_session && !result.session_id.is_empty() {
                     self.host
                         .runner
                         .close_session(&agent_id, &result.session_id);
@@ -3310,7 +3410,7 @@ impl FlowEngine {
                 if result.sent_outbound_write {
                     ctx.did_send_action = true;
                 }
-                if cfg.reuse_session && !result.session_id.is_empty() {
+                if reuse_session && !result.session_id.is_empty() {
                     let caps = self.host.agents.capabilities(&agent_id);
                     let used_at = self.host.clock.now_unix_secs();
                     let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -3437,6 +3537,8 @@ impl FlowEngine {
                     expires_at_unix,
                     agent_id: ctx.selected_agent.as_ref().map(|a| a.as_str().to_string()),
                     tainted: ctx.security.tainted_by_foreign_text,
+                    private: ctx.private,
+                    plugin_id: Some(ctx.event.plugin_id.clone()),
                 };
 
                 if ctx.dry_run {
@@ -3581,6 +3683,8 @@ impl FlowEngine {
                     expires_at_unix,
                     agent_id: ctx.selected_agent.as_ref().map(|a| a.as_str().to_string()),
                     tainted: ctx.security.tainted_by_foreign_text,
+                    private: ctx.private,
+                    plugin_id: Some(cfg.plugin_id.clone()),
                 };
 
                 if ctx.dry_run {
@@ -3743,7 +3847,9 @@ impl FlowEngine {
                 let title = render_str(title_template, &ctx.variables);
                 let body = render_str(body_template, &ctx.variables);
                 let input = json!({ "title": title, "body": body, "also_remote": also_remote });
-                if !ctx.dry_run {
+                // A private run notifies nobody (plugin API 0.9).
+                let notify = !ctx.dry_run && !ctx.private;
+                if notify {
                     ctx.has_prior_steps = true;
                     self.host.notifier.notify(FlowNotification {
                         kind: NotificationKind::FlowInfo,
@@ -3757,7 +3863,7 @@ impl FlowEngine {
                 StepOutcome::Next {
                     port: "done".into(),
                     input,
-                    output: json!({ "notified": !ctx.dry_run }),
+                    output: json!({ "notified": notify }),
                 }
             }
             FluxOpConfig::ProjectCheck { .. } | FluxOpConfig::GitWorktree { .. } => {
@@ -3932,6 +4038,10 @@ impl FlowEngine {
             approval: summary.clone(),
             dry_run: false,
         });
+        // A private approval goes to its plugin through the app, never to notifications.
+        if summary.private {
+            return Ok(());
+        }
         self.host.notifier.notify(FlowNotification {
             kind: NotificationKind::ApprovalNeeded,
             flow_id: Some(summary.flow_id),
@@ -3969,7 +4079,11 @@ impl FlowEngine {
 
     fn finalize_real_run(&self, ctx: &RunExecution, status: RunStatus, summary: String) {
         let finished_at = self.host.clock.now_unix_secs();
-        let safe = safe_summary(&summary);
+        let safe = if ctx.private {
+            private_summary(&ctx.event.label)
+        } else {
+            safe_summary(&summary)
+        };
 
         if ctx.did_send_action && status == RunStatus::Completed {
             let (snap, rev) = {
@@ -3997,6 +4111,12 @@ impl FlowEngine {
             agent_id: ctx.selected_agent.as_ref().map(|a| a.as_str().to_string()),
             session_id: last_session_id(&ctx.variables),
             agent_steps: agent_step_sessions(&ctx.path, &ctx.variables),
+            private: false,
+        };
+        let log_entry = if ctx.private {
+            privatize_entry(log_entry)
+        } else {
+            log_entry
         };
         if let Err(err) = self.storage.append_run_log(&log_entry) {
             log::error!("Failed to append flow run log: {err}");
@@ -4007,6 +4127,7 @@ impl FlowEngine {
             flow_id: ctx.flow.id.clone(),
             dry_run: false,
             steps: ctx.steps_io.clone(),
+            private: ctx.private,
         });
 
         self.emit_trace(TraceEvent::RunFinished {
@@ -4020,7 +4141,12 @@ impl FlowEngine {
 
     fn finish_persisted_run(&self, pending: &PendingApproval, status: RunStatus, summary: String) {
         let finished_at = self.host.clock.now_unix_secs();
-        let safe = safe_summary(&summary);
+        let private = pending.summary.private;
+        let safe = if private {
+            private_summary(&pending.event_label)
+        } else {
+            safe_summary(&summary)
+        };
         let entry = RunLogEntry {
             run_id: pending.summary.run_id.clone(),
             flow_id: pending.summary.flow_id.clone(),
@@ -4038,6 +4164,12 @@ impl FlowEngine {
                 .or_else(|| pending.summary.agent_id.clone()),
             session_id: last_session_id(&pending.variables),
             agent_steps: agent_step_sessions(&pending.path, &pending.variables),
+            private: false,
+        };
+        let entry = if private {
+            privatize_entry(entry)
+        } else {
+            entry
         };
         if let Err(err) = self.storage.append_run_log(&entry) {
             log::error!("Failed to append flow run log: {err}");
@@ -4080,6 +4212,9 @@ impl FlowEngine {
     }
 
     fn record_io_snapshot(&self, mut snap: RunIoSnapshot) {
+        if snap.private {
+            mask_private_steps(&mut snap.steps);
+        }
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(pos) = state
             .io_history
@@ -4333,6 +4468,8 @@ struct RunExecution {
     dry_run: bool,
     dry_run_options: DryRunOptions,
     cancel: Arc<AtomicBool>,
+    /// A private run (plugin API 0.9): its event is private or its flow is ([`is_private_run`]).
+    private: bool,
 }
 
 impl RunExecution {
@@ -4495,6 +4632,62 @@ fn set_node_output(root: &mut Value, node_id: &NodeId, output: Value) {
             nodes.insert(node_id.as_str().to_string(), output.clone());
         }
         obj.insert("last".to_string(), output);
+    }
+}
+
+/// Whether a run of `flow` for `event` is private (plugin API 0.9): the event is, or the flow is
+/// bound to a private target.
+fn is_private_run(flow: &Flow, event: &TriggerEvent) -> bool {
+    flow.private || event.scope == EventScope::Private
+}
+
+/// Whether a trigger's `settings.filter` names `target` explicitly: an entry whose value is the
+/// target or an array holding it. A bound or private event reaches only such triggers.
+fn filter_names_target(settings: &Value, target: Option<&str>) -> bool {
+    let (Some(filter), Some(target)) = (
+        settings.get("filter").and_then(Value::as_object),
+        target.filter(|t| !t.is_empty()),
+    ) else {
+        return false;
+    };
+    filter.values().any(|expected| match expected {
+        Value::String(value) => value == target,
+        Value::Array(values) => values.iter().any(|v| v.as_str() == Some(target)),
+        _ => false,
+    })
+}
+
+/// A private run's summary: the event's label as the plugin gave it (masked by the plugin), never
+/// anything rendered from the run; the journal shows the status next to it.
+fn private_summary(label: &str) -> String {
+    let label = safe_summary(label);
+    if label.is_empty() {
+        "Private run".to_string()
+    } else {
+        label
+    }
+}
+
+/// A private run's journal entry: no sessions (no «Chat ↗»), marked private.
+fn privatize_entry(entry: RunLogEntry) -> RunLogEntry {
+    RunLogEntry {
+        agent_id: None,
+        session_id: None,
+        agent_steps: Vec::new(),
+        private: true,
+        ..entry
+    }
+}
+
+/// Drops a private run's step data: nodes, timing and ports stay, the input, output and error
+/// text go (an error keeps that there was one).
+fn mask_private_steps(steps: &mut [StepIoRecord]) {
+    for step in steps {
+        step.input = Value::Null;
+        step.output = Value::Null;
+        if step.error.is_some() {
+            step.error = Some("Step failed".into());
+        }
     }
 }
 

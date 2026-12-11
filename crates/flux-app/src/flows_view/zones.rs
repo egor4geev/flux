@@ -219,6 +219,8 @@ mod tests {
 
     fn flow(nodes: Vec<Node>, zones: Vec<Zone>) -> Flow {
         Flow {
+            private: false,
+            private_targets: Vec::new(),
             schema_version: FLOW_SCHEMA_VERSION,
             id: FlowId::from("f"),
             name: "F".into(),

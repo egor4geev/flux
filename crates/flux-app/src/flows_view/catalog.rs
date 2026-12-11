@@ -28,6 +28,8 @@ use crate::theme::UiColors;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SchemaProperty {
     pub name: String,
+    /// The property's `title`, untranslated (API 0.9: "Chat" on a tool's target argument).
+    pub title: String,
     pub description: String,
     pub kind: SchemaValueKind,
     pub required: bool,
@@ -148,18 +150,8 @@ impl CatalogTemplate {
                 default_arguments,
                 draft_field,
             } => {
-                let (target_template, channel_template) = match (plugin_id.as_str(), target_arg.as_deref()) {
-                    ("flux.fluxgram", Some("chat")) => (
-                        Some("{{trigger.chat}}".to_string()),
-                        Some("FluxGram · {{trigger.chat_title}}".to_string()),
-                    ),
-                    ("flux.yandex", Some("key")) => (
-                        Some("{{trigger.key}}".to_string()),
-                        Some(format!("{} · {{{{trigger.key}}}}", tr("Yandex Tracker"))),
-                    ),
-                    (_, Some(field)) => (Some(format!("{{{{trigger.{field}}}}}")), None),
-                    _ => (None, None),
-                };
+                let (target_template, channel_template) =
+                    default_action_templates(plugin_id, target_arg.as_deref());
                 Node {
                     id: unique_node_id(flow, tool_name),
                     title: title.clone(),
@@ -352,6 +344,26 @@ impl CatalogTemplate {
     }
 }
 
+/// The approval card's target and channel of a new action block of `plugin_id` whose tool's
+/// target argument is `target_arg`: the trigger's target.
+pub(crate) fn default_action_templates(
+    plugin_id: &str,
+    target_arg: Option<&str>,
+) -> (Option<String>, Option<String>) {
+    match (plugin_id, target_arg) {
+        ("flux.fluxgram", Some("chat")) => (
+            Some("{{trigger.chat}}".to_string()),
+            Some("FluxGram · {{trigger.chat_title}}".to_string()),
+        ),
+        ("flux.yandex", Some("key")) => (
+            Some("{{trigger.key}}".to_string()),
+            Some(format!("{} · {{{{trigger.key}}}}", tr("Yandex Tracker"))),
+        ),
+        (_, Some(field)) => (Some(format!("{{{{trigger.{field}}}}}")), None),
+        _ => (None, None),
+    }
+}
+
 fn default_protected() -> Vec<String> {
     DEFAULT_PROTECTED_BRANCHES
         .iter()
@@ -424,6 +436,61 @@ pub(crate) fn plugin_trigger_choices(plugin_id: &str, cx: &App) -> Vec<PluginTri
         }
     }
     Vec::new()
+}
+
+/// A plugin trigger's target (API 0.9): the payload field a flow binds by
+/// `settings.filter[<field>]`, and the picker's title translated by the plugin ("Chat" → «Чат»).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TriggerTarget {
+    pub field: String,
+    pub title: String,
+}
+
+/// The target of `plugin_id`'s trigger `trigger_id`, when its manifest declares `target-field`.
+pub(crate) fn trigger_target(plugin_id: &str, trigger_id: &str, cx: &App) -> Option<TriggerTarget> {
+    let lang = i18n::lang_code();
+    let entry = installed_plugin_entries(cx)
+        .into_iter()
+        .find(|e| e.id() == plugin_id)?;
+    let trig = entry.manifest.trigger(trigger_id)?;
+    let field = trig.target_field.clone()?;
+    let title = trig
+        .target_title
+        .as_deref()
+        .map(|t| entry.translate(lang, t).to_string())
+        .unwrap_or_else(|| field.clone());
+    Some(TriggerTarget { field, title })
+}
+
+/// The target argument of `plugin_id`'s tool `tool_name` (`target-arg`) and its label: the schema
+/// property's `title` translated by the plugin, else the plugin's trigger target title, else the
+/// argument's name.
+pub(crate) fn tool_target_arg(plugin_id: &str, tool_name: &str, cx: &App) -> Option<TriggerTarget> {
+    let lang = i18n::lang_code();
+    let entry = installed_plugin_entries(cx)
+        .into_iter()
+        .find(|e| e.id() == plugin_id)?;
+    let tool = entry.manifest.tools.iter().find(|t| t.name == tool_name)?;
+    let field = tool.target_arg.clone()?;
+    let schema_title = tool
+        .schema
+        .as_deref()
+        .and_then(|p| entry.files.read(p))
+        .map(|bytes| parse_json_schema_properties(&bytes))
+        .and_then(|props| props.into_iter().find(|p| p.name == field))
+        .map(|p| p.title)
+        .filter(|t| !t.trim().is_empty());
+    let title = schema_title
+        .or_else(|| {
+            entry
+                .manifest
+                .triggers
+                .iter()
+                .find_map(|t| t.target_title.clone())
+        })
+        .map(|t| entry.translate(lang, &t).to_string())
+        .unwrap_or_else(|| field.clone());
+    Some(TriggerTarget { field, title })
 }
 
 /// Loads structured JSON-schema properties for a plugin's `[[tools]]` action.
@@ -534,8 +601,14 @@ pub(crate) fn parse_json_schema_properties(bytes: &[u8]) -> Vec<SchemaProperty> 
                         .collect()
                 })
                 .unwrap_or_default();
+            let title = spec
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
             SchemaProperty {
                 name: name.clone(),
+                title,
                 description,
                 kind,
                 required: required.contains(name),

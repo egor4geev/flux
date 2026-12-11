@@ -203,6 +203,8 @@ impl FlowsView {
         );
 
         let policy = FlowSessionPolicy {
+            private: false,
+            grants: Default::default(),
             read_only: true,
             tainted: false,
             allow_workspace_tools: false,

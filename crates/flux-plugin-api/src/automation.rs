@@ -7,33 +7,43 @@
 //!   [`unwatch`], [`status`], [`set_flow_enabled`], [`set_kill_switch`], [`resolve_approval`],
 //!   [`process_digest`], [`dismiss_digest`]). All mutating calls are post-only and return
 //!   immediately without waiting for workflow execution.
+//! - API 0.9: a flow binds chosen targets — its trigger's `settings.filter[<target-field>]` names
+//!   them (`target-field` / `target-title` on `[[triggers]]`). An event's [`EventScope`] says
+//!   which flows it may reach ([`Trigger::scope`], [`emit_scoped`]): `Open` — every listening
+//!   flow, `Bound` — only flows that name its target, `Private` — those, and Flux shows nothing
+//!   of the run but its label, while its approvals come to the plugin as
+//!   `Event::FlowApproval` (resolve them with [`resolve_approval`], no permission needed).
+//!   [`set_targets`] offers the plugin's targets to the pickers.
 
 pub use crate::host::automation::{
-    ApprovalAction, ApprovalItem, DigestItem, EngineStatus, EventSource, FlowInfo, FlowNotice,
-    NoticeKind, TriggerEvent, TriggerSubscription,
+    ApprovalAction, ApprovalItem, AutomationTarget, DigestItem, EngineStatus, EventScope,
+    EventSource, FlowInfo, FlowNotice, NoticeKind, TriggerEvent, TriggerSubscription,
 };
 
 use serde::Serialize;
 
 use crate::host::automation as host;
 
-/// Builder for emitting a declared trigger event ([`emit`]).
+/// Builder for emitting a declared trigger event ([`emit`], [`emit_scoped`]).
 #[derive(Debug, Clone)]
-pub struct Trigger(TriggerEvent);
+pub struct Trigger(TriggerEvent, EventScope);
 
 impl Trigger {
     /// Creates an event for `trigger_id` (declared in `[[triggers]]`) with unique `event_id`.
     pub fn new(trigger_id: &str, event_id: &str) -> Self {
-        Self(TriggerEvent {
-            trigger_id: trigger_id.to_string(),
-            event_id: event_id.to_string(),
-            source: EventSource::OtherPerson,
-            self_echo: false,
-            origin_target: None,
-            label: None,
-            payload: "{}".to_string(),
-            created_at_unix: None,
-        })
+        Self(
+            TriggerEvent {
+                trigger_id: trigger_id.to_string(),
+                event_id: event_id.to_string(),
+                source: EventSource::OtherPerson,
+                self_echo: false,
+                origin_target: None,
+                label: None,
+                payload: "{}".to_string(),
+                created_at_unix: None,
+            },
+            EventScope::Open,
+        )
     }
 
     /// Sets the event's reported source (Flux still enforces the trigger's manifest `source`).
@@ -81,15 +91,34 @@ impl Trigger {
         self
     }
 
+    /// Which flows may receive the event (API 0.9; `Open` by default). `Bound` and `Private`
+    /// need [`Trigger::origin_target`].
+    pub fn scope(mut self, scope: EventScope) -> Self {
+        self.1 = scope;
+        self
+    }
+
     /// Emits the event into Flux's automation engine (post-only).
     pub fn emit(&self) -> Result<(), String> {
-        host::emit(&self.0)
+        host::emit_scoped(&self.0, self.1)
     }
 }
 
 /// Emits a raw [`TriggerEvent`] into Flux's automation engine (post-only).
 pub fn emit(event: &TriggerEvent) -> Result<(), String> {
     host::emit(event)
+}
+
+/// Emits a raw [`TriggerEvent`] with a scope (API 0.9, post-only).
+pub fn emit_scoped(event: &TriggerEvent, scope: EventScope) -> Result<(), String> {
+    host::emit_scoped(event, scope)
+}
+
+/// Replaces the targets (chats, tasks) the plugin offers to the Automations window's pickers
+/// (API 0.9). Flux keeps them in memory only, until the instance stops; call again whenever they
+/// change.
+pub fn set_targets(targets: &[AutomationTarget]) {
+    host::set_targets(targets)
 }
 
 /// Returns the currently active trigger subscriptions for this plugin.
@@ -127,7 +156,8 @@ pub fn set_kill_switch(active: bool) -> Result<(), String> {
     host::set_kill_switch(active)
 }
 
-/// Resolves a pending approval card (post-only).
+/// Resolves a pending approval card (post-only): any with the `automations` permission, or a
+/// private approval Flux delivered to this plugin (API 0.9).
 pub fn resolve_approval(approval_id: &str, action: &ApprovalAction) -> Result<(), String> {
     host::resolve_approval(approval_id, action)
 }

@@ -22,6 +22,7 @@ mod groups;
 mod inspector;
 mod list_menu;
 mod overlays;
+mod targets;
 mod zones;
 
 use std::cell::{Cell, RefCell};
@@ -69,6 +70,7 @@ use crate::prompt_input::{PromptInput, PromptInputEvent};
 use crate::settings::UiStyle;
 use crate::theme::{self, Theme, UiColors};
 use crate::ui;
+use flux_plugin::automation::AutomationTarget;
 
 const MAX_UNDO_STEPS: usize = 50;
 
@@ -256,6 +258,9 @@ pub(super) struct ParamEditorField {
     initial_text: String,
     _sub: Subscription,
 }
+
+/// The plugins' targets by plugin id (plugin API 0.9).
+type TargetsByPlugin = HashMap<String, Vec<AutomationTarget>>;
 
 /// Cached grouped block catalog avoiding per-render disk reads of plugin tool schemas.
 struct CatalogCacheEntry {
@@ -591,6 +596,11 @@ pub struct FlowsView {
     picker_selected: usize,
     picker_scroll_handle: ScrollHandle,
     picker_needs_scroll: Cell<bool>,
+    /// The open «Choose a chat…» list (plugin API 0.9).
+    target_picker: Option<targets::TargetPicker>,
+    target_search_input: Entity<TextInput>,
+    /// The plugins' targets the canvas chips name, by `FlowsModel::targets_gen`.
+    targets_cache: RefCell<Option<(u64, TargetsByPlugin)>>,
     picker_search_input: Entity<TextInput>,
     // Workflow builder chat panel ("Build with Claude / Gemini", `builder_chat`)
     ai_builder_open: bool,
@@ -626,6 +636,9 @@ pub struct FlowsView {
     trigger_params: Vec<ParamEditorField>,
     trigger_last_focused_param: Option<usize>,
     trigger_settings_json_input: Entity<TextInput>,
+    /// Private targets (hidden chats) picked in the open form: they join the flow's
+    /// `private_targets` while bound.
+    form_private_picks: Vec<String>,
     timer_interval_input: Entity<TextInput>,
     timer_cron_input: Entity<TextInput>,
     // Guard & Condition inspector fields
@@ -677,6 +690,8 @@ pub struct FlowsView {
     action_last_focused_param: Option<usize>,
     action_raw_json_mode: bool,
     action_raw_json_input: Entity<TextInput>,
+    /// The approval card's target and channel set by the target picker (`None` — as saved).
+    form_action_templates: Option<(Option<String>, Option<String>)>,
     // FluxOp inspector fields (Notify / ProjectCheck / GitWorktree)
     fluxop_primary_input: Entity<TextInput>,
     fluxop_secondary_input: Entity<TextInput>,
@@ -700,6 +715,7 @@ impl FlowsView {
         let zone_title_input = cx.new(|cx| TextInput::new(tr("Group title"), cx).compact());
         let blocks_search_input = cx.new(|cx| TextInput::new(tr("Search blocks…"), cx));
         let picker_search_input = cx.new(|cx| TextInput::new(tr("Search blocks…"), cx));
+        let target_search_input = cx.new(|cx| TextInput::new(tr("Search chats…"), cx));
         let ai_builder_input =
             cx.new(|cx| TextInput::new(tr("Describe what this automation should do…"), cx));
         let prompt_input = cx.new(|cx| PromptInput::new(tr("Instructions for the agent…"), cx));
@@ -777,6 +793,15 @@ impl FlowsView {
             }),
         );
         subs.push(
+            cx.subscribe(&target_search_input, |this, _, _: &InputEvent, cx| {
+                if let Some(picker) = &mut this.target_picker {
+                    picker.selected = 0;
+                    picker.needs_scroll.set(true);
+                }
+                cx.notify();
+            }),
+        );
+        subs.push(
             cx.subscribe(&prompt_input, |this, _, event: &PromptInputEvent, cx| {
                 if matches!(event, PromptInputEvent::Changed) {
                     this.on_form_edited(cx);
@@ -841,6 +866,9 @@ impl FlowsView {
             picker_selected: 0,
             picker_scroll_handle: ScrollHandle::new(),
             picker_needs_scroll: Cell::new(false),
+            target_picker: None,
+            target_search_input,
+            targets_cache: RefCell::new(None),
             picker_search_input,
             ai_builder_open: false,
             ai_builder_mode: AiBuilderMode::CreateNew,
@@ -867,6 +895,7 @@ impl FlowsView {
             trigger_params: Vec::new(),
             trigger_last_focused_param: None,
             trigger_settings_json_input,
+            form_private_picks: Vec::new(),
             timer_interval_input,
             timer_cron_input,
             cooldown_input,
@@ -910,6 +939,7 @@ impl FlowsView {
             action_last_focused_param: None,
             action_raw_json_mode: false,
             action_raw_json_input,
+            form_action_templates: None,
             fluxop_primary_input,
             fluxop_secondary_input,
             fluxop_bool_flag: false,
@@ -943,6 +973,7 @@ impl FlowsView {
             &self.zone_title_input,
             &self.blocks_search_input,
             &self.picker_search_input,
+            &self.target_search_input,
             &self.ai_builder_input,
             &self.dry_run_input,
             &self.cooldown_input,
@@ -2104,6 +2135,9 @@ impl FlowsView {
             .update(cx, |i, cx| i.set_text(&flow.name, cx));
         self.node_title_input
             .update(cx, |i, cx| i.set_text(&node.title, cx));
+        self.form_private_picks.clear();
+        self.form_action_templates = None;
+        self.target_picker = None;
 
         match &node.kind {
             NodeKind::Trigger(cfg) => {
@@ -2312,6 +2346,7 @@ impl FlowsView {
                     };
                     props.push(catalog::SchemaProperty {
                         name: key.clone(),
+                        title: String::new(),
                         description: String::new(),
                         kind,
                         required: false,
@@ -3031,6 +3066,10 @@ impl FlowsView {
                     if cfg.write {
                         cfg.approval = self.form_approval_mode;
                     }
+                    if let Some((target, channel)) = &self.form_action_templates {
+                        cfg.target_template = target.clone();
+                        cfg.channel_template = channel.clone();
+                    }
                     if !self.action_raw_json_mode && !self.action_params.is_empty() {
                         cfg.arguments_template = collect_params_json(&self.action_params, cx);
                     } else {
@@ -3087,6 +3126,14 @@ impl FlowsView {
                 &change.new_branches,
                 &change.new_default,
             );
+        }
+
+        // Hidden chats picked in the form, while still bound (`FlowsModel::save_flow` settles the
+        // rest).
+        for id in &self.form_private_picks {
+            if flow.binds_target(id) && !flow.private_targets.contains(id) {
+                flow.private_targets.push(id.clone());
+            }
         }
 
         // Keep flow-wide autonomy confirmation aligned across Approval & write PluginAction nodes.
@@ -3571,6 +3618,7 @@ impl Render for FlowsView {
         div()
             .id("flows-view")
             .key_context(if self.picker_open
+                || self.target_picker.is_some()
                 || (self.builder_visible()
                     && self.step_chat.is_none()
                     && self.visible_builder().is_none())
@@ -3612,7 +3660,9 @@ impl Render for FlowsView {
                 }
             }))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| {
-                if this.step_chat.is_some() {
+                if this.target_picker.is_some() {
+                    this.close_target_picker(window, cx);
+                } else if this.step_chat.is_some() {
                     this.close_step_chat(window, cx);
                 } else if this.builder_visible() {
                     this.close_ai_builder(window, cx);
@@ -3629,14 +3679,18 @@ impl Render for FlowsView {
                 }
             }))
             .on_action(cx.listener(|this, _: &PickerUp, _, cx| {
-                if this.picker_open {
+                if this.target_picker.is_some() {
+                    this.target_picker_step(false, cx);
+                } else if this.picker_open {
                     this.picker_selected = this.picker_selected.saturating_sub(1);
                     this.picker_needs_scroll.set(true);
                     cx.notify();
                 }
             }))
             .on_action(cx.listener(|this, _: &PickerDown, _, cx| {
-                if this.picker_open {
+                if this.target_picker.is_some() {
+                    this.target_picker_step(true, cx);
+                } else if this.picker_open {
                     let count = this.filtered_picker_ids(cx).len();
                     if count > 0 {
                         this.picker_selected = (this.picker_selected + 1).min(count - 1);
@@ -3646,7 +3700,9 @@ impl Render for FlowsView {
                 }
             }))
             .on_action(cx.listener(|this, _: &PickerConfirm, window, cx| {
-                if this.builder_visible() && this.step_chat.is_none() {
+                if this.target_picker.is_some() {
+                    this.target_picker_confirm(window, cx);
+                } else if this.builder_visible() && this.step_chat.is_none() {
                     this.submit_ai_builder(window, cx);
                 } else if this.picker_open {
                     this.confirm_picker_selection(cx);
@@ -3726,6 +3782,8 @@ impl Render for FlowsView {
             ))
             // 8. Centered Block Picker popover (`+ Block` or mid-wire `+`)
             .children(self.render_block_picker(metrics, ui, cx))
+            // 8b. The «Choose a chat…» list of the Inspector's target fields
+            .children(self.render_target_picker(metrics, ui, cx))
             // 9. Right builder chat panel (`Build with Claude / Gemini`), in the Inspector's place
             .children(self.render_builder_panel(metrics, builder_t, style, ui, cx))
             // 10. Floating drag ghost while dragging a block from the sidebar catalog

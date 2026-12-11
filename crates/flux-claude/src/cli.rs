@@ -291,6 +291,8 @@ pub struct LaunchOptions {
     pub disallowed_tools: Vec<String>,
     /// A file whose text is appended to the system prompt (`--append-system-prompt-file`).
     pub append_system_prompt_file: Option<PathBuf>,
+    /// Write no transcript (`--no-session-persistence`): an automation's private step.
+    pub no_session_persistence: bool,
 }
 
 impl LaunchOptions {
@@ -355,6 +357,9 @@ impl LaunchOptions {
         if let Some(file) = &self.append_system_prompt_file {
             args.push("--append-system-prompt-file".into());
             args.push(file.display().to_string());
+        }
+        if self.no_session_persistence {
+            args.push("--no-session-persistence".into());
         }
         args.extend(self.extra_args.iter().cloned());
         args
@@ -625,6 +630,18 @@ mod tests {
         let ro_args = read_only.args();
         assert!(ro_args.iter().any(|a| a == "--tools=Read,Grep,Glob"));
         assert!(ro_args.iter().any(|a| a == "--disallowedTools=Bash,Edit"));
+        assert!(!ro_args.iter().any(|a| a == "--no-session-persistence"));
+
+        let private = LaunchOptions {
+            no_session_persistence: true,
+            ..LaunchOptions::default()
+        };
+        assert!(
+            private
+                .args()
+                .iter()
+                .any(|a| a == "--no-session-persistence")
+        );
     }
 
     #[test]

@@ -57,6 +57,8 @@ pub(crate) enum HostUiCommand {
         session_id: String,
     },
     StartPluginTool {
+        /// The flow whose action block calls: its bindings are the call's grants (API 0.9).
+        flow_id: FlowId,
         plugin_id: String,
         tool_name: String,
         arguments: Value,
@@ -518,6 +520,7 @@ impl PluginToolCaller for FlowPluginToolCaller {
         if self
             .ui_tx
             .unbounded_send(HostUiCommand::StartPluginTool {
+                flow_id: request.flow_id,
                 plugin_id: request.plugin_id,
                 tool_name: request.tool_name,
                 arguments: request.arguments,

@@ -377,6 +377,9 @@ impl PluginServices {
                 if let Some(service) = self.services.get(&plugin) {
                     service.log.write(Level::Info, "The service runs");
                 }
+                // Private approvals that wait for the plugin reach its new instance (API 0.9).
+                let started = plugin.clone();
+                cx.defer(move |cx| crate::flow_service::service_started(&started, cx));
             }
             MessageKind::Logged => {}
             MessageKind::Stopped { error, details } => {

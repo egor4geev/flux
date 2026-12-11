@@ -4,7 +4,8 @@
 
 /// The API 0.3's new calls (part 10.3).
 mod api03;
-/// API 0.8 automations (triggers, source clamping, remote control, service tools).
+/// API 0.8 automations (triggers, source clamping, remote control, service tools) and API 0.9
+/// (scoped emits, targets, grants, private approvals).
 mod automation;
 /// Plugins built for the API 0.2 (part 10.3).
 mod compat;
@@ -16,6 +17,8 @@ mod compat05;
 mod compat06;
 /// Plugins built for the API 0.7 (automations, part 2).
 mod compat07;
+/// Plugins built for the API 0.8 (chat automations).
+mod compat08;
 /// Requests and the plugin's server (part 8.2, agent A).
 mod net;
 /// Programs, timers, secrets, folders, the time limit (part 8.2, agent F).
