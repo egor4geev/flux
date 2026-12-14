@@ -59,14 +59,26 @@ pub use host::login_env;
 /// `automations` remote control permission), `target-arg` / `foreign-text` on `[[tools]]`, and
 /// service-role tool calls; 0.9 (chat automations) — `automation.emit-scoped` (open / bound /
 /// private events), `automation.set-targets`, `tools.call-grants`, private approvals resolved by
-/// the plugin they were delivered to, and `target-field` / `target-title` on `[[triggers]]`.
-pub const API_VERSION: &str = "0.9";
+/// the plugin they were delivered to, and `target-field` / `target-title` on `[[triggers]]`;
+/// 0.10 (offline media & vision) — `media` (16 kHz PCM audio decode, video storyboard collages,
+/// image resizing), `automation.emit-scoped-with-media`, `tools.respond-with-images`, and
+/// `ui.conversation-transcript` / `conversation-transcript-clear`.
+pub const API_VERSION: &str = "0.10";
 
 /// The versions this Flux runs, oldest first: a plugin built for an older one keeps working (its
-/// calls are answered through `wit/v0.2` through `wit/v0.8`), and a plugin
+/// calls are answered through `wit/v0.2` through `wit/v0.9`), and a plugin
 /// without code (a language, a theme) names any of them.
-pub const SUPPORTED_API_VERSIONS: &[&str] =
-    &["0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", API_VERSION];
+pub const SUPPORTED_API_VERSIONS: &[&str] = &[
+    "0.2",
+    "0.3",
+    "0.4",
+    "0.5",
+    "0.6",
+    "0.7",
+    "0.8",
+    "0.9",
+    API_VERSION,
+];
 
 /// This Flux runs plugins built for `api`.
 pub fn supports_api(api: &str) -> bool {

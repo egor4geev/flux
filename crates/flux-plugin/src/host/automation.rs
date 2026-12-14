@@ -22,7 +22,8 @@ use serde_json::Value;
 use crate::api::automation as wit;
 use crate::automation::{
     self, ApprovalAction, AutomationCall, AutomationReply, AutomationTarget, EmittedTrigger,
-    EventScope, MAX_LABEL_CHARS, MAX_PAYLOAD_BYTES, TriggerSource,
+    EventScope, MAX_LABEL_CHARS, MAX_PAYLOAD_BYTES, MAX_TRIGGER_ATTACHMENT_BYTES,
+    MAX_TRIGGER_ATTACHMENTS, MediaAttachment, TriggerSource,
 };
 use crate::host::{HostState, no_answer};
 use crate::manifest::TriggerSourceSpec;
@@ -45,8 +46,14 @@ impl HostState {
         self.call(HostCall::Automation { call, reply: None });
     }
 
-    /// `emit` and `emit-scoped`: validates the event against the manifest and posts it.
-    fn emit(&self, event: wit::TriggerEvent, scope: EventScope) -> Result<(), String> {
+    /// `emit`, `emit-scoped`, and `emit-scoped-with-media`: validates the event and attachments
+    /// against the manifest and posts it.
+    fn emit(
+        &self,
+        event: wit::TriggerEvent,
+        scope: EventScope,
+        attachments: Vec<wit::MediaAttachment>,
+    ) -> Result<(), String> {
         if self.entry.manifest.service && self.role != InstanceRole::Service {
             return Err(
                 "automation.emit: plugins with service = true may emit triggers only from their service"
@@ -109,6 +116,40 @@ impl HostState {
             .or_else(|| origin_target.clone())
             .unwrap_or_else(|| event.trigger_id.clone());
 
+        let mut clean_attachments =
+            Vec::with_capacity(attachments.len().min(MAX_TRIGGER_ATTACHMENTS));
+        if attachments.len() > MAX_TRIGGER_ATTACHMENTS {
+            return Err(format!(
+                "automation.emit-scoped-with-media: at most {MAX_TRIGGER_ATTACHMENTS} attachments allowed"
+            ));
+        }
+        for att in attachments {
+            if !matches!(
+                att.media_type.as_str(),
+                "image/jpeg" | "image/png" | "image/webp" | "image/gif"
+            ) {
+                return Err(format!(
+                    "automation.emit-scoped-with-media: unsupported media-type \"{}\"",
+                    att.media_type
+                ));
+            }
+            if att.data.is_empty() || att.data.len() > MAX_TRIGGER_ATTACHMENT_BYTES {
+                return Err(format!(
+                    "automation.emit-scoped-with-media: attachment must be 1..={MAX_TRIGGER_ATTACHMENT_BYTES} bytes"
+                ));
+            }
+            let caption = att
+                .caption
+                .as_deref()
+                .map(|c| clamp_chars(c, MAX_LABEL_CHARS))
+                .filter(|c| !c.is_empty());
+            clean_attachments.push(MediaAttachment {
+                media_type: att.media_type,
+                data: att.data,
+                caption,
+            });
+        }
+
         let rate_limited = !automation::take_rate_token(&self.id);
         let emitted = EmittedTrigger {
             plugin_id: self.id.to_string(),
@@ -122,6 +163,7 @@ impl HostState {
             created_at_unix,
             rate_limited,
             scope,
+            attachments: clean_attachments,
         };
         self.post_automation(AutomationCall::Emit(Box::new(emitted)));
         Ok(())
@@ -144,7 +186,7 @@ fn unix_now() -> u64 {
 
 impl wit::Host for State {
     fn emit(&mut self, event: wit::TriggerEvent) -> Result<(), String> {
-        self.host.emit(event, EventScope::Open)
+        self.host.emit(event, EventScope::Open, Vec::new())
     }
 
     fn emit_scoped(
@@ -157,7 +199,21 @@ impl wit::Host for State {
             wit::EventScope::Bound => EventScope::Bound,
             wit::EventScope::Private => EventScope::Private,
         };
-        self.host.emit(event, scope)
+        self.host.emit(event, scope, Vec::new())
+    }
+
+    fn emit_scoped_with_media(
+        &mut self,
+        event: wit::TriggerEvent,
+        scope: wit::EventScope,
+        attachments: Vec<wit::MediaAttachment>,
+    ) -> Result<(), String> {
+        let scope = match scope {
+            wit::EventScope::Open => EventScope::Open,
+            wit::EventScope::Bound => EventScope::Bound,
+            wit::EventScope::Private => EventScope::Private,
+        };
+        self.host.emit(event, scope, attachments)
     }
 
     fn set_targets(&mut self, targets: Vec<wit::AutomationTarget>) {

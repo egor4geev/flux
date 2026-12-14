@@ -25,7 +25,7 @@ fn automation_emit_clamps_source_enforces_service_and_delivers_subscriptions() {
     };
     let entry = plugin_folder(
         "test.auto",
-        "0.9",
+        crate::API_VERSION,
         wasm,
         "project = \"none\"\nautomations = true",
         &[
@@ -167,10 +167,11 @@ fn service_plugin_rejects_window_emit_and_handles_service_tools() {
         return;
     };
     let dir = super::temp_dir("test.svcauto");
-    let manifest = r#"id = "test.svcauto"
+    let manifest = format!(
+        r#"id = "test.svcauto"
 name = "SvcAuto"
 version = "0.1.0"
-api = "0.9"
+api = "{}"
 wasm = "probe.wasm"
 service = true
 
@@ -191,7 +192,9 @@ title = "Send"
 description = "Sends a test message."
 write = true
 target-arg = "chat"
-"#;
+"#,
+        crate::API_VERSION
+    );
     std::fs::write(dir.join("flux-plugin.toml"), manifest).unwrap();
     std::fs::write(dir.join("probe.wasm"), wasm).unwrap();
     let entry = Arc::new(
@@ -244,7 +247,7 @@ target-arg = "chat"
     }
     svc.send_event(Event::ToolConfirmed((77, ConfirmChoice::Confirmed)));
     match next_msg() {
-        MessageKind::Call(HostCall::ToolRespond { call, output }) => {
+        MessageKind::Call(HostCall::ToolRespond { call, output, .. }) => {
             assert_eq!(call, 77);
             assert!(!output.error);
             assert_eq!(output.text, "sent: from flow");
@@ -260,7 +263,7 @@ fn api_09_scoped_emits_targets_grants_and_private_approvals() {
     };
     let entry = plugin_folder(
         "test.auto09",
-        "0.9",
+        crate::API_VERSION,
         wasm,
         "project = \"none\"",
         &[
@@ -328,7 +331,7 @@ target-arg = "chat"
         arguments: "{}".into(),
     }));
     match probe.next() {
-        MessageKind::Call(HostCall::ToolRespond { call, output }) => {
+        MessageKind::Call(HostCall::ToolRespond { call, output, .. }) => {
             assert_eq!(call, 9001);
             assert_eq!(output.text, "hidden:abc,1:7");
         }

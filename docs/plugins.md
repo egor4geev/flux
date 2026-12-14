@@ -14,9 +14,10 @@ A plugin without code can add languages, their grammars and language servers: [L
 color themes: [Themes](themes.md); sets of file icons: [File icon sets](icon-themes.md).
 
 > [!NOTE]
-> The plugin API is version **0.9**. A manifest names the version it is built for; Flux keeps
-> running plugins built for **0.8**, **0.7**, **0.6**, **0.5**, **0.4**, **0.3** and **0.2**, the
-> version the [catalog](catalog.md) opened with ([From 0.8 to 0.9](#from-08-to-09),
+> The plugin API is version **0.10**. A manifest names the version it is built for; Flux keeps
+> running plugins built for **0.9**, **0.8**, **0.7**, **0.6**, **0.5**, **0.4**, **0.3** and
+> **0.2**, the version the [catalog](catalog.md) opened with
+> ([From 0.9 to 0.10](#from-09-to-010), [From 0.8 to 0.9](#from-08-to-09),
 > [From 0.7 to 0.8](#from-07-to-08),
 > [From 0.6 to 0.7](#from-06-to-07), [From 0.5 to 0.6](#from-05-to-06),
 > [From 0.4 to 0.5](#from-04-to-05), [From 0.3 to 0.4](#from-03-to-04),
@@ -26,10 +27,10 @@ color themes: [Themes](themes.md); sets of file icons: [File icon sets](icon-the
 
 A plugin is a **WebAssembly component** of the `flux:plugin` world, run by
 [wasmtime](https://wasmtime.dev) inside Flux. The API is described in WIT —
-[`crates/flux-plugin/wit/v0.9/flux-plugin.wit`](../crates/flux-plugin/wit/v0.9/flux-plugin.wit) is
-the reference (`wit/v0.8`, `wit/v0.7`, `wit/v0.6`, `wit/v0.5`, `wit/v0.3` and `wit/v0.2` — the previous
-interfaces, which Flux still runs; API 0.4 kept the 0.3 interfaces and added keys of the manifest
-only); this guide summarizes it.
+[`crates/flux-plugin/wit/v0.10/flux-plugin.wit`](../crates/flux-plugin/wit/v0.10/flux-plugin.wit) is
+the reference (`wit/v0.9`, `wit/v0.8`, `wit/v0.7`, `wit/v0.6`, `wit/v0.5`, `wit/v0.3` and
+`wit/v0.2` — the previous interfaces, which Flux still runs; API 0.4 kept the 0.3 interfaces and
+added keys of the manifest only); this guide summarizes it.
 Plugins are written in Rust with the SDK ([`crates/flux-plugin-api`](../crates/flux-plugin-api)) and
 built for the `wasm32-wasip2` target.
 
@@ -248,7 +249,7 @@ default = "Hello!"
 | `id` | required | Lowercase letters and digits, words joined by `.` or `-`: `someone.hello-world`. The plugin's key everywhere: its folder, settings, notification group, secrets. |
 | `name` | required | Shown in the manager, the palette's chips, Settings. |
 | `version` | required | The plugin's version. |
-| `api` | required | The plugin API it is built for: `"0.9"`. Flux runs 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3 and 0.2 ([From 0.8 to 0.9](#from-08-to-09), [From 0.7 to 0.8](#from-07-to-08), [From 0.6 to 0.7](#from-06-to-07), [From 0.5 to 0.6](#from-05-to-06), [From 0.4 to 0.5](#from-04-to-05), [From 0.3 to 0.4](#from-03-to-04), [From 0.2 to 0.3](#from-02-to-03)); a plugin with code names the version of the SDK it was built with — Flux checks it against the component (a 0.4 plugin's component imports the 0.3 interfaces). |
+| `api` | required | The plugin API it is built for: `"0.10"`. Flux runs 0.10, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3 and 0.2 ([From 0.9 to 0.10](#from-09-to-010), [From 0.8 to 0.9](#from-08-to-09), [From 0.7 to 0.8](#from-07-to-08), [From 0.6 to 0.7](#from-06-to-07), [From 0.5 to 0.6](#from-05-to-06), [From 0.4 to 0.5](#from-04-to-05), [From 0.3 to 0.4](#from-03-to-04), [From 0.2 to 0.3](#from-02-to-03)); a plugin with code names the version of the SDK it was built with — Flux checks it against the component (a 0.4 plugin's component imports the 0.3 interfaces). |
 | `authors` | `[]` | |
 | `description` | `""` | Shown in the manager. |
 | `repository` | — | A link for the manager. |
@@ -1093,6 +1094,47 @@ Yandex Tracker and Calendar — is built of these pieces:
    ([Tasks between plugins](#tasks-between-plugins)), the actions of item 6 as the task's
    `actions`, and a run of one in the project's window: item 3 asking nothing (the defaults of its
    form, Git's quiet calls), then item 6 — answered with `tasks::started`.
+
+## From 0.9 to 0.10
+
+API 0.10 (`wit/v0.10`) adds offline host media decoding, ephemeral image attachments on automation
+triggers and agent tools, and per-message transcript overlays for conversations. It is strictly
+additive: plugins built for **0.9** (and **0.2–0.8**) keep working unchanged (`compat/v09`). The SDK
+builds 0.10: a plugin built with it declares `api = "0.10"`.
+
+### Offline media decoding: `media`
+
+Three host calls decode files that already live inside the plugin's own folders (`plugin-data/<id>`
+or the plugin's install directory; paths outside are rejected). Decoding time does not count against
+the plugin's per-call watchdog:
+
+- `media::decode_audio_16k(path)` decodes OGG/Opus, WAV, or native audio/video containers
+  (MP4/AAC, M4A, MOV) into 16 kHz mono signed 16-bit little-endian PCM in memory (capped at 15 min)
+  for local speech recognition.
+- `media::video_storyboard(path, options)` extracts evenly spaced video frames into one compact
+  JPEG storyboard collage with crisp `M:SS` timestamp badges on each tile (in memory, never written
+  to disk).
+- `media::prepare_image(path, max_dim, jpeg_quality)` scales down an image (JPEG/PNG/WebP/GIF) into
+  compact JPEG bytes in memory.
+
+### Ephemeral images on triggers: `automation::emit_scoped_with_media`
+
+`Trigger::attach_image(media_type, data, caption)` (or `automation::emit_scoped_with_media`)
+attaches up to 4 RAM-only images (at most 2 MB each, JPEG/PNG/WebP/GIF) to a trigger event. Flux
+forwards them directly to vision-capable agent steps (`UserInput.images`) and never persists image
+bytes to `flow-runs.jsonl` or `flow-state.bin` — safe for private runs.
+
+### Images from agent tools: `tools::respond_with_images`
+
+`tools::respond_with_images(call, output, &[ToolImage])` answers an agent tool call with both text
+and image attachments (serialized as standard MCP `image` content blocks).
+
+### Transcript overlays on conversations: `conversation::transcripts`
+
+`conversation::transcripts(window, element, &[MessageTranscript])` attaches or updates a transcript
+overlay (`Idle`, `Pending`, `Ready`, `Failed`) on voice and round-video messages; clicking `Idle` or
+`Failed` emits `UiEvent::MessageAction((message, action))`. `conversation::clear_transcripts`
+removes overlays by message id.
 
 ## From 0.8 to 0.9
 

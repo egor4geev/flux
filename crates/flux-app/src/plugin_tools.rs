@@ -26,7 +26,9 @@ use std::sync::mpsc::Sender;
 
 use flux_agent::mcp::{self, ToolSpec};
 use flux_plugin::api::events::Event;
-use flux_plugin::api::tools::{ConfirmChoice, Confirmation, ToolCall, ToolOutput as PluginOutput};
+use flux_plugin::api::tools::{
+    ConfirmChoice, Confirmation, ToolCall, ToolImage, ToolOutput as PluginOutput,
+};
 use flux_plugin::log::Level;
 use flux_plugin::registry::PluginEntry;
 use gpui::{App, Context, EntityId, Global, SharedString, WeakEntity};
@@ -852,12 +854,13 @@ fn take_matching_route(
     }
 }
 
-/// `tools.respond` from a window instance.
+/// `tools.respond` / `tools.respond-with-images` from a window instance.
 pub(crate) fn respond(
     store: &mut PluginStore,
     plugin: &str,
     call: u64,
     output: PluginOutput,
+    images: Vec<ToolImage>,
     cx: &mut Context<PluginStore>,
 ) {
     let Some(route) = take_matching_route(call, plugin, Some(cx.entity_id()), cx) else {
@@ -867,15 +870,16 @@ pub(crate) fn respond(
             &format!("tools.respond({call}): the call is gone"),
         );
     };
-    deliver_respond(call, route, output, cx);
+    deliver_respond(call, route, output, images, cx);
 }
 
-/// `tools.respond` from a service instance (API ≥ 0.8).
+/// `tools.respond` / `tools.respond-with-images` from a service instance (API ≥ 0.8).
 pub(crate) fn respond_from_service(
     services: &crate::plugin_services::PluginServices,
     plugin: &str,
     call: u64,
     output: PluginOutput,
+    images: Vec<ToolImage>,
     cx: &mut Context<crate::plugin_services::PluginServices>,
 ) {
     let Some(route) = take_matching_route(call, plugin, None, cx) else {
@@ -885,15 +889,21 @@ pub(crate) fn respond_from_service(
             &format!("tools.respond({call}): the call is gone"),
         );
     };
-    deliver_respond(call, route, output, cx);
+    deliver_respond(call, route, output, images, cx);
 }
 
-fn deliver_respond(call: u64, route: Route, output: PluginOutput, cx: &mut App) {
+fn deliver_respond(
+    call: u64,
+    route: Route,
+    output: PluginOutput,
+    images: Vec<ToolImage>,
+    cx: &mut App,
+) {
     match route.owner {
         RouteOwner::Session(session) => {
             session
                 .update(cx, |session, cx| {
-                    session.plugin_tool_answered(call, output, cx)
+                    session.plugin_tool_answered(call, output, images, cx)
                 })
                 .ok();
         }

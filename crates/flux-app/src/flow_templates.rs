@@ -528,6 +528,7 @@ pub(crate) fn synthetic_event_for_flow(
                 "schedule": schedule,
                 "text": trimmed,
             }),
+            attachments: Vec::new(),
         };
     }
 
@@ -557,6 +558,7 @@ pub(crate) fn synthetic_event_for_flow(
                 "comment_text": comment,
                 "url": "https://tracker.yandex.ru/DEMO-42",
             }),
+            attachments: Vec::new(),
         }
     } else {
         let text = if trimmed.is_empty() {
@@ -584,6 +586,7 @@ pub(crate) fn synthetic_event_for_flow(
                 "is_mention": trigger_id == "mention",
                 "is_direct": trigger_id == "direct-message",
             }),
+            attachments: Vec::new(),
         }
     }
 }

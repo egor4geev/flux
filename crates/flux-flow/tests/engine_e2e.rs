@@ -625,6 +625,7 @@ fn telegram_event(id: &str, at: u64, chat: &str, text: &str) -> TriggerEvent {
             "author": "@colleague",
             "text": text,
         }),
+        attachments: Vec::new(),
     }
 }
 
@@ -643,6 +644,7 @@ fn tracker_event(id: &str, at: u64, key: &str, queue: &str, source: EventSource)
             "task": { "key": key, "queue": queue, "summary": format!("Fix {key}") },
             "comment": { "text": "Please take a look" }
         }),
+        attachments: Vec::new(),
     }
 }
 
@@ -1283,6 +1285,7 @@ fn pause_queue_coalesces_expires_chats_drops_timers_and_drains_without_bursting_
             origin_target: None,
             label: "timer".into(),
             payload: json!({}),
+            attachments: Vec::new(),
         });
         assert!(matches!(rt[0].1, IngestOutcome::DroppedWhilePaused { .. }));
         assert_eq!(engine.snapshot().paused_queue.len(), 4);
@@ -4298,4 +4301,74 @@ fn private_failed_run_keeps_ram_error_without_leaking_to_disk() {
     let raw_log = fs::read_to_string(engine.storage().run_log_path()).unwrap();
     assert!(!raw_log.contains(secret_msg));
     assert!(!raw_log.contains(err_msg));
+}
+
+#[test]
+fn trigger_media_attachments_reach_agent_in_ram_and_never_serialize_to_disk() {
+    let rig = TestRig::new(910_000);
+    let seen = Arc::new(Mutex::new(Vec::<MediaAttachment>::new()));
+    let seen_hook = Arc::clone(&seen);
+    rig.runner.set_hook(move |req| {
+        seen_hook.lock().unwrap().extend(req.attachments.clone());
+        Ok(AgentRunResult {
+            session_id: "s-media".into(),
+            text: "Saw storyboard".into(),
+            structured: json!({}),
+            chosen_branch: None,
+            turns_used: 1,
+            changed_files: Vec::new(),
+            read_foreign_text: false,
+            sent_outbound_write: false,
+            cwd: None,
+        })
+    });
+
+    let flow = base_flow(
+        "media-flow",
+        FlowScope::Global,
+        vec![
+            bound_tg_trigger("t1", &["hidden:v1"], PausePolicy::QueueAndRun),
+            agent_node(
+                "ag",
+                AgentSelection::Specific {
+                    agent_id: "claude".into(),
+                },
+                SandboxProfile::ReadOnly,
+                false,
+            ),
+        ],
+        vec![edge("e1", "t1", "out", "ag")],
+    );
+    let engine = rig.open_engine();
+    engine.save_flow(flow).unwrap();
+
+    let mut ev = scoped(
+        telegram_event("vm1", 910_000, "hidden:v1", "[video note 0:18]"),
+        EventScope::Private,
+    );
+    ev.attachments.push(MediaAttachment {
+        media_type: "image/jpeg".into(),
+        data: b"SECRET_JPEG_PAYLOAD_12345".to_vec(),
+        caption: Some("Video note storyboard (6 frames, 0:18)".into()),
+    });
+
+    // Confirm serde serialization skips attachments cleanly.
+    let encoded = serde_json::to_string(&ev).unwrap();
+    assert!(!encoded.contains("SECRET_JPEG_PAYLOAD"));
+
+    let outcomes = engine.ingest_event(ev);
+    assert!(matches!(outcomes[0].1, IngestOutcome::Started(_)));
+
+    let captured = seen.lock().unwrap();
+    assert_eq!(captured.len(), 1);
+    assert_eq!(captured[0].media_type, "image/jpeg");
+    assert_eq!(captured[0].data, b"SECRET_JPEG_PAYLOAD_12345");
+    assert_eq!(
+        captured[0].caption.as_deref(),
+        Some("Video note storyboard (6 frames, 0:18)")
+    );
+
+    let raw_log = fs::read_to_string(engine.storage().run_log_path()).unwrap();
+    assert!(!raw_log.contains("SECRET_JPEG_PAYLOAD"));
+    assert!(!raw_log.contains("Video note storyboard"));
 }

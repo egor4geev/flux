@@ -62,6 +62,18 @@ pub enum EventScope {
     Private,
 }
 
+/// An ephemeral RAM-only image attachment carried on a [`TriggerEvent`] (plugin API 0.10, e.g.
+/// a Telegram photo or video-note storyboard collage). Never persisted to `flow-state.bin` or
+/// `flow-runs.jsonl`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MediaAttachment {
+    /// MIME type: `"image/jpeg"`, `"image/png"`, `"image/webp"`, or `"image/gif"`.
+    pub media_type: String,
+    pub data: Vec<u8>,
+    /// Optional short non-sensitive description (e.g. `"Video note storyboard (9 frames, 0:24)"`).
+    pub caption: Option<String>,
+}
+
 /// An external or internal event fed into the flow engine.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TriggerEvent {
@@ -94,6 +106,10 @@ pub struct TriggerEvent {
     /// Which flows it may reach (plugin API 0.9); events from before it are open.
     #[serde(default)]
     pub scope: EventScope,
+    /// Ephemeral image attachments carried in RAM only (plugin API 0.10): skipped on disk
+    /// serialization so neither `flow-state.bin` nor `flow-runs.jsonl` ever stores raw images.
+    #[serde(skip)]
+    pub attachments: Vec<MediaAttachment>,
 }
 
 /// Terminal or intermediate status of a flow run.

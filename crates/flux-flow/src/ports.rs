@@ -13,7 +13,7 @@ use flux_agent::{AgentId, Capabilities, RateLimits};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::event::{FlowNotification, RunId};
+use crate::event::{FlowNotification, MediaAttachment, RunId};
 use crate::model::{FlowId, FluxOpConfig, NodeId};
 use crate::security::EffectiveAgentPolicy;
 
@@ -164,6 +164,8 @@ pub struct AgentRunRequest {
     /// down when the step ends and never offered as the run's chat; an agent that can't run
     /// without saving its conversation fails the step.
     pub private: bool,
+    /// Ephemeral RAM-only image attachments from the triggering event (plugin API 0.10).
+    pub attachments: Vec<MediaAttachment>,
 }
 
 /// Result returned by [`AgentRunner::run`].

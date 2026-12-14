@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+flux-media.workspace = true
 flux-platform.workspace = true
 # The plugin's stdout and stderr: the stream types of `wasmtime-wasi` (already in its tree).
 bytes = "1"

@@ -21,15 +21,16 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 #[cfg(feature = "scenario")]
 use flux_agent::AgentId;
 use flux_agent::{
-    Activity, EntryKind, ModeRole, Notice, SessionStartOptions, Status, UserInput,
+    Activity, EntryKind, ImageAttachment, ModeRole, Notice, SessionStartOptions, Status, UserInput,
     find_mode_by_role,
 };
 use flux_flow::{
     AgentRunRequest, AgentRunResult, ApprovalMode, ApprovalResolution, ApprovalSummary,
     DigestReason, DryRunOptions, DryRunReport, EdgeId, EngineConfig, EngineSnapshot, EventScope,
-    EventSource, Flow, FlowEngine, FlowId, FlowNotification, FlowService, FlowStorage, NodeId,
-    NodeKind, NotificationKind as FlowNoticeKind, PauseReason, ProjectGroup, RegionVerdict, RunId,
-    RunIoSnapshot, RunLogEntry, RunStatus, TraceEvent, TriggerEvent,
+    EventSource, Flow, FlowEngine, FlowId, FlowNotification, FlowService, FlowStorage,
+    MediaAttachment, NodeId, NodeKind, NotificationKind as FlowNoticeKind, PauseReason,
+    ProjectGroup, RegionVerdict, RunId, RunIoSnapshot, RunLogEntry, RunStatus, TraceEvent,
+    TriggerEvent,
 };
 use flux_plugin::api::events::Event as PluginEvent;
 use flux_plugin::automation::{
@@ -1323,7 +1324,28 @@ impl FlowsModel {
             this.on_flow_session_event(&run_id_sub, &agent_id_sub, session, event, cx);
         });
 
-        let prompt = build_agent_prompt(&request.prompt, &request.branches);
+        let mut prompt = build_agent_prompt(&request.prompt, &request.branches);
+        let supports_images = session.read(cx).capabilities().images;
+        let mut images = Vec::new();
+        if supports_images && !request.attachments.is_empty() {
+            let mut captions = Vec::new();
+            for att in &request.attachments {
+                images.push(ImageAttachment {
+                    media_type: att.media_type.clone(),
+                    data: att.data.clone(),
+                });
+                if let Some(caption) = &att.caption
+                    && !caption.trim().is_empty()
+                {
+                    captions.push(caption.trim().to_string());
+                }
+            }
+            if !captions.is_empty() {
+                prompt.push_str("\n\n[Attached media: ");
+                prompt.push_str(&captions.join("; "));
+                prompt.push(']');
+            }
+        }
         let initial_activity = Some(compute_session_activity(session.read(cx)));
         self.active_agent_runs.insert(
             run_id.clone(),
@@ -1349,7 +1371,7 @@ impl FlowsModel {
             session.send_flow(
                 UserInput {
                     text: prompt,
-                    images: Vec::new(),
+                    images,
                     priority: None,
                 },
                 cx,
@@ -2148,6 +2170,15 @@ fn to_flow_event(trigger: EmittedTrigger) -> TriggerEvent {
             plugin_auto::EventScope::Bound => EventScope::Bound,
             plugin_auto::EventScope::Private => EventScope::Private,
         },
+        attachments: trigger
+            .attachments
+            .into_iter()
+            .map(|att| MediaAttachment {
+                media_type: att.media_type,
+                data: att.data,
+                caption: att.caption,
+            })
+            .collect(),
     }
 }
 

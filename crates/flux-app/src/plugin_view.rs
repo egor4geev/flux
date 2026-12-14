@@ -433,6 +433,34 @@ impl PluginView {
         }
     }
 
+    /// Sets or updates transcript overlays on conversation messages (API 0.10).
+    pub fn conversation_transcript(
+        &mut self,
+        element: &str,
+        items: Vec<flux_plugin::api::ui::MessageTranscript>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some((conversation, _)) = self.conversations.get(element) {
+            conversation.update(cx, |conversation, cx| {
+                conversation.apply_transcripts(items, cx)
+            });
+        }
+    }
+
+    /// Clears transcript overlays for the given message ids (API 0.10).
+    pub fn conversation_transcript_clear(
+        &mut self,
+        element: &str,
+        messages: &[String],
+        cx: &mut Context<Self>,
+    ) {
+        if let Some((conversation, _)) = self.conversations.get(element) {
+            conversation.update(cx, |conversation, cx| {
+                conversation.clear_transcripts(messages, cx)
+            });
+        }
+    }
+
     /// The window's title: its header, its tab.
     pub fn title(&self) -> SharedString {
         self.title.clone()

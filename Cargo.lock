@@ -2082,7 +2082,7 @@ dependencies = [
 
 [[package]]
 name = "flux-acp"
-version = "0.8.0"
+version = "0.8.0-beta.7"
 dependencies = [
  "base64 0.22.1",
  "flux-agent",
@@ -2094,8 +2094,9 @@ dependencies = [
 
 [[package]]
 name = "flux-agent"
-version = "0.8.0"
+version = "0.8.0-beta.7"
 dependencies = [
+ "base64 0.22.1",
  "flux-platform",
  "futures",
  "libc",
@@ -2107,7 +2108,7 @@ dependencies = [
 
 [[package]]
 name = "flux-app"
-version = "0.8.0"
+version = "0.8.0-beta.7"
 dependencies = [
  "anyhow",
  "block",
@@ -2147,7 +2148,7 @@ dependencies = [
 
 [[package]]
 name = "flux-claude"
-version = "0.8.0"
+version = "0.8.0-beta.7"
 dependencies = [
  "base64 0.22.1",
  "flux-agent",
@@ -2160,7 +2161,7 @@ dependencies = [
 
 [[package]]
 name = "flux-core"
-version = "0.8.0"
+version = "0.8.0-beta.7"
 dependencies = [
  "ropey",
  "unicode-segmentation",
@@ -2168,7 +2169,7 @@ dependencies = [
 
 [[package]]
 name = "flux-flow"
-version = "0.8.0"
+version = "0.8.0-beta.7"
 dependencies = [
  "flux-agent",
  "flux-platform",
@@ -2183,7 +2184,7 @@ dependencies = [
 
 [[package]]
 name = "flux-fs"
-version = "0.8.0"
+version = "0.8.0-beta.7"
 dependencies = [
  "flux-platform",
  "ignore",
@@ -2196,7 +2197,7 @@ dependencies = [
 
 [[package]]
 name = "flux-git"
-version = "0.8.0"
+version = "0.8.0-beta.7"
 dependencies = [
  "flux-platform",
  "imara-diff",
@@ -2207,7 +2208,7 @@ dependencies = [
 
 [[package]]
 name = "flux-lsp"
-version = "0.8.0"
+version = "0.8.0-beta.7"
 dependencies = [
  "flux-core",
  "flux-platform",
@@ -2223,16 +2224,20 @@ dependencies = [
 
 [[package]]
 name = "flux-media"
-version = "0.8.0"
+version = "0.8.0-beta.7"
 dependencies = [
  "block2",
  "core-foundation 0.10.0",
  "core-video",
  "cpal",
+ "image",
  "lz4_flex",
  "objc2",
  "objc2-av-foundation",
+ "objc2-avf-audio",
+ "objc2-core-audio-types",
  "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-core-media",
  "objc2-core-video",
  "objc2-foundation",
@@ -2245,7 +2250,7 @@ dependencies = [
 
 [[package]]
 name = "flux-platform"
-version = "0.8.0"
+version = "0.8.0-beta.7"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
@@ -2253,10 +2258,11 @@ dependencies = [
 
 [[package]]
 name = "flux-plugin"
-version = "0.8.0"
+version = "0.8.0-beta.7"
 dependencies = [
  "bytes",
  "flate2",
+ "flux-media",
  "flux-platform",
  "flux-search",
  "futures",
@@ -2278,7 +2284,7 @@ dependencies = [
 
 [[package]]
 name = "flux-plugin-api"
-version = "0.8.0"
+version = "0.8.0-beta.7"
 dependencies = [
  "serde",
  "serde_json",
@@ -2287,7 +2293,7 @@ dependencies = [
 
 [[package]]
 name = "flux-search"
-version = "0.8.0"
+version = "0.8.0-beta.7"
 dependencies = [
  "flux-core",
  "flux-fs",
@@ -2302,7 +2308,7 @@ dependencies = [
 
 [[package]]
 name = "flux-syntax"
-version = "0.8.0"
+version = "0.8.0-beta.7"
 dependencies = [
  "flux-core",
  "flux-platform",
@@ -2323,7 +2329,7 @@ dependencies = [
 
 [[package]]
 name = "flux-term"
-version = "0.8.0"
+version = "0.8.0-beta.7"
 dependencies = [
  "alacritty_terminal",
  "flux-platform",
@@ -2334,7 +2340,7 @@ dependencies = [
 
 [[package]]
 name = "flux-update"
-version = "0.8.0"
+version = "0.8.0-beta.7"
 dependencies = [
  "base64 0.22.1",
  "flux-platform",
@@ -4536,6 +4542,7 @@ dependencies = [
  "block2",
  "objc2",
  "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-core-media",
  "objc2-core-video",
  "objc2-foundation",
