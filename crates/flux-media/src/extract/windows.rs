@@ -80,9 +80,11 @@ fn mf_procs() -> Result<&'static MfProcs, MediaError> {
 }
 
 unsafe fn load_proc<T>(module: HMODULE, name: PCSTR) -> Result<T, String> {
-    let addr = GetProcAddress(module, name)
-        .ok_or_else(|| "missing Media Foundation export".to_string())?;
-    Ok(std::mem::transmute_copy(&addr))
+    unsafe {
+        let addr = GetProcAddress(module, name)
+            .ok_or_else(|| "missing Media Foundation export".to_string())?;
+        Ok(std::mem::transmute_copy(&addr))
+    }
 }
 
 struct ComGuard(bool);
@@ -344,39 +346,41 @@ unsafe fn sample_to_rgb(
     height: u32,
     stride: i32,
 ) -> Option<RgbImage> {
-    let buf: IMFMediaBuffer = sample.ConvertToContiguousBuffer().ok()?;
-    let mut ptr_data: *mut u8 = ptr::null_mut();
-    let mut cur_len: u32 = 0;
-    buf.Lock(&mut ptr_data, None, Some(&mut cur_len)).ok()?;
-    let out = if !ptr_data.is_null() {
-        let abs_stride = stride.unsigned_abs() as usize;
-        let row_bytes = width as usize * 4;
-        let needed = abs_stride.saturating_mul(height as usize);
-        if abs_stride >= row_bytes && (cur_len as usize) >= needed {
-            let slice = std::slice::from_raw_parts(ptr_data, cur_len as usize);
-            let bottom_up = stride < 0;
-            let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
-            for y in 0..height as usize {
-                let src_y = if bottom_up {
-                    height as usize - 1 - y
-                } else {
-                    y
-                };
-                let row = &slice[src_y * abs_stride..src_y * abs_stride + row_bytes];
-                // MFVideoFormat_RGB32 is BGRX in memory.
-                for px in row.as_chunks::<4>().0 {
-                    rgb.push(px[2]);
-                    rgb.push(px[1]);
-                    rgb.push(px[0]);
+    unsafe {
+        let buf: IMFMediaBuffer = sample.ConvertToContiguousBuffer().ok()?;
+        let mut ptr_data: *mut u8 = ptr::null_mut();
+        let mut cur_len: u32 = 0;
+        buf.Lock(&mut ptr_data, None, Some(&mut cur_len)).ok()?;
+        let out = if !ptr_data.is_null() {
+            let abs_stride = stride.unsigned_abs() as usize;
+            let row_bytes = width as usize * 4;
+            let needed = abs_stride.saturating_mul(height as usize);
+            if abs_stride >= row_bytes && (cur_len as usize) >= needed {
+                let slice = std::slice::from_raw_parts(ptr_data, cur_len as usize);
+                let bottom_up = stride < 0;
+                let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
+                for y in 0..height as usize {
+                    let src_y = if bottom_up {
+                        height as usize - 1 - y
+                    } else {
+                        y
+                    };
+                    let row = &slice[src_y * abs_stride..src_y * abs_stride + row_bytes];
+                    // MFVideoFormat_RGB32 is BGRX in memory.
+                    for px in row.as_chunks::<4>().0 {
+                        rgb.push(px[2]);
+                        rgb.push(px[1]);
+                        rgb.push(px[0]);
+                    }
                 }
+                RgbImage::from_raw(width, height, rgb)
+            } else {
+                None
             }
-            RgbImage::from_raw(width, height, rgb)
         } else {
             None
-        }
-    } else {
-        None
-    };
-    let _ = buf.Unlock();
-    out
+        };
+        let _ = buf.Unlock();
+        out
+    }
 }
