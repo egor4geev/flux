@@ -82,6 +82,7 @@ pub(crate) enum LiveNodeState {
     Running,
     Done { duration_ms: u64 },
     WaitingApproval,
+    Paused,
     Rejected,
     Failed,
 }
@@ -140,6 +141,9 @@ pub(crate) struct FlowsModel {
     dry_run_busy: HashSet<FlowId>,
     live_traces: HashMap<FlowId, LiveFlowTrace>,
     run_io_cache: VecDeque<RunIoSnapshot>,
+    /// Safe host-level step errors (e.g. non-ephemeral agent refused on a private run): RAM-only,
+    /// contains no user/chat data, shown on the failed node's Data tab even for private runs.
+    safe_step_errors: VecDeque<(RunId, NodeId, String)>,
     last_error: Option<String>,
     ready: bool,
     /// Monotonic counter of optimistically applied mutations (`save_flow` / `delete_flow` / `set_flow_enabled`).
@@ -290,6 +294,23 @@ impl FlowsModel {
 
     pub fn last_error(&self) -> Option<&str> {
         self.last_error.as_deref()
+    }
+
+    pub fn safe_step_error(&self, run_id: &RunId, node_id: &NodeId) -> Option<&str> {
+        self.safe_step_errors
+            .iter()
+            .rev()
+            .find(|(r, n, _)| r == run_id && n == node_id)
+            .map(|(_, _, err)| err.as_str())
+    }
+
+    fn record_safe_step_error(&mut self, run_id: RunId, node_id: NodeId, error: String) {
+        self.safe_step_errors
+            .retain(|(r, n, _)| !(r == &run_id && n == &node_id));
+        self.safe_step_errors.push_back((run_id, node_id, error));
+        while self.safe_step_errors.len() > MAX_CACHED_IO {
+            self.safe_step_errors.pop_front();
+        }
     }
 
     pub fn clear_error(&mut self, cx: &mut Context<Self>) {
@@ -772,6 +793,22 @@ impl FlowsModel {
                     );
                 }
             }
+            TraceEvent::NodePaused {
+                run_id,
+                flow_id,
+                node_id,
+                ..
+            } => {
+                if let Some(trace) = self.live_traces.get_mut(flow_id)
+                    && &trace.run_id == run_id
+                {
+                    trace.running = false;
+                    trace.status = Some(RunStatus::Paused);
+                    trace
+                        .node_states
+                        .insert(node_id.clone(), LiveNodeState::Paused);
+                }
+            }
             TraceEvent::EdgeTraversed {
                 run_id,
                 flow_id,
@@ -893,8 +930,15 @@ impl FlowsModel {
                                 }
                             }
                         }
+                        RunStatus::Paused => {
+                            for state in trace.node_states.values_mut() {
+                                if *state == LiveNodeState::Running {
+                                    *state = LiveNodeState::Paused;
+                                }
+                            }
+                        }
                         _ => {
-                            // Clear any stale Running badges after Cancelled / Paused / Skipped.
+                            // Clear any stale Running badges after Cancelled / Skipped.
                             trace
                                 .node_states
                                 .retain(|_, st| !matches!(st, LiveNodeState::Running));
@@ -1160,6 +1204,11 @@ impl FlowsModel {
                 tr("This agent saves its conversations to disk — choose Claude for hidden chats.")
                     .to_string();
             self.last_error = Some(error.clone());
+            self.record_safe_step_error(
+                request.run_id.clone(),
+                request.node_id.clone(),
+                error.clone(),
+            );
             let _ = reply.send(Err(error));
             cx.notify();
             return;
@@ -1721,6 +1770,7 @@ pub(crate) fn init(cx: &mut App) {
             dry_run_busy: HashSet::new(),
             live_traces: HashMap::new(),
             run_io_cache: VecDeque::new(),
+            safe_step_errors: VecDeque::new(),
             last_error: None,
             ready: false,
             mutation_gen: 0,

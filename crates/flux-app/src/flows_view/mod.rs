@@ -2030,6 +2030,12 @@ impl FlowsView {
     }
 
     pub(super) fn highlight_run(&mut self, flow_id: FlowId, run_id: RunId, cx: &mut Context<Self>) {
+        let flow_exists = self
+            .model(cx)
+            .is_some_and(|m| m.read(cx).snapshot().flows.iter().any(|f| f.id == flow_id));
+        if !flow_exists {
+            return;
+        }
         if self.selected_flow.as_ref() != Some(&flow_id) {
             self.select_flow(flow_id, cx);
         }
@@ -3363,6 +3369,8 @@ impl FlowsView {
                             LiveNodeState::WaitingApproval,
                             tr("Waiting approval").to_string(),
                         )
+                    } else if idx == last_idx && entry.status == RunStatus::Paused {
+                        (LiveNodeState::Paused, tr("Paused").to_string())
                     } else if idx == last_idx && entry.status == RunStatus::Failed {
                         (LiveNodeState::Failed, tr("Failed").to_string())
                     } else if idx == last_idx && entry.status == RunStatus::Rejected {
@@ -3400,6 +3408,7 @@ impl FlowsView {
                         }
                     }
                     LiveNodeState::WaitingApproval => tr("Waiting approval").to_string(),
+                    LiveNodeState::Paused => tr("Paused").to_string(),
                     LiveNodeState::Rejected => tr("Rejected").to_string(),
                     LiveNodeState::Failed => tr("Failed").to_string(),
                 };
@@ -3427,8 +3436,12 @@ impl FlowsView {
                 let step = report.steps.iter().find(|s| &s.node_id == nid);
                 let dur = step.map_or(0, |s| s.duration_ms);
                 let is_err = step.is_some_and(|s| s.error.is_some());
+                let is_paused = step
+                    .is_some_and(|s| s.output.get("paused").and_then(Value::as_bool) == Some(true));
                 let (state, label) = if is_err {
                     (LiveNodeState::Failed, tr("Failed").to_string())
+                } else if is_paused {
+                    (LiveNodeState::Paused, tr("Paused").to_string())
                 } else {
                     let lbl = if dur > 0 {
                         format_duration_ms(dur)

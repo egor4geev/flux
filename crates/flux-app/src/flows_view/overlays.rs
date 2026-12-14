@@ -2775,6 +2775,7 @@ impl FlowsView {
                             .any(|n| &n.id == id && matches!(n.kind, flux_flow::NodeKind::Agent(_)))
                 })
             };
+            let flow_exists = flows.iter().any(|f| f.id == entry.flow_id);
             let chat_target = entry.agent_steps_or_legacy(is_agent).pop();
             let chat_flow = entry.flow_id.clone();
             let run_id_click = entry.run_id.clone();
@@ -2792,14 +2793,18 @@ impl FlowsView {
                     gpui::transparent_black()
                 })
                 .when(is_highlighted, |r| r.bg(ui.list_selected))
-                .when(!is_highlighted, |r| r.hover(move |s| s.bg(ui.hover)))
-                .cursor_pointer()
+                .when(flow_exists && !is_highlighted, |r| {
+                    r.hover(move |s| s.bg(ui.hover))
+                })
+                .when(flow_exists, |r| {
+                    r.cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.highlight_run(flow_id_click.clone(), run_id_click.clone(), cx);
+                        }))
+                })
                 .flex()
                 .items_center()
                 .gap_2()
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.highlight_run(flow_id_click.clone(), run_id_click.clone(), cx);
-                }))
                 .child(
                     div()
                         .flex_none()

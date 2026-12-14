@@ -335,6 +335,12 @@ pub enum TraceEvent {
         port: Option<String>,
         dry_run: bool,
     },
+    NodePaused {
+        run_id: RunId,
+        flow_id: FlowId,
+        node_id: NodeId,
+        dry_run: bool,
+    },
     EdgeTraversed {
         run_id: RunId,
         flow_id: FlowId,

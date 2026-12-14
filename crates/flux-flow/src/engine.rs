@@ -2905,12 +2905,10 @@ impl FlowEngine {
                         port_taken: pause_port.clone(),
                         error: None,
                     });
-                    self.emit_trace(TraceEvent::NodeFinished {
+                    self.emit_trace(TraceEvent::NodePaused {
                         run_id: ctx.run_id.clone(),
                         flow_id: ctx.flow.id.clone(),
                         node_id: node_id.clone(),
-                        duration_ms: dur_ms,
-                        port: pause_port.clone(),
                         dry_run: ctx.dry_run,
                     });
                     ctx.pause_reason = Some(reason.clone());
