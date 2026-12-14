@@ -17,16 +17,18 @@
 
 pub use crate::host::automation::{
     ApprovalAction, ApprovalItem, AutomationTarget, DigestItem, EngineStatus, EventScope,
-    EventSource, FlowInfo, FlowNotice, NoticeKind, TriggerEvent, TriggerSubscription,
+    EventSource, FlowInfo, FlowNotice, MediaAttachment, NoticeKind, TriggerEvent,
+    TriggerSubscription,
 };
 
 use serde::Serialize;
 
 use crate::host::automation as host;
 
-/// Builder for emitting a declared trigger event ([`emit`], [`emit_scoped`]).
+/// Builder for emitting a declared trigger event ([`emit`], [`emit_scoped`],
+/// [`emit_scoped_with_media`]).
 #[derive(Debug, Clone)]
-pub struct Trigger(TriggerEvent, EventScope);
+pub struct Trigger(TriggerEvent, EventScope, Vec<MediaAttachment>);
 
 impl Trigger {
     /// Creates an event for `trigger_id` (declared in `[[triggers]]`) with unique `event_id`.
@@ -43,6 +45,7 @@ impl Trigger {
                 created_at_unix: None,
             },
             EventScope::Open,
+            Vec::new(),
         )
     }
 
@@ -98,9 +101,23 @@ impl Trigger {
         self
     }
 
+    /// Attaches an ephemeral RAM-only image (photo or video-note storyboard, API 0.10).
+    pub fn attach_image(mut self, media_type: &str, data: Vec<u8>, caption: Option<&str>) -> Self {
+        self.2.push(MediaAttachment {
+            media_type: media_type.to_string(),
+            data,
+            caption: caption.map(str::to_string),
+        });
+        self
+    }
+
     /// Emits the event into Flux's automation engine (post-only).
     pub fn emit(&self) -> Result<(), String> {
-        host::emit_scoped(&self.0, self.1)
+        if self.2.is_empty() {
+            host::emit_scoped(&self.0, self.1)
+        } else {
+            host::emit_scoped_with_media(&self.0, self.1, &self.2)
+        }
     }
 }
 
@@ -112,6 +129,15 @@ pub fn emit(event: &TriggerEvent) -> Result<(), String> {
 /// Emits a raw [`TriggerEvent`] with a scope (API 0.9, post-only).
 pub fn emit_scoped(event: &TriggerEvent, scope: EventScope) -> Result<(), String> {
     host::emit_scoped(event, scope)
+}
+
+/// Emits a raw [`TriggerEvent`] with a scope and RAM-only image attachments (API 0.10, post-only).
+pub fn emit_scoped_with_media(
+    event: &TriggerEvent,
+    scope: EventScope,
+    attachments: &[MediaAttachment],
+) -> Result<(), String> {
+    host::emit_scoped_with_media(event, scope, attachments)
 }
 
 /// Replaces the targets (chats, tasks) the plugin offers to the Automations window's pickers

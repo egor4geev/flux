@@ -379,6 +379,7 @@ mod tests {
             label: "chat-1".into(),
             payload: json!({ "text": text }),
             scope: Default::default(),
+            attachments: Vec::new(),
         }
     }
 

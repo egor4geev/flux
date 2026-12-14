@@ -2335,6 +2335,38 @@ impl PluginStore {
                     tool.update_conversation(&element, changes, cx)
                 });
             }
+            HostCall::ConversationTranscript {
+                window,
+                element,
+                items,
+            } => {
+                let Some(tool) = self
+                    .tool_windows
+                    .iter()
+                    .find(|tool| tool.plugin == *plugin && tool.id == window)
+                else {
+                    return self.unknown_window(&plugin, &window);
+                };
+                tool.view.update(cx, |tool, cx| {
+                    tool.conversation_transcript(&element, items, cx)
+                });
+            }
+            HostCall::ConversationTranscriptClear {
+                window,
+                element,
+                messages,
+            } => {
+                let Some(tool) = self
+                    .tool_windows
+                    .iter()
+                    .find(|tool| tool.plugin == *plugin && tool.id == window)
+                else {
+                    return self.unknown_window(&plugin, &window);
+                };
+                tool.view.update(cx, |tool, cx| {
+                    tool.conversation_transcript_clear(&element, &messages, cx)
+                });
+            }
             HostCall::OpenTab {
                 window,
                 key,
@@ -2364,9 +2396,11 @@ impl PluginStore {
                     None => self.unknown_window(&plugin, &window),
                 }
             }
-            HostCall::ToolRespond { call, output } => {
-                crate::plugin_tools::respond(self, &plugin, call, output, cx)
-            }
+            HostCall::ToolRespond {
+                call,
+                output,
+                images,
+            } => crate::plugin_tools::respond(self, &plugin, call, output, images, cx),
             HostCall::ToolConfirm { call, card } => {
                 crate::plugin_tools::confirm(self, &plugin, call, card, cx)
             }

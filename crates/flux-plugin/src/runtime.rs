@@ -52,9 +52,9 @@ use crate::api::review::Proposal;
 use crate::api::settings::SettingStatus;
 use crate::api::status_bar::StatusItem;
 use crate::api::terminal::TerminalOptions;
-use crate::api::tools::{Confirmation, ToolOutput};
+use crate::api::tools::{Confirmation, ToolImage, ToolOutput};
 use crate::api::types::{CommandContext, EditorInfo, Range};
-use crate::api::ui::{ConversationChange, View};
+use crate::api::ui::{ConversationChange, MessageTranscript, View};
 use crate::host::{HostState, LogSignal, LogStream};
 use crate::log::{Level, PluginLog};
 use crate::manifest::{FolderAccess, ProjectAccess};
@@ -323,6 +323,18 @@ pub enum HostCall {
         element: String,
         changes: Vec<ConversationChange>,
     },
+    /// `ui.conversation-transcript` (API 0.10): sets/updates transcript overlays on messages.
+    ConversationTranscript {
+        window: String,
+        element: String,
+        items: Vec<MessageTranscript>,
+    },
+    /// `ui.conversation-transcript-clear` (API 0.10): clears transcript overlays on messages.
+    ConversationTranscriptClear {
+        window: String,
+        element: String,
+        messages: Vec<String>,
+    },
     /// `ui.open-tab` (API 0.5): opens the tab `<window>/<key>` (checked: a window with tabs) or
     /// brings it forward.
     OpenTab {
@@ -353,11 +365,12 @@ pub enum HostCall {
         id: u64,
         options: FilePick,
     },
-    /// `tools.respond` (API 0.5): the answer to a call of one of the plugin's tools (the window
-    /// drops one to a call that is gone).
+    /// `tools.respond` (API 0.5) and `tools.respond-with-images` (API 0.10): the answer to a
+    /// call of one of the plugin's tools (the window drops one to a call that is gone).
     ToolRespond {
         call: u64,
         output: ToolOutput,
+        images: Vec<ToolImage>,
     },
     /// `tools.confirm` (API 0.5): the card of a `write` tool's call in Claude's chat; the choice
     /// goes back as `Event::ToolConfirmed(call, …)`.
@@ -913,6 +926,8 @@ enum Exports {
     V0_7(crate::compat::v07::bindings::Plugin),
     /// Built for 0.8 ([`crate::compat::v08`]): every interface is the current one's.
     V0_8(crate::compat::v08::bindings::Plugin),
+    /// Built for 0.9 ([`crate::compat::v09`]): every interface is the current one's.
+    V0_9(crate::compat::v09::bindings::Plugin),
 }
 
 impl Exports {
@@ -925,6 +940,7 @@ impl Exports {
             Exports::V0_6(plugin) => plugin.call_activate(store),
             Exports::V0_7(plugin) => plugin.call_activate(store),
             Exports::V0_8(plugin) => plugin.call_activate(store),
+            Exports::V0_9(plugin) => plugin.call_activate(store),
         }
     }
 
@@ -937,6 +953,7 @@ impl Exports {
             Exports::V0_6(plugin) => plugin.call_deactivate(store),
             Exports::V0_7(plugin) => plugin.call_deactivate(store),
             Exports::V0_8(plugin) => plugin.call_deactivate(store),
+            Exports::V0_9(plugin) => plugin.call_deactivate(store),
         }
     }
 
@@ -956,11 +973,12 @@ impl Exports {
                 command,
                 &crate::compat::v03::command_context(context),
             ),
-            // 0.6 through 0.9 kept 0.5's context: the same type.
+            // 0.6 through 0.10 kept 0.5's context: the same type.
             Exports::V0_5(plugin) => plugin.call_run_command(store, command, context),
             Exports::V0_6(plugin) => plugin.call_run_command(store, command, context),
             Exports::V0_7(plugin) => plugin.call_run_command(store, command, context),
             Exports::V0_8(plugin) => plugin.call_run_command(store, command, context),
+            Exports::V0_9(plugin) => plugin.call_run_command(store, command, context),
         }
     }
 
@@ -992,8 +1010,9 @@ impl Exports {
                 // A 0.8 automation event: a 0.7 plugin doesn't know it.
                 None => Ok(()),
             },
-            // 0.9 added no events: a 0.8 plugin hears every one.
+            // 0.9 and 0.10 added no events: 0.8 and 0.9 plugins hear every one.
             Exports::V0_8(plugin) => plugin.call_on_event(store, event),
+            Exports::V0_9(plugin) => plugin.call_on_event(store, event),
         }
     }
 }
@@ -1138,6 +1157,12 @@ impl Runner {
                 &shared.linker,
             )
             .map(Exports::V0_8),
+            crate::compat::v09::API => crate::compat::v09::bindings::Plugin::instantiate(
+                &mut self.store,
+                component,
+                &shared.linker,
+            )
+            .map(Exports::V0_9),
             _ => Plugin::instantiate(&mut self.store, component, &shared.linker)
                 .map(Exports::Current),
         };

@@ -244,7 +244,7 @@ target-arg = "chat"
     }
     svc.send_event(Event::ToolConfirmed((77, ConfirmChoice::Confirmed)));
     match next_msg() {
-        MessageKind::Call(HostCall::ToolRespond { call, output }) => {
+        MessageKind::Call(HostCall::ToolRespond { call, output, .. }) => {
             assert_eq!(call, 77);
             assert!(!output.error);
             assert_eq!(output.text, "sent: from flow");
@@ -328,7 +328,7 @@ target-arg = "chat"
         arguments: "{}".into(),
     }));
     match probe.next() {
-        MessageKind::Call(HostCall::ToolRespond { call, output }) => {
+        MessageKind::Call(HostCall::ToolRespond { call, output, .. }) => {
             assert_eq!(call, 9001);
             assert_eq!(output.text, "hidden:abc,1:7");
         }

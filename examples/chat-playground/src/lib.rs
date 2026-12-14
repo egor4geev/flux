@@ -116,9 +116,9 @@ const PAGE: u64 = 100;
 const NEWEST: i64 = 1_763_380_000;
 /// A download's step (ms): files and pictures come in three.
 const DOWNLOAD_STEP: u64 = 700;
-/// The chat whose newest messages are media (part 4), and how many of them.
+/// The chat whose newest messages are media (part 4) and transcript overlays (API 0.10).
 const MEDIA_CHAT: &str = "dima";
-const MEDIA_MESSAGES: u64 = 7;
+const MEDIA_MESSAGES: u64 = 11;
 const STEP: i64 = 600;
 
 /// The people of the group: name, color, initials.
@@ -363,10 +363,10 @@ impl Playground {
         let poster =
             |name: &str, width: u32, height: u32| chat::picture(&file(name), width, height);
         match TOTAL - 1 - index {
-            6 => message.part(chat::voice(
+            10 => message.part(chat::voice(
                 chat::voice_spec(Some(&file("voice.ogg")), 5, waveform(0)).unheard(),
             )),
-            5 => {
+            9 => {
                 let path = downloaded.then(|| file("voice.ogg"));
                 message.part(chat::voice(chat::voice_spec(
                     path.as_deref(),
@@ -374,17 +374,7 @@ impl Playground {
                     waveform(5),
                 )))
             }
-            4 => message.part(chat::video(
-                chat::video_spec(
-                    chat::VideoKind::Round,
-                    poster("round.jpg", 384, 384),
-                    Some(&file("round.mp4")),
-                    6,
-                )
-                .autoplay()
-                .unheard(),
-            )),
-            3 => message.part(chat::video(
+            8 => message.part(chat::video(
                 chat::video_spec(
                     chat::VideoKind::Gif,
                     poster("gif.jpg", 320, 240),
@@ -393,7 +383,7 @@ impl Playground {
                 )
                 .autoplay(),
             )),
-            2 => {
+            7 => {
                 let path = downloaded.then(|| file("video.mp4"));
                 message
                     .part(chat::video(chat::video_spec(
@@ -404,11 +394,41 @@ impl Playground {
                     )))
                     .text("The demo of the new map screen")
             }
-            1 => message.part(sticker(
+            6 => message.part(sticker(
                 poster("sticker.png", 320, 320).animation(&file("sticker.fxa"), true),
             )),
-            _ => message.part(sticker(
+            5 => message.part(sticker(
                 poster("sticker.png", 320, 320).animation(&file("sticker.fxa"), false),
+            )),
+            // API 0.10 transcript overlay showcase (newest 5 messages at the bottom of `dima`):
+            // 4: Idle voice, 3: Pending voice, 2: Failed voice, 1: Ready voice, 0: Ready round video.
+            4 => message.part(chat::voice(
+                chat::voice_spec(Some(&file("voice.ogg")), 12, waveform(1)).unheard(),
+            )),
+            3 => message.part(chat::voice(chat::voice_spec(
+                Some(&file("voice.ogg")),
+                24,
+                waveform(3),
+            ))),
+            2 => message.part(chat::voice(chat::voice_spec(
+                Some(&file("voice.ogg")),
+                8,
+                waveform(7),
+            ))),
+            1 => message.part(chat::voice(chat::voice_spec(
+                Some(&file("voice.ogg")),
+                19,
+                waveform(2),
+            ))),
+            _ => message.part(chat::video(
+                chat::video_spec(
+                    chat::VideoKind::Round,
+                    poster("round.jpg", 384, 384),
+                    Some(&file("round.mp4")),
+                    14,
+                )
+                .autoplay()
+                .unheard(),
             )),
         }
     }
@@ -539,6 +559,50 @@ impl Playground {
             changes.push(unread_from(Some(&id(TOTAL - unread))));
         }
         chat::update(&tab, FEED, changes);
+        if key == MEDIA_CHAT {
+            chat::transcripts(
+                &tab,
+                FEED,
+                &[
+                    chat::MessageTranscript {
+                        message: id(TOTAL - 5),
+                        state: chat::TranscriptState::Idle,
+                        text: None,
+                        action: "transcribe".into(),
+                    },
+                    chat::MessageTranscript {
+                        message: id(TOTAL - 4),
+                        state: chat::TranscriptState::Pending,
+                        text: None,
+                        action: "transcribe".into(),
+                    },
+                    chat::MessageTranscript {
+                        message: id(TOTAL - 3),
+                        state: chat::TranscriptState::Failed,
+                        text: Some("Speech model not downloaded (~260 MB)".into()),
+                        action: "transcribe".into(),
+                    },
+                    chat::MessageTranscript {
+                        message: id(TOTAL - 2),
+                        state: chat::TranscriptState::Ready,
+                        text: Some(
+                            "Привет! Проверил сборку 0.8.0 — расшифровка голосовых и кружочков работает локально и быстро."
+                                .into(),
+                        ),
+                        action: "transcribe".into(),
+                    },
+                    chat::MessageTranscript {
+                        message: id(TOTAL - 1),
+                        state: chat::TranscriptState::Ready,
+                        text: Some(
+                            "Вот как выглядит кружочек с карточкой расшифровки прямо под видео."
+                                .into(),
+                        ),
+                        action: "transcribe".into(),
+                    },
+                ],
+            );
+        }
         self.update_badges();
     }
 
@@ -650,6 +714,18 @@ impl Playground {
                     chat.shown_visible = format!("{first} … {last}");
                 }
                 self.render_chat(key);
+            }
+            (FEED, UiEvent::MessageAction((message, action))) if action == "transcribe" => {
+                chat::transcripts(
+                    &tab,
+                    FEED,
+                    &[chat::MessageTranscript {
+                        message,
+                        state: chat::TranscriptState::Ready,
+                        text: Some("Расшифровка выполнена локально моделью GigaAM v3.".into()),
+                        action: "transcribe".into(),
+                    }],
+                );
             }
             (FEED, UiEvent::MessageAction((message, action))) => {
                 self.message_action(key, &message, &action, None)

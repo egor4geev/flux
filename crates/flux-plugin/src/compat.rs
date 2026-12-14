@@ -23,6 +23,8 @@ pub(crate) mod v06;
 pub(crate) mod v07;
 /// Plugins built for the API 0.8.
 pub(crate) mod v08;
+/// Plugins built for the API 0.9.
+pub(crate) mod v09;
 
 use wasmtime::component::{HasSelf, Linker};
 
@@ -92,7 +94,8 @@ pub(crate) fn add_to_linker(linker: &mut Linker<State>) -> wasmtime::Result<()> 
     v05::add_to_linker(linker)?;
     v06::add_to_linker(linker)?;
     v07::add_to_linker(linker)?;
-    v08::add_to_linker(linker)
+    v08::add_to_linker(linker)?;
+    v09::add_to_linker(linker)
 }
 
 /// The API version a component was built for, by the names of its imports

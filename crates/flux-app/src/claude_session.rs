@@ -27,7 +27,7 @@ use flux_agent::{
     EntryKind, ModeRole, Notice, Pending, PendingKind, Session, SessionStartOptions, ShellState,
     Status, ToolOutput, ToolState, UserInput, find_mode_by_role,
 };
-use flux_plugin::api::tools::{ConfirmChoice, Confirmation, ToolOutput as PluginOutput};
+use flux_plugin::api::tools::{ConfirmChoice, Confirmation, ToolImage, ToolOutput as PluginOutput};
 use futures::StreamExt;
 use gpui::{
     App, AppContext, AsyncApp, Context, EventEmitter, SharedString, Subscription, Task, WeakEntity,
@@ -941,6 +941,7 @@ impl ClaudeSession {
         &mut self,
         call: u64,
         output: PluginOutput,
+        images: Vec<ToolImage>,
         cx: &mut Context<Self>,
     ) {
         let Some((request, card)) = self.plugin_tools.answered(call, &output) else {
@@ -955,8 +956,16 @@ impl ClaudeSession {
             );
             self.emit(changes, cx);
         }
+        let images = images
+            .into_iter()
+            .map(|img| flux_agent::ImageAttachment {
+                media_type: img.media_type,
+                data: img.data,
+            })
+            .collect();
         let output = ToolOutput {
             text: output.text,
+            images,
             is_error: output.error,
         };
         self.answer_tool(&request, output, cx);

@@ -443,9 +443,11 @@ impl PluginServices {
             HostCall::SetSetting { key, value } => {
                 crate::settings::set_plugin_value(&plugin, &key, value, cx);
             }
-            HostCall::ToolRespond { call, output } => {
-                crate::plugin_tools::respond_from_service(self, &plugin, call, output, cx)
-            }
+            HostCall::ToolRespond {
+                call,
+                output,
+                images,
+            } => crate::plugin_tools::respond_from_service(self, &plugin, call, output, images, cx),
             HostCall::ToolConfirm { call, card } => {
                 crate::plugin_tools::confirm_from_service(self, &plugin, call, card, cx)
             }

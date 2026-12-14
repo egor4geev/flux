@@ -19,6 +19,10 @@ mod compat06;
 mod compat07;
 /// Plugins built for the API 0.8 (chat automations).
 mod compat08;
+/// Plugins built for the API 0.9 (offline media & vision).
+mod compat09;
+/// API 0.10: `media`, `emit-scoped-with-media`, `respond-with-images`, `conversation-transcript`.
+mod media;
 /// Requests and the plugin's server (part 8.2, agent A).
 mod net;
 /// Programs, timers, secrets, folders, the time limit (part 8.2, agent F).

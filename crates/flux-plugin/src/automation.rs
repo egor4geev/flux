@@ -56,6 +56,20 @@ pub enum EventScope {
     Private,
 }
 
+/// Maximum images attached to a single trigger event (API 0.10).
+pub const MAX_TRIGGER_ATTACHMENTS: usize = 4;
+/// Maximum encoded size per image attached to a trigger event (4 MB).
+pub const MAX_TRIGGER_ATTACHMENT_BYTES: usize = 4 << 20;
+
+/// An ephemeral image attachment carried in RAM on a trigger event (API 0.10).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MediaAttachment {
+    /// MIME type: `"image/jpeg"`, `"image/png"`, `"image/webp"`, `"image/gif"`.
+    pub media_type: String,
+    pub data: Vec<u8>,
+    pub caption: Option<String>,
+}
+
 /// A validated, sanitized trigger event emitted by a plugin.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EmittedTrigger {
@@ -75,6 +89,8 @@ pub struct EmittedTrigger {
     pub rate_limited: bool,
     /// Which flows may receive it (API 0.9); `Bound` and `Private` always carry `origin_target`.
     pub scope: EventScope,
+    /// Ephemeral RAM-only image attachments (API 0.10, e.g. photo or video-note storyboard).
+    pub attachments: Vec<MediaAttachment>,
 }
 
 /// An active trigger subscription advertised to a plugin.

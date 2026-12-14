@@ -781,6 +781,7 @@ impl FlowEngine {
                                 "schedule": cfg.settings,
                             }),
                             scope: EventScope::Open,
+                            attachments: Vec::new(),
                         };
                         due.push((flow.clone(), node.id.clone(), cfg.clone(), event));
                     }
@@ -1167,6 +1168,7 @@ impl FlowEngine {
             } else {
                 EventScope::Open
             },
+            attachments: Vec::new(),
         };
         let resolved_project =
             resolve_flow_project(&flow.scope, &project_groups, &synthetic_event.payload, None);
@@ -1701,6 +1703,7 @@ impl FlowEngine {
                             .cloned()
                             .unwrap_or(Value::Null),
                         scope: EventScope::Open,
+                        attachments: Vec::new(),
                     },
                 };
                 added.push(entry.clone());
@@ -3389,6 +3392,7 @@ impl FlowEngine {
             branches: cfg.branches.clone(),
             cancel: Arc::clone(&ctx.cancel),
             private: ctx.private,
+            attachments: ctx.event.attachments.clone(),
         };
 
         match self.host.runner.run(request) {

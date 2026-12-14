@@ -20,11 +20,16 @@
 //! was interrupted): its card goes, and an answer to it is dropped.
 
 use crate::host::tools as raw;
-pub use crate::host::tools::{ConfirmChoice, Confirmation, ToolCall, ToolOutput};
+pub use crate::host::tools::{ConfirmChoice, Confirmation, ToolCall, ToolImage, ToolOutput};
 
 /// Answers a call; an answer to a call that is gone is dropped (with a line in the log).
 pub fn respond(call: u64, output: ToolOutput) {
     raw::respond(call, &output)
+}
+
+/// Answers a call with text and image attachments (API 0.10).
+pub fn respond_with_images(call: u64, output: ToolOutput, images: &[ToolImage]) {
+    raw::respond_with_images(call, &output, images)
 }
 
 /// Shows the card of a `write` tool's call in Claude's chat; the choice comes as

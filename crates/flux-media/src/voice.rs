@@ -11,7 +11,7 @@
 //! no thread and no device.
 
 mod output;
-mod source;
+pub(crate) mod source;
 mod stretch;
 
 use std::path::{Path, PathBuf};

@@ -1185,6 +1185,7 @@ fn flows_step(cmd: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration
                             "is_mention": true,
                             "is_direct": false,
                         }),
+                        attachments: Vec::new(),
                     };
                     model.read(cx).post_test_event(event);
                 }

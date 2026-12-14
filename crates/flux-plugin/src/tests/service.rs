@@ -220,7 +220,9 @@ fn claudes_tool_calls_are_followed() {
     }
     window.with_argument("svc:respond", "5");
     match window.next() {
-        MessageKind::Call(HostCall::ToolRespond { call: 5, output }) => {
+        MessageKind::Call(HostCall::ToolRespond {
+            call: 5, output, ..
+        }) => {
             assert_eq!(output.text, "done");
             assert_eq!(output.summary.as_deref(), Some("Done"));
         }

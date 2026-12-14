@@ -68,8 +68,8 @@ use std::{cell::RefCell, rc::Rc};
 use flux_plugin::api::events::UiEvent;
 use flux_plugin::api::ui::{
     AvatarSpec, Composed, ConversationChange, ConversationSpec, Delivery, FileSpec, History,
-    ImageShape, ImageSpec, LinkPreview, Message, MessageEdit, MessagePart, MessageQuote, RichSpan,
-    RowAction, VideoKind,
+    ImageShape, ImageSpec, LinkPreview, Message, MessageEdit, MessagePart, MessageQuote,
+    MessageTranscript, RichSpan, RowAction, TranscriptState, VideoKind,
 };
 use gpui::{
     Action, AnyElement, App, Bounds, ClickEvent, ClipboardItem, Context, DismissEvent,
@@ -281,6 +281,15 @@ struct Code {
     _highlight: Task<()>,
 }
 
+/// Local transcript overlay kept per message id (API 0.10).
+#[derive(Clone, Debug)]
+struct TranscriptOverlay {
+    state: TranscriptState,
+    text: Option<String>,
+    action: String,
+    collapsed: bool,
+}
+
 pub struct Conversation {
     plugin: SharedString,
     spec: ConversationSpec,
@@ -360,6 +369,8 @@ pub struct Conversation {
     reacting: Option<reactions::Reacting>,
     /// Where Send was drawn last: its menu opens above it (part 5).
     send_bounds: Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
+    /// Transcript overlays for voice and round-video messages by message id (API 0.10).
+    transcripts: HashMap<String, TranscriptOverlay>,
     focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -435,6 +446,7 @@ impl Conversation {
             polls: poll::Polls::default(),
             reacting: None,
             send_bounds: Rc::default(),
+            transcripts: HashMap::new(),
             title: None,
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
@@ -511,6 +523,69 @@ impl Conversation {
 
     // --- Changes ---
 
+    /// Applies transcript overlay updates for messages in this conversation (API 0.10).
+    pub fn apply_transcripts(&mut self, items: Vec<MessageTranscript>, cx: &mut Context<Self>) {
+        if items.is_empty() {
+            return;
+        }
+        let mut touched = Vec::with_capacity(items.len());
+        for item in items {
+            let collapsed = match self.transcripts.get(&item.message) {
+                Some(prev)
+                    if prev.state == TranscriptState::Ready
+                        && item.state == TranscriptState::Ready =>
+                {
+                    prev.collapsed
+                }
+                _ => false,
+            };
+            touched.push(item.message.clone());
+            self.transcripts.insert(
+                item.message,
+                TranscriptOverlay {
+                    state: item.state,
+                    text: item.text,
+                    action: item.action,
+                    collapsed,
+                },
+            );
+        }
+        for id in &touched {
+            if let Some(ix) = self.position(id) {
+                self.remeasure(ix);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Removes transcript overlays for the given message ids (API 0.10).
+    pub fn clear_transcripts(&mut self, messages: &[String], cx: &mut Context<Self>) {
+        let mut any = false;
+        for id in messages {
+            if self.transcripts.remove(id).is_some() {
+                any = true;
+                if let Some(ix) = self.position(id) {
+                    self.remeasure(ix);
+                }
+            }
+        }
+        if any {
+            cx.notify();
+        }
+    }
+
+    fn toggle_transcript(&mut self, message_id: &str, cx: &mut Context<Self>) {
+        if let Some(entry) = self.transcripts.get_mut(message_id)
+            && entry.state == TranscriptState::Ready
+        {
+            entry.collapsed = !entry.collapsed;
+            if let Some(ix) = self.position(message_id) {
+                self.remeasure(ix);
+            }
+            cx.notify();
+        }
+    }
+
     /// Applies the plugin's changes in order.
     pub fn apply(&mut self, changes: Vec<ConversationChange>, cx: &mut Context<Self>) {
         for change in changes {
@@ -538,6 +613,7 @@ impl Conversation {
                     self.order.clear();
                     self.code.clear();
                     self.open_spoilers.clear();
+                    self.transcripts.clear();
                     self.selection = None;
                     self.selecting = None;
                     self.list.reset(0);
@@ -709,6 +785,7 @@ impl Conversation {
         };
         self.order.remove(ix);
         self.messages.remove(id);
+        self.transcripts.remove(id);
         self.media.message_removed(id);
         self.polls.forget(id);
         if let Some(selecting) = self.selecting.as_mut() {
@@ -2106,18 +2183,6 @@ impl Conversation {
             };
             content.push(element);
         }
-        if !message.reactions.is_empty() {
-            content.push(self.render_reaction_chips(message, ui, cx));
-        }
-        let meta = render_meta(message, sticker_only, ui);
-        let tail = look.last_of_run;
-        let corner = |side_is_tail: bool| {
-            if side_is_tail && tail {
-                px(TAIL_RADIUS)
-            } else {
-                px(BUBBLE_RADIUS)
-            }
-        };
         let sponsor_color = message
             .sponsored
             .as_ref()
@@ -2137,15 +2202,37 @@ impl Conversation {
                 UiColors::tint(ui.foreground, 0.063),
             )
         };
+        let transcript_inside = (!sticker_only)
+            .then(|| self.render_transcript(&id, false, inner, background, border, ui, cx))
+            .flatten();
+        if let Some(transcript) = transcript_inside {
+            content.push(transcript);
+        }
+        if !message.reactions.is_empty() {
+            content.push(self.render_reaction_chips(message, ui, cx));
+        }
+        let transcript_below = sticker_only
+            .then(|| self.render_transcript(&id, true, inner.min(280.), background, border, ui, cx))
+            .flatten();
+        let meta = render_meta(message, sticker_only, ui);
+        let tail = look.last_of_run;
+        let corner = |side_is_tail: bool| {
+            if side_is_tail && tail {
+                px(TAIL_RADIUS)
+            } else {
+                px(BUBBLE_RADIUS)
+            }
+        };
         let (menu_id, select_id) = (id.clone(), id.clone());
         let bubble_width = natural_width(message, inner, ui, window) + 2. * BUBBLE_PADDING_X + 2.;
         let bubble = if sticker_only {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(2.))
+                .gap(px(4.))
                 .when(message.outgoing, |bubble| bubble.items_end())
                 .children(content)
+                .children(transcript_below)
                 .child(meta)
         } else {
             div()
@@ -2240,6 +2327,230 @@ impl Conversation {
                 .child(bubble)
                 .children(hover_bar)
                 .into_any_element()
+        }
+    }
+
+    /// Renders the voice / round-video transcript button or collapsible text block (API 0.10).
+    #[allow(clippy::too_many_arguments)]
+    fn render_transcript(
+        &self,
+        id: &str,
+        standalone_card: bool,
+        max_width: f32,
+        card_bg: Hsla,
+        card_border: Hsla,
+        ui: UiColors,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let entry = self.transcripts.get(id)?;
+        let aa_badge = |fg: Hsla| {
+            div()
+                .flex_none()
+                .text_size(px(theme::TEXT_XS))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(fg)
+                .child("Aa")
+        };
+
+        match entry.state {
+            TranscriptState::Idle => {
+                let msg_id = id.to_string();
+                let action = entry.action.clone();
+                let pill = div()
+                    .id(SharedString::from(format!("fg-tr-idle-{id}")))
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .h(px(22.))
+                    .px(px(8.))
+                    .rounded(px(ui::RADIUS_SM))
+                    .bg(UiColors::tint(ui.accent, 0.14))
+                    .hover(|style| style.bg(UiColors::tint(ui.accent, 0.24)))
+                    .cursor_pointer()
+                    .child(aa_badge(ui.accent_text))
+                    .child(
+                        div()
+                            .text_size(px(theme::TEXT_XS))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(ui.accent_text)
+                            .child(tr("Transcribe")),
+                    )
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.emit(UiEvent::MessageAction((msg_id.clone(), action.clone())), cx);
+                    }));
+                Some(div().pt(px(2.)).flex().child(pill).into_any_element())
+            }
+            TranscriptState::Pending => {
+                let pill = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .h(px(22.))
+                    .px(px(8.))
+                    .rounded(px(ui::RADIUS_SM))
+                    .bg(UiColors::tint(ui.foreground, 0.06))
+                    .child(aa_badge(ui.text_muted))
+                    .child(
+                        div()
+                            .text_size(px(theme::TEXT_XS))
+                            .text_color(ui.text_muted)
+                            .child(tr("Transcribing…")),
+                    );
+                Some(div().pt(px(2.)).flex().child(pill).into_any_element())
+            }
+            TranscriptState::Failed => {
+                let msg_id = id.to_string();
+                let action = entry.action.clone();
+                let detail = entry
+                    .text
+                    .clone()
+                    .filter(|t| !t.trim().is_empty())
+                    .unwrap_or_else(|| tr("Retry transcription").to_string());
+                let pill = div()
+                    .id(SharedString::from(format!("fg-tr-fail-{id}")))
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .h(px(22.))
+                    .px(px(8.))
+                    .rounded(px(ui::RADIUS_SM))
+                    .bg(UiColors::tint(ui.error, 0.14))
+                    .hover(|style| style.bg(UiColors::tint(ui.error, 0.24)))
+                    .cursor_pointer()
+                    .tooltip(ui::tooltip(detail, None))
+                    .child(aa_badge(ui.error))
+                    .child(
+                        div()
+                            .text_size(px(theme::TEXT_XS))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(ui.error)
+                            .child(tr("Retry transcription")),
+                    )
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.emit(UiEvent::MessageAction((msg_id.clone(), action.clone())), cx);
+                    }));
+                Some(div().pt(px(2.)).flex().child(pill).into_any_element())
+            }
+            TranscriptState::Ready => {
+                let text = entry.text.clone().unwrap_or_default();
+                let toggle_id = id.to_string();
+                if entry.collapsed {
+                    let pill = div()
+                        .id(SharedString::from(format!("fg-tr-show-{id}")))
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .h(px(22.))
+                        .px(px(8.))
+                        .rounded(px(ui::RADIUS_SM))
+                        .bg(UiColors::tint(ui.foreground, 0.07))
+                        .hover(|style| style.bg(UiColors::tint(ui.foreground, 0.13)))
+                        .cursor_pointer()
+                        .child(aa_badge(ui.accent_text))
+                        .child(
+                            div()
+                                .text_size(px(theme::TEXT_XS))
+                                .text_color(ui.text_muted)
+                                .child(tr("Show transcript")),
+                        )
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.toggle_transcript(&toggle_id, cx);
+                        }));
+                    return Some(div().pt(px(2.)).flex().child(pill).into_any_element());
+                }
+
+                let copy_text = text.clone();
+                let header = div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("fg-tr-hide-{id}")))
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .px(px(5.))
+                            .py(px(1.))
+                            .rounded(px(ui::RADIUS_XS))
+                            .hover(|style| style.bg(UiColors::tint(ui.foreground, 0.08)))
+                            .cursor_pointer()
+                            .child(aa_badge(ui.accent_text))
+                            .child(
+                                div()
+                                    .text_size(px(theme::TEXT_XS))
+                                    .text_color(ui.text_muted)
+                                    .child(tr("Hide transcript")),
+                            )
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.toggle_transcript(&toggle_id, cx);
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("fg-tr-copy-{id}")))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(20.))
+                            .rounded(px(ui::RADIUS_XS))
+                            .hover(|style| style.bg(UiColors::tint(ui.foreground, 0.08)))
+                            .cursor_pointer()
+                            .tooltip(ui::tooltip(tr("Copy transcript"), None))
+                            .child(icon(IconName::Copy, ui.text_muted).size(px(12.)))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()));
+                            }),
+                    );
+
+                let body = div()
+                    .min_w_0()
+                    .text_size(px(TEXT_SIZE - 0.5))
+                    .line_height(relative(1.38))
+                    .text_color(ui.foreground)
+                    .child(text);
+
+                if standalone_card {
+                    Some(
+                        div()
+                            .w(px(max_width.max(180.)))
+                            .min_w_0()
+                            .px(px(BUBBLE_PADDING_X))
+                            .py(px(6.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.))
+                            .bg(card_bg)
+                            .border_1()
+                            .border_color(card_border)
+                            .rounded(px(BUBBLE_RADIUS))
+                            .child(header)
+                            .child(body)
+                            .into_any_element(),
+                    )
+                } else {
+                    Some(
+                        div()
+                            .min_w_0()
+                            .mt(px(3.))
+                            .pt(px(5.))
+                            .border_t_1()
+                            .border_color(ui.divider)
+                            .flex()
+                            .flex_col()
+                            .gap(px(3.))
+                            .child(header)
+                            .child(body)
+                            .into_any_element(),
+                    )
+                }
+            }
         }
     }
 

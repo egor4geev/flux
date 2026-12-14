@@ -94,6 +94,8 @@ impl HostState {
             | HostCall::HideToolWindow { .. }
             | HostCall::SetToolWindowTitle { .. }
             | HostCall::UpdateConversation { .. }
+            | HostCall::ConversationTranscript { .. }
+            | HostCall::ConversationTranscriptClear { .. }
             | HostCall::OpenTab { .. }
             | HostCall::SetBadge { .. }
             | HostCall::SetRestorable { .. }
