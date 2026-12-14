@@ -4237,3 +4237,65 @@ fn paused_node_emits_node_paused_not_node_finished() {
         }
     )));
 }
+
+#[test]
+fn private_failed_run_keeps_ram_error_without_leaking_to_disk() {
+    let rig = TestRig::new(900_000);
+    let secret_msg = "PRIVATE_FAIL_SECRET_TEXT";
+    let err_msg = "Agent process exited with code 42.";
+    rig.runner.set_hook(move |_| Err(err_msg.into()));
+
+    let flow = base_flow(
+        "hidden-fail",
+        FlowScope::Global,
+        vec![
+            bound_tg_trigger("t1", &["hidden:x"], PausePolicy::QueueAndRun),
+            agent_node(
+                "ag",
+                AgentSelection::Specific {
+                    agent_id: "gemini".into(),
+                },
+                SandboxProfile::ReadOnly,
+                false,
+            ),
+        ],
+        vec![edge("e1", "t1", "out", "ag")],
+    );
+    let engine = rig.open_engine();
+    engine.save_flow(flow).unwrap();
+    let outcomes = engine.ingest_event(scoped(
+        telegram_event("pf1", 900_000, "hidden:x", secret_msg),
+        EventScope::Private,
+    ));
+    let IngestOutcome::Started(run_id) = &outcomes[0].1 else {
+        panic!("expected Started, got {outcomes:?}");
+    };
+
+    // RAM-only RunIoSnapshot keeps the error for Pulse/Inspector while masking input & output.
+    let io = engine.run_io(run_id).unwrap();
+    assert!(io.private);
+    assert!(
+        io.steps
+            .iter()
+            .all(|s| s.input.is_null() && s.output.is_null())
+    );
+    let ag = io
+        .steps
+        .iter()
+        .find(|s| s.node_id.as_str() == "ag")
+        .unwrap();
+    assert_eq!(ag.error.as_deref(), Some(err_msg));
+
+    // Disk log stays generic and leaks neither the message nor the detailed error.
+    let entry = engine
+        .run_log(10)
+        .unwrap()
+        .into_iter()
+        .find(|e| &e.run_id == run_id)
+        .unwrap();
+    assert!(entry.private);
+    assert_eq!(entry.status, RunStatus::Failed);
+    let raw_log = fs::read_to_string(engine.storage().run_log_path()).unwrap();
+    assert!(!raw_log.contains(secret_msg));
+    assert!(!raw_log.contains(err_msg));
+}

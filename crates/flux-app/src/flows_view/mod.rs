@@ -2030,9 +2030,35 @@ impl FlowsView {
     }
 
     pub(super) fn highlight_run(&mut self, flow_id: FlowId, run_id: RunId, cx: &mut Context<Self>) {
-        let flow_exists = self
-            .model(cx)
-            .is_some_and(|m| m.read(cx).snapshot().flows.iter().any(|f| f.id == flow_id));
+        let Some(model) = self.model(cx) else {
+            return;
+        };
+        let (flow_exists, failed_node) = {
+            let m = model.read(cx);
+            let flow = m.snapshot().flows.iter().find(|f| f.id == flow_id);
+            let exists = flow.is_some();
+            let failed_node = flow.and_then(|flow| {
+                let entry = m.recent_runs().iter().find(|r| r.run_id == run_id)?;
+                if entry.status != RunStatus::Failed {
+                    return None;
+                }
+                let candidate = m
+                    .run_io_for(&run_id)
+                    .and_then(|io| {
+                        io.steps
+                            .iter()
+                            .rev()
+                            .find(|s| s.error.is_some())
+                            .map(|s| s.node_id.clone())
+                    })
+                    .or_else(|| entry.path.last().cloned())?;
+                flow.nodes
+                    .iter()
+                    .any(|n| n.id == candidate)
+                    .then_some(candidate)
+            });
+            (exists, failed_node)
+        };
         if !flow_exists {
             return;
         }
@@ -2043,6 +2069,10 @@ impl FlowsView {
             self.highlighted_run = None;
         } else {
             self.highlighted_run = Some(run_id);
+            if let Some(node_id) = failed_node {
+                self.select_node(node_id, true, cx);
+                self.inspector_tab = InspectorTab::Data;
+            }
         }
         cx.notify();
     }

@@ -2780,6 +2780,20 @@ impl FlowsView {
             let chat_flow = entry.flow_id.clone();
             let run_id_click = entry.run_id.clone();
             let flow_id_click = entry.flow_id.clone();
+            let error_preview = (entry.status == RunStatus::Failed)
+                .then(|| {
+                    self.model(cx)
+                        .and_then(|m| m.read(cx).run_io_for(&entry.run_id))
+                        .and_then(|io| {
+                            io.steps
+                                .iter()
+                                .rev()
+                                .find_map(|s| s.error.as_deref())
+                                .and_then(|e| e.lines().map(str::trim).find(|l| !l.is_empty()))
+                                .map(str::to_string)
+                        })
+                })
+                .flatten();
 
             div()
                 .id(SharedString::from(format!("pulse-run-{}", entry.run_id.0)))
@@ -2818,6 +2832,7 @@ impl FlowsView {
                         .min_w_0()
                         .flex()
                         .flex_col()
+                        .gap(px(1.))
                         .child(
                             div()
                                 .truncate()
@@ -2841,7 +2856,14 @@ impl FlowsView {
                                 .child("·")
                                 .child(dur_text)
                                 .when(entry.private, |r| r.child("·").child(tr("Private"))),
-                        ),
+                        )
+                        .children(error_preview.map(|err| {
+                            div()
+                                .truncate()
+                                .text_size(px(theme::TEXT_XS))
+                                .text_color(ui.error)
+                                .child(err)
+                        })),
                 )
                 .child(ui::badge(run_status_label(&entry.status), status_color))
                 .children(chat_target.map(|step| {
