@@ -4677,15 +4677,12 @@ fn privatize_entry(entry: RunLogEntry) -> RunLogEntry {
     }
 }
 
-/// Drops a private run's step data: nodes, timing and ports stay, the input, output and error
-/// text go (an error keeps that there was one).
+/// Drops a private run's step payloads: nodes, timing, ports and RAM-only error messages stay,
+/// while step input and output are wiped (`RunIoSnapshot` is never persisted to disk).
 fn mask_private_steps(steps: &mut [StepIoRecord]) {
     for step in steps {
         step.input = Value::Null;
         step.output = Value::Null;
-        if step.error.is_some() {
-            step.error = Some("Step failed".into());
-        }
     }
 }
 

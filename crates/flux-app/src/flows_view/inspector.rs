@@ -1389,30 +1389,6 @@ impl FlowsView {
                                     }),
                             ),
                     )
-                    .when(
-                        flow.private
-                            && matches!(
-                                cur_agent,
-                                AgentSelection::Specific { agent_id }
-                                    if crate::agent_registry::factory(agent_id, cx)
-                                        .is_some_and(|f| !f.supports_ephemeral_sessions())
-                            ),
-                        |sec| {
-                            sec.child(
-                                div()
-                                    .p_2()
-                                    .rounded(px(RADIUS_SM))
-                                    .border_1()
-                                    .border_color(UiColors::tint(ui.warning, 0.45))
-                                    .bg(UiColors::tint(ui.warning, 0.1))
-                                    .text_size(px(theme::TEXT_XS))
-                                    .text_color(ui.warning)
-                                    .child(tr(
-                                        "This agent saves its conversations to disk — choose Claude for hidden chats.",
-                                    )),
-                            )
-                        },
-                    )
                     .child(self.render_model_effort(flow, ui, cx))
                     .child(
                         div()
@@ -2230,53 +2206,24 @@ impl FlowsView {
         ui: UiColors,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
+        let step_io = self.step_io_for_node(flow, node, trace, cx);
+        let node_failed = trace
+            .and_then(|t| t.nodes.get(&node.id))
+            .is_some_and(|b| b.state == crate::flow_service::LiveNodeState::Failed);
+
         if self.run_is_private(flow, trace, cx) {
-            let safe_error = trace
-                .and_then(|t| t.run_id.as_ref())
-                .and_then(|run_id| {
-                    self.model(cx)?
-                        .read(cx)
-                        .safe_step_error(run_id, &node.id)
-                        .map(str::to_string)
-                })
-                .or_else(|| {
-                    let failed = trace
-                        .and_then(|t| t.nodes.get(&node.id))
-                        .is_some_and(|b| b.state == crate::flow_service::LiveNodeState::Failed);
-                    if !failed {
-                        return None;
-                    }
-                    let NodeKind::Agent(cfg) = &node.kind else {
-                        return None;
-                    };
-                    let agent_id = match &cfg.agent {
-                        AgentSelection::Specific { agent_id } => Some(agent_id.as_str()),
-                        AgentSelection::FromRouter => {
-                            trace.and_then(|t| t.selected_agent.as_deref())
-                        }
-                    }?;
-                    let non_ephemeral = crate::agent_registry::factory(agent_id, cx)
-                        .is_some_and(|f| !f.supports_ephemeral_sessions());
-                    non_ephemeral.then(|| {
-                        tr(
-                            "This agent saves its conversations to disk — choose Claude for hidden chats.",
-                        )
-                        .to_string()
-                    })
-                });
+            let step_error = step_io.as_ref().and_then(|r| r.error.as_deref());
             return body.child(
                 insp_section(ui)
-                    .children(safe_error.map(|err| {
-                        div()
-                            .p_2()
-                            .rounded(px(RADIUS_SM))
-                            .border_1()
-                            .border_color(UiColors::tint(ui.error, 0.45))
-                            .bg(UiColors::tint(ui.error, 0.1))
-                            .text_size(px(theme::TEXT_XS))
-                            .text_color(ui.error)
-                            .child(err)
-                    }))
+                    .children(step_error.map(|err| self.render_step_error_box(err, ui, cx)))
+                    .when(step_error.is_none() && node_failed, |sec| {
+                        sec.child(
+                            div()
+                                .text_size(px(theme::TEXT_XS))
+                                .text_color(ui.text_muted)
+                                .child(tr("Full error text is only kept until Flux quits.")),
+                        )
+                    })
                     .child(
                         div()
                             .text_size(px(theme::TEXT_SM))
@@ -2285,9 +2232,31 @@ impl FlowsView {
                     ),
             );
         }
-        let step_io = self.step_io_for_node(flow, node, trace, cx);
 
         let Some(record) = step_io else {
+            if node_failed {
+                let summary = trace
+                    .and_then(|t| t.run_id.as_ref())
+                    .and_then(|run_id| {
+                        self.model(cx)?
+                            .read(cx)
+                            .recent_runs()
+                            .iter()
+                            .find(|r| &r.run_id == run_id)
+                            .map(|r| crate::flow_summary::localized_run_summary(&r.summary))
+                    })
+                    .filter(|s| !s.is_empty());
+                return body.child(
+                    insp_section(ui)
+                        .children(summary.map(|s| self.render_step_error_box(&s, ui, cx)))
+                        .child(
+                            div()
+                                .text_size(px(theme::TEXT_SM))
+                                .text_color(ui.text_muted)
+                                .child(tr("Full error text is only kept until Flux quits.")),
+                        ),
+                );
+            }
             return body.child(
                 insp_section(ui)
                     .child(
@@ -2344,19 +2313,12 @@ impl FlowsView {
                     ),
             ),
         )
-        .children(record.error.as_ref().map(|err| {
-            insp_section(ui).child(
-                div()
-                    .p_2()
-                    .rounded(px(RADIUS_SM))
-                    .bg(UiColors::tint(ui.error, 0.12))
-                    .border_1()
-                    .border_color(UiColors::tint(ui.error, 0.36))
-                    .text_size(px(theme::TEXT_XS))
-                    .text_color(ui.error)
-                    .child(err.clone()),
-            )
-        }))
+        .children(
+            record
+                .error
+                .as_deref()
+                .map(|err| insp_section(ui).child(self.render_step_error_box(err, ui, cx))),
+        )
         .child(
             insp_section(ui)
                 .child(ui::section_label(tr("Input data"), ui))
@@ -2410,6 +2372,48 @@ impl FlowsView {
                     )),
             )
         })
+    }
+
+    /// Renders a step error banner with a Copy action on the Inspector's Data tab.
+    fn render_step_error_box(&self, err: &str, ui: UiColors, cx: &mut Context<Self>) -> gpui::Div {
+        let err_owned = err.to_string();
+        let err_copy = err_owned.clone();
+        div()
+            .p_2()
+            .rounded(px(RADIUS_SM))
+            .bg(UiColors::tint(ui.error, 0.12))
+            .border_1()
+            .border_color(UiColors::tint(ui.error, 0.36))
+            .flex()
+            .flex_col()
+            .gap_1p5()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_size(px(theme::TEXT_XS))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(ui.error)
+                            .child(tr("Error")),
+                    )
+                    .child(
+                        ui::text_button("insp-copy-step-error", tr("Copy"), false, ui).on_click(
+                            cx.listener(move |_, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(err_copy.clone()));
+                            }),
+                        ),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(theme::TEXT_XS))
+                    .text_color(ui.error)
+                    .child(err_owned),
+            )
     }
 
     /// The inspected run is private (plugin API 0.9): a private flow's, or a run Flux recorded as

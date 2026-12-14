@@ -21,7 +21,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 #[cfg(feature = "scenario")]
 use flux_agent::AgentId;
 use flux_agent::{
-    Activity, EntryKind, ModeRole, SessionStartOptions, Status, UserInput, find_mode_by_role,
+    Activity, EntryKind, ModeRole, Notice, SessionStartOptions, Status, UserInput,
+    find_mode_by_role,
 };
 use flux_flow::{
     AgentRunRequest, AgentRunResult, ApprovalMode, ApprovalResolution, ApprovalSummary,
@@ -141,9 +142,6 @@ pub(crate) struct FlowsModel {
     dry_run_busy: HashSet<FlowId>,
     live_traces: HashMap<FlowId, LiveFlowTrace>,
     run_io_cache: VecDeque<RunIoSnapshot>,
-    /// Safe host-level step errors (e.g. non-ephemeral agent refused on a private run): RAM-only,
-    /// contains no user/chat data, shown on the failed node's Data tab even for private runs.
-    safe_step_errors: VecDeque<(RunId, NodeId, String)>,
     last_error: Option<String>,
     ready: bool,
     /// Monotonic counter of optimistically applied mutations (`save_flow` / `delete_flow` / `set_flow_enabled`).
@@ -294,23 +292,6 @@ impl FlowsModel {
 
     pub fn last_error(&self) -> Option<&str> {
         self.last_error.as_deref()
-    }
-
-    pub fn safe_step_error(&self, run_id: &RunId, node_id: &NodeId) -> Option<&str> {
-        self.safe_step_errors
-            .iter()
-            .rev()
-            .find(|(r, n, _)| r == run_id && n == node_id)
-            .map(|(_, _, err)| err.as_str())
-    }
-
-    fn record_safe_step_error(&mut self, run_id: RunId, node_id: NodeId, error: String) {
-        self.safe_step_errors
-            .retain(|(r, n, _)| !(r == &run_id && n == &node_id));
-        self.safe_step_errors.push_back((run_id, node_id, error));
-        while self.safe_step_errors.len() > MAX_CACHED_IO {
-            self.safe_step_errors.pop_front();
-        }
     }
 
     pub fn clear_error(&mut self, cx: &mut Context<Self>) {
@@ -1197,23 +1178,6 @@ impl FlowsModel {
             let _ = reply.send(Err(format!("Unknown agent \"{agent_id}\".")));
             return;
         };
-        // A private step saves nothing of its conversation: an agent that can't do that fails it.
-        // The reason names no chat, so the window shows it too.
-        if request.private && !factory.supports_ephemeral_sessions() {
-            let error =
-                tr("This agent saves its conversations to disk — choose Claude for hidden chats.")
-                    .to_string();
-            self.last_error = Some(error.clone());
-            self.record_safe_step_error(
-                request.run_id.clone(),
-                request.node_id.clone(),
-                error.clone(),
-            );
-            let _ = reply.send(Err(error));
-            cx.notify();
-            return;
-        }
-
         let is_read_only = !request.policy.allow_file_edits
             && !request.policy.allow_shell_writes
             && !request.policy.allow_git_push;
@@ -1320,7 +1284,10 @@ impl FlowsModel {
                     cwd: cwd.clone(),
                     session_id: resume_session_id.clone(),
                     resume: resume_session_id.is_some(),
-                    ephemeral: request.private,
+                    // Agents with native ephemeral mode (Claude) never write to disk; agents that
+                    // only persist on disk (Gemini) run normally and get wiped via `delete_session`
+                    // as soon as the private step finishes (`cleanup_private_session`).
+                    ephemeral: request.private && factory.supports_ephemeral_sessions(),
                     model: step.model,
                     effort: step.effort,
                     mode: Some(mode_id),
@@ -1414,9 +1381,9 @@ impl FlowsModel {
                 SessionEvent::TurnFinished { .. } | SessionEvent::Exited | SessionEvent::Unsent(_)
             );
         if private_done {
-            // After the step's result is read below.
+            // After the step's result is read below: shut down and wipe any saved conversation.
             let session = session.clone();
-            cx.defer(move |cx| session.update(cx, |s, _| s.shutdown()));
+            cx.defer(move |cx| Self::cleanup_private_session(session, cx));
         }
         match event {
             SessionEvent::Changed => {
@@ -1432,10 +1399,10 @@ impl FlowsModel {
                 {
                     session.update(cx, |s, cx| {
                         s.interrupt(cx);
-                        if active.private {
-                            s.shutdown();
-                        }
                     });
+                    if active.private {
+                        Self::cleanup_private_session(session, cx);
+                    }
                     if let Some(reply) = active.reply.take() {
                         let _ = reply.send(Err(format!(
                             "Agent exceeded maximum turns limit ({rounds} > {limit})."
@@ -1458,15 +1425,16 @@ impl FlowsModel {
                 let Some(mut active) = self.active_agent_runs.remove(run_id) else {
                     return;
                 };
-                let (session_id, text, read_foreign_text, turns_used) = {
+                let (session_id, text, turn_error, read_foreign_text, turns_used) = {
                     let s = session.read(cx);
                     let sid = s.cli_id().unwrap_or_default().to_string();
                     let text = last_turn_assistant_text(s.model());
+                    let err = is_error.then(|| last_turn_error(s.model(), &text));
                     let rounds = count_turn_rounds(s.model()).max(1);
-                    (sid, text, s.flow_turn_read_foreign_text(), rounds)
+                    (sid, text, err, s.flow_turn_read_foreign_text(), rounds)
                 };
-                let result = if *is_error && text.trim().is_empty() {
-                    Err("Agent turn ended with an error.".into())
+                let result = if let Some(err) = turn_error {
+                    Err(err)
                 } else {
                     let (chosen_branch, structured) = parse_agent_output(&text, &active.branches);
                     Ok(AgentRunResult {
@@ -1494,12 +1462,7 @@ impl FlowsModel {
                 let (sid, err) = {
                     let s = session.read(cx);
                     let sid = s.cli_id().map(str::to_string);
-                    let err = match &s.model().status {
-                        flux_agent::Status::Exited { code: Some(code) } if *code != 0 => {
-                            format!("Agent process exited with code {code}.")
-                        }
-                        _ => "Agent process exited before completing the turn.".into(),
-                    };
+                    let err = last_exit_error(s.model());
                     (sid, err)
                 };
                 if let Some(sid) = sid {
@@ -1553,14 +1516,38 @@ impl FlowsModel {
         if let Some(mut active) = self.active_agent_runs.remove(run_id) {
             active.session.update(cx, |s, cx| {
                 s.interrupt(cx);
-                if active.private {
-                    s.shutdown();
-                }
             });
+            if active.private {
+                Self::cleanup_private_session(active.session, cx);
+            }
             if let Some(reply) = active.reply.take() {
                 let _ = reply.send(Err("Automation run cancelled.".into()));
             }
             cx.notify();
+        }
+    }
+
+    /// Shuts down a private step's session and deletes its saved conversation on disk when the
+    /// agent backend does not support native ephemeral mode (e.g. Gemini).
+    fn cleanup_private_session(session: Entity<ClaudeSession>, cx: &mut App) {
+        let (factory, ephemeral, settings, cwd, id) = {
+            let s = session.read(cx);
+            let factory = Arc::clone(s.factory());
+            let ephemeral = factory.supports_ephemeral_sessions();
+            let settings = crate::agent_registry::agent_settings(s.agent_id().as_str(), cx);
+            let cwd = s.model().info.cwd.clone();
+            let id = s.cli_id().map(str::to_string);
+            (factory, ephemeral, settings, cwd, id)
+        };
+        session.update(cx, |s, _| s.shutdown());
+        if !ephemeral
+            && factory.capabilities().delete_session
+            && let Some(id) = id
+        {
+            cx.background_spawn(async move {
+                let _ = factory.delete_session(&settings, &cwd, &id);
+            })
+            .detach();
         }
     }
 
@@ -1770,7 +1757,6 @@ pub(crate) fn init(cx: &mut App) {
             dry_run_busy: HashSet::new(),
             live_traces: HashMap::new(),
             run_io_cache: VecDeque::new(),
-            safe_step_errors: VecDeque::new(),
             last_error: None,
             ready: false,
             mutation_gen: 0,
@@ -2006,6 +1992,64 @@ fn last_turn_assistant_text(model: &flux_agent::Session) -> String {
         }
     }
     parts.join("\n\n")
+}
+
+/// Extracts the most specific error message from an errored turn (`TurnSummary::errors`, then any
+/// error text emitted by the agent, then a fallback).
+fn last_turn_error(model: &flux_agent::Session, assistant_text: &str) -> String {
+    let start = model
+        .entries
+        .iter()
+        .rposition(|e| matches!(e.kind, EntryKind::User(_)))
+        .map_or(0, |idx| idx + 1);
+    for entry in model.entries[start..].iter().rev() {
+        if let EntryKind::TurnEnd(summary) = &entry.kind {
+            let errs: Vec<&str> = summary
+                .errors
+                .iter()
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .collect();
+            if !errs.is_empty() {
+                return errs.join("\n");
+            }
+        }
+    }
+    let trimmed = assistant_text.trim();
+    if !trimmed.is_empty() {
+        return trimmed.to_string();
+    }
+    "Agent turn ended with an error.".into()
+}
+
+/// Extracts the most useful exit diagnostic from a terminated agent session (captured stderr lines
+/// first, then non-zero exit code, then a generic fallback).
+fn last_exit_error(model: &flux_agent::Session) -> String {
+    for entry in model.entries.iter().rev() {
+        if let EntryKind::Notice(Notice::Exited { stderr, code }) = &entry.kind {
+            let lines: Vec<&str> = stderr
+                .iter()
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .collect();
+            if !lines.is_empty() {
+                let tail = &lines[lines.len().saturating_sub(4)..];
+                return tail.join("\n");
+            }
+            if let Some(code) = code
+                && *code != 0
+            {
+                return format!("Agent process exited with code {code}.");
+            }
+            break;
+        }
+    }
+    match &model.status {
+        Status::Exited { code: Some(code) } if *code != 0 => {
+            format!("Agent process exited with code {code}.")
+        }
+        _ => "Agent process exited before completing the turn.".into(),
+    }
 }
 
 /// Counts assistant reasoning/tool rounds in the current turn (used for `max_turns` enforcement

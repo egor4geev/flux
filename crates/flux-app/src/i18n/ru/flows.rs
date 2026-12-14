@@ -863,8 +863,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Gray", "Серый"),
     // Automations bound to chats (plugin API 0.9)
     (
-        "This agent saves its conversations to disk — choose Claude for hidden chats.",
-        "Этот агент сохраняет переписку на диск — для скрытых чатов выберите Claude.",
+        "Full error text is only kept until Flux quits.",
+        "Полный текст ошибки хранится только до выхода из Flux.",
     ),
     (
         "This run is private — its data isn't shown.",

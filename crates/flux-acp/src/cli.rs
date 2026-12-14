@@ -96,7 +96,8 @@ impl Cli {
         Ok(parse_models_output(&output.stdout))
     }
 
-    /// Deletes a saved conversation (`agy conversations clean --yes <id>`).
+    /// Deletes a saved conversation (`agy conversations clean --yes <id>`) and removes any
+    /// leftover brain directory (`~/.gemini/antigravity-cli/brain/<id>`) that `agy` leaves behind.
     pub fn delete_conversation(
         &self,
         session_id: &str,
@@ -110,6 +111,7 @@ impl Cli {
         )
         .map_err(AgentError::Other)?;
         if output.success {
+            remove_agy_brain_dir(session_id);
             Ok(())
         } else {
             let err = first_non_empty_line(&output.stderr)
@@ -297,6 +299,27 @@ fn find_in_path(name: &str) -> Option<PathBuf> {
     None
 }
 
+fn remove_agy_brain_dir(session_id: &str) {
+    if !is_safe_session_dir_name(session_id) {
+        return;
+    }
+    if let Some(home) = flux_platform::paths::home() {
+        let brain_dir = home
+            .join(".gemini")
+            .join("antigravity-cli")
+            .join("brain")
+            .join(session_id);
+        let _ = std::fs::remove_dir_all(brain_dir);
+    }
+}
+
+fn is_safe_session_dir_name(session_id: &str) -> bool {
+    !session_id.is_empty()
+        && session_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 fn standard_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(home) = flux_platform::paths::home() {
@@ -352,5 +375,17 @@ mod tests {
         assert!(custom.contains(&("ALL_PROXY".into(), "http://127.0.0.1:7890".into())));
         let direct = proxy_env_pairs(&ProxyConfig::Direct);
         assert!(direct.contains(&("HTTPS_PROXY".into(), String::new())));
+    }
+
+    #[test]
+    fn rejects_unsafe_session_dir_names() {
+        assert!(is_safe_session_dir_name(
+            "feccdca7-9572-43a8-8fec-93558739d9a3"
+        ));
+        assert!(!is_safe_session_dir_name(""));
+        assert!(!is_safe_session_dir_name(".."));
+        assert!(!is_safe_session_dir_name("../other"));
+        assert!(!is_safe_session_dir_name("a/b"));
+        assert!(!is_safe_session_dir_name("a\\b"));
     }
 }
