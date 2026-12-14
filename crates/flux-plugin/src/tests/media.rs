@@ -69,8 +69,11 @@ location = \"editor\"
         assert!(title.starts_with("storyboard: "), "{title}");
     }
 
-    // 3. Sandbox rejects files outside plugin folders.
-    let outside = media_fixtures.join("voice.ogg");
+    // 3. Sandbox rejects files outside plugin folders (canonicalized so there are no `..` segments).
+    let outside = media_fixtures
+        .join("voice.ogg")
+        .canonicalize()
+        .expect("canonicalize outside fixture");
     probe
         .instance
         .run_command("media:outside", with_argument(&outside.to_string_lossy()));

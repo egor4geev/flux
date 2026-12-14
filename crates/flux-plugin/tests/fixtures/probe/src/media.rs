@@ -9,29 +9,35 @@ use flux_plugin_api::{CommandContext, notify};
 pub fn run(command: &str, context: &CommandContext) {
     let arg = context.argument.as_deref().unwrap_or("");
     match command {
-        "audio" => match media::decode_audio_16k(arg) {
-            Ok(audio) => notify::info(&format!(
-                "audio: {} {} {}",
-                audio.sample_rate,
-                audio.duration_ms,
-                audio.pcm_le.len()
-            )),
-            Err(err) => notify::info(&format!("audio err: {err}")),
-        },
-        "storyboard" => match media::video_storyboard(arg, StoryboardOptions::default()) {
-            Ok(board) => notify::info(&format!(
-                "storyboard: {} {}x{} {}",
-                board.frame_count,
-                board.width,
-                board.height,
-                board.jpeg.len()
-            )),
-            Err(err) => notify::info(&format!("storyboard err: {err}")),
-        },
-        "outside" => match media::decode_audio_16k(arg) {
-            Ok(_) => notify::info("unexpectedly allowed"),
-            Err(err) => notify::info(&err),
-        },
+        "audio" => {
+            match media::decode_audio_16k(arg) {
+                Ok(audio) => notify::info(&format!(
+                    "audio: {} {} {}",
+                    audio.sample_rate,
+                    audio.duration_ms,
+                    audio.pcm_le.len()
+                )),
+                Err(err) => notify::info(&format!("audio err: {err}")),
+            };
+        }
+        "storyboard" => {
+            match media::video_storyboard(arg, StoryboardOptions::default()) {
+                Ok(board) => notify::info(&format!(
+                    "storyboard: {} {}x{} {}",
+                    board.frame_count,
+                    board.width,
+                    board.height,
+                    board.jpeg.len()
+                )),
+                Err(err) => notify::info(&format!("storyboard err: {err}")),
+            };
+        }
+        "outside" => {
+            match media::decode_audio_16k(arg) {
+                Ok(_) => notify::info("unexpectedly allowed"),
+                Err(err) => notify::info(&err),
+            };
+        }
         "emit" => {
             let res = Trigger::new("new-message", "m-media-1")
                 .origin_target("hidden:abc")
@@ -46,7 +52,7 @@ pub fn run(command: &str, context: &CommandContext) {
             match res {
                 Ok(()) => notify::info("emitted-media"),
                 Err(err) => notify::info(&format!("emit err: {err}")),
-            }
+            };
         }
         "transcript" => {
             conversation::transcripts(

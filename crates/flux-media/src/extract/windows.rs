@@ -105,10 +105,21 @@ impl Drop for ComGuard {
 }
 
 fn wide_path(path: &Path) -> Vec<u16> {
-    path.as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect()
+    // `std::fs::canonicalize` adds the Windows verbatim `\\?\` prefix, which
+    // `MFCreateSourceReaderFromURL` rejects as an unsupported URL scheme.
+    let raw = path.as_os_str();
+    let stripped: std::borrow::Cow<'_, std::ffi::OsStr> = if let Some(s) = raw.to_str() {
+        if let Some(unc) = s.strip_prefix(r"\\?\UNC\") {
+            std::borrow::Cow::Owned(std::ffi::OsString::from(format!(r"\\{unc}")))
+        } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+            std::borrow::Cow::Borrowed(std::ffi::OsStr::new(rest))
+        } else {
+            std::borrow::Cow::Borrowed(raw)
+        }
+    } else {
+        std::borrow::Cow::Borrowed(raw)
+    };
+    stripped.encode_wide().chain(std::iter::once(0)).collect()
 }
 
 pub(super) fn decode_audio_16k(path: &Path) -> Result<DecodedAudio, MediaError> {
