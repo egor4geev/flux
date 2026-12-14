@@ -1389,6 +1389,30 @@ impl FlowsView {
                                     }),
                             ),
                     )
+                    .when(
+                        flow.private
+                            && matches!(
+                                cur_agent,
+                                AgentSelection::Specific { agent_id }
+                                    if crate::agent_registry::factory(agent_id, cx)
+                                        .is_some_and(|f| !f.supports_ephemeral_sessions())
+                            ),
+                        |sec| {
+                            sec.child(
+                                div()
+                                    .p_2()
+                                    .rounded(px(RADIUS_SM))
+                                    .border_1()
+                                    .border_color(UiColors::tint(ui.warning, 0.45))
+                                    .bg(UiColors::tint(ui.warning, 0.1))
+                                    .text_size(px(theme::TEXT_XS))
+                                    .text_color(ui.warning)
+                                    .child(tr(
+                                        "This agent saves its conversations to disk — choose Claude for hidden chats.",
+                                    )),
+                            )
+                        },
+                    )
                     .child(self.render_model_effort(flow, ui, cx))
                     .child(
                         div()
@@ -2207,13 +2231,58 @@ impl FlowsView {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         if self.run_is_private(flow, trace, cx) {
+            let safe_error = trace
+                .and_then(|t| t.run_id.as_ref())
+                .and_then(|run_id| {
+                    self.model(cx)?
+                        .read(cx)
+                        .safe_step_error(run_id, &node.id)
+                        .map(str::to_string)
+                })
+                .or_else(|| {
+                    let failed = trace
+                        .and_then(|t| t.nodes.get(&node.id))
+                        .is_some_and(|b| b.state == crate::flow_service::LiveNodeState::Failed);
+                    if !failed {
+                        return None;
+                    }
+                    let NodeKind::Agent(cfg) = &node.kind else {
+                        return None;
+                    };
+                    let agent_id = match &cfg.agent {
+                        AgentSelection::Specific { agent_id } => Some(agent_id.as_str()),
+                        AgentSelection::FromRouter => {
+                            trace.and_then(|t| t.selected_agent.as_deref())
+                        }
+                    }?;
+                    let non_ephemeral = crate::agent_registry::factory(agent_id, cx)
+                        .is_some_and(|f| !f.supports_ephemeral_sessions());
+                    non_ephemeral.then(|| {
+                        tr(
+                            "This agent saves its conversations to disk — choose Claude for hidden chats.",
+                        )
+                        .to_string()
+                    })
+                });
             return body.child(
-                insp_section(ui).child(
-                    div()
-                        .text_size(px(theme::TEXT_SM))
-                        .text_color(ui.text_muted)
-                        .child(tr("This run is private — its data isn't shown.")),
-                ),
+                insp_section(ui)
+                    .children(safe_error.map(|err| {
+                        div()
+                            .p_2()
+                            .rounded(px(RADIUS_SM))
+                            .border_1()
+                            .border_color(UiColors::tint(ui.error, 0.45))
+                            .bg(UiColors::tint(ui.error, 0.1))
+                            .text_size(px(theme::TEXT_XS))
+                            .text_color(ui.error)
+                            .child(err)
+                    }))
+                    .child(
+                        div()
+                            .text_size(px(theme::TEXT_SM))
+                            .text_color(ui.text_muted)
+                            .child(tr("This run is private — its data isn't shown.")),
+                    ),
             );
         }
         let step_io = self.step_io_for_node(flow, node, trace, cx);

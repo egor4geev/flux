@@ -835,7 +835,7 @@ impl FlowsView {
                     UiColors::tint(ui.success, 0.65),
                     Some(UiColors::tint(ui.success, 0.20)),
                 ),
-                LiveNodeState::WaitingApproval => (
+                LiveNodeState::WaitingApproval | LiveNodeState::Paused => (
                     UiColors::tint(ui.warning, 0.85),
                     Some(UiColors::tint(ui.warning, 0.26)),
                 ),
@@ -2619,7 +2619,7 @@ fn render_trace_pill(badge: &NodeTraceBadge, z: f32, ui: UiColors) -> Div {
             UiColors::tint(ui.success, 0.60),
             ui.success,
         ),
-        LiveNodeState::WaitingApproval => (
+        LiveNodeState::WaitingApproval | LiveNodeState::Paused => (
             mix_opaque(ui.elevated, ui.warning, 0.22),
             UiColors::tint(ui.warning, 0.70),
             ui.warning,

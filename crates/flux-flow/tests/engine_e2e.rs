@@ -4190,3 +4190,50 @@ fn private_runs_keep_no_data_no_digest_no_notifications_and_route_approvals() {
     let raw_log = fs::read_to_string(engine.storage().run_log_path()).unwrap();
     assert!(!raw_log.contains(secret_msg) && !raw_log.contains(secret_draft));
 }
+
+#[test]
+fn paused_node_emits_node_paused_not_node_finished() {
+    let rig = TestRig::new(800_000);
+    rig.limits.set_5h("claude", 1.0, 810_000);
+    let engine = Arc::new(rig.open_engine());
+    let mut trace_rx = engine.subscribe_trace();
+
+    let flow = base_flow(
+        "pause-trace",
+        FlowScope::Global,
+        vec![
+            tg_trigger("t1", PausePolicy::QueueAndRun),
+            agent_node(
+                "ag",
+                AgentSelection::Specific {
+                    agent_id: "claude".into(),
+                },
+                SandboxProfile::ReadOnly,
+                false,
+            ),
+        ],
+        vec![edge("e1", "t1", "out", "ag")],
+    );
+    engine.save_flow(flow).unwrap();
+    engine.ingest_event(telegram_event("m1", 800_000, "chat-1", "hi"));
+
+    let mut events = Vec::new();
+    while let Ok(ev) = trace_rx.try_recv() {
+        events.push(ev);
+    }
+    assert!(events.iter().any(|e| matches!(
+        e,
+        TraceEvent::NodePaused { node_id, .. } if node_id.as_str() == "ag"
+    )));
+    assert!(!events.iter().any(|e| matches!(
+        e,
+        TraceEvent::NodeFinished { node_id, .. } if node_id.as_str() == "ag"
+    )));
+    assert!(events.iter().any(|e| matches!(
+        e,
+        TraceEvent::RunFinished {
+            status: RunStatus::Paused,
+            ..
+        }
+    )));
+}

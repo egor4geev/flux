@@ -213,7 +213,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Autonomy reset", "Автономность сброшена"),
     (
         "Drafts pause in the Pulse and remote bot until you click Send or Reject.",
-        "Черновики ждут в Пульте и боте, пока вы не нажмёте «Отправить» или «Отклонить».",
+        "Черновики ждут в Пульте и боте до нажатия «Отправить» или «Отклонить».",
     ),
     (
         "Replies go directly to the triggering chat or task without a confirmation card.",
