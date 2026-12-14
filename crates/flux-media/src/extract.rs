@@ -721,9 +721,7 @@ mod tests {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     #[test]
     fn extracts_storyboard_from_mp4_fixtures() {
-        for name in ["tiny.mp4", "hevc.mp4", "gif.mp4"] {
-            let board = video_storyboard(&fixture(name), StoryboardOptions::default())
-                .unwrap_or_else(|err| panic!("storyboard failed for {name}: {err}"));
+        let check_board = |name: &str, board: Storyboard| {
             assert!(board.frame_count >= 1, "{name} should yield >=1 frame");
             assert!(board.width >= 128 && board.height >= 128);
             let decoded = image::load_from_memory(&board.jpeg).expect("valid jpeg");
@@ -731,6 +729,22 @@ mod tests {
                 (decoded.width(), decoded.height()),
                 (board.width, board.height)
             );
+        };
+
+        for name in ["tiny.mp4", "gif.mp4"] {
+            let board = video_storyboard(&fixture(name), StoryboardOptions::default())
+                .unwrap_or_else(|err| panic!("storyboard failed for {name}: {err}"));
+            check_board(name, board);
+        }
+
+        // HEVC: decodes wherever the system ships an HEVC codec (always on macOS; on Windows only
+        // when Microsoft's HEVC Video Extensions are installed — CI Server runners lack them and
+        // Media Foundation returns MF_E_TOPO_CODEC_NOT_FOUND, mapped to MediaError::Format).
+        match video_storyboard(&fixture("hevc.mp4"), StoryboardOptions::default()) {
+            Ok(board) => check_board("hevc.mp4", board),
+            #[cfg(target_os = "windows")]
+            Err(MediaError::Format(_)) => {}
+            Err(err) => panic!("storyboard failed for hevc.mp4: {err}"),
         }
     }
 
