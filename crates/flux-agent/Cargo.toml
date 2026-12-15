@@ -6,6 +6,8 @@ license.workspace = true
 
 [dependencies]
 flux-platform.workspace = true
+# Images returned in MCP tool results (`ToolOutput::images`) are encoded as base64.
+base64 = "0.22"
 # Channels from an agent's background threads to the window's UI tasks: futures, no async runtime
 # (as flux-lsp and flux-claude, ADR-019).
 futures = "0.3.34"

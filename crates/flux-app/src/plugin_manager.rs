@@ -363,6 +363,13 @@ fn permission_lines(permissions: &Permissions) -> Vec<PermissionLine> {
             false,
         ));
     }
+    if permissions.automations {
+        lines.push(line(
+            IconName::Flows,
+            tr("Inspect and control automations, approve drafts, and stop all flows").to_string(),
+            true,
+        ));
+    }
     for folder in &permissions.folders {
         let path = folder.path.trim_end_matches('/');
         let whole = matches!(path, "~" | "") || folder.path == "/";

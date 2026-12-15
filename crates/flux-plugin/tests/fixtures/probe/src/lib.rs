@@ -6,6 +6,10 @@ use flux_plugin_api::{CommandContext, Event, Plugin, notify, register_plugin, se
 
 /// Commands `v3:…`: the API 0.3's new calls (part 10.3).
 mod api03;
+/// Commands `auto:…`: API 0.8 automations.
+mod auto;
+/// Commands `media:…`: API 0.10 offline media, trigger attachments, tool images, transcripts.
+mod media;
 /// Commands `net:…`: requests and the server (part 8.2).
 mod net;
 /// Commands `proc:…`: programs, timers, secrets, folders, the time limit (part 8.2).
@@ -46,6 +50,12 @@ impl Plugin for Probe {
         }
         if let Some(command) = command.strip_prefix("remote:") {
             return remote::run(command, context);
+        }
+        if let Some(command) = command.strip_prefix("auto:") {
+            return auto::run(command);
+        }
+        if let Some(command) = command.strip_prefix("media:") {
+            return media::run(command, context);
         }
         match command {
             "context" => {
@@ -136,9 +146,16 @@ impl Plugin for Probe {
     }
 
     fn on_event(&mut self, event: Event) {
+        if let Event::ToolCalled(ref call) = event
+            && call.tool == "view_media"
+        {
+            media::handle_tool(call.id);
+            return;
+        }
         if net::on_event(&event)
             || processes::on_event(&event)
             || api03::on_event(&event)
+            || auto::on_event(&event)
             || svc::on_event(&event)
             || remote::on_event(&event)
         {

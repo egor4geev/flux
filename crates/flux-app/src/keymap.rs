@@ -189,6 +189,10 @@ pub const WINDOWS_KEYS: &[(&str, &str, &[&str])] = &[
     ("claude::ToggleClaude", "cmd-shift-1", &["alt-shift-1"]),
     ("claude::ToggleClaude", "cmd-!", &["alt-!"]),
     ("claude::ToggleClaude", "cmd-escape", &["ctrl-alt-c"]),
+    // Automations: ⇧⌘2 → Alt+Shift+2; macOS/Windows send shifted 2 as `@` (US) or `"` (RU).
+    ("flows::Toggle", "cmd-shift-2", &["alt-shift-2"]),
+    ("flows::Toggle", "cmd-@", &["alt-@"]),
+    ("flows::Toggle", "cmd-\"", &["alt-\""]),
     // Diff and merge: accept a change (⌃⌘→ / ⌃⌘←). The rule would give Ctrl+→ — a word.
     (
         "diff::RevertChange",
@@ -566,6 +570,9 @@ mod tests {
             ["alt-shift-1"]
         );
         assert_eq!(windows("claude::ToggleClaude", "cmd-!"), ["alt-!"]);
+        assert_eq!(windows("flows::Toggle", "cmd-shift-2"), ["alt-shift-2"]);
+        assert_eq!(windows("flows::Toggle", "cmd-@"), ["alt-@"]);
+        assert_eq!(windows("flows::Toggle", "cmd-\""), ["alt-\""]);
         // The order of the modifiers in the source doesn't matter.
         assert_eq!(
             windows("file_tree::CopyRelativePath", "shift-alt-cmd-c"),
@@ -678,7 +685,7 @@ mod tests {
                 let Some(rest) = rest.strip_prefix('"') else {
                     continue;
                 };
-                let Some((keys, rest)) = rest.split_once('"') else {
+                let Some((keys, rest)) = read_string_literal(rest) else {
                     continue;
                 };
                 let rest = rest.trim_start().trim_start_matches(',').trim_start();
@@ -711,7 +718,7 @@ mod tests {
                 };
                 found.push(Source {
                     file: file.clone(),
-                    keys: keys.to_string(),
+                    keys,
                     action,
                     context,
                     namespace,
@@ -719,6 +726,24 @@ mod tests {
             }
         }
         found
+    }
+
+    /// Reads a Rust double-quoted string literal body starting right after the opening `"`,
+    /// unescaping `\"` and `\\`.
+    fn read_string_literal(s: &str) -> Option<(String, &str)> {
+        let mut out = String::new();
+        let mut chars = s.char_indices();
+        while let Some((idx, ch)) = chars.next() {
+            match ch {
+                '\\' => {
+                    let (_, escaped) = chars.next()?;
+                    out.push(escaped);
+                }
+                '"' => return Some((out, &s[idx + 1..])),
+                _ => out.push(ch),
+            }
+        }
+        None
     }
 
     /// The (namespace, name) pairs of a file's `actions!` declarations.

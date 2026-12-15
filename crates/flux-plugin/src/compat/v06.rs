@@ -632,7 +632,12 @@ pub(crate) fn event(event: &Event) -> Option<v6::events::Event> {
             id: q.id,
             query: to_v6_query(q.query.clone()),
         }),
-        Event::AgentsChanged => return None,
+        Event::AgentsChanged
+        | Event::TriggersChanged(_)
+        | Event::FlowApproval(_)
+        | Event::FlowApprovalResolved(_)
+        | Event::FlowNotice(_)
+        | Event::FlowsChanged => return None,
     })
 }
 

@@ -119,6 +119,8 @@ pub struct ClaudeChat {
     ticker: Option<Task<()>>,
     /// A resumed session without a process: it starts when the chat is first drawn.
     start_in_sight: bool,
+    /// An automation's session: read-only, so the chat has no message field.
+    view_only: bool,
     /// Why the country check blocks Claude, kept while the country is checked again after the
     /// block: the last note of the block in the conversation is live meanwhile.
     region_refusal: Option<Refusal>,
@@ -188,13 +190,19 @@ impl ClaudeChat {
         // A draft offers the connected agents: they change when an agent is found or signs in.
         subscriptions.push(cx.observe_global::<crate::claude::ReadyAgents>(|_, cx| cx.notify()));
         // A saved session back without a process (draft tabs start lazily on the first message).
+        // An automation's session is only looked at: showing it never starts a process.
+        let view_only = session.read(cx).is_flow_view_only();
         let start_in_sight = {
             let session = session.read(cx);
-            !session.is_started() && !session.model().is_draft() && session.session_id().is_some()
+            !view_only
+                && !session.is_started()
+                && !session.model().is_draft()
+                && session.session_id().is_some()
         };
         let mut chat = Self {
             session,
             start_in_sight,
+            view_only,
             transcript: TranscriptState::new(cx.weak_entity()),
             cards: CardsState::default(),
             composer,
@@ -672,7 +680,9 @@ impl Render for ClaudeChat {
         let agent_header = claude_agent_view::render_header(self, cx);
         let agent_footer = claude_agent_view::render_footer(self, cx);
         let in_agent = !self.agents.is_empty();
-        let field = if in_agent {
+        let field = if self.view_only {
+            None
+        } else if in_agent {
             self.sync_agent_composer(window, cx)
         } else {
             Some(self.composer.clone())

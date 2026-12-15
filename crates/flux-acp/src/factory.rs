@@ -209,7 +209,7 @@ impl AcpFactory {
         )
     }
 
-    fn acp_args_for(&self, settings: &AgentSettings) -> Vec<String> {
+    fn acp_args_for(&self, settings: &AgentSettings, strip_user_extra_args: bool) -> Vec<String> {
         let mut args = self.profile.acp_args.clone();
         if self.profile.antigravity_cli {
             if settings.custom_bool("sandbox", false) {
@@ -218,11 +218,13 @@ impl AcpFactory {
             if settings.custom_bool("disable_telemetry", false) {
                 args.push("--disable-telemetry".into());
             }
-            if settings.custom_bool("skip_permissions", false) {
+            if !strip_user_extra_args && settings.custom_bool("skip_permissions", false) {
                 args.push("--dangerously-skip-permissions".into());
             }
         }
-        args.extend(settings.extra_args.iter().cloned());
+        if !strip_user_extra_args {
+            args.extend(settings.extra_args.iter().cloned());
+        }
         args
     }
 
@@ -377,18 +379,27 @@ impl AgentFactory for AcpFactory {
         ),
         AgentError,
     > {
+        // `agy acp` saves every conversation and has no switch to keep one off the disk.
+        if options.ephemeral {
+            return Err(AgentError::Other(
+                "This agent saves its conversations to disk and can't run a private step.".into(),
+            ));
+        }
         let cli = self
             .locate_cli(&options.settings)
             .ok_or(AgentError::NotInstalled)?;
-        let mut args = self.acp_args_for(&options.settings);
+        let mut args = self.acp_args_for(&options.settings, options.strip_user_extra_args);
         let desired_mode_ref = options.mode.as_deref().or(options.settings.mode.as_deref());
         // The Bypass mode is Flux's own: the translator approves the requests, so switching to
         // another mode asks again. Only the agent's "Skip permission prompts" setting makes the
         // process skip them (`--dangerously-skip-permissions`, `acp_args_for`) — for the whole run.
-        let skips_permissions =
-            self.profile.antigravity_cli && options.settings.custom_bool("skip_permissions", false);
-        let start_bypass = desired_mode_ref.map(crate::protocol::mode_role_from_id)
-            == Some(flux_agent::ModeRole::BypassPermissions)
+        // Automated flow sessions strip user bypass flags completely.
+        let skips_permissions = !options.strip_user_extra_args
+            && self.profile.antigravity_cli
+            && options.settings.custom_bool("skip_permissions", false);
+        let start_bypass = !options.strip_user_extra_args
+            && desired_mode_ref.map(crate::protocol::mode_role_from_id)
+                == Some(flux_agent::ModeRole::BypassPermissions)
             || skips_permissions;
         if self.profile.antigravity_cli {
             for dir in &options.additional_dirs {
@@ -468,6 +479,7 @@ impl AgentFactory for AcpFactory {
             let desired_model = options.model.or(options.settings.model);
             let desired_effort = options.effort.or(options.settings.effort);
             let desired_mode = options.mode.or(options.settings.mode);
+            let system_prompt_append = options.system_prompt_append.clone();
 
             thread::Builder::new()
                 .name("acp-init".into())
@@ -486,6 +498,7 @@ impl AgentFactory for AcpFactory {
                         desired_model.as_deref(),
                         desired_effort.as_deref(),
                         desired_mode.as_deref(),
+                        system_prompt_append.as_deref(),
                     );
                 })
                 .map_err(AgentError::Io)?;
@@ -1165,6 +1178,7 @@ fn run_handshake(
     desired_model: Option<&str>,
     desired_effort: Option<&str>,
     desired_mode: Option<&str>,
+    system_prompt_append: Option<&str>,
 ) {
     let init = match process.request_sync(
         "initialize",
@@ -1189,7 +1203,7 @@ fn run_handshake(
         ),
         _ => process.request_sync(
             "session/new",
-            session_new_params(cwd, mcp_servers, additional_dirs, None),
+            session_new_params(cwd, mcp_servers, additional_dirs, system_prompt_append),
             RPC_TIMEOUT,
         ),
     };

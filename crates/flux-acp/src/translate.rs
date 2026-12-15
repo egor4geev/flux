@@ -66,6 +66,9 @@ pub enum RequestAction {
 pub struct AcpTranslator {
     /// Tool call IDs already emitted via `AgentEvent::ToolStart`.
     seen_tools: HashSet<String>,
+    /// Unwrapped qualified MCP tool names (`mcp_flux_<tool>`, `mcp__<server>__<tool>`) remembered
+    /// per `toolCallId` for lazy `call_mcp_tool` wrappers whose later updates may omit `rawInput`.
+    unwrapped_mcp_names: HashMap<String, String>,
     /// Read-only Flux MCP tool names (bare names without `mcp_flux_` prefix) that should be
     /// auto-approved on `session/request_permission`.
     read_only_flux_tools: HashSet<String>,
@@ -265,9 +268,15 @@ impl AcpTranslator {
                 }
             }
             "session_info_update" => {
-                // Do not let the agent auto-rename sessions behind the user's back; Flux keeps
-                // the title derived from the user's prompt or explicit rename.
-                Vec::new()
+                if let Some(title) = update["title"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    vec![AgentEvent::TitleUpdated(title.to_string())]
+                } else {
+                    Vec::new()
+                }
             }
             "available_commands_update" => {
                 vec![AgentEvent::CommandsUpdated(parse_available_commands(
@@ -391,18 +400,22 @@ impl AcpTranslator {
             return Vec::new();
         };
 
-        let raw_name = tool_name(update);
-        let input = tool_input(update);
+        let (raw_name, input) = self.resolve_tool_call(update, Some(&tool_id));
+        let start_input = if input.is_null() {
+            json!({})
+        } else {
+            input.clone()
+        };
         let status_str = update["status"].as_str().unwrap_or("in_progress");
         let state = map_tool_state(status_str);
-        let artifact = is_artifact_write(&raw_name, &input, update);
-        let call = classify_tool_call(&raw_name, update, &input, artifact);
+        let artifact = is_artifact_write(&raw_name, &start_input, update);
+        let call = classify_tool_call(&raw_name, update, &start_input, artifact);
 
         let mut events = Vec::new();
 
         // Extract `update_steps` into Flux's live task checklist (`Session::tasks`).
         if raw_name == "update_steps"
-            && let Some(tasks) = parse_update_steps(&input)
+            && let Some(tasks) = parse_update_steps(&start_input)
         {
             events.push(AgentEvent::TasksUpdated(tasks));
         }
@@ -414,7 +427,7 @@ impl AcpTranslator {
                 tool_use_id: tool_id.clone(),
                 parent: None,
                 name: raw_name.clone(),
-                input: input.clone(),
+                input: start_input,
                 call: call.clone(),
                 state,
                 activity_label: Some(label),
@@ -440,7 +453,13 @@ impl AcpTranslator {
     pub fn translate_permission(&mut self, rpc_id: Value, params: &Value) -> RequestAction {
         let tool_call = &params["toolCall"];
         let options = parse_permission_options(&params["options"]);
-        let raw_name = tool_name(tool_call);
+        let wire_tool_id = tool_call["toolCallId"].as_str().filter(|s| !s.is_empty());
+        let (raw_name, resolved_input) = self.resolve_tool_call(tool_call, wire_tool_id);
+        let input = if resolved_input.is_null() {
+            json!({})
+        } else {
+            resolved_input
+        };
 
         // Full autopilot (`Bypass permissions`): auto-approve tool/edit permission requests.
         if self.bypass_permissions
@@ -465,12 +484,7 @@ impl AcpTranslator {
         }
 
         let req_id = self.alloc_request_id(&rpc_id);
-        let tool_use_id = tool_call["toolCallId"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .unwrap_or(&req_id)
-            .to_string();
-        let input = tool_input(tool_call);
+        let tool_use_id = wire_tool_id.unwrap_or(&req_id).to_string();
         let artifact = is_artifact_write(&raw_name, &input, tool_call);
 
         let mut events = Vec::new();
@@ -628,6 +642,28 @@ impl AcpTranslator {
         None
     }
 
+    /// Resolves `(tool_name, tool_input)` from an ACP `tool_call` / `tool_call_update` payload,
+    /// unwrapping lazy MCP invocations (`call_mcp_tool` with `ServerName`/`ToolName`/`Arguments`,
+    /// introduced in `agy acp 1.5.30`) into standard `mcp_<server>_<tool>` names and unwrapped
+    /// arguments.
+    fn resolve_tool_call(&mut self, update: &Value, tool_id: Option<&str>) -> (String, Value) {
+        let raw_name = tool_name(update);
+        let input = tool_input(update);
+        if raw_name == "call_mcp_tool" {
+            if let Some((qualified, args)) = unwrap_lazy_mcp(&input) {
+                if let Some(id) = tool_id {
+                    self.unwrapped_mcp_names
+                        .insert(id.to_string(), qualified.clone());
+                }
+                return (qualified, args);
+            }
+            if let Some(prev) = tool_id.and_then(|id| self.unwrapped_mcp_names.get(id)) {
+                return (prev.clone(), Value::Null);
+            }
+        }
+        (raw_name, input)
+    }
+
     fn alloc_request_id(&mut self, rpc_id: &Value) -> String {
         self.next_req += 1;
         match rpc_id {
@@ -639,6 +675,50 @@ impl AcpTranslator {
 }
 
 // --- Tool classification & diff extraction ---
+
+fn unwrap_lazy_mcp(input: &Value) -> Option<(String, Value)> {
+    let server = input["ServerName"]
+        .as_str()
+        .or_else(|| input["server_name"].as_str())
+        .or_else(|| input["server"].as_str())
+        .filter(|s| !s.is_empty())?;
+    let tool = input["ToolName"]
+        .as_str()
+        .or_else(|| input["tool_name"].as_str())
+        .or_else(|| input["tool"].as_str())
+        .filter(|s| !s.is_empty())?;
+    let qualified = if server == mcp::SERVER {
+        mcp::acp_tool_name(tool)
+    } else if server.contains('_') {
+        format!("mcp__{server}__{tool}")
+    } else {
+        format!("mcp_{server}_{tool}")
+    };
+    let args = match input.get("Arguments").or_else(|| input.get("arguments")) {
+        Some(Value::String(s)) => serde_json::from_str::<Value>(s).unwrap_or_else(|_| json!({})),
+        Some(v) if !v.is_null() => v.clone(),
+        _ => json!({}),
+    };
+    Some((qualified, args))
+}
+
+fn split_generic_mcp(name: &str) -> Option<(&str, &str)> {
+    if let Some(rest) = name.strip_prefix("mcp__")
+        && let Some((server, tool)) = rest.split_once("__")
+        && !server.is_empty()
+        && !tool.is_empty()
+    {
+        return Some((server, tool));
+    }
+    if let Some(rest) = name.strip_prefix("mcp_")
+        && let Some((server, tool)) = rest.split_once('_')
+        && !server.is_empty()
+        && !tool.is_empty()
+    {
+        return Some((server, tool));
+    }
+    None
+}
 
 fn tool_name(update: &Value) -> String {
     if let Some(name) = update["name"].as_str().filter(|s| !s.is_empty()) {
@@ -723,12 +803,8 @@ fn classify_tool_call(name: &str, update: &Value, input: &Value, artifact: bool)
         };
     }
 
-    // Generic `mcp_<server>_<tool>` naming from ACP servers.
-    if let Some(rest) = name.strip_prefix("mcp_")
-        && let Some((server, tool)) = rest.split_once('_')
-        && !server.is_empty()
-        && !tool.is_empty()
-    {
+    // Generic `mcp__<server>__<tool>` or `mcp_<server>_<tool>` naming from ACP servers.
+    if let Some((server, tool)) = split_generic_mcp(name) {
         return ToolCall::Mcp {
             server: server.to_string(),
             tool: tool.to_string(),
@@ -986,6 +1062,9 @@ fn extract_permission_edit(
 fn permission_display_name(raw_name: &str, tool_call: &Value) -> String {
     if let Some(flux_name) = mcp::flux_tool(raw_name) {
         return format!("flux: {flux_name}");
+    }
+    if let Some((server, tool)) = split_generic_mcp(raw_name) {
+        return format!("{server}: {tool}");
     }
     match raw_name {
         "run_command" => "Command".to_string(),
@@ -1426,6 +1505,7 @@ mod tests {
         );
         assert_eq!(session.commands.len(), 13);
         assert!(session.context.is_some());
+        assert_eq!(session.info.title.as_deref(), Some("Hello From Hydrogen"));
     }
 
     #[test]
@@ -1616,5 +1696,151 @@ mod tests {
                 }
             })
         );
+    }
+
+    #[test]
+    fn unwraps_lazy_call_mcp_tool_for_flux_read_only_and_write() {
+        let mut tr = AcpTranslator::new(["fluxgram_chats".to_string()].into_iter().collect());
+
+        // `agy acp 1.5.30` wraps lazy MCP calls in `call_mcp_tool` with `kind: "execute"`.
+        let ro_call = json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call_ro_1",
+            "name": "call_mcp_tool",
+            "kind": "execute",
+            "status": "pending",
+            "title": "MCP Tool fluxgram_chats",
+            "rawInput": {
+                "ServerName": "flux",
+                "ToolName": "fluxgram_chats",
+                "Arguments": { "limit": 20 }
+            }
+        });
+        let start_events = tr.translate_update(&json!({ "update": ro_call }));
+        assert!(start_events.iter().any(|ev| matches!(
+            ev,
+            AgentEvent::ToolStart {
+                name,
+                input,
+                call: ToolCall::Mcp { server, tool },
+                ..
+            } if name == "mcp_flux_fluxgram_chats"
+                && server == "flux"
+                && tool == "fluxgram_chats"
+                && input == &json!({ "limit": 20 })
+        )));
+
+        // Read-only Flux MCP tool wrapped in `call_mcp_tool` must be auto-approved.
+        let ro_perm = json!({
+            "toolCall": ro_call,
+            "options": [
+                { "optionId": "allow", "name": "Allow", "kind": "allow_once" },
+                { "optionId": "deny", "name": "Deny", "kind": "reject_once" }
+            ]
+        });
+        assert!(matches!(
+            tr.translate_permission(json!("1"), &ro_perm),
+            RequestAction::AutoRespond { .. }
+        ));
+
+        // Follow-up completion update omitting `rawInput` stays `ToolCall::Mcp` and keeps input.
+        let ro_done = json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_ro_1",
+            "name": "call_mcp_tool",
+            "kind": "execute",
+            "status": "completed",
+            "title": "MCP Tool fluxgram_chats",
+            "content": [{ "type": "text", "text": "[]" }]
+        });
+        let done_events = tr.translate_update(&json!({ "update": ro_done }));
+        assert!(done_events.iter().any(|ev| matches!(
+            ev,
+            AgentEvent::ToolUpdate {
+                call: Some(ToolCall::Mcp { server, tool }),
+                input: None,
+                state: Some(ToolState::Done),
+                ..
+            } if server == "flux" && tool == "fluxgram_chats"
+        )));
+
+        // Non-read-only Flux MCP tool wrapped in `call_mcp_tool` surfaces unwrapped `Pending`.
+        let write_perm = json!({
+            "toolCall": {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "call_w_1",
+                "name": "call_mcp_tool",
+                "kind": "execute",
+                "status": "pending",
+                "title": "MCP Tool fluxgram_send_message",
+                "rawInput": {
+                    "ServerName": "flux",
+                    "ToolName": "fluxgram_send_message",
+                    "Arguments": { "chat_id": "42", "text": "hello" }
+                }
+            },
+            "options": [
+                { "optionId": "allow", "name": "Allow", "kind": "allow_once" },
+                { "optionId": "deny", "name": "Deny", "kind": "reject_once" }
+            ]
+        });
+        let RequestAction::EmitEvents(evs) = tr.translate_permission(json!("2"), &write_perm)
+        else {
+            panic!("expected EmitEvents for write Flux MCP tool");
+        };
+        let pending = evs
+            .iter()
+            .find_map(|e| match e {
+                AgentEvent::PendingRequest(p) => Some(p),
+                _ => None,
+            })
+            .expect("PendingRequest");
+        assert_eq!(pending.tool, "mcp_flux_fluxgram_send_message");
+        assert_eq!(pending.display_name, "flux: fluxgram_send_message");
+        assert_eq!(pending.input, json!({ "chat_id": "42", "text": "hello" }));
+    }
+
+    #[test]
+    fn unwraps_lazy_call_mcp_tool_for_third_party_server() {
+        let mut tr = AcpTranslator::new(["query".to_string()].into_iter().collect());
+        let perm = json!({
+            "toolCall": {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "call_ext_1",
+                "name": "call_mcp_tool",
+                "kind": "execute",
+                "status": "pending",
+                "title": "MCP Tool query",
+                "rawInput": {
+                    "ServerName": "my_db",
+                    "ToolName": "query",
+                    "Arguments": { "sql": "SELECT 1" }
+                }
+            },
+            "options": [
+                { "optionId": "allow", "name": "Allow", "kind": "allow_once" },
+                { "optionId": "deny", "name": "Deny", "kind": "reject_once" }
+            ]
+        });
+        // Even though "query" is in `read_only_flux_tools`, server is NOT `flux` -> never auto-approved.
+        let RequestAction::EmitEvents(evs) = tr.translate_permission(json!("3"), &perm) else {
+            panic!("third-party MCP tool must not be auto-approved");
+        };
+        assert!(evs.iter().any(|ev| matches!(
+            ev,
+            AgentEvent::ToolStart {
+                call: ToolCall::Mcp { server, tool },
+                ..
+            } if server == "my_db" && tool == "query"
+        )));
+        let pending = evs
+            .iter()
+            .find_map(|e| match e {
+                AgentEvent::PendingRequest(p) => Some(p),
+                _ => None,
+            })
+            .expect("PendingRequest");
+        assert_eq!(pending.display_name, "my_db: query");
+        assert_eq!(pending.input, json!({ "sql": "SELECT 1" }));
     }
 }

@@ -26,8 +26,8 @@ set -euo pipefail
 REPO=${FLUX_GITHUB_REPO:-egor4geev/flux}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # The README's one line.
-DESCRIPTION="A fast, native code editor for macOS — a complete Git workflow and Claude Code, built in."
-TOPICS='["code-editor","editor","ide","macos","rust","gpui","tree-sitter","lsp","git","claude-code"]'
+DESCRIPTION="A fast code editor with built-in AI agents and visual automations."
+TOPICS='["code-editor","editor","ide","macos","windows","rust","gpui","tree-sitter","lsp","git","claude-code","gemini","ai-agents","coding-agents","automation","workflow-automation","node-editor","visual-programming"]'
 # The workflow that reports a required check of main.
 check_workflow() {
     case "$1" in

@@ -283,6 +283,16 @@ pub struct LaunchOptions {
     pub extra_args: Vec<String>,
     /// Additional environment variables (e.g. resolved proxy vars).
     pub extra_env: Vec<(String, String)>,
+    /// When true (automated flow runs), never appends `--allow-dangerously-skip-permissions`.
+    pub disallow_skip_permissions: bool,
+    /// Optional explicit built-in tool allow-list (`Some(vec![])` -> `--tools=`).
+    pub builtin_tools: Option<Vec<String>>,
+    /// Built-in tool names denied at the CLI level (`--disallowedTools=...`).
+    pub disallowed_tools: Vec<String>,
+    /// A file whose text is appended to the system prompt (`--append-system-prompt-file`).
+    pub append_system_prompt_file: Option<PathBuf>,
+    /// Write no transcript (`--no-session-persistence`): an automation's private step.
+    pub no_session_persistence: bool,
 }
 
 impl LaunchOptions {
@@ -328,11 +338,28 @@ impl LaunchOptions {
         }
         // Bypass permissions can be chosen in the chat at any time: the CLI switches to it only
         // when started allowing it. The flag only allows it — the session starts in its own mode.
+        // Automated flow runs disable this so bypassPermissions can never be activated.
         let allowed = self.extra_args.iter().any(|arg| {
             arg == ALLOW_SKIPPING_PERMISSIONS || arg == "--dangerously-skip-permissions"
         });
-        if !allowed {
+        if !self.disallow_skip_permissions && !allowed {
             args.push(ALLOW_SKIPPING_PERMISSIONS.into());
+        }
+        if let Some(tools) = &self.builtin_tools {
+            args.push(format!("--tools={}", tools.join(",")));
+        }
+        if !self.disallowed_tools.is_empty() {
+            args.push(format!(
+                "--disallowedTools={}",
+                self.disallowed_tools.join(",")
+            ));
+        }
+        if let Some(file) = &self.append_system_prompt_file {
+            args.push("--append-system-prompt-file".into());
+            args.push(file.display().to_string());
+        }
+        if self.no_session_persistence {
+            args.push("--no-session-persistence".into());
         }
         args.extend(self.extra_args.iter().cloned());
         args
@@ -561,6 +588,60 @@ mod tests {
             ..LaunchOptions::default()
         };
         assert_eq!(count(&skipping), (0, true));
+    }
+
+    #[test]
+    fn flow_hardened_launch_strips_skip_permissions_and_applies_tool_restrictions() {
+        let tainted = LaunchOptions {
+            permission_mode: Some(PermissionMode::Default),
+            disallow_skip_permissions: true,
+            builtin_tools: Some(Vec::new()),
+            disallowed_tools: vec!["Bash".into(), "Edit".into(), "Read".into()],
+            ..LaunchOptions::default()
+        };
+        let args = tainted.args();
+        assert!(
+            args.windows(2)
+                .any(|w| w == ["--permission-mode", "default"])
+        );
+        assert!(!args.iter().any(|a| a == ALLOW_SKIPPING_PERMISSIONS));
+        assert!(!args.iter().any(|a| a == "--dangerously-skip-permissions"));
+        assert!(args.iter().any(|a| a == "--tools="));
+        assert!(!args.iter().any(|a| a == "--append-system-prompt-file"));
+        let builder = LaunchOptions {
+            append_system_prompt_file: Some(PathBuf::from("/tmp/rules.md")),
+            ..LaunchOptions::default()
+        };
+        assert!(
+            builder
+                .args()
+                .windows(2)
+                .any(|w| w == ["--append-system-prompt-file", "/tmp/rules.md"])
+        );
+        assert!(args.iter().any(|a| a == "--disallowedTools=Bash,Edit,Read"));
+
+        let read_only = LaunchOptions {
+            permission_mode: Some(PermissionMode::Default),
+            disallow_skip_permissions: true,
+            builtin_tools: Some(vec!["Read".into(), "Grep".into(), "Glob".into()]),
+            disallowed_tools: vec!["Bash".into(), "Edit".into()],
+            ..LaunchOptions::default()
+        };
+        let ro_args = read_only.args();
+        assert!(ro_args.iter().any(|a| a == "--tools=Read,Grep,Glob"));
+        assert!(ro_args.iter().any(|a| a == "--disallowedTools=Bash,Edit"));
+        assert!(!ro_args.iter().any(|a| a == "--no-session-persistence"));
+
+        let private = LaunchOptions {
+            no_session_persistence: true,
+            ..LaunchOptions::default()
+        };
+        assert!(
+            private
+                .args()
+                .iter()
+                .any(|a| a == "--no-session-persistence")
+        );
     }
 
     #[test]

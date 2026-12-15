@@ -22,14 +22,24 @@ pub use crate::host::ui::{
     AnimationSpec, AvatarSpec, CodeBlock, Composed, ComposerSpec, ConversationChange as Change,
     ConversationSpec, Delivery, FileSpec, History, ImageShape, ImageSpec, KeyboardButton,
     KeyboardKind, LinkPreview, Message, MessageAuthor, MessageEdit, MessagePart as Part,
-    MessageQuote, PanelContent, PanelItem, PanelSection, PanelTab, PinnedSpec, PlaceholderSpec,
-    PollOption, PollSpec, Reaction, ReplyKeyboard, RichSpan, Suggestion, TopicLabel, VideoKind,
-    VideoSpec, VoiceSpec,
+    MessageQuote, MessageTranscript, PanelContent, PanelItem, PanelSection, PanelTab, PinnedSpec,
+    PlaceholderSpec, PollOption, PollSpec, Reaction, ReplyKeyboard, RichSpan, Suggestion,
+    TopicLabel, TranscriptState, VideoKind, VideoSpec, VoiceSpec,
 };
 
 /// Sends changes of the `element` conversation of `window`'s view, in order.
 pub fn update(window: &str, element: &str, changes: Vec<Change>) {
     crate::host::ui::update_conversation(window, element, &changes);
+}
+
+/// Sets or updates transcript overlays on voice/round-video messages (API 0.10).
+pub fn transcripts(window: &str, element: &str, items: &[MessageTranscript]) {
+    crate::host::ui::conversation_transcript(window, element, items);
+}
+
+/// Clears transcript overlays for the given message ids (API 0.10).
+pub fn clear_transcripts(window: &str, element: &str, messages: &[String]) {
+    crate::host::ui::conversation_transcript_clear(window, element, messages);
 }
 
 // --- Changes ---

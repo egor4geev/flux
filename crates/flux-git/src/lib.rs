@@ -47,6 +47,7 @@ pub mod sync;
 #[cfg(test)]
 mod testing;
 pub mod watch;
+pub mod worktree;
 
 pub use blame::{Blame, BlameCommit, blame};
 pub use blob::{BlobReader, is_binary};
@@ -81,3 +82,7 @@ pub use status::{
 };
 pub use sync::{FetchResult, PullMode, UpdateMethod, UpdateResult};
 pub use watch::{RepoEvent, RepoWatcher};
+pub use worktree::{
+    WorktreeHandle, WorktreeInfo, common_git_dir, create_unique_worktree, create_worktree,
+    list_worktrees, prune_worktrees, remove_worktree, sanitize_branch_name,
+};

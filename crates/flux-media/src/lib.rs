@@ -16,6 +16,7 @@
 //! player tells it of changes it didn't make (the end, another sound taking over) through
 //! `on_change`.
 
+pub mod extract;
 pub mod fxa;
 pub mod sound;
 pub mod video;

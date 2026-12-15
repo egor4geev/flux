@@ -11,9 +11,10 @@ Implements:
   acp                      (JSON-RPC 2.0 ACP v1 server over stdio)
 
 Environment knobs:
-  FAKE_ACP_STATE_DIR  Directory persisting fake sessions across invocations
-  FAKE_ACP_UNAUTH=1   Return -32000 "Authentication required" on session/list and session/new
-  FAKE_ACP_LOG        Optional path to log launched argv and proxy env
+  FAKE_ACP_STATE_DIR     Directory persisting fake sessions across invocations
+  FAKE_ACP_UNAUTH=1      Return -32000 "Authentication required" on session/list and session/new
+  FAKE_ACP_LOG           Optional path to log launched argv and proxy env
+  FAKE_ACP_REPEAT_TITLE=1 Re-emit `session_info_update` on every prompt (tests title refinement & lock)
 """
 
 # `str | None` in annotations stays unevaluated: macOS's own python3 is 3.9.
@@ -333,7 +334,7 @@ class AcpServer:
 
         try:
             sess["history"].append({"kind": "user", "text": text})
-            if not sess.get("title"):
+            if not sess.get("title") or os.environ.get("FAKE_ACP_REPEAT_TITLE") == "1":
                 sess["title"] = text[:40] or "Fake Session"
                 self.send_update(sid, {"sessionUpdate": "session_info_update", "title": sess["title"]})
 

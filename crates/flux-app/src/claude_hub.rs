@@ -304,6 +304,21 @@ pub(crate) fn run_action(plugin: &str, session: String, action: String) {
     post_to(plugin, RemoteEvent::Action { session, action });
 }
 
+/// Triggers a non-blocking background limits probe for `agent_id` if no cached snapshot exists
+/// or the latest snapshot is older than `max_age`.
+pub(crate) fn refresh_limits_if_stale(agent_id: &str, max_age: Duration, cx: &mut App) {
+    if let Some((at, _)) = claude::latest_limits_for(agent_id, cx)
+        && at.elapsed() < max_age
+    {
+        return;
+    }
+    let Some(hub) = global(cx) else {
+        return;
+    };
+    let (tx, _rx) = std::sync::mpsc::channel();
+    hub.update(cx, |hub, cx| hub.fetch_agent_limits(agent_id, tx, cx));
+}
+
 /// Posts an event to the plugins that watch (the power's too, [`crate::power`]).
 pub(crate) fn post(event: RemoteEvent) {
     #[cfg(feature = "scenario")]
@@ -431,8 +446,9 @@ impl ClaudeHub {
     }
 
     /// Follows a session of a window: what it had so far isn't news.
+    /// Automated flow sessions are excluded so remote bots never see or mutate them.
     fn watch(&mut self, session: &Entity<ClaudeSession>, store: EntityId, cx: &mut Context<Self>) {
-        if self.sessions.contains_key(&session.entity_id()) {
+        if session.read(cx).is_flow() || self.sessions.contains_key(&session.entity_id()) {
             return;
         }
         let subscription = cx.subscribe(session, Self::on_session_event);
@@ -595,6 +611,9 @@ impl ClaudeHub {
         window: Option<u64>,
         cx: &mut Context<Self>,
     ) -> Option<RemoteSession> {
+        if session.read(cx).is_flow() {
+            return None;
+        }
         let request = {
             let model = session.read(cx).model();
             model.pending.first().map(|pending| pending.id.clone())
@@ -651,7 +670,9 @@ impl ClaudeHub {
     fn find(&self, id: &str, cx: &App) -> Option<Found> {
         let stores = self.live_stores();
         for store in &stores {
-            if let Some(session) = store.read(cx).live_session(id, cx) {
+            if let Some(session) = store.read(cx).live_session(id, cx)
+                && !session.read(cx).is_flow()
+            {
                 return Some(Found::Live(session));
             }
         }

@@ -97,6 +97,7 @@ fn claude_remote_needs_its_permission() {
 
 #[test]
 fn a_watching_instance_hears_the_sessions() {
+    let _guard = super::remote_broadcast_lock();
     let Some(entry) = remote_probe("test.remote-watch", "claude-remote = true", false) else {
         return;
     };

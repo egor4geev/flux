@@ -58,6 +58,9 @@ impl HostState {
             | HostCall::HelperProgress { .. }
             | HostCall::Claude { .. }
             | HostCall::Agents { .. }
+            | HostCall::Automation { .. }
+            | HostCall::ToolRespond { .. }
+            | HostCall::ToolConfirm { .. }
             | HostCall::ProjectWindow { .. }
             | HostCall::Window {
                 call: WindowCall::OpenUrl(_) | WindowCall::CopyText(_) | WindowCall::OpenFile { .. },
@@ -91,11 +94,12 @@ impl HostState {
             | HostCall::HideToolWindow { .. }
             | HostCall::SetToolWindowTitle { .. }
             | HostCall::UpdateConversation { .. }
+            | HostCall::ConversationTranscript { .. }
+            | HostCall::ConversationTranscriptClear { .. }
             | HostCall::OpenTab { .. }
             | HostCall::SetBadge { .. }
             | HostCall::SetRestorable { .. }
             | HostCall::FocusElement { .. } => "ui",
-            HostCall::ToolRespond { .. } | HostCall::ToolConfirm { .. } => "tools",
             HostCall::Editor { call, reply } => {
                 let _ = reply.send(editor_reply(call));
                 "editors"

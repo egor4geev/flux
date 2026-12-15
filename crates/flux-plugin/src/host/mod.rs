@@ -8,8 +8,10 @@
 //! warning in the plugin's log: that's where the plugin's author looks. Calls the manifest's
 //! permissions don't allow fail with an error that names the permission.
 
+pub(crate) mod automation;
 pub(crate) mod claude_remote;
 mod http;
+mod media;
 mod process;
 mod secrets;
 mod server;
@@ -108,6 +110,12 @@ pub(crate) struct HostState {
     /// The instance answers queries for tasks (API 0.6, `task-source = true`): its place among
     /// the sources.
     pub task_source: Option<tasks::Source>,
+    /// The instance watches automation events (API 0.8, `automation.watch`).
+    pub watching_automations: Option<crate::automation::Watch>,
+    /// The instance listens to active trigger subscriptions (API 0.8, `[[triggers]]`).
+    pub _trigger_listener: Option<crate::automation::TriggerListener>,
+    /// The targets the instance offers to the pickers (API 0.9, `automation.set-targets`).
+    pub offered_targets: Option<crate::automation::OfferedTargets>,
 }
 
 /// The first id of the service's notifications (API 0.5): they go to the windows, whose stores
@@ -644,6 +652,44 @@ impl ui::Host for State {
     fn focus(&mut self, window: String, element: String) {
         if self.host.known_window(&window, "ui.focus") {
             self.host.call(HostCall::FocusElement { window, element });
+        }
+    }
+
+    fn conversation_transcript(
+        &mut self,
+        window: String,
+        element: String,
+        items: Vec<ui::MessageTranscript>,
+    ) {
+        if self
+            .host
+            .known_window(&window, "ui.conversation-transcript")
+            && !items.is_empty()
+        {
+            self.host.call(HostCall::ConversationTranscript {
+                window,
+                element,
+                items,
+            });
+        }
+    }
+
+    fn conversation_transcript_clear(
+        &mut self,
+        window: String,
+        element: String,
+        messages: Vec<String>,
+    ) {
+        if self
+            .host
+            .known_window(&window, "ui.conversation-transcript-clear")
+            && !messages.is_empty()
+        {
+            self.host.call(HostCall::ConversationTranscriptClear {
+                window,
+                element,
+                messages,
+            });
         }
     }
 }

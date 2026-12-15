@@ -4,103 +4,86 @@
 
 # Flux
 
-**A fast, native code editor for macOS and Windows — a complete Git workflow and coding agents, built in.**
+**Быстрый редактор кода со встроенными ИИ-агентами и визуальными автоматизациями.**
 
-![status](https://img.shields.io/badge/status-early%20development-8590ff)
-![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-a3abc3)
-![license](https://img.shields.io/badge/license-MIT-4fd18b)
+**Русский** · [English](README.en.md)
+
+[![release](https://img.shields.io/github/v/release/egor4geev/flux?label=релиз&color=8590ff)](https://github.com/egor4geev/flux/releases/latest)
+![platform](https://img.shields.io/badge/macOS%20%7C%20Windows-a3abc3)
+![license](https://img.shields.io/badge/MIT-4fd18b)
 
 </div>
 
 <p align="center">
-  <img src="docs/images/hero.png" alt="Flux: the Claude console on the left — one session pinging localhost, one asking which color format to add with its options, one done — and a session\'s chat with Claude\'s edit to color.rs and the Done summary" width="100%">
+  <img src="docs/images/hero.png" alt="Flux — редактор кода со встроенными ИИ-агентами, контролем квот и Git" width="100%">
 </p>
 
-## Features
+## Почему Flux
 
-### Fast and native
+Flux открывается мгновенно, не тормозит на больших проектах и объединяет код, Git, терминал, ИИ-агентов и фоновые автоматизации в одном чистом окне — без долгой настройки и лишних вкладок.
 
-An app for macOS and Windows written in Rust and drawn by the GPU: Flux opens instantly, and typing, scrolling and
-searching never wait, even in files with tens of thousands of lines. Popovers grow out of where you
-called them, panels glide and buttons spring back — and nothing ever waits for an animation. Find a
-file by a few letters of its name, search the whole project with a live preview, run any command
-from the palette — the keyboard comes first and every action shows its keys, in English or Russian.
+### Агенты работают рядом — под вашим полным контролем
 
-### Understands your code
+Подключайте свои аккаунты **Claude** и **Gemini** — без API-ключей и доплат.
 
-Errors as you type, completion, go to definition, find usages and rename — from language servers Flux
-installs by itself. <kbd>⌥</kbd><kbd>↵</kbd> on an error offers the quick fixes, and the scrollbar maps
-the file's errors, warnings and changes. Languages inside languages are highlighted too: the script and
-styles of an HTML page, Markdown's code blocks, every part of a Vue, Svelte, Astro or Angular
-component — with Tailwind CSS and ESLint working next to the framework's own server.
+- **Несколько задач параллельно.** Запустите одного агента на рефакторинг, другого — на разбор бага или ревью. В едином пульте (<kbd>⇧</kbd><kbd>⌘</kbd><kbd>1</kbd>) видно, кто чем занят и кто ждёт вашего ответа. Закрытая вкладка не прерывает работу.
+- **Прозрачные правки.** Каждое изменение кода сразу видно в диффе — можно принять целиком или откатить лишнее. Файлы каждой сессии собираются в отдельный список для коммита, не смешиваясь с вашими правками.
+- **Лимиты, прокси и защита по стране.** Внизу окна всегда видны остатки квот и флаг страны вашего IP. Для каждого агента настраивается свой прокси и список разрешённых стран — если маршрут сменился, Flux мгновенно остановит запросы, чтобы защитить аккаунт.
 
-### Git, all of it
+### Визуальные автоматизации
 
-A commit window with changelists and checkboxes down to single changes, a side-by-side diff you can
-edit, every branch operation in one popup, a three-way merge tool, a log with a graph and an
-interactive rebase, and who changed each line right in the gutter.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/flows-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/flows-light.png">
+    <img src="docs/images/flows-dark.png" alt="Визуальная канва автоматизаций Flux: сценарий «Ответчик Telegram» во время прогона" width="100%">
+  </picture>
+</p>
 
-### Coding agents, built in
+Превратите рутину в наглядную схему (<kbd>⇧</kbd><kbd>⌘</kbd><kbd>2</kbd>) — соберите из блоков или просто опишите задачу словами, и агент соберёт сценарий за вас. Этапы схемы раскладываются по цветным группам (<kbd>⌘</kbd><kbd>G</kbd>).
 
-A native chat for your own **Claude Code** and **Google Gemini** CLIs with your existing accounts — no
-API keys. Sessions from all connected agents live side by side as editor tabs; the **Agents** console
-(<kbd>⇧</kbd><kbd>⌘</kbd><kbd>1</kbd>) lists what each one is doing, lets you filter by agent, answer permission
-prompts and questions without leaving your file, and keeps the project's history. Closing a tab doesn't
-stop an agent. Every edit opens as a diff you accept or trim, and each session's changes gather in its
-own changelist in the Commit window to review, roll back or commit. <kbd>⌥</kbd><kbd>↵</kbd> and the
-editor menu ask your default agent to fix or explain code right where it is, or start in another agent.
-The status bar shows the flag of the country your IP address is in: with per-agent country checks and
-proxy settings, Flux stops blocked agents at once and sends nothing until the country changes.
+- **Фоновая работа, которая не мешает вам.** Автоматизации могут сами брать задачи, править код в изолированной ветке, прогонять тесты и присылать короткий отчёт, пока вы заняты другой веткой.
+- **Умный расход лимитов.** Flux держит заданный вами запас квоты для ручной работы, сам переключается между агентами при нехватке лимита или паузе по стране и аккуратно складывает события в очередь — а нужное из очереди можно выполнить сразу.
+- **Ничего не уходит без вашего «Ок».** Если сценарий читает входящее сообщение или задачу от другого человека, он не сможет ответить наружу без вашего подтверждения — черновик приходит в «Пульт» и на телефон, где его можно поправить или отменить. Кнопка **«Остановить все»** срабатывает мгновенно.
 
-### Plugins in a sandbox
+### Всё для работы с кодом уже внутри
 
-Plugins run as WebAssembly: they can't crash Flux and reach only what you allowed when you installed
-them. The Marketplace brings languages, color themes and file icons in one click — and integrations
-such as [Yandex Tracker](https://github.com/egor4geev/flux-plugins/tree/main/plugins/flux.yandex),
-[FluxGram](https://github.com/egor4geev/flux-plugins/tree/main/plugins/flux.fluxgram) — Telegram chats in the editor, with Claude at hand — and
-[Flux Remote](https://github.com/egor4geev/flux-plugins/tree/main/plugins/flux.remote) — your Claude sessions from the phone, through your own Telegram bot.
-Write your own in Rust: [Writing plugins](docs/plugins.md).
+Умная работа с кодом сама подтягивает нужные языковые инструменты без ручных конфигов. Встроенный **Git** закрывает весь цикл — от коммита отдельных строк, диффа и слияния конфликтов до графа истории и интерактивного rebase. Терминал живёт прямо в окне. Интерфейс полностью на русском и английском (все сочетания клавиш работают в обеих раскладках), есть тёмная **Flux Night** и светлая **Flux Day**, стиль **Острова** или строгий **Плоский**, масштаб 80–200 %.
 
-### A terminal built in
+### Каталог плагинов
 
-Your own shell with its prompt and colours, under the editor or as a tab next to your files
-(<kbd>⌥</kbd><kbd>F12</kbd>). Split it, search its output, and ⌘-click a `file:line` from a compiler
-or a test run to jump right there.
+Подключайте новые возможности в один клик — плагины работают изолированно и не могут сломать редактор. В Каталоге уже есть языки, темы, иконки и готовые рабочие интеграции: мессенджеры, таск-трекеры и удалённое управление сессиями и одобрениями с телефона. Хотите подключить свой сервис — [напишите свой плагин](docs/plugins.md).
 
-## Install
+---
 
-Download the `.dmg` from the [latest release](https://github.com/egor4geev/flux/releases/latest) —
-`macos-aarch64` for Apple silicon, `macos-x86_64` for Intel — open it and drag Flux to Applications.
-Flux needs macOS 12 or later.
+## Установка
 
-Flux isn't notarized by Apple, so macOS blocks the first launch of a downloaded Flux, saying it can't
-verify the app. Once:
+### macOS (12 и новее)
 
-1. Open Flux and close the message.
-2. Open **System Settings → Privacy & Security**, find the note that Flux was blocked and click
-   **Open Anyway**.
-3. Confirm with your password or Touch ID.
+Скачайте `.dmg` из [последнего релиза](https://github.com/egor4geev/flux/releases/latest) (`macos-aarch64` для Apple Silicon, `macos-x86_64` для Intel) и перетащите Flux в «Программы».
 
-Since macOS 15, Control-click → Open no longer gets past this. From then on Flux updates itself: it
-tells you when a new version is out, and **Update and Restart** installs it without asking again.
-Want the versions still being tried? **Settings → Updates → Channel: Beta**.
+При первом запуске macOS попросит подтвердить приложение (сборка без платной подписи Apple) — нужно сделать один раз:
 
-On Windows 10 (version 1903 or later) or 11, download `Flux-<version>-windows-x86_64-setup.exe`
-(`windows-aarch64` for ARM processors) from the same page and run it: Flux installs for you alone,
-without administrator rights, and adds itself to the Start menu — and, if you like, "Open with Flux"
-to folders. The `.zip` next to it is Flux to run without installing. Flux isn't signed, so Windows
-SmartScreen stops its first launch: click **More info → Run anyway** once. Updates install by
-themselves, as on the Mac.
+1. Откройте Flux и закройте предупреждение.
+2. Зайдите в **Системные настройки → Конфиденциальность и безопасность** и нажмите **«Всё равно открыть»**.
+3. Подтвердите паролем или Touch ID.
 
-On its first launch Flux opens a short guide: the interface language, the theme and the look of the
-window, the plugins of the languages you write in, coding agents (Claude Code and Google Gemini), and a
-few slides on working in Flux — each with a live task. It is always at hand in **Help → Welcome Guide**.
+Дальше Flux обновляется сам. Чтобы пробовать новые функции раньше релиза — **Настройки → Обновления → Канал: Бета**.
 
-## Build from source
+### Windows (10 и 11)
 
-You need [Rust](https://rustup.rs) with the WebAssembly target for the built-in plugins
-(`rustup target add wasm32-wasip2`; without it Flux builds without them), [CMake](https://cmake.org)
-(`brew install cmake`) and the Xcode Command Line Tools.
+Скачайте установщик `Flux-<версия>-windows-x86_64-setup.exe` (`windows-aarch64` для ARM) из [последнего релиза](https://github.com/egor4geev/flux/releases/latest) — права администратора не нужны (рядом есть портативный `.zip`). При первом запуске нажмите в SmartScreen **«Подробнее» → «Выполнить в любом случае»**. Дальше обновления приходят автоматически.
+
+При первом открытии Flux проведёт по короткому гайду: поможет выбрать тему, язык, подключить агентов и сразу освоиться. Он всегда под рукой — **Справка → Гайд по Flux**.
+
+---
+
+## Сборка из исходников
+
+<details>
+<summary>Для разработчиков, которые хотят собрать Flux локально</summary>
+
+Понадобятся [Rust](https://rustup.rs) (`rustup target add wasm32-wasip2` для встроенных плагинов), [CMake](https://cmake.org) и Xcode Command Line Tools (на macOS).
 
 ```sh
 git clone https://github.com/egor4geev/flux.git
@@ -109,30 +92,13 @@ scripts/bundle-macos.sh
 open target/release/Flux.app
 ```
 
-Flux for Windows can be built on a Mac too (`rustup target add x86_64-pc-windows-gnu`,
-`brew install mingw-w64`): `scripts/bundle-windows.sh` makes
-`dist/windows/Flux-<version>-windows-x86_64.zip`.
+Сборка под Windows на Mac (`rustup target add x86_64-pc-windows-gnu`, `brew install mingw-w64`): `scripts/bundle-windows.sh`. Ветка `main` — релизы, разработка идёт в `pre-release`.
 
-`main` follows the releases; development happens on `pre-release`. Open a folder with
-<kbd>⌘</kbd><kbd>O</kbd> or pick a recent project on the start screen. For coding agents, install
-[Claude Code](https://code.claude.com) or, for Google Gemini, the
-[Antigravity CLI](https://antigravity.google/docs/cli/reference/) and sign in once.
+</details>
 
-## Feedback
+## Обратная связь
 
-- **Found a bug?** Help → Report a Bug… opens the form on GitHub with your version of Flux and your Mac
-  already filled in — or [open an issue](https://github.com/egor4geev/flux/issues/new/choose) yourself.
-- **An idea or a question?** Help → Suggest a Feature… and Ask a Question… take you to
-  [Discussions](https://github.com/egor4geev/flux/discussions).
-- **A problem with a plugin from the Marketplace?** The catalog's plugins have their own issues in
-  [flux-plugins](https://github.com/egor4geev/flux-plugins/issues).
-- **A security issue?** Please report it privately, as [SECURITY.md](SECURITY.md) explains.
-
-## Contributing
-
-Pull requests are welcome — read [CONTRIBUTING.md](CONTRIBUTING.md) first. They go to the
-`pre-release` branch, not `main`.
-
-## License
-
-[MIT](LICENSE)
+- **Баг** — **Справка → Сообщить об ошибке…** или [Issues](https://github.com/egor4geev/flux/issues/new/choose).
+- **Идея или вопрос** — **Справка → Предложить идею…** и **Задать вопрос…** или [Discussions](https://github.com/egor4geev/flux/discussions).
+- **Плагины из Каталога** — [flux-plugins](https://github.com/egor4geev/flux-plugins).
+- **Уязвимость** — [SECURITY.md](SECURITY.md) · **Участие** — [CONTRIBUTING.md](CONTRIBUTING.md) · **Лицензия** — [MIT](LICENSE).

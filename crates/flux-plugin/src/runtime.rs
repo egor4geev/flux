@@ -52,9 +52,9 @@ use crate::api::review::Proposal;
 use crate::api::settings::SettingStatus;
 use crate::api::status_bar::StatusItem;
 use crate::api::terminal::TerminalOptions;
-use crate::api::tools::{Confirmation, ToolOutput};
+use crate::api::tools::{Confirmation, ToolImage, ToolOutput};
 use crate::api::types::{CommandContext, EditorInfo, Range};
-use crate::api::ui::{ConversationChange, View};
+use crate::api::ui::{ConversationChange, MessageTranscript, View};
 use crate::host::{HostState, LogSignal, LogStream};
 use crate::log::{Level, PluginLog};
 use crate::manifest::{FolderAccess, ProjectAccess};
@@ -323,6 +323,18 @@ pub enum HostCall {
         element: String,
         changes: Vec<ConversationChange>,
     },
+    /// `ui.conversation-transcript` (API 0.10): sets/updates transcript overlays on messages.
+    ConversationTranscript {
+        window: String,
+        element: String,
+        items: Vec<MessageTranscript>,
+    },
+    /// `ui.conversation-transcript-clear` (API 0.10): clears transcript overlays on messages.
+    ConversationTranscriptClear {
+        window: String,
+        element: String,
+        messages: Vec<String>,
+    },
     /// `ui.open-tab` (API 0.5): opens the tab `<window>/<key>` (checked: a window with tabs) or
     /// brings it forward.
     OpenTab {
@@ -353,11 +365,12 @@ pub enum HostCall {
         id: u64,
         options: FilePick,
     },
-    /// `tools.respond` (API 0.5): the answer to a call of one of the plugin's tools (the window
-    /// drops one to a call that is gone).
+    /// `tools.respond` (API 0.5) and `tools.respond-with-images` (API 0.10): the answer to a
+    /// call of one of the plugin's tools (the window drops one to a call that is gone).
     ToolRespond {
         call: u64,
         output: ToolOutput,
+        images: Vec<ToolImage>,
     },
     /// `tools.confirm` (API 0.5): the card of a `write` tool's call in Claude's chat; the choice
     /// goes back as `Event::ToolConfirmed(call, …)`.
@@ -406,6 +419,12 @@ pub enum HostCall {
     ProjectWindow {
         project: String,
         reply: Sender<Result<u64, String>>,
+    },
+    /// A call of `automation` (API 0.8): trigger emit, subscriptions, and remote automation
+    /// control (`automations` permission). All mutating calls leave `reply` as `None` (post-only).
+    Automation {
+        call: crate::automation::AutomationCall,
+        reply: Option<Sender<crate::automation::AutomationReply>>,
     },
 }
 
@@ -851,9 +870,20 @@ fn enqueue(queue: &mut VecDeque<Call>, call: Call) {
                 | Event::SelectionChanged(_)
                 | Event::Timer(_)
                 | Event::AgentsChanged
+                | Event::FlowsChanged
         ) && waiting(boxed)
         {
             return;
+        }
+        if matches!(boxed.as_ref(), Event::TriggersChanged(_)) {
+            let older = queue.iter_mut().find(|queued| {
+                matches!(queued, Call::Event(queued)
+                    if matches!(queued.as_ref(), Event::TriggersChanged(_)))
+            });
+            if let Some(older) = older {
+                *older = call;
+                return;
+            }
         }
         if let Event::AgentText(text) = boxed.as_ref() {
             let older = queue.iter_mut().find(|queued| {
@@ -892,6 +922,12 @@ enum Exports {
     V0_5(crate::compat::v05::bindings::Plugin),
     /// Built for 0.6 ([`crate::compat::v06`]).
     V0_6(crate::compat::v06::bindings::Plugin),
+    /// Built for 0.7 ([`crate::compat::v07`]).
+    V0_7(crate::compat::v07::bindings::Plugin),
+    /// Built for 0.8 ([`crate::compat::v08`]): every interface is the current one's.
+    V0_8(crate::compat::v08::bindings::Plugin),
+    /// Built for 0.9 ([`crate::compat::v09`]): every interface is the current one's.
+    V0_9(crate::compat::v09::bindings::Plugin),
 }
 
 impl Exports {
@@ -902,6 +938,9 @@ impl Exports {
             Exports::V0_3(plugin) => plugin.call_activate(store),
             Exports::V0_5(plugin) => plugin.call_activate(store),
             Exports::V0_6(plugin) => plugin.call_activate(store),
+            Exports::V0_7(plugin) => plugin.call_activate(store),
+            Exports::V0_8(plugin) => plugin.call_activate(store),
+            Exports::V0_9(plugin) => plugin.call_activate(store),
         }
     }
 
@@ -912,6 +951,9 @@ impl Exports {
             Exports::V0_3(plugin) => plugin.call_deactivate(store),
             Exports::V0_5(plugin) => plugin.call_deactivate(store),
             Exports::V0_6(plugin) => plugin.call_deactivate(store),
+            Exports::V0_7(plugin) => plugin.call_deactivate(store),
+            Exports::V0_8(plugin) => plugin.call_deactivate(store),
+            Exports::V0_9(plugin) => plugin.call_deactivate(store),
         }
     }
 
@@ -931,9 +973,12 @@ impl Exports {
                 command,
                 &crate::compat::v03::command_context(context),
             ),
-            // 0.6 and 0.7 kept 0.5's context: the same type.
+            // 0.6 through 0.10 kept 0.5's context: the same type.
             Exports::V0_5(plugin) => plugin.call_run_command(store, command, context),
             Exports::V0_6(plugin) => plugin.call_run_command(store, command, context),
+            Exports::V0_7(plugin) => plugin.call_run_command(store, command, context),
+            Exports::V0_8(plugin) => plugin.call_run_command(store, command, context),
+            Exports::V0_9(plugin) => plugin.call_run_command(store, command, context),
         }
     }
 
@@ -957,9 +1002,17 @@ impl Exports {
             },
             Exports::V0_6(plugin) => match crate::compat::v06::event(event) {
                 Some(event) => plugin.call_on_event(store, &event),
-                // A 0.7 event (`agents-changed`): a 0.6 plugin doesn't know it.
+                // A 0.7+ event: a 0.6 plugin doesn't know it.
                 None => Ok(()),
             },
+            Exports::V0_7(plugin) => match crate::compat::v07::event(event) {
+                Some(event) => plugin.call_on_event(store, &event),
+                // A 0.8 automation event: a 0.7 plugin doesn't know it.
+                None => Ok(()),
+            },
+            // 0.9 and 0.10 added no events: 0.8 and 0.9 plugins hear every one.
+            Exports::V0_8(plugin) => plugin.call_on_event(store, event),
+            Exports::V0_9(plugin) => plugin.call_on_event(store, event),
         }
     }
 }
@@ -1092,6 +1145,24 @@ impl Runner {
                 &shared.linker,
             )
             .map(Exports::V0_6),
+            crate::compat::v07::API => crate::compat::v07::bindings::Plugin::instantiate(
+                &mut self.store,
+                component,
+                &shared.linker,
+            )
+            .map(Exports::V0_7),
+            crate::compat::v08::API => crate::compat::v08::bindings::Plugin::instantiate(
+                &mut self.store,
+                component,
+                &shared.linker,
+            )
+            .map(Exports::V0_8),
+            crate::compat::v09::API => crate::compat::v09::bindings::Plugin::instantiate(
+                &mut self.store,
+                component,
+                &shared.linker,
+            )
+            .map(Exports::V0_9),
             _ => Plugin::instantiate(&mut self.store, component, &shared.linker)
                 .map(Exports::Current),
         };
@@ -1280,6 +1351,11 @@ fn new_store(
         task_source: config.entry.manifest.task_source.then(|| {
             crate::host::tasks::join(id, &config.entry.manifest.name, config.role, &config.events)
         }),
+        watching_automations: None,
+        _trigger_listener: (!config.entry.manifest.triggers.is_empty()
+            && (!config.entry.manifest.service || config.role == InstanceRole::Service))
+            .then(|| crate::automation::listen_triggers(id, config.role, &config.events)),
+        offered_targets: None,
     };
     // A plugin that runs programs needs the login shell's environment: it is read in the
     // background now rather than when the first program starts.

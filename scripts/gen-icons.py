@@ -55,6 +55,8 @@ ICONS = {
   "arrow-down": (S, '<path d="M8 2.75v10.5M3.75 9 8 13.25 12.25 9"/>'),
   "arrow-up": (S, '<path d="M8 13.25V2.75M3.75 7 8 2.75 12.25 7"/>'),
   "chevron-down": (S, '<path d="M4 6l4 4 4-4"/>'),
+  "chevron-up": (S, '<path d="M4 10l4-4 4 4"/>'),
+  "chevron-left": (S, '<path d="M10 4l-4 4 4 4"/>'),
   "chevron-right": (S, '<path d="M6 4l4 4-4 4"/>'),
   "close": (S, '<path d="M4 4l8 8M12 4l-8 8"/>'),
   "plus": (S, '<path d="M8 2.75v10.5M2.75 8h10.5"/>'),
@@ -69,6 +71,8 @@ ICONS = {
   "replace": (S, '<path d="M2.75 5.25h7a2.75 2.75 0 0 1 0 5.5h-5"/><path d="M6.75 8.25 4.25 10.75l2.5 2.5"/>'),
   "replace-all": (S, '<path d="M3.75 4.75h6.5a2.75 2.75 0 0 1 0 5.5H7.5"/><path d="M9.25 7.75 6.75 10.25l2.5 2.5M5.75 7.75 3.25 10.25l2.5 2.5"/>'),
   "case-sensitive": (S, '<path d="M1.75 12.25 4.5 4l2.75 8.25M2.65 9.5h3.7"/><circle cx="11.25" cy="10" r="2.25"/><path d="M13.5 7.75v4.5"/>'),
+  # Voice / round-video speech-to-text button (`→A`): horizontal arrow pointing to capital A.
+  "transcribe": (S, '<path d="M1.75 8h4.5M4.25 5.75 6.25 8 4.25 10.25M8.6 12.15 11.35 3.85l2.75 8.3M9.55 9.4h3.6"/>'),
   "whole-word": (S, '<circle cx="5" cy="8.25" r="2"/><path d="M7 6.25v4"/><path d="M9.25 3.5v6.75"/><circle cx="11.25" cy="8.25" r="2"/><path d="M1.75 11.75v1.5h12.5v-1.5"/>'),
   "regex": (S, '<path d="M11.25 2.5v6.5M8.4 4.1l5.7 3.3M14.1 4.1 8.4 7.4"/><rect x="2.5" y="10.25" width="3.25" height="3.25" rx=".75" fill="#000" stroke="none"/>'),
   "command": (S, '<path d="M6 6V4.25A1.75 1.75 0 1 0 4.25 6H6zm0 0h4m-4 0v4m4-4V4.25A1.75 1.75 0 1 1 11.75 6H10zm0 0v4m0 0h1.75A1.75 1.75 0 1 1 10 11.75V10zm0 0H6m0 0v1.75A1.75 1.75 0 1 1 4.25 10H6z"/>'),
@@ -150,6 +154,15 @@ ICONS = {
   "question": (S, '<circle cx="8" cy="8" r="6.25"/><path d="M6.1 6.2a1.95 1.95 0 0 1 3.8.55c0 1.3-1.9 1.6-1.9 2.75"/><circle cx="8" cy="11.4" r=".8" fill="#000" stroke="none"/>'),
   "plan": (S, '<path d="M1.75 4.25 5.75 2.5l4.5 1.75 4-1.75v9.25l-4 1.75-4.5-1.75-4 1.75z"/><path d="M5.75 2.5v9.25M10.25 4.25v9.25"/>'),
   "plug": (S, '<path d="M5.75 1.75v3M10.25 1.75v3M3.75 4.75h8.5v2.5a4.25 4.25 0 0 1-8.5 0zM8 11.5v2.75"/>'),
+  # Automations / Flows (ADR-045): workflow graph, semantic node types, and controls.
+  "flows": (S, '<circle cx="3.5" cy="4.5" r="2"/><circle cx="12.5" cy="4.5" r="2"/><circle cx="12.5" cy="11.5" r="2"/><path d="M5.5 4.5h5"/><path d="M3.5 6.5v2.5a2.5 2.5 0 0 0 2.5 2.5h4.5"/>'),
+  "board": (S, '<rect x="1.75" y="2.25" width="12.5" height="11.5" rx="2.25"/><path d="M6 2.25v11.5M10 2.25v11.5M3.4 5.1h1M7.5 5.1h1M7.5 7.6h1M11.6 5.1h1"/>'),
+  "bolt": (S, '<path d="M8.8 2 3.8 8.8h4L7.2 14l5-6.8h-4L8.8 2Z"/>'),
+  "chat": (S, '<path d="M3 4.2A2.2 2.2 0 0 1 5.2 2h5.6A2.2 2.2 0 0 1 13 4.2v4.6a2.2 2.2 0 0 1-2.2 2.2H6.6L3.6 13.5V11H5.2A2.2 2.2 0 0 1 3 8.8V4.2Z"/>'),
+  "filter": (S, '<path d="M2.4 3.2h11.2L9.4 8.1v4.1l-2.8 1.2V8.1L2.4 3.2Z"/>'),
+  "gauge": (S, '<path d="M2.6 11.4a5.8 5.8 0 1 1 10.8 0"/><path d="M8 10.2 10.8 6.4"/><circle cx="8" cy="10.4" r="1.2" fill="#000" stroke="none"/>'),
+  "phone": (S, '<rect x="4.2" y="2" width="7.6" height="12" rx="1.6"/><path d="M7.2 11.6h1.6"/>'),
+  "send": (S, '<path d="M14.25 1.75 1.75 6.9l4.6 1.95L14.25 1.75 8.35 13.9l-2-5.05"/><path d="M6.35 8.85 8.6 11"/>'),
   # The flux mark: a flow of three lines converging into the stem of an "f".
   "logo": (F, spark_silhouette()),
   "folder": (F, '<path d="M1.25 4.25c0-1.1.9-2 2-2h2.55c.53 0 1.04.21 1.41.59l.99.99c.14.14.33.22.53.22h4.02c1.1 0 2 .9 2 2v6.2c0 1.1-.9 2-2 2H3.25c-1.1 0-2-.9-2-2z"/>'),

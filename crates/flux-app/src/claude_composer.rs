@@ -532,12 +532,26 @@ enum Item {
 
 /// Flux's own slash command: the history popup instead of the CLI's terminal-only `/resume`.
 const RESUME: &str = "resume";
+/// Flux's own slash command: renames the current session (dialog when called without arguments).
+const RENAME: &str = "rename";
 
 /// The message is `/resume` (with or without words after it).
 fn is_resume(body: &str) -> bool {
     body.strip_prefix('/')
         .and_then(|rest| rest.strip_prefix(RESUME))
         .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+}
+
+/// The message is `/rename` (returns `Some("")` with no arguments, or `Some(title)` trimmed).
+fn parse_rename(body: &str) -> Option<&str> {
+    let rest = body.strip_prefix('/')?.strip_prefix(RENAME)?;
+    if rest.is_empty() {
+        Some("")
+    } else if rest.starts_with(char::is_whitespace) {
+        Some(rest.trim())
+    } else {
+        None
+    }
 }
 
 impl Item {
@@ -1116,6 +1130,22 @@ impl Composer {
             window.dispatch_action(Box::new(crate::claude::ResumeSession), cx);
             return;
         }
+        // `/rename [title]` is Flux's: renames any agent's session directly (or opens the dialog).
+        if self.agent.is_none()
+            && let Some(title) = parse_rename(body)
+        {
+            self.editing = None;
+            self.input.update(cx, |input, cx| input.set_text("", cx));
+            self.close_suggestions(cx);
+            if title.is_empty() {
+                window.dispatch_action(Box::new(crate::claude::RenameSession), cx);
+            } else {
+                let title = title.to_string();
+                self.session
+                    .update(cx, |session, cx| session.rename(title, cx));
+            }
+            return;
+        }
         // The country check blocks this session's agent: the message stays in the field, the banner
         // says why.
         let agent_id = self.session.read(cx).agent_id().clone();
@@ -1551,7 +1581,7 @@ impl Composer {
             }
             Token::Command { query, .. } => {
                 let model = self.session.read(cx).model();
-                // Flux's `/resume` (the history popup) first, then the CLI's commands.
+                // Flux's `/resume` and `/rename` first, then the CLI's commands.
                 let resume = SlashCommand {
                     name: RESUME.to_string(),
                     description: tr("Resume a session of this project").to_string(),
@@ -1559,10 +1589,19 @@ impl Composer {
                     aliases: Vec::new(),
                     builtin: true,
                 };
-                let commands: Vec<&SlashCommand> = std::iter::once(&resume)
+                let rename = SlashCommand {
+                    name: RENAME.to_string(),
+                    description: tr("Rename Session").to_string(),
+                    argument_hint: Some(tr("Session name").to_string()),
+                    aliases: Vec::new(),
+                    builtin: true,
+                };
+                let commands: Vec<&SlashCommand> = [&resume, &rename]
+                    .into_iter()
                     .chain(model.commands.iter().filter(|command| {
                         !command.name.starts_with("__")
                             && command.name != RESUME
+                            && command.name != RENAME
                             && !model.info.terminal_commands.contains(&command.name)
                     }))
                     .collect();
@@ -3233,6 +3272,19 @@ mod tests {
         assert!(!is_resume("/resumes"));
         assert!(!is_resume("resume"));
         assert!(!is_resume("/compact"));
+    }
+
+    #[test]
+    fn rename_is_flux_s_own_command() {
+        assert_eq!(parse_rename("/rename"), Some(""));
+        assert_eq!(parse_rename("/rename   "), Some(""));
+        assert_eq!(
+            parse_rename("/rename  Автоматизация 0.8.0 "),
+            Some("Автоматизация 0.8.0")
+        );
+        assert_eq!(parse_rename("/renames"), None);
+        assert_eq!(parse_rename("rename foo"), None);
+        assert_eq!(parse_rename("/compact"), None);
     }
 
     #[test]

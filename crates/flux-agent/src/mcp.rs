@@ -5,7 +5,10 @@
 //! Gemini receive it via a stdio bridge process configured in `session/new.mcpServers`
 //! (`mcp_flux_<tool>`).
 
+use base64::Engine as _;
 use serde_json::{Value, json};
+
+use crate::types::ImageAttachment;
 
 /// Server name registered with every agent.
 pub const SERVER: &str = "flux";
@@ -38,6 +41,8 @@ pub struct ToolSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolOutput {
     pub text: String,
+    /// Optional image blocks returned alongside `text` (MCP `image` content items, plugin API 0.10).
+    pub images: Vec<ImageAttachment>,
     pub is_error: bool,
 }
 
@@ -45,6 +50,7 @@ impl ToolOutput {
     pub fn text(text: impl Into<String>) -> Self {
         ToolOutput {
             text: text.into(),
+            images: Vec::new(),
             is_error: false,
         }
     }
@@ -52,8 +58,14 @@ impl ToolOutput {
     pub fn error(text: impl Into<String>) -> Self {
         ToolOutput {
             text: text.into(),
+            images: Vec::new(),
             is_error: true,
         }
+    }
+
+    pub fn with_images(mut self, images: Vec<ImageAttachment>) -> Self {
+        self.images = images;
+        self
     }
 }
 
@@ -164,10 +176,21 @@ impl McpServer {
 
     /// Formats a finished tool call as a JSON-RPC result.
     pub fn result(id: &Value, output: &ToolOutput) -> Value {
+        let mut content = Vec::with_capacity(1 + output.images.len());
+        if !output.text.is_empty() || output.images.is_empty() {
+            content.push(json!({ "type": "text", "text": output.text }));
+        }
+        for image in &output.images {
+            content.push(json!({
+                "type": "image",
+                "data": base64::engine::general_purpose::STANDARD.encode(&image.data),
+                "mimeType": image.media_type,
+            }));
+        }
         success(
             id,
             json!({
-                "content": [{ "type": "text", "text": output.text }],
+                "content": content,
                 "isError": output.is_error,
             }),
         )
@@ -241,5 +264,24 @@ mod tests {
             server.handle(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "ping_flux"}})),
             McpReply::Call { name, .. } if name == "ping_flux"
         ));
+    }
+
+    #[test]
+    fn result_serializes_text_and_image_blocks() {
+        let output = ToolOutput::text("Video note storyboard (4 frames)").with_images(vec![
+            ImageAttachment {
+                media_type: "image/jpeg".into(),
+                data: vec![0xff, 0xd8, 0xff],
+            },
+        ]);
+        let response = McpServer::result(&json!(7), &output);
+        let content = response["result"]["content"].as_array().expect("content");
+        assert_eq!(content.len(), 2);
+        assert_eq!(content[0]["type"], "text");
+        assert_eq!(content[0]["text"], "Video note storyboard (4 frames)");
+        assert_eq!(content[1]["type"], "image");
+        assert_eq!(content[1]["mimeType"], "image/jpeg");
+        assert_eq!(content[1]["data"], "/9j/");
+        assert_eq!(response["result"]["isError"], false);
     }
 }

@@ -17,6 +17,7 @@ const PROBE_06: &[u8] = include_bytes!("../../tests/fixtures/probe-0.6.wasm");
 
 #[test]
 fn a_0_6_plugin_works_through_compat_and_ignores_0_7_events() {
+    let _guard = super::remote_broadcast_lock();
     let entry = plugin_folder(
         "test.v06",
         "0.6",
