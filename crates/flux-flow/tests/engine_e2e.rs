@@ -4372,3 +4372,337 @@ fn trigger_media_attachments_reach_agent_in_ram_and_never_serialize_to_disk() {
     assert!(!raw_log.contains("SECRET_JPEG_PAYLOAD"));
     assert!(!raw_log.contains("Video note storyboard"));
 }
+
+#[test]
+fn private_flow_triggered_by_timer_routes_approval_node_to_action_plugin() {
+    let rig = TestRig::new(920_000);
+    rig.runner.set_hook(|req| {
+        Ok(AgentRunResult {
+            session_id: "sess-timer".into(),
+            text: "Good morning secret!".into(),
+            structured: Value::Null,
+            chosen_branch: None,
+            turns_used: 1,
+            changed_files: Vec::new(),
+            read_foreign_text: false,
+            sent_outbound_write: false,
+            cwd: req.project_path.clone(),
+        })
+    });
+
+    let timer_trigger = Node {
+        id: NodeId::from("t1"),
+        title: "Daily timer".into(),
+        description: String::new(),
+        position: LayoutPoint::default(),
+        kind: NodeKind::Trigger(TriggerConfig {
+            plugin_id: "flux.timer".into(),
+            trigger_id: "cron".into(),
+            settings: json!({ "cron": "0 9 * * *" }),
+            filter_self: false,
+            stale_after_secs: 1800,
+            coalesce_key_path: None,
+            pause_policy: PausePolicy::QueueAndRun,
+            output_port: "out".into(),
+        }),
+    };
+    let approve = Node {
+        id: NodeId::from("ap"),
+        title: "Approve reply".into(),
+        description: String::new(),
+        position: LayoutPoint::default(),
+        kind: NodeKind::Approval(ApprovalConfig {
+            mode: ApprovalMode::RequireApproval,
+            title_template: "Morning draft".into(),
+            channel_template: "Telegram".into(),
+            // Empty target_template: Approval must inherit target & plugin_id from downstream send.
+            target_template: String::new(),
+            body_template: "{{last.text}}".into(),
+            allow_edit: true,
+        }),
+    };
+    let send_hidden = Node {
+        id: NodeId::from("send"),
+        title: "Send hidden".into(),
+        description: String::new(),
+        position: LayoutPoint::default(),
+        kind: NodeKind::PluginAction(PluginActionConfig {
+            plugin_id: "flux.fluxgram".into(),
+            tool_name: "send_message".into(),
+            arguments_template: json!({
+                "chat": "hidden:morning",
+                "text": "{{approved.text}}",
+            }),
+            write: true,
+            approval: ApprovalMode::RequireApproval,
+            target_template: Some("hidden:morning".into()),
+            target_arg_field: Some("chat".into()),
+            channel_template: None,
+            draft_field: Some("text".into()),
+            output_port: "done".into(),
+        }),
+    };
+
+    let mut flow = base_flow(
+        "timer-hidden",
+        FlowScope::Global,
+        vec![
+            timer_trigger,
+            agent_node(
+                "ag",
+                AgentSelection::Specific {
+                    agent_id: "claude".into(),
+                },
+                SandboxProfile::ReadOnly,
+                false,
+            ),
+            approve,
+            send_hidden,
+        ],
+        vec![
+            edge("e1", "t1", "out", "ag"),
+            edge("e2", "ag", "done", "ap"),
+            edge("e3", "ap", "approved", "send"),
+        ],
+    );
+    flow.private_targets = vec!["hidden:morning".into()];
+    flow.sync_private_targets();
+    assert!(flow.private);
+
+    let engine = rig.open_engine();
+    engine.save_flow(flow).unwrap();
+
+    let timer_event = TriggerEvent {
+        event_id: "flux.timer:cron:920000".into(),
+        plugin_id: "flux.timer".into(),
+        trigger_id: "cron".into(),
+        created_at_unix: 920_000,
+        source: EventSource::System,
+        is_self_echo: false,
+        origin_target: None,
+        label: "Daily 09:00".into(),
+        payload: json!({}),
+        scope: EventScope::Open,
+        attachments: Vec::new(),
+    };
+    let outcomes = engine.ingest_event(timer_event);
+    assert!(matches!(outcomes[0].1, IngestOutcome::Started(_)));
+
+    let snap = engine.snapshot();
+    assert!(snap.pending_approvals.is_empty());
+    assert_eq!(snap.private_approvals.len(), 1);
+    let approval = &snap.private_approvals[0];
+    assert!(approval.private);
+    assert_eq!(approval.plugin_id.as_deref(), Some("flux.fluxgram"));
+    assert_eq!(approval.target.as_deref(), Some("hidden:morning"));
+    assert_eq!(rig.notifier.count(), 0);
+}
+
+#[test]
+fn mixed_flow_keeps_hidden_approval_private_and_surfaces_regular_approval() {
+    let rig = TestRig::new(930_000);
+    rig.runner.set_hook(|req| {
+        Ok(AgentRunResult {
+            session_id: "sess-mixed".into(),
+            text: "Draft reply".into(),
+            structured: Value::Null,
+            chosen_branch: None,
+            turns_used: 1,
+            changed_files: Vec::new(),
+            read_foreign_text: false,
+            sent_outbound_write: false,
+            cwd: req.project_path.clone(),
+        })
+    });
+
+    let read_history = Node {
+        id: NodeId::from("read"),
+        title: "Read chat".into(),
+        description: String::new(),
+        position: LayoutPoint::default(),
+        kind: NodeKind::PluginAction(PluginActionConfig {
+            plugin_id: "flux.fluxgram".into(),
+            tool_name: "read_chat".into(),
+            arguments_template: json!({ "chat": "{{trigger.chat_id}}" }),
+            write: false,
+            approval: ApprovalMode::RequireApproval,
+            target_template: Some("{{trigger.chat_id}}".into()),
+            target_arg_field: Some("chat".into()),
+            channel_template: None,
+            draft_field: None,
+            output_port: "done".into(),
+        }),
+    };
+    let approve = Node {
+        id: NodeId::from("ap"),
+        title: "Approve".into(),
+        description: String::new(),
+        position: LayoutPoint::default(),
+        kind: NodeKind::Approval(ApprovalConfig {
+            mode: ApprovalMode::RequireApproval,
+            title_template: "Reply".into(),
+            channel_template: "Telegram".into(),
+            target_template: "{{trigger.chat_id}}".into(),
+            body_template: "{{last.text}}".into(),
+            allow_edit: true,
+        }),
+    };
+    let mut flow = base_flow(
+        "mixed-chats",
+        FlowScope::Global,
+        vec![
+            bound_tg_trigger("t1", &["hidden:x", "tg-regular"], PausePolicy::QueueAndRun),
+            read_history,
+            agent_node(
+                "ag",
+                AgentSelection::Specific {
+                    agent_id: "claude".into(),
+                },
+                SandboxProfile::ReadOnly,
+                false,
+            ),
+            approve,
+            send_tg_node("send", ApprovalMode::RequireApproval),
+        ],
+        vec![
+            edge("e1", "t1", "out", "read"),
+            edge("e2", "read", "done", "ag"),
+            edge("e3", "ag", "done", "ap"),
+            edge("e4", "ap", "approved", "send"),
+        ],
+    );
+    flow.private_targets = vec!["hidden:x".into()];
+    flow.sync_private_targets();
+    assert!(flow.private);
+
+    let engine = rig.open_engine();
+    engine.save_flow(flow).unwrap();
+
+    // 1. Regular chat event: run stays private at flow level, but approval for regular target
+    //    goes to Pulse/remote instead of being dropped by FluxGram.
+    let reg_outcomes = engine.ingest_event(scoped(
+        telegram_event("m-reg", 930_000, "tg-regular", "Hello from public chat"),
+        EventScope::Bound,
+    ));
+    let IngestOutcome::Started(reg_run) = &reg_outcomes[0].1 else {
+        panic!("expected Started for regular chat, got {reg_outcomes:?}");
+    };
+    assert!(engine.run_io(reg_run).unwrap().private);
+    let snap = engine.snapshot();
+    assert_eq!(snap.pending_approvals.len(), 1);
+    assert!(snap.private_approvals.is_empty());
+    assert_eq!(
+        snap.pending_approvals[0].target.as_deref(),
+        Some("tg-regular")
+    );
+    assert!(!snap.pending_approvals[0].private);
+
+    // 2. Hidden chat event: approval stays strictly private and routes to flux.fluxgram.
+    let priv_outcomes = engine.ingest_event(scoped(
+        telegram_event("m-priv", 930_001, "hidden:x", "Hello from hidden chat"),
+        EventScope::Private,
+    ));
+    assert!(matches!(priv_outcomes[0].1, IngestOutcome::Started(_)));
+    let snap = engine.snapshot();
+    assert_eq!(snap.pending_approvals.len(), 1);
+    assert_eq!(snap.private_approvals.len(), 1);
+    assert!(snap.private_approvals[0].private);
+    assert_eq!(
+        snap.private_approvals[0].target.as_deref(),
+        Some("hidden:x")
+    );
+    assert_eq!(
+        snap.private_approvals[0].plugin_id.as_deref(),
+        Some("flux.fluxgram")
+    );
+
+    // 3. Cross-target fail-closed: reading a hidden chat before sending to a regular chat keeps
+    //    the approval private so secret draft text never leaks to Pulse/remote.
+    let mut leak_flow = base_flow(
+        "read-hidden-send-regular",
+        FlowScope::Global,
+        vec![
+            Node {
+                id: NodeId::from("t1"),
+                title: "Timer".into(),
+                description: String::new(),
+                position: LayoutPoint::default(),
+                kind: NodeKind::Trigger(TriggerConfig {
+                    plugin_id: "flux.timer".into(),
+                    trigger_id: "cron".into(),
+                    settings: json!({ "cron": "0 10 * * *" }),
+                    filter_self: false,
+                    stale_after_secs: 1800,
+                    coalesce_key_path: None,
+                    pause_policy: PausePolicy::QueueAndRun,
+                    output_port: "out".into(),
+                }),
+            },
+            Node {
+                id: NodeId::from("read"),
+                title: "Read hidden".into(),
+                description: String::new(),
+                position: LayoutPoint::default(),
+                kind: NodeKind::PluginAction(PluginActionConfig {
+                    plugin_id: "flux.fluxgram".into(),
+                    tool_name: "read_chat".into(),
+                    arguments_template: json!({ "chat": "hidden:x" }),
+                    write: false,
+                    approval: ApprovalMode::RequireApproval,
+                    target_template: Some("hidden:x".into()),
+                    target_arg_field: Some("chat".into()),
+                    channel_template: None,
+                    draft_field: None,
+                    output_port: "done".into(),
+                }),
+            },
+            Node {
+                id: NodeId::from("send"),
+                title: "Send regular".into(),
+                description: String::new(),
+                position: LayoutPoint::default(),
+                kind: NodeKind::PluginAction(PluginActionConfig {
+                    plugin_id: "flux.fluxgram".into(),
+                    tool_name: "send_message".into(),
+                    arguments_template: json!({
+                        "chat": "tg-regular",
+                        "text": "summary",
+                    }),
+                    write: true,
+                    approval: ApprovalMode::RequireApproval,
+                    target_template: Some("tg-regular".into()),
+                    target_arg_field: Some("chat".into()),
+                    channel_template: None,
+                    draft_field: Some("text".into()),
+                    output_port: "done".into(),
+                }),
+            },
+        ],
+        vec![
+            edge("e1", "t1", "out", "read"),
+            edge("e2", "read", "done", "send"),
+        ],
+    );
+    leak_flow.private_targets = vec!["hidden:x".into()];
+    leak_flow.sync_private_targets();
+    engine.save_flow(leak_flow).unwrap();
+    let timer_ev = TriggerEvent {
+        event_id: "flux.timer:cron:930005".into(),
+        plugin_id: "flux.timer".into(),
+        trigger_id: "cron".into(),
+        created_at_unix: 930_005,
+        source: EventSource::System,
+        is_self_echo: false,
+        origin_target: None,
+        label: "Daily 10:00".into(),
+        payload: json!({}),
+        scope: EventScope::Open,
+        attachments: Vec::new(),
+    };
+    let leak_out = engine.ingest_event(timer_ev);
+    assert!(matches!(leak_out[0].1, IngestOutcome::Started(_)));
+    let snap = engine.snapshot();
+    // Still only 1 non-private approval (from step 1); the leak_flow approval stayed private.
+    assert_eq!(snap.pending_approvals.len(), 1);
+    assert_eq!(snap.private_approvals.len(), 2);
+}

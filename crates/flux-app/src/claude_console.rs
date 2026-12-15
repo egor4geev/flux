@@ -337,6 +337,17 @@ impl ClaudeConsole {
         cx.notify();
     }
 
+    /// Moves the console selection to a live session in "Now" when its editor tab becomes active,
+    /// matching how the project tree follows the active file.
+    pub fn select_live_session(&mut self, session: EntityId, cx: &mut Context<Self>) {
+        let rows = self.rows(cx);
+        let keys: Vec<RowKey> = rows.into_iter().map(|row| row.key).collect();
+        if let Some(next) = next_selected_for_live_session(self.selected.as_ref(), &keys, session) {
+            self.selected = Some(next);
+            cx.notify();
+        }
+    }
+
     // --- The rows ---
 
     /// Whether a session with `agent_id` passes the active agent filter chip.
@@ -3021,6 +3032,26 @@ fn session_id(item: &SessionRef, cx: &App) -> Option<String> {
     }
 }
 
+/// Returns the updated selection when a live session's editor tab becomes active, or `None` if
+/// the selection already points to it or the session is hidden by the active filter.
+fn next_selected_for_live_session(
+    current: Option<&RowKey>,
+    visible_rows: &[RowKey],
+    session: EntityId,
+) -> Option<RowKey> {
+    let target = RowKey {
+        section: Section::Now,
+        id: RowId::Live(session),
+    };
+    if current == Some(&target) {
+        return None;
+    }
+    visible_rows
+        .iter()
+        .any(|key| key == &target)
+        .then_some(target)
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -3068,5 +3099,34 @@ mod tests {
         assert!(matches_filter(&session, "session REDIS"));
         assert!(matches_filter(&session, "prompt"));
         assert!(!matches_filter(&session, "session postgres"));
+    }
+
+    #[test]
+    fn switching_chat_tab_moves_console_selection_when_visible() {
+        let s1 = EntityId::from(1u64);
+        let s2 = EntityId::from(2u64);
+        let k1 = RowKey {
+            section: Section::Now,
+            id: RowId::Live(s1),
+        };
+        let k2 = RowKey {
+            section: Section::Now,
+            id: RowId::Live(s2),
+        };
+        let visible = vec![k1.clone(), k2.clone()];
+
+        assert_eq!(
+            next_selected_for_live_session(Some(&k1), &visible, s2),
+            Some(k2.clone())
+        );
+        assert_eq!(
+            next_selected_for_live_session(Some(&k2), &visible, s2),
+            None
+        );
+        assert_eq!(
+            next_selected_for_live_session(Some(&k1), std::slice::from_ref(&k1), s2),
+            None,
+            "hidden by agent filter — do not select an invisible row"
+        );
     }
 }

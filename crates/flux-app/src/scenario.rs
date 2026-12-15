@@ -1162,6 +1162,53 @@ fn flows_step(cmd: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration
             println!("FLOWS {cmd} -> {created:?}");
             return STEP_PAUSE * 2;
         }
+        "create-private-telegram" => {
+            let created = window
+                .downcast::<crate::workspace::Workspace>()
+                .and_then(|win| {
+                    win.update(cx, |workspace, _, cx| {
+                        let view = workspace.flows_view_entity(cx);
+                        view.update(cx, |view, cx| {
+                            view.scenario_create_private_telegram(true, cx)
+                        })
+                    })
+                    .ok()
+                })
+                .flatten();
+            println!("FLOWS create-private-telegram -> {created:?}");
+            return STEP_PAUSE * 2;
+        }
+        "trigger-private-telegram" => {
+            let _ = cx.update(|cx| {
+                if let Some(model) = crate::flow_service::global(cx) {
+                    let event = flux_flow::TriggerEvent {
+                        scope: flux_flow::EventScope::Private,
+                        event_id: format!("scen-priv:{}", crate::flows_view::now_unix_secs()),
+                        plugin_id: "flux.fluxgram".into(),
+                        trigger_id: "mention".into(),
+                        created_at_unix: crate::flows_view::now_unix_secs(),
+                        source: flux_flow::EventSource::OtherPerson,
+                        is_self_echo: false,
+                        origin_target: Some("hidden:demo".into()),
+                        label: "Hidden chat".into(),
+                        payload: serde_json::json!({
+                            "chat": "hidden:demo",
+                            "chat_title": "Hidden chat",
+                            "chat_kind": "private chat",
+                            "message_id": "202",
+                            "sender": "Hidden",
+                            "text": "Private test message",
+                            "is_mention": true,
+                            "is_direct": true,
+                        }),
+                        attachments: Vec::new(),
+                    };
+                    model.read(cx).post_test_event(event);
+                }
+            });
+            println!("FLOWS trigger-private-telegram -> posted");
+            return STEP_PAUSE * 4;
+        }
         "trigger-telegram" => {
             let _ = cx.update(|cx| {
                 if let Some(model) = crate::flow_service::global(cx) {
@@ -1233,10 +1280,11 @@ fn flows_step(cmd: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration
                     let m = model.read(cx);
                     let s = m.snapshot();
                     format!(
-                        "ready={} flows={} approvals={} runs={} queue={} digest={} kill={}",
+                        "ready={} flows={} approvals={} private={} runs={} queue={} digest={} kill={}",
                         m.is_ready(),
                         s.flows.len(),
                         s.pending_approvals.len(),
+                        s.private_approvals.len(),
                         m.recent_runs().len(),
                         s.paused_queue.len(),
                         s.digest.len(),

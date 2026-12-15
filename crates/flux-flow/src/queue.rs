@@ -63,6 +63,9 @@ pub struct PausedCheckpoint {
     /// Temporary worktrees `(repo_root, worktree_path, cleanup_on_finish)` created earlier in this run.
     #[serde(default)]
     pub active_worktrees: Vec<(PathBuf, PathBuf, bool)>,
+    /// True once an executed step in this run read or wrote a target in `flow.private_targets`.
+    #[serde(default)]
+    pub touched_private_target: bool,
 }
 
 /// One coalesced entry (or mid-run checkpoint) waiting in the pause queue.

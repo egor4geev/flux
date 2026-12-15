@@ -51,7 +51,7 @@ use crate::flow_host::{
     parse_agent_output,
 };
 use crate::flow_templates::synthetic_event_for_flow;
-use crate::i18n::{tr, trf};
+use crate::i18n::{tr, trf, trn};
 use crate::notification_center::NotificationGroup;
 use crate::notifications::Notification;
 use crate::plugins::{PluginStore, PluginStoreEvent};
@@ -536,6 +536,11 @@ impl FlowsModel {
         self.ready = true;
         self.recent_runs = runs;
         self.apply_snapshot_and_subscriptions(snapshot, subs, cx);
+        // Replay pre-loaded pending approvals to any watcher (`flux.remote`) that subscribed
+        // before `FlowService` finished opening persisted state (watchers deduplicate by id).
+        for event in watcher_replay_events(&self.snapshot) {
+            plugin_auto::broadcast(event);
+        }
 
         let (mut_tx, mut mut_rx) = unbounded::<(u64, FlowMutation)>();
         let (res_tx, mut res_rx) = unbounded::<(
@@ -835,10 +840,15 @@ impl FlowsModel {
                         self.run_io_cache.pop_front();
                     }
                 }
-                // A private approval goes to its plugin only (`sync_private_approvals`).
-                if !dry_run && !approval.private {
-                    let item = to_plugin_approval(approval, &self.snapshot);
-                    plugin_auto::broadcast(AutomationEvent::Approval(item));
+                // Private approvals go to their owning plugin via `sync_private_approvals`;
+                // remote watchers only receive an anonymized reminder with no chat or draft text.
+                if !dry_run {
+                    if approval.private {
+                        plugin_auto::broadcast(AutomationEvent::Notice(private_approval_notice(1)));
+                    } else {
+                        let item = to_plugin_approval(approval, &self.snapshot);
+                        plugin_auto::broadcast(AutomationEvent::Approval(item));
+                    }
                 }
             }
             TraceEvent::ApprovalResolved {
@@ -1666,7 +1676,12 @@ impl FlowsModel {
                     }
                 }
             }
-            AutomationCall::Watch(_) => {}
+            AutomationCall::Watch(true) => {
+                for event in watcher_replay_events(&self.snapshot) {
+                    plugin_auto::send_to(plugin, event);
+                }
+            }
+            AutomationCall::Watch(false) => {}
             AutomationCall::Status => {
                 if let Some(reply) = reply {
                     let _ =
@@ -1889,7 +1904,10 @@ pub(crate) fn handle_plugin_call(
 }
 
 pub(crate) fn pending_approvals_count(cx: &App) -> usize {
-    global(cx).map_or(0, |m| m.read(cx).snapshot.pending_approvals.len())
+    global(cx).map_or(0, |m| {
+        let snap = &m.read(cx).snapshot;
+        snap.pending_approvals.len() + snap.private_approvals.len()
+    })
 }
 
 pub(crate) fn active_runs_count(cx: &App) -> usize {
@@ -2312,6 +2330,54 @@ fn to_plugin_approval(approval: &ApprovalSummary, snapshot: &EngineSnapshot) -> 
     }
 }
 
+/// Anonymized reminder sent to remote watchers (`flux.remote`) when one or more hidden-chat
+/// approvals are waiting: carries no draft text, chat title, handle, or flow id.
+///
+/// Uses `NoticeKind::Paused` so existing `Flux Remote` builds post it directly in «General»
+/// (`NoticeKind::ApprovalNeeded` is suppressed there to avoid duplicating interactive cards).
+fn private_approval_notice(count: usize) -> FlowNotice {
+    FlowNotice {
+        kind: PluginNoticeKind::Paused,
+        flow_id: None,
+        title: private_approval_title(count),
+        body: tr(
+            "Open the hidden chat in FluxGram after entering your passphrase to send or reject.",
+        )
+        .to_string(),
+        digest_id: None,
+    }
+}
+
+/// Shared localized title for anonymized hidden-chat approval indicators in Pulse and remote bot.
+pub(crate) fn private_approval_title(count: usize) -> String {
+    if count <= 1 {
+        tr("Approval waiting in a hidden chat").to_string()
+    } else {
+        trn(
+            count,
+            "{n} approval waiting in hidden chats",
+            "{n} approvals waiting in hidden chats",
+        )
+    }
+}
+
+/// Events replayed to an automation watcher when it attaches (`Watch(true)`) or when persisted
+/// approvals finish loading: every non-private approval card, plus a single anonymized reminder
+/// if any hidden-chat approvals are waiting.
+fn watcher_replay_events(snapshot: &EngineSnapshot) -> Vec<AutomationEvent> {
+    let mut events: Vec<AutomationEvent> = snapshot
+        .pending_approvals
+        .iter()
+        .map(|approval| AutomationEvent::Approval(to_plugin_approval(approval, snapshot)))
+        .collect();
+    if !snapshot.private_approvals.is_empty() {
+        events.push(AutomationEvent::Notice(private_approval_notice(
+            snapshot.private_approvals.len(),
+        )));
+    }
+    events
+}
+
 fn build_engine_status(snapshot: &EngineSnapshot) -> EngineStatus {
     let flows = snapshot
         .flows
@@ -2561,5 +2627,69 @@ mod tests {
         merge_private_targets(None, &mut fresh, vec!["hidden:b".into()]);
         assert_eq!(fresh.private_targets, ["hidden:b"]);
         assert!(fresh.private);
+    }
+
+    #[test]
+    fn watcher_replay_emits_pending_cards_and_masked_hidden_notice() {
+        let mut snap = FlowsModel::empty_snapshot();
+        snap.flows.push(flow(&["1:-100"], "{{trigger.chat}}"));
+        snap.pending_approvals.push(ApprovalSummary {
+            approval_id: "appr-open".into(),
+            run_id: RunId::new("run-1"),
+            flow_id: FlowId::from("f"),
+            node_id: NodeId::from("a"),
+            title: "Reply".into(),
+            channel: "Telegram".into(),
+            target: Some("1:-100".into()),
+            draft_text: "Public draft".into(),
+            allow_edit: true,
+            reason: "node".into(),
+            created_at_unix: 100,
+            expires_at_unix: None,
+            agent_id: None,
+            tainted: false,
+            private: false,
+            plugin_id: Some("flux.fluxgram".into()),
+        });
+        snap.private_approvals.push(ApprovalSummary {
+            approval_id: "appr-priv".into(),
+            run_id: RunId::new("run-2"),
+            flow_id: FlowId::from("secret-flow"),
+            node_id: NodeId::from("a"),
+            title: "Secret Sender".into(),
+            channel: "Telegram".into(),
+            target: Some("hidden:xyz".into()),
+            draft_text: "TOP_SECRET_DRAFT".into(),
+            allow_edit: false,
+            reason: "node".into(),
+            created_at_unix: 101,
+            expires_at_unix: None,
+            agent_id: None,
+            tainted: false,
+            private: true,
+            plugin_id: Some("flux.fluxgram".into()),
+        });
+
+        let events = watcher_replay_events(&snap);
+        assert_eq!(events.len(), 2);
+        match &events[0] {
+            AutomationEvent::Approval(item) => {
+                assert_eq!(item.id, "appr-open");
+                assert_eq!(item.draft_text, "Public draft");
+            }
+            other => panic!("expected regular approval first, got {other:?}"),
+        }
+        match &events[1] {
+            AutomationEvent::Notice(notice) => {
+                assert_eq!(notice.kind, PluginNoticeKind::Paused);
+                assert!(notice.flow_id.is_none());
+                assert!(notice.digest_id.is_none());
+                assert!(!notice.title.contains("Secret Sender"));
+                assert!(!notice.title.contains("TOP_SECRET_DRAFT"));
+                assert!(!notice.body.contains("hidden:xyz"));
+                assert!(!notice.body.contains("TOP_SECRET_DRAFT"));
+            }
+            other => panic!("expected masked notice second, got {other:?}"),
+        }
     }
 }
