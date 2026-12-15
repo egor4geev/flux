@@ -1068,6 +1068,56 @@ impl FlowsView {
         Some(id)
     }
 
+    /// Scenario helper: creates a Telegram responder bound to a synthetic hidden chat (`hidden:demo`)
+    /// so headless scenarios can verify private inspector hints and Pulse hidden-chat indicators.
+    #[cfg(feature = "scenario")]
+    pub fn scenario_create_private_telegram(
+        &mut self,
+        enable: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<FlowId> {
+        let model = flow_service::global(cx)?;
+        let existing: Vec<FlowId> = model
+            .read(cx)
+            .snapshot()
+            .flows
+            .iter()
+            .map(|f| f.id.clone())
+            .collect();
+        let agent_ids: Vec<String> = crate::agent_registry::enabled_factories(cx)
+            .into_iter()
+            .map(|f| f.descriptor().id.as_str().to_string())
+            .collect();
+        let mut flow = create_template_flow(
+            TemplateKind::TelegramResponder,
+            &existing,
+            self.project_root.clone(),
+            &agent_ids,
+        );
+        flow.enabled = enable;
+        for node in &mut flow.nodes {
+            if let NodeKind::Trigger(cfg) = &mut node.kind {
+                cfg.settings = serde_json::json!({ "filter": { "chat": "hidden:demo" } });
+            }
+        }
+        flow.private_targets = vec!["hidden:demo".into()];
+        flow.sync_private_targets();
+        let id = flow.id.clone();
+        self.selected_flow = Some(id.clone());
+        self.loaded_flow = None;
+        self.selected_node = None;
+        self.reset_canvas_selection();
+        self.inspector_open = false;
+        self.highlighted_run = None;
+        self.dirty = false;
+        self.autonomy_revoked_notice = false;
+        self.measured_heights.borrow_mut().clear();
+        self.needs_fit = true;
+        model.update(cx, |m, cx| m.save_flow(flow, cx));
+        cx.notify();
+        Some(id)
+    }
+
     /// Scenario helper: creates a blank workflow on the canvas.
     #[cfg(feature = "scenario")]
     pub fn scenario_create_blank(&mut self, cx: &mut Context<Self>) -> Option<FlowId> {
@@ -3317,7 +3367,7 @@ impl FlowsView {
         };
         let answer = Dialog::warning(tr("Enable Full Autonomy for this flow?"))
             .message(tr(
-                "Replies will be sent without asking for confirmation each time. Flux still enforces strict safety rules:",
+                "Replies across all approval and send blocks in this flow will be sent without asking for confirmation each time. Flux still enforces strict safety rules:",
             ))
             .point(
                 IconName::Shield,

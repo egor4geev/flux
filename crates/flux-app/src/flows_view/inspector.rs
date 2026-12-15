@@ -296,11 +296,16 @@ impl FlowsView {
             NodeKind::QuotaRouter(_) => body.child(self.render_quota_inspector(ui, cx)),
             NodeKind::Agent(_) => body.child(self.render_agent_inspector(flow, ui, cx)),
             NodeKind::Approval(_) => body
-                .child(self.render_approval_trust_section(autonomy_valid, ui, cx))
+                .child(self.render_approval_trust_section(flow.private, autonomy_valid, ui, cx))
                 .child(self.render_approval_fields_section(flow, ui, cx)),
             NodeKind::PluginAction(cfg) => body
                 .when(cfg.write, |b| {
-                    b.child(self.render_approval_trust_section(autonomy_valid, ui, cx))
+                    b.child(self.render_approval_trust_section(
+                        flow.private,
+                        autonomy_valid,
+                        ui,
+                        cx,
+                    ))
                 })
                 .children(self.render_action_target_section(flow, cfg, ui, cx))
                 .child(self.render_plugin_action_inspector(flow, cfg, ui, cx)),
@@ -2106,6 +2111,7 @@ impl FlowsView {
 
     fn render_approval_trust_section(
         &self,
+        flow_private: bool,
         autonomy_valid: bool,
         ui: UiColors,
         cx: &mut Context<Self>,
@@ -2117,6 +2123,15 @@ impl FlowsView {
             ui.warning
         } else {
             ui.success
+        };
+        let mode_hint = if !require_approval {
+            tr("Replies go directly to the triggering chat or task without a confirmation card.")
+        } else if flow_private {
+            tr(
+                "Hidden-chat drafts appear only inside that hidden chat in FluxGram after entering your passphrase. Pulse and the remote bot show only a masked reminder.",
+            )
+        } else {
+            tr("Drafts pause in the Pulse and remote bot until you click Send or Reject.")
         };
 
         insp_section(ui)
@@ -2159,11 +2174,7 @@ impl FlowsView {
                                         div()
                                             .text_size(px(theme::TEXT_XS))
                                             .text_color(ui.text_muted)
-                                            .child(if require_approval {
-                                                tr("Drafts pause in the Pulse and remote bot until you click Send or Reject.")
-                                            } else {
-                                                tr("Replies go directly to the triggering chat or task without a confirmation card.")
-                                            }),
+                                            .child(mode_hint),
                                     ),
                             )
                             .child(
@@ -2177,6 +2188,12 @@ impl FlowsView {
                                     }),
                                 ),
                             ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(theme::TEXT_XS))
+                            .text_color(ui.dim)
+                            .child(tr("Applies to all approval and send blocks in this flow.")),
                     )
                     .when(!require_approval || show_revoked_badge, |box_el| {
                         box_el.child(

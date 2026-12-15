@@ -1003,6 +1003,7 @@ impl FlowEngine {
             dry_run_options: options,
             cancel: Arc::new(AtomicBool::new(false)),
             private,
+            touched_private_target: false,
         };
 
         self.emit_trace(TraceEvent::RunStarted {
@@ -1211,6 +1212,7 @@ impl FlowEngine {
             dry_run_options: DryRunOptions::default(),
             cancel: Arc::clone(&cancel),
             private: pending.summary.private || flow.private,
+            touched_private_target: pending.touched_private_target,
         };
 
         // Respect concurrency cap & per-context exclusion even on approval resumption.
@@ -2416,6 +2418,7 @@ impl FlowEngine {
                     dry_run_options: DryRunOptions::default(),
                     cancel,
                     private: is_private_run(&flow, event),
+                    touched_private_target: cp.touched_private_target,
                 };
                 (exec, resume_nodes)
             }
@@ -2457,6 +2460,7 @@ impl FlowEngine {
                     dry_run_options: DryRunOptions::default(),
                     cancel,
                     private: is_private_run(&flow, event),
+                    touched_private_target: false,
                 };
                 (exec, vec![trigger_node_id.clone()])
             }
@@ -3483,14 +3487,16 @@ impl FlowEngine {
             render_str(&cfg.title_template, &ctx.variables)
         };
         let channel = render_str(&cfg.channel_template, &ctx.variables);
-        let target = {
+        let rendered_target = {
             let rendered = render_str(&cfg.target_template, &ctx.variables);
             if rendered.trim().is_empty() {
-                ctx.event.origin_target.clone()
+                None
             } else {
                 Some(rendered)
             }
         };
+        let (approval_plugin_id, target) =
+            self.resolve_approval_destination(ctx, node, rendered_target);
         let draft_text = render_str(&cfg.body_template, &ctx.variables);
         let input = json!({
             "title": title,
@@ -3503,7 +3509,7 @@ impl FlowEngine {
             &ctx.security,
             true,
             cfg.mode,
-            &ctx.event.plugin_id,
+            &approval_plugin_id,
             target.as_deref(),
             Some(&draft_text),
         ) {
@@ -3524,6 +3530,7 @@ impl FlowEngine {
             ApprovalDecision::RequireApproval { reason } => {
                 let now = self.host.clock.now_unix_secs();
                 let expires_at_unix = approval_expiry(&ctx.trigger_cfg.pause_policy, now);
+                let approval_private = is_private_approval(ctx, target.as_deref());
                 let summary = ApprovalSummary {
                     approval_id: self.next_id("appr"),
                     run_id: ctx.run_id.clone(),
@@ -3539,8 +3546,8 @@ impl FlowEngine {
                     expires_at_unix,
                     agent_id: ctx.selected_agent.as_ref().map(|a| a.as_str().to_string()),
                     tainted: ctx.security.tainted_by_foreign_text,
-                    private: ctx.private,
-                    plugin_id: Some(ctx.event.plugin_id.clone()),
+                    private: approval_private,
+                    plugin_id: Some(approval_plugin_id),
                 };
 
                 if ctx.dry_run {
@@ -3584,6 +3591,7 @@ impl FlowEngine {
                     pending_nodes: remaining_siblings.to_vec(),
                     resolved_project: ctx.resolved_project.clone(),
                     active_worktrees: ctx.active_worktrees.clone(),
+                    touched_private_target: ctx.touched_private_target,
                     resume_point: ApprovalResumePoint::ApprovalNode {
                         node_id: node.id.clone(),
                     },
@@ -3636,6 +3644,10 @@ impl FlowEngine {
             cfg.target_arg_field.as_deref(),
             template_target.as_deref(),
         );
+        let effective_target = verified_target.clone().or_else(|| template_target.clone());
+        if is_private_target(&ctx.flow, effective_target.as_deref()) {
+            ctx.touched_private_target = true;
+        }
 
         let channel = cfg
             .channel_template
@@ -3670,6 +3682,7 @@ impl FlowEngine {
             ApprovalDecision::RequireApproval { reason } => {
                 let now = self.host.clock.now_unix_secs();
                 let expires_at_unix = approval_expiry(&ctx.trigger_cfg.pause_policy, now);
+                let approval_private = is_private_approval(ctx, effective_target.as_deref());
                 let summary = ApprovalSummary {
                     approval_id: self.next_id("appr"),
                     run_id: ctx.run_id.clone(),
@@ -3677,7 +3690,7 @@ impl FlowEngine {
                     node_id: node.id.clone(),
                     title: node.title.clone(),
                     channel,
-                    target: verified_target.or(template_target),
+                    target: effective_target,
                     draft_text: draft_text.unwrap_or_else(|| rendered_args.to_string()),
                     allow_edit: cfg.draft_field.is_some(),
                     reason: reason.as_str().to_string(),
@@ -3685,7 +3698,7 @@ impl FlowEngine {
                     expires_at_unix,
                     agent_id: ctx.selected_agent.as_ref().map(|a| a.as_str().to_string()),
                     tainted: ctx.security.tainted_by_foreign_text,
-                    private: ctx.private,
+                    private: approval_private,
                     plugin_id: Some(cfg.plugin_id.clone()),
                 };
 
@@ -3722,6 +3735,7 @@ impl FlowEngine {
                     pending_nodes: remaining_siblings.to_vec(),
                     resolved_project: ctx.resolved_project.clone(),
                     active_worktrees: ctx.active_worktrees.clone(),
+                    touched_private_target: ctx.touched_private_target,
                     resume_point: ApprovalResumePoint::PluginActionNode {
                         node_id: node.id.clone(),
                         plugin_id: cfg.plugin_id.clone(),
@@ -4015,6 +4029,108 @@ impl FlowEngine {
                 }
             }
         }
+    }
+
+    /// Resolves `(plugin_id, target)` for an explicit `Approval` node.
+    ///
+    /// When the trigger comes from a different plugin than the outbound action (e.g. `flux.timer`
+    /// or `flux.yandex` triggering a reply into a hidden FluxGram chat), using `ctx.event.plugin_id`
+    /// would route a private approval to the trigger's plugin and lose the card. Instead, prefer
+    /// the downstream `PluginAction` reachable via the `"approved"` branch or the flow node that
+    /// explicitly binds `target`.
+    fn resolve_approval_destination(
+        &self,
+        ctx: &RunExecution,
+        node: &Node,
+        rendered_target: Option<String>,
+    ) -> (String, Option<String>) {
+        let mut target = rendered_target.or_else(|| ctx.event.origin_target.clone());
+
+        let mut downstream_write: Vec<(String, Option<String>)> = Vec::new();
+        let mut downstream_any: Vec<(String, Option<String>)> = Vec::new();
+        let mut visited: HashSet<NodeId> = HashSet::new();
+        let mut queue: VecDeque<NodeId> = VecDeque::new();
+        visited.insert(node.id.clone());
+        for edge in
+            ctx.flow.edges.iter().filter(|e| {
+                e.from == node.id && (e.from_port.is_empty() || e.from_port == "approved")
+            })
+        {
+            if visited.insert(edge.to.clone()) {
+                queue.push_back(edge.to.clone());
+            }
+        }
+        while let Some(nid) = queue.pop_front() {
+            if let Some(candidate) = ctx.flow.node(&nid) {
+                if let NodeKind::PluginAction(cfg) = &candidate.kind {
+                    let rendered_args = render_json(&cfg.arguments_template, &ctx.variables);
+                    let template_target = cfg
+                        .target_template
+                        .as_deref()
+                        .map(|t| render_str(t, &ctx.variables))
+                        .filter(|s| !s.trim().is_empty());
+                    let action_target = resolve_verified_action_target(
+                        &rendered_args,
+                        cfg.target_arg_field.as_deref(),
+                        template_target.as_deref(),
+                    )
+                    .or(template_target);
+                    let is_write = self
+                        .host
+                        .tools
+                        .is_write_tool(&cfg.plugin_id, &cfg.tool_name)
+                        .unwrap_or(cfg.write);
+                    let entry = (cfg.plugin_id.clone(), action_target);
+                    if is_write {
+                        downstream_write.push(entry.clone());
+                    }
+                    downstream_any.push(entry);
+                }
+                for edge in ctx.flow.edges.iter().filter(|e| e.from == nid) {
+                    if visited.insert(edge.to.clone()) {
+                        queue.push_back(edge.to.clone());
+                    }
+                }
+            }
+        }
+
+        let candidates = if !downstream_write.is_empty() {
+            &downstream_write
+        } else {
+            &downstream_any
+        };
+
+        if target.is_none() {
+            let mut distinct_targets: Vec<&str> = candidates
+                .iter()
+                .filter_map(|(_, t)| t.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+                .collect();
+            distinct_targets.sort_unstable();
+            distinct_targets.dedup();
+            if distinct_targets.len() == 1 {
+                target = Some(distinct_targets[0].to_string());
+            }
+        }
+
+        let plugin_id = target
+            .as_deref()
+            .and_then(|t| {
+                candidates
+                    .iter()
+                    .find(|(_, act_target)| act_target.as_deref() == Some(t))
+                    .map(|(pid, _)| pid.clone())
+                    .or_else(|| plugin_binding_target(&ctx.flow, t))
+            })
+            .or_else(|| {
+                let mut distinct_plugins: Vec<&str> =
+                    candidates.iter().map(|(pid, _)| pid.as_str()).collect();
+                distinct_plugins.sort_unstable();
+                distinct_plugins.dedup();
+                (distinct_plugins.len() == 1).then(|| distinct_plugins[0].to_string())
+            })
+            .unwrap_or_else(|| ctx.event.plugin_id.clone());
+
+        (plugin_id, target)
     }
 
     fn persist_pending_approval(
@@ -4472,6 +4588,8 @@ struct RunExecution {
     cancel: Arc<AtomicBool>,
     /// A private run (plugin API 0.9): its event is private or its flow is ([`is_private_run`]).
     private: bool,
+    /// True once an executed step in this run read or wrote a target in `flow.private_targets`.
+    touched_private_target: bool,
 }
 
 impl RunExecution {
@@ -4492,6 +4610,7 @@ impl RunExecution {
             has_prior_steps: self.has_prior_steps,
             resolved_project: self.resolved_project.clone(),
             active_worktrees: self.active_worktrees.clone(),
+            touched_private_target: self.touched_private_target,
         }
     }
 }
@@ -4641,6 +4760,75 @@ fn set_node_output(root: &mut Value, node_id: &NodeId, output: Value) {
 /// bound to a private target.
 fn is_private_run(flow: &Flow, event: &TriggerEvent) -> bool {
     flow.private || event.scope == EventScope::Private
+}
+
+/// Whether `target` is listed in `flow.private_targets`.
+fn is_private_target(flow: &Flow, target: Option<&str>) -> bool {
+    target
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .is_some_and(|t| flow.private_targets.iter().any(|p| p == t))
+}
+
+/// Whether an approval card produced during `ctx` for `target` must be kept private (routed only to
+/// its owning plugin, never shown with draft text in Pulse or remote watchers).
+///
+/// In a mixed flow that binds both a hidden chat (`flow.private_targets`) and a regular chat, a
+/// run triggered by the regular chat that never touched a private target produces a normal
+/// approval for the regular chat — preventing it from being dropped by FluxGram (`hidden:` only)
+/// while also hidden from Pulse.
+fn is_private_approval(ctx: &RunExecution, target: Option<&str>) -> bool {
+    if !ctx.private {
+        return false;
+    }
+    if ctx.event.scope == EventScope::Private || ctx.touched_private_target {
+        return true;
+    }
+    if ctx.flow.private_targets.is_empty() {
+        return true;
+    }
+    target.map(str::trim).is_none_or(|t| t.is_empty()) || is_private_target(&ctx.flow, target)
+}
+
+/// Returns the `plugin_id` of a `PluginAction` or `Trigger` node in `flow` that explicitly binds
+/// `target` (matching [`Flow::binds_target`]), preferring action nodes over triggers.
+fn plugin_binding_target(flow: &Flow, target: &str) -> Option<String> {
+    let target = target.trim();
+    if target.is_empty() {
+        return None;
+    }
+    for node in &flow.nodes {
+        if let NodeKind::PluginAction(cfg) = &node.kind
+            && cfg
+                .target_arg_field
+                .as_deref()
+                .and_then(|field| cfg.arguments_template.get(field))
+                .and_then(Value::as_str)
+                .is_some_and(|v| v.trim() == target)
+        {
+            return Some(cfg.plugin_id.clone());
+        }
+    }
+    for node in &flow.nodes {
+        if let NodeKind::Trigger(cfg) = &node.kind
+            && cfg
+                .settings
+                .get("filter")
+                .and_then(Value::as_object)
+                .is_some_and(|filter| {
+                    filter.values().any(|value| match value {
+                        Value::String(v) => v.trim() == target,
+                        Value::Array(values) => values
+                            .iter()
+                            .any(|v| v.as_str().is_some_and(|v| v.trim() == target)),
+                        _ => false,
+                    })
+                })
+        {
+            return Some(cfg.plugin_id.clone());
+        }
+    }
+    None
 }
 
 /// Whether a trigger's `settings.filter` names `target` explicitly: an entry whose value is the

@@ -1082,13 +1082,14 @@ impl FlowsView {
         if pulse_t <= 0.001 {
             return None;
         }
-        let (approvals, runs, queue, digest, keep_awake) = self
+        let (approvals, private_count, runs, queue, digest, keep_awake) = self
             .model(cx)
             .map(|m| {
                 let model = m.read(cx);
                 let s = model.snapshot();
                 (
                     s.pending_approvals.clone(),
+                    s.private_approvals.len(),
                     model.recent_runs().to_vec(),
                     s.paused_queue.clone(),
                     s.digest.clone(),
@@ -1101,6 +1102,7 @@ impl FlowsView {
         let left_edge = metrics.pulse_left();
         let right_edge = metrics.margin;
         let bottom_edge = metrics.margin;
+        let total_approvals = approvals.len() + private_count;
         let queue_total = queue.len() + digest.len();
         let pulse_w = metrics.pulse_width();
         let split_layout = pulse_w >= 760.0;
@@ -1157,7 +1159,7 @@ impl FlowsView {
                                     "pulse-tab-approvals",
                                     PulseTab::Approvals,
                                     tr("Approvals"),
-                                    approvals.len(),
+                                    total_approvals,
                                     ui.warning,
                                     tight_pulse,
                                     ui,
@@ -1220,10 +1222,10 @@ impl FlowsView {
                                     )
                                 }
                             })
-                            .when(!approvals.is_empty() && split_layout, |row| {
+                            .when(total_approvals > 0 && split_layout, |row| {
                                 row.child(ui::badge(
                                     trn(
-                                        approvals.len(),
+                                        total_approvals,
                                         "{n} awaiting approval",
                                         "{n} awaiting approval",
                                     ),
@@ -1259,8 +1261,16 @@ impl FlowsView {
             )
             // Body
             .child(if split_layout {
-                self.render_pulse_split_body(&runs, &approvals, &queue, &digest, ui, cx)
-                    .into_any_element()
+                self.render_pulse_split_body(
+                    &runs,
+                    &approvals,
+                    private_count,
+                    &queue,
+                    &digest,
+                    ui,
+                    cx,
+                )
+                .into_any_element()
             } else {
                 let active_tab = self.pulse_tab;
                 div()
@@ -1273,7 +1283,9 @@ impl FlowsView {
                     .flex_col()
                     .gap_2()
                     .map(|body| match active_tab {
-                        PulseTab::Approvals => self.render_approvals_list(body, &approvals, ui, cx),
+                        PulseTab::Approvals => {
+                            self.render_approvals_list(body, &approvals, private_count, ui, cx)
+                        }
                         PulseTab::Runs => self.render_runs_list(body, &runs, ui, cx),
                         PulseTab::Queue => {
                             self.render_queue_digest_list(body, &queue, &digest, ui, cx)
@@ -1289,15 +1301,18 @@ impl FlowsView {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn render_pulse_split_body(
         &self,
         runs: &[RunLogEntry],
         approvals: &[ApprovalSummary],
+        private_count: usize,
         queue: &[flux_flow::QueuedEvent],
         digest: &[flux_flow::DigestEntry],
         ui: UiColors,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let total_approvals = approvals.len() + private_count;
         let queue_total = queue.len() + digest.len();
         let right_view = self.pulse_right_view;
 
@@ -1378,7 +1393,7 @@ impl FlowsView {
                                         "pulse-right-approvals",
                                         PulseRightView::Approvals,
                                         tr("Approvals"),
-                                        approvals.len(),
+                                        total_approvals,
                                         ui.warning,
                                         right_view == PulseRightView::Approvals,
                                         ui,
@@ -1415,7 +1430,7 @@ impl FlowsView {
                             .gap_2();
                         match right_view {
                             PulseRightView::Approvals => {
-                                self.render_approvals_list(body, approvals, ui, cx)
+                                self.render_approvals_list(body, approvals, private_count, ui, cx)
                             }
                             PulseRightView::QueueDigest => {
                                 self.render_queue_digest_list(body, queue, digest, ui, cx)
@@ -1478,7 +1493,10 @@ impl FlowsView {
     ) -> impl IntoElement {
         let pending_count = self
             .model(cx)
-            .map(|m| m.read(cx).snapshot().pending_approvals.len())
+            .map(|m| {
+                let s = m.read(cx).snapshot();
+                s.pending_approvals.len() + s.private_approvals.len()
+            })
             .unwrap_or(0);
         let zoom_pct = format!("{}%", (self.camera.zoom * 100.0).round() as i32);
         let can_undo = self.can_undo();
@@ -2446,13 +2464,87 @@ impl FlowsView {
         if self.pulse_open || self.inspector_open {
             return None;
         }
-        let approval = self
-            .model(cx)?
-            .read(cx)
-            .snapshot()
-            .pending_approvals
-            .first()?
-            .clone();
+        let (regular, private_count) = {
+            let model = self.model(cx)?;
+            let snap = model.read(cx).snapshot();
+            (
+                snap.pending_approvals.first().cloned(),
+                snap.private_approvals.len(),
+            )
+        };
+        let Some(approval) = regular else {
+            if private_count == 0 {
+                return None;
+            }
+            return Some(
+                floating_bar(style, ui)
+                    .absolute()
+                    .right(px(metrics.margin.max(12.0)))
+                    .bottom(px(metrics.margin.max(12.0) + 46.0))
+                    .w(px((metrics.viewport_w * 0.42).clamp(240.0, 340.0)))
+                    .p_3()
+                    .border_color(UiColors::tint(ui.warning, 0.50))
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap_1p5()
+                            .child(
+                                icon(IconName::Hidden, ui.warning)
+                                    .size(px(13.))
+                                    .flex_none()
+                                    .mt(px(2.)),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(theme::TEXT_SM))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(ui.foreground)
+                                    .child(flow_service::private_approval_title(private_count)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .p_2()
+                            .rounded(px(RADIUS_SM))
+                            .bg(ui.input_background)
+                            .border_1()
+                            .border_color(ui.divider)
+                            .text_size(px(theme::TEXT_XS))
+                            .text_color(ui.text_muted)
+                            .child(tr(
+                                "Open the hidden chat in FluxGram after entering your passphrase to send or reject.",
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .child(
+                                div()
+                                    .id("toast-open-pulse-private")
+                                    .text_size(px(theme::TEXT_XS))
+                                    .text_color(ui.accent_text)
+                                    .cursor_pointer()
+                                    .hover(|s| s.underline())
+                                    .child(tr("Open Pulse"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.pulse_open = true;
+                                        this.pulse_tab = PulseTab::Approvals;
+                                        this.pulse_right_view = PulseRightView::Approvals;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .into_any_element(),
+            );
+        };
 
         let approve_id = approval.approval_id.clone();
         let reject_id = approval.approval_id.clone();
@@ -2603,10 +2695,11 @@ impl FlowsView {
         &self,
         container: gpui::Stateful<gpui::Div>,
         approvals: &[ApprovalSummary],
+        private_count: usize,
         ui: UiColors,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        if approvals.is_empty() {
+        if approvals.is_empty() && private_count == 0 {
             return container.child(
                 div()
                     .py_3()
@@ -2615,7 +2708,50 @@ impl FlowsView {
                     .child(tr("No drafts awaiting approval.")),
             );
         }
-        container.children(approvals.iter().map(|approval| {
+        container
+            .when(private_count > 0, |list| {
+                list.child(
+                    div()
+                        .p_2p5()
+                        .rounded(px(RADIUS_MD))
+                        .border_1()
+                        .border_color(UiColors::tint(ui.warning, 0.34))
+                        .bg(UiColors::tint(ui.warning, 0.06))
+                        .flex()
+                        .flex_col()
+                        .gap_1p5()
+                        .child(
+                            div()
+                                .flex()
+                                .items_start()
+                                .gap_1p5()
+                                .child(
+                                    icon(IconName::Hidden, ui.warning)
+                                        .size(px(13.))
+                                        .flex_none()
+                                        .mt(px(2.)),
+                                )
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_size(px(theme::TEXT_SM))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(ui.foreground)
+                                        .child(flow_service::private_approval_title(private_count)),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(theme::TEXT_XS))
+                                .text_color(ui.text_muted)
+                                .child(tr(
+                                    "Text and chat stay hidden here. Open the hidden chat in FluxGram after entering your passphrase to send or reject.",
+                                )),
+                        ),
+                )
+            })
+            .children(approvals.iter().map(|approval| {
             let id = approval.approval_id.clone();
             let approve_id = id.clone();
             let reject_id = id.clone();

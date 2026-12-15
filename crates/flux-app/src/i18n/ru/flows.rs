@@ -216,16 +216,24 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Черновики ждут в Пульте и боте до нажатия «Отправить» или «Отклонить».",
     ),
     (
+        "Hidden-chat drafts appear only inside that hidden chat in FluxGram after entering your passphrase. Pulse and the remote bot show only a masked reminder.",
+        "Черновики для скрытого чата появляются только внутри этого чата в FluxGram после ввода фразы. В Пульте и боте показывается только обезличенное напоминание.",
+    ),
+    (
         "Replies go directly to the triggering chat or task without a confirmation card.",
         "Ответы уходят сразу в исходный чат или задачу без карточки подтверждения.",
+    ),
+    (
+        "Applies to all approval and send blocks in this flow.",
+        "Действует на все блоки одобрения и отправки в этом сценарии.",
     ),
     (
         "Enable Full Autonomy for this flow?",
         "Включить полную автономность для этого сценария?",
     ),
     (
-        "Replies will be sent without asking for confirmation each time. Flux still enforces strict safety rules:",
-        "Ответы будут отправляться без подтверждения каждый раз. Flux сохраняет строгие правила безопасности:",
+        "Replies across all approval and send blocks in this flow will be sent without asking for confirmation each time. Flux still enforces strict safety rules:",
+        "Ответы на всех блоках одобрения и отправки в этом сценарии будут отправляться без подтверждения каждый раз. Flux сохраняет строгие правила безопасности:",
     ),
     (
         "Autonomous replies can only target the exact chat or task that triggered the flow.",
@@ -886,6 +894,20 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "A hidden chat works after the hidden chats phrase is entered in {0} — until you quit Flux.",
         "Скрытый чат работает после ввода фразы скрытых чатов во {0} — до выхода из Flux.",
     ),
+    // Hidden-chat approval reminders & inspector hints (0.8.1)
+    (
+        "Approval waiting in a hidden chat",
+        "Ожидает одобрения в скрытом чате",
+    ),
+    (
+        "Open the hidden chat in FluxGram after entering your passphrase to send or reject.",
+        "Откройте скрытый чат в FluxGram после ввода фразы, чтобы отправить или отклонить.",
+    ),
+    (
+        "Text and chat stay hidden here. Open the hidden chat in FluxGram after entering your passphrase to send or reject.",
+        "Текст и чат здесь скрыты. Откройте скрытый чат в FluxGram после ввода фразы, чтобы отправить или отклонить.",
+    ),
+    ("Open Pulse", "Открыть Пульт"),
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[
@@ -923,5 +945,14 @@ pub(super) const PLURALS: &[(&str, [&str; 3])] = &[
     (
         "{n} block selected",
         ["Выбран {n} блок", "Выбрано {n} блока", "Выбрано {n} блоков"],
+    ),
+    // Hidden-chat approval reminders (0.8.1)
+    (
+        "{n} approval waiting in hidden chats",
+        [
+            "{n} одобрение ждёт в скрытом чате",
+            "{n} одобрения ждут в скрытом чате",
+            "{n} одобрений ждут в скрытом чате",
+        ],
     ),
 ];

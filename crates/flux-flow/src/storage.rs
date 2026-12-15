@@ -73,6 +73,9 @@ pub struct PendingApproval {
     /// Temporary worktrees `(repo_root, worktree_path, cleanup_on_finish)` kept alive until terminal finish.
     #[serde(default)]
     pub active_worktrees: Vec<(PathBuf, PathBuf, bool)>,
+    /// True once an executed step in this run read or wrote a target in `flow.private_targets`.
+    #[serde(default)]
+    pub touched_private_target: bool,
     pub resume_point: ApprovalResumePoint,
 }
 
@@ -757,6 +760,7 @@ mod tests {
             pending_nodes: Vec::new(),
             resolved_project: None,
             active_worktrees: Vec::new(),
+            touched_private_target: false,
             resume_point: ApprovalResumePoint::ApprovalNode {
                 node_id: NodeId::from("n1"),
             },

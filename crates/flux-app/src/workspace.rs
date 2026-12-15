@@ -1894,6 +1894,8 @@ impl Workspace {
             let session = chat.read(cx).session().entity_id();
             self.claude
                 .update(cx, |store, cx| store.mark_seen(session, cx));
+            self.claude_console
+                .update(cx, |console, cx| console.select_live_session(session, cx));
         }
         self.sync_tabs_in_sight(cx);
         // Into view, gliding (`TabStrip::reveal`).
@@ -8214,8 +8216,16 @@ impl Workspace {
             self.console_open = true;
             self.claude.update(cx, |store, cx| store.refresh_saved(cx));
         }
-        self.claude_console
-            .update(cx, |console, cx| console.focus(window, cx));
+        let active_chat_session = match self.active_item() {
+            Some(TabItem::Claude(chat)) => Some(chat.read(cx).session().entity_id()),
+            _ => None,
+        };
+        self.claude_console.update(cx, |console, cx| {
+            if let Some(session) = active_chat_session {
+                console.select_live_session(session, cx);
+            }
+            console.focus(window, cx);
+        });
         cx.notify();
     }
 
