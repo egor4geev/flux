@@ -1,6 +1,6 @@
 # What's New in Flux 0.8: Automations — triggers, agents and actions on a visual canvas.
 version = "0.8.0"
-date = "2026-12-10"
+date = "2026-12-15"
 
 [[items]]
 icon = "flows"
