@@ -64,6 +64,12 @@ struct StateInner {
     last_padding: Option<Edges<Pixels>>,
     items: SumTree<ListItem>,
     logical_scroll_top: Option<ListOffset>,
+    /// Scroll top used by the latest prepaint, shifted on `splice` so wheel events
+    /// arriving between `splice` and the next paint never read a stale item index.
+    last_painted_scroll_top: Option<ListOffset>,
+    /// Bumped whenever the scroll anchor is programmatically changed or repainted,
+    /// resetting `accumulated_scroll_delta` in the active wheel handler.
+    scroll_base_version: u64,
     alignment: ListAlignment,
     overdraw: Pixels,
     reset: bool,
@@ -150,6 +156,7 @@ struct ItemLayout {
 pub struct ListPrepaintState {
     hitbox: Hitbox,
     layout: LayoutItemsResponse,
+    scroll_base_version: u64,
 }
 
 #[derive(Clone)]
@@ -160,15 +167,39 @@ enum ListItem {
     Measured {
         size: Size<Pixels>,
         focus_handle: Option<FocusHandle>,
+        /// Needs re-layout on the next pass while preserving `size` in the sum tree until then.
+        stale: bool,
     },
 }
 
 impl ListItem {
     fn size(&self) -> Option<Size<Pixels>> {
-        if let ListItem::Measured { size, .. } = self {
+        if let ListItem::Measured {
+            size, stale: false, ..
+        } = self
+        {
             Some(*size)
         } else {
             None
+        }
+    }
+
+    fn has_height(&self) -> bool {
+        matches!(self, ListItem::Measured { .. })
+    }
+
+    fn mark_stale(&self) -> Self {
+        match self {
+            ListItem::Unmeasured { focus_handle } => ListItem::Unmeasured {
+                focus_handle: focus_handle.clone(),
+            },
+            ListItem::Measured {
+                size, focus_handle, ..
+            } => ListItem::Measured {
+                size: *size,
+                focus_handle: focus_handle.clone(),
+                stale: true,
+            },
         }
     }
 
@@ -219,6 +250,8 @@ impl ListState {
             last_padding: None,
             items: SumTree::default(),
             logical_scroll_top: None,
+            last_painted_scroll_top: None,
+            scroll_base_version: 0,
             alignment,
             overdraw,
             scroll_handler: None,
@@ -247,6 +280,8 @@ impl ListState {
             state.reset = true;
             state.measuring_behavior.reset();
             state.logical_scroll_top = None;
+            state.last_painted_scroll_top = None;
+            state.scroll_base_version = state.scroll_base_version.wrapping_add(1);
             state.scrollbar_drag_start_height = None;
             state.items.summary().count
         };
@@ -263,6 +298,33 @@ impl ListState {
     /// by `count` new items that must be recalculated.
     pub fn splice(&self, old_range: Range<usize>, count: usize) {
         self.splice_focusable(old_range, (0..count).map(|_| None))
+    }
+
+    /// Marks the items in `range` as needing re-layout on the next frame while keeping
+    /// their previously measured heights in the sum tree until then and leaving the scroll
+    /// position untouched.
+    pub fn invalidate(&self, range: Range<usize>) {
+        if range.is_empty() {
+            return;
+        }
+        let state = &mut *self.0.borrow_mut();
+        let count = state.items.summary().count;
+        let start = range.start.min(count);
+        let end = range.end.min(count);
+        if start >= end {
+            return;
+        }
+        let mut cursor = state.items.cursor::<Count>(());
+        let mut new_items = cursor.slice(&Count(start), Bias::Right);
+        for _ in start..end {
+            if let Some(item) = cursor.item() {
+                new_items.push(item.mark_stale(), ());
+            }
+            cursor.next();
+        }
+        new_items.append(cursor.suffix(), ());
+        drop(cursor);
+        state.items = new_items;
     }
 
     /// Register with the list state that the items in `old_range` have been replaced
@@ -300,6 +362,19 @@ impl ListState {
             if old_range.contains(item_ix) {
                 *item_ix = old_range.start;
                 *offset_in_item = px(0.);
+            } else if old_range.end <= *item_ix {
+                *item_ix = *item_ix - (old_range.end - old_range.start) + spliced_count;
+            }
+        }
+        if let Some(ListOffset {
+            item_ix,
+            offset_in_item,
+        }) = state.last_painted_scroll_top.as_mut()
+        {
+            if old_range.contains(item_ix) {
+                *item_ix = old_range.start;
+                *offset_in_item = px(0.);
+                state.scroll_base_version = state.scroll_base_version.wrapping_add(1);
             } else if old_range.end <= *item_ix {
                 *item_ix = *item_ix - (old_range.end - old_range.start) + spliced_count;
             }
@@ -342,6 +417,8 @@ impl ListState {
             item_ix: cursor.start().count,
             offset_in_item: new_pixel_offset - cursor.start().height,
         });
+        state.last_painted_scroll_top = state.logical_scroll_top;
+        state.scroll_base_version = state.scroll_base_version.wrapping_add(1);
     }
 
     /// Scroll the list to the given offset
@@ -354,6 +431,8 @@ impl ListState {
         }
 
         state.logical_scroll_top = Some(scroll_top);
+        state.last_painted_scroll_top = (scroll_top.item_ix < item_count).then_some(scroll_top);
+        state.scroll_base_version = state.scroll_base_version.wrapping_add(1);
     }
 
     /// Scroll the list to the given item, such that the item is fully visible.
@@ -386,6 +465,8 @@ impl ListState {
         }
 
         state.logical_scroll_top = Some(scroll_top);
+        state.last_painted_scroll_top = Some(scroll_top);
+        state.scroll_base_version = state.scroll_base_version.wrapping_add(1);
     }
 
     /// Get the bounds for the given item in window coordinates, if it's
@@ -486,7 +567,7 @@ impl StateInner {
 
     fn scroll(
         &mut self,
-        scroll_top: &ListOffset,
+        scroll_top: Option<ListOffset>,
         height: Pixels,
         delta: Point<Pixels>,
         current_view: EntityId,
@@ -502,11 +583,19 @@ impl StateInner {
         let padding = self.last_padding.unwrap_or_default();
         let scroll_max =
             (self.items.summary().height + padding.top + padding.bottom - height).max(px(0.));
-        let new_scroll_top = (self.scroll_top(scroll_top) - delta.y)
-            .max(px(0.))
-            .min(scroll_max);
+        let base_scroll_top = match scroll_top {
+            Some(offset) => self.scroll_top(&offset),
+            None if self.alignment == ListAlignment::Bottom => scroll_max,
+            None => px(0.),
+        };
+        let new_scroll_top = (base_scroll_top - delta.y).max(px(0.)).min(scroll_max);
 
-        if self.alignment == ListAlignment::Bottom && new_scroll_top == scroll_max {
+        // Only pin to the bottom sentinel when the last item has actually been measured;
+        // otherwise `scroll_max` is merely the end of trailing overdraw and pinning would
+        // skip all unmeasured items below it.
+        let last_measured = self.items.last().is_some_and(ListItem::has_height);
+        if self.alignment == ListAlignment::Bottom && last_measured && new_scroll_top == scroll_max
+        {
             self.logical_scroll_top = None;
         } else {
             let (start, ..) =
@@ -521,7 +610,8 @@ impl StateInner {
         }
 
         if self.scroll_handler.is_some() {
-            let visible_range = self.visible_range(height, scroll_top);
+            let current_top = self.logical_scroll_top();
+            let visible_range = self.visible_range(height, &current_top);
             self.scroll_handler.as_mut().unwrap()(
                 &ListScrollEvent {
                     visible_range,
@@ -595,6 +685,7 @@ impl StateInner {
             measured_items.push(ListItem::Measured {
                 size,
                 focus_handle: item.focus_handle(),
+                stale: false,
             });
         }
 
@@ -662,6 +753,7 @@ impl StateInner {
             measured_items.push_back(ListItem::Measured {
                 size,
                 focus_handle: item.focus_handle(),
+                stale: false,
             });
         }
         rendered_height += padding.bottom;
@@ -683,6 +775,7 @@ impl StateInner {
                     measured_items.push_front(ListItem::Measured {
                         size: element_size,
                         focus_handle,
+                        stale: false,
                     });
                     item_layouts.push_front(ItemLayout {
                         index: item_index,
@@ -722,17 +815,16 @@ impl StateInner {
         while leading_overdraw < self.overdraw {
             cursor.prev();
             if let Some(item) = cursor.item() {
-                let size = if let ListItem::Measured { size, .. } = item {
-                    *size
-                } else {
+                let size = item.size().unwrap_or_else(|| {
                     let mut element = render_item(cursor.start().0, window, cx);
                     element.layout_as_root(available_item_space, window, cx)
-                };
+                });
 
                 leading_overdraw += size.height;
                 measured_items.push_front(ListItem::Measured {
                     size,
                     focus_handle: item.focus_handle(),
+                    stale: false,
                 });
             } else {
                 break;
@@ -897,6 +989,8 @@ impl StateInner {
                 offset_in_item,
             });
         }
+        self.last_painted_scroll_top = self.logical_scroll_top;
+        self.scroll_base_version = self.scroll_base_version.wrapping_add(1);
     }
 }
 
@@ -1022,17 +1116,13 @@ impl Element for List {
 
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
 
-        // If the width of the list has changed, invalidate all cached item heights
+        // If the width of the list has changed, mark cached heights stale so items are
+        // re-measured as they come into view while preserving estimated heights off-screen.
         if state
             .last_layout_bounds
             .is_none_or(|last_bounds| last_bounds.size.width != bounds.size.width)
         {
-            let new_items = SumTree::from_iter(
-                state.items.iter().map(|item| ListItem::Unmeasured {
-                    focus_handle: item.focus_handle(),
-                }),
-                (),
-            );
+            let new_items = SumTree::from_iter(state.items.iter().map(ListItem::mark_stale), ());
 
             state.items = new_items;
         }
@@ -1053,7 +1143,14 @@ impl Element for List {
 
         state.last_layout_bounds = Some(bounds);
         state.last_padding = Some(padding);
-        ListPrepaintState { hitbox, layout }
+        state.last_painted_scroll_top = Some(layout.scroll_top);
+        state.scroll_base_version = state.scroll_base_version.wrapping_add(1);
+        let scroll_base_version = state.scroll_base_version;
+        ListPrepaintState {
+            hitbox,
+            layout,
+            scroll_base_version,
+        }
     }
 
     fn paint(
@@ -1075,15 +1172,21 @@ impl Element for List {
 
         let list_state = self.state.clone();
         let height = bounds.size.height;
-        let scroll_top = prepaint.layout.scroll_top;
         let hitbox_id = prepaint.hitbox.id;
         let mut accumulated_scroll_delta = ScrollDelta::default();
+        let mut last_base_version = prepaint.scroll_base_version;
         window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble && hitbox_id.should_handle_scroll(window) {
+                let mut state = list_state.0.borrow_mut();
+                if state.scroll_base_version != last_base_version {
+                    accumulated_scroll_delta = ScrollDelta::default();
+                    last_base_version = state.scroll_base_version;
+                }
                 accumulated_scroll_delta = accumulated_scroll_delta.coalesce(event.delta);
                 let pixel_delta = accumulated_scroll_delta.pixel_delta(px(20.));
-                list_state.0.borrow_mut().scroll(
-                    &scroll_top,
+                let scroll_top = state.last_painted_scroll_top;
+                state.scroll(
+                    scroll_top,
                     height,
                     pixel_delta,
                     current_view,
@@ -1283,5 +1386,136 @@ mod test {
         let offset = state.logical_scroll_top();
         assert_eq!(offset.item_ix, 0);
         assert_eq!(offset.offset_in_item, px(0.));
+    }
+
+    #[gpui::test]
+    fn test_invalidate_preserves_height_during_scroll_before_paint(cx: &mut TestAppContext) {
+        use crate::{
+            AppContext, Context, Element, IntoElement, ListOffset, ListState, Render, Styled,
+            Window, div, list, point, px, size,
+        };
+
+        let cx = cx.add_empty_window();
+        let state = ListState::new(10, crate::ListAlignment::Bottom, px(400.));
+
+        struct TestView(ListState);
+        impl Render for TestView {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                list(self.0.clone(), |_, _, _| {
+                    div().h(px(360.)).w_full().into_any()
+                })
+                .w_full()
+                .h_full()
+            }
+        }
+
+        // Scroll to the middle of item 5 (height 360px), paint.
+        state.scroll_to(ListOffset {
+            item_ix: 5,
+            offset_in_item: px(180.),
+        });
+        cx.draw(point(px(0.), px(0.)), size(px(400.), px(600.)), |_, cx| {
+            cx.new(|_| TestView(state.clone()))
+        });
+
+        // Invalidate item 5 (e.g. a message updated in place) and immediately receive a tiny wheel
+        // event before the next paint: it must not skip item 5 by 360px.
+        state.invalidate(5..6);
+        cx.simulate_event(ScrollWheelEvent {
+            position: point(px(10.), px(10.)),
+            delta: ScrollDelta::Pixels(point(px(0.), px(-10.))),
+            ..Default::default()
+        });
+
+        let offset = state.logical_scroll_top();
+        assert_eq!(offset.item_ix, 5);
+        assert_eq!(offset.offset_in_item, px(190.));
+    }
+
+    #[gpui::test]
+    fn test_splice_above_keeps_wheel_anchor_before_paint(cx: &mut TestAppContext) {
+        use crate::{
+            AppContext, Context, Element, IntoElement, ListOffset, ListState, Render, Styled,
+            Window, div, list, point, px, size,
+        };
+
+        let cx = cx.add_empty_window();
+        let state = ListState::new(10, crate::ListAlignment::Bottom, px(400.));
+
+        struct TestView(ListState);
+        impl Render for TestView {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                list(self.0.clone(), |_, _, _| {
+                    div().h(px(100.)).w_full().into_any()
+                })
+                .w_full()
+                .h_full()
+            }
+        }
+
+        state.scroll_to(ListOffset {
+            item_ix: 2,
+            offset_in_item: px(30.),
+        });
+        cx.draw(point(px(0.), px(0.)), size(px(400.), px(300.)), |_, cx| {
+            cx.new(|_| TestView(state.clone()))
+        });
+
+        // Prepend 5 older items before the next paint, then receive a small scroll down.
+        state.splice(0..0, 5);
+        cx.simulate_event(ScrollWheelEvent {
+            position: point(px(10.), px(10.)),
+            delta: ScrollDelta::Pixels(point(px(0.), px(-10.))),
+            ..Default::default()
+        });
+
+        let offset = state.logical_scroll_top();
+        assert_eq!(offset.item_ix, 7);
+        assert_eq!(offset.offset_in_item, px(40.));
+    }
+
+    #[gpui::test]
+    fn test_bottom_scroll_does_not_skip_unmeasured_trailing_items(cx: &mut TestAppContext) {
+        use crate::{
+            AppContext, Context, Element, IntoElement, ListOffset, ListState, Render, Styled,
+            Window, div, list, point, px, size,
+        };
+
+        let cx = cx.add_empty_window();
+        // 50 items of 100px each, small overdraw so items near the end stay unmeasured.
+        let state = ListState::new(50, crate::ListAlignment::Bottom, px(100.));
+
+        struct TestView(ListState);
+        impl Render for TestView {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                list(self.0.clone(), |_, _, _| {
+                    div().h(px(100.)).w_full().into_any()
+                })
+                .w_full()
+                .h_full()
+            }
+        }
+
+        state.scroll_to(ListOffset {
+            item_ix: 0,
+            offset_in_item: px(0.),
+        });
+        cx.draw(point(px(0.), px(0.)), size(px(400.), px(200.)), |_, cx| {
+            cx.new(|_| TestView(state.clone()))
+        });
+
+        // Fast downward scroll past the measured overdraw must NOT jump to item 50.
+        cx.simulate_event(ScrollWheelEvent {
+            position: point(px(10.), px(10.)),
+            delta: ScrollDelta::Pixels(point(px(0.), px(-5000.))),
+            ..Default::default()
+        });
+
+        let offset = state.logical_scroll_top();
+        assert!(
+            offset.item_ix < 10,
+            "expected to stay within measured region, jumped to {}",
+            offset.item_ix
+        );
     }
 }

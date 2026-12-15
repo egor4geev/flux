@@ -224,8 +224,11 @@ const FILE_ICON: f32 = 38.;
 const CHIP_THUMBNAIL: f32 = 18.;
 /// The files the field shows as pictures: a chip with a thumbnail.
 const PICTURE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "webp", "gif"];
-/// About a screen is laid out above and below what is seen: scrolling into it asks for more.
-const OVERDRAW: f32 = 1000.;
+/// Two tall screens are laid out above and below what is seen so fast scrolling past photos and
+/// videos never hits unmeasured zero-height items.
+const OVERDRAW: f32 = 2000.;
+/// Ask for older / newer history this many items before the edge becomes visible.
+const LOAD_AHEAD: usize = 8;
 /// `visible` goes out at most this often while scrolling.
 const VISIBLE_EVERY: Duration = Duration::from_millis(200);
 /// `draft-changed` goes out this long after the typing stops.
@@ -282,12 +285,19 @@ struct Code {
 }
 
 /// Local transcript overlay kept per message id (API 0.10).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct TranscriptOverlay {
     state: TranscriptState,
     text: Option<String>,
     action: String,
     collapsed: bool,
+}
+
+impl TranscriptOverlay {
+    /// Whether this overlay adds an expanded transcript block below the voice/video control.
+    fn expands_layout(&self) -> bool {
+        self.state == TranscriptState::Ready && !self.collapsed
+    }
 }
 
 pub struct Conversation {
@@ -371,6 +381,8 @@ pub struct Conversation {
     send_bounds: Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     /// Transcript overlays for voice and round-video messages by message id (API 0.10).
     transcripts: HashMap<String, TranscriptOverlay>,
+    /// Last column width used to lay out items: a change from the first-frame default remeasures.
+    last_column: f32,
     focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -447,6 +459,7 @@ impl Conversation {
             reacting: None,
             send_bounds: Rc::default(),
             transcripts: HashMap::new(),
+            last_column: COLUMN_WIDTH - 2. * COLUMN_PADDING,
             title: None,
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
@@ -528,9 +541,11 @@ impl Conversation {
         if items.is_empty() {
             return;
         }
-        let mut touched = Vec::with_capacity(items.len());
+        let mut changed = false;
+        let mut remeasure = Vec::new();
         for item in items {
-            let collapsed = match self.transcripts.get(&item.message) {
+            let prev = self.transcripts.get(&item.message);
+            let collapsed = match prev {
                 Some(prev)
                     if prev.state == TranscriptState::Ready
                         && item.state == TranscriptState::Ready =>
@@ -539,32 +554,42 @@ impl Conversation {
                 }
                 _ => false,
             };
-            touched.push(item.message.clone());
-            self.transcripts.insert(
-                item.message,
-                TranscriptOverlay {
-                    state: item.state,
-                    text: item.text,
-                    action: item.action,
-                    collapsed,
-                },
-            );
+            let next = TranscriptOverlay {
+                state: item.state,
+                text: item.text,
+                action: item.action,
+                collapsed,
+            };
+            if prev == Some(&next) {
+                continue;
+            }
+            let layout_changed =
+                prev.is_some_and(TranscriptOverlay::expands_layout) || next.expands_layout();
+            if layout_changed {
+                remeasure.push(item.message.clone());
+            }
+            self.transcripts.insert(item.message, next);
+            changed = true;
         }
-        for id in &touched {
+        for id in &remeasure {
             if let Some(ix) = self.position(id) {
                 self.remeasure(ix);
             }
         }
-        cx.notify();
+        if changed {
+            cx.notify();
+        }
     }
 
     /// Removes transcript overlays for the given message ids (API 0.10).
     pub fn clear_transcripts(&mut self, messages: &[String], cx: &mut Context<Self>) {
         let mut any = false;
         for id in messages {
-            if self.transcripts.remove(id).is_some() {
+            if let Some(removed) = self.transcripts.remove(id) {
                 any = true;
-                if let Some(ix) = self.position(id) {
+                if removed.expands_layout()
+                    && let Some(ix) = self.position(id)
+                {
                     self.remeasure(ix);
                 }
             }
@@ -752,10 +777,14 @@ impl Conversation {
                 self.selection = None;
             }
             if old.order == message.order {
+                let same_layout = layout_same(old, &message);
+                let code_changed = code_parts_changed(old, &message);
                 let ix = self.position(&id);
-                self.code.retain(|(owner, _), _| *owner != id);
+                if code_changed {
+                    self.code.retain(|(owner, _), _| *owner != id);
+                }
                 self.messages.insert(id, message);
-                if let Some(ix) = ix {
+                if !same_layout && let Some(ix) = ix {
                     self.remeasure(ix);
                 }
                 return;
@@ -808,26 +837,16 @@ impl Conversation {
         }
     }
 
-    /// Lays every message out again (the column changed: selecting messages); the scroll stays
-    /// where it is.
+    /// Lays every message out again (the column changed: selecting messages, initial viewport
+    /// width); cached heights stay as estimates until re-measured so scrolling never jumps.
     fn remeasure_all(&self) {
-        let top = self.list.logical_scroll_top();
-        let count = self.list.item_count();
-        self.list.splice(0..count, count);
-        if top.item_ix < count {
-            self.list.scroll_to(top);
-        }
+        self.list.invalidate(0..self.list.item_count());
     }
 
-    /// Lays a message out again; the scroll stays where it is (gpui would move a splice at the
-    /// top of the screen to the item's start).
+    /// Lays a message out again on the next frame while keeping its cached height in the list
+    /// until then so scrolling never skips past it or jumps.
     fn remeasure(&self, ix: usize) {
-        let top = self.list.logical_scroll_top();
-        let at_bottom = top.item_ix >= self.list.item_count();
-        self.list.splice(ix..ix + 1, 1);
-        if !at_bottom {
-            self.list.scroll_to(top);
-        }
+        self.list.invalidate(ix..ix + 1);
     }
 
     /// Scrolls to a message and marks it for a moment.
@@ -851,7 +870,7 @@ impl Conversation {
     /// After the feed is laid out: the messages on screen go to the plugin (coalesced), and an
     /// end in sight asks for more history.
     fn observe_sight(&mut self, cx: &mut Context<Self>) {
-        let (first, last, top, bottom) = {
+        let (viewport_width, first, last, top, bottom) = {
             let sight = self.sight.borrow();
             let Some(viewport) = sight.viewport else {
                 return;
@@ -863,18 +882,32 @@ impl Conversation {
             let last = seen.map(|(ix, _)| *ix).max();
             let top = sight.drawn.iter().map(|(ix, _)| *ix).min();
             let bottom = sight.drawn.iter().map(|(ix, _)| *ix).max();
-            (first, last, top, bottom)
+            (f32::from(viewport.size.width), first, last, top, bottom)
         };
+        if viewport_width > 0. {
+            let column = (viewport_width.min(COLUMN_WIDTH) - 2. * COLUMN_PADDING).max(120.);
+            if (column - self.last_column).abs() > 0.5 {
+                self.last_column = column;
+                self.remeasure_all();
+                cx.notify();
+            }
+        }
         let count = self.order.len();
         if count == 0 {
             return;
         }
-        // An end within the drawn screen around what is seen.
-        if top == Some(0) && self.older == History::More && !self.asked_older {
+        // Ask for more history before the user hits the edge so new pages splice off-screen.
+        if top.is_some_and(|top| top <= LOAD_AHEAD)
+            && self.older == History::More
+            && !self.asked_older
+        {
             self.asked_older = true;
             self.emit(UiEvent::LoadOlder, cx);
         }
-        if bottom == Some(count - 1) && self.newer == History::More && !self.asked_newer {
+        if bottom.is_some_and(|bottom| bottom + LOAD_AHEAD + 1 >= count)
+            && self.newer == History::More
+            && !self.asked_newer
+        {
             self.asked_newer = true;
             self.emit(UiEvent::LoadNewer, cx);
         }
@@ -2099,6 +2132,7 @@ impl Conversation {
             content.push(self.render_quote(&id, quote, ui, cx));
         }
         let mut parts = message.parts.iter().enumerate().peekable();
+        let mut attached_transcript_button = false;
         while let Some((index, part)) = parts.next() {
             let element = match part {
                 MessagePart::Text(spans) => self.render_rich(&id, index, spans, select, ui, cx),
@@ -2146,11 +2180,26 @@ impl Conversation {
                 }
                 MessagePart::Voice(spec) => {
                     let outgoing = message.outgoing;
+                    let button = if !attached_transcript_button {
+                        let rendered = self.render_transcript_button(&id, false, ui, cx);
+                        attached_transcript_button = rendered.is_some();
+                        rendered
+                    } else {
+                        None
+                    };
                     self.media
-                        .render_voice(&id, index, spec, outgoing, inner, window, cx)
+                        .render_voice(&id, index, spec, outgoing, inner, button, window, cx)
                 }
                 MessagePart::Video(spec) => {
-                    self.media.render_video(&id, index, spec, inner, window, cx)
+                    let button = if spec.kind == VideoKind::Round && !attached_transcript_button {
+                        let rendered = self.render_transcript_button(&id, true, ui, cx);
+                        attached_transcript_button = rendered.is_some();
+                        rendered
+                    } else {
+                        None
+                    };
+                    self.media
+                        .render_video(&id, index, spec, inner, button, window, cx)
                 }
                 MessagePart::File(file) => self.render_file(&id, index, file, ui, cx),
                 MessagePart::Link(preview) => {
@@ -2203,7 +2252,18 @@ impl Conversation {
             )
         };
         let transcript_inside = (!sticker_only)
-            .then(|| self.render_transcript(&id, false, inner, background, border, ui, cx))
+            .then(|| {
+                self.render_transcript(
+                    &id,
+                    false,
+                    !attached_transcript_button,
+                    inner,
+                    background,
+                    border,
+                    ui,
+                    cx,
+                )
+            })
             .flatten();
         if let Some(transcript) = transcript_inside {
             content.push(transcript);
@@ -2212,7 +2272,18 @@ impl Conversation {
             content.push(self.render_reaction_chips(message, ui, cx));
         }
         let transcript_below = sticker_only
-            .then(|| self.render_transcript(&id, true, inner.min(280.), background, border, ui, cx))
+            .then(|| {
+                self.render_transcript(
+                    &id,
+                    true,
+                    !attached_transcript_button,
+                    inner.min(280.),
+                    background,
+                    border,
+                    ui,
+                    cx,
+                )
+            })
             .flatten();
         let meta = render_meta(message, sticker_only, ui);
         let tail = look.last_of_run;
@@ -2330,12 +2401,171 @@ impl Conversation {
         }
     }
 
-    /// Renders the voice / round-video transcript button or collapsible text block (API 0.10).
+    /// Renders the compact `→A` / `⌃` icon button tucked beside a voice waveform or at the corner
+    /// of a round video message (API 0.10).
+    fn render_transcript_button(
+        &self,
+        id: &str,
+        floating: bool,
+        ui: UiColors,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let entry = self.transcripts.get(id)?;
+        let (glyph, fg, bg, hover_bg, border_color, tooltip, clickable) = match entry.state {
+            TranscriptState::Idle => (
+                IconName::Transcribe,
+                ui.accent_text,
+                if floating {
+                    ui.elevated
+                } else {
+                    UiColors::tint(ui.accent, 0.14)
+                },
+                if floating {
+                    ui.hover
+                } else {
+                    UiColors::tint(ui.accent, 0.24)
+                },
+                floating.then_some(ui.elevated_border),
+                tr("Convert to text").to_string(),
+                true,
+            ),
+            TranscriptState::Pending => (
+                IconName::Transcribe,
+                ui.text_muted.opacity(0.6),
+                if floating {
+                    ui.elevated
+                } else {
+                    UiColors::tint(ui.foreground, 0.06)
+                },
+                if floating {
+                    ui.elevated
+                } else {
+                    UiColors::tint(ui.foreground, 0.06)
+                },
+                Some(if floating {
+                    ui.accent
+                } else {
+                    UiColors::tint(ui.accent, 0.55)
+                }),
+                tr("Transcribing…").to_string(),
+                false,
+            ),
+            TranscriptState::Failed => {
+                let detail = entry
+                    .text
+                    .clone()
+                    .filter(|t| !t.trim().is_empty())
+                    .unwrap_or_else(|| tr("Retry").to_string());
+                (
+                    IconName::Transcribe,
+                    ui.error,
+                    if floating {
+                        ui.elevated
+                    } else {
+                        UiColors::tint(ui.error, 0.14)
+                    },
+                    if floating {
+                        UiColors::tint(ui.error, 0.16)
+                    } else {
+                        UiColors::tint(ui.error, 0.24)
+                    },
+                    floating.then_some(ui.error),
+                    detail,
+                    true,
+                )
+            }
+            TranscriptState::Ready if entry.collapsed => (
+                IconName::Transcribe,
+                ui.accent_text,
+                if floating {
+                    ui.elevated
+                } else {
+                    UiColors::tint(ui.foreground, 0.07)
+                },
+                if floating {
+                    ui.hover
+                } else {
+                    UiColors::tint(ui.foreground, 0.13)
+                },
+                floating.then_some(ui.elevated_border),
+                tr("Show text").to_string(),
+                true,
+            ),
+            TranscriptState::Ready => (
+                IconName::ChevronUp,
+                ui.accent_text,
+                if floating {
+                    ui.elevated
+                } else {
+                    UiColors::tint(ui.accent, 0.14)
+                },
+                if floating {
+                    ui.hover
+                } else {
+                    UiColors::tint(ui.accent, 0.24)
+                },
+                floating.then_some(ui.elevated_border),
+                tr("Hide text").to_string(),
+                true,
+            ),
+        };
+
+        let msg_id = id.to_string();
+        let action = entry.action.clone();
+        let state = entry.state;
+        let button = div()
+            .id(SharedString::from(format!("fg-tr-btn-{id}")))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(if floating { 28. } else { 26. }))
+            .map(|el| {
+                if floating {
+                    el.rounded_full().shadow_sm()
+                } else {
+                    el.rounded(px(ui::RADIUS_SM))
+                }
+            })
+            .bg(bg)
+            .when_some(border_color, |el, color| el.border_1().border_color(color))
+            .when(clickable, |el| {
+                el.cursor_pointer().hover(move |style| style.bg(hover_bg))
+            })
+            .tooltip(ui::tooltip(tooltip, None))
+            .child(if state == TranscriptState::Pending {
+                ui::pulse_dot(
+                    SharedString::from(format!("fg-tr-busy-{id}")),
+                    7.,
+                    ui.accent_text,
+                )
+            } else {
+                icon(glyph, fg).size(px(14.)).into_any_element()
+            })
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                match state {
+                    TranscriptState::Idle | TranscriptState::Failed => {
+                        this.emit(UiEvent::MessageAction((msg_id.clone(), action.clone())), cx);
+                    }
+                    TranscriptState::Ready => {
+                        this.toggle_transcript(&msg_id, cx);
+                    }
+                    TranscriptState::Pending => {}
+                }
+            }));
+        Some(button.into_any_element())
+    }
+
+    /// Renders the expanded transcript text block (or a fallback `→A` button if no voice/round
+    /// part was present to host it) (API 0.10).
     #[allow(clippy::too_many_arguments)]
     fn render_transcript(
         &self,
         id: &str,
         standalone_card: bool,
+        fallback_button: bool,
         max_width: f32,
         card_bg: Hsla,
         card_border: Hsla,
@@ -2343,214 +2573,74 @@ impl Conversation {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let entry = self.transcripts.get(id)?;
-        let aa_badge = |fg: Hsla| {
-            div()
-                .flex_none()
-                .text_size(px(theme::TEXT_XS))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(fg)
-                .child("Aa")
-        };
+        if entry.state != TranscriptState::Ready || entry.collapsed {
+            return fallback_button
+                .then(|| self.render_transcript_button(id, false, ui, cx))
+                .flatten()
+                .map(|button| div().pt(px(2.)).flex().child(button).into_any_element());
+        }
 
-        match entry.state {
-            TranscriptState::Idle => {
-                let msg_id = id.to_string();
-                let action = entry.action.clone();
-                let pill = div()
-                    .id(SharedString::from(format!("fg-tr-idle-{id}")))
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .h(px(22.))
-                    .px(px(8.))
-                    .rounded(px(ui::RADIUS_SM))
-                    .bg(UiColors::tint(ui.accent, 0.14))
-                    .hover(|style| style.bg(UiColors::tint(ui.accent, 0.24)))
-                    .cursor_pointer()
-                    .child(aa_badge(ui.accent_text))
-                    .child(
-                        div()
-                            .text_size(px(theme::TEXT_XS))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(ui.accent_text)
-                            .child(tr("Transcribe")),
-                    )
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.emit(UiEvent::MessageAction((msg_id.clone(), action.clone())), cx);
-                    }));
-                Some(div().pt(px(2.)).flex().child(pill).into_any_element())
-            }
-            TranscriptState::Pending => {
-                let pill = div()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .h(px(22.))
-                    .px(px(8.))
-                    .rounded(px(ui::RADIUS_SM))
-                    .bg(UiColors::tint(ui.foreground, 0.06))
-                    .child(aa_badge(ui.text_muted))
-                    .child(
-                        div()
-                            .text_size(px(theme::TEXT_XS))
-                            .text_color(ui.text_muted)
-                            .child(tr("Transcribing…")),
-                    );
-                Some(div().pt(px(2.)).flex().child(pill).into_any_element())
-            }
-            TranscriptState::Failed => {
-                let msg_id = id.to_string();
-                let action = entry.action.clone();
-                let detail = entry
-                    .text
-                    .clone()
-                    .filter(|t| !t.trim().is_empty())
-                    .unwrap_or_else(|| tr("Retry transcription").to_string());
-                let pill = div()
-                    .id(SharedString::from(format!("fg-tr-fail-{id}")))
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .h(px(22.))
-                    .px(px(8.))
-                    .rounded(px(ui::RADIUS_SM))
-                    .bg(UiColors::tint(ui.error, 0.14))
-                    .hover(|style| style.bg(UiColors::tint(ui.error, 0.24)))
-                    .cursor_pointer()
-                    .tooltip(ui::tooltip(detail, None))
-                    .child(aa_badge(ui.error))
-                    .child(
-                        div()
-                            .text_size(px(theme::TEXT_XS))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(ui.error)
-                            .child(tr("Retry transcription")),
-                    )
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.emit(UiEvent::MessageAction((msg_id.clone(), action.clone())), cx);
-                    }));
-                Some(div().pt(px(2.)).flex().child(pill).into_any_element())
-            }
-            TranscriptState::Ready => {
-                let text = entry.text.clone().unwrap_or_default();
-                let toggle_id = id.to_string();
-                if entry.collapsed {
-                    let pill = div()
-                        .id(SharedString::from(format!("fg-tr-show-{id}")))
-                        .flex()
-                        .items_center()
-                        .gap(px(5.))
-                        .h(px(22.))
-                        .px(px(8.))
-                        .rounded(px(ui::RADIUS_SM))
-                        .bg(UiColors::tint(ui.foreground, 0.07))
-                        .hover(|style| style.bg(UiColors::tint(ui.foreground, 0.13)))
-                        .cursor_pointer()
-                        .child(aa_badge(ui.accent_text))
-                        .child(
-                            div()
-                                .text_size(px(theme::TEXT_XS))
-                                .text_color(ui.text_muted)
-                                .child(tr("Show transcript")),
-                        )
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.toggle_transcript(&toggle_id, cx);
-                        }));
-                    return Some(div().pt(px(2.)).flex().child(pill).into_any_element());
-                }
+        let text = entry.text.clone().unwrap_or_default();
+        let copy_text = text.clone();
+        let copy_button = div()
+            .id(SharedString::from(format!("fg-tr-copy-{id}")))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(20.))
+            .rounded(px(ui::RADIUS_XS))
+            .hover(|style| style.bg(UiColors::tint(ui.foreground, 0.08)))
+            .cursor_pointer()
+            .tooltip(ui::tooltip(tr("Copy"), None))
+            .child(icon(IconName::Copy, ui.text_muted).size(px(12.)))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()));
+            });
 
-                let copy_text = text.clone();
-                let header = div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(6.))
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("fg-tr-hide-{id}")))
-                            .flex()
-                            .items_center()
-                            .gap(px(4.))
-                            .px(px(5.))
-                            .py(px(1.))
-                            .rounded(px(ui::RADIUS_XS))
-                            .hover(|style| style.bg(UiColors::tint(ui.foreground, 0.08)))
-                            .cursor_pointer()
-                            .child(aa_badge(ui.accent_text))
-                            .child(
-                                div()
-                                    .text_size(px(theme::TEXT_XS))
-                                    .text_color(ui.text_muted)
-                                    .child(tr("Hide transcript")),
-                            )
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                this.toggle_transcript(&toggle_id, cx);
-                            })),
-                    )
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("fg-tr-copy-{id}")))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .size(px(20.))
-                            .rounded(px(ui::RADIUS_XS))
-                            .hover(|style| style.bg(UiColors::tint(ui.foreground, 0.08)))
-                            .cursor_pointer()
-                            .tooltip(ui::tooltip(tr("Copy transcript"), None))
-                            .child(icon(IconName::Copy, ui.text_muted).size(px(12.)))
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(move |_, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()));
-                            }),
-                    );
-
-                let body = div()
+        let row = div()
+            .min_w_0()
+            .flex()
+            .items_start()
+            .gap(px(6.))
+            .child(
+                div()
+                    .flex_1()
                     .min_w_0()
                     .text_size(px(TEXT_SIZE - 0.5))
                     .line_height(relative(1.38))
                     .text_color(ui.foreground)
-                    .child(text);
+                    .child(text),
+            )
+            .child(copy_button);
 
-                if standalone_card {
-                    Some(
-                        div()
-                            .w(px(max_width.max(180.)))
-                            .min_w_0()
-                            .px(px(BUBBLE_PADDING_X))
-                            .py(px(6.))
-                            .flex()
-                            .flex_col()
-                            .gap(px(4.))
-                            .bg(card_bg)
-                            .border_1()
-                            .border_color(card_border)
-                            .rounded(px(BUBBLE_RADIUS))
-                            .child(header)
-                            .child(body)
-                            .into_any_element(),
-                    )
-                } else {
-                    Some(
-                        div()
-                            .min_w_0()
-                            .mt(px(3.))
-                            .pt(px(5.))
-                            .border_t_1()
-                            .border_color(ui.divider)
-                            .flex()
-                            .flex_col()
-                            .gap(px(3.))
-                            .child(header)
-                            .child(body)
-                            .into_any_element(),
-                    )
-                }
-            }
+        if standalone_card {
+            Some(
+                div()
+                    .w(px(max_width.max(180.)))
+                    .min_w_0()
+                    .px(px(BUBBLE_PADDING_X))
+                    .py(px(7.))
+                    .bg(card_bg)
+                    .border_1()
+                    .border_color(card_border)
+                    .rounded(px(BUBBLE_RADIUS))
+                    .child(row)
+                    .into_any_element(),
+            )
+        } else {
+            Some(
+                div()
+                    .min_w_0()
+                    .mt(px(4.))
+                    .pt(px(5.))
+                    .border_t_1()
+                    .border_color(ui.divider)
+                    .child(row)
+                    .into_any_element(),
+            )
         }
     }
 
@@ -3616,6 +3706,87 @@ fn same_run(a: &Message, b: &Message) -> bool {
             == b.author.as_ref().map(|author| &author.name)
 }
 
+/// True when `old` and `new` produce the exact same laid-out box dimensions (so updating the
+/// message in place — e.g. as photos, thumbnails, full sizes, videos, avatars, progress or
+/// delivery marks arrive — does not need to re-measure the list item).
+fn layout_same(old: &Message, new: &Message) -> bool {
+    old.outgoing == new.outgoing
+        && old.date == new.date
+        && old.edited == new.edited
+        && old.delivery.is_some() == new.delivery.is_some()
+        && author_layout_same(old.author.as_ref(), new.author.as_ref())
+        && old.forwarded == new.forwarded
+        && old.reply == new.reply
+        && old.reactions == new.reactions
+        && old.views == new.views
+        && old.topic == new.topic
+        && old.sponsored == new.sponsored
+        && old.keyboard == new.keyboard
+        && old.parts.len() == new.parts.len()
+        && old
+            .parts
+            .iter()
+            .zip(&new.parts)
+            .all(|(a, b)| part_layout_same(a, b))
+}
+
+fn author_layout_same(
+    a: Option<&flux_plugin::api::ui::MessageAuthor>,
+    b: Option<&flux_plugin::api::ui::MessageAuthor>,
+) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => a.name == b.name && a.avatar.is_some() == b.avatar.is_some(),
+        _ => false,
+    }
+}
+
+fn image_layout_same(a: &ImageSpec, b: &ImageSpec) -> bool {
+    a.width == b.width && a.height == b.height && a.shape == b.shape
+}
+
+fn part_layout_same(a: &MessagePart, b: &MessagePart) -> bool {
+    match (a, b) {
+        (MessagePart::Image(a), MessagePart::Image(b))
+        | (MessagePart::Sticker(a), MessagePart::Sticker(b)) => image_layout_same(a, b),
+        (MessagePart::Video(a), MessagePart::Video(b)) => {
+            a.kind == b.kind
+                && a.poster.width == b.poster.width
+                && a.poster.height == b.poster.height
+        }
+        (MessagePart::Voice(_), MessagePart::Voice(_)) => true,
+        (MessagePart::File(a), MessagePart::File(b)) => {
+            a.name == b.name && a.size == b.size && a.progress.is_some() == b.progress.is_some()
+        }
+        (MessagePart::Link(a), MessagePart::Link(b)) => {
+            a.url == b.url
+                && a.site == b.site
+                && a.title == b.title
+                && a.description == b.description
+                && match (&a.image, &b.image) {
+                    (None, None) => true,
+                    (Some(a), Some(b)) => image_layout_same(a, b),
+                    _ => false,
+                }
+        }
+        _ => a == b,
+    }
+}
+
+fn code_parts_changed(old: &Message, new: &Message) -> bool {
+    fn codes(message: &Message) -> impl Iterator<Item = (usize, &flux_plugin::api::ui::CodeBlock)> {
+        message
+            .parts
+            .iter()
+            .enumerate()
+            .filter_map(|(i, part)| match part {
+                MessagePart::Code(code) => Some((i, code)),
+                _ => None,
+            })
+    }
+    codes(old).ne(codes(new))
+}
+
 /// A picture of `width` × `height` within `max_width` × `max_height`, never larger than itself;
 /// an unknown size takes a box of 4:3.
 fn fit(width: u32, height: u32, max_width: f32, max_height: f32) -> (f32, f32) {
@@ -3829,7 +4000,12 @@ fn quote_lines(title: SharedString, text: &str, color: Hsla, ui: UiColors) -> gp
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(color)
                 .truncate()
-                .child(title),
+                // Reserve the title line's height even while a reply target is still being fetched.
+                .child(if title.is_empty() {
+                    SharedString::from("\u{00A0}")
+                } else {
+                    title
+                }),
         )
         .child(
             div()
@@ -4921,5 +5097,100 @@ mod tests {
             link_marks("go ", 3..3, "https://x.y"),
             edit(3..3, "[https://x.y](https://x.y)", 29..29)
         );
+    }
+
+    #[test]
+    fn media_downloads_and_avatars_preserve_message_layout() {
+        use flux_plugin::api::ui::{MessageAuthor, VideoSpec, VoiceSpec};
+
+        let base_photo = ImageSpec {
+            path: None,
+            full: None,
+            preview: Some(vec![1, 2, 3]),
+            width: 1280,
+            height: 960,
+            shape: ImageShape::Rounded,
+            play: false,
+            label: None,
+            progress: Some(0.4),
+            animation: None,
+        };
+        let mut a = Message {
+            id: "1".into(),
+            order: 1,
+            outgoing: false,
+            author: Some(MessageAuthor {
+                name: "Anna".into(),
+                color: 1,
+                avatar: Some(AvatarSpec {
+                    image: None,
+                    initials: "A".into(),
+                    color: 1,
+                }),
+            }),
+            date: 1_700_000_000,
+            edited: false,
+            delivery: Some(Delivery::Sent),
+            forwarded: None,
+            reply: None,
+            parts: vec![
+                MessagePart::Image(base_photo.clone()),
+                MessagePart::Video(VideoSpec {
+                    kind: VideoKind::Video,
+                    poster: base_photo.clone(),
+                    path: None,
+                    duration: 15,
+                    autoplay: false,
+                    unheard: true,
+                }),
+                MessagePart::Voice(VoiceSpec {
+                    path: None,
+                    duration: 9,
+                    waveform: vec![5, 10],
+                    progress: Some(0.5),
+                    unheard: true,
+                }),
+            ],
+            reactions: Vec::new(),
+            actions: None,
+            views: None,
+            topic: None,
+            sponsored: None,
+            keyboard: Vec::new(),
+        };
+
+        // Downloading photo, full-size photo, video poster, video file, voice file, avatar,
+        // delivery receipt, and unheard flags must keep `layout_same` true.
+        let mut b = a.clone();
+        b.delivery = Some(Delivery::Read);
+        b.author.as_mut().unwrap().avatar.as_mut().unwrap().image = Some("/tmp/av.jpg".into());
+        if let MessagePart::Image(spec) = &mut b.parts[0] {
+            spec.path = Some("/tmp/photo.jpg".into());
+            spec.full = Some("/tmp/photo_full.jpg".into());
+            spec.preview = None;
+            spec.progress = None;
+        }
+        if let MessagePart::Video(spec) = &mut b.parts[1] {
+            spec.poster.path = Some("/tmp/thumb.jpg".into());
+            spec.poster.progress = None;
+            spec.path = Some("/tmp/vid.mp4".into());
+            spec.unheard = false;
+        }
+        if let MessagePart::Voice(spec) = &mut b.parts[2] {
+            spec.path = Some("/tmp/voice.ogg".into());
+            spec.progress = None;
+            spec.unheard = false;
+        }
+        assert!(layout_same(&a, &b));
+
+        // Changing photo dimensions, adding caption text, or editing changes layout.
+        let mut c = b.clone();
+        if let MessagePart::Image(spec) = &mut c.parts[0] {
+            spec.height = 720;
+        }
+        assert!(!layout_same(&b, &c));
+
+        a.edited = true;
+        assert!(!layout_same(&a, &b));
     }
 }

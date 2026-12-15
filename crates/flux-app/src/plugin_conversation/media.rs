@@ -744,7 +744,7 @@ impl Media {
 
     // --- Drawing ---
 
-    /// A voice message's part, `width` wide at most.
+    /// A voice message's part, `width` wide at most, with an optional trailing `→A` button.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn render_voice(
         &self,
@@ -753,6 +753,7 @@ impl Media {
         spec: &VoiceSpec,
         outgoing: bool,
         width: f32,
+        transcript_button: Option<AnyElement>,
         window: &mut Window,
         cx: &mut Context<Conversation>,
     ) -> AnyElement {
@@ -812,10 +813,8 @@ impl Media {
                 this.click_voice(&button_message, part, cx)
             }));
 
-        let wave_width = (width - VOICE_BUTTON - 10.).clamp(60., 240.);
-        let bars = (((wave_width + WAVE_GAP) / (WAVE_BAR + WAVE_GAP)).floor() as usize).max(8);
-        let levels = resample(&spec.waveform, bars);
-        let played = (fraction * bars as f32).round() as usize;
+        let has_transcript_button = transcript_button.is_some();
+        let waveform = spec.waveform.clone();
         let dim = UiColors::tint(ui.foreground, 0.28);
         let accent = ui.accent;
         let wave_bounds: Rc<Cell<Option<Bounds<Pixels>>>> = Rc::default();
@@ -826,14 +825,21 @@ impl Media {
                 "fg-voice-wave-{message}-{part}"
             )))
             .relative()
-            .w(px(wave_width))
+            .w_full()
+            .min_w_0()
             .h(px(WAVE_HEIGHT))
             // The bars in one paint: as boxes they were ~60 more elements to lay out per voice
-            // message, every frame something plays in the feed.
+            // message, every frame something plays in the feed. Sizing from the painted bounds
+            // keeps the waveform and trailing `→A` button inside narrow / high-scale bubbles.
             .child(
                 canvas(
                     move |bounds, _, _| wave_bounds.set(Some(bounds)),
                     move |bounds, _, window, _| {
+                        let avail = f32::from(bounds.size.width);
+                        let bars =
+                            (((avail + WAVE_GAP) / (WAVE_BAR + WAVE_GAP)).floor() as usize).max(1);
+                        let levels = resample(&waveform, bars);
+                        let played = (fraction * bars as f32).round() as usize;
                         for (index, level) in levels.iter().enumerate() {
                             let height = px((WAVE_HEIGHT * *level as f32 / 31.).max(2.));
                             let origin = point(
@@ -883,6 +889,8 @@ impl Media {
             (None, None) => clock(length),
         };
         let details = div()
+            .min_w_0()
+            .overflow_hidden()
             .flex()
             .items_center()
             .gap(px(6.))
@@ -895,34 +903,42 @@ impl Media {
             })
             .child(div().whitespace_nowrap().child(time))
             .when(spec.unheard, |details| {
-                details.child(div().size(px(6.)).rounded_full().bg(ui.accent))
+                details.child(div().flex_none().size(px(6.)).rounded_full().bg(ui.accent))
             });
 
         div()
             .id(SharedString::from(format!("fg-voice-{message}-{part}")))
+            .w_full()
+            .max_w(px(width.min(280.)))
+            .min_w_0()
             .flex()
             .items_center()
-            .gap(px(10.))
+            .gap(px(if has_transcript_button { 8. } else { 10. }))
             .py(px(2.))
             .child(button)
             .child(
                 div()
+                    .flex_1()
+                    .min_w_0()
                     .flex()
                     .flex_col()
                     .gap(px(3.))
                     .child(wave)
                     .child(details),
             )
+            .children(transcript_button)
             .into_any_element()
     }
 
     /// A video's part: a GIF, a round message, a video; `width` — the bubble's inner width.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn render_video(
         &self,
         message: &str,
         part: usize,
         spec: &VideoSpec,
         width: f32,
+        transcript_button: Option<AnyElement>,
         window: &mut Window,
         cx: &mut Context<Conversation>,
     ) -> AnyElement {
@@ -1104,6 +1120,11 @@ impl Media {
             }))
             .child(pill)
             .child(self.sighting(&key, cx))
+            .children(
+                transcript_button
+                    .filter(|_| round)
+                    .map(|button| div().absolute().right(px(4.)).bottom(px(4.)).child(button)),
+            )
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.click_video(&click_message, part, window, cx)
