@@ -55,6 +55,7 @@ ICONS = {
   "arrow-down": (S, '<path d="M8 2.75v10.5M3.75 9 8 13.25 12.25 9"/>'),
   "arrow-up": (S, '<path d="M8 13.25V2.75M3.75 7 8 2.75 12.25 7"/>'),
   "chevron-down": (S, '<path d="M4 6l4 4 4-4"/>'),
+  "chevron-up": (S, '<path d="M4 10l4-4 4 4"/>'),
   "chevron-left": (S, '<path d="M10 4l-4 4 4 4"/>'),
   "chevron-right": (S, '<path d="M6 4l4 4-4 4"/>'),
   "close": (S, '<path d="M4 4l8 8M12 4l-8 8"/>'),
@@ -70,6 +71,8 @@ ICONS = {
   "replace": (S, '<path d="M2.75 5.25h7a2.75 2.75 0 0 1 0 5.5h-5"/><path d="M6.75 8.25 4.25 10.75l2.5 2.5"/>'),
   "replace-all": (S, '<path d="M3.75 4.75h6.5a2.75 2.75 0 0 1 0 5.5H7.5"/><path d="M9.25 7.75 6.75 10.25l2.5 2.5M5.75 7.75 3.25 10.25l2.5 2.5"/>'),
   "case-sensitive": (S, '<path d="M1.75 12.25 4.5 4l2.75 8.25M2.65 9.5h3.7"/><circle cx="11.25" cy="10" r="2.25"/><path d="M13.5 7.75v4.5"/>'),
+  # Voice / round-video speech-to-text button (`→A`): horizontal arrow pointing to capital A.
+  "transcribe": (S, '<path d="M1.75 8h4.5M4.25 5.75 6.25 8 4.25 10.25M8.6 12.15 11.35 3.85l2.75 8.3M9.55 9.4h3.6"/>'),
   "whole-word": (S, '<circle cx="5" cy="8.25" r="2"/><path d="M7 6.25v4"/><path d="M9.25 3.5v6.75"/><circle cx="11.25" cy="8.25" r="2"/><path d="M1.75 11.75v1.5h12.5v-1.5"/>'),
   "regex": (S, '<path d="M11.25 2.5v6.5M8.4 4.1l5.7 3.3M14.1 4.1 8.4 7.4"/><rect x="2.5" y="10.25" width="3.25" height="3.25" rx=".75" fill="#000" stroke="none"/>'),
   "command": (S, '<path d="M6 6V4.25A1.75 1.75 0 1 0 4.25 6H6zm0 0h4m-4 0v4m4-4V4.25A1.75 1.75 0 1 1 11.75 6H10zm0 0v4m0 0h1.75A1.75 1.75 0 1 1 10 11.75V10zm0 0H6m0 0v1.75A1.75 1.75 0 1 1 4.25 10H6z"/>'),

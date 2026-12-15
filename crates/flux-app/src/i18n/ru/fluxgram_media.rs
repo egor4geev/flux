@@ -30,12 +30,10 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Play Previous", "Предыдущее"),
     ("Play Next", "Следующее"),
     // Local voice & video-note transcription overlay (API 0.10).
-    ("Transcribe", "Расшифровать"),
-    ("Transcribing…", "Расшифровываю…"),
-    ("Show transcript", "Показать расшифровку"),
-    ("Hide transcript", "Скрыть расшифровку"),
-    ("Retry transcription", "Повторить расшифровку"),
-    ("Copy transcript", "Копировать расшифровку"),
+    ("Convert to text", "В текст"),
+    ("Transcribing…", "Перевожу в текст…"),
+    ("Show text", "Показать текст"),
+    ("Hide text", "Скрыть текст"),
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[];
