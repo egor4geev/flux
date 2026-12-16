@@ -1,9 +1,8 @@
 # Codex app-server protocol for Flux
 
-Observed on macOS with Codex CLI 0.178.0 on 2026-12-16. The captures use a disposable
-`CODEX_HOME` without credentials and a separate empty project. They cover local behavior.
-The installed CLI reported a ChatGPT login, but its normal home was unwritable to the probe.
-No successful model response or account quota was captured.
+Observed on macOS with Codex CLI 0.178.0 on 2026-12-16. The first six traces use a
+disposable, signed-out home. Ten additional excerpts cover authenticated ChatGPT sessions
+in scratch projects. They describe this build and account, so discover capabilities at runtime.
 
 ## Reproducing the checks
 
@@ -16,9 +15,10 @@ No successful model response or account quota was captured.
   instructions, skill metadata and cursors have been masked or shortened. Captures omit unrelated
   notifications. Only the catalog trace includes the client's one-way initialized notification.
   The list, plan and MCP traces are excerpts. A solid blue 32×32 PNG is the only embedded image.
+  The generated image and revised prompt are replaced with a tiny sample and a short description.
   Never replay fixture commands against a user's project or persist real private conversations.
 
-## Observed exchanges
+## Signed-out probes
 
 ### Startup and discovery — catalog.jsonl
 
@@ -63,8 +63,8 @@ read failed with -32600. Never delete an unrelated thread as part of a probe.
 worked. The test ID was absent from thread/list and no corresponding rollout was found.
 A separate marker check found no literal marker or image data URI in the small files inspected
 under the temporary home. This does not establish zero disk writes. The CLI creates databases
-and logs. Keep private automation disabled until storage, generated files and error paths
-are checked under an authenticated profile.
+and logs. See the authenticated image probes below
+for a confirmed write outside the rollout.
 
 `turn/start` accepted text and an image URL (data URI) and emitted a userMessage.
 Use the returned turn.id as expectedTurnId for `turn/steer` and turnId for `turn/interrupt`.
@@ -75,8 +75,8 @@ terminal events before retrying. An ephemeral single turn is a candidate for one
 The default handshake rejected thread/start.dynamicTools with -32600. With experimentalApi=true,
 thread/start accepted a function spec, and turn/start accepted collaborationMode with mode=plan
 and settings.model and settings.reasoning_effort. A settings update followed. The stream failed
-at DNS lookup. An error notification with willRetry=true is nonterminal. A model-generated plan,
-dynamic tool invocation and successful proxy routing remain unverified.
+at DNS lookup. An error notification with willRetry=true is nonterminal. The authenticated probes below
+cover plan output, dynamic tool invocation and proxy routing.
 
 ### MCP — mcp.jsonl
 
@@ -88,24 +88,91 @@ request for flux/probe returned flux-ok with isError=false. This tests the relay
 of model tool selection or a live plugin. Keep the bridge credential out of logs, fixtures
 and command-line arguments. Prefer this transport until dynamic tool parity is established.
 
-## Schema findings awaiting authenticated traces
+## Authenticated probes
 
-- Map item/agentMessage/delta and item/reasoning/summaryTextDelta to separate streams.
-  Track thread/tokenUsage/updated and account/rateLimits/updated independently.
-  Check primary and secondary windowDurationMins before assigning labels.
-- Respond to item/commandExecution/requestApproval and item/fileChange/requestApproval
-  using their request IDs and decision values. Handle item/permissions/requestApproval
-  as a scoped permission grant and item/tool/requestUserInput as answers keyed by question ID.
-  Do not auto-grant on unknown input, timeout or disconnect.
-- A fileChange has changes with path, kind and diff. Kinds include add, delete and update
-  with optional move_path. Capture create, modify, rename and delete before implementing
-  patch inversion. Validate old and new contents against snapshots in a disposable project.
-  An unknown original must never be treated as a newly created file. Check turn/diff/updated
-  separately from item-level changes.
-- An imageGeneration item may contain result or fileId, plus optional savedPath,
-  revisedPrompt, status and failure. Verify reference resolution, image bytes, failures,
-  cleanup, timeouts and whether ephemeral mode writes images. Only generated output from
-  eligible sessions may enter remote delivery.
-- Collect a completed text turn, a visual answer, retry and cancellation behavior, approval
-  and question round trips, plan updates, subagent activity, a real Flux tool invocation,
-  authenticated quota windows and a successful one-shot answer before claiming live support.
+### Catalog, usage and streaming — vision.jsonl
+
+The authenticated catalog had nine entries on one page, compared with twelve offline.
+Effort lists varied by model. Both primary and secondary limits were present (300 and
+10,080 minutes). Use windowDurationMins and resetsAt rather than a fixed ordering.
+Read account/rateLimits/updated independently of thread/tokenUsage/updated.
+The probe deliberately omits account identifiers, plan, limits and skill paths.
+A loopback CONNECT proxy observed connections with HTTPS_PROXY alone and ALL_PROXY
+alone. Both runs read limits successfully.
+
+An ephemeral one-shot turn identified the blue PNG correctly. Agent message deltas
+assembled to the completed message. A terminal turn can also repeat the item, so
+deduplicate by ID. Usage includes last and total counts. Even with summary requested,
+two tested models returned no item/reasoning/summaryTextDelta. Render a summary only
+when present. A standalone ephemeral thread is sufficient for a one-shot question.
+
+### Edits and approvals — changes.jsonl, allowed.jsonl, denied.jsonl
+
+The authenticated persistent session appeared in the list after a user turn, retained
+its name, resumed, and accepted thread/revert. **All four filesystem changes remained
+after revert.** Reverse application to a separate copy restored the original files
+byte for byte, including Cyrillic and emoji. The observed item-level changes were:
+
+| kind.type | path | diff |
+| --- | --- | --- |
+| add | New file | Full new text |
+| delete | Removed file | Full old text |
+| update | Existing file | Unified hunks without file headers |
+| update with kind.move_path | Old path, destination in move_path | Hunks followed by a blank separator and a Moved to line |
+
+For the captured rename, strip only the exact suffix matching the structured destination
+(`\n\nMoved to: <destination>`). Read the after-image at the destination. Check hunk
+context against a snapshot, handle mismatches explicitly and never infer creation from
+a missing original. The turn/diff/updated aggregate can recur. Avoid applying both sources.
+
+With read-only sandbox, untrusted approvals and user review, item/started preceded
+the file and command requests. Reply with the **request** ID (zero is valid), correlate
+the card by itemId, and dismiss on serverRequest/resolved. The test only accepted the
+exact scratch-file creation and a fixed printf once. In the decline run, the file was
+absent and the command did not run. Both item/completed records said declined and the
+file item still contained the proposed changes. Record edits only for completed success.
+Respect availableDecisions, and treat item/permissions/requestApproval as a separate
+scoped grant. No persistent permission was granted.
+
+### Questions, goals and child sessions
+
+- interactive.jsonl records a blocking item/tool/requestUserInput. Map question IDs to
+  arrays of selected answers. The observed plan arrived as item/plan/delta and a plan
+  item with the complete text. The experimental collaborationMode used mode=plan.
+  inline-question.jsonl is a second form: an agentMessage with delivery=async and
+  questions. It had no request ID and the turn stayed open until interrupted.
+- A paused goal could be set, read and cleared on a persistent thread. An ephemeral
+  thread rejected thread/goal/set with -32600. The update_plan tool was unavailable
+  in the dynamic tool probe. Do not equate goals, plan items and task lists.
+- subagent.jsonl records one child in a persistent thread with multi_agent_v2 enabled.
+  The child replied CHILD_OK and its turn ended before the parent turn. Route by threadId
+  and turnId. Match subAgentActivity started/completed by agentThreadId, since the items
+  have different IDs. A collabAgentToolCall wait may have empty receiverThreadIds.
+  The earlier ephemeral probe did not spawn a child. These runs differ in both settings.
+
+### Tools — flux-tool.jsonl and dynamic-tool.jsonl
+
+The model called list_scratch through the installed Flux 0.8.1 stdio relay and the
+shared Rust McpBridgeServer. A temporary read-only handler used flux_fs::list_dir
+on the scratch directory. The model reproduced the returned filenames. This exercises
+the actual bridge with a test tool, without opening a GUI or touching a user's plugin.
+The experimental function took a different path through item/tool/call. The client
+returned success and inputText contentItems, and the final dynamicToolCall contained
+the test marker. Keep MCP as the shared implementation for existing Flux tools.
+
+### Generated images — generated.jsonl
+
+Two turns completed in 28.1 and 30.6 seconds. Do not use a short discovery timeout
+for generation. The initial result was empty. On completion, imageGeneration carried
+a revised prompt, savedPath, generationId and base64 result. The first PNG was
+1,254 × 1,254 (947,152 bytes). Its bytes matched the saved file. The second PNG was
+1,031,350 bytes. Reading the persistent item returned inline data again. Explicit
+deferImages=true required experimentalApi. Neither run yielded the schema's alternative
+fileId, so fetching by reference remains unverified. Treat missing data as unavailable.
+
+**Privacy:** the ephemeral thread had no rollout but wrote a PNG under
+`~/.codex/generated_images/<thread-id>/`. The persistent thread's image survived
+thread/delete. Both test outputs were removed separately. An ephemeral flag alone
+cannot satisfy private automation requirements. Keep private support off until image
+generation is disabled for private runs and storage, logging and error paths have been
+validated. Never send private or user-supplied media to agent-images.
