@@ -25,6 +25,9 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Подключите Claude Code, Google Gemini или ChatGPT в настройках агентов либо установите агента и проверьте снова.",
     ),
     ("Always for {0}", "Всегда для {0}"),
+    // ChatGPT's choices that last (`flux-codex`): the Agents console's and the bot's buttons.
+    ("Always allow this command", "Всегда разрешать эту команду"),
+    ("Allow for session", "Разрешать до конца сессии"),
     ("{0} (default)", "{0} (основной)"),
     ("{0} (turned off)", "{0} (выключен)"),
     ("Sign in to {0}", "Войдите в {0}"),

@@ -247,8 +247,23 @@ fn token_at(text: &str, caret: usize) -> Option<Token> {
 }
 
 /// A model id as people say it: "claude-opus-5-5" → "Opus 5.5", "claude-haiku-4-5-20251001" →
-/// "Haiku 4.5", "gemini-4-neon" → "Gemini 4 Neon".
+/// "Haiku 4.5", "gemini-4-neon" → "Gemini 4 Neon", "gpt-6.3-astra" → "GPT-6.3-Astra" (as ChatGPT
+/// names its models).
 pub(crate) fn model_label(id: &str) -> String {
+    let title_case = |word: &str| -> String {
+        let mut chars = word.chars();
+        chars
+            .next()
+            .map(|first| first.to_uppercase().chain(chars).collect())
+            .unwrap_or_default()
+    };
+    if let Some(rest) = id.strip_prefix("gpt-").filter(|rest| !rest.is_empty()) {
+        let words = rest.split('-').filter(|word| !word.is_empty());
+        return std::iter::once("GPT".to_string())
+            .chain(words.map(title_case))
+            .collect::<Vec<_>>()
+            .join("-");
+    }
     let id = id.strip_prefix("claude-").unwrap_or(id);
     let parts: Vec<&str> = id
         .split('-')
@@ -258,13 +273,6 @@ pub(crate) fn model_label(id: &str) -> String {
     if parts.is_empty() {
         return id.to_string();
     }
-    let title_case = |word: &str| -> String {
-        let mut chars = word.chars();
-        chars
-            .next()
-            .map(|first| first.to_uppercase().chain(chars).collect())
-            .unwrap_or_default()
-    };
     let mut out = title_case(parts[0]);
     for pair in parts.windows(2) {
         let (prev, next) = (pair[0], pair[1]);
@@ -3383,6 +3391,8 @@ mod tests {
         assert_eq!(model_label("gemini-4-neon"), "Gemini 4 Neon");
         assert_eq!(model_label("gemini-4-hydrogen"), "Gemini 4 Hydrogen");
         assert_eq!(model_label("opus"), "Opus");
+        assert_eq!(model_label("gpt-6.3-astra"), "GPT-6.3-Astra");
+        assert_eq!(model_label("gpt-6.3-mini"), "GPT-6.3-Mini");
     }
 
     fn sample_modes() -> Vec<ModeOption> {

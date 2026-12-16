@@ -1759,7 +1759,10 @@ pub(crate) fn remote_request(pending: &Pending, cwd: &Path, agent_name: &str) ->
                     .permission_options
                     .iter()
                     .filter(|opt| opt.kind == PermissionOptionKind::AllowAlways)
-                    .map(|opt| (format!("opt:{}", opt.option_id), opt.name.clone()))
+                    .map(|opt| {
+                        let name = crate::i18n::tr(&opt.name).to_string();
+                        (format!("opt:{}", opt.option_id), name)
+                    })
                     .collect()
             };
             RequestKind::Permission(PermissionRequest {

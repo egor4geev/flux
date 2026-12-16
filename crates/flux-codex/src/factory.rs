@@ -1041,6 +1041,18 @@ impl SessionPolicy {
             ModeRole::BypassPermissions if !self.strip_user_extra_args => {
                 (&self.configured_sandbox, "never")
             }
+            // "Ask before edits" in a chat is Codex's own Read Only preset: it reads and runs the
+            // commands that only read; an edit, or a command that writes, waits for the user's
+            // answer (in `workspace-write` Codex edits the project unasked). Automations keep the
+            // configured sandbox: their Default runs are answered by Flux's checks, and an approved
+            // escalation would run outside the sandbox.
+            ModeRole::Default if !self.strip_user_extra_args => {
+                let approval = match self.configured_approval.as_str() {
+                    "never" => "on-request",
+                    other => other,
+                };
+                ("read-only", approval)
+            }
             ModeRole::AcceptEdits => (&self.configured_sandbox, &self.configured_approval),
             _ => (&self.configured_sandbox, &self.configured_approval),
         }
@@ -1841,6 +1853,39 @@ mod tests {
         assert_eq!(
             interactive.effective_sandbox_and_approval("plan"),
             ("read-only", "untrusted")
+        );
+        // "Ask before edits" asks even when the settings would let Codex go on unasked.
+        assert_eq!(
+            interactive.effective_sandbox_and_approval("default"),
+            ("read-only", "on-request")
+        );
+        assert_eq!(
+            interactive.effective_sandbox_and_approval("accept-edits"),
+            ("danger-full-access", "never")
+        );
+    }
+
+    #[test]
+    fn ask_mode_reads_freely_and_asks_before_edits_but_automations_keep_their_sandbox() {
+        let chat = SessionPolicy::from_options(&SessionStartOptions::default());
+        assert_eq!(
+            chat.effective_sandbox_and_approval("default"),
+            ("read-only", "on-request")
+        );
+        assert_eq!(
+            chat.effective_sandbox_and_approval("accept-edits"),
+            ("workspace-write", "on-request")
+        );
+
+        // A Worktree + Code step: Default, answered by the automation's checks.
+        let flow = SessionPolicy::from_options(&SessionStartOptions {
+            strip_user_extra_args: true,
+            builtin_tools: Some(vec!["Edit".into()]),
+            ..SessionStartOptions::default()
+        });
+        assert_eq!(
+            flow.effective_sandbox_and_approval("default"),
+            ("workspace-write", "on-request")
         );
     }
 }

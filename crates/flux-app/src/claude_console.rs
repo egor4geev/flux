@@ -758,7 +758,7 @@ impl ClaudeConsole {
             .permission_options
             .iter()
             .find(|o| o.kind == flux_agent::PermissionOptionKind::AllowAlways)
-            .map(|o| (o.name.clone(), o.option_id.clone()));
+            .map(|o| (tr(&o.name).to_string(), o.option_id.clone()));
         let always_label = if pending.suppress_always_allow {
             None
         } else if let Some((name, _)) = &always_option_id {

@@ -1360,7 +1360,7 @@ impl Workspace {
         }
         if let Some(index) = activate {
             self.notice = None;
-            self.activate(index, window, cx);
+            self.activate_unless_flows(index, window, cx);
             self.retry_tab_scroll(window, cx);
         }
         cx.notify();
@@ -1412,7 +1412,7 @@ impl Workspace {
             .or_else(|| was_empty.then_some(0));
         if let Some(index) = index.filter(|index| *index < self.tabs.len()) {
             self.notice = None;
-            self.activate(index, window, cx);
+            self.activate_unless_flows(index, window, cx);
         }
         cx.notify();
     }
@@ -1615,7 +1615,7 @@ impl Workspace {
                     })
                 });
                 if let Some(index) = chat {
-                    this.activate(index, window, cx);
+                    this.activate_unless_flows(index, window, cx);
                 }
                 this.schedule_state_save(cx);
             })
@@ -2156,10 +2156,17 @@ impl Workspace {
             self.active.min(self.tabs.len() - 1)
         };
         // A tab closed behind Automations (its plugin, its session): they stay.
+        self.activate_unless_flows(active, window, cx);
+    }
+
+    /// The tab becomes the active one without the user asking for it (a tab closed or a chat come
+    /// back): forward, as [`Self::activate`] does — but behind Automations open meanwhile it waits,
+    /// and they and the keyboard stay.
+    fn activate_unless_flows(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.flows_open {
-            self.select_tab(active, false, window, cx);
+            self.select_tab(index, false, window, cx);
         } else {
-            self.activate(active, window, cx);
+            self.activate(index, window, cx);
         }
     }
 
@@ -3555,7 +3562,7 @@ impl Workspace {
     /// Automations go and the islands and the editor come back: any other tool, a tab, a file
     /// brought forward leaves them first. The keyboard, if it was in them, goes to the editor.
     /// `true` — they were open.
-    fn leave_flows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn leave_flows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.flows_open {
             return false;
         }
@@ -8660,18 +8667,19 @@ impl Workspace {
         let chat = self.new_claude_chat(session, window, cx);
         let subscriptions = vec![cx.observe(&chat, |_, _, cx| cx.notify())];
         let item = TabItem::Claude(chat);
-        if self.tabs.is_empty() {
-            // The only tab: shown at once.
-            self.insert_tab(item, subscriptions, None, window, cx);
-        } else {
-            self.tabs.push(Tab {
-                item,
-                _subscriptions: subscriptions,
-            });
-            // The active tab of a context coming back (part 10.3).
-            if active {
-                self.activate(self.tabs.len() - 1, window, cx);
-            }
+        // The only tab is shown at once; otherwise the active tab of a context coming back
+        // (part 10.3). A chat whose history loads for seconds (ChatGPT) may come after the user
+        // opened Automations: they stay.
+        let first = self.tabs.is_empty();
+        self.tabs.push(Tab {
+            item,
+            _subscriptions: subscriptions,
+        });
+        if first {
+            self.notice = None;
+        }
+        if first || active {
+            self.activate_unless_flows(self.tabs.len() - 1, window, cx);
         }
         self.update_claude_context(cx);
         cx.notify();

@@ -1792,23 +1792,11 @@ fn build_command_options(
                 kind,
             });
         } else if let Some(obj) = decision.as_object() {
-            if let Some(amend) = obj.get("acceptWithExecpolicyAmendment") {
-                let prefix = amend["execpolicy_amendment"]
-                    .as_array()
-                    .map(|parts| {
-                        parts
-                            .iter()
-                            .filter_map(Value::as_str)
-                            .collect::<Vec<_>>()
-                            .join(" ")
-                    })
-                    .unwrap_or_default();
+            if obj.contains_key("acceptWithExecpolicyAmendment") {
+                // The rule is the command's argv as Codex runs it (`/bin/zsh -lc …`); the card shows
+                // the command itself, so the button only says what it does (Flux translates it).
                 let opt_id = format!("execpolicy-{idx}");
-                let name = if prefix.is_empty() {
-                    "Allow and remember".to_string()
-                } else {
-                    format!("Allow and remember `{prefix}`")
-                };
+                let name = "Always allow this command".to_string();
                 map.insert(opt_id.clone(), decision.clone());
                 options.push(PermissionOption {
                     option_id: opt_id,
@@ -2373,6 +2361,25 @@ mod tests {
             display_command("python3 -c 'print(1)'"),
             "python3 -c 'print(1)'"
         );
+    }
+
+    #[test]
+    fn a_remembered_command_rule_reads_as_one_plain_choice() {
+        let decisions = vec![
+            json!("accept"),
+            json!({"acceptWithExecpolicyAmendment": {
+                "execpolicy_amendment": ["/bin/zsh", "-lc", "echo ok > done.txt"]
+            }}),
+            json!("decline"),
+        ];
+        let (options, map, _) = build_command_options(Some(&decisions));
+        let always: Vec<_> = options
+            .iter()
+            .filter(|option| option.kind == PermissionOptionKind::AllowAlways)
+            .collect();
+        assert_eq!(always.len(), 1);
+        assert_eq!(always[0].name, "Always allow this command");
+        assert!(map.contains_key(&always[0].option_id));
     }
 
     #[test]
