@@ -2160,6 +2160,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "flux-codex"
+version = "0.8.1"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "flux-core"
 version = "0.8.1"
 dependencies = [
