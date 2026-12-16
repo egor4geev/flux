@@ -2163,7 +2163,12 @@ dependencies = [
 name = "flux-codex"
 version = "0.8.1"
 dependencies = [
+ "base64 0.22.1",
+ "flux-agent",
+ "flux-platform",
+ "futures",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
