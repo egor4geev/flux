@@ -780,13 +780,14 @@ class FakeAppServer:
             decision = res.get("decision", "decline")
 
         if decision in ("accept", "acceptForSession"):
-            with open(add_p, "w", encoding="utf-8") as fh:
+            # newline="": LF as written, like the real CLI (text mode on Windows would write CRLF).
+            with open(add_p, "w", encoding="utf-8", newline="") as fh:
                 fh.write("added\n")
-            with open(edit_p, "w", encoding="utf-8") as fh:
+            with open(edit_p, "w", encoding="utf-8", newline="") as fh:
                 fh.write("alpha\nworld 🌍\nomega\n")
             if os.path.exists(old_p):
                 os.remove(old_p)
-            with open(new_p, "w", encoding="utf-8") as fh:
+            with open(new_p, "w", encoding="utf-8", newline="") as fh:
                 fh.write("moved\n")
             if os.path.exists(del_p):
                 os.remove(del_p)

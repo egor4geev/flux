@@ -441,6 +441,7 @@ impl AgentFactory for CodexFactory {
 
         let policy = SessionPolicy::from_options(&options);
         let mut translator = CodexTranslator::new();
+        translator.set_cwd(options.cwd.clone());
         apply_mode_to_translator(&mut translator, &desired_mode, policy.strip_user_extra_args);
 
         let state = Arc::new(Mutex::new(ConnectionState {
@@ -454,6 +455,8 @@ impl AgentFactory for CodexFactory {
             policy: policy.clone(),
             translator,
             last_limits_fetch: None,
+            // A resumed thread already has its name or its first prompt for one.
+            titled: options.resume && options.session_id.is_some(),
         }));
 
         let conn = CodexConnection {
@@ -505,9 +508,18 @@ impl AgentFactory for CodexFactory {
                     while let Some(event) = block_on(proc_events.next()) {
                         match event {
                             ProcessEvent::Notification { method, params } => {
-                                let mapped = lock(&state)
-                                    .translator
-                                    .translate_notification(&method, &params);
+                                let mapped = {
+                                    let mut guard = lock(&state);
+                                    let mapped =
+                                        guard.translator.translate_notification(&method, &params);
+                                    if mapped
+                                        .iter()
+                                        .any(|ev| matches!(ev, AgentEvent::TitleUpdated(_)))
+                                    {
+                                        guard.titled = true;
+                                    }
+                                    mapped
+                                };
                                 let turn_done = mapped
                                     .iter()
                                     .any(|ev| matches!(ev, AgentEvent::TurnFinished(_)));
@@ -661,6 +673,7 @@ impl AgentFactory for CodexFactory {
             session.info.available_efforts = codex_default_efforts();
 
             let mut translator = CodexTranslator::for_replay();
+            translator.set_cwd(session.info.cwd.clone());
             translator.set_main_thread_id(session_id);
 
             // Page items for each turn in ascending order.
@@ -1062,6 +1075,9 @@ struct ConnectionState {
     policy: SessionPolicy,
     translator: CodexTranslator,
     last_limits_fetch: Option<Instant>,
+    /// The chat has a name (Codex's, the user's, or the first prompt's): the next prompt doesn't
+    /// name it again.
+    titled: bool,
 }
 
 struct CodexConnection {
@@ -1092,6 +1108,16 @@ impl AgentConnection for CodexConnection {
             let uuid = format!("codex-msg-{}", guard.next_msg_id);
             guard.next_msg_id += 1;
             guard.translator.note_user_prompt(&input.text);
+            if !guard.titled
+                && let Some(title) = prompt_title(&input.text)
+            {
+                // Codex doesn't name a chat itself: until it's renamed, its first prompt is its
+                // name, as Codex's own list shows an unnamed thread (tabs, the console, Flux Remote).
+                guard.titled = true;
+                let _ = self
+                    .events_tx
+                    .unbounded_send(AgentEvent::TitleUpdated(title));
+            }
             match guard.thread_id.clone() {
                 Some(id) => (id, uuid),
                 None => {
@@ -1249,6 +1275,7 @@ impl AgentConnection for CodexConnection {
         }
         let thread_id = {
             let mut guard = lock(&self.state);
+            guard.titled = true;
             match guard.thread_id.clone() {
                 Some(id) => id,
                 None => {
@@ -1456,6 +1483,7 @@ fn run_handshake(
     });
 
     if let Some(title) = meta.title {
+        lock(state).titled = true;
         let _ = events_tx.unbounded_send(AgentEvent::TitleUpdated(title));
     }
 
@@ -1633,6 +1661,20 @@ fn report_turn_start_error(
     let _ = events_tx.unbounded_send(AgentEvent::Idle);
 }
 
+/// The longest name a first prompt gives a chat, in characters.
+const PROMPT_TITLE_CHARS: usize = 100;
+
+/// A chat's name from its first prompt: the prompt's first non-empty line, at most
+/// [`PROMPT_TITLE_CHARS`] characters.
+fn prompt_title(text: &str) -> Option<String> {
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+    if line.chars().count() <= PROMPT_TITLE_CHARS {
+        return Some(line.to_string());
+    }
+    let cut: String = line.chars().take(PROMPT_TITLE_CHARS).collect();
+    Some(format!("{}…", cut.trim_end()))
+}
+
 fn dispatch_rename(
     process: &Arc<AppServerProcess>,
     events_tx: &async_mpsc::UnboundedSender<AgentEvent>,
@@ -1729,6 +1771,19 @@ fn rpc_to_agent_error(rpc: RpcError) -> AgentError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_prompt_names_a_chat_by_its_first_line() {
+        assert_eq!(
+            prompt_title("  \n Fix the login bug\nDetails…"),
+            Some("Fix the login bug".into())
+        );
+        assert_eq!(prompt_title(" \n\t"), None);
+        let long = "слово ".repeat(40);
+        let title = prompt_title(&long).unwrap();
+        assert!(title.ends_with('…'));
+        assert_eq!(title.chars().count(), PROMPT_TITLE_CHARS + 1);
+    }
 
     #[test]
     fn ephemeral_private_sessions_are_unsupported_and_refused() {

@@ -9,7 +9,7 @@
 //! grants), interactive user questions, token usage, rate limits, and paginated history replay.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
@@ -22,7 +22,7 @@ use serde_json::{Map, Value, json};
 
 use crate::diff::{
     FileChangeEntry, FileChangeKind, build_edit_proposal, parse_file_changes,
-    reconstruct_file_diffs, snapshot_before,
+    reconstruct_file_diffs, snapshot_before, structured_patch,
 };
 use crate::protocol::{parse_rate_limits, unix_ms_to_system_time};
 
@@ -83,6 +83,8 @@ impl PendingCodexRequest {
 #[derive(Debug, Default)]
 pub struct CodexTranslator {
     main_thread_id: Option<String>,
+    /// The session's project: file changes name their files relative to it.
+    cwd: Option<PathBuf>,
     active_turn_id: Option<String>,
     turn_started_at: Option<Instant>,
     /// True during offline history replay (`load_session`): emits `UserReplay` for `userMessage`
@@ -130,6 +132,11 @@ impl CodexTranslator {
             replaying: true,
             ..Self::default()
         }
+    }
+
+    /// The session's project folder, for the file names of its changes.
+    pub fn set_cwd(&mut self, cwd: impl Into<PathBuf>) {
+        self.cwd = Some(cwd.into());
     }
 
     pub fn set_main_thread_id(&mut self, thread_id: impl Into<String>) {
@@ -517,7 +524,7 @@ impl CodexTranslator {
             "reasoning" => Vec::new(),
             "commandExecution" => {
                 self.started_items.insert(id.to_string());
-                let command = item["command"].as_str().unwrap_or_default().to_string();
+                let command = display_command(item["command"].as_str().unwrap_or_default());
                 let cwd = item["cwd"].as_str().unwrap_or_default().to_string();
                 let label = command_activity_label(&command);
                 vec![AgentEvent::ToolStart {
@@ -794,7 +801,12 @@ impl CodexTranslator {
                     Vec::new()
                 };
                 let (_, call, _, _) = describe_file_changes(&changes);
-                let summary_text = summarize_file_changes(&changes, state);
+                let summary_text = summarize_file_changes(&changes, state, self.cwd.as_deref());
+                // One file's patch draws as the edit card's diff, as Claude's edits do.
+                let structured = match changes.as_slice() {
+                    [single] if state == ToolState::Done => structured_patch(single),
+                    _ => None,
+                };
                 events.push(AgentEvent::ToolUpdate {
                     tool_use_id: id.to_string(),
                     state: Some(state),
@@ -805,7 +817,7 @@ impl CodexTranslator {
                         is_error: matches!(state, ToolState::Failed),
                         images: Vec::new(),
                         diffs,
-                        structured: None,
+                        structured,
                     }),
                     task: None,
                 });
@@ -1535,7 +1547,8 @@ impl CodexTranslator {
             reason,
             default_to_no: false,
             suppress_always_allow: false,
-            from_agent: true,
+            // «Subagent» on the card only for a request from a child thread.
+            from_agent: !self.is_main_thread(params["threadId"].as_str()),
         })])
     }
 
@@ -1550,7 +1563,7 @@ impl CodexTranslator {
         }
 
         let item_id = params["itemId"].as_str().unwrap_or_default().to_string();
-        let command = params["command"].as_str().unwrap_or_default().to_string();
+        let command = display_command(params["command"].as_str().unwrap_or_default());
         let cwd = params["cwd"].as_str().unwrap_or_default().to_string();
         let reason = params["reason"]
             .as_str()
@@ -1573,7 +1586,9 @@ impl CodexTranslator {
             tool_use_id: item_id,
             tool: "Bash".into(),
             display_name: command_activity_label(&command),
-            description: (!cwd.is_empty()).then_some(cwd.clone()),
+            // The folder only when it isn't the project's (a notification shows it after the command).
+            description: (!cwd.is_empty() && self.cwd.as_deref() != Some(Path::new(&cwd)))
+                .then_some(cwd.clone()),
             input: json!({ "command": command, "cwd": cwd }),
             kind: PendingKind::Tool,
             suggestions: Vec::new(),
@@ -1582,7 +1597,8 @@ impl CodexTranslator {
             reason,
             default_to_no: false,
             suppress_always_allow: false,
-            from_agent: true,
+            // «Subagent» on the card only for a request from a child thread.
+            from_agent: !self.is_main_thread(params["threadId"].as_str()),
         })])
     }
 
@@ -1640,7 +1656,8 @@ impl CodexTranslator {
             reason,
             default_to_no: true,
             suppress_always_allow: true,
-            from_agent: true,
+            // «Subagent» on the card only for a request from a child thread.
+            from_agent: !self.is_main_thread(params["threadId"].as_str()),
         })])
     }
 
@@ -1710,7 +1727,8 @@ impl CodexTranslator {
             reason: None,
             default_to_no: false,
             suppress_always_allow: true,
-            from_agent: true,
+            // «Subagent» on the card only for a request from a child thread.
+            from_agent: !self.is_main_thread(params["threadId"].as_str()),
         })])
     }
 }
@@ -1923,21 +1941,30 @@ fn describe_file_changes(changes: &[FileChangeEntry]) -> (String, ToolCall, Valu
     }
 }
 
-fn summarize_file_changes(changes: &[FileChangeEntry], state: ToolState) -> String {
+fn summarize_file_changes(
+    changes: &[FileChangeEntry],
+    state: ToolState,
+    cwd: Option<&Path>,
+) -> String {
     if state == ToolState::Denied {
         return "Declined".to_string();
     }
+    let shown = |path: &Path| {
+        cwd.and_then(|cwd| path.strip_prefix(cwd).ok())
+            .filter(|relative| !relative.as_os_str().is_empty())
+            .unwrap_or(path)
+            .display()
+            .to_string()
+    };
     changes
         .iter()
         .map(|change| match &change.kind {
-            FileChangeKind::Add => format!("+ {}", change.path.display()),
-            FileChangeKind::Delete => format!("- {}", change.path.display()),
+            FileChangeKind::Add => format!("+ {}", shown(&change.path)),
+            FileChangeKind::Delete => format!("- {}", shown(&change.path)),
             FileChangeKind::Update {
                 move_path: Some(dest),
-            } => {
-                format!("{} -> {}", change.path.display(), dest.display())
-            }
-            FileChangeKind::Update { move_path: None } => format!("~ {}", change.path.display()),
+            } => format!("{} → {}", shown(&change.path), shown(dest)),
+            FileChangeKind::Update { move_path: None } => format!("~ {}", shown(&change.path)),
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -2169,6 +2196,23 @@ fn qualified_mcp_name(server: &str, tool: &str) -> String {
     }
 }
 
+/// What a command shows: the script of Codex's `<shell> -lc "<script>"` wrapper, as Codex shows it
+/// itself (`printf 'ok\n' > done.txt`, not `/bin/zsh -lc "printf 'ok\\n' > done.txt"`); any
+/// other command as it came.
+fn display_command(command: &str) -> String {
+    if let Some(argv) = shlex::split(command)
+        && let [shell, flag, script] = argv.as_slice()
+        && matches!(flag.as_str(), "-lc" | "-c")
+        && matches!(
+            Path::new(shell).file_name().and_then(|name| name.to_str()),
+            Some("bash" | "zsh" | "sh")
+        )
+    {
+        return script.clone();
+    }
+    command.to_string()
+}
+
 fn command_activity_label(command: &str) -> String {
     let trimmed = command.trim();
     if trimmed.is_empty() {
@@ -2252,6 +2296,82 @@ mod tests {
                 used: 12330,
                 max: 258400
             })
+        );
+    }
+
+    #[test]
+    fn a_completed_patch_draws_as_a_diff_with_project_relative_names() {
+        let thread = "00000000-0000-4000-8000-000000000002";
+        let mut tr = CodexTranslator::new();
+        tr.set_main_thread_id(thread);
+        tr.set_cwd("/p");
+        let completed = |id: &str, changes: Value| {
+            json!({
+                "threadId": thread,
+                "turnId": "t1",
+                "item": { "type": "fileChange", "id": id, "status": "completed", "changes": changes },
+            })
+        };
+        let result = |events: Vec<AgentEvent>| {
+            events
+                .into_iter()
+                .find_map(|ev| match ev {
+                    AgentEvent::ToolUpdate {
+                        result: Some(result),
+                        ..
+                    } => Some(result),
+                    _ => None,
+                })
+                .expect("a result")
+        };
+
+        // A moved file with a changed line: the card's diff, not «~ /p/…».
+        let moved = result(tr.translate_notification(
+            "item/completed",
+            &completed(
+                "fc1",
+                json!([{
+                    "path": "/p/notes/todo.txt",
+                    "kind": { "type": "update", "move_path": "/p/notes/tasks.txt" },
+                    "diff": "@@ -1,2 +1,2 @@\n-a\n+b\n c\n\n\nMoved to: /p/notes/tasks.txt",
+                }]),
+            ),
+        ));
+        assert_eq!(moved.text, "notes/todo.txt → notes/tasks.txt");
+        assert_eq!(
+            moved.structured,
+            Some(json!({ "type": "update", "structuredPatch": [{
+                "oldStart": 1, "oldLines": 2, "newStart": 1, "newLines": 2,
+                "lines": ["-a", "+b", " c"],
+            }] }))
+        );
+
+        // Several files: names for the step's body, no single diff.
+        let many = result(tr.translate_notification(
+            "item/completed",
+            &completed(
+                "fc2",
+                json!([
+                    { "path": "/p/hello.txt", "kind": { "type": "add" }, "diff": "hi\n" },
+                    { "path": "/p/old.txt", "kind": { "type": "delete" }, "diff": "x\n" },
+                ]),
+            ),
+        ));
+        assert_eq!(many.text, "+ hello.txt\n- old.txt");
+        assert_eq!(many.structured, None);
+    }
+
+    #[test]
+    fn a_shell_wrapped_command_shows_its_script() {
+        assert_eq!(
+            display_command(r#"/bin/zsh -lc "printf 'ok\\n' > done.txt && git log --oneline""#),
+            r"printf 'ok\n' > done.txt && git log --oneline"
+        );
+        assert_eq!(display_command("bash -c 'cargo test'"), "cargo test");
+        assert_eq!(display_command("git status"), "git status");
+        assert_eq!(
+            display_command("python3 -c 'print(1)'"),
+            "python3 -c 'print(1)'"
         );
     }
 

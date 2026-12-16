@@ -6101,15 +6101,46 @@ pub(crate) fn tool_summary(
         ToolCall::ImageGeneration { prompt, .. } => {
             summary(IconName::Sparkle, tr("Image generation"), prompt.clone())
         }
-        ToolCall::Other { title } => ToolSummary {
-            code: true,
-            ..summary(
-                IconName::Command,
-                if title.is_empty() { &tool.name } else { title },
-                compact_json(&tool.input, 120),
-            )
+        ToolCall::Other { title } => match edited_paths(tool) {
+            // One step that edits several files (ChatGPT's patch): their names, not its JSON.
+            Some(paths) => ToolSummary {
+                meta: Some(trn(paths.len(), "{n} file", "{n} files")),
+                ..summary(
+                    IconName::Pencil,
+                    "Edit",
+                    paths
+                        .iter()
+                        .map(|path| relative(Path::new(path), root))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                )
+            },
+            None => ToolSummary {
+                code: true,
+                ..summary(
+                    IconName::Command,
+                    if title.is_empty() { &tool.name } else { title },
+                    compact_json(&tool.input, 120),
+                )
+            },
         },
     }
+}
+
+/// The files of a step that edits several at once: `Edit` with `{"paths": [...]}` (ChatGPT's
+/// `fileChange` of more than one file, `flux_codex::translate`).
+fn edited_paths(tool: &ToolEntry) -> Option<Vec<&str>> {
+    if tool.name != "Edit" {
+        return None;
+    }
+    let paths: Vec<&str> = tool
+        .input
+        .get("paths")?
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    (!paths.is_empty()).then_some(paths)
 }
 
 /// A plugin's step (API 0.5): the plugin's line once it answered (its tool's title until then),
@@ -6586,6 +6617,21 @@ mod tests {
             None,
         );
         assert_eq!(tool_summary(&outside, root, &[]).detail, "/etc/hosts");
+        // ChatGPT's patch of several files: their names, not the step's JSON.
+        let patch = tool(
+            "Edit",
+            ToolCall::Other {
+                title: "Edit 2 files".into(),
+            },
+            json!({ "paths": [root.join("src/main.rs"), root.join("notes/tasks.txt")] }),
+            None,
+        );
+        let summary = tool_summary(&patch, root, &[]);
+        assert_eq!(summary.icon, IconName::Pencil);
+        assert_eq!(summary.title.as_ref(), "Edit");
+        assert_eq!(summary.detail, "src/main.rs, notes/tasks.txt");
+        assert_eq!(summary.meta.as_deref(), Some("2 files"));
+        assert!(!summary.code);
     }
 
     #[test]

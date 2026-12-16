@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use flux_agent::FileDiff;
 use flux_agent::edits::EditProposal;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// Structured operation reported in a Codex `FileUpdateChange`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -240,6 +240,64 @@ pub fn build_edit_proposal(change: &FileChangeEntry) -> EditProposal {
             }
         }
     }
+}
+
+/// One file's change in the shape of Claude's edit results — `{"structuredPatch": [{oldStart,
+/// oldLines, newStart, newLines, lines: [" ctx", "-old", "+new"]}]}` — which the chat's edit card
+/// draws as a diff. A new file has none: the card shows its text from the call.
+pub fn structured_patch(change: &FileChangeEntry) -> Option<Value> {
+    let hunks = match &change.kind {
+        FileChangeKind::Add => return None,
+        // The diff of a deleted file is its whole old text.
+        FileChangeKind::Delete => {
+            let lines: Vec<HunkLine> = change
+                .diff
+                .lines()
+                .map(|text| HunkLine {
+                    tag: '-',
+                    text: text.to_string(),
+                    no_newline: false,
+                })
+                .collect();
+            if lines.is_empty() {
+                return None;
+            }
+            vec![Hunk {
+                old_start: 1,
+                old_count: lines.len(),
+                new_start: 0,
+                new_count: 0,
+                lines,
+            }]
+        }
+        FileChangeKind::Update { move_path } => {
+            let hunks = match move_path {
+                Some(dest) => strip_move_suffix(&change.diff, dest),
+                None => change.diff.as_str(),
+            };
+            parse_hunks(hunks).ok()?
+        }
+    };
+    if hunks.is_empty() {
+        return None;
+    }
+    let hunks: Vec<Value> = hunks
+        .iter()
+        .map(|hunk| {
+            json!({
+                "oldStart": hunk.old_start,
+                "oldLines": hunk.old_count,
+                "newStart": hunk.new_start,
+                "newLines": hunk.new_count,
+                "lines": hunk
+                    .lines
+                    .iter()
+                    .map(|line| format!("{}{}", line.tag, line.text))
+                    .collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    Some(json!({ "type": "update", "structuredPatch": hunks }))
 }
 
 // --- Unified hunk parser & engine ---
@@ -532,6 +590,34 @@ fn apply_parsed_hunks(source: &str, hunks: &[Hunk], reverse: bool) -> Result<Str
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_change_reads_as_claude_structured_patch() {
+        let update = FileChangeEntry {
+            path: PathBuf::from("/p/a.txt"),
+            kind: FileChangeKind::Update { move_path: None },
+            diff: "@@ -2 +2 @@\n-old\n+new\n".into(),
+        };
+        assert_eq!(
+            structured_patch(&update).unwrap()["structuredPatch"],
+            json!([{ "oldStart": 2, "oldLines": 1, "newStart": 2, "newLines": 1, "lines": ["-old", "+new"] }])
+        );
+        let deleted = FileChangeEntry {
+            path: PathBuf::from("/p/b.txt"),
+            kind: FileChangeKind::Delete,
+            diff: "one\ntwo\n".into(),
+        };
+        assert_eq!(
+            structured_patch(&deleted).unwrap()["structuredPatch"][0]["lines"],
+            json!(["-one", "-two"])
+        );
+        let added = FileChangeEntry {
+            path: PathBuf::from("/p/c.txt"),
+            kind: FileChangeKind::Add,
+            diff: "new\n".into(),
+        };
+        assert_eq!(structured_patch(&added), None);
+    }
 
     #[test]
     fn reverses_all_four_captured_codex_change_types_byte_for_byte() {
