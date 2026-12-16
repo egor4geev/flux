@@ -305,69 +305,61 @@ impl ImagePopup {
         }
     }
 
-    /// Save As… of the item in sight: a copy where the user says.
-    fn save_as(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(source) = self.item_path() else {
-            return;
-        };
-        let name = source
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let home = std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(PathBuf::from)
-            .unwrap_or_default();
-        let downloads = home.join("Downloads");
-        let directory = if downloads.is_dir() { downloads } else { home };
-        let target = cx.prompt_for_new_path(&directory, Some(&name));
-        cx.spawn_in(window, async move |_, cx| {
-            if let Ok(Ok(Some(target))) = target.await {
-                let copied = cx
-                    .background_executor()
-                    .spawn(async move { std::fs::copy(&source, &target).map(|_| ()) })
-                    .await;
-                if let Err(error) = copied {
-                    log::warn!("couldn't save the viewer's file: {error}");
-                }
-            }
-        })
-        .detach();
+    /// A video without a local file only has a poster, which must not be saved as the video.
+    fn save_source(&self) -> Option<ImageSource> {
+        if let Some(Some(video)) = self.videos.get(self.index) {
+            return video.path.clone().map(ImageSource::File);
+        }
+        self.pictures
+            .get(self.index)
+            .filter(|source| !matches!(source, ImageSource::Bytes { data, .. } if data.is_empty()))
+            .cloned()
     }
 
-    /// The buttons for the file in sight: Save As…, Show in Finder (Explorer), Open.
     fn file_buttons(&self, ui: UiColors, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
-        if self.item_path().is_none() {
+        let Some(source) = self.save_source() else {
             return Vec::new();
-        }
+        };
+        let has_file = matches!(source, ImageSource::File(_));
         let reveal = if cfg!(target_os = "windows") {
             tr("Show in Explorer")
         } else {
             tr("Show in Finder")
         };
-        vec![
+        let mut buttons = vec![
             separator(ui).into_any_element(),
             ui::icon_button("image-popup-save", IconName::Download, ui)
                 .tooltip(ui::tooltip(tr("Save As…"), None))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.save_as(window, cx)))
-                .into_any_element(),
-            ui::icon_button("image-popup-reveal", IconName::FolderOpen, ui)
-                .tooltip(ui::tooltip(reveal, None))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    if let Some(path) = this.item_path() {
-                        crate::plugin_conversation::reveal_path(&path, cx);
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    if let Some(source) = this.save_source() {
+                        source.save_as(window, cx);
                     }
                 }))
                 .into_any_element(),
-            ui::icon_button("image-popup-open", IconName::LayoutEditor, ui)
-                .tooltip(ui::tooltip(tr("Open"), None))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    if let Some(path) = this.item_path() {
-                        crate::plugin_conversation::open_with_system(&path, cx);
-                    }
-                }))
-                .into_any_element(),
-        ]
+        ];
+        if has_file {
+            buttons.push(
+                ui::icon_button("image-popup-reveal", IconName::FolderOpen, ui)
+                    .tooltip(ui::tooltip(reveal, None))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        if let Some(path) = this.item_path() {
+                            crate::plugin_conversation::reveal_path(&path, cx);
+                        }
+                    }))
+                    .into_any_element(),
+            );
+            buttons.push(
+                ui::icon_button("image-popup-open", IconName::LayoutEditor, ui)
+                    .tooltip(ui::tooltip(tr("Open"), None))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        if let Some(path) = this.item_path() {
+                            crate::plugin_conversation::open_with_system(&path, cx);
+                        }
+                    }))
+                    .into_any_element(),
+            );
+        }
+        buttons
     }
 
     /// The toolbar over a video: the counter, its name and length, the file's buttons and ×.

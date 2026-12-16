@@ -1,18 +1,10 @@
-//! Plugins built for the API 0.8 (`wit/v0.8`): Flux runs them with the code of the current
-//! version (0.9), as [`super::v07`] does for 0.7.
-//!
-//! 0.9 only added functions (`automation.emit-scoped`, `automation.set-targets`,
-//! `tools.call-grants`) and types next to them, and no events: every interface of 0.8, `events`
-//! included, is answered by the current implementations under the 0.8 names (`with`) — no
-//! conversions. A 0.8 component simply doesn't import what 0.9 added.
+//! API 0.8: current host imports and the shared 0.8–0.10 event shape.
 
 use wasmtime::component::{HasSelf, Linker};
 
 use crate::api::bindings::flux::plugin as current;
 use crate::runtime::State;
 
-/// The bindings of the API 0.8: the exports of a 0.8 component; every interface shares the 0.9
-/// types directly via `with`.
 pub(crate) mod bindings {
     wasmtime::component::bindgen!({
         path: "wit/v0.8",
@@ -50,7 +42,7 @@ pub(crate) mod bindings {
             "flux:plugin/agent-remote@0.8.0": crate::api::bindings::flux::plugin::agent_remote,
             "flux:plugin/tasks@0.8.0": crate::api::bindings::flux::plugin::tasks,
             "flux:plugin/automation@0.8.0": crate::api::bindings::flux::plugin::automation,
-            "flux:plugin/events@0.8.0": crate::api::bindings::flux::plugin::events,
+            "flux:plugin/events@0.8.0": crate::compat::v010::bindings::flux::plugin::events,
         },
     });
 }
@@ -58,7 +50,7 @@ pub(crate) mod bindings {
 /// The version this module answers.
 pub(crate) const API: &str = "0.8";
 
-/// Adds the API 0.8 to the linker, next to the current version (0.9) and older ones.
+/// Adds the API 0.8 to the linker, next to the current version and older ones.
 pub(crate) fn add_to_linker(linker: &mut Linker<State>) -> wasmtime::Result<()> {
     macro_rules! unchanged {
         ($($interface:ident = $name:literal),* $(,)?) => {

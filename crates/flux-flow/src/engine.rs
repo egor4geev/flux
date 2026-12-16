@@ -27,8 +27,8 @@ use crate::model::{
     SandboxProfile, TriggerConfig, WorkKind,
 };
 use crate::ports::{
-    AgentRunRequest, FluxOpRequest, HostServices, PluginToolOutcome, PluginToolRequest,
-    ThermalLevel,
+    AgentDirectory, AgentRunRequest, FluxOpRequest, HostServices, PluginToolOutcome,
+    PluginToolRequest, ThermalLevel,
 };
 use crate::queue::{
     DEFAULT_MAX_DIGEST_ENTRIES, DEFAULT_MAX_QUEUE_PER_FLOW, DigestEntry, EnqueueResult,
@@ -2096,10 +2096,16 @@ impl FlowEngine {
                     }
                 }
                 NodeKind::QuotaRouter(cfg) => {
+                    let private_agents = PrivateAgentDirectory(self.host.agents.as_ref());
+                    let agents: &dyn AgentDirectory = if is_private_run(&flow, &item.latest_event) {
+                        &private_agents
+                    } else {
+                        self.host.agents.as_ref()
+                    };
                     match evaluate_quota_router(
                         cfg,
                         &item.latest_event.trigger_id,
-                        self.host.agents.as_ref(),
+                        agents,
                         self.host.limits.as_ref(),
                         self.host.region.as_ref(),
                         self.host.power.as_ref(),
@@ -2155,6 +2161,11 @@ impl FlowEngine {
                             new_reason: Some(PauseReason::NoReadyAgent),
                         };
                     };
+                    if is_private_run(&flow, &item.latest_event)
+                        && !self.host.agents.supports_private_sessions(&agent_id)
+                    {
+                        return PauseCheck::Ready;
+                    }
                     let candidate = AgentCandidate {
                         agent_id: agent_id.as_str().to_string(),
                         reserve_5h_pct: DEFAULT_STANDALONE_RESERVE_5H_PCT,
@@ -3127,10 +3138,16 @@ impl FlowEngine {
                         .limits
                         .refresh_stale(&candidates, ROUTER_LIMITS_WAIT);
                 }
+                let private_agents = PrivateAgentDirectory(self.host.agents.as_ref());
+                let agents: &dyn AgentDirectory = if ctx.private {
+                    &private_agents
+                } else {
+                    self.host.agents.as_ref()
+                };
                 match evaluate_quota_router(
                     cfg,
                     &ctx.event.trigger_id,
-                    self.host.agents.as_ref(),
+                    agents,
                     self.host.limits.as_ref(),
                     self.host.region.as_ref(),
                     self.host.power.as_ref(),
@@ -3229,6 +3246,18 @@ impl FlowEngine {
                 input,
             };
         };
+
+        if ctx.private && !self.host.agents.supports_private_sessions(&agent_id) {
+            let msg = format!(
+                "Agent \"{}\" is not available for private/hidden-chat automations yet.",
+                agent_id.as_str()
+            );
+            return StepOutcome::Failed {
+                sanitized_summary: msg.clone(),
+                full_error: msg,
+                input,
+            };
+        }
 
         // Enforce enabled, ready, region, AND quota reserve even on standalone/pinned Agent nodes.
         let reserve_pct = if ctx.forced {
@@ -4753,6 +4782,34 @@ fn set_node_output(root: &mut Value, node_id: &NodeId, output: Value) {
             nodes.insert(node_id.as_str().to_string(), output.clone());
         }
         obj.insert("last".to_string(), output);
+    }
+}
+
+/// Wraps an [`AgentDirectory`] for private/hidden-chat runs so routers skip agents that do not
+/// support private sessions (ADR-046).
+struct PrivateAgentDirectory<'a>(&'a dyn AgentDirectory);
+
+impl AgentDirectory for PrivateAgentDirectory<'_> {
+    fn is_enabled(&self, agent_id: &AgentId) -> bool {
+        self.0.is_enabled(agent_id) && self.0.supports_private_sessions(agent_id)
+    }
+
+    fn is_ready(&self, agent_id: &AgentId) -> bool {
+        self.0.is_ready(agent_id) && self.0.supports_private_sessions(agent_id)
+    }
+
+    fn capabilities(&self, agent_id: &AgentId) -> flux_agent::Capabilities {
+        self.0.capabilities(agent_id)
+    }
+
+    fn supports_private_sessions(&self, agent_id: &AgentId) -> bool {
+        self.0.supports_private_sessions(agent_id)
+    }
+
+    fn default_agent(&self) -> Option<AgentId> {
+        self.0
+            .default_agent()
+            .filter(|id| self.0.supports_private_sessions(id))
     }
 }
 

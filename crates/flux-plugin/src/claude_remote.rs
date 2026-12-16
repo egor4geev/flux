@@ -419,6 +419,15 @@ pub enum RemoteReply {
     System(SystemState),
 }
 
+/// One generated image for remote delivery. The filename is a hint, never a local path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteImage {
+    pub media_type: String,
+    pub data: Vec<u8>,
+    pub caption: Option<String>,
+    pub filename: Option<String>,
+}
+
 /// What happens, for the instances that watch.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RemoteEvent {
@@ -433,6 +442,11 @@ pub enum RemoteEvent {
         message: u64,
         text: String,
         done: bool,
+    },
+    /// Generated output from a non-private session, in display order.
+    Images {
+        session: String,
+        images: Vec<RemoteImage>,
     },
     /// A group of steps grew or ended.
     Steps {

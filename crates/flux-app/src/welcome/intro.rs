@@ -37,7 +37,7 @@ pub fn render(
         ),
         (
             ui::shortcut_for(&crate::claude::ToggleClaude, cx),
-            tr("Claude Code inside"),
+            tr("AI coding agents inside"),
         ),
     ];
     // The logo with a soft accent glow behind it: the shadow of a small disc hidden under the
@@ -85,7 +85,7 @@ pub fn render(
                 .line_height(px(23.))
                 .text_color(ui.text_muted)
                 .child(tr(
-                    "A fast native code editor for macOS — with code understanding, version control and Claude Code built in.",
+                    "A fast native code editor for macOS — with code understanding, version control and AI coding agents built in.",
                 )),
         )
         .child(

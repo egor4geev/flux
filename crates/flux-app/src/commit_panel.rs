@@ -2854,7 +2854,7 @@ impl CommitPanel {
                     .agent(*session)
                     .unwrap_or(("claude", "Claude"));
                 let glyph = match crate::agent_registry::descriptor(agent_id, cx) {
-                    Some(desc) => crate::icons::agent_brand_icon(&desc, 13.).into_any_element(),
+                    Some(desc) => crate::icons::agent_brand_icon(&desc, 13., ui).into_any_element(),
                     None => icon(IconName::Agents, ui.accent_text)
                         .size(px(13.))
                         .into_any_element(),
@@ -3136,7 +3136,7 @@ impl CommitPanel {
         let ui = Theme::ui(cx);
         let generating = self.generating.is_some();
         let desc = self.claude.read(cx).factory().descriptor().clone();
-        let brand = crate::icons::agent_brand_color(desc.brand_color);
+        let brand = crate::icons::agent_brand_color(&desc, ui);
         let label = if generating {
             tr("Stop Generating").to_string()
         } else {
@@ -3166,7 +3166,7 @@ impl CommitPanel {
             .text_color(ui.foreground)
             .cursor_pointer()
             .hover(move |s| s.bg(UiColors::tint(brand, 0.22)))
-            .child(crate::icons::agent_brand_icon(&desc, 12.))
+            .child(crate::icons::agent_brand_icon(&desc, 12., ui))
             .child(label)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {

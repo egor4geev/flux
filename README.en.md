@@ -24,7 +24,7 @@ Flux opens instantly, stays fast on large projects and brings code, Git, the ter
 
 ### Agents work beside you — under your full control
 
-Connect your own **Claude** and **Gemini** accounts — no API keys, no extra fees.
+Connect **Claude**, **Gemini** or **ChatGPT** in Settings → Agents. ChatGPT uses Codex CLI. Sign in with your ChatGPT account or use an API key. Open images from the chat in a tab and save a copy.
 
 - **Several tasks at once.** Put one agent on a refactoring and another on a bug or a review. The single console (<kbd>⇧</kbd><kbd>⌘</kbd><kbd>1</kbd>) shows who is doing what and who is waiting for your answer. Closing a tab doesn't stop the work.
 - **Edits you can see.** Every code change shows up as a diff right away — accept it whole or roll back what you don't want. Each session's files gather in a changelist of their own for the commit, apart from your own edits.

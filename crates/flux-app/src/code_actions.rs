@@ -698,7 +698,7 @@ impl Render for ContextActions {
                         let desc = factory.descriptor();
                         (
                             crate::icons::agent_icon_name(&desc.icon),
-                            crate::icons::agent_brand_color(desc.brand_color),
+                            crate::icons::agent_brand_color(desc, ui),
                         )
                     }
                     None => (IconName::Agents, ui.text_muted),

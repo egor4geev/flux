@@ -58,17 +58,12 @@ pub(crate) fn default_builder_factory(cx: &App) -> Option<Arc<dyn AgentFactory>>
         .next()
 }
 
-/// Short display name for the default builder agent (`"Claude"`, `"Gemini"`, or agent name).
+/// Short display name for the default builder agent (`"Claude"`, `"Gemini"`, `"ChatGPT"`, …).
 pub(crate) fn builder_agent_short_name(cx: &App) -> String {
     let Some(factory) = default_builder_factory(cx) else {
         return tr("AI").to_string();
     };
-    let desc = factory.descriptor();
-    match desc.id.as_str() {
-        "claude" => "Claude".to_string(),
-        "gemini" => "Gemini".to_string(),
-        _ => desc.name.clone(),
-    }
+    factory.descriptor().name.clone()
 }
 
 /// A model an agent offers to Agent blocks: its id, display name and effort ids.
@@ -336,6 +331,7 @@ pub(crate) fn build_builder_system_prompt(
     let catalog_str =
         serde_json::to_string_pretty(catalog_summary).unwrap_or_else(|_| "{}".to_string());
     let agents_str = serde_json::to_string(enabled_agents).unwrap_or_else(|_| "[]".to_string());
+    let example_agent = json!(enabled_agents.first().map_or("...", String::as_str));
     let groups_str = serde_json::to_string(&groups_json).unwrap_or_else(|_| "[]".to_string());
 
     let mode_section = match (mode, current_flow) {
@@ -377,7 +373,7 @@ pub(crate) fn build_builder_system_prompt(
          - \"kind\" object (tagged by \"type\"):\n\
            1. {{\"type\": \"trigger\", \"plugin_id\": \"flux.timer\"|..., \"trigger_id\": \"interval\"|\"cron\"|..., \"settings\": {{...}}, \"filter_self\": true/false, \"stale_after_secs\": 1800, \"pause_policy\": {{\"kind\": \"queue_and_run\"}}|{{\"kind\": \"drop_while_paused\"}}, \"output_port\": \"out\"}}\n\
            2. {{\"type\": \"guard\", \"allow_targets\": [], \"deny_targets\": [], \"cooldown_secs\": 60, \"max_streak\": 3, \"quiet_hours\": null | {{\"start_hour\": 23, \"start_minute\": 0, \"end_hour\": 9, \"end_minute\": 0}}, \"condition\": null}}\n\
-           3. {{\"type\": \"quota_router\", \"agents\": [{{\"agent_id\": \"claude\", \"reserve_5h_pct\": 25}}], \"work_kind\": \"chat\"|\"code\", \"requires_worktree\": false, \"keep_awake\": false, \"ok_port\": \"ok\", \"routes\": []}}\n\
+           3. {{\"type\": \"quota_router\", \"agents\": [{{\"agent_id\": {example_agent}, \"reserve_5h_pct\": 25}}], \"work_kind\": \"chat\"|\"code\", \"requires_worktree\": false, \"keep_awake\": false, \"ok_port\": \"ok\", \"routes\": []}}\n\
            4. {{\"type\": \"agent\", \"agent\": {{\"kind\": \"from_router\"}}|{{\"kind\": \"specific\", \"agent_id\": \"...\"}}, \"sandbox\": \"read_only\"|\"plan\"|\"worktree_code\", \"allow_git_push\": false, \"protected_branches\": [\"main\", \"master\"], \"prompt\": \"...\", \"max_turns\": 6, \"timeout_secs\": 180, \"model\": null, \"effort\": null, \"reuse_session\": true, \"default_port\": \"done\", \"branches\": []}}\n\
               (For a Fast AI Router, set max_turns: 1, reuse_session: false, branches: [\"reply\", \"ignore\"], default_port: \"ignore\".)\n\
               (When a trigger attaches images such as a video-note storyboard or photo, Flux forwards them automatically to vision-capable agent steps; no template variable is needed for images.)\n\
@@ -1459,6 +1455,21 @@ Sure, here is your workflow:
             sanitized_model(&changed, Some(&base), &claude_choices()),
             (Some("claude-opus-4-1".into()), None)
         );
+    }
+
+    #[test]
+    fn router_example_uses_an_enabled_agent() {
+        let prompt = build_builder_system_prompt(
+            AiBuilderMode::CreateNew,
+            None,
+            &json!({}),
+            &["chatgpt".into()],
+            &[],
+            &[],
+            None,
+        );
+        assert!(prompt.contains(r#""agent_id": "chatgpt", "reserve_5h_pct""#));
+        assert!(!prompt.contains(r#""agent_id": "claude""#));
     }
 
     #[test]

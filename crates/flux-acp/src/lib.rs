@@ -14,7 +14,7 @@
 
 pub mod cli;
 pub mod factory;
-pub mod mcp_bridge;
+pub use flux_agent::mcp_bridge;
 pub mod process;
 pub mod protocol;
 pub mod translate;

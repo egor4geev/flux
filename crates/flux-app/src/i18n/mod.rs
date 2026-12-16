@@ -288,8 +288,8 @@ const WINDOWS_WORDS: &[(&str, &str)] = &[
         "The version, Windows, the computer and the plugins — for a report",
     ),
     (
-        "A fast native code editor for macOS — with code understanding, version control and Claude Code built in.",
-        "A fast native code editor for Windows — with code understanding, version control and Claude Code built in.",
+        "A fast native code editor for macOS — with code understanding, version control and AI coding agents built in.",
+        "A fast native code editor for Windows — with code understanding, version control and AI coding agents built in.",
     ),
     (
         "Asking a neutral service where the network sees this Mac",

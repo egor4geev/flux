@@ -196,7 +196,7 @@ impl CatalogTemplate {
             Self::AgentSession => Node {
                 id: unique_node_id(flow, "agent"),
                 title: tr("Agent session").to_string(),
-                description: tr("Runs Claude or Gemini in project scope with sandbox rules")
+                description: tr("Runs an agent in project scope with sandbox rules")
                     .to_string(),
                 position: pos,
                 kind: NodeKind::Agent(AgentNodeConfig {
@@ -836,8 +836,7 @@ pub(crate) fn collect_block_catalog(ui: UiColors, cx: &App) -> Vec<(String, Vec<
             CatalogItem {
                 id: "core:agent".into(),
                 title: tr("Agent session").to_string(),
-                subtitle: tr("Runs Claude or Gemini in project scope with sandbox rules")
-                    .to_string(),
+                subtitle: tr("Runs an agent in project scope with sandbox rules").to_string(),
                 source: tr("Agents").to_string(),
                 icon: IconName::Agents,
                 color: ui.accent,

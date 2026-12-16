@@ -1360,7 +1360,7 @@ impl Workspace {
         }
         if let Some(index) = activate {
             self.notice = None;
-            self.activate(index, window, cx);
+            self.activate_unless_flows(index, window, cx);
             self.retry_tab_scroll(window, cx);
         }
         cx.notify();
@@ -1412,7 +1412,7 @@ impl Workspace {
             .or_else(|| was_empty.then_some(0));
         if let Some(index) = index.filter(|index| *index < self.tabs.len()) {
             self.notice = None;
-            self.activate(index, window, cx);
+            self.activate_unless_flows(index, window, cx);
         }
         cx.notify();
     }
@@ -1615,7 +1615,7 @@ impl Workspace {
                     })
                 });
                 if let Some(index) = chat {
-                    this.activate(index, window, cx);
+                    this.activate_unless_flows(index, window, cx);
                 }
                 this.schedule_state_save(cx);
             })
@@ -2156,10 +2156,17 @@ impl Workspace {
             self.active.min(self.tabs.len() - 1)
         };
         // A tab closed behind Automations (its plugin, its session): they stay.
+        self.activate_unless_flows(active, window, cx);
+    }
+
+    /// The tab becomes the active one without the user asking for it (a tab closed or a chat come
+    /// back): forward, as [`Self::activate`] does — but behind Automations open meanwhile it waits,
+    /// and they and the keyboard stay.
+    fn activate_unless_flows(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.flows_open {
-            self.select_tab(active, false, window, cx);
+            self.select_tab(index, false, window, cx);
         } else {
-            self.activate(active, window, cx);
+            self.activate(index, window, cx);
         }
     }
 
@@ -3555,7 +3562,7 @@ impl Workspace {
     /// Automations go and the islands and the editor come back: any other tool, a tab, a file
     /// brought forward leaves them first. The keyboard, if it was in them, goes to the editor.
     /// `true` — they were open.
-    fn leave_flows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn leave_flows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.flows_open {
             return false;
         }
@@ -7849,7 +7856,7 @@ fn tab_face(
             let session = chat.read(cx).session().read(cx);
             let desc = session.descriptor();
             let color = if active {
-                crate::icons::agent_brand_color(desc.brand_color)
+                crate::icons::agent_brand_color(desc, ui)
             } else {
                 ui.dim
             };
@@ -8660,18 +8667,19 @@ impl Workspace {
         let chat = self.new_claude_chat(session, window, cx);
         let subscriptions = vec![cx.observe(&chat, |_, _, cx| cx.notify())];
         let item = TabItem::Claude(chat);
-        if self.tabs.is_empty() {
-            // The only tab: shown at once.
-            self.insert_tab(item, subscriptions, None, window, cx);
-        } else {
-            self.tabs.push(Tab {
-                item,
-                _subscriptions: subscriptions,
-            });
-            // The active tab of a context coming back (part 10.3).
-            if active {
-                self.activate(self.tabs.len() - 1, window, cx);
-            }
+        // The only tab is shown at once; otherwise the active tab of a context coming back
+        // (part 10.3). A chat whose history loads for seconds (ChatGPT) may come after the user
+        // opened Automations: they stay.
+        let first = self.tabs.is_empty();
+        self.tabs.push(Tab {
+            item,
+            _subscriptions: subscriptions,
+        });
+        if first {
+            self.notice = None;
+        }
+        if first || active {
+            self.activate_unless_flows(self.tabs.len() - 1, window, cx);
         }
         self.update_claude_context(cx);
         cx.notify();
@@ -8743,6 +8751,7 @@ impl Workspace {
             ClaudeChatEvent::PreviewImages { pictures, index } => {
                 crate::image_popup::open(self, pictures.clone(), *index, window, cx)
             }
+            ClaudeChatEvent::OpenImage(source) => self.open_image(source.clone(), true, window, cx),
             ClaudeChatEvent::OpenCompare { path, left, right } => {
                 let repo = self.git.read(cx).repo_index(path).unwrap_or(0);
                 self.open_compare(path.clone(), repo, left.clone(), right.clone(), window, cx)
@@ -9173,11 +9182,12 @@ impl Workspace {
                 let default_agent = crate::agent_registry::default_enabled_factory(cx);
                 match default_agent {
                     Some(factory) => {
+                        let ui = Theme::ui(cx);
                         let desc = factory.descriptor();
                         menu.separator().entry_with_icon(
                             trf("Send to {0}", &[&desc.name]),
                             crate::icons::agent_icon_name(&desc.icon),
-                            crate::icons::agent_brand_color(desc.brand_color),
+                            crate::icons::agent_brand_color(desc, ui),
                             crate::claude_actions::SendPathsToClaude(vec![path]),
                         )
                     }
@@ -9535,17 +9545,20 @@ impl Workspace {
         };
         let (activate, middle_close) = (chat.clone(), chat.clone());
         let draft_badge = is_draft.then(|| {
+            let brand = crate::icons::agent_brand_color(&desc, ui);
+            let tint = if matches!(desc.icon, flux_agent::AgentIcon::ChatGpt) {
+                0.10
+            } else {
+                0.16
+            };
             div()
                 .flex_none()
                 .px(px(6.))
                 .py(px(1.))
                 .rounded(px(RADIUS_SM))
-                .bg(UiColors::tint(
-                    crate::icons::agent_brand_color(desc.brand_color),
-                    0.16,
-                ))
+                .bg(UiColors::tint(brand, tint))
                 .text_size(px(theme::TEXT_XS))
-                .text_color(crate::icons::agent_brand_color(desc.brand_color))
+                .text_color(brand)
                 .child(desc.name.clone())
         });
         // The session's status (part 10.2): what works or waits; a click shows it in the chat.
@@ -9607,12 +9620,12 @@ impl Workspace {
             )
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
             .child(if active {
-                crate::icons::agent_brand_icon(&desc, 14.)
+                crate::icons::agent_brand_icon(&desc, 14., ui)
             } else {
                 div()
                     .flex_none()
                     .opacity(0.7)
-                    .child(crate::icons::agent_brand_icon(&desc, 14.))
+                    .child(crate::icons::agent_brand_icon(&desc, 14., ui))
                     .into_any_element()
             })
             .child(label(&title))
@@ -9782,7 +9795,7 @@ impl Workspace {
                         Some(id) => window.dispatch_action(Box::new(claude::ShowSession(id)), cx),
                         None => window.dispatch_action(Box::new(claude::ToggleClaude), cx),
                     })
-                    .child(crate::icons::agent_brand_icon(&desc, 13.))
+                    .child(crate::icons::agent_brand_icon(&desc, 13., ui))
                     .child(div().text_color(ui.foreground).child(desc.name))
                     .children(windows),
             ),

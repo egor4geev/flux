@@ -68,6 +68,21 @@ impl ClaudeChat {
             .chain(self.agents.iter_mut().map(|agent| &mut agent.transcript))
     }
 
+    /// Returns the transcript matching `scope` (`None` — root session, `Some(tool)` — subagent).
+    pub(crate) fn transcript_for_scope_mut(
+        &mut self,
+        scope: Option<EntryId>,
+    ) -> Option<&mut TranscriptState> {
+        match scope {
+            None => Some(&mut self.transcript),
+            Some(tool) => self
+                .agents
+                .iter_mut()
+                .find(|agent| agent.tool == tool)
+                .map(|agent| &mut agent.transcript),
+        }
+    }
+
     /// The session changed: every list compares its entries again; the search looks again.
     pub(crate) fn invalidate_transcripts(&mut self) {
         for transcript in self.transcripts_mut() {
@@ -94,7 +109,9 @@ impl ClaudeChat {
         }
         // Opened from the session's card: the levels above it go (a crumb re-opens from there).
         if let Some(level) = self.agents.iter().position(|agent| agent.tool == tool) {
-            self.agents.truncate(level + 1);
+            for mut dropped in self.agents.drain(level + 1..) {
+                dropped.transcript.release_images(cx);
+            }
         } else {
             let transcript = TranscriptState::scoped(cx.weak_entity(), tool);
             self.agents.push(AgentView { tool, transcript });
@@ -123,9 +140,10 @@ impl ClaudeChat {
 
     /// Esc: one level up — the subagent above, or the session's conversation.
     pub(crate) fn agent_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.agents.pop().is_none() {
+        let Some(mut popped) = self.agents.pop() else {
             return;
-        }
+        };
+        popped.transcript.release_images(cx);
         self.after_view_change(window, cx);
     }
 
@@ -134,7 +152,9 @@ impl ClaudeChat {
         if level >= self.agents.len() {
             return;
         }
-        self.agents.truncate(level);
+        for mut dropped in self.agents.drain(level..) {
+            dropped.transcript.release_images(cx);
+        }
         self.after_view_change(window, cx);
     }
 

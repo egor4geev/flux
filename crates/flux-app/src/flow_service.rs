@@ -1006,6 +1006,7 @@ impl FlowsModel {
                     enabled: config.enabled,
                     ready,
                     capabilities: *factory.capabilities(),
+                    supports_private_sessions: factory.supports_private_sessions(),
                 },
             );
         }
@@ -1026,6 +1027,7 @@ impl FlowsModel {
                     enabled: true,
                     ready: true,
                     capabilities: flux_agent::Capabilities::default(),
+                    supports_private_sessions: true,
                 });
             entry.enabled = true;
             entry.ready = true;
@@ -1189,6 +1191,13 @@ impl FlowsModel {
             let _ = reply.send(Err(format!("Unknown agent \"{agent_id}\".")));
             return;
         };
+        if request.private && !factory.supports_private_sessions() {
+            let _ = reply.send(Err(trf(
+                "{0} isn't available for hidden chats yet — choose another agent.",
+                &[&factory.descriptor().name],
+            )));
+            return;
+        }
         let is_read_only = !request.policy.allow_file_edits
             && !request.policy.allow_shell_writes
             && !request.policy.allow_git_push;

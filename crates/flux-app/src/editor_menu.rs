@@ -221,7 +221,7 @@ fn build(mut menu: ContextMenu, facts: &Facts, ui: UiColors) -> ContextMenu {
             Group::Claude => match &facts.default_agent {
                 Some(default) => {
                     let glyph = icons::agent_icon_name(&default.icon);
-                    let brand = icons::agent_brand_color(default.brand_color);
+                    let brand = icons::agent_brand_color(default, ui);
                     let others = facts.other_agents.clone();
                     menu.submenu_with_icon(default.name.clone(), glyph, brand, move |mut sub| {
                         for ask in [
@@ -252,7 +252,7 @@ fn build(mut menu: ContextMenu, facts: &Facts, ui: UiColors) -> ContextMenu {
                                 sub = sub.entry_with_icon(
                                     trf("Run in {0}…", &[&other.name]),
                                     icons::agent_icon_name(&other.icon),
-                                    icons::agent_brand_color(other.brand_color),
+                                    icons::agent_brand_color(&other, ui),
                                     claude_actions::SendSelectionToAgent(other.id.to_string()),
                                 );
                             }

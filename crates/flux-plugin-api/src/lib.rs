@@ -95,11 +95,11 @@ mod url;
 
 pub use text::{offset, slice};
 
-/// The bindings generated from `crates/flux-plugin/wit/v0.10/flux-plugin.wit`.
+/// The bindings generated from `crates/flux-plugin/wit/v0.11/flux-plugin.wit`.
 #[allow(clippy::too_many_arguments)]
 pub mod bindings {
     wit_bindgen::generate!({
-        path: "../flux-plugin/wit/v0.10",
+        path: "../flux-plugin/wit/v0.11",
         world: "plugin",
         pub_export_macro: true,
         export_macro_name: "export_plugin",

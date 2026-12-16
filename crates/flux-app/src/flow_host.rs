@@ -75,6 +75,7 @@ pub(crate) struct AgentMirror {
     pub enabled: bool,
     pub ready: bool,
     pub capabilities: Capabilities,
+    pub supports_private_sessions: bool,
 }
 
 #[derive(Default)]
@@ -268,6 +269,16 @@ impl AgentDirectory for FlowAgentDirectory {
             .get(agent_id.as_str())
             .map(|a| a.capabilities)
             .unwrap_or_default()
+    }
+
+    fn supports_private_sessions(&self, agent_id: &AgentId) -> bool {
+        self.mirrors
+            .inner
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .agents
+            .get(agent_id.as_str())
+            .is_none_or(|a| a.supports_private_sessions)
     }
 
     fn default_agent(&self) -> Option<AgentId> {

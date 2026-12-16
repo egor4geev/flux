@@ -600,10 +600,14 @@ struct Proposal {
 
 /// Who proposes an edit, and where the answer goes.
 enum ProposalOwner {
-    /// A question of a Claude session (stage 9).
+    /// A question of an agent's session (stage 9): `agent` — the agent's name in the interface
+    /// ("Claude", "ChatGPT"), `glyph` — its mark; the banner, the caption and the tab say who
+    /// proposes.
     Claude {
         session: Entity<ClaudeSession>,
         request: String,
+        agent: SharedString,
+        glyph: IconName,
     },
     /// A plugin's `review.propose` (part 8.2).
     Plugin(PluginProposal),
@@ -818,7 +822,7 @@ impl DiffView {
         }
     }
 
-    /// An edit Claude proposes (`request` of `session`): `original` — the file now (`None` — it
+    /// An edit an agent proposes (`request` of `session`): `original` — the file now (`None` — it
     /// doesn't exist yet), `proposed` — the text after the edit, on the right in an editor of its own.
     #[allow(clippy::too_many_arguments)]
     pub fn proposal(
@@ -831,9 +835,18 @@ impl DiffView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let agent_id = session.read(cx).agent_id().as_str().to_string();
+        let descriptor = crate::agent_registry::descriptor(&agent_id, cx);
         let owner = ProposalOwner::Claude {
             session: session.clone(),
             request: request.clone(),
+            agent: descriptor
+                .as_ref()
+                .map_or_else(|| agent_id.clone(), |d| d.name.clone())
+                .into(),
+            glyph: descriptor
+                .as_ref()
+                .map_or(IconName::Claude, |d| crate::icons::agent_icon_name(&d.icon)),
         };
         let mut view = Self::proposal_view(path, original, proposed, owner, git, window, cx);
         let subscription = cx.subscribe(&session, {
@@ -909,7 +922,7 @@ impl DiffView {
     /// Whether this is the proposal of the question `request` of `session`.
     pub fn is_proposal_of(&self, session: &Entity<ClaudeSession>, request: &str) -> bool {
         self.proposal.as_ref().is_some_and(|proposal| {
-            matches!(&proposal.owner, ProposalOwner::Claude { session: owner, request: asked }
+            matches!(&proposal.owner, ProposalOwner::Claude { session: owner, request: asked, .. }
                 if owner == session && asked == request)
         })
     }
@@ -937,7 +950,7 @@ impl DiffView {
     /// The mark of a proposal's tab: Claude's, or the plugins' puzzle piece.
     pub fn proposal_icon(&self) -> Option<IconName> {
         Some(match self.proposal.as_ref()?.owner {
-            ProposalOwner::Claude { .. } => IconName::Claude,
+            ProposalOwner::Claude { glyph, .. } => glyph,
             ProposalOwner::Plugin(_) => IconName::Puzzle,
         })
     }
@@ -1007,7 +1020,10 @@ impl DiffView {
         if proposal.done {
             return;
         }
-        let ProposalOwner::Claude { session, request } = &proposal.owner else {
+        let ProposalOwner::Claude {
+            session, request, ..
+        } = &proposal.owner
+        else {
             return;
         };
         let (session, request) = (session.clone(), request.clone());
@@ -1095,7 +1111,7 @@ impl DiffView {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
         match self.proposal.as_ref().map(|proposal| &proposal.owner) {
-            Some(ProposalOwner::Claude { .. }) => return trf("{0} — Claude", &[&name]).into(),
+            Some(ProposalOwner::Claude { agent, .. }) => return format!("{name} — {agent}").into(),
             Some(ProposalOwner::Plugin(plugin)) => {
                 return match &plugin.title {
                     Some(title) => title.clone(),
@@ -1934,10 +1950,9 @@ impl DiffView {
             .is_some_and(|right| *right.read(cx).document.text() != proposal.proposed);
         let accept_keys = ui::shortcut_in(&AcceptProposal, &self.focus_handle, window, cx);
         let (glyph, headline) = match &proposal.owner {
-            ProposalOwner::Claude { .. } => (
-                IconName::Claude,
-                trf("Claude proposes changes to {0}", &[&name]),
-            ),
+            ProposalOwner::Claude { agent, glyph, .. } => {
+                (*glyph, trf("{0} proposes changes to {1}", &[agent, &name]))
+            }
             ProposalOwner::Plugin(plugin) => (
                 IconName::Puzzle,
                 trf("{0} proposes changes to {1}", &[&plugin.name, &name]),
@@ -2098,9 +2113,10 @@ impl DiffView {
             ),
             None if self.proposal.is_some() => (
                 tr("Current version").to_string(),
-                match self.proposed_by_plugin() {
-                    Some(plugin) => trf("Proposed by {0}", &[&plugin.name]),
-                    None => tr("Proposed by Claude").to_string(),
+                match self.proposal.as_ref().map(|proposal| &proposal.owner) {
+                    Some(ProposalOwner::Plugin(plugin)) => trf("Proposed by {0}", &[&plugin.name]),
+                    Some(ProposalOwner::Claude { agent, .. }) => trf("Proposed by {0}", &[agent]),
+                    None => String::new(),
                 },
             ),
             None => {

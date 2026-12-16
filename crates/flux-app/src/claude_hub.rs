@@ -28,14 +28,14 @@ use std::time::{Duration, Instant, SystemTime};
 use flux_agent::{
     AgentIcon, AgentId, Answer, ContextUsage, EntryId, EntryKind, ImageAttachment, LimitStatus,
     ModeRole, Notice, Pending, PendingKind, PermissionOptionKind, RateLimits, SavedSession,
-    Session, Status, ToolEntry, UserInput,
+    Session, Status, ToolCall, ToolEntry, ToolState, UserInput,
 };
 use flux_plugin::claude_remote::{
     self as remote, AgentInfo, AgentRegion, AgentsCall, AgentsReply, AwakeMode, Limits, NewSession,
     PermissionRequest, RegionState, RemoteAnswer, RemoteCall, RemoteContext, RemoteEvent,
-    RemoteMode, RemoteProject, RemoteQuestion, RemoteReply, RemoteRequest, RemoteSession,
-    RemoteSteps, RequestKind, RollbackCheck, SessionState, TranscriptItem, TurnFile, TurnSummary,
-    UsageGroup,
+    RemoteImage, RemoteMode, RemoteProject, RemoteQuestion, RemoteReply, RemoteRequest,
+    RemoteSession, RemoteSteps, RequestKind, RollbackCheck, SessionState, TranscriptItem, TurnFile,
+    TurnSummary, UsageGroup,
 };
 use futures::channel::oneshot;
 use gpui::{App, AppContext, Context, Entity, EntityId, Global, Subscription, Task, WeakEntity};
@@ -122,6 +122,9 @@ struct Watched {
     request: Option<RemoteRequest>,
     /// The plugins' numbers of the entries posted (messages, the first steps of groups).
     numbers: HashMap<EntryId, u64>,
+    /// Completed image-generation entries already posted (or present at baseline) so resumed
+    /// sessions never re-send historical images to remote watchers.
+    posted_images: HashSet<EntryId>,
 }
 
 impl Watched {
@@ -282,6 +285,7 @@ fn agents_list_from_stores(stores: &[Entity<ClaudeStore>], cx: &App) -> Vec<Agen
 fn agent_icon_str(icon: &AgentIcon) -> &str {
     match icon {
         AgentIcon::Claude => "claude",
+        AgentIcon::ChatGpt => "chatgpt",
         AgentIcon::Gemini => "gemini",
         AgentIcon::Custom(name) => name.as_str(),
     }
@@ -465,6 +469,7 @@ impl ClaudeHub {
                 streamed: None,
                 request: None,
                 numbers: HashMap::new(),
+                posted_images: HashSet::new(),
             },
         );
         self.flush(session.entity_id(), cx);
@@ -750,12 +755,13 @@ impl ClaudeHub {
     fn stream(&mut self, key: EntityId, cx: &mut Context<Self>) {
         // Nobody hears the text as it is written: nothing to follow — a plugin that starts
         // watching gets the whole text with the next change.
-        if !remote::watching() {
-            return;
-        }
         let Some(watched) = self.sessions.get_mut(&key) else {
             return;
         };
+        // Finish a restored transcript's baseline even if no plugin is watching yet.
+        if !watched.baseline && !remote::watching() {
+            return;
+        }
         if watched.pace.is_some() {
             return;
         }
@@ -785,11 +791,10 @@ impl ClaudeHub {
         if session.is_loading() {
             return;
         }
-        let Some(id) = session.cli_id().map(str::to_string) else {
-            return;
-        };
-        watched.streamed = Some(Instant::now());
+        // A new draft has no CLI id yet. Snapshot it now, or a fast first turn can
+        // become the baseline and its images and text will never be posted.
         let model = session.model();
+        let allow_images = !session.is_flow() && !session.is_private();
         let text = last_text(model);
         let steps = group_steps(model, session, None);
         if std::mem::take(&mut watched.baseline) {
@@ -809,9 +814,25 @@ impl ClaudeHub {
                     },
                 )
             });
+            watched
+                .posted_images
+                .extend(completed_generations(model).map(|(id, _)| id));
             return;
         }
+        let Some(id) = session.cli_id().map(str::to_string) else {
+            return;
+        };
+        watched.streamed = Some(Instant::now());
         let mut events = Vec::new();
+        for (entry_id, images) in
+            collect_generated_images(model, &watched.posted_images, allow_images)
+        {
+            watched.posted_images.insert(entry_id);
+            events.push(RemoteEvent::Images {
+                session: id.clone(),
+                images,
+            });
+        }
         if let Some((message, text, streaming)) = text {
             let now = PostedText {
                 message,
@@ -1738,7 +1759,10 @@ pub(crate) fn remote_request(pending: &Pending, cwd: &Path, agent_name: &str) ->
                     .permission_options
                     .iter()
                     .filter(|opt| opt.kind == PermissionOptionKind::AllowAlways)
-                    .map(|opt| (format!("opt:{}", opt.option_id), opt.name.clone()))
+                    .map(|opt| {
+                        let name = crate::i18n::tr(&opt.name).to_string();
+                        (format!("opt:{}", opt.option_id), name)
+                    })
                     .collect()
             };
             RequestKind::Permission(PermissionRequest {
@@ -1949,6 +1973,86 @@ fn steps_event(session: &str, steps: RemoteSteps) -> RemoteEvent {
         session: session.to_string(),
         steps,
     }
+}
+
+/// Historical generations are marked by id without copying their image bytes.
+fn completed_generations(model: &Session) -> impl Iterator<Item = (EntryId, &ToolEntry)> {
+    model.entries.iter().filter_map(|entry| {
+        let EntryKind::Tool(tool) = &entry.kind else {
+            return None;
+        };
+        (matches!(tool.call, ToolCall::ImageGeneration { .. }) && tool.state == ToolState::Done)
+            .then_some((entry.id, tool.as_ref()))
+    })
+}
+
+/// Collects newly completed generated images from non-private, non-flow sessions for Plugin API
+/// 0.11 (`agent-images`). User attachments, non-generation tool media (such as `fluxgram_view_media`),
+/// failed steps, already-posted entries, and private sessions are excluded (ADR-046).
+fn collect_generated_images(
+    model: &Session,
+    already_posted: &HashSet<EntryId>,
+    allow_images: bool,
+) -> Vec<(EntryId, Vec<RemoteImage>)> {
+    if !allow_images {
+        return Vec::new();
+    }
+    let mut batches = Vec::new();
+    for (entry_id, tool) in completed_generations(model) {
+        if already_posted.contains(&entry_id) {
+            continue;
+        }
+        let ToolCall::ImageGeneration {
+            prompt,
+            revised_prompt,
+            ..
+        } = &tool.call
+        else {
+            continue;
+        };
+        let Some(result) = tool.result.as_ref().filter(|r| !r.is_error) else {
+            continue;
+        };
+        let caption_text = {
+            let p = prompt.trim();
+            if !p.is_empty() {
+                Some(p.to_string())
+            } else {
+                revised_prompt
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+            }
+        };
+        let images: Vec<RemoteImage> = result
+            .images
+            .iter()
+            .enumerate()
+            .filter(|(_, img)| !img.data.is_empty())
+            .map(|(idx, img)| {
+                let media_type = if img.media_type.trim().is_empty() {
+                    "image/png".to_string()
+                } else {
+                    img.media_type.clone()
+                };
+                RemoteImage {
+                    filename: Some(crate::claude_transcript::tool_image_filename(
+                        tool,
+                        idx,
+                        &media_type,
+                    )),
+                    caption: if idx == 0 { caption_text.clone() } else { None },
+                    media_type,
+                    data: img.data.clone(),
+                }
+            })
+            .collect();
+        if !images.is_empty() {
+            batches.push((entry_id, images));
+        }
+    }
+    batches
 }
 
 /// A group of steps as the chat groups them — the one the conversation ends with, or the one that
@@ -2164,9 +2268,30 @@ fn log_event(plugin: Option<&str>, event: &RemoteEvent) {
         return;
     };
     let ms = START.get_or_init(Instant::now).elapsed().as_millis();
+    let summary = match event {
+        RemoteEvent::Images { session, images } => {
+            let items: Vec<String> = images
+                .iter()
+                .map(|img| {
+                    format!(
+                        "{}({}B, {:?})",
+                        img.media_type,
+                        img.data.len(),
+                        img.filename.as_deref().unwrap_or("")
+                    )
+                })
+                .collect();
+            format!(
+                "Images {{ session: {session:?}, count: {}, items: [{}] }}",
+                images.len(),
+                items.join(", ")
+            )
+        }
+        other => format!("{other:?}"),
+    };
     let line = match plugin {
-        Some(plugin) => format!("{ms}\tTO {plugin} {event:?}\n"),
-        None => format!("{ms}\t{event:?}\n"),
+        Some(plugin) => format!("{ms}\tTO {plugin} {summary}\n"),
+        None => format!("{ms}\t{summary}\n"),
     };
     use std::io::Write;
     if let Ok(mut file) = std::fs::OpenOptions::new()
@@ -2410,5 +2535,127 @@ mod tests {
                 option_id: "allow-always".into()
             })
         );
+    }
+
+    #[test]
+    fn collect_generated_images_only_forwards_completed_non_private_generations() {
+        use flux_agent::session::{Entry, ToolResult, UserEntry};
+        let mut model = Session::new(AgentId::from("chatgpt"), PathBuf::from("/project"));
+        // 1. User-supplied image must NEVER be forwarded.
+        model.entries.push(Entry {
+            id: 1,
+            kind: EntryKind::User(UserEntry {
+                text: "look".into(),
+                images: vec![ImageAttachment {
+                    media_type: "image/png".into(),
+                    data: vec![1, 2, 3],
+                }],
+                at: None,
+                uuid: None,
+                queued: false,
+                cancelled: false,
+            }),
+        });
+        // 2. Non-generation MCP tool image (e.g. fluxgram_view_media) must NOT be forwarded.
+        model.entries.push(Entry {
+            id: 2,
+            kind: EntryKind::Tool(Box::new(ToolEntry {
+                started: Instant::now(),
+                tool_use_id: "mcp-1".into(),
+                name: "mcp__flux__fluxgram_view_media".into(),
+                call: ToolCall::Mcp {
+                    server: "flux".into(),
+                    tool: "fluxgram_view_media".into(),
+                },
+                input: json!({}),
+                state: ToolState::Done,
+                result: Some(ToolResult {
+                    text: String::new(),
+                    structured: None,
+                    is_error: false,
+                    images: vec![ImageAttachment {
+                        media_type: "image/jpeg".into(),
+                        data: vec![4, 5, 6],
+                    }],
+                    diffs: Vec::new(),
+                }),
+                children: Vec::new(),
+                task: None,
+            })),
+        });
+        // 3. Running or failed ImageGeneration must NOT be forwarded.
+        model.entries.push(Entry {
+            id: 3,
+            kind: EntryKind::Tool(Box::new(ToolEntry {
+                started: Instant::now(),
+                tool_use_id: "gen-running".into(),
+                name: "image_generation".into(),
+                call: ToolCall::ImageGeneration {
+                    prompt: "wip".into(),
+                    revised_prompt: None,
+                    saved_path: None,
+                },
+                input: json!({}),
+                state: ToolState::Running,
+                result: Some(ToolResult {
+                    text: String::new(),
+                    structured: None,
+                    is_error: false,
+                    images: vec![ImageAttachment {
+                        media_type: "image/png".into(),
+                        data: vec![7, 8],
+                    }],
+                    diffs: Vec::new(),
+                }),
+                children: Vec::new(),
+                task: None,
+            })),
+        });
+        // 4. Completed ImageGeneration IS forwarded with caption and filename.
+        model.entries.push(Entry {
+            id: 4,
+            kind: EntryKind::Tool(Box::new(ToolEntry {
+                started: Instant::now(),
+                tool_use_id: "gen-ok".into(),
+                name: "image_generation".into(),
+                call: ToolCall::ImageGeneration {
+                    prompt: "A glowing moon".into(),
+                    revised_prompt: Some("Detailed moon".into()),
+                    saved_path: Some(PathBuf::from("/tmp/moon.png")),
+                },
+                input: json!({}),
+                state: ToolState::Done,
+                result: Some(ToolResult {
+                    text: String::new(),
+                    structured: None,
+                    is_error: false,
+                    images: vec![ImageAttachment {
+                        media_type: "image/png".into(),
+                        data: vec![0x89, b'P', b'N', b'G'],
+                    }],
+                    diffs: Vec::new(),
+                }),
+                children: Vec::new(),
+                task: None,
+            })),
+        });
+
+        let mut posted = HashSet::new();
+        // Private sessions forward nothing.
+        assert!(collect_generated_images(&model, &posted, false).is_empty());
+
+        // Allowed sessions forward only entry #4.
+        let batches = collect_generated_images(&model, &posted, true);
+        assert_eq!(batches.len(), 1);
+        assert_eq!(batches[0].0, 4);
+        assert_eq!(batches[0].1.len(), 1);
+        assert_eq!(batches[0].1[0].media_type, "image/png");
+        assert_eq!(batches[0].1[0].filename.as_deref(), Some("moon.png"));
+        assert_eq!(batches[0].1[0].caption.as_deref(), Some("A glowing moon"));
+
+        // Already-posted entries are not emitted again.
+        posted.extend(completed_generations(&model).map(|(id, _)| id));
+        assert_eq!(posted, HashSet::from([4]));
+        assert!(collect_generated_images(&model, &posted, true).is_empty());
     }
 }

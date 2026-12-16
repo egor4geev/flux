@@ -1,0 +1,18 @@
+[package]
+name = "flux-codex"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+base64 = "0.22"
+flux-agent.workspace = true
+flux-platform.workspace = true
+futures = "0.3.34"
+serde_json = "1"
+# Shows the script of Codex's `<shell> -lc "<script>"` commands.
+shlex = "1.3"
+
+[dev-dependencies]
+tempfile = "3"

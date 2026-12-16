@@ -97,12 +97,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Watch the agent", "Смотреть, что делает агент"),
     ("Show the command", "Показать команду"),
     ("Stop", "Остановить"),
-    // The proposal tab (`diff_view.rs`).
-    ("{0} — Claude", "{0} — Claude"),
-    (
-        "Claude proposes changes to {0}",
-        "Claude предлагает изменить {0}",
-    ),
+    // The proposal tab (`diff_view.rs`); who proposes — "{0} proposes changes to {1}" and
+    // "Proposed by {0}" in `plugin_review.rs`.
     (
         "Edit the right side or reject changes with the arrows",
         "Правьте справа или отклоняйте изменения стрелками",
@@ -112,7 +108,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "«Принять» применит вашу версию правой стороны",
     ),
     ("Current version", "Текущая версия"),
-    ("Proposed by Claude", "Предлагает Claude"),
     ("Reject This Change", "Отклонить это изменение"),
 ];
 

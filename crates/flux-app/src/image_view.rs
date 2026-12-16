@@ -19,10 +19,10 @@ use std::sync::{Arc, LazyLock};
 use std::time::{Instant, SystemTime};
 
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla, KeyBinding, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, PinchEvent, Pixels, Point,
-    RenderImage, ScrollHandle, ScrollWheelEvent, SharedString, Size, Task, Window, actions, canvas,
-    div, fill, img, point, prelude::*, px, size,
+    App, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla, KeyBinding,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, PinchEvent, Pixels,
+    Point, RenderImage, ScrollHandle, ScrollWheelEvent, SharedString, Size, Subscription, Task,
+    Window, actions, canvas, div, fill, img, point, prelude::*, px, size,
 };
 use resvg::{tiny_skia, usvg};
 
@@ -105,6 +105,48 @@ pub enum ImageSource {
         media_type: String,
         data: Arc<[u8]>,
     },
+}
+
+impl ImageSource {
+    fn name(&self) -> String {
+        match self {
+            ImageSource::File(path) => path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.display().to_string()),
+            ImageSource::Bytes { name, .. } => name.clone(),
+        }
+    }
+
+    fn save_to(&self, target: &Path) -> std::io::Result<()> {
+        match self {
+            Self::Bytes { data, .. } => std::fs::write(target, data),
+            Self::File(source) => {
+                // A user can choose the original file in Save As. Copying onto itself
+                // can truncate the source on some platforms.
+                if target.exists() && source.canonicalize()? == target.canonicalize()? {
+                    return Ok(());
+                }
+                std::fs::copy(source, target).map(|_| ())
+            }
+        }
+    }
+
+    pub(crate) fn save_as<V: 'static>(self, window: &mut Window, cx: &mut Context<V>) {
+        let target = cx.prompt_for_new_path(&default_save_directory(), Some(&self.name()));
+        cx.spawn_in(window, async move |_, cx| {
+            if let Ok(Ok(Some(target))) = target.await {
+                let saved = cx
+                    .background_executor()
+                    .spawn(async move { self.save_to(&target) })
+                    .await;
+                if let Err(error) = saved {
+                    log::warn!("couldn't save the image: {error}");
+                }
+            }
+        })
+        .detach();
+    }
 }
 
 /// A file Flux shows as a picture rather than as text (by its extension).
@@ -257,6 +299,7 @@ pub struct ImageView {
     glide: Option<ZoomGlide>,
     hand: Option<HandZoom>,
     _loading: Option<Task<()>>,
+    _release: Subscription,
 }
 
 impl EventEmitter<ImageViewEvent> for ImageView {}
@@ -272,13 +315,8 @@ impl ImageView {
     }
 
     fn at(source: ImageSource, place: Place, cx: &mut Context<Self>) -> Self {
-        let title = match &source {
-            ImageSource::File(path) => path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| path.display().to_string()),
-            ImageSource::Bytes { name, .. } => name.clone(),
-        };
+        let title = source.name();
+        let release = cx.on_release(|view: &mut Self, cx| view.release_images(cx));
         let mut view = Self {
             source,
             place,
@@ -298,9 +336,25 @@ impl ImageView {
             glide: None,
             hand: None,
             _loading: None,
+            _release: release,
         };
         view.load(cx);
         view
+    }
+
+    /// Drops every decoded GPU atlas image held by this view so closed tabs/popups free VRAM.
+    fn release_images(&mut self, cx: &mut App) {
+        if let Some(prev) = self.previous.take() {
+            cx.drop_image(prev, None);
+        }
+        match std::mem::replace(&mut self.load, Load::Loading) {
+            Load::Ready(Picture::Raster { image, .. }) => cx.drop_image(image, None),
+            Load::Ready(Picture::Svg {
+                raster: Some((_, image)),
+                ..
+            }) => cx.drop_image(image, None),
+            _ => {}
+        }
     }
 
     pub fn source(&self) -> &ImageSource {
@@ -381,10 +435,17 @@ impl ImageView {
             self.modified = loaded.modified;
         }
         // Typing in an SVG's text redraws it at once: the path of input doesn't animate.
+        if let Some(old_prev) = self.previous.take() {
+            cx.drop_image(old_prev, None);
+        }
         let previous = self.current_image();
         let fade = self.text.is_none() && loaded.picture.is_ok() && motion::enabled();
         self.appeared = fade.then(Instant::now);
-        self.previous = previous.filter(|_| fade);
+        if fade {
+            self.previous = previous;
+        } else if let Some(old) = previous {
+            cx.drop_image(old, None);
+        }
         self.load = match loaded.picture {
             Ok(Decoded::Raster(image, width, height)) => Load::Ready(Picture::Raster {
                 image,
@@ -715,8 +776,10 @@ impl ImageView {
                         if drawing.as_ref().is_some_and(|(at, _)| *at == scale) {
                             *drawing = None;
                         }
-                        if let Some(image) = image {
-                            *raster = Some((scale, image));
+                        if let Some(image) = image
+                            && let Some((_, old)) = raster.replace((scale, image))
+                        {
+                            cx.drop_image(old, None);
                         }
                     }
                     cx.notify();
@@ -844,10 +907,13 @@ impl ImageView {
     }
 
     fn render_toolbar(&self, scale: f32, ui: UiColors, cx: &mut Context<Self>) -> impl IntoElement {
-        let svg_file = self
-            .path()
-            .filter(|path| is_svg(path))
-            .map(Path::to_path_buf);
+        let file_path = self.path().map(Path::to_path_buf);
+        let svg_file = file_path.as_ref().filter(|path| is_svg(path)).cloned();
+        let reveal_label = if cfg!(target_os = "windows") {
+            tr("Show in Explorer")
+        } else {
+            tr("Show in Finder")
+        };
         div()
             .flex_none()
             .h(px(34.))
@@ -866,6 +932,31 @@ impl ImageView {
                     .whitespace_nowrap()
                     .child(self.details()),
             )
+            .child(div().w_1())
+            .child(
+                ui::icon_button("image-tab-save", IconName::Download, ui)
+                    .tooltip(ui::tooltip(tr("Save As…"), None))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.source.clone().save_as(window, cx)
+                    })),
+            )
+            .when_some(file_path, |bar, path| {
+                let reveal_path = path.clone();
+                bar.child(
+                    ui::icon_button("image-tab-reveal", IconName::FolderOpen, ui)
+                        .tooltip(ui::tooltip(reveal_label, None))
+                        .on_click(move |_, _, cx| {
+                            crate::plugin_conversation::reveal_path(&reveal_path, cx);
+                        }),
+                )
+                .child(
+                    ui::icon_button("image-tab-open", IconName::LayoutEditor, ui)
+                        .tooltip(ui::tooltip(tr("Open"), None))
+                        .on_click(move |_, _, cx| {
+                            crate::plugin_conversation::open_with_system(&path, cx);
+                        }),
+                )
+            })
             .when_some(svg_file, |bar, path| {
                 bar.child(div().w_2()).child(svg_switch(
                     "image-svg",
@@ -960,6 +1051,16 @@ fn pinch_zoom(scale: f32, delta: f32) -> f32 {
     (scale * (1. + delta).max(0.)).clamp(MIN_ZOOM, MAX_ZOOM)
 }
 
+/// Where Save As… starts: the Downloads folder when present, else the user's home folder.
+fn default_save_directory() -> PathBuf {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let downloads = home.join("Downloads");
+    if downloads.is_dir() { downloads } else { home }
+}
+
 /// The picture along one axis as [`ImageView::render`] lays it out: its own length, the view's,
 /// and the room on either side.
 #[derive(Debug, Clone, Copy)]
@@ -1024,7 +1125,9 @@ impl Render for ImageView {
             .map_or(1., |since| motion::animate(since, motion::FADE, window));
         if appear >= 1. {
             self.appeared = None;
-            self.previous = None;
+            if let Some(old) = self.previous.take() {
+                cx.drop_image(old, Some(window));
+            }
         }
         let previous = self.previous.clone();
         let body = match &self.load {
@@ -1372,6 +1475,27 @@ fn draw_svg(tree: &usvg::Tree, scale: f32) -> Option<Arc<RenderImage>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn save_as_preserves_image_bytes_and_the_original_file() {
+        let dir = std::env::temp_dir().join(format!("flux-image-save-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let data = b"\x89PNG\r\n\x1a\n\0\xff";
+        let image = ImageSource::Bytes {
+            name: "снимок.png".into(),
+            media_type: "image/png".into(),
+            data: Arc::from(data.as_slice()),
+        };
+        let original = dir.join(image.name());
+        let copy = dir.join("copy.png");
+        image.save_to(&original).unwrap();
+        let file = ImageSource::File(original.clone());
+        file.save_to(&original).unwrap();
+        file.save_to(&copy).unwrap();
+        assert_eq!(std::fs::read(&original).unwrap(), data);
+        assert_eq!(std::fs::read(&copy).unwrap(), data);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn pictures_are_told_by_their_extension() {

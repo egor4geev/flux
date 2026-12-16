@@ -619,7 +619,11 @@ mod tests {
     #[test]
     fn templates_are_valid_safe_and_round_trip_json() {
         for kind in [TemplateKind::TelegramResponder, TemplateKind::TrackerSummon] {
-            let flow = create_template_flow(kind, &[], None, &["claude".into(), "gemini".into()]);
+            let agents = ["claude".into(), "gemini".into(), "chatgpt".into()];
+            let flow = create_template_flow(kind, &[], None, &agents);
+            assert!(flow.nodes.iter().any(|node| matches!(
+                &node.kind, NodeKind::QuotaRouter(cfg) if cfg.agents == default_candidates(&agents)
+            )));
             assert!(flow.validate().is_ok(), "{kind:?} must validate cleanly");
             assert!(!flow.enabled, "new templates start disabled");
             assert!(!flow.full_autonomy_confirmed);

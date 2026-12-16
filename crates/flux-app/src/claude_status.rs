@@ -766,6 +766,7 @@ mod tests {
         Entry {
             id,
             kind: EntryKind::Tool(Box::new(ToolEntry {
+                started: Instant::now(),
                 tool_use_id: format!("toolu_{id}"),
                 name: name.to_string(),
                 call,

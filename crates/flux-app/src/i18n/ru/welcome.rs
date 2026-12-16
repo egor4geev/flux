@@ -17,14 +17,14 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     // The greeting.
     ("Everything from the keyboard", "Всё — с клавиатуры"),
     ("Version control in windows", "Git — в окнах"),
-    ("Claude Code inside", "Claude Code внутри"),
+    ("AI coding agents inside", "ИИ-агенты для кода внутри"),
     (
-        "A fast native code editor for macOS — with code understanding, version control and Claude Code built in.",
-        "Быстрый нативный редактор кода для macOS — с пониманием кода, Git и Claude Code.",
+        "A fast native code editor for macOS — with code understanding, version control and AI coding agents built in.",
+        "Быстрый нативный редактор кода для macOS — с пониманием кода, Git и встроенными ИИ-агентами.",
     ),
     (
-        "A fast native code editor for Windows — with code understanding, version control and Claude Code built in.",
-        "Быстрый нативный редактор кода для Windows — с пониманием кода, Git и Claude Code.",
+        "A fast native code editor for Windows — with code understanding, version control and AI coding agents built in.",
+        "Быстрый нативный редактор кода для Windows — с пониманием кода, Git и встроенными ИИ-агентами.",
     ),
     ("Interface language", "Язык интерфейса"),
     // Help.

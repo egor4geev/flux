@@ -14,10 +14,10 @@ A plugin without code can add languages, their grammars and language servers: [L
 color themes: [Themes](themes.md); sets of file icons: [File icon sets](icon-themes.md).
 
 > [!NOTE]
-> The plugin API is version **0.10**. A manifest names the version it is built for; Flux keeps
-> running plugins built for **0.9**, **0.8**, **0.7**, **0.6**, **0.5**, **0.4**, **0.3** and
+> The plugin API is version **0.11**. A manifest names the version it is built for; Flux keeps
+> running plugins built for **0.10**, **0.9**, **0.8**, **0.7**, **0.6**, **0.5**, **0.4**, **0.3** and
 > **0.2**, the version the [catalog](catalog.md) opened with
-> ([From 0.9 to 0.10](#from-09-to-010), [From 0.8 to 0.9](#from-08-to-09),
+> ([From 0.10 to 0.11](#from-010-to-011), [From 0.9 to 0.10](#from-09-to-010), [From 0.8 to 0.9](#from-08-to-09),
 > [From 0.7 to 0.8](#from-07-to-08),
 > [From 0.6 to 0.7](#from-06-to-07), [From 0.5 to 0.6](#from-05-to-06),
 > [From 0.4 to 0.5](#from-04-to-05), [From 0.3 to 0.4](#from-03-to-04),
@@ -27,8 +27,8 @@ color themes: [Themes](themes.md); sets of file icons: [File icon sets](icon-the
 
 A plugin is a **WebAssembly component** of the `flux:plugin` world, run by
 [wasmtime](https://wasmtime.dev) inside Flux. The API is described in WIT —
-[`crates/flux-plugin/wit/v0.10/flux-plugin.wit`](../crates/flux-plugin/wit/v0.10/flux-plugin.wit) is
-the reference (`wit/v0.9`, `wit/v0.8`, `wit/v0.7`, `wit/v0.6`, `wit/v0.5`, `wit/v0.3` and
+[`crates/flux-plugin/wit/v0.11/flux-plugin.wit`](../crates/flux-plugin/wit/v0.11/flux-plugin.wit) is
+the reference (`wit/v0.10`, `wit/v0.9`, `wit/v0.8`, `wit/v0.7`, `wit/v0.6`, `wit/v0.5`, `wit/v0.3` and
 `wit/v0.2` — the previous interfaces, which Flux still runs; API 0.4 kept the 0.3 interfaces and
 added keys of the manifest only); this guide summarizes it.
 Plugins are written in Rust with the SDK ([`crates/flux-plugin-api`](../crates/flux-plugin-api)) and
@@ -249,7 +249,7 @@ default = "Hello!"
 | `id` | required | Lowercase letters and digits, words joined by `.` or `-`: `someone.hello-world`. The plugin's key everywhere: its folder, settings, notification group, secrets. |
 | `name` | required | Shown in the manager, the palette's chips, Settings. |
 | `version` | required | The plugin's version. |
-| `api` | required | The plugin API it is built for: `"0.10"`. Flux runs 0.10, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3 and 0.2 ([From 0.9 to 0.10](#from-09-to-010), [From 0.8 to 0.9](#from-08-to-09), [From 0.7 to 0.8](#from-07-to-08), [From 0.6 to 0.7](#from-06-to-07), [From 0.5 to 0.6](#from-05-to-06), [From 0.4 to 0.5](#from-04-to-05), [From 0.3 to 0.4](#from-03-to-04), [From 0.2 to 0.3](#from-02-to-03)); a plugin with code names the version of the SDK it was built with — Flux checks it against the component (a 0.4 plugin's component imports the 0.3 interfaces). |
+| `api` | required | The plugin API it is built for: `"0.11"`. Flux runs 0.11, 0.10, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3 and 0.2 ([From 0.10 to 0.11](#from-010-to-011), [From 0.9 to 0.10](#from-09-to-010), [From 0.8 to 0.9](#from-08-to-09), [From 0.7 to 0.8](#from-07-to-08), [From 0.6 to 0.7](#from-06-to-07), [From 0.5 to 0.6](#from-05-to-06), [From 0.4 to 0.5](#from-04-to-05), [From 0.3 to 0.4](#from-03-to-04), [From 0.2 to 0.3](#from-02-to-03)); a plugin with code names the version of the SDK it was built with — Flux checks it against the component (a 0.4 plugin's component imports the 0.3 interfaces). |
 | `authors` | `[]` | |
 | `description` | `""` | Shown in the manager. |
 | `repository` | — | A link for the manager. |
@@ -1094,6 +1094,19 @@ Yandex Tracker and Calendar — is built of these pieces:
    ([Tasks between plugins](#tasks-between-plugins)), the actions of item 6 as the task's
    `actions`, and a run of one in the project's window: item 3 asking nothing (the defaults of its
    form, Git's quiet calls), then item 6 — answered with `tasks::started`.
+
+## From 0.10 to 0.11
+
+Plugins built with this SDK declare `api = "0.11"`. Existing components built for 0.2–0.10
+keep their original event layout and skip the new event.
+
+A plugin with the `agent-remote` permission can call `remote::watch()` to subscribe.
+`Event::AgentImages((session, images))` carries a session ID and an ordered list of
+`remote::AgentImage` values for a completed generation step. Each contains a MIME
+type (`media_type`), encoded bytes (`data`), and optional `caption` and `filename`.
+Treat the filename as a display hint. Flux sends each successful generation with image bytes
+once per live chat. Restoring a chat does not replay its old images. User attachments, images
+returned by other tools, private sessions and automation runs are excluded.
 
 ## From 0.9 to 0.10
 

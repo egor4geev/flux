@@ -1018,7 +1018,7 @@ fn problem_actions(
                 Some(factory) => {
                     let desc = factory.descriptor();
                     let glyph = crate::icons::agent_icon_name(&desc.icon);
-                    let brand = crate::icons::agent_brand_color(desc.brand_color);
+                    let brand = crate::icons::agent_brand_color(desc, ui);
                     let label = crate::claude_actions::label_for(
                         crate::claude_actions::Ask::Fix,
                         &desc.name,

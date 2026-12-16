@@ -428,6 +428,7 @@ impl ClaudeStep {
         let region_badge = match &verdict {
             Verdict::Allowed(c) | Verdict::Blocked(c) => Some(
                 div()
+                    .flex_none()
                     .flex()
                     .items_center()
                     .gap_1()
@@ -534,7 +535,7 @@ impl ClaudeStep {
 
         div()
             .flex_1()
-            .min_w(px(300.))
+            .min_w(px(280.))
             .p_4()
             .rounded(px(ui::RADIUS_LG))
             .bg(ui.hover)
@@ -552,7 +553,7 @@ impl ClaudeStep {
                     .flex()
                     .items_center()
                     .gap_3()
-                    .child(crate::icons::agent_avatar_tile(desc, 38., 18., 9.))
+                    .child(crate::icons::agent_avatar_tile(desc, 38., 18., 9., ui))
                     .child(
                         div()
                             .flex_1()
@@ -616,11 +617,12 @@ impl ClaudeStep {
                                     .flex()
                                     .items_center()
                                     .gap_2()
-                                    .min_w_0()
+                                    .when(!path_text.is_empty(), |r| r.flex_shrink_0())
+                                    .when(path_text.is_empty(), |r| r.min_w_0())
                                     .child(dot(found_dot))
                                     .child(
                                         div()
-                                            .truncate()
+                                            .when(path_text.is_empty(), |r| r.truncate())
                                             .text_color(ui.foreground)
                                             .child(found_text),
                                     ),
@@ -628,7 +630,10 @@ impl ClaudeStep {
                             .when(!path_text.is_empty(), |r| {
                                 r.child(
                                     div()
-                                        .flex_none()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_right()
                                         .font_family(theme::code_font())
                                         .text_size(px(theme::TEXT_XS))
                                         .text_color(ui.dim)
@@ -769,7 +774,7 @@ impl Render for ClaudeStep {
                 .gap_1p5()
                 .text_size(px(theme::TEXT_XS + 0.5))
                 .text_color(ui.foreground)
-                .child(crate::icons::agent_brand_icon(&default_desc, 12.))
+                .child(crate::icons::agent_brand_icon(&default_desc, 12., ui))
                 .child(label)
         };
         let preview_bar = div()
@@ -817,7 +822,7 @@ impl Render for ClaudeStep {
             .child(heading(
                 tr("Setup · Agents"),
                 tr("Connect an agent for coding"),
-                tr("Flux works with local coding agents using your subscription or key. You can connect both and switch anytime — the default agent's name appears on editor and plugin buttons."),
+                tr("Flux works with local coding agents using your subscription or key. You can connect several and switch anytime — the default agent's name appears on editor and plugin buttons."),
                 ui,
             ))
             .children(refusal_banner)
@@ -826,7 +831,7 @@ impl Render for ClaudeStep {
                     .w_full()
                     .flex()
                     .flex_wrap()
-                    .gap_4()
+                    .gap_3()
                     .children(
                         factories
                             .iter()

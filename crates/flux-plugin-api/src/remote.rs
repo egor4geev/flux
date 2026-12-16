@@ -1,14 +1,9 @@
-//! Claude for remote work (API 0.6, the manifest's `claude-remote` permission): every Claude
-//! session of Flux — in every window, and the unloaded ones of the pult — and what the user could
-//! do with them at the computer. For a plugin that brings the sessions to the user elsewhere: a
-//! bot in a messenger. The install question warns that the plugin acts for the user.
-//!
-//! What happens comes as events to the instances that [`watch`] — the service suits best, one for
-//! the whole app: `Event::ClaudeSession` (a session appeared or changed), `ClaudeText` (Claude's
-//! message as it is written, the whole text so far), `ClaudeSteps`, `ClaudeRequest` (a permission,
-//! Claude's questions, the plan), `ClaudeResolved`, `ClaudeTurnEnded`, `ClaudeFailed`,
-//! `ClaudeLimits`, `ClaudeRegion`, `SystemChanged`, `ClaudeAction` (the plugin's
-//! `[[claude-actions]]` in the pult).
+//! Remote work with agent sessions. Requires the manifest's `agent-remote` permission.
+//! Call [`watch`] from the service to receive session changes, streaming text, steps,
+//! requests and turn results for the whole application.
+//! API 0.11 adds `Event::AgentImages((session, images))` for generated images.
+//! Each [`AgentImage`] carries encoded bytes and a MIME type. Its optional filename
+//! is a display hint and must never be treated as a path.
 //!
 //! ```ignore
 //! fn activate(&mut self) {
@@ -19,11 +14,11 @@
 //!
 //! fn on_event(&mut self, event: Event) {
 //!     match event {
-//!         Event::ClaudeRequest((session, request)) => {
+//!         Event::AgentRequest((session, request)) => {
 //!             // Ask the user elsewhere; then:
 //!             let _ = remote::allow(&session, &request.id);
 //!         }
-//!         Event::ClaudeTurnEnded((session, summary)) => {
+//!         Event::AgentTurnEnded((session, summary)) => {
 //!             let diff = remote::turn_diff(&session, Some(summary.turn));
 //!         }
 //!         _ => {}
@@ -37,8 +32,8 @@
 //! ```
 
 pub use crate::host::agent_remote::{
-    AgentRegion, Awake, ContextUsage, Mode, NewSessionSpec, PermissionRequest, Project, Question,
-    QuestionOption, RegionState, Request, RequestKind, Response, RollbackCheck, Session,
+    AgentImage, AgentRegion, Awake, ContextUsage, Mode, NewSessionSpec, PermissionRequest, Project,
+    Question, QuestionOption, RegionState, Request, RequestKind, Response, RollbackCheck, Session,
     SessionState, Steps, SystemEvent, SystemState, TextUpdate, TranscriptItem, TurnFile,
     TurnSummary, UsageGroup, UsageLimits, UsageWindow,
 };
@@ -105,14 +100,14 @@ pub fn set_mode(session: &str, mode: Mode) -> Result<(), String> {
     raw::set_mode(session, mode)
 }
 
-/// Renames the session — its tab and the pult's row in Flux; `Event::ClaudeSession` brings the new
+/// Renames the session — its tab and the pult's row in Flux; `Event::AgentSession` brings the new
 /// title once Claude Code has it. An unloaded session resumes for it.
 pub fn rename(session: &str, title: &str) -> Result<(), String> {
     raw::rename(session, title)
 }
 
 /// Closes the session as the Claude console's Close does: a live one ends, and it leaves «Now» for
-/// the history («Recent»), where the user can resume it; `Event::ClaudeSessionGone` follows.
+/// the history («Recent»), where the user can resume it; `Event::AgentSessionGone` follows.
 pub fn close(session: &str) -> Result<(), String> {
     raw::close(session)
 }
