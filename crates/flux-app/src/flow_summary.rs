@@ -38,6 +38,14 @@ pub(crate) fn pause_reason_until(reason: &PauseReason) -> String {
 }
 
 fn localize(summary: &str) -> Option<String> {
+    if let Some(agent) = summary.strip_prefix("Agent \"").and_then(|s| {
+        s.strip_suffix("\" is not available for private/hidden-chat automations yet.")
+    }) {
+        return Some(trf(
+            "{0} isn't available for hidden chats yet — choose another agent.",
+            &[&agent],
+        ));
+    }
     if let Some(label) = enclosed(summary, "Completed after approval (") {
         return Some(about(label, tr("after approval")));
     }

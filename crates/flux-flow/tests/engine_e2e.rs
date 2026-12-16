@@ -108,11 +108,11 @@ impl Clock for FakeClock {
     }
 }
 
-#[derive(Default)]
 struct FakeAgentEntry {
     enabled: bool,
     ready: bool,
     caps: Capabilities,
+    supports_private: bool,
 }
 
 struct FakeAgents {
@@ -134,6 +134,7 @@ impl FakeAgents {
                 enabled: true,
                 ready: true,
                 caps,
+                supports_private: true,
             },
         );
         map.insert(
@@ -142,6 +143,7 @@ impl FakeAgents {
                 enabled: true,
                 ready: true,
                 caps,
+                supports_private: true,
             },
         );
         Self {
@@ -151,12 +153,24 @@ impl FakeAgents {
     }
 
     fn set(&self, id: &str, enabled: bool, ready: bool, caps: Capabilities) {
+        self.set_with_private(id, enabled, ready, caps, true);
+    }
+
+    fn set_with_private(
+        &self,
+        id: &str,
+        enabled: bool,
+        ready: bool,
+        caps: Capabilities,
+        supports_private: bool,
+    ) {
         self.entries.lock().unwrap().insert(
             id.into(),
             FakeAgentEntry {
                 enabled,
                 ready,
                 caps,
+                supports_private,
             },
         );
     }
@@ -186,6 +200,14 @@ impl AgentDirectory for FakeAgents {
             .get(agent_id.as_str())
             .map(|e| e.caps)
             .unwrap_or_default()
+    }
+
+    fn supports_private_sessions(&self, agent_id: &AgentId) -> bool {
+        self.entries
+            .lock()
+            .unwrap()
+            .get(agent_id.as_str())
+            .is_none_or(|e| e.supports_private)
     }
 
     fn default_agent(&self) -> Option<AgentId> {
@@ -4705,4 +4727,110 @@ fn mixed_flow_keeps_hidden_approval_private_and_surfaces_regular_approval() {
     // Still only 1 non-private approval (from step 1); the leak_flow approval stayed private.
     assert_eq!(snap.pending_approvals.len(), 1);
     assert_eq!(snap.private_approvals.len(), 2);
+}
+
+#[test]
+fn private_flow_skips_and_refuses_agents_without_private_session_support() {
+    let rig = TestRig::new(940_000);
+    let caps = Capabilities {
+        rate_limits: true,
+        history: true,
+        ..Capabilities::default()
+    };
+    rig.agents
+        .set_with_private("chatgpt", true, true, caps, false);
+    rig.limits.set_5h("chatgpt", 0.10, 945_000);
+    rig.limits.set_5h("claude", 0.20, 945_000);
+    rig.region.set("chatgpt", RegionVerdict::Allowed);
+    rig.region.set("claude", RegionVerdict::Allowed);
+
+    let engine = rig.open_engine();
+
+    // 1. Private flow with QuotaRouter [chatgpt, claude] skips chatgpt and selects claude.
+    let mut routed = base_flow(
+        "private-router",
+        FlowScope::Global,
+        vec![
+            bound_tg_trigger("t1", &["hidden:a"], PausePolicy::QueueAndRun),
+            Node {
+                id: NodeId::from("r1"),
+                title: "Router".into(),
+                description: String::new(),
+                position: LayoutPoint::default(),
+                kind: NodeKind::QuotaRouter(QuotaRouterConfig {
+                    agents: vec![
+                        AgentCandidate {
+                            agent_id: "chatgpt".into(),
+                            reserve_5h_pct: 20,
+                            reserve_7d_pct: None,
+                        },
+                        AgentCandidate {
+                            agent_id: "claude".into(),
+                            reserve_5h_pct: 20,
+                            reserve_7d_pct: None,
+                        },
+                    ],
+                    work_kind: WorkKind::Chat,
+                    requires_worktree: false,
+                    keep_awake: false,
+                    pause_policy: Some(PausePolicy::QueueAndRun),
+                    ok_port: "ok".into(),
+                    routes: Vec::new(),
+                }),
+            },
+            agent_node(
+                "a1",
+                AgentSelection::FromRouter,
+                SandboxProfile::ReadOnly,
+                false,
+            ),
+        ],
+        vec![edge("e1", "t1", "out", "r1"), edge("e2", "r1", "ok", "a1")],
+    );
+    routed.private_targets = vec!["hidden:a".into()];
+    routed.sync_private_targets();
+    engine.save_flow(routed).unwrap();
+
+    let out = engine.ingest_event(scoped(
+        telegram_event("m-p1", 940_001, "hidden:a", "hi"),
+        EventScope::Private,
+    ));
+    assert!(matches!(out[0].1, IngestOutcome::Started(_)));
+    {
+        let calls = rig.runner.calls.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].agent_id.as_str(), "claude");
+        assert!(calls[0].private);
+    }
+
+    // 2. Private flow with agent pinned to chatgpt refuses to launch it.
+    let mut pinned = base_flow(
+        "private-pinned-chatgpt",
+        FlowScope::Global,
+        vec![
+            bound_tg_trigger("t1", &["hidden:b"], PausePolicy::QueueAndRun),
+            agent_node(
+                "a1",
+                AgentSelection::Specific {
+                    agent_id: "chatgpt".into(),
+                },
+                SandboxProfile::ReadOnly,
+                false,
+            ),
+        ],
+        vec![edge("e1", "t1", "out", "a1")],
+    );
+    pinned.private_targets = vec!["hidden:b".into()];
+    pinned.sync_private_targets();
+    engine.save_flow(pinned).unwrap();
+
+    let out2 = engine.ingest_event(scoped(
+        telegram_event("m-p2", 940_002, "hidden:b", "hi"),
+        EventScope::Private,
+    ));
+    assert!(matches!(out2[0].1, IngestOutcome::Started(_)));
+    // ChatGPT must never have been invoked by the agent runner.
+    let calls = rig.runner.calls.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert!(calls.iter().all(|c| c.agent_id.as_str() != "chatgpt"));
 }

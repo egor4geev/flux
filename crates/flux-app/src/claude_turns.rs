@@ -253,6 +253,82 @@ impl ClaudeChat {
         cx.emit(ClaudeChatEvent::PreviewImages { pictures, index });
     }
 
+    /// Opens the `index`th image returned by tool entry `id` directly in an `ImageView` tab.
+    ///
+    /// Uses the on-disk `saved_path` when it exists (so Reveal in Finder / Open work seamlessly)
+    /// and falls back to the in-memory `ToolResult.images` bytes otherwise.
+    pub fn open_tool_image(&mut self, id: EntryId, index: usize, cx: &mut Context<Self>) {
+        let source = {
+            let session = self.session().read(cx);
+            let Some(tool) = crate::claude_transcript::find_tool(&session.model().entries, id)
+            else {
+                return;
+            };
+            let saved_path = match &tool.call {
+                flux_agent::ToolCall::ImageGeneration { saved_path, .. } => saved_path.as_deref(),
+                _ => None,
+            };
+            if index == 0
+                && let Some(path) = saved_path.filter(|p| p.is_file())
+            {
+                crate::image_view::ImageSource::File(path.to_path_buf())
+            } else {
+                let Some(image) = tool
+                    .result
+                    .as_ref()
+                    .and_then(|result| result.images.get(index))
+                else {
+                    return;
+                };
+                let name =
+                    crate::claude_transcript::tool_image_filename(tool, index, &image.media_type);
+                crate::image_view::ImageSource::Bytes {
+                    name,
+                    media_type: image.media_type.clone(),
+                    data: Arc::from(image.data.as_slice()),
+                }
+            }
+        };
+        cx.emit(ClaudeChatEvent::OpenImage(source));
+    }
+
+    /// Saves the `index`th image returned by tool entry `id` to a user-chosen path.
+    pub fn save_tool_image(
+        &mut self,
+        id: EntryId,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tool) =
+            crate::claude_transcript::find_tool(&self.session().read(cx).model().entries, id)
+        else {
+            return;
+        };
+        let source = if let Some(image) = tool
+            .result
+            .as_ref()
+            .and_then(|result| result.images.get(index))
+            .filter(|img| !img.data.is_empty())
+        {
+            crate::image_view::ImageSource::Bytes {
+                name: crate::claude_transcript::tool_image_filename(tool, index, &image.media_type),
+                media_type: image.media_type.clone(),
+                data: Arc::from(image.data.as_slice()),
+            }
+        } else if index == 0
+            && let flux_agent::ToolCall::ImageGeneration {
+                saved_path: Some(path),
+                ..
+            } = &tool.call
+        {
+            crate::image_view::ImageSource::File(path.clone())
+        } else {
+            return;
+        };
+        source.save_as(window, cx);
+    }
+
     /// The user's message `id`: its text and pictures.
     #[allow(clippy::type_complexity)]
     fn user_message(

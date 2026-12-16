@@ -258,6 +258,8 @@ pub struct FileDiff {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToolEntry {
+    /// Local time of ToolStart, independent of the turn clock and view lifetime.
+    pub started: Instant,
     pub tool_use_id: String,
     /// Raw tool name reported by the agent (`"Edit"`, `"edit_file"`, `"mcp_flux_get_diagnostics"`).
     pub name: String,
@@ -1289,6 +1291,7 @@ impl Session {
                 let id = self.push_in(
                     parent.as_deref(),
                     EntryKind::Tool(Box::new(ToolEntry {
+                        started: Instant::now(),
                         tool_use_id,
                         name,
                         input,

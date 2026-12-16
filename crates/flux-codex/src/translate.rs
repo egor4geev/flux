@@ -957,10 +957,8 @@ impl CodexTranslator {
                 let text = if let Some(err) = failure_msg {
                     err
                 } else if images.is_empty() && item.get("fileId").is_some_and(|v| !v.is_null()) {
-                    match item["revisedPrompt"].as_str().filter(|s| !s.is_empty()) {
-                        Some(revised) => format!("{revised} (Image data unavailable.)"),
-                        None => "Image data unavailable (remote file reference).".to_string(),
-                    }
+                    // The revised prompt already lives on the call. Keep the status localizable.
+                    "Image data unavailable (remote file reference).".to_string()
                 } else if let Some(revised) =
                     item["revisedPrompt"].as_str().filter(|s| !s.is_empty())
                 {

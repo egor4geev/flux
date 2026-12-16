@@ -24,8 +24,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpui::{
     Animation, AnimationExt, AnyElement, App, BoxShadow, ClipboardItem, Context, Div, Entity,
-    FontWeight, Hsla, Image, ImageFormat, InteractiveText, ListAlignment, ListOffset, ListState,
-    Pixels, SharedString, Stateful, StyledImage, StyledText, Svg, TextRun, Transformation,
+    FontWeight, Hsla, ImageFormat, InteractiveText, ListAlignment, ListOffset, ListState, Pixels,
+    RenderImage, SharedString, Stateful, StyledImage, StyledText, Svg, TextRun, Transformation,
     WeakEntity, Window, div, font, img, linear_color_stop, linear_gradient, list, point,
     prelude::*, px, radians,
 };
@@ -112,8 +112,9 @@ pub struct TranscriptState {
     unclipped: HashSet<EntryId>,
     /// Claude's texts and thinking, parsed (and highlighted once complete), by entry.
     texts: HashMap<EntryId, Parsed>,
-    /// Thumbnails of the user's pictures, by entry and index.
-    images: HashMap<(EntryId, usize), Arc<Image>>,
+    /// Decoded BGRA thumbnails for user attachments and tool result images, by entry and index.
+    /// Released from gpui's GPU sprite atlas via [`TranscriptState::release_images`].
+    images: HashMap<(EntryId, usize), DecodedThumb>,
     // Text selection with the mouse (`claude_select`).
     /// The text selected in one message.
     pub(crate) selection: Option<claude_select::Selection>,
@@ -171,6 +172,38 @@ pub struct TranscriptState {
     jump_shown: Cell<bool>,
     jump_left: Cell<Option<Instant>>,
 }
+
+/// A cached thumbnail decoded off the UI thread so gpui's GPU sprite atlas can be freed explicitly.
+enum DecodedThumb {
+    Loading,
+    Ready {
+        image: Arc<RenderImage>,
+        width: u32,
+        height: u32,
+    },
+    Failed,
+}
+
+impl DecodedThumb {
+    fn tag(&self) -> u8 {
+        match self {
+            DecodedThumb::Loading => 1,
+            DecodedThumb::Ready { .. } => 2,
+            DecodedThumb::Failed => 3,
+        }
+    }
+}
+
+/// Maximum device-pixel edge for inline chat previews (crisp at 2× Retina up to 280 px).
+const TOOL_THUMB_MAX_SIDE: u32 = 560;
+/// Maximum device-pixel edge for compact user-message thumbnails.
+const USER_THUMB_MAX_SIDE: u32 = 256;
+/// Maximum logical width and height for `ToolCall::ImageGeneration` inline previews.
+const GEN_PREVIEW_MAX_W: f32 = 280.;
+const GEN_PREVIEW_MAX_H: f32 = 260.;
+/// Maximum logical width and height for generic `ToolResult.images` previews (e.g. MCP media).
+const TOOL_PREVIEW_MAX_W: f32 = 220.;
+const TOOL_PREVIEW_MAX_H: f32 = 180.;
 
 /// Where a [`Glide`] of the conversation goes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -343,6 +376,15 @@ impl TranscriptState {
     /// The session changed: the next frame compares the entries again.
     pub fn invalidate(&mut self) {
         self.dirty = true;
+    }
+
+    /// Drops every decoded thumbnail from gpui's GPU sprite atlas so closed chats free VRAM.
+    pub(crate) fn release_images(&mut self, cx: &mut App) {
+        for (_, thumb) in self.images.drain() {
+            if let DecodedThumb::Ready { image, .. } = thumb {
+                cx.drop_image(image, None);
+            }
+        }
     }
 
     /// The end of the conversation is in view: new content scrolls in.
@@ -585,19 +627,7 @@ pub fn sync(
             .map(|index| item_fingerprint(entries, &items, index, working, state))
             .collect();
         collect_texts(entries, &state.texts, &mut texts);
-        for entry in entries {
-            if let EntryKind::User(user) = &entry.kind {
-                for (index, image) in user.images.iter().enumerate() {
-                    if !state.images.contains_key(&(entry.id, index)) {
-                        pictures.push((
-                            (entry.id, index),
-                            image.media_type.clone(),
-                            image.data.clone(),
-                        ));
-                    }
-                }
-            }
-        }
+        collect_pictures(entries, &state.images, &mut pictures);
         // The user's own new message (or `!` command) brings the view to the end.
         let user_sent = entries[state.entry_count.min(entries.len())..]
             .iter()
@@ -659,11 +689,39 @@ pub fn sync(
         }
     }
 
-    for (key, media_type, data) in pictures {
-        state.images.insert(
-            key,
-            Arc::new(Image::from_bytes(image_format(&media_type), data)),
-        );
+    let scope = state.scope;
+    for job in pictures {
+        let key = job.key;
+        state.images.insert(key, DecodedThumb::Loading);
+        cx.spawn(async move |chat, cx| {
+            let decoded = cx
+                .background_spawn(async move {
+                    decode_thumbnail(&job.data, &job.media_type, job.max_side)
+                })
+                .await;
+            chat.update(cx, |chat, cx| {
+                let Some(state) = chat.transcript_for_scope_mut(scope) else {
+                    return;
+                };
+                let thumb = match decoded {
+                    Some((image, width, height)) => DecodedThumb::Ready {
+                        image,
+                        width,
+                        height,
+                    },
+                    None => DecodedThumb::Failed,
+                };
+                if let Some(DecodedThumb::Ready { image: old, .. }) =
+                    state.images.insert(key, thumb)
+                {
+                    cx.drop_image(old, None);
+                }
+                state.invalidate();
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     let scopes = if texts.iter().any(|text| !text.streaming) {
@@ -1077,14 +1135,17 @@ fn hash_entry(entry: &Entry, state: &TranscriptState, hasher: &mut DefaultHasher
     state.shown.contains(&entry.id).hash(hasher);
     state.unclipped.contains(&entry.id).hash(hasher);
     match &entry.kind {
-        EntryKind::User(user) => (
-            user.text.len(),
-            user.images.len(),
-            user.queued,
-            user.cancelled,
-            user.at,
-        )
-            .hash(hasher),
+        EntryKind::User(user) => {
+            (
+                user.text.len(),
+                user.images.len(),
+                user.queued,
+                user.cancelled,
+                user.at,
+            )
+                .hash(hasher);
+            hash_thumb_states(entry.id, user.images.len(), state, hasher);
+        }
         EntryKind::Text { text, streaming } => (1u8, text.len(), streaming).hash(hasher),
         EntryKind::Thinking {
             text,
@@ -1094,13 +1155,16 @@ fn hash_entry(entry: &Entry, state: &TranscriptState, hasher: &mut DefaultHasher
             ..
         } => (2u8, text.len(), tokens, streaming, duration.is_some()).hash(hasher),
         EntryKind::Tool(tool) => {
+            let image_count = tool.result.as_ref().map_or(0, |r| r.images.len());
             (
                 3u8,
                 tool.state as u8,
                 tool.input.is_null(),
                 tool.result.is_some(),
+                image_count,
             )
                 .hash(hasher);
+            hash_thumb_states(entry.id, image_count, state, hasher);
             if let Some(task) = &tool.task {
                 (
                     task.tokens,
@@ -1126,6 +1190,151 @@ fn hash_entry(entry: &Entry, state: &TranscriptState, hasher: &mut DefaultHasher
             shell.delivered,
         )
             .hash(hasher),
+    }
+}
+
+struct PictureJob {
+    key: (EntryId, usize),
+    media_type: String,
+    data: Vec<u8>,
+    max_side: u32,
+}
+
+fn collect_pictures(
+    entries: &[Entry],
+    existing: &HashMap<(EntryId, usize), DecodedThumb>,
+    jobs: &mut Vec<PictureJob>,
+) {
+    for entry in entries {
+        match &entry.kind {
+            EntryKind::User(user) => {
+                for (index, image) in user.images.iter().enumerate() {
+                    if !existing.contains_key(&(entry.id, index)) && !image.data.is_empty() {
+                        jobs.push(PictureJob {
+                            key: (entry.id, index),
+                            media_type: image.media_type.clone(),
+                            data: image.data.clone(),
+                            max_side: USER_THUMB_MAX_SIDE,
+                        });
+                    }
+                }
+            }
+            EntryKind::Tool(tool) => {
+                if let Some(result) = &tool.result {
+                    for (index, image) in result.images.iter().enumerate() {
+                        if !existing.contains_key(&(entry.id, index)) && !image.data.is_empty() {
+                            jobs.push(PictureJob {
+                                key: (entry.id, index),
+                                media_type: image.media_type.clone(),
+                                data: image.data.clone(),
+                                max_side: TOOL_THUMB_MAX_SIDE,
+                            });
+                        }
+                    }
+                }
+                if !tool.children.is_empty() {
+                    collect_pictures(&tool.children, existing, jobs);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn hash_thumb_states(
+    entry_id: EntryId,
+    count: usize,
+    state: &TranscriptState,
+    hasher: &mut DefaultHasher,
+) {
+    for index in 0..count {
+        let tag = state
+            .images
+            .get(&(entry_id, index))
+            .map_or(0u8, DecodedThumb::tag);
+        tag.hash(hasher);
+    }
+}
+
+/// Decodes an encoded image off the UI thread into a downscaled BGRA [`RenderImage`] suitable for
+/// gpui's sprite atlas, returning `(render_image, natural_width, natural_height)`.
+fn decode_thumbnail(
+    bytes: &[u8],
+    media_type: &str,
+    max_side: u32,
+) -> Option<(Arc<RenderImage>, u32, u32)> {
+    let format = match media_type.trim().to_ascii_lowercase().as_str() {
+        "image/png" => Some(image::ImageFormat::Png),
+        "image/jpeg" | "image/jpg" => Some(image::ImageFormat::Jpeg),
+        "image/gif" => Some(image::ImageFormat::Gif),
+        "image/webp" => Some(image::ImageFormat::WebP),
+        _ => None,
+    };
+    let decoded = match format {
+        Some(fmt) => image::load_from_memory_with_format(bytes, fmt)
+            .or_else(|_| image::load_from_memory(bytes)),
+        None => image::load_from_memory(bytes),
+    }
+    .ok()?;
+    let (width, height) = (decoded.width().max(1), decoded.height().max(1));
+    let scaled = if width.max(height) > max_side {
+        decoded.resize(max_side, max_side, image::imageops::FilterType::Triangle)
+    } else {
+        decoded
+    };
+    let mut rgba = scaled.into_rgba8();
+    // gpui expects BGRA pixel order inside RenderImage.
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    let render = Arc::new(RenderImage::new(vec![image::Frame::new(rgba)]));
+    Some((render, width, height))
+}
+
+/// Scales `(width, height)` proportionally to fit within `(max_w, max_h)` while keeping small
+/// icons legible (minimum 56 px on the longer edge when smaller).
+fn preview_dimensions(width: u32, height: u32, max_w: f32, max_h: f32) -> (f32, f32) {
+    let w = (width.max(1)) as f32;
+    let h = (height.max(1)) as f32;
+    let scale = (max_w / w).min(max_h / h).min(1.0);
+    let shown_w = (w * scale).clamp(48.0, max_w);
+    let shown_h = (h * scale).clamp(48.0, max_h);
+    (shown_w, shown_h)
+}
+
+/// Extension string for an image MIME type.
+pub(crate) fn image_extension(media_type: &str) -> &'static str {
+    match media_type.trim().to_ascii_lowercase().as_str() {
+        "image/jpeg" | "image/jpg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        "image/svg+xml" => "svg",
+        _ => "png",
+    }
+}
+
+/// Suggests a clean display/save filename for the `index`th image returned by `tool`.
+pub(crate) fn tool_image_filename(tool: &ToolEntry, index: usize, media_type: &str) -> String {
+    if index == 0
+        && let ToolCall::ImageGeneration {
+            saved_path: Some(path),
+            ..
+        } = &tool.call
+        && let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned())
+        && !name.is_empty()
+    {
+        return name;
+    }
+    let ext = image_extension(media_type);
+    match &tool.call {
+        ToolCall::ImageGeneration { .. } => {
+            if index == 0 {
+                format!("generated-image.{ext}")
+            } else {
+                format!("generated-image-{}.{ext}", index + 1)
+            }
+        }
+        _ => format!("image-{}.{ext}", index + 1),
     }
 }
 
@@ -1620,6 +1829,7 @@ impl Renderer<'_> {
             ToolCall::Edit { .. } | ToolCall::Write { .. } | ToolCall::NotebookEdit { .. } => {
                 self.edit_card(id, tool)
             }
+            ToolCall::ImageGeneration { .. } => self.image_generation_card(id, tool),
             ToolCall::Subagent { .. } if depth == 0 => self.agent_card(id, tool),
             _ => self.tool(id, tool, depth),
         };
@@ -1673,7 +1883,20 @@ impl Renderer<'_> {
         let (chips, text) = edge_mentions(text);
         let thumbnails: Vec<AnyElement> = (0..user.images.len())
             .filter_map(|index| {
-                let image = self.state.images.get(&(id, index))?.clone();
+                let thumb = self.state.images.get(&(id, index))?;
+                let content: AnyElement = match thumb {
+                    DecodedThumb::Ready { image, .. } => {
+                        img(gpui::ImageSource::Render(image.clone()))
+                            .size_full()
+                            .object_fit(gpui::ObjectFit::Cover)
+                            .into_any_element()
+                    }
+                    DecodedThumb::Loading => div()
+                        .size_full()
+                        .bg(UiColors::tint(ui.foreground, 0.06))
+                        .into_any_element(),
+                    DecodedThumb::Failed => return None,
+                };
                 let chat = self.chat.clone();
                 Some(
                     div()
@@ -1687,7 +1910,7 @@ impl Renderer<'_> {
                         .cursor_pointer()
                         .hover(move |style| style.border_color(ui.accent))
                         .tooltip(ui::tooltip(tr("Preview"), None))
-                        .child(img(image).size_full().object_fit(gpui::ObjectFit::Cover))
+                        .child(content)
                         .on_click(move |_, _, cx| {
                             // The popup takes the focus: nothing under the thumbnail may take it.
                             cx.stop_propagation();
@@ -2981,8 +3204,12 @@ impl Renderer<'_> {
             None => tool_summary(tool, self.root, self.tasks),
         };
         let running = matches!(tool.state, ToolState::Streaming | ToolState::Running);
+        let has_images = tool
+            .result
+            .as_ref()
+            .is_some_and(|result| !result.images.is_empty());
         let details = self.details(id, tool, depth);
-        let expanded = details.is_some() && self.state.expanded(id, false);
+        let expanded = details.is_some() && self.state.expanded(id, has_images);
         let mark = state_mark(tool.state, ui);
         // A file's row has the file type's icon (in the row's quiet color).
         let icon_source = match &tool.call {
@@ -3140,18 +3367,32 @@ impl Renderer<'_> {
     fn details_body(&self, id: EntryId, tool: &ToolEntry, depth: usize) -> Option<AnyElement> {
         let ui = self.ui;
         // A plugin's step opens to its excerpts (what Claude read), else to what Claude got.
+        // Any images returned in `ToolResult.images` (e.g. `fluxgram_view_media`) render right
+        // alongside the excerpt or result text.
         if self.plugin_tools.of_step(&tool.name).is_some() {
             let excerpt = self
                 .plugin_tools
                 .output(&tool.tool_use_id)
                 .and_then(|output| output.excerpt.clone());
+            let images =
+                self.tool_images_strip(id, tool, TOOL_PREVIEW_MAX_W, TOOL_PREVIEW_MAX_H, true);
             return match excerpt {
-                Some(blocks) if tool.state != ToolState::Failed => Some(
-                    div()
+                Some(blocks) if tool.state != ToolState::Failed => {
+                    let excerpt_el = div()
                         .text_size(px(theme::TEXT_SM))
                         .child(markdown::render(&blocks, ui.text_muted, self.theme))
-                        .into_any_element(),
-                ),
+                        .into_any_element();
+                    Some(match images {
+                        Some(strip) => div()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(strip)
+                            .child(excerpt_el)
+                            .into_any_element(),
+                        None => excerpt_el,
+                    })
+                }
                 _ => self.result_body(id, tool),
             };
         }
@@ -3407,29 +3648,412 @@ impl Renderer<'_> {
             .into_any_element()
     }
 
-    /// What the tool returned, as text (clipped); `None` — nothing.
+    /// What the tool returned, as images and/or text (clipped); `None` — nothing.
     fn result_body(&self, id: EntryId, tool: &ToolEntry) -> Option<AnyElement> {
         let result = tool.result.as_ref()?;
+        let images = self.tool_images_strip(id, tool, TOOL_PREVIEW_MAX_W, TOOL_PREVIEW_MAX_H, true);
         let text = result.text.trim_end();
-        if text.trim().is_empty() {
-            return None;
-        }
-        // A refusal is the user's (or a rule's) words: prose, not output.
-        if tool.state == ToolState::Denied {
-            return Some(
+        let text_el = if text.trim().is_empty() {
+            None
+        } else if tool.state == ToolState::Denied {
+            // A refusal is the user's (or a rule's) words: prose, not output.
+            Some(
                 div()
                     .text_size(px(theme::TEXT_SM))
                     .text_color(self.ui.text_muted)
                     .child(clip_chars(text.trim_start_matches("Error: "), 600))
                     .into_any_element(),
-            );
-        }
-        let color = if result.is_error {
-            self.ui.error
+            )
         } else {
-            self.ui.text_muted
+            let color = if result.is_error {
+                self.ui.error
+            } else {
+                self.ui.text_muted
+            };
+            Some(self.output_lines(id, text, color))
         };
-        Some(self.output_lines(id, text, color))
+        match (images, text_el) {
+            (Some(strip), Some(text_el)) => Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(strip)
+                    .child(text_el)
+                    .into_any_element(),
+            ),
+            (Some(strip), None) => Some(strip),
+            (None, Some(text_el)) => Some(text_el),
+            (None, None) => None,
+        }
+    }
+
+    /// Standalone card for `ToolCall::ImageGeneration`: inline image preview (click → ImageView
+    /// tab), Save As / Show in Finder / Open actions, revised prompt, and generating/error states.
+    fn image_generation_card(&self, id: EntryId, tool: &ToolEntry) -> AnyElement {
+        let ui = self.ui;
+        let ToolCall::ImageGeneration {
+            prompt,
+            revised_prompt,
+            saved_path,
+        } = &tool.call
+        else {
+            return self.tool(id, tool, 0);
+        };
+        let running = matches!(tool.state, ToolState::Streaming | ToolState::Running);
+        let image_count = tool.result.as_ref().map_or(0, |r| r.images.len());
+        let existing_file = saved_path.as_ref().filter(|path| path.is_file()).cloned();
+        let has_previewable = image_count > 0 || existing_file.is_some();
+
+        let leading = if running {
+            pulse(("claude-img-gen-pulse", id), ui).into_any_element()
+        } else {
+            icon(IconName::Sparkle, tool_color(tool.state, ui))
+                .size(px(14.))
+                .into_any_element()
+        };
+        let prompt_line = if prompt.trim().is_empty() {
+            if running {
+                tr("Generating image…").to_string()
+            } else {
+                String::new()
+            }
+        } else {
+            clip_chars(prompt.trim(), 120)
+        };
+
+        let mut header: Vec<AnyElement> = vec![
+            div()
+                .flex_none()
+                .w(px(16.))
+                .flex()
+                .justify_center()
+                .child(leading)
+                .into_any_element(),
+            div()
+                .min_w_0()
+                .truncate()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(ui.foreground)
+                .child(tr("Image generation"))
+                .into_any_element(),
+        ];
+        if !prompt_line.is_empty() {
+            header.push(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(ui.text_muted)
+                    .child(self.marked(id, prompt_line))
+                    .into_any_element(),
+            );
+        } else {
+            header.push(div().flex_1().into_any_element());
+        }
+
+        if !running && has_previewable {
+            let chat_save = self.chat.clone();
+            header.push(
+                ui::icon_button(("claude-img-save", id), IconName::Download, ui)
+                    .tooltip(ui::tooltip(tr("Save As…"), None))
+                    .on_click(move |_, window, cx| {
+                        cx.stop_propagation();
+                        chat_save
+                            .update(cx, |chat, cx| chat.save_tool_image(id, 0, window, cx))
+                            .ok();
+                    })
+                    .into_any_element(),
+            );
+            if let Some(path) = existing_file.clone() {
+                let reveal_label = if cfg!(target_os = "windows") {
+                    tr("Show in Explorer")
+                } else {
+                    tr("Show in Finder")
+                };
+                let reveal_path = path.clone();
+                header.push(
+                    ui::icon_button(("claude-img-reveal", id), IconName::FolderOpen, ui)
+                        .tooltip(ui::tooltip(reveal_label, None))
+                        .on_click(move |_, _, cx| {
+                            cx.stop_propagation();
+                            crate::plugin_conversation::reveal_path(&reveal_path, cx);
+                        })
+                        .into_any_element(),
+                );
+                header.push(
+                    ui::icon_button(("claude-img-open-sys", id), IconName::LayoutEditor, ui)
+                        .tooltip(ui::tooltip(tr("Open"), None))
+                        .on_click(move |_, _, cx| {
+                            cx.stop_propagation();
+                            crate::plugin_conversation::open_with_system(&path, cx);
+                        })
+                        .into_any_element(),
+                );
+            }
+        }
+        if let Some(mark) = state_mark(tool.state, ui) {
+            header.push(mark);
+        }
+
+        let body: Option<AnyElement> = if running {
+            Some(
+                div()
+                    .p_3()
+                    .child(
+                        div()
+                            .w(px(220.))
+                            .max_w_full()
+                            .h(px(132.))
+                            .rounded(px(RADIUS_MD))
+                            .bg(UiColors::tint(ui.foreground, 0.04))
+                            .border_1()
+                            .border_color(ui.divider)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .gap_2()
+                            .text_size(px(theme::TEXT_SM))
+                            .text_color(ui.dim)
+                            .flex_col()
+                            .child(tr("Generating image…"))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(pulse(("claude-img-gen-body-pulse", id), ui))
+                                    .child(format_elapsed(tool.started.elapsed())),
+                            ),
+                    )
+                    .into_any_element(),
+            )
+        } else {
+            let strip =
+                self.tool_images_strip(id, tool, GEN_PREVIEW_MAX_W, GEN_PREVIEW_MAX_H, false);
+            let revised = revised_prompt
+                .as_deref()
+                .map(str::trim)
+                .filter(|rp| !rp.is_empty() && *rp != prompt.trim())
+                .map(|rp| {
+                    let full = rp.to_string();
+                    div()
+                        .id(("claude-img-revised", id))
+                        .text_size(px(theme::TEXT_XS))
+                        .text_color(ui.dim)
+                        .tooltip(ui::tooltip(full, None))
+                        .child(clip_chars(rp, 220))
+                        .into_any_element()
+                });
+            let fallback_text = tool
+                .result
+                .as_ref()
+                .filter(|r| {
+                    r.images.is_empty()
+                        && !r.text.trim().is_empty()
+                        && revised_prompt.as_deref() != Some(r.text.as_str())
+                })
+                .map(|r| {
+                    let color = if r.is_error || tool.state == ToolState::Failed {
+                        ui.error
+                    } else {
+                        ui.text_muted
+                    };
+                    div()
+                        .text_size(px(theme::TEXT_SM))
+                        .text_color(color)
+                        .child(clip_chars(tr(r.text.trim()), 400))
+                        .into_any_element()
+                });
+            let open_disk_only =
+                (image_count == 0)
+                    .then_some(existing_file)
+                    .flatten()
+                    .map(|path| {
+                        let chat = self.chat.clone();
+                        let label = path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| path.display().to_string());
+                        div()
+                            .id(("claude-img-disk-open", id))
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .px_2p5()
+                            .py_1p5()
+                            .rounded(px(RADIUS_SM))
+                            .bg(UiColors::tint(ui.foreground, 0.06))
+                            .border_1()
+                            .border_color(ui.island_border)
+                            .text_size(px(theme::TEXT_SM))
+                            .text_color(ui.accent_text)
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(ui.hover))
+                            .child(icon(IconName::Sparkle, ui.accent_text).size(px(13.)))
+                            .child(label)
+                            .on_click(move |_, _, cx| {
+                                cx.stop_propagation();
+                                chat.update(cx, |chat, cx| chat.open_tool_image(id, 0, cx))
+                                    .ok();
+                            })
+                            .into_any_element()
+                    });
+            if strip.is_some()
+                || revised.is_some()
+                || fallback_text.is_some()
+                || open_disk_only.is_some()
+            {
+                Some(
+                    div()
+                        .px_3()
+                        .py_2p5()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .children(strip)
+                        .children(open_disk_only)
+                        .children(fallback_text)
+                        .children(revised)
+                        .into_any_element(),
+                )
+            } else {
+                None
+            }
+        };
+
+        let expanded = body.is_some() && self.state.expanded(id, true);
+        let toggle = body.is_some().then_some(expanded);
+        let body = self.fold(id, expanded, body);
+        let card = self.card(("claude-img-gen", id), header, body, toggle, None);
+        self.clickable_card(id, card, toggle)
+    }
+
+    /// Clickable preview strip for `ToolResult.images` (click → opens in an `ImageView` tab).
+    fn tool_images_strip(
+        &self,
+        id: EntryId,
+        tool: &ToolEntry,
+        max_w: f32,
+        max_h: f32,
+        with_save_button: bool,
+    ) -> Option<AnyElement> {
+        let images = tool.result.as_ref().map(|r| &r.images)?;
+        if images.is_empty() {
+            return None;
+        }
+        let ui = self.ui;
+        let previews: Vec<AnyElement> = (0..images.len())
+            .filter_map(|index| {
+                let thumb = self.state.images.get(&(id, index));
+                let (shown_w, shown_h, content): (f32, f32, AnyElement) = match thumb {
+                    Some(DecodedThumb::Ready {
+                        image,
+                        width,
+                        height,
+                    }) => {
+                        let (w, h) = preview_dimensions(*width, *height, max_w, max_h);
+                        (
+                            w,
+                            h,
+                            img(gpui::ImageSource::Render(image.clone()))
+                                .size_full()
+                                .object_fit(gpui::ObjectFit::Contain)
+                                .into_any_element(),
+                        )
+                    }
+                    Some(DecodedThumb::Loading) | None => (
+                        160.0_f32.min(max_w),
+                        120.0_f32.min(max_h),
+                        div()
+                            .size_full()
+                            .bg(UiColors::tint(ui.foreground, 0.05))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(theme::TEXT_XS))
+                            .text_color(ui.dim)
+                            .child(tr("Loading…"))
+                            .into_any_element(),
+                    ),
+                    Some(DecodedThumb::Failed) => return None,
+                };
+                let chat_open = self.chat.clone();
+                let tile = div()
+                    .id(SharedString::from(format!(
+                        "claude-tool-image-{id}-{index}"
+                    )))
+                    .w(px(shown_w))
+                    .max_w_full()
+                    .h(px(shown_h))
+                    .rounded(px(RADIUS_MD))
+                    .overflow_hidden()
+                    .bg(UiColors::tint(ui.foreground, 0.04))
+                    .border_1()
+                    .border_color(ui.island_border)
+                    .cursor_pointer()
+                    .hover(move |style| style.border_color(ui.accent))
+                    .tooltip(ui::tooltip(tr("Open in Tab"), None))
+                    .child(content)
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        chat_open
+                            .update(cx, |chat, cx| chat.open_tool_image(id, index, cx))
+                            .ok();
+                    });
+                if !with_save_button {
+                    return Some(tile.into_any_element());
+                }
+                let chat_save = self.chat.clone();
+                Some(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_start()
+                        .gap_1()
+                        .child(tile)
+                        .child(
+                            div()
+                                .id(SharedString::from(format!(
+                                    "claude-tool-image-save-{id}-{index}"
+                                )))
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .px_1p5()
+                                .py_0p5()
+                                .rounded(px(RADIUS_SM))
+                                .text_size(px(theme::TEXT_XS))
+                                .text_color(ui.text_muted)
+                                .cursor_pointer()
+                                .hover(move |s| s.bg(ui.hover).text_color(ui.foreground))
+                                .child(icon(IconName::Download, ui.text_muted).size(px(11.)))
+                                .child(tr("Save As…"))
+                                .on_click(move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    chat_save
+                                        .update(cx, |chat, cx| {
+                                            chat.save_tool_image(id, index, window, cx)
+                                        })
+                                        .ok();
+                                }),
+                        )
+                        .into_any_element(),
+                )
+            })
+            .collect();
+        if previews.is_empty() {
+            return None;
+        }
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_start()
+                .gap_2()
+                .children(previews)
+                .into_any_element(),
+        )
     }
 
     /// Output in the code font, clipped to a few lines with "Show more".
@@ -4624,13 +5248,16 @@ impl CallPath for ToolEntry {
 // --- Small elements ---
 
 /// The session's agent avatar: its glyph on a circle of its brand color, slightly deeper toward
-/// the bottom-right corner (or a tinted circular badge with the full-color brand mark for Gemini).
+/// the bottom-right corner (or a tinted circular badge for Gemini and monochrome ChatGPT).
 fn avatar(descriptor: &flux_agent::AgentDescriptor, ui: UiColors) -> AnyElement {
-    if matches!(descriptor.icon, flux_agent::AgentIcon::Gemini) {
-        return crate::icons::agent_avatar_tile(descriptor, AVATAR, 15., AVATAR / 2.)
+    if matches!(
+        descriptor.icon,
+        flux_agent::AgentIcon::Gemini | flux_agent::AgentIcon::ChatGpt
+    ) {
+        return crate::icons::agent_avatar_tile(descriptor, AVATAR, 15., AVATAR / 2., ui)
             .into_any_element();
     }
-    let brand = crate::icons::agent_brand_color(descriptor.brand_color);
+    let brand = crate::icons::agent_brand_color(descriptor, ui);
     let deeper = gpui::Hsla {
         l: (brand.l - 0.08).max(0.),
         ..brand
@@ -5009,7 +5636,13 @@ fn activity_line(
             }
             row()
                 .child(pulse("claude-activity", ui))
-                .child(div().flex_none().text_color(ui.foreground).child(label))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(ui.foreground)
+                        .child(label),
+                )
                 .child(
                     div()
                         .min_w_0()
@@ -5135,6 +5768,7 @@ fn activity_label(activity: &Activity, model: &Session) -> (String, Option<u64>)
     match activity {
         Activity::Thinking { tokens } => (tr("Thinking…").to_string(), Some(*tokens)),
         Activity::Responding => (tr("Writing…").to_string(), None),
+        Activity::Tool(name) if name == "Generating image" => (tr("Generating…").into(), None),
         Activity::Tool(name) => (trf("Running {0}…", &[&tool_display_name(name)]), None),
         Activity::Compacting => (tr("Compacting the conversation…").to_string(), None),
         Activity::Retrying { attempt, max } => {
@@ -5172,57 +5806,51 @@ fn empty_state(
             )
             .child(div().text_color(ui.text_muted).child(text.to_string()))
     };
-    div()
-        .flex_1()
-        .min_h_0()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(14.))
-        .px(px(24.))
-        .text_size(px(theme::TEXT_SM))
-        .child(if starting {
-            div()
-                .opacity(0.55)
-                .child(crate::icons::agent_brand_icon(descriptor, 28.))
-                .into_any_element()
-        } else {
-            crate::icons::agent_brand_icon(descriptor, 28.)
-        })
-        .child(
-            div()
-                .text_size(px(theme::TEXT_LG))
-                .text_color(ui.foreground)
-                .child(if starting {
-                    trf("Starting {0}…", &[&descriptor.name])
-                } else {
-                    trf("Ask {0} about this project", &[&descriptor.name])
-                }),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(tip(
-                    ui::keys("⌥⌘K", ui).into_any_element(),
-                    tr("Add the editor's selection"),
-                ))
-                .child(tip(
-                    ui::keycap("@", ui).into_any_element(),
-                    tr("Mention a file"),
-                ))
-                .child(tip(
-                    ui::keycap("/", ui).into_any_element(),
-                    tr("Commands and skills"),
-                ))
-                .child(tip(
-                    ui::keycap("Esc", ui).into_any_element(),
-                    &trf("Stop {0}", &[&descriptor.name]),
-                )),
-        )
-        .into_any_element()
+    crate::claude_chat::draft_screen(
+        div()
+            .flex_none()
+            .text_size(px(theme::TEXT_SM))
+            .child(if starting {
+                div()
+                    .opacity(0.55)
+                    .child(crate::icons::agent_brand_icon(descriptor, 28., ui))
+                    .into_any_element()
+            } else {
+                crate::icons::agent_brand_icon(descriptor, 28., ui)
+            })
+            .child(
+                div()
+                    .text_size(px(theme::TEXT_LG))
+                    .text_color(ui.foreground)
+                    .child(if starting {
+                        trf("Starting {0}…", &[&descriptor.name])
+                    } else {
+                        trf("Ask {0} about this project", &[&descriptor.name])
+                    }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(tip(
+                        ui::keys("⌥⌘K", ui).into_any_element(),
+                        tr("Add the editor's selection"),
+                    ))
+                    .child(tip(
+                        ui::keycap("@", ui).into_any_element(),
+                        tr("Mention a file"),
+                    ))
+                    .child(tip(
+                        ui::keycap("/", ui).into_any_element(),
+                        tr("Commands and skills"),
+                    ))
+                    .child(tip(
+                        ui::keycap("Esc", ui).into_any_element(),
+                        &trf("Stop {0}", &[&descriptor.name]),
+                    )),
+            ),
+    )
 }
 
 // --- Pure helpers ---
@@ -5777,6 +6405,7 @@ mod tests {
 
     fn tool(name: &str, call: ToolCall, input: Value, result: Option<Value>) -> ToolEntry {
         ToolEntry {
+            started: Instant::now(),
             tool_use_id: "t1".into(),
             name: name.into(),
             call,
@@ -6114,6 +6743,74 @@ mod tests {
         let summary = tool_summary(&step, Path::new("."), &[]);
         assert_eq!(summary.detail, "Луна 🌙");
         assert!(!is_minor(&EntryKind::Tool(Box::new(step))));
+    }
+
+    #[test]
+    fn decode_thumbnail_decodes_png_scales_and_handles_corrupt_bytes() {
+        let mut img = image::RgbaImage::new(64, 32);
+        for pixel in img.pixels_mut() {
+            // Solid red in RGBA (R=255, G=10, B=20, A=255)
+            *pixel = image::Rgba([255, 10, 20, 255]);
+        }
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+
+        let (render, w, h) = decode_thumbnail(&png, "image/png", 32).expect("valid png");
+        assert_eq!((w, h), (64, 32));
+        // Downscaled to max_side=32 keeping 2:1 aspect ratio.
+        let size = render.size(0);
+        assert_eq!((size.width.0, size.height.0), (32, 16));
+        // Corrupt bytes return None instead of panicking.
+        assert!(decode_thumbnail(b"not an image", "image/png", 64).is_none());
+    }
+
+    #[test]
+    fn preview_dimensions_keep_aspect_ratio_within_bounds() {
+        let (w, h) = preview_dimensions(1254, 1254, 280.0, 260.0);
+        assert!((w - 260.0).abs() < 0.5);
+        assert!((h - 260.0).abs() < 0.5);
+
+        let (w, h) = preview_dimensions(1600, 800, 280.0, 260.0);
+        assert!((w - 280.0).abs() < 0.5);
+        assert!((h - 140.0).abs() < 0.5);
+
+        let (w, h) = preview_dimensions(200, 100, 280.0, 260.0);
+        assert!((w - 200.0).abs() < 0.5);
+        assert!((h - 100.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn tool_image_filename_prefers_saved_path_then_fallbacks() {
+        let generated = tool(
+            "imageGeneration",
+            ToolCall::ImageGeneration {
+                prompt: "cat".into(),
+                revised_prompt: None,
+                saved_path: Some(PathBuf::from("/tmp/cat-01.png")),
+            },
+            json!({}),
+            None,
+        );
+        assert_eq!(
+            tool_image_filename(&generated, 0, "image/png"),
+            "cat-01.png"
+        );
+        assert_eq!(
+            tool_image_filename(&generated, 1, "image/jpeg"),
+            "generated-image-2.jpg"
+        );
+        let mcp = tool(
+            "mcp__fluxgram__view_media",
+            ToolCall::Mcp {
+                server: "fluxgram".into(),
+                tool: "view_media".into(),
+            },
+            json!({}),
+            None,
+        );
+        assert_eq!(tool_image_filename(&mcp, 0, "image/webp"), "image-1.webp");
     }
 
     #[test]

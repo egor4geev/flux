@@ -60,7 +60,7 @@ impl Render for DraggedClaudeChat {
             .font_family(theme::UI_FONT)
             .text_size(px(theme::TEXT_MD))
             .text_color(ui.foreground)
-            .child(crate::icons::agent_brand_icon(&desc, 13.))
+            .child(crate::icons::agent_brand_icon(&desc, 13., ui))
             .child(crate::claude::shorten(&self.title, DRAG_LABEL_MAX_CHARS));
         // Lifted off the tabs: it grows out of its middle as the drag starts (each drag is a new
         // view). Dropped, it is simply gone — the tab is already in its place.
@@ -86,6 +86,8 @@ pub enum ClaudeChatEvent {
         pictures: Vec<crate::image_view::ImageSource>,
         index: usize,
     },
+    /// A generated or tool-returned image clicked: open directly in an `ImageView` editor tab.
+    OpenImage(crate::image_view::ImageSource),
     /// A file compared with a text of Claude's edits (part 10.2: a turn's Review, an edit's Diff).
     OpenCompare {
         path: PathBuf,
@@ -189,6 +191,10 @@ impl ClaudeChat {
         }
         // A draft offers the connected agents: they change when an agent is found or signs in.
         subscriptions.push(cx.observe_global::<crate::claude::ReadyAgents>(|_, cx| cx.notify()));
+        // Free decoded transcript thumbnails from gpui's GPU sprite atlas when the chat closes.
+        subscriptions.push(cx.on_release(|chat: &mut Self, cx| {
+            chat.release_transcript_images(cx);
+        }));
         // A saved session back without a process (draft tabs start lazily on the first message).
         // An automation's session is only looked at: showing it never starts a process.
         let view_only = session.read(cx).is_flow_view_only();
@@ -225,6 +231,14 @@ impl ClaudeChat {
 
     pub fn composer(&self) -> &Entity<Composer> {
         &self.composer
+    }
+
+    /// Drops every decoded thumbnail from gpui's GPU sprite atlas across main and subagent views.
+    pub(crate) fn release_transcript_images(&mut self, cx: &mut App) {
+        self.transcript.release_images(cx);
+        for agent in &mut self.agents {
+            agent.transcript.release_images(cx);
+        }
     }
 
     /// The block of the country check in force (part «Флаг страны»), as the conversation shows it.
@@ -348,7 +362,7 @@ impl ClaudeChat {
                                 this.focus_composer(window, cx);
                             }))
                     })
-                    .child(crate::icons::agent_brand_icon(&desc, 14.))
+                    .child(crate::icons::agent_brand_icon(&desc, 14., ui))
                     .child(desc.name.clone())
                     .when(is_default, |btn| {
                         btn.child(
@@ -565,7 +579,7 @@ fn render_no_agents(ui: UiColors) -> gpui::AnyElement {
                 .text_center()
                 .line_height(px(20.))
                 .child(tr(
-                    "Connect Claude Code or Google Gemini in Agents Settings, or install an agent and check again.",
+                    "Connect Claude Code, Google Gemini or ChatGPT in Agents Settings, or install an agent and check again.",
                 )),
         )
         .child(
@@ -588,7 +602,7 @@ fn render_no_agents(ui: UiColors) -> gpui::AnyElement {
 /// The draft screen's column: centered while it fits; in a short window it scrolls from its top
 /// instead of spilling over the tabs and the message field (auto margins — `justify_center` would
 /// push its top out of reach).
-fn draft_screen(column: gpui::Div) -> gpui::AnyElement {
+pub(crate) fn draft_screen(column: gpui::Div) -> gpui::AnyElement {
     div()
         .id("claude-draft")
         .flex_1()

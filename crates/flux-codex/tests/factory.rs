@@ -142,7 +142,18 @@ fn probe_catalog_limits_commands_and_one_shot_ask() {
     assert!(models.iter().any(|m| m.id == "gpt-6.3-mini"));
     assert!(!models.iter().any(|m| m.id == "internal-hidden"));
     assert_eq!(modes.len(), 4);
-    assert_eq!(efforts.len(), 4);
+    assert_eq!(
+        efforts.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+        [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra",
+            "persistent"
+        ]
+    );
 
     // Session catalog: models + enabled skills + default model.
     let catalog = factory
@@ -257,7 +268,14 @@ fn live_session_streams_vision_renames_and_replays_paginated_history() {
     session.push_user(uuid, &input);
     conn.rename("Blue square check").expect("queued rename");
 
-    wait_idle(&mut rx, &mut session);
+    // Rename runs on its own thread and can finish on either side of turn/idle.
+    let mut idle = false;
+    let mut renamed = false;
+    drain_until(&mut rx, &mut session, Duration::from_secs(10), |_, ev| {
+        idle |= matches!(ev, AgentEvent::Idle);
+        renamed |= matches!(ev, AgentEvent::TitleUpdated(title) if title == "Blue square check");
+        idle && renamed
+    });
     let session_id = session.info.session_id.clone().expect("session_id");
     assert_eq!(session.info.title.as_deref(), Some("Blue square check"));
     assert_eq!(

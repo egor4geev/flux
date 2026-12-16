@@ -1,10 +1,10 @@
 //! App-wide registry of coding agent factories ([`flux_agent::AgentRegistry`]).
 //!
-//! This is the only module in `flux-app` that names concrete agent crates (`flux-claude` and
-//! `flux-acp`). Everything else in the application — windows, console, chat, composer, cards,
-//! commit panel, region guard, settings, and the remote plugin hub — talks exclusively to
-//! [`flux_agent::AgentFactory`], [`flux_agent::AgentConnection`], [`flux_agent::Session`], and
-//! [`flux_agent::Capabilities`].
+//! This is the only module in `flux-app` that names concrete agent crates (`flux-claude`,
+//! `flux-acp`, and `flux-codex`). Everything else in the application — windows, console, chat,
+//! composer, cards, commit panel, region guard, settings, and the remote plugin hub — talks
+//! exclusively to [`flux_agent::AgentFactory`], [`flux_agent::AgentConnection`],
+//! [`flux_agent::Session`], and [`flux_agent::Capabilities`].
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -28,6 +28,7 @@ pub fn init(cx: &mut App) {
     let mut registry = AgentRegistry::new();
     registry.register(Arc::new(flux_claude::ClaudeFactory::new()));
     registry.register(Arc::new(flux_acp::AcpFactory::gemini()));
+    registry.register(Arc::new(flux_codex::CodexFactory::new()));
     cx.set_global(GlobalAgentRegistry(registry));
 }
 
@@ -51,6 +52,14 @@ pub fn all_factories(cx: &App) -> Vec<Arc<dyn AgentFactory>> {
 /// Returns the descriptor of `agent_id`, if registered.
 pub fn descriptor(agent_id: &str, cx: &App) -> Option<flux_agent::AgentDescriptor> {
     factory(agent_id, cx).map(|f| f.descriptor().clone())
+}
+
+/// Returns the short display name of `agent_id` from the registry (`"Claude"`, `"Gemini"`,
+/// `"ChatGPT"`, …), falling back to `agent_id` when unregistered.
+pub fn display_name(agent_id: &str, cx: &App) -> String {
+    descriptor(agent_id, cx)
+        .map(|d| d.name)
+        .unwrap_or_else(|| agent_id.to_string())
 }
 
 /// Returns all factories currently enabled in Settings → Agents.

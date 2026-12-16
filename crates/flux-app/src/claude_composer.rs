@@ -115,8 +115,8 @@ const THUMBNAIL_SIZE: f32 = 44.;
 const FOOTER_HEIGHT: f32 = 28.;
 /// The gap between the rows of the card (banners, chips, the field, the bottom row).
 const CARD_GAP: f32 = 4.;
-/// A card narrower than this (the island at its default width) shortens the bottom row: the
-/// model without its version, the effort as the CLI writes it, the context without its percent.
+/// Narrow cards shorten the model name and put the localized effort and model
+/// above the permission mode and send controls.
 const NARROW_CARD: f32 = 380.;
 /// Send / Stop: a rounded square in the card's corner.
 const SEND_SIZE: f32 = 28.;
@@ -326,7 +326,9 @@ fn effort_label(effort: &EffortOption) -> String {
         "high" => tr("High effort").to_string(),
         "xhigh" => tr("Extra high effort").to_string(),
         "max" => tr("Max effort").to_string(),
-        _ => effort.name.clone(),
+        "ultra" => tr("Ultra effort").to_string(),
+        "persistent" => tr("Persistent effort").to_string(),
+        _ => effort_short(&effort.id, std::slice::from_ref(effort)),
     }
 }
 
@@ -365,11 +367,15 @@ fn find_model<'a>(
 /// Effort as the footer and settings show it.
 pub(crate) fn effort_short(effort: &str, available: &[EffortOption]) -> String {
     match effort {
+        "none" => tr("None").to_string(),
+        "minimal" => tr("Minimal").to_string(),
         "low" => tr("Low").to_string(),
         "medium" => tr("Medium").to_string(),
         "high" => tr("High").to_string(),
         "xhigh" => tr("Extra high").to_string(),
         "max" => tr("Max").to_string(),
+        "ultra" => tr("Ultra").to_string(),
+        "persistent" => tr("Persistent").to_string(),
         _ => available
             .iter()
             .find(|option| option.id == effort)
@@ -1781,13 +1787,14 @@ impl Composer {
                 let current_id = self.session.read(cx).agent_id().as_str().to_string();
                 let factories = crate::claude::connected_factories(cx);
                 cx.new(|cx| {
+                    let ui = Theme::ui(cx);
                     let mut menu = ContextMenu::new(window, cx).title(tr("Agent"));
                     for factory in &factories {
                         let desc = factory.descriptor();
                         menu = menu.entry_with_icon(
                             mark(current_id == desc.id.as_str(), &desc.name),
                             crate::icons::agent_icon_name(&desc.icon),
-                            crate::icons::agent_brand_color(desc.brand_color),
+                            crate::icons::agent_brand_color(desc, ui),
                             ChooseAgent {
                                 agent_id: desc.id.as_str().to_string().into(),
                             },
@@ -2199,7 +2206,8 @@ impl Composer {
     ) -> impl IntoElement + use<> {
         let ui = Theme::ui(cx);
         let send = self.render_send(ui, has_message, blocked, cx);
-        let row = div().h(px(FOOTER_HEIGHT)).flex().items_center().gap(px(1.));
+        let footer_row = || div().h(px(FOOTER_HEIGHT)).flex().items_center().gap(px(1.));
+        let row = footer_row();
         if self.shell_mode {
             // What ↵ does with the output, and how ⌘↵ runs it the other way.
             let answer = settings::claude(cx).answer_commands;
@@ -2260,7 +2268,7 @@ impl Composer {
         };
         let agent_glyph = (
             crate::icons::agent_icon_name(&desc.icon),
-            crate::icons::agent_brand_color(desc.brand_color),
+            crate::icons::agent_brand_color(&desc, ui),
         );
         // Only connected agents are offered: with one there is nothing to switch to.
         let agent_picker = (is_draft
@@ -2296,8 +2304,6 @@ impl Composer {
         let role = mode_role(&available_modes, &mode);
         let effort_picker = (!efforts.is_empty()).then(|| {
             let label = match effort.as_deref() {
-                // The CLI's word ("xhigh"): short in any language.
-                Some(effort) if narrow => effort.to_string(),
                 Some(effort) => effort_short(effort, &efforts),
                 None => tr("Effort").to_string(),
             };
@@ -2307,7 +2313,7 @@ impl Composer {
                 label.into(),
                 ui.text_muted,
                 tr("Effort").into(),
-                false,
+                narrow,
                 cx,
             )
         });
@@ -2351,17 +2357,25 @@ impl Composer {
                     cx.listener(|this, _: &ClickEvent, window, cx| this.choose_files(window, cx)),
                 )
         });
-        row.children(agent_picker)
+        let split = narrow && effort_picker.is_some();
+        let selectors = row
+            .children(agent_picker)
             .child(self.render_picker(
                 Picker::Model,
                 (!is_draft).then_some(agent_glyph),
                 model_name,
                 ui.text_muted,
                 tr("Model").into(),
-                false,
+                narrow,
                 cx,
             ))
-            .children(effort_picker)
+            .children(effort_picker);
+        let (top, row) = if split {
+            (Some(selectors), footer_row())
+        } else {
+            (None, selectors)
+        };
+        let actions = row
             .when(!available_modes.is_empty(), |row| {
                 row.child(
                     self.render_picker(
@@ -2386,7 +2400,12 @@ impl Composer {
             .children(checking)
             .children(ring)
             .children(attach)
-            .child(send)
+            .child(send);
+        if let Some(top) = top {
+            div().flex().flex_col().child(top).child(actions)
+        } else {
+            actions
+        }
     }
 
     fn render_list(&mut self, ui: UiColors, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -3188,6 +3207,27 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+
+    #[test]
+    fn codex_effort_labels_use_the_ui_language_even_without_a_catalog() {
+        for (id, short, menu) in [
+            ("ultra", tr("Ultra"), tr("Ultra effort")),
+            ("persistent", tr("Persistent"), tr("Persistent effort")),
+        ] {
+            let option = EffortOption {
+                id: id.into(),
+                name: "CLI label".into(),
+            };
+            assert_eq!(effort_label(&option), menu);
+            assert_eq!(effort_short(id, &[]), short);
+            assert_eq!(effort_short(id, &[option]), short);
+        }
+        let custom = EffortOption {
+            id: "custom".into(),
+            name: "Custom level".into(),
+        };
+        assert_eq!(effort_label(&custom), "Custom level");
+    }
 
     #[test]
     fn the_current_model_is_found_by_the_settings_alias_or_the_resolved_id() {

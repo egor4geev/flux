@@ -29,6 +29,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("High effort", "Высокое усилие"),
     ("Extra high effort", "Очень высокое усилие"),
     ("Max effort", "Максимальное усилие"),
+    ("Ultra effort", "Ультра с делегированием"),
+    ("Persistent effort", "Длительная работа над задачей"),
     (
         "Only PNG, JPEG, GIF and WebP pictures can be attached",
         "Прикрепить можно только картинки PNG, JPEG, GIF и WebP",
@@ -47,11 +49,16 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Stop", "Остановить"),
     ("Send after the turn", "Отправить после ответа"),
     ("Send", "Отправить"),
+    ("None", "Нет"),
+    ("Minimal", "Минимальное"),
     ("Low", "Низкое"),
     ("Medium", "Среднее"),
     ("High", "Высокое"),
+    ("Extra", "Очень высокое"),
     ("Extra high", "Очень высокое"),
     ("Max", "Максимальное"),
+    ("Ultra", "Ультра"),
+    ("Persistent", "Длительное"),
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[];

@@ -31,6 +31,7 @@ const NOTES: &[&str] = &[
     include_str!("../../assets/whats-new/0.6.0.toml"),
     include_str!("../../assets/whats-new/0.7.0.toml"),
     include_str!("../../assets/whats-new/0.8.0.toml"),
+    include_str!("../../assets/whats-new/0.9.0.toml"),
 ];
 
 /// Where a version's full release notes are read: the release of its tag.
@@ -521,6 +522,7 @@ fn shade(name: &str, ui: UiColors) -> Hsla {
         "teal" => ui.teal,
         "cyan" => ui.cyan,
         "claude" => ui.claude,
+        "foreground" => ui.foreground,
         _ => ui.accent,
     }
 }

@@ -122,7 +122,7 @@ fn builder_factory(cx: &App) -> Option<Arc<dyn AgentFactory>> {
     let factory = super::ai_builder::default_builder_factory(cx);
     #[cfg(feature = "scenario")]
     if std::env::var("FLUX_FLOW_FAKE_AGENT").as_deref() == Ok("1") {
-        let inner = factory.or_else(|| crate::agent_registry::factory("claude", cx))?;
+        let inner = factory?;
         return Some(super::builder_fake::wrap(inner));
     }
     factory
@@ -130,12 +130,7 @@ fn builder_factory(cx: &App) -> Option<Arc<dyn AgentFactory>> {
 
 /// The short name of an agent in the builder's texts.
 pub(super) fn agent_short_name(factory: &Arc<dyn AgentFactory>) -> String {
-    let desc = factory.descriptor();
-    match desc.id.as_str() {
-        "claude" => "Claude".to_string(),
-        "gemini" => "Gemini".to_string(),
-        _ => desc.name.clone(),
-    }
+    factory.descriptor().name.clone()
 }
 
 impl FlowsView {
@@ -171,7 +166,7 @@ impl FlowsView {
     ) {
         let Some(factory) = builder_factory(cx) else {
             self.ai_builder_error =
-                Some(tr("Enable Claude or Gemini in Settings → Agents first.").to_string());
+                Some(tr("Enable an agent in Settings → Agents first.").to_string());
             cx.notify();
             return;
         };
@@ -187,8 +182,10 @@ impl FlowsView {
             AiBuilderMode::CreateNew
         };
 
+        let private = base_flow.as_ref().is_some_and(|flow| flow.private);
         let enabled_agents: Vec<String> = crate::agent_registry::enabled_factories(cx)
             .into_iter()
+            .filter(|f| !private || f.supports_private_sessions())
             .map(|f| f.descriptor().id.as_str().to_string())
             .collect();
         let agent_models = collect_agent_model_choices(&enabled_agents, cx);
@@ -609,11 +606,7 @@ impl FlowsView {
                 Some(node.title.clone())
             })
             .unwrap_or_default();
-        let agent = match step.agent_id.as_str() {
-            "claude" => "Claude".to_string(),
-            "gemini" => "Gemini".to_string(),
-            other => other.to_string(),
-        };
+        let agent = crate::agent_registry::display_name(step.agent_id.as_str(), cx);
         let chat = crate::flow_service::step_session(&step, cx)
             .map(|session| cx.new(|cx| ClaudeChat::new(session, window, cx)));
         if self.inspector_open {

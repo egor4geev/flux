@@ -1104,8 +1104,9 @@ A plugin with the `agent-remote` permission can call `remote::watch()` to subscr
 `Event::AgentImages((session, images))` carries a session ID and an ordered list of
 `remote::AgentImage` values for a completed generation step. Each contains a MIME
 type (`media_type`), encoded bytes (`data`), and optional `caption` and `filename`.
-Treat the filename as a display hint. The event excludes user attachments and private sessions.
-The SDK and host support the event ahead of the first agent that produces it.
+Treat the filename as a display hint. Flux sends each successful generation with image bytes
+once per live chat. Restoring a chat does not replay its old images. User attachments, images
+returned by other tools, private sessions and automation runs are excluded.
 
 ## From 0.9 to 0.10
 

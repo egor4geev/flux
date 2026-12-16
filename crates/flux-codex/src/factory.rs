@@ -218,6 +218,12 @@ impl AgentFactory for CodexFactory {
         false
     }
 
+    /// Hidden/private automations stay disabled for ChatGPT until disk artifacts are verified
+    /// (ADR-046).
+    fn supports_private_sessions(&self) -> bool {
+        false
+    }
+
     fn probe(&self, settings: &AgentSettings) -> AgentStatus {
         let Some(cli) = CodexCli::locate(settings.executable.as_deref()) else {
             return AgentStatus::Missing;
@@ -1728,6 +1734,7 @@ mod tests {
     fn ephemeral_private_sessions_are_unsupported_and_refused() {
         let factory = CodexFactory::new();
         assert!(!factory.supports_ephemeral_sessions());
+        assert!(!factory.supports_private_sessions());
         let opts = SessionStartOptions {
             ephemeral: true,
             ..SessionStartOptions::default()

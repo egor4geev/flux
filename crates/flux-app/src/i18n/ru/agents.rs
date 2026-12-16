@@ -21,8 +21,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Looking for coding agents…", "Ищем агентов для кода…"),
     ("No agents connected", "Агенты не подключены"),
     (
-        "Connect Claude Code or Google Gemini in Agents Settings, or install an agent and check again.",
-        "Подключите Claude Code или Google Gemini в настройках агентов либо установите агента и проверьте снова.",
+        "Connect Claude Code, Google Gemini or ChatGPT in Agents Settings, or install an agent and check again.",
+        "Подключите Claude Code, Google Gemini или ChatGPT в настройках агентов либо установите агента и проверьте снова.",
     ),
     ("Always for {0}", "Всегда для {0}"),
     ("{0} (default)", "{0} (основной)"),
@@ -131,7 +131,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Send Selection", "Отправить выделение"),
     ("Send File", "Отправить файл"),
     ("Run in {0}…", "Запустить в {0}…"),
-    ("Explain with {0}", "Объяснить с помощью {0}"),
+    ("Explain with {0}", "Объяснить с {0}"),
     ("Fix with {0}", "Исправить с помощью {0}"),
     ("Find Problems with {0}", "Найти проблемы с помощью {0}"),
     ("Write Tests with {0}", "Написать тесты с помощью {0}"),
@@ -226,7 +226,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     // --- Settings → Agents ---
     (
         "On buttons: “Explain with {0}”, “Reply with {0}”",
-        "На кнопках: «Объяснить с помощью {0}», «Ответить с {0}»",
+        "На кнопках: «Объяснить с {0}», «Ответить с {0}»",
     ),
     (
         "Stops only {0} sessions and processes.",
@@ -378,8 +378,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Подключите агента для работы с кодом",
     ),
     (
-        "Flux works with local coding agents using your subscription or key. You can connect both and switch anytime — the default agent's name appears on editor and plugin buttons.",
-        "Flux работает с локальными агентами по вашей подписке или ключу. Можно подключить обоих и переключать в любой момент — имя основного агента появится на кнопках в редакторе и плагинах.",
+        "Flux works with local coding agents using your subscription or key. You can connect several and switch anytime — the default agent's name appears on editor and plugin buttons.",
+        "Flux работает с локальными агентами по вашей подписке или ключу. Подключите несколько агентов и переключайтесь между ними. Имя основного агента появится на кнопках в редакторе и плагинах.",
     ),
     ("Needs setup", "Нужна настройка"),
     ("Account: not signed in", "Аккаунт: вход не выполнен"),
@@ -423,6 +423,62 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Give agents tools that ask you before acting: {0}",
         "Давать агентам инструменты, которые спрашивают перед действием: {0}",
     ),
+    // --- ChatGPT (Codex CLI) settings, modes, auth and image generation ---
+    ("Sandbox mode", "Режим песочницы"),
+    (
+        "Controls what Codex commands can access on disk.",
+        "Определяет, к чему на диске имеют доступ команды Codex.",
+    ),
+    ("Read only", "Только чтение"),
+    ("Workspace write", "Запись в проект"),
+    ("Full access", "Полный доступ"),
+    ("Approval policy", "Политика одобрений"),
+    (
+        "When Codex asks before running commands or editing files.",
+        "Когда Codex спрашивает перед запуском команд и правкой файлов.",
+    ),
+    (
+        "Ask for untrusted actions",
+        "Спрашивать для ненадёжных действий",
+    ),
+    ("On request", "По запросу"),
+    ("Never ask", "Не спрашивать"),
+    ("Allow image generation", "Разрешить генерацию изображений"),
+    (
+        "Lets ChatGPT generate images inside the chat.",
+        "Позволяет ChatGPT создавать изображения прямо в чате.",
+    ),
+    (
+        "Ask before edits and commands according to your approval policy.",
+        "Спрашивать перед правками и командами согласно политике одобрений.",
+    ),
+    (
+        "Approve file edits in the workspace without asking.",
+        "Одобрять правки файлов в проекте без подтверждения.",
+    ),
+    (
+        "Read-only planning before executing changes.",
+        "Планирование только для чтения перед внесением изменений.",
+    ),
+    (
+        "Approve edits and commands automatically without asking.",
+        "Автоматически одобрять правки и команды без подтверждения.",
+    ),
+    ("OpenAI API Key", "Ключ API OpenAI"),
+    (
+        "Sign in with your ChatGPT account (codex login).",
+        "Вход через аккаунт ChatGPT (codex login).",
+    ),
+    (
+        "Authenticate using OPENAI_API_KEY or codex login --with-api-key.",
+        "Авторизация через OPENAI_API_KEY или codex login --with-api-key.",
+    ),
+    (
+        "Image data unavailable (remote file reference).",
+        "Агент вернул ссылку без данных изображения.",
+    ),
+    ("Generating…", "Рисую…"),
+    ("Generating image…", "Создаю изображение…"),
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[

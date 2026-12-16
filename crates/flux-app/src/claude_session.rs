@@ -491,6 +491,13 @@ impl ClaudeSession {
         matches!(self.origin, SessionOrigin::Flow(_))
     }
 
+    /// Whether this session is ephemeral or belongs to a private automation step: its content and
+    /// images must never be forwarded to remote watchers.
+    pub(crate) fn is_private(&self) -> bool {
+        self.options.ephemeral
+            || matches!(&self.origin, SessionOrigin::Flow(policy) if policy.private)
+    }
+
     /// An automation's session the user only looks at: no message field, no process started
     /// by showing it (a builder chat is the user's own).
     pub(crate) fn is_flow_view_only(&self) -> bool {

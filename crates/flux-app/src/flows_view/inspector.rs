@@ -293,7 +293,9 @@ impl FlowsView {
                 .children(self.render_trigger_target_section(flow, &cfg.plugin_id, ui, cx))
                 .child(self.render_trigger_inspector(cfg, ui, cx)),
             NodeKind::Guard(_) => body.child(self.render_guard_inspector(flow, ui, cx)),
-            NodeKind::QuotaRouter(_) => body.child(self.render_quota_inspector(ui, cx)),
+            NodeKind::QuotaRouter(_) => {
+                body.child(self.render_quota_inspector(flow.private, ui, cx))
+            }
             NodeKind::Agent(_) => body.child(self.render_agent_inspector(flow, ui, cx)),
             NodeKind::Approval(_) => body
                 .child(self.render_approval_trust_section(flow.private, autonomy_valid, ui, cx))
@@ -987,7 +989,12 @@ impl FlowsView {
             )
     }
 
-    fn render_quota_inspector(&self, ui: UiColors, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_quota_inspector(
+        &self,
+        private: bool,
+        ui: UiColors,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let keep_awake = self.form_keep_awake;
         let reserve_val = self
             .reserve_5h_input
@@ -1001,6 +1008,7 @@ impl FlowsView {
 
         let missing_agents: Vec<(String, String)> = crate::agent_registry::enabled_factories(cx)
             .into_iter()
+            .filter(|f| !private || f.supports_private_sessions())
             .filter_map(|f| {
                 let d = f.descriptor();
                 let aid = d.id.as_str().to_string();
@@ -1066,9 +1074,9 @@ impl FlowsView {
                                 .child(tr("Agent priority order")),
                         )
                         .children(self.form_agents.iter().enumerate().map(|(index, cand)| {
-                            let label = crate::agent_registry::descriptor(&cand.agent_id, cx)
-                                .map(|d| d.name)
-                                .unwrap_or_else(|| cand.agent_id.clone());
+                            let factory = crate::agent_registry::factory(&cand.agent_id, cx);
+                            let unavailable = private && factory.as_ref().is_some_and(|f| !f.supports_private_sessions());
+                            let label = factory.map(|f| f.descriptor().name.clone()).unwrap_or_else(|| cand.agent_id.clone());
                             div()
                                 .px_2()
                                 .py_1()
@@ -1082,7 +1090,12 @@ impl FlowsView {
                                     div()
                                         .text_size(px(theme::TEXT_SM))
                                         .text_color(ui.foreground)
-                                        .child(format!("{}. {label}", index + 1)),
+                                        .when(unavailable, |row| row.text_color(ui.dim))
+                                        .child(if unavailable {
+                                            trf("{0} is skipped for hidden chats", &[&label])
+                                        } else {
+                                            format!("{}. {label}", index + 1)
+                                        }),
                                 )
                                 .when(index > 0, |row| {
                                     row.child(
@@ -1187,17 +1200,28 @@ impl FlowsView {
         let AgentSelection::Specific { agent_id } = &self.form_agent_selection else {
             return self.render_router_model_effort(ui, cx);
         };
+        // A saved choice can become unavailable when the flow gains a private binding.
+        // Keep it intact, but do not suggest its models or claim the step will run.
+        if flow.private
+            && let Some(factory) = crate::agent_registry::factory(agent_id, cx)
+            && !factory.supports_private_sessions()
+        {
+            return div()
+                .text_size(px(theme::TEXT_XS))
+                .text_color(ui.warning)
+                .child(trf(
+                    "{0} isn't available for hidden chats yet — choose another agent.",
+                    &[&factory.descriptor().name],
+                ))
+                .into_any_element();
+        }
         // A pinned agent after a router: the router's choice doesn't reach this block.
         let pinned_hint = self
             .selected_node
             .as_ref()
             .is_some_and(|node| router_upstream(flow, node))
             .then(|| {
-                let name = match agent_id.as_str() {
-                    "claude" => "Claude".to_string(),
-                    "gemini" => "Gemini".to_string(),
-                    other => other.to_string(),
-                };
+                let name = crate::agent_registry::display_name(agent_id, cx);
                 div()
                     .text_size(px(theme::TEXT_XS))
                     .text_color(ui.warning)
@@ -1361,6 +1385,7 @@ impl FlowsView {
                             .children(
                                 crate::agent_registry::all_factories(cx)
                                     .into_iter()
+                                    .filter(|f| !flow.private || f.supports_private_sessions())
                                     .enumerate()
                                     .map(|(i, factory)| {
                                         let desc = factory.descriptor();
@@ -1369,11 +1394,7 @@ impl FlowsView {
                                             cur_agent,
                                             AgentSelection::Specific { agent_id } if agent_id == &aid
                                         );
-                                        let short = match aid.as_str() {
-                                            "claude" => "Claude".to_string(),
-                                            "gemini" => "Gemini".to_string(),
-                                            _ => desc.name.clone(),
-                                        };
+                                        let short = desc.name.clone();
                                         chip_button(("insp-agent-spec", i), short, active, ui)
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 let other = !matches!(

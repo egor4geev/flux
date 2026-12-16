@@ -81,6 +81,20 @@ pub(super) fn floating_bar(style: UiStyle, ui: UiColors) -> Div {
 }
 
 impl FlowsView {
+    /// Show the agent of the open builder chat even after the default changes.
+    fn builder_icon(&self, ui: UiColors, cx: &App) -> AnyElement {
+        let factory = self
+            .visible_builder()
+            .map(|chat| chat.session.read(cx).factory().clone())
+            .or_else(|| super::ai_builder::default_builder_factory(cx));
+        match factory {
+            Some(factory) => crate::icons::agent_brand_icon(factory.descriptor(), 12., ui),
+            None => icon(IconName::Sparkle, ui.accent_text)
+                .size(px(12.))
+                .into_any_element(),
+        }
+    }
+
     /// Renders the left floating/docked menu (`[Automations | Blocks]`) and/or its collapsed
     /// top-left pill, smoothly gliding between them on collapse/expand.
     pub(super) fn render_left_overlay(
@@ -799,11 +813,7 @@ impl FlowsView {
                 let pct = five_h.map(|w| claude::percent(w.utilization));
                 let reserve = reserves.get(id).copied().unwrap_or(20);
                 let cap = 100u8.saturating_sub(reserve);
-                let brand = if matches!(desc.icon, flux_agent::AgentIcon::Claude) {
-                    ui.claude
-                } else {
-                    crate::icons::agent_brand_color(desc.brand_color)
-                };
+                let brand = crate::icons::agent_brand_color(desc, ui);
                 let fill_color = match five_h.map(|w| claude::limit_level(w.utilization)) {
                     Some(LimitLevel::Critical) => ui.error,
                     Some(LimitLevel::Warning) => ui.warning,
@@ -932,23 +942,16 @@ impl FlowsView {
             .items_center()
             .when(show_compact_quotas, |bar| {
                 let factories = crate::agent_registry::enabled_factories(cx);
-                bar.children(factories.into_iter().take(2).map(|f| {
+                let max_quotas = if metrics.viewport_w >= 1060.0 { 3 } else { 2 };
+                bar.children(factories.into_iter().take(max_quotas).map(|f| {
                     let desc = f.descriptor();
                     let id = desc.id.as_str();
                     let pct = claude::limits_for(id, cx)
                         .and_then(|l| l.five_hour.as_ref())
                         .map(|w| claude::percent(w.utilization));
                     let cap = 100u8.saturating_sub(reserves.get(id).copied().unwrap_or(20));
-                    let name = match id {
-                        "claude" => "Claude",
-                        "gemini" => "Gemini",
-                        _ => desc.name.as_str(),
-                    };
-                    let color = if matches!(desc.icon, flux_agent::AgentIcon::Claude) {
-                        ui.claude
-                    } else {
-                        crate::icons::agent_brand_color(desc.brand_color)
-                    };
+                    let name = desc.name.as_str();
+                    let color = crate::icons::agent_brand_color(desc, ui);
                     let txt = match pct {
                         Some(p) => format!("{name} {p}% / {cap}%"),
                         None => format!("{name} — / {cap}%"),
@@ -1503,7 +1506,10 @@ impl FlowsView {
         let can_redo = self.can_redo();
         let has_nodes = self.current_flow(cx).is_some_and(|f| !f.nodes.is_empty());
         let can_group = !self.selected_node_ids().is_empty();
-        let builder_agent = builder_agent_short_name(cx);
+        let builder_agent = self
+            .visible_builder()
+            .map(|b| b.agent_name.clone())
+            .unwrap_or_else(|| builder_agent_short_name(cx));
         let builder_label = trf("Build with {0}", &[&builder_agent]);
         let builder_busy = self
             .visible_builder()
@@ -1588,7 +1594,7 @@ impl FlowsView {
                             .cursor_pointer()
                             .hover(move |s| s.bg(UiColors::tint(ui.accent, 0.22)))
                             .tooltip(ui::tooltip(builder_label.clone(), None))
-                            .child(icon(IconName::Sparkle, ui.accent_text).size(px(12.)))
+                            .child(self.builder_icon(ui, cx))
                             .when(!compact_dock, |b| {
                                 b.child(if builder_busy {
                                     tr("Building…").to_string()
@@ -2052,7 +2058,7 @@ impl FlowsView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(icon(IconName::Sparkle, ui.accent_text).size(px(12.))),
+                            .child(self.builder_icon(ui, cx)),
                     )
                     .child(
                         div()

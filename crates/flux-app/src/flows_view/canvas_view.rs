@@ -1301,30 +1301,7 @@ impl FlowsView {
             if let Some(agent_id) = chosen_id
                 && let Some(desc) = crate::agent_registry::descriptor(agent_id, cx)
             {
-                let brand = icons::agent_brand_color(desc.brand_color);
-                if matches!(desc.icon, flux_agent::AgentIcon::Claude) {
-                    return div()
-                        .flex_none()
-                        .size(px(tile))
-                        .rounded_full()
-                        .bg(ui.claude)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(icon(IconName::Claude, ui.on_accent).size(px(glyph)))
-                        .into_any_element();
-                }
-                return div()
-                    .flex_none()
-                    .size(px(tile))
-                    .rounded_full()
-                    .bg(UiColors::tint(brand, 0.18))
-                    .border_1()
-                    .border_color(UiColors::tint(brand, 0.36))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(icons::agent_brand_icon(&desc, glyph))
+                return icons::agent_avatar_tile(&desc, tile, glyph, tile / 2., ui)
                     .into_any_element();
             }
             return div()
@@ -1409,17 +1386,11 @@ impl FlowsView {
                 let desc = crate::agent_registry::descriptor(&cand.agent_id, cx);
                 let name = desc
                     .as_ref()
-                    .map(|d| short_agent_name(d.id.as_str(), &d.name))
+                    .map(|d| d.name.clone())
                     .unwrap_or_else(|| cand.agent_id.clone());
                 let brand = desc
                     .as_ref()
-                    .map(|d| {
-                        if matches!(d.icon, flux_agent::AgentIcon::Claude) {
-                            ui.claude
-                        } else {
-                            icons::agent_brand_color(d.brand_color)
-                        }
-                    })
+                    .map(|d| icons::agent_brand_color(d, ui))
                     .unwrap_or(ui.accent);
                 let limits = claude::limits_for(&cand.agent_id, cx);
                 let five_h = limits.and_then(|l| l.five_hour.as_ref());
@@ -1564,11 +1535,7 @@ impl FlowsView {
         } else {
             let first = blocked_agents
                 .first()
-                .map(|(id, _)| {
-                    crate::agent_registry::descriptor(id, cx)
-                        .map(|d| short_agent_name(d.id.as_str(), &d.name))
-                        .unwrap_or_else(|| id.clone())
-                })
+                .map(|(id, _)| crate::agent_registry::display_name(id, cx))
                 .unwrap_or_default();
             let msg = match country {
                 Some(code) => trf("{0} paused ({1}) · failover ready", &[&first, &code]),
@@ -1837,11 +1804,7 @@ impl FlowsView {
                     AgentSelection::Specific { agent_id }
                         if crate::flow_models::router_upstream(flow, &node.id) =>
                     {
-                        let name = match agent_id.as_str() {
-                            "claude" => "Claude",
-                            "gemini" => "Gemini",
-                            other => other,
-                        };
+                        let name = crate::agent_registry::display_name(agent_id, cx);
                         chips.push(node_chip(
                             None,
                             trf("Always {0}", &[&name]),
@@ -2568,14 +2531,6 @@ struct AgentLiveStripInfo {
     label: String,
     working: bool,
     chat_target: Option<AgentStepSession>,
-}
-
-fn short_agent_name(id: &str, full_name: &str) -> String {
-    match id {
-        "claude" => "Claude".to_string(),
-        "gemini" => "Gemini".to_string(),
-        _ => full_name.to_string(),
-    }
 }
 
 fn node_chip(

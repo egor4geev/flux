@@ -411,8 +411,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Plugin trigger", "Триггер плагина"),
     ("Agent session", "Сессия агента"),
     (
-        "Runs Claude or Gemini in project scope with sandbox rules",
-        "Запускает Claude или Gemini в проекте с правилами песочницы",
+        "Runs an agent in project scope with sandbox rules",
+        "Запускает агента в проекте с правилами песочницы",
     ),
     ("Quotas, guards & control", "Лимиты, охрана и контроль"),
     ("Human approval", "Одобрение людям"),
@@ -780,8 +780,16 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Сначала опишите, что нужно автоматизировать.",
     ),
     (
-        "Enable Claude or Gemini in Settings → Agents first.",
-        "Сначала включите Claude или Gemini в Настройках → Агенты.",
+        "Enable an agent in Settings → Agents first.",
+        "Сначала включите агента в Настройках → Агенты.",
+    ),
+    (
+        "{0} is skipped for hidden chats",
+        "В скрытых чатах {0} пропускается",
+    ),
+    (
+        "{0} isn't available for hidden chats yet — choose another agent.",
+        "{0} пока недоступен для скрытых чатов — выберите другого агента.",
     ),
     (
         "The agent response did not contain a valid JSON workflow.",

@@ -473,6 +473,14 @@ pub trait AgentFactory: Send + Sync {
         false
     }
 
+    /// Whether this agent is allowed to run private/hidden-chat automation steps.
+    ///
+    /// Defaults to `true`. Agents whose CLI may persist private artifacts outside deleted sessions
+    /// (for example, Codex writing generated PNGs on disk — see ADR-046) override this to `false`.
+    fn supports_private_sessions(&self) -> bool {
+        true
+    }
+
     /// Preferred shell executable for `!` commands run in this agent's sessions (`None` uses the
     /// platform default [`crate::shell::user_shell`]).
     fn shell_program(&self) -> Option<String> {

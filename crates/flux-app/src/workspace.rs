@@ -7849,7 +7849,7 @@ fn tab_face(
             let session = chat.read(cx).session().read(cx);
             let desc = session.descriptor();
             let color = if active {
-                crate::icons::agent_brand_color(desc.brand_color)
+                crate::icons::agent_brand_color(desc, ui)
             } else {
                 ui.dim
             };
@@ -8743,6 +8743,7 @@ impl Workspace {
             ClaudeChatEvent::PreviewImages { pictures, index } => {
                 crate::image_popup::open(self, pictures.clone(), *index, window, cx)
             }
+            ClaudeChatEvent::OpenImage(source) => self.open_image(source.clone(), true, window, cx),
             ClaudeChatEvent::OpenCompare { path, left, right } => {
                 let repo = self.git.read(cx).repo_index(path).unwrap_or(0);
                 self.open_compare(path.clone(), repo, left.clone(), right.clone(), window, cx)
@@ -9173,11 +9174,12 @@ impl Workspace {
                 let default_agent = crate::agent_registry::default_enabled_factory(cx);
                 match default_agent {
                     Some(factory) => {
+                        let ui = Theme::ui(cx);
                         let desc = factory.descriptor();
                         menu.separator().entry_with_icon(
                             trf("Send to {0}", &[&desc.name]),
                             crate::icons::agent_icon_name(&desc.icon),
-                            crate::icons::agent_brand_color(desc.brand_color),
+                            crate::icons::agent_brand_color(desc, ui),
                             crate::claude_actions::SendPathsToClaude(vec![path]),
                         )
                     }
@@ -9535,17 +9537,20 @@ impl Workspace {
         };
         let (activate, middle_close) = (chat.clone(), chat.clone());
         let draft_badge = is_draft.then(|| {
+            let brand = crate::icons::agent_brand_color(&desc, ui);
+            let tint = if matches!(desc.icon, flux_agent::AgentIcon::ChatGpt) {
+                0.10
+            } else {
+                0.16
+            };
             div()
                 .flex_none()
                 .px(px(6.))
                 .py(px(1.))
                 .rounded(px(RADIUS_SM))
-                .bg(UiColors::tint(
-                    crate::icons::agent_brand_color(desc.brand_color),
-                    0.16,
-                ))
+                .bg(UiColors::tint(brand, tint))
                 .text_size(px(theme::TEXT_XS))
-                .text_color(crate::icons::agent_brand_color(desc.brand_color))
+                .text_color(brand)
                 .child(desc.name.clone())
         });
         // The session's status (part 10.2): what works or waits; a click shows it in the chat.
@@ -9607,12 +9612,12 @@ impl Workspace {
             )
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
             .child(if active {
-                crate::icons::agent_brand_icon(&desc, 14.)
+                crate::icons::agent_brand_icon(&desc, 14., ui)
             } else {
                 div()
                     .flex_none()
                     .opacity(0.7)
-                    .child(crate::icons::agent_brand_icon(&desc, 14.))
+                    .child(crate::icons::agent_brand_icon(&desc, 14., ui))
                     .into_any_element()
             })
             .child(label(&title))
@@ -9782,7 +9787,7 @@ impl Workspace {
                         Some(id) => window.dispatch_action(Box::new(claude::ShowSession(id)), cx),
                         None => window.dispatch_action(Box::new(claude::ToggleClaude), cx),
                     })
-                    .child(crate::icons::agent_brand_icon(&desc, 13.))
+                    .child(crate::icons::agent_brand_icon(&desc, 13., ui))
                     .child(div().text_color(ui.foreground).child(desc.name))
                     .children(windows),
             ),

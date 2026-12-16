@@ -897,6 +897,7 @@ impl ClaudeConsole {
             .clone();
         window.focus(&self.focus_handle);
         let menu = cx.new(|cx| {
+            let ui = Theme::ui(cx);
             let mut menu = ContextMenu::new(window, cx);
             for factory in &factories {
                 let desc = factory.descriptor();
@@ -909,7 +910,7 @@ impl ClaudeConsole {
                 menu = menu.entry_with_icon(
                     label,
                     crate::icons::agent_icon_name(&desc.icon),
-                    crate::icons::agent_brand_color(desc.brand_color),
+                    crate::icons::agent_brand_color(desc, ui),
                     claude::NewSessionWithAgent(desc.id.as_str().to_string()),
                 );
             }
@@ -1109,8 +1110,7 @@ impl ClaudeConsole {
             .px(px(ROW_INSET + 4.))
             .pb(px(6.))
             .flex()
-            .flex_nowrap()
-            .overflow_x_scroll()
+            .flex_wrap()
             .items_center()
             .gap(px(2.));
 
@@ -1171,7 +1171,7 @@ impl ClaudeConsole {
                     .when(!active, |c| {
                         c.text_color(ui.text_muted).hover(move |s| s.bg(ui.hover))
                     })
-                    .child(crate::icons::agent_brand_icon(&desc, 11.))
+                    .child(crate::icons::agent_brand_icon(&desc, 11., ui))
                     .child(desc.name)
                     .child(div().text_color(ui.dim).child(count.to_string()))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -1412,7 +1412,7 @@ impl ClaudeConsole {
         match &row.item {
             SessionRef::Saved(saved) => {
                 let agent_badge = crate::agent_registry::descriptor(saved.agent_id.as_str(), cx)
-                    .map(|desc| crate::icons::agent_brand_icon(&desc, 13.));
+                    .map(|desc| crate::icons::agent_brand_icon(&desc, 13., ui));
                 shell
                     .child(status.child(hollow_dot(ui)))
                     .child(
@@ -1505,7 +1505,7 @@ impl ClaudeConsole {
                             .items_center()
                             .gap_2()
                             .child(title(title_text, ui.foreground).flex_1().min_w_0())
-                            .child(crate::icons::agent_brand_icon(&desc, 13.)),
+                            .child(crate::icons::agent_brand_icon(&desc, 13., ui)),
                     );
                 // A question reads whole (up to three lines); working activity renders as a pill;
                 // other phrases are one line.
@@ -1970,7 +1970,7 @@ impl ClaudeConsole {
             )
         });
         let agent_glyph = crate::agent_registry::descriptor(saved.agent_id.as_str(), cx)
-            .map(|desc| crate::icons::agent_brand_icon(&desc, 12.))
+            .map(|desc| crate::icons::agent_brand_icon(&desc, 12., ui))
             .unwrap_or_else(|| {
                 icon(IconName::Agents, ui.dim)
                     .size(px(12.))
@@ -2123,7 +2123,7 @@ impl ClaudeConsole {
             let Some(limits) = claude::limits_for(id, cx).cloned() else {
                 continue;
             };
-            let brand = crate::icons::agent_brand_color(desc.brand_color);
+            let brand = crate::icons::agent_brand_color(desc, ui);
             let bar_cell = |key: String, label: &'static str, window: flux_agent::LimitWindow| {
                 let color = match claude::limit_level(window.utilization) {
                     claude::LimitLevel::Normal => brand,
@@ -2195,11 +2195,11 @@ impl ClaudeConsole {
                 .child(
                     div()
                         .flex_none()
-                        .w(px(66.))
+                        .w(px(74.))
                         .flex()
                         .items_center()
                         .gap_1p5()
-                        .child(crate::icons::agent_brand_icon(desc, 12.))
+                        .child(crate::icons::agent_brand_icon(desc, 12., ui))
                         .child(
                             div()
                                 .truncate()
@@ -2557,7 +2557,7 @@ impl ClaudeConsole {
                 .child(tile(IconName::Agents, ui.accent))
                 .child(heading(tr("No agents connected").into()))
                 .child(note(
-                    tr("Connect Claude Code or Google Gemini in Agents Settings, or install an agent and check again.").into(),
+                    tr("Connect Claude Code, Google Gemini or ChatGPT in Agents Settings, or install an agent and check again.").into(),
                 ))
                 .child(
                     div()
@@ -2592,7 +2592,7 @@ impl ClaudeConsole {
                 column
                     .child(tile(
                         crate::icons::agent_icon_name(&desc.icon),
-                        crate::icons::agent_brand_color(desc.brand_color),
+                        crate::icons::agent_brand_color(desc, ui),
                     ))
                     .child(heading(trf("Sign in to {0}", &[&desc.name]).into()))
                     .child(note(

@@ -250,7 +250,7 @@ impl PickerDelegate for HistoryDelegate {
                 div()
                     .flex_none()
                     .when(!(open || selected), |d| d.opacity(0.65))
-                    .child(crate::icons::agent_brand_icon(&desc, 14.))
+                    .child(crate::icons::agent_brand_icon(&desc, 14., ui))
                     .into_any_element()
             })
             .unwrap_or_else(|| {

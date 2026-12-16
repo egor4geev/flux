@@ -1643,7 +1643,7 @@ impl FileTreePanel {
                             menu.separator().entry_with_icon(
                                 crate::claude_actions::send_to_default_label(cx),
                                 crate::icons::agent_icon_name(&desc.icon),
-                                crate::icons::agent_brand_color(desc.brand_color),
+                                crate::icons::agent_brand_color(desc, ui),
                                 crate::claude_actions::SendPathsToClaude(vec![path]),
                             )
                         }

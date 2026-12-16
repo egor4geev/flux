@@ -1857,7 +1857,7 @@ impl SettingsView {
                     .when(!chosen, |p| {
                         p.text_color(ui.text_muted).hover(move |s| s.bg(ui.hover))
                     })
-                    .child(crate::icons::agent_brand_icon(desc, 12.))
+                    .child(crate::icons::agent_brand_icon(desc, 12., ui))
                     .child(desc.name.clone())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let id = id_click.clone();
@@ -1978,7 +1978,7 @@ impl SettingsView {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.open_agent_detail(&id_for_open, cx);
                     }))
-                    .child(crate::icons::agent_avatar_tile(&desc, 34., 16., 8.))
+                    .child(crate::icons::agent_avatar_tile(&desc, 34., 16., 8., ui))
                     .child(
                         div()
                             .flex_1()
@@ -2264,7 +2264,7 @@ impl SettingsView {
                             .gap_3()
                             .min_w(px(200.))
                             .flex_1()
-                            .child(crate::icons::agent_avatar_tile(&desc, 40., 18., 10.))
+                            .child(crate::icons::agent_avatar_tile(&desc, 40., 18., 10., ui))
                             .child(
                                 div()
                                     .flex_1()

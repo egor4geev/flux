@@ -529,7 +529,7 @@ impl Render for RegionPopover {
                     .flex()
                     .items_center()
                     .gap_2p5()
-                    .child(crate::icons::agent_brand_icon(desc, 16.))
+                    .child(crate::icons::agent_brand_icon(desc, 16., ui))
                     .child(
                         div()
                             .flex_1()

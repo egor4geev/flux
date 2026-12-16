@@ -59,6 +59,14 @@ fn class_models(agent_id: &str, class: &str) -> &'static [&'static str] {
         ("claude", MODEL_STRONG) => &["opus"],
         ("gemini", MODEL_FAST) => &["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-4-carbon"],
         ("gemini", MODEL_STRONG) => &["gemini-4-neon"],
+        ("chatgpt", MODEL_FAST) => &[
+            "gpt-6-luna",
+            "gpt-6.2-sol",
+            "gpt-5.6-luna",
+            "gpt-6.1-sol",
+            "gpt-6-sol",
+        ],
+        ("chatgpt", MODEL_STRONG) => &["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6-astra"],
         _ => &[],
     }
 }
@@ -169,6 +177,27 @@ mod tests {
         assert_eq!(fast.model.as_deref(), Some("gemini-4-hydrogen"));
         assert_eq!(fast.effort, None);
         assert!(!fast.no_efforts);
+
+        let chatgpt = vec![
+            model("gpt-6.3-astra", &["low", "medium", "high", "xhigh", "max"]),
+            model("gpt-6.2-sol", &["low", "medium", "high"]),
+            model("gpt-6-luna", &["low", "medium", "high"]),
+        ];
+        let fast = resolve_in("chatgpt", Some(MODEL_FAST), Some("low"), &chatgpt);
+        assert_eq!(fast.model.as_deref(), Some("gpt-6-luna"));
+        assert_eq!(fast.effort.as_deref(), Some("low"));
+        assert!(!fast.no_efforts);
+
+        let strong = resolve_in("chatgpt", Some(MODEL_STRONG), Some("xhigh"), &chatgpt);
+        assert_eq!(strong.model.as_deref(), Some("gpt-6.3-astra"));
+        assert_eq!(strong.effort.as_deref(), Some("xhigh"));
+        assert!(!strong.no_efforts);
+
+        // Fallback when luna is absent.
+        let without_luna = vec![model("gpt-6.2-sol", &["low", "medium", "high"])];
+        let fast = resolve_in("chatgpt", Some(MODEL_FAST), Some("high"), &without_luna);
+        assert_eq!(fast.model.as_deref(), Some("gpt-6.2-sol"));
+        assert_eq!(fast.effort.as_deref(), Some("high"));
     }
 
     #[test]

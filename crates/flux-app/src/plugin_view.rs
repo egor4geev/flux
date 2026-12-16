@@ -1587,7 +1587,7 @@ impl PluginView {
         let label_icons = row.label_icons.iter().filter_map(|name| {
             plugin_icon(&self.plugin, name, &ui).map(|glyph| {
                 let color = if let Some(desc) = crate::agent_registry::descriptor(name, cx) {
-                    crate::icons::agent_brand_color(desc.brand_color)
+                    crate::icons::agent_brand_color(&desc, ui)
                 } else {
                     match name.as_str() {
                         "claude" => ui.claude,
