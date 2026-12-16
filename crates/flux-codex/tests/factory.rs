@@ -192,46 +192,39 @@ fn probe_catalog_limits_commands_and_one_shot_ask() {
     assert!(matches!(err, AgentError::Stopped));
 }
 
+// `CodexCli::locate` falls back to PATH, so a bogus path can't prove Missing here: SignedOut is
+// checked via logout with a wrapper script that injects FAKE_CODEX_STATE_DIR (a Unix shell script).
+#[cfg(unix)]
 #[test]
 fn signed_out_account_is_not_treated_as_ready_and_logout_works() {
+    use std::os::unix::fs::PermissionsExt;
+
     let state = tempfile::tempdir().unwrap();
     let factory = factory_with_fake_bridge();
-    let mut settings = AgentSettings {
-        executable: Some(fake_codex_path()),
+    let wrapper = state.path().join("codex-wrap.sh");
+    let script = format!(
+        "#!/bin/sh\nexport FAKE_CODEX_STATE_DIR=\"{}\"\nexec \"{}\" \"$@\"\n",
+        state.path().display(),
+        fake_codex_path().display()
+    );
+    fs::write(&wrapper, script).unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    let settings = AgentSettings {
+        executable: Some(wrapper),
         ..AgentSettings::default()
     };
-    // Verify Missing for a bogus path.
-    settings.executable = Some(state.path().join("does-not-exist"));
-    // Only asserts Missing when no real codex is on PATH? Actually `CodexCli::locate` falls back
-    // to PATH, so test SignedOut explicitly via logout + FAKE_CODEX_STATE_DIR instead!
-    settings.executable = Some(fake_codex_path());
 
-    // Simulate logout via a dedicated wrapper script that injects FAKE_CODEX_STATE_DIR.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let wrapper = state.path().join("codex-wrap.sh");
-        let script = format!(
-            "#!/bin/sh\nexport FAKE_CODEX_STATE_DIR=\"{}\"\nexec \"{}\" \"$@\"\n",
-            state.path().display(),
-            fake_codex_path().display()
-        );
-        fs::write(&wrapper, script).unwrap();
-        fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
-        settings.executable = Some(wrapper);
-
-        assert!(factory.probe(&settings).is_ready());
-        factory.logout(&settings).expect("logout");
-        let status = factory.probe(&settings);
-        assert!(
-            matches!(status, AgentStatus::SignedOut { .. }),
-            "got {status:?}"
-        );
-        assert!(matches!(
-            factory.fetch_limits(&settings),
-            Err(AgentError::AuthRequired)
-        ));
-    }
+    assert!(factory.probe(&settings).is_ready());
+    factory.logout(&settings).expect("logout");
+    let status = factory.probe(&settings);
+    assert!(
+        matches!(status, AgentStatus::SignedOut { .. }),
+        "got {status:?}"
+    );
+    assert!(matches!(
+        factory.fetch_limits(&settings),
+        Err(AgentError::AuthRequired)
+    ));
 }
 
 #[test]
@@ -276,7 +269,7 @@ fn live_session_streams_vision_renames_and_replays_paginated_history() {
         renamed |= matches!(ev, AgentEvent::TitleUpdated(title) if title == "Blue square check");
         idle && renamed
     });
-    let session_id = session.info.session_id.clone().expect("session_id");
+    assert!(session.info.session_id.is_some(), "session_id");
     assert_eq!(session.info.title.as_deref(), Some("Blue square check"));
     assert_eq!(
         session.context,
@@ -314,6 +307,7 @@ fn live_session_streams_vision_renames_and_replays_paginated_history() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
+        let session_id = session.info.session_id.clone().expect("session_id");
         let wrapper = state_dir.path().join("codex-state.sh");
         fs::write(
             &wrapper,
