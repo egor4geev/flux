@@ -924,10 +924,11 @@ enum Exports {
     V0_6(crate::compat::v06::bindings::Plugin),
     /// Built for 0.7 ([`crate::compat::v07`]).
     V0_7(crate::compat::v07::bindings::Plugin),
-    /// Built for 0.8 ([`crate::compat::v08`]): every interface is the current one's.
+    /// Built for 0.8 ([`crate::compat::v08`]).
     V0_8(crate::compat::v08::bindings::Plugin),
-    /// Built for 0.9 ([`crate::compat::v09`]): every interface is the current one's.
+    /// Built for 0.9 ([`crate::compat::v09`]).
     V0_9(crate::compat::v09::bindings::Plugin),
+    V0_10(crate::compat::v010::bindings::Plugin),
 }
 
 impl Exports {
@@ -941,6 +942,7 @@ impl Exports {
             Exports::V0_7(plugin) => plugin.call_activate(store),
             Exports::V0_8(plugin) => plugin.call_activate(store),
             Exports::V0_9(plugin) => plugin.call_activate(store),
+            Exports::V0_10(plugin) => plugin.call_activate(store),
         }
     }
 
@@ -954,6 +956,7 @@ impl Exports {
             Exports::V0_7(plugin) => plugin.call_deactivate(store),
             Exports::V0_8(plugin) => plugin.call_deactivate(store),
             Exports::V0_9(plugin) => plugin.call_deactivate(store),
+            Exports::V0_10(plugin) => plugin.call_deactivate(store),
         }
     }
 
@@ -973,12 +976,13 @@ impl Exports {
                 command,
                 &crate::compat::v03::command_context(context),
             ),
-            // 0.6 through 0.10 kept 0.5's context: the same type.
+            // 0.6 through 0.11 kept 0.5's context: the same type.
             Exports::V0_5(plugin) => plugin.call_run_command(store, command, context),
             Exports::V0_6(plugin) => plugin.call_run_command(store, command, context),
             Exports::V0_7(plugin) => plugin.call_run_command(store, command, context),
             Exports::V0_8(plugin) => plugin.call_run_command(store, command, context),
             Exports::V0_9(plugin) => plugin.call_run_command(store, command, context),
+            Exports::V0_10(plugin) => plugin.call_run_command(store, command, context),
         }
     }
 
@@ -1010,9 +1014,18 @@ impl Exports {
                 // A 0.8 automation event: a 0.7 plugin doesn't know it.
                 None => Ok(()),
             },
-            // 0.9 and 0.10 added no events: 0.8 and 0.9 plugins hear every one.
-            Exports::V0_8(plugin) => plugin.call_on_event(store, event),
-            Exports::V0_9(plugin) => plugin.call_on_event(store, event),
+            Exports::V0_8(plugin) => match crate::compat::v010::event(event) {
+                Some(event) => plugin.call_on_event(store, &event),
+                None => Ok(()),
+            },
+            Exports::V0_9(plugin) => match crate::compat::v010::event(event) {
+                Some(event) => plugin.call_on_event(store, &event),
+                None => Ok(()),
+            },
+            Exports::V0_10(plugin) => match crate::compat::v010::event(event) {
+                Some(event) => plugin.call_on_event(store, &event),
+                None => Ok(()),
+            },
         }
     }
 }
@@ -1163,6 +1176,12 @@ impl Runner {
                 &shared.linker,
             )
             .map(Exports::V0_9),
+            crate::compat::v010::API => crate::compat::v010::bindings::Plugin::instantiate(
+                &mut self.store,
+                component,
+                &shared.linker,
+            )
+            .map(Exports::V0_10),
             _ => Plugin::instantiate(&mut self.store, component, &shared.linker)
                 .map(Exports::Current),
         };

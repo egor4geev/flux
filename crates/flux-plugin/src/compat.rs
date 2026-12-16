@@ -13,6 +13,8 @@
 //! Plugins built for 0.3 and 0.4 (`wit/v0.3`) are answered the same way by [`v03`], for 0.5
 //! (`wit/v0.5`) by [`v05`].
 
+/// Plugins built for the API 0.10.
+pub(crate) mod v010;
 /// Plugins built for the API 0.3 and 0.4.
 pub(crate) mod v03;
 /// Plugins built for the API 0.5.
@@ -95,7 +97,8 @@ pub(crate) fn add_to_linker(linker: &mut Linker<State>) -> wasmtime::Result<()> 
     v06::add_to_linker(linker)?;
     v07::add_to_linker(linker)?;
     v08::add_to_linker(linker)?;
-    v09::add_to_linker(linker)
+    v09::add_to_linker(linker)?;
+    v010::add_to_linker(linker)
 }
 
 /// The API version a component was built for, by the names of its imports
@@ -381,7 +384,8 @@ pub(crate) fn event(event: &Event) -> Option<v2::events::Event> {
         | Event::FlowApproval(_)
         | Event::FlowApprovalResolved(_)
         | Event::FlowNotice(_)
-        | Event::FlowsChanged => return None,
+        | Event::FlowsChanged
+        | Event::AgentImages(_) => return None,
     })
 }
 

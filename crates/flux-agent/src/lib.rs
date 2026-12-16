@@ -12,7 +12,8 @@
 //!   routing, and persisted agent settings.
 //! - [`session`]: the pure, I/O-free conversation model ([`Session`]) driven by [`AgentEvent`].
 //! - [`factory`]: [`AgentFactory`], [`AgentConnection`], [`AgentRegistry`], and [`AgentEvent`].
-//! - [`mcp`]: Flux's shared MCP tool model (in-process for Claude, stdio bridge for ACP agents).
+//! - [`mcp`]: Flux's shared MCP tool model (in-process for Claude, stdio bridge for external agents).
+//! - [`mcp_bridge`]: local IPC server and the stdio relay used by `flux --mcp-bridge`.
 //! - [`edits`]: file edit proposals, diff helpers, and revert calculations.
 //! - [`region`]: public IP country detection keyed by network route ([`RouteKey`]).
 //! - [`shell`]: `!` shell command runner shared across agents.
@@ -21,6 +22,7 @@ pub mod config;
 pub mod edits;
 pub mod factory;
 pub mod mcp;
+pub mod mcp_bridge;
 pub mod region;
 pub mod session;
 pub mod shell;

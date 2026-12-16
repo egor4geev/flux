@@ -12,8 +12,8 @@ use serde_json::Map;
 
 use super::{Probe, probe_manifest, start, start_as, with_argument};
 use crate::claude_remote::{
-    AgentInfo, AgentsCall, AgentsReply, RemoteCall, RemoteEvent, RemoteMode, RemoteReply,
-    RemoteSession, SessionState, SystemEvent, broadcast, send_to,
+    AgentInfo, AgentsCall, AgentsReply, RemoteCall, RemoteEvent, RemoteImage, RemoteMode,
+    RemoteReply, RemoteSession, SessionState, SystemEvent, broadcast, send_to,
 };
 use crate::registry::{PluginEntry, PluginSource, load_dir};
 use crate::runtime::{HostCall, InstanceRole, MessageKind};
@@ -110,6 +110,28 @@ fn a_watching_instance_hears_the_sessions() {
     assert_eq!(probe.notification(), "watching");
     assert!(crate::claude_remote::watching());
 
+    broadcast(RemoteEvent::Images {
+        session: "s1".into(),
+        images: vec![
+            RemoteImage {
+                media_type: "image/png".into(),
+                data: vec![0, 255, 17],
+                caption: Some("Луна 🌙".into()),
+                filename: Some("moon.png".into()),
+            },
+            RemoteImage {
+                media_type: "image/jpeg".into(),
+                data: vec![255, 216],
+                caption: None,
+                filename: None,
+            },
+        ],
+    });
+    assert_eq!(
+        probe.notification(),
+        "s1 image/png [0, 255, 17] Луна 🌙 moon.png"
+    );
+    assert_eq!(probe.notification(), "s1 image/jpeg [255, 216] - -");
     broadcast(RemoteEvent::SessionGone("s1".into()));
     assert_eq!(probe.notification(), "gone s1");
     broadcast(RemoteEvent::System(SystemEvent::WillSleep));

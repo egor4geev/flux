@@ -637,7 +637,8 @@ pub(crate) fn event(event: &Event) -> Option<v6::events::Event> {
         | Event::FlowApproval(_)
         | Event::FlowApprovalResolved(_)
         | Event::FlowNotice(_)
-        | Event::FlowsChanged => return None,
+        | Event::FlowsChanged
+        | Event::AgentImages(_) => return None,
     })
 }
 

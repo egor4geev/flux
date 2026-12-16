@@ -327,6 +327,18 @@ pub(crate) fn event(event: RemoteEvent) -> Option<Event> {
             text,
             done,
         }),
+        RemoteEvent::Images { session, images } => Event::AgentImages((
+            session,
+            images
+                .into_iter()
+                .map(|image| wit::AgentImage {
+                    media_type: image.media_type,
+                    data: image.data,
+                    caption: image.caption,
+                    filename: image.filename,
+                })
+                .collect(),
+        )),
         RemoteEvent::Steps { session, steps } => Event::AgentSteps((session, self::steps(steps))),
         RemoteEvent::Request { session, request } => {
             Event::AgentRequest((session, self::request(request)))

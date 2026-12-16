@@ -14,30 +14,7 @@ use flux_agent::{
 };
 use serde_json::{Value, json};
 
-/// Stdio MCP server entry passed in `session/new`, `session/load`, and `session/resume`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct McpServerEntry {
-    pub name: String,
-    pub command: String,
-    pub args: Vec<String>,
-    pub env: Vec<(String, String)>,
-}
-
-impl McpServerEntry {
-    pub fn to_json(&self) -> Value {
-        let env: Vec<Value> = self
-            .env
-            .iter()
-            .map(|(name, value)| json!({ "name": name, "value": value }))
-            .collect();
-        json!({
-            "name": self.name,
-            "command": self.command,
-            "args": self.args,
-            "env": env,
-        })
-    }
-}
+pub use flux_agent::mcp_bridge::McpServerEntry;
 
 /// Parsed result of `initialize`.
 #[derive(Debug, Clone, Default)]

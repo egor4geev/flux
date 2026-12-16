@@ -4,6 +4,7 @@
 pub(super) const STRINGS: &[(&str, &str)] = &[
     // --- General & Launchpad ---
     ("Agents", "Агенты"),
+    ("Image generation", "Генерация изображения"),
     ("Open Agents", "Открыть окно агентов"),
     ("Agents Settings…", "Настройки агентов…"),
     ("Connect an agent…", "Подключить агента…"),

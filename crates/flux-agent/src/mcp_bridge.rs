@@ -1,4 +1,4 @@
-//! Stdio-to-local-IPC MCP bridge for ACP agents.
+//! Stdio-to-local-IPC MCP bridge for coding agents.
 //!
 //! ACP servers such as `agy acp` spawn MCP servers configured in `session/new.mcpServers` as stdio
 //! subprocesses. Flux registers itself (`flux --mcp-bridge <endpoint>`) as the `"flux"` stdio MCP
@@ -19,13 +19,40 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use flux_agent::mcp::{McpReply, McpServer, ToolOutput, ToolSpec};
-use flux_agent::{AgentError, AgentEvent};
+use crate::mcp::{McpReply, McpServer, ToolOutput, ToolSpec};
+use crate::{AgentError, AgentEvent};
 use futures::channel::mpsc;
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use crate::process::lock;
-use crate::protocol::McpServerEntry;
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|err| err.into_inner())
+}
+
+/// Launch configuration shared by agents that support stdio MCP servers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpServerEntry {
+    pub name: String,
+    pub command: String,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
+
+impl McpServerEntry {
+    /// ACP representation for session/new, session/load and session/resume.
+    pub fn to_json(&self) -> Value {
+        let env: Vec<Value> = self
+            .env
+            .iter()
+            .map(|(name, value)| json!({ "name": name, "value": value }))
+            .collect();
+        json!({
+            "name": self.name,
+            "command": self.command,
+            "args": self.args,
+            "env": env,
+        })
+    }
+}
 
 /// Environment variable carrying the per-session authentication token to the bridge subprocess.
 pub const MCP_BRIDGE_TOKEN_ENV: &str = "FLUX_MCP_TOKEN";
@@ -50,7 +77,7 @@ enum UnixCleanup {
     },
 }
 
-/// Host-side MCP bridge listener owned by one live ACP session.
+/// Host-side MCP bridge listener owned by one live agent session.
 pub struct McpBridgeServer {
     endpoint: String,
     token: String,
@@ -108,13 +135,13 @@ impl McpBridgeServer {
         &self.token
     }
 
-    /// Builds the ACP `mcpServers` entry that launches `bridge_program` in `--mcp-bridge` mode.
+    /// Builds the stdio server entry that launches `bridge_program` in `--mcp-bridge` mode.
     pub fn server_entry(&self, bridge_program: &str, prefix_args: &[String]) -> McpServerEntry {
         let mut args = prefix_args.to_vec();
         args.push(MCP_BRIDGE_FLAG.to_string());
         args.push(self.endpoint.clone());
         McpServerEntry {
-            name: flux_agent::mcp::SERVER.to_string(),
+            name: crate::mcp::SERVER.to_string(),
             command: bridge_program.to_string(),
             args,
             env: vec![(MCP_BRIDGE_TOKEN_ENV.to_string(), self.token.clone())],
@@ -190,7 +217,7 @@ fn start_unix(
                 let _ = listener.accept();
                 let endpoint = sock_path.to_string_lossy().into_owned();
                 thread::Builder::new()
-                    .name("acp-mcp-bridge".into())
+                    .name("flux-mcp-bridge".into())
                     .spawn(move || {
                         for stream in listener.incoming() {
                             if stopped.load(Ordering::Relaxed) {
@@ -209,7 +236,7 @@ fn start_unix(
                             let pending = pending.clone();
                             let events = events.clone();
                             let token = token.clone();
-                            let _ = thread::Builder::new().name("acp-mcp-conn".into()).spawn(
+                            let _ = thread::Builder::new().name("flux-mcp-conn".into()).spawn(
                                 move || {
                                     handle_connection(
                                         BufReader::new(stream),
@@ -246,7 +273,7 @@ fn start_unix(
     let req_bg = req.clone();
     let res_bg = res.clone();
     thread::Builder::new()
-        .name("acp-mcp-fifo".into())
+        .name("flux-mcp-fifo".into())
         .spawn(move || {
             while !stopped.load(Ordering::Relaxed) {
                 let Ok(reader_file) = std::fs::File::open(&req_bg) else {
@@ -308,7 +335,7 @@ fn start_tcp(
     let endpoint = format!("tcp://{addr}");
 
     thread::Builder::new()
-        .name("acp-mcp-bridge".into())
+        .name("flux-mcp-bridge".into())
         .spawn(move || {
             for stream in listener.incoming() {
                 if stopped.load(Ordering::Relaxed) {
@@ -329,7 +356,7 @@ fn start_tcp(
                 let events = events.clone();
                 let token = token.clone();
                 let _ = thread::Builder::new()
-                    .name("acp-mcp-conn".into())
+                    .name("flux-mcp-conn".into())
                     .spawn(move || {
                         handle_connection(
                             BufReader::new(stream),
@@ -562,7 +589,6 @@ mod tests {
     use super::*;
     use futures::StreamExt;
     use futures::executor::block_on;
-    use serde_json::json;
 
     #[test]
     fn bridge_handles_discover_initialize_list_and_tool_call() {

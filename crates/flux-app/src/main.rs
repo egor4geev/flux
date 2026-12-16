@@ -173,15 +173,15 @@ use gpui::{App, Application};
 use theme::Theme;
 
 fn main() {
-    // ACP MCP stdio bridge mode (`flux --mcp-bridge <endpoint>`): invoked by ACP agents such as
+    // MCP stdio bridge mode (`flux --mcp-bridge <endpoint>`): invoked by agents such as
     // `agy acp` to talk to Flux's in-window MCP server. Runs headless without logging, single-
     // instance handover, or gpui initialization.
     {
         let mut raw_args = std::env::args().skip(1);
-        if raw_args.next().as_deref() == Some(flux_acp::MCP_BRIDGE_FLAG)
+        if raw_args.next().as_deref() == Some(flux_agent::mcp_bridge::MCP_BRIDGE_FLAG)
             && let Some(endpoint) = raw_args.next()
         {
-            if let Err(err) = flux_acp::run_stdio_bridge(&endpoint, None) {
+            if let Err(err) = flux_agent::mcp_bridge::run_stdio_bridge(&endpoint, None) {
                 eprintln!("flux: mcp-bridge failed: {err}");
                 std::process::exit(1);
             }

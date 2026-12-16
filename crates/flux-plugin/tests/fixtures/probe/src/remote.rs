@@ -97,6 +97,17 @@ pub fn run(command: &str, context: &CommandContext) {
 /// The events of this part: true when handled.
 pub fn on_event(event: &Event) -> bool {
     match event {
+        Event::AgentImages((session, images)) => {
+            for image in images {
+                say(&format!(
+                    "{session} {} {:?} {} {}",
+                    image.media_type,
+                    image.data,
+                    image.caption.as_deref().unwrap_or("-"),
+                    image.filename.as_deref().unwrap_or("-")
+                ));
+            }
+        }
         Event::AgentsChanged => say("agents changed"),
         Event::AgentSessionGone(session) => say(&format!("gone {session}")),
         Event::AgentAction((session, action)) => say(&format!("action {session} {action}")),

@@ -3388,6 +3388,7 @@ impl Renderer<'_> {
             ToolCall::Search { .. }
             | ToolCall::Glob { .. }
             | ToolCall::Mcp { .. }
+            | ToolCall::ImageGeneration { .. }
             | ToolCall::Other { .. } => return self.result_body(id, tool),
         };
         Some(body)
@@ -5469,6 +5470,9 @@ pub(crate) fn tool_summary(
             meta: Some(server.clone()),
             ..summary(IconName::Plug, name, compact_json(&tool.input, 120))
         },
+        ToolCall::ImageGeneration { prompt, .. } => {
+            summary(IconName::Sparkle, tr("Image generation"), prompt.clone())
+        }
         ToolCall::Other { title } => ToolSummary {
             code: true,
             ..summary(
@@ -6093,6 +6097,23 @@ mod tests {
         );
         let shown: Vec<&Entry> = entries[..3].iter().collect();
         assert_eq!(group_summary(&shown), "Read 1 file");
+    }
+
+    #[test]
+    fn image_generation_shows_the_original_prompt_as_a_standalone_step() {
+        let step = tool(
+            "imageGeneration",
+            ToolCall::ImageGeneration {
+                prompt: "Луна 🌙".into(),
+                revised_prompt: Some("Moon".into()),
+                saved_path: Some(PathBuf::from("moon.png")),
+            },
+            json!({}),
+            None,
+        );
+        let summary = tool_summary(&step, Path::new("."), &[]);
+        assert_eq!(summary.detail, "Луна 🌙");
+        assert!(!is_minor(&EntryKind::Tool(Box::new(step))));
     }
 
     #[test]

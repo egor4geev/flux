@@ -77,6 +77,7 @@ icons! {
     CheckAll => "check-all",
     CheckCircle => "check-circle",
     Checklist => "checklist",
+    ChatGpt => "chatgpt",
     Claude => "claude",
     CaseSensitive => "case-sensitive",
     Chat => "chat",
@@ -197,6 +198,7 @@ pub fn icon(name: IconName, color: Hsla) -> Svg {
 pub fn agent_icon_name(icon: &flux_agent::AgentIcon) -> IconName {
     match icon {
         flux_agent::AgentIcon::Claude => IconName::Claude,
+        flux_agent::AgentIcon::ChatGpt => IconName::ChatGpt,
         flux_agent::AgentIcon::Gemini => IconName::Gemini,
         flux_agent::AgentIcon::Custom(name) => {
             IconName::from_file_name(name).unwrap_or(IconName::Agents)
@@ -534,6 +536,12 @@ mod tests {
             assert!(source.trim_start().starts_with("<svg"), "{icon:?}");
             assert!(source.contains("viewBox=\"0 0 16 16\""), "{icon:?}");
         }
+    }
+
+    #[test]
+    fn chatgpt_uses_its_own_monochrome_mark() {
+        let icon = agent_icon_name(&flux_agent::AgentIcon::ChatGpt);
+        assert_eq!(icon.path(), "icons/chatgpt.svg");
     }
 
     #[test]

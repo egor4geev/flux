@@ -282,6 +282,7 @@ fn agents_list_from_stores(stores: &[Entity<ClaudeStore>], cx: &App) -> Vec<Agen
 fn agent_icon_str(icon: &AgentIcon) -> &str {
     match icon {
         AgentIcon::Claude => "claude",
+        AgentIcon::ChatGpt => "chatgpt",
         AgentIcon::Gemini => "gemini",
         AgentIcon::Custom(name) => name.as_str(),
     }

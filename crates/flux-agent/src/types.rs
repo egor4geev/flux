@@ -54,6 +54,7 @@ impl AsRef<str> for AgentId {
 pub enum AgentIcon {
     Claude,
     Gemini,
+    ChatGpt,
     /// A custom or future agent icon identified by name.
     Custom(String),
 }

@@ -9,6 +9,8 @@ mod api03;
 mod automation;
 /// Plugins built for the API 0.2 (part 10.3).
 mod compat;
+/// Frozen API 0.10 component (before agent images).
+mod compat010;
 /// Plugins built for the API 0.3 and 0.4 (FluxGram part 1).
 mod compat03;
 /// Plugins built for the API 0.5 (the bot, part 1).
