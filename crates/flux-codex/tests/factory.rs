@@ -1046,7 +1046,12 @@ fn hidden_session_keeps_state_in_a_private_dir_removed_on_close() {
     ] {
         assert!(joined.contains(&format!("--disable {feature}")), "{joined}");
     }
-    assert!(joined.contains(&format!("sqlite_home=\"{}\"", sqlite_home.display())));
+    // A TOML string: on Windows the path's backslashes come escaped.
+    let sqlite_value = Value::String(sqlite_home.to_string_lossy().into_owned());
+    assert!(
+        joined.contains(&format!("sqlite_home={sqlite_value}")),
+        "{joined}"
+    );
     assert!(joined.contains("log_dir="));
     let start = records
         .iter()

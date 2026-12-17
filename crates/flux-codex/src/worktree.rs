@@ -256,7 +256,10 @@ mod tests {
     use super::*;
 
     fn git(dir: &Path, args: &[&str]) {
+        // No background maintenance after the commit: its lock file in `.git/objects` would
+        // throw the count of the repository's objects off.
         let status = Command::new("git")
+            .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
             .args(args)
             .current_dir(dir)
             .env("GIT_AUTHOR_NAME", "t")
@@ -283,22 +286,24 @@ mod tests {
         dir
     }
 
+    /// Loose objects and packs of the repository; lock files and `info/` don't count.
     fn objects_count(dir: &Path) -> usize {
-        walk(&dir.join(".git").join("objects"))
-    }
-
-    fn walk(dir: &Path) -> usize {
-        std::fs::read_dir(dir)
+        let objects = dir.join(".git").join("objects");
+        let loose: usize = std::fs::read_dir(&objects)
             .map(|entries| {
                 entries
                     .flatten()
-                    .map(|entry| {
-                        let path = entry.path();
-                        if path.is_dir() { walk(&path) } else { 1 }
+                    .filter(|entry| {
+                        let name = entry.file_name();
+                        let name = name.to_string_lossy();
+                        name.len() == 2 && name.chars().all(|c| c.is_ascii_hexdigit())
                     })
+                    .map(|entry| std::fs::read_dir(entry.path()).map_or(0, |files| files.count()))
                     .sum()
             })
-            .unwrap_or(0)
+            .unwrap_or(0);
+        let packs = std::fs::read_dir(objects.join("pack")).map_or(0, |files| files.count());
+        loose + packs
     }
 
     #[test]
