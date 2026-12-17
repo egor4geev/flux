@@ -982,8 +982,13 @@ fn render_card(
         ),
     };
     // The rows of the card with the keyboard take the keys (a field never sits inside them).
+    // A flex column, not a block: taffy lays a block's children out while measuring it, at the
+    // width of their content, and a cached layout of the block then keeps them so — a long
+    // question drew its options a word wide.
     let rows_element = div()
         .id(SharedString::from(format!("claude-card-rows-{id}")))
+        .flex()
+        .flex_col()
         .when(keyboard, |rows| {
             rows.key_context(ROWS_CONTEXT)
                 .track_focus(focus)
@@ -1915,7 +1920,11 @@ fn render_question_options(
                     .child(option.label.clone())
                     .when(!option.description.is_empty(), |text| {
                         text.child(
+                            // A flex column too (see `render_card`): measured as a block, the
+                            // description was laid out a letter wide.
                             div()
+                                .flex()
+                                .flex_col()
                                 .text_size(px(theme::TEXT_SM))
                                 .text_color(ui.text_muted)
                                 .child(option.description.clone()),

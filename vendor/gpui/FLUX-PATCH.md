@@ -347,6 +347,21 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
     `-[NSTitledFrame _handlePossibleDoubleClickWithModifiers:]` → the zoom button → `zoom:`. Checked
     in Flux itself with the same folder's `inject.m` (a double click posted into a scratch Flux,
     every `zoom:` counted with its caller).
+- **Text drawn at its final width** (2026-12-17, release 0.9.0, `crates/flux-app/src/claude_cards.rs`):
+  Claude's question card with a long question drew its options a letter wide, in a tall narrow
+  column over the composer. A text paints the lines of its last measurement, and taffy measures a
+  text several times in one layout: a block container lays its children out while measuring itself,
+  at the width of their content, and a cached result skips the later calls at the final width. The
+  lines painted were shaped for a narrower width than the text's bounds.
+  - `src/elements/text.rs`: `TextSource` keeps what shaping needs (the text and its runs, the font,
+    its size and line height, whether it wraps, the line clamp and the truncation suffix), made once
+    per `layout`. `TextLayout::prepaint` shapes the lines again at the final width when the measured
+    ones don't fit it or were wrapped or truncated for a narrower one; lines shaped for the final
+    width, the usual case, stay.
+  - In Flux the card's rows and an option's description are flex columns
+    (`claude_cards.rs`): measured as blocks, they kept the width of their content.
+  - Tests: `text::tests` (`cargo test --lib --features test-support,runtime_shaders text::tests`
+    from `vendor/gpui`).
 
 ## Moving to a newer gpui
 
@@ -379,4 +394,6 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
    and Flux's memory in Activity
    Monitor stays flat. Paths look as before: the git gutter's wedges, the git graph, the diff's
    connectors, an agent composer's context ring and an Automations canvas's edges with their
-   gradients, also after resizing the window and scrolling them to its edges.
+   gradients, also after resizing the window and scrolling them to its edges. Claude's question
+   card with a long question that wraps shows its options across the card, with labels and
+   descriptions readable.
