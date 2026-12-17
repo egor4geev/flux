@@ -142,6 +142,9 @@ pub fn init(cx: &mut App) {
     // open project windows are remembered for the next launch.
     cx.on_app_quit(|cx| {
         save_windows(cx);
+        // ChatGPT's app-servers end now, with what they started: left to close on their own, the
+        // processes they started meanwhile would keep Flux "open" in the Dock after quitting.
+        flux_codex::end_all_processes();
         async {}
     })
     .detach();

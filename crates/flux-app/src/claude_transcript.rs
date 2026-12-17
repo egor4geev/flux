@@ -3808,13 +3808,18 @@ impl Renderer<'_> {
             return self.result_body(id, tool);
         }
         let script = match steps {
+            // One plate, a row per statement behind a prompt mark: the steps read as one call.
             Some(steps) => Some(
-                div()
+                code_box("", ui.foreground, ui)
                     .flex()
                     .flex_col()
-                    .gap_1()
+                    .gap(px(2.))
                     .children(steps.iter().map(|step| {
-                        code_box("", ui.foreground, ui).child(self.marked(id, (*step).to_string()))
+                        div()
+                            .flex()
+                            .gap(px(6.))
+                            .child(div().flex_none().text_color(ui.dim).child("$"))
+                            .child(div().min_w_0().child(self.marked(id, (*step).to_string())))
                     }))
                     .into_any_element(),
             ),
@@ -5584,6 +5589,7 @@ fn tool_color(state: ToolState, ui: UiColors) -> Hsla {
 }
 
 /// Text in the code font on a quiet background.
+/// Code on a faint plate; with no `text` it waits for the caller's children (no empty line on top).
 fn code_box(text: &str, color: Hsla, ui: UiColors) -> gpui::Div {
     div()
         .px_2()
@@ -5594,7 +5600,7 @@ fn code_box(text: &str, color: Hsla, ui: UiColors) -> gpui::Div {
         .text_size(px(12.))
         .line_height(px(18.))
         .text_color(color)
-        .child(text.to_string())
+        .when(!text.is_empty(), |code| code.child(text.to_string()))
 }
 
 fn note(text: &str, color: Hsla) -> gpui::Div {
@@ -5880,7 +5886,13 @@ fn activity_label(activity: &Activity, model: &Session) -> (String, Option<u64>)
         Activity::Thinking { tokens } => (tr("Thinking…").to_string(), Some(*tokens)),
         Activity::Responding => (tr("Writing…").to_string(), None),
         Activity::Tool(name) if name == "Generating image" => (tr("Generating…").into(), None),
-        Activity::Tool(name) => (trf("Running {0}…", &[&tool_display_name(name)]), None),
+        // One line: the status row has the height of one, and a script would run under the box.
+        // The template ends with its own "…": a name cut short ("ls …") doesn't add another.
+        Activity::Tool(name) => {
+            let name = first_line(name);
+            let name = name.trim_end_matches('…').trim_end();
+            (trf("Running {0}…", &[&tool_display_name(name)]), None)
+        }
         Activity::Compacting => (tr("Compacting the conversation…").to_string(), None),
         Activity::Retrying { attempt, max } => {
             (trf("Retrying ({0} of {1})…", &[attempt, max]), None)
@@ -6511,9 +6523,11 @@ fn first_lines(text: &str, count: usize) -> String {
         .join(" ")
 }
 
+/// The first non-blank line of `text`, with " …" when more lines follow.
 pub(crate) fn first_line(text: &str) -> String {
-    let line = text.lines().next().unwrap_or("").trim();
-    if text.trim().lines().nth(1).is_some() {
+    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    let line = lines.next().unwrap_or("");
+    if lines.next().is_some() {
         format!("{line} …")
     } else {
         line.to_string()
@@ -6931,6 +6945,16 @@ mod tests {
         assert_eq!(shell_command_chain("cat 'one; two'"), None);
         assert_eq!(shell_command_chain("ls | head"), None);
         assert_eq!(shell_command_chain("ls && '"), None);
+    }
+
+    #[test]
+    fn a_script_names_its_first_statement_on_one_line() {
+        assert_eq!(
+            first_line("\nls\ncat counter.txt\ngit status --short\n"),
+            "ls …"
+        );
+        assert_eq!(first_line("  git status --short  "), "git status --short");
+        assert_eq!(first_line(""), "");
     }
 
     #[test]

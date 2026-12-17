@@ -117,6 +117,13 @@ pub struct CodexTranslator {
     answered_requests: HashMap<String, Value>,
     /// Most recent user prompt text (used to label `ToolCall::ImageGeneration`).
     last_user_prompt: String,
+    /// Codex's home (`initialize`): where it keeps the images it generates, by thread.
+    codex_home: Option<PathBuf>,
+    /// The project as it was before an approved command ran, by command item ID
+    /// ([`crate::worktree`]).
+    command_snapshots: HashMap<String, crate::worktree::Snapshot>,
+    /// What an approved command changed, by item ID: its result carries them as diffs.
+    command_changes: HashMap<String, Vec<FileDiff>>,
     /// Retry attempt counter for `Notice::Retrying`.
     retry_attempt: u32,
     /// Monotonic counter for synthetic pending request IDs.
@@ -139,6 +146,43 @@ impl CodexTranslator {
     /// The session's project folder, for the file names of its changes.
     pub fn set_cwd(&mut self, cwd: impl Into<PathBuf>) {
         self.cwd = Some(cwd.into());
+    }
+
+    /// Codex's home folder, as `initialize` reported it.
+    pub fn set_codex_home(&mut self, home: Option<PathBuf>) {
+        self.codex_home = home;
+    }
+
+    /// Commands are approved without asking (Flux's «Bypass» mode): nothing waits for the user.
+    pub fn auto_approves_commands(&self) -> bool {
+        self.bypass_permissions
+    }
+
+    /// Keeps the project's state taken before the command `item_id` may run outside the sandbox.
+    pub fn keep_command_snapshot(&mut self, item_id: String, snapshot: crate::worktree::Snapshot) {
+        self.command_snapshots.insert(item_id, snapshot);
+    }
+
+    /// The snapshot of the command an `item/completed` notification ends, if one was kept.
+    pub fn take_command_snapshot(
+        &mut self,
+        params: &Value,
+    ) -> Option<(String, crate::worktree::Snapshot)> {
+        let item = &params["item"];
+        if item["type"].as_str() != Some("commandExecution") {
+            return None;
+        }
+        let id = item["id"].as_str()?;
+        let snapshot = self.command_snapshots.remove(id)?;
+        // A declined command changed nothing.
+        (item["status"].as_str() != Some("declined")).then(|| (id.to_string(), snapshot))
+    }
+
+    /// What the command `item_id` changed: its result reports them like an edit's.
+    pub fn put_command_changes(&mut self, item_id: String, diffs: Vec<FileDiff>) {
+        if !diffs.is_empty() {
+            self.command_changes.insert(item_id, diffs);
+        }
     }
 
     pub fn set_main_thread_id(&mut self, thread_id: impl Into<String>) {
@@ -453,6 +497,26 @@ impl CodexTranslator {
 
     // --- Internal item translators ---
 
+    /// Where Codex saves a generated image of `thread` (`<home>/generated_images/<thread>/<item>.png`):
+    /// the bytes for an item that names only a `fileId` and no readable `savedPath`.
+    fn generated_image_file(&self, item: &Value, thread_id: Option<&str>) -> Option<PathBuf> {
+        let home = self.codex_home.as_ref()?;
+        let thread = thread_id.or(self.main_thread_id.as_deref())?;
+        let id = item["id"].as_str().filter(|id| !id.is_empty())?;
+        // Ids come from the CLI: never let one lead out of the images folder.
+        let plain = |part: &str| {
+            !part.is_empty()
+                && part
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        };
+        (plain(thread) && plain(id)).then(|| {
+            home.join("generated_images")
+                .join(thread)
+                .join(format!("{id}.png"))
+        })
+    }
+
     fn is_main_thread(&self, thread_id: Option<&str>) -> bool {
         match (&self.main_thread_id, thread_id) {
             (Some(main), Some(tid)) => main == tid,
@@ -518,7 +582,12 @@ impl CodexTranslator {
                 }
             }
             // Do not open an empty thinking block until actual summary/text deltas arrive
-            // (`PROTOCOL.md`).
+            // (`PROTOCOL.md`): Codex 0.178 with a ChatGPT login sends the item with an empty
+            // summary even when asked for a detailed one. The status line still says the model
+            // thinks.
+            "reasoning" if parent.is_none() && !self.replaying => {
+                vec![AgentEvent::Working(Activity::Thinking { tokens: 0 })]
+            }
             "reasoning" => Vec::new(),
             "commandExecution" => {
                 self.started_items.insert(id.to_string());
@@ -777,7 +846,9 @@ impl CodexTranslator {
                         text: output,
                         is_error,
                         images: Vec::new(),
-                        diffs: Vec::new(),
+                        // An approved command's file changes (`put_command_changes`): the turn's
+                        // «Done» card lists them and its rollback restores them.
+                        diffs: self.command_changes.remove(id).unwrap_or_default(),
                         structured: exit_code.map(|code| json!({ "exitCode": code })),
                     }),
                     task: None,
@@ -973,7 +1044,8 @@ impl CodexTranslator {
                     .as_str()
                     .or_else(|| item["failure"].as_str())
                     .map(str::to_string);
-                let images = extract_generated_images(item);
+                let images =
+                    extract_generated_images(item, self.generated_image_file(item, thread_id));
                 let failed = status_str == "failed" || failure_msg.is_some();
                 let state = match status_str {
                     "interrupted" | "cancelled" => ToolState::Interrupted,
@@ -2020,7 +2092,10 @@ fn build_image_generation_call(item: &Value, last_user_prompt: &str) -> ToolCall
     }
 }
 
-fn extract_generated_images(item: &Value) -> Vec<ImageAttachment> {
+/// The generated image's bytes: inline base64, else the file Codex saved (`savedPath`), else the
+/// file it keeps in its images folder (`stored`) — the one way to the picture when the item names
+/// only a remote `fileId`.
+fn extract_generated_images(item: &Value, stored: Option<PathBuf>) -> Vec<ImageAttachment> {
     if let Some(raw) = item["result"]
         .as_str()
         .map(str::trim)
@@ -2029,20 +2104,27 @@ fn extract_generated_images(item: &Value) -> Vec<ImageAttachment> {
     {
         return vec![attachment];
     }
-    if let Some(path) = item["savedPath"]
+    let saved = item["savedPath"]
         .as_str()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        && let Ok(meta) = std::fs::metadata(path)
-        && meta.is_file()
-        && meta.len() > 0
-        && meta.len() <= MAX_SAVED_IMAGE_BYTES
-        && let Ok(data) = std::fs::read(path)
-    {
-        let media_type = sniff_image_media_type(&data).to_string();
-        return vec![ImageAttachment { media_type, data }];
+        .map(PathBuf::from);
+    saved
+        .into_iter()
+        .chain(stored)
+        .find_map(|path| read_saved_image(&path))
+        .into_iter()
+        .collect()
+}
+
+fn read_saved_image(path: &Path) -> Option<ImageAttachment> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_SAVED_IMAGE_BYTES {
+        return None;
     }
-    Vec::new()
+    let data = std::fs::read(path).ok()?;
+    let media_type = sniff_image_media_type(&data).to_string();
+    Some(ImageAttachment { media_type, data })
 }
 
 fn decode_image_payload(raw: &str) -> Option<ImageAttachment> {
@@ -2239,12 +2321,17 @@ fn display_command(command: &str) -> String {
     command.to_string()
 }
 
+/// The status line's name for a running command: its first line (a script names its first
+/// statement, "…" marks the rest) — the status row has room for one line.
 fn command_activity_label(command: &str) -> String {
-    let trimmed = command.trim();
-    if trimmed.is_empty() {
-        "Command".into()
-    } else {
-        truncate_chars(trimmed, 48)
+    let mut lines = command
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty());
+    match (lines.next(), lines.next()) {
+        (None, _) => "Command".into(),
+        (Some(first), None) => truncate_chars(first, 48),
+        (Some(first), Some(_)) => format!("{}…", truncate_chars(first, 48).trim_end_matches('…')),
     }
 }
 
@@ -2296,6 +2383,21 @@ fn parse_retry_counts(text: &str) -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_running_script_is_named_by_its_first_line() {
+        assert_eq!(
+            command_activity_label("ls\ncat counter.txt\ngit status --short"),
+            "ls…"
+        );
+        assert_eq!(command_activity_label("\n  cargo test  \n"), "cargo test");
+        assert_eq!(command_activity_label("   "), "Command");
+        let long = "x".repeat(60);
+        assert_eq!(
+            command_activity_label(&format!("{long}\npwd")),
+            format!("{}…", "x".repeat(48))
+        );
+    }
 
     #[test]
     fn imagegen_skill_read_is_a_skill_step() {
@@ -2609,6 +2711,73 @@ mod tests {
             .tool("00000000-0000-4000-8000-000000000005")
             .unwrap();
         assert_eq!(wait.state, ToolState::Done);
+    }
+
+    #[test]
+    fn a_file_id_image_shows_the_picture_codex_stored_for_the_thread() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join("generated_images").join("t1");
+        std::fs::create_dir_all(&folder).unwrap();
+        let png = b"\x89PNG\r\n\x1a\nrest-of-a-png".to_vec();
+        std::fs::write(folder.join("exec-1.png"), &png).unwrap();
+
+        let mut tr = CodexTranslator::new();
+        tr.set_codex_home(Some(home.path().to_path_buf()));
+        tr.translate_notification("thread/started", &json!({"thread": {"id": "t1"}}));
+        let item = json!({
+            "type": "imageGeneration",
+            "id": "exec-1",
+            "status": "completed",
+            "result": "",
+            "fileId": "file-remote-1",
+            "revisedPrompt": "A paper boat"
+        });
+        let events =
+            tr.translate_notification("item/completed", &json!({"threadId": "t1", "item": item}));
+        let result = events
+            .iter()
+            .find_map(|event| match event {
+                AgentEvent::ToolUpdate {
+                    result: Some(result),
+                    ..
+                } => Some(result.clone()),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(result.images.len(), 1);
+        assert_eq!(result.images[0].data, png);
+        assert_eq!(result.text, "A paper boat");
+
+        // An id that would lead out of the images folder is never followed.
+        assert!(
+            tr.generated_image_file(&json!({"id": "../../secret"}), Some("t1"))
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_reasoning_item_without_summary_marks_the_turn_as_thinking() {
+        let mut tr = CodexTranslator::new();
+        tr.translate_notification("thread/started", &json!({"thread": {"id": "t1"}}));
+        let started = tr.translate_notification(
+            "item/started",
+            &json!({
+                "threadId": "t1",
+                "item": {"type": "reasoning", "id": "rs_1", "summary": [], "content": []}
+            }),
+        );
+        assert_eq!(
+            started,
+            vec![AgentEvent::Working(Activity::Thinking { tokens: 0 })]
+        );
+        let completed = tr.translate_notification(
+            "item/completed",
+            &json!({
+                "threadId": "t1",
+                "item": {"type": "reasoning", "id": "rs_1", "summary": [], "content": []}
+            }),
+        );
+        assert!(completed.is_empty());
     }
 
     #[test]

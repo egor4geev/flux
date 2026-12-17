@@ -1304,9 +1304,10 @@ impl FlowsModel {
                     cwd: cwd.clone(),
                     session_id: resume_session_id.clone(),
                     resume: resume_session_id.is_some(),
-                    // Agents with native ephemeral mode (Claude) never write to disk; agents that
-                    // only persist on disk (Gemini) run normally and get wiped via `delete_session`
-                    // as soon as the private step finishes (`cleanup_private_session`).
+                    // Agents with native ephemeral mode (Claude, ChatGPT) never write to disk;
+                    // agents that only persist on disk (Gemini) run normally and get wiped via
+                    // `delete_session` as soon as the private step finishes
+                    // (`cleanup_private_session`).
                     ephemeral: request.private && factory.supports_ephemeral_sessions(),
                     model: step.model,
                     effort: step.effort,

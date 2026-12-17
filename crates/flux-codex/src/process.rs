@@ -10,7 +10,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -22,6 +22,23 @@ use crate::cli::{apply_proxy_env, is_proxy_key};
 
 /// Maximum stderr lines retained for exit diagnostics.
 const MAX_STDERR_LINES: usize = 64;
+
+/// The app-servers this Flux runs, to end with it ([`end_all`]).
+static LIVE: Mutex<Vec<Weak<AppServerProcess>>> = Mutex::new(Vec::new());
+
+/// Ends every app-server still running, with whatever each started (Flux is quitting). Without it
+/// they'd close on their own once Flux's end of the pipe goes — but the processes they started in
+/// the meantime (the plugin catalog's `git fetch`) would outlive them, and macOS keeps an app "open"
+/// while a process it started runs.
+pub fn end_all() {
+    let live: Vec<Arc<AppServerProcess>> = lock(&LIVE)
+        .drain(..)
+        .filter_map(|process| process.upgrade())
+        .collect();
+    for process in live {
+        process.kill();
+    }
+}
 
 /// A JSON-RPC error object returned by `codex app-server`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,8 +130,9 @@ impl AppServerProcess {
         }
         flux_platform::process::Background::background(&mut command);
 
-        let mut child = command
-            .spawn()
+        // A process group of its own: closing the session ends what the app-server started too
+        // (`git` of its plugin catalog sync runs in its group and would outlive it).
+        let mut child = flux_platform::process::spawn_process_group(&mut command)
             .map_err(|err| AgentError::Other(format!("{}: {err}", options.program.display())))?;
         let pid = child.id();
         let stdin = child
@@ -203,6 +221,11 @@ impl AppServerProcess {
                 .map_err(AgentError::Io)?;
         }
 
+        {
+            let mut live = lock(&LIVE);
+            live.retain(|process| process.strong_count() > 0);
+            live.push(Arc::downgrade(&process));
+        }
         Ok((process, events_rx))
     }
 
@@ -323,6 +346,9 @@ impl AppServerProcess {
             match guard.as_mut() {
                 Some(child) => match child.try_wait() {
                     Ok(Some(_)) => {
+                        // It ended by itself; what it started in its group goes too.
+                        #[cfg(unix)]
+                        let _ = flux_platform::process::kill_process_group(child);
                         *guard = None;
                         break;
                     }
@@ -331,7 +357,7 @@ impl AppServerProcess {
                         thread::sleep(Duration::from_millis(20));
                     }
                     _ => {
-                        let _ = child.kill();
+                        let _ = flux_platform::process::kill_process_group(child);
                         let _ = child.wait();
                         *guard = None;
                         break;
@@ -348,7 +374,7 @@ impl AppServerProcess {
     pub fn kill(&self) {
         self.closed.store(true, Ordering::SeqCst);
         if let Some(mut child) = lock(&self.child).take() {
-            let _ = child.kill();
+            let _ = flux_platform::process::kill_process_group(&mut child);
             let _ = child.wait();
         }
         lock(&self.stdin).take();
@@ -358,8 +384,12 @@ impl AppServerProcess {
         loop {
             {
                 let mut guard = lock(&self.child);
-                match guard.as_mut()?.try_wait() {
+                let child = guard.as_mut()?;
+                match child.try_wait() {
                     Ok(Some(status)) => {
+                        // Exited or crashed: nothing it started in its group may stay behind.
+                        #[cfg(unix)]
+                        let _ = flux_platform::process::kill_process_group(child);
                         *guard = None;
                         return status.code();
                     }
@@ -484,6 +514,70 @@ pub(crate) fn safe_cwd(cwd: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An app-server stand-in that starts a long child in its group (as Codex starts `git fetch`),
+    /// writes the child's pid and waits on stdin.
+    #[cfg(unix)]
+    fn spawn_with_grandchild(dir: &Path) -> (Arc<AppServerProcess>, u32) {
+        let pid_file = dir.join("child.pid");
+        let script = format!(
+            "sleep 30 & echo $! > '{}'; cat >/dev/null",
+            pid_file.display()
+        );
+        let (process, _events) = AppServerProcess::spawn(&SpawnOptions {
+            program: PathBuf::from("/bin/sh"),
+            args: vec!["-c".into(), script],
+            cwd: dir.to_path_buf(),
+            proxy: ProxyConfig::default(),
+            extra_env: Vec::new(),
+        })
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let child = loop {
+            if let Some(pid) = std::fs::read_to_string(&pid_file)
+                .ok()
+                .and_then(|text| text.trim().parse::<u32>().ok())
+            {
+                break pid;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the stand-in didn't start its child"
+            );
+            thread::sleep(Duration::from_millis(20));
+        };
+        (process, child)
+    }
+
+    #[cfg(unix)]
+    fn gone_within(pid: u32, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        while flux_platform::process::alive(pid) {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        true
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn closing_ends_what_the_app_server_started_in_its_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let (process, grandchild) = spawn_with_grandchild(dir.path());
+        process.close();
+        assert!(gone_within(grandchild, Duration::from_secs(3)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ending_all_on_quit_kills_every_live_app_server_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_process, grandchild) = spawn_with_grandchild(dir.path());
+        end_all();
+        assert!(gone_within(grandchild, Duration::from_secs(3)));
+    }
 
     #[test]
     fn non_utf8_line_does_not_abort_reader() {

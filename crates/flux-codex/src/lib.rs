@@ -6,11 +6,15 @@
 pub mod cli;
 pub mod diff;
 pub mod factory;
+pub mod private;
 pub mod process;
 pub mod protocol;
 pub mod translate;
+pub mod worktree;
 
 pub use cli::{CODEX_PATH_ENV, CodexCli};
 pub use factory::{CHATGPT_AGENT_ID, CodexFactory};
-pub use process::{AppServerProcess, ProcessEvent, RpcError, SpawnOptions};
+pub use process::{
+    AppServerProcess, ProcessEvent, RpcError, SpawnOptions, end_all as end_all_processes,
+};
 pub use translate::{CodexTranslator, RequestAction};

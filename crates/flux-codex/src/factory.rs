@@ -27,6 +27,9 @@ use serde_json::{Value, json};
 
 use crate::cli::{CodexCli, install_commands, proxy_env_pairs};
 use crate::diff::history_file_diffs;
+use crate::private::{
+    PrivateSession, apply_thread_config, sweep_leftovers_in, sweep_leftovers_once,
+};
 use crate::process::{AppServerProcess, ProcessEvent, RpcError, SpawnOptions, lock, safe_cwd};
 use crate::protocol::{
     AccountInfo, ThreadConfigParams, account_read_params, codex_default_efforts,
@@ -58,6 +61,9 @@ pub struct CodexFactory {
     /// Optional explicit MCP bridge command override `(program, prefix_args)` used by tests;
     /// `None` uses `std::env::current_exe()` (`flux --mcp-bridge <endpoint>`).
     mcp_bridge_override: Option<(String, Vec<String>)>,
+    /// Parent of hidden sessions' private directories; `None` uses
+    /// [`crate::private::private_root`] (tests pass a temporary one).
+    private_root: Option<PathBuf>,
 }
 
 impl Default for CodexFactory {
@@ -160,6 +166,7 @@ impl CodexFactory {
                 },
             ],
             mcp_bridge_override: None,
+            private_root: None,
         }
     }
 
@@ -168,6 +175,26 @@ impl CodexFactory {
     pub fn with_mcp_bridge(mut self, program: impl Into<String>, prefix_args: Vec<String>) -> Self {
         self.mcp_bridge_override = Some((program.into(), prefix_args));
         self
+    }
+
+    /// Keeps hidden sessions' private directories under `root` (used by tests).
+    pub fn with_private_root(mut self, root: impl Into<PathBuf>) -> Self {
+        self.private_root = Some(root.into());
+        self
+    }
+
+    /// Creates a hidden session's private directory, sweeping crashed sessions' leftovers first.
+    fn create_private_session(&self) -> std::io::Result<PrivateSession> {
+        match &self.private_root {
+            Some(root) => {
+                sweep_leftovers_in(root);
+                PrivateSession::create_in(root)
+            }
+            None => {
+                sweep_leftovers_once();
+                PrivateSession::create()
+            }
+        }
     }
 
     fn app_server_args(
@@ -213,19 +240,22 @@ impl AgentFactory for CodexFactory {
         codex_default_efforts()
     }
 
-    /// Hidden/private chats stay disabled for ChatGPT until image generation blocking, disk
-    /// storage, logs, and crash cleanup are verified (ADR-046).
+    /// Hidden chats run an ephemeral thread in an app-server whose databases and logs live in a
+    /// private per-session directory, with memories, shell snapshots and image generation off
+    /// (ADR-046, [`crate::private`]).
     fn supports_ephemeral_sessions(&self) -> bool {
-        false
+        true
     }
 
-    /// Hidden/private automations stay disabled for ChatGPT until disk artifacts are verified
-    /// (ADR-046).
+    /// Private automation steps run as ephemeral sessions (see
+    /// [`Self::supports_ephemeral_sessions`]); nothing of them stays on disk (ADR-046).
     fn supports_private_sessions(&self) -> bool {
-        false
+        true
     }
 
     fn probe(&self, settings: &AgentSettings) -> AgentStatus {
+        // Leftovers of hidden sessions from a Flux or Codex that died mid-turn.
+        sweep_leftovers_once();
         let Some(cli) = CodexCli::locate(settings.executable.as_deref()) else {
             return AgentStatus::Missing;
         };
@@ -391,14 +421,20 @@ impl AgentFactory for CodexFactory {
         ),
         AgentError,
     > {
-        // ADR-046: ephemeral Codex threads still write generated PNGs to disk, so private
-        // ephemeral sessions are refused until verified.
-        if options.ephemeral {
-            return Err(AgentError::Unsupported("ephemeral_sessions"));
-        }
         let cli = CodexCli::locate(options.settings.executable.as_deref())
             .ok_or(AgentError::NotInstalled)?;
-        let args = self.app_server_args(&options.settings, options.strip_user_extra_args);
+        let mut args = self.app_server_args(&options.settings, options.strip_user_extra_args);
+        let mut extra_env = options.extra_env.clone();
+        // ADR-046: a hidden session keeps its databases and logs in a private directory that
+        // goes away with it; Flux's own overrides come last so they win over the user's.
+        let private = if options.ephemeral {
+            let private = self.create_private_session().map_err(AgentError::Io)?;
+            args.extend(private.app_server_args());
+            extra_env.extend(private.env());
+            Some(Arc::new(private))
+        } else {
+            None
+        };
 
         let (events_tx, events_rx) = async_mpsc::unbounded();
 
@@ -419,7 +455,7 @@ impl AgentFactory for CodexFactory {
             args,
             cwd: safe_cwd(&options.cwd),
             proxy: options.settings.proxy.clone(),
-            extra_env: options.extra_env.clone(),
+            extra_env,
         };
         let (process, proc_events) = AppServerProcess::spawn(&spawn)?;
 
@@ -466,6 +502,7 @@ impl AgentFactory for CodexFactory {
             state: state.clone(),
             bridge: bridge.clone(),
             events_tx: events_tx.clone(),
+            private: private.clone(),
         };
 
         // Background handshake (`initialize` -> `initialized` -> `account/read` -> `model/list` +
@@ -475,11 +512,14 @@ impl AgentFactory for CodexFactory {
             let state = state.clone();
             let events_tx = events_tx.clone();
             let cwd = options.cwd.clone();
+            // An ephemeral thread is never saved, so a hidden session always starts a new one.
             let resume_id = options
                 .resume
                 .then_some(options.session_id.clone())
-                .flatten();
+                .flatten()
+                .filter(|_| private.is_none());
             let developer_instructions = options.system_prompt_append.clone();
+            let private = private.clone();
             thread::Builder::new()
                 .name("codex-init".into())
                 .spawn(move || {
@@ -491,6 +531,7 @@ impl AgentFactory for CodexFactory {
                         resume_id.as_deref(),
                         developer_instructions.as_deref(),
                         mcp_entry.as_ref(),
+                        private.as_deref(),
                     );
                 })
                 .map_err(AgentError::Io)?;
@@ -502,6 +543,7 @@ impl AgentFactory for CodexFactory {
             let state = state.clone();
             let events_tx = events_tx.clone();
             let bridge = bridge.clone();
+            let private = private.clone();
             thread::Builder::new()
                 .name("codex-events".into())
                 .spawn(move || {
@@ -509,6 +551,15 @@ impl AgentFactory for CodexFactory {
                     while let Some(event) = block_on(proc_events.next()) {
                         match event {
                             ProcessEvent::Notification { method, params } => {
+                                // An approved command ended: compare the project with the state
+                                // recorded before it ran (off the lock).
+                                let snapshot = (method == "item/completed")
+                                    .then(|| lock(&state).translator.take_command_snapshot(&params))
+                                    .flatten();
+                                if let Some((item, snapshot)) = snapshot {
+                                    let changes = snapshot.changes();
+                                    lock(&state).translator.put_command_changes(item, changes);
+                                }
                                 let mapped = {
                                     let mut guard = lock(&state);
                                     let mapped =
@@ -521,6 +572,9 @@ impl AgentFactory for CodexFactory {
                                     }
                                     mapped
                                 };
+                                if let Some(private) = &private {
+                                    private.discard_generated_image(&method, &params);
+                                }
                                 let turn_done = mapped
                                     .iter()
                                     .any(|ev| matches!(ev, AgentEvent::TurnFinished(_)));
@@ -544,6 +598,9 @@ impl AgentFactory for CodexFactory {
                             ProcessEvent::Exited { code, stderr } => {
                                 if let Some(ref b) = bridge {
                                     b.stop();
+                                }
+                                if let Some(private) = &private {
+                                    private.remove();
                                 }
                                 let _ =
                                     events_tx.unbounded_send(AgentEvent::Exited { code, stderr });
@@ -628,7 +685,7 @@ impl AgentFactory for CodexFactory {
         };
         let (process, _events) = AppServerProcess::spawn(&spawn)?;
         let res = (|| -> Result<Session, AgentError> {
-            run_initialize(&process)?;
+            let init = run_initialize(&process)?;
 
             // Read thread metadata without full-history hydration (avoids deprecation notices,
             // `PROTOCOL.md`).
@@ -707,6 +764,7 @@ impl AgentFactory for CodexFactory {
             ));
             translator.set_cwd(session.info.cwd.clone());
             translator.set_main_thread_id(session_id);
+            translator.set_codex_home(init.codex_home);
             for (turn, items) in turns {
                 for item in items {
                     for ev in translator.translate_history_item(&item) {
@@ -1108,6 +1166,8 @@ struct CodexConnection {
     state: Arc<Mutex<ConnectionState>>,
     bridge: Option<Arc<McpBridgeServer>>,
     events_tx: async_mpsc::UnboundedSender<AgentEvent>,
+    /// A hidden session's private state directory, removed once the app-server is gone.
+    private: Option<Arc<PrivateSession>>,
 }
 
 impl AgentConnection for CodexConnection {
@@ -1332,6 +1392,9 @@ impl AgentConnection for CodexConnection {
             bridge.stop();
         }
         self.process.close();
+        if let Some(private) = &self.private {
+            private.remove();
+        }
     }
 
     fn kill(&self) {
@@ -1339,6 +1402,9 @@ impl AgentConnection for CodexConnection {
             bridge.stop();
         }
         self.process.kill();
+        if let Some(private) = &self.private {
+            private.remove();
+        }
     }
 }
 
@@ -1398,6 +1464,7 @@ fn fetch_skills(process: &AppServerProcess, cwd: &Path) -> Vec<SlashCommand> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_handshake(
     process: &Arc<AppServerProcess>,
     state: &Arc<Mutex<ConnectionState>>,
@@ -1406,11 +1473,18 @@ fn run_handshake(
     resume_id: Option<&str>,
     developer_instructions: Option<&str>,
     mcp_server: Option<&McpServerEntry>,
+    private: Option<&PrivateSession>,
 ) {
     let init = match run_initialize(process) {
         Ok(init) => init,
         Err(err) => return fail_handshake(state, events_tx, err.to_string()),
     };
+    lock(state)
+        .translator
+        .set_codex_home(init.codex_home.clone());
+    if let Some(private) = private {
+        private.record_codex_home(init.codex_home.as_deref());
+    }
 
     let account: AccountInfo =
         match process.request_sync("account/read", account_read_params(false), RPC_TIMEOUT) {
@@ -1443,7 +1517,7 @@ fn run_handshake(
     let (sandbox, approval_policy) = policy.effective_sandbox_and_approval(&active_mode);
     let thread_cfg = ThreadConfigParams {
         cwd,
-        ephemeral: false,
+        ephemeral: private.is_some(),
         model: desired_model.as_deref(),
         sandbox,
         approval_policy,
@@ -1459,11 +1533,13 @@ fn run_handshake(
             thread_resume_params(id, &thread_cfg),
             RPC_TIMEOUT,
         ),
-        None => process.request_sync(
-            "thread/start",
-            thread_start_params(&thread_cfg),
-            RPC_TIMEOUT,
-        ),
+        None => {
+            let mut params = thread_start_params(&thread_cfg);
+            if private.is_some() {
+                apply_thread_config(&mut params);
+            }
+            process.request_sync("thread/start", params, RPC_TIMEOUT)
+        }
     };
 
     let meta = match thread_res {
@@ -1477,6 +1553,9 @@ fn run_handshake(
     }
 
     let thread_id = meta.thread_id.clone();
+    if let Some(private) = private {
+        private.record_thread(&thread_id);
+    }
     let current_model = desired_model.or(meta.model).or(default_model);
     let current_effort = desired_effort.or(meta.effort);
     {
@@ -1738,7 +1817,23 @@ fn handle_server_request(
         let _ = process.respond_error(&id, -32601, &format!("Unsupported method: {method}"));
         return;
     }
-    let action = lock(state).translator.translate_request(id, method, params);
+    // An approved command runs outside the sandbox, where Codex reports no file changes: the
+    // project's state is recorded before it can run, so the turn knows what it changed. Taken off
+    // the lock — git may take a moment.
+    let snapshot = (method == "item/commandExecution/requestApproval"
+        && !lock(state).translator.auto_approves_commands())
+    .then(|| params["cwd"].as_str().filter(|cwd| !cwd.is_empty()))
+    .flatten()
+    .and_then(|cwd| crate::worktree::Snapshot::take(Path::new(cwd)));
+    let action = {
+        let mut guard = lock(state);
+        if let (Some(snapshot), Some(item)) = (snapshot, params["itemId"].as_str()) {
+            guard
+                .translator
+                .keep_command_snapshot(item.to_string(), snapshot);
+        }
+        guard.translator.translate_request(id, method, params)
+    };
     match action {
         RequestAction::AutoRespond { rpc_id, result } => {
             let _ = process.respond(&rpc_id, result);
@@ -1808,19 +1903,10 @@ mod tests {
     }
 
     #[test]
-    fn ephemeral_private_sessions_are_unsupported_and_refused() {
+    fn hidden_sessions_are_supported_for_chats_and_private_steps() {
         let factory = CodexFactory::new();
-        assert!(!factory.supports_ephemeral_sessions());
-        assert!(!factory.supports_private_sessions());
-        let opts = SessionStartOptions {
-            ephemeral: true,
-            ..SessionStartOptions::default()
-        };
-        let err = match factory.start_session(opts) {
-            Ok(_) => panic!("expected ephemeral session to be rejected"),
-            Err(err) => err,
-        };
-        assert!(matches!(err, AgentError::Unsupported(_)));
+        assert!(factory.supports_ephemeral_sessions());
+        assert!(factory.supports_private_sessions());
     }
 
     #[test]
