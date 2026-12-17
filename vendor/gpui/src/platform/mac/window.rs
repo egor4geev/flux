@@ -424,6 +424,10 @@ struct MacWindowState {
     select_previous_tab_callback: Option<Box<dyn FnMut()>>,
     toggle_tab_bar_callback: Option<Box<dyn FnMut()>>,
     activated_least_once: bool,
+    /// Flux patch (title bar double click): the last mouse press was in the system title bar strip
+    /// (`MacWindowState::in_titlebar_strip`), taken when it came — before AppKit could resize the
+    /// window for it.
+    mouse_down_in_titlebar_strip: bool,
 }
 
 impl MacWindowState {
@@ -563,6 +567,14 @@ impl MacWindowState {
             let content_layout_rect: CGRect = msg_send![self.native_window, contentLayoutRect];
             px((frame.size.height - content_layout_rect.size.height) as f32)
         }
+    }
+
+    /// Flux patch (title bar double click): whether a point of the window (AppKit's window
+    /// coordinates, from its bottom left corner) is in the system title bar strip, above the
+    /// content layout rect.
+    fn in_titlebar_strip(&self, location: NSPoint) -> bool {
+        let frame = unsafe { NSWindow::frame(self.native_window) };
+        px((frame.size.height - location.y) as f32) <= self.titlebar_height()
     }
 
     fn window_bounds(&self) -> WindowBounds {
@@ -736,6 +748,7 @@ impl MacWindow {
                 select_previous_tab_callback: None,
                 toggle_tab_bar_callback: None,
                 activated_least_once: false,
+                mouse_down_in_titlebar_strip: false,
             })));
 
             (*native_window).set_ivar(
@@ -1523,6 +1536,12 @@ impl PlatformWindow for MacWindow {
     fn titlebar_double_click(&self) {
         let this = self.0.lock();
         let window = this.native_window;
+        // Flux patch (title bar double click): AppKit has zoomed, filled or minimized the window by
+        // this click itself (`appkit_handles_titlebar_double_click`) — doing it again here toggled
+        // the window back.
+        if this.mouse_down_in_titlebar_strip && appkit_handles_titlebar_double_click() {
+            return;
+        }
         this.executor
             .spawn(async move {
                 unsafe {
@@ -1864,6 +1883,11 @@ extern "C" fn handle_view_event(this: &Object, _: Sel, native_event: id) {
 
         match &event {
             PlatformInput::MouseDown(_) => {
+                // Flux patch (title bar double click): where the press is, in the window as it is
+                // now. A double click's release comes after AppKit may have resized the window for
+                // it, at a position taken from the old frame.
+                lock.mouse_down_in_titlebar_strip =
+                    lock.in_titlebar_strip(unsafe { native_event.locationInWindow() });
                 drop(lock);
                 unsafe {
                     let input_context: id = msg_send![this, inputContext];
@@ -1977,6 +2001,15 @@ extern "C" fn window_will_exit_fullscreen(this: &Object, _: Sel, _: id) {
 
 pub(crate) fn is_macos_version_at_least(version: NSOperatingSystemVersion) -> bool {
     unsafe { NSProcessInfo::processInfo(nil).isOperatingSystemAtLeastVersion(version) }
+}
+
+/// Flux patch (title bar double click): since macOS 27 the window frame's click recognizers act on
+/// a double click in the system title bar strip by the system setting — zoom, fill, minimize or
+/// nothing — even over the content view, which still gets both clicks, the release after AppKit
+/// has acted. Below the strip (an app's title bar taller than the system's) and on older macOS only
+/// the view gets the click.
+fn appkit_handles_titlebar_double_click() -> bool {
+    is_macos_version_at_least(NSOperatingSystemVersion::new(27, 0, 0))
 }
 
 extern "C" fn window_did_move(this: &Object, _: Sel, _: id) {

@@ -330,6 +330,23 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
   - `FLUX_LOG=gpui::platform::mac::metal_renderer=debug`: a line for every atlas made, with its
     size, the batch's and the frame's. Tests: `path_atlas_tests` (`cargo test --lib --features
     test-support,runtime_shaders path_atlas` from `vendor/gpui`).
+- **Title bar double click** (2026-12-17, macOS 27, `src/platform/mac/window.rs`): since macOS 27
+  the window frame's own click recognizers act on a double click in the system title bar strip
+  (the top 32 pt) by the system setting — zoom, fill, minimize or nothing — even over gpui's view,
+  which still gets both clicks. AppKit acts on the second release, then hands it to the view, at
+  the position it had in the old frame. Where that position still fell on Flux's title bar (40 pt
+  tall), `titlebar_double_click` zoomed the window a second time: a window filling the screen,
+  double-clicked 20–32 pt below its top, jerked 20 pt smaller and back.
+  - Every mouse press records whether it was in the strip (`mouse_down_in_titlebar_strip`, by
+    `in_titlebar_strip`: above the window's `contentLayoutRect`), before AppKit can resize the
+    window. `titlebar_double_click` does nothing on macOS 27 and later when the press was there
+    (`appkit_handles_titlebar_double_click`). Below the strip and on older macOS gpui acts as
+    before; the system's «Fill» in the strip is now the real one (gpui used `zoom:` for it).
+  - Found with a probe app (`playground/titlebar-double-click` in the flux-dev folder): the stack is
+    `NSWindow sendEvent:` → the frame's gesture recognizers →
+    `-[NSTitledFrame _handlePossibleDoubleClickWithModifiers:]` → the zoom button → `zoom:`. Checked
+    in Flux itself with the same folder's `inject.m` (a double click posted into a scratch Flux,
+    every `zoom:` counted with its caller).
 
 ## Moving to a newer gpui
 
@@ -355,8 +372,11 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
    Flux still pastes as text elsewhere. A pinch over a picture, in its tab and in the popup, at
    100 % and 125 %, zooms around the fingers (on Windows with a precision touchpad too). In a
    FluxGram chat a round video message plays as a circle with smooth edges and a video's corners
-   are rounded, at 100 % and 125 %. A chat with animated stickers playing for minutes: the
-   stickers, avatars and pictures stay right, nothing flickers, and Flux's memory in Activity
+   are rounded, at 100 % and 125 %. On macOS 27, a double click on the title bar — near its top
+   and at its bottom edge — zooms the window once, from a screen-filling and from a smaller
+   window (and fills, minimizes or does nothing by the system setting). A chat with animated
+   stickers playing for minutes: the stickers, avatars and pictures stay right, nothing flickers,
+   and Flux's memory in Activity
    Monitor stays flat. Paths look as before: the git gutter's wedges, the git graph, the diff's
    connectors, an agent composer's context ring and an Automations canvas's edges with their
    gradients, also after resizing the window and scrolling them to its edges.
