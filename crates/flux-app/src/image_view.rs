@@ -361,6 +361,16 @@ impl ImageView {
         &self.source
     }
 
+    /// The picture drawn and the one a reload replaced, fading out (the memory report).
+    pub(crate) fn count_images(&self, tally: &mut crate::image_memory::Tally) {
+        if let Some(image) = self.current_image() {
+            tally.image(&image);
+        }
+        if let Some(previous) = &self.previous {
+            tally.image(previous);
+        }
+    }
+
     pub fn path(&self) -> Option<&Path> {
         match &self.source {
             ImageSource::File(path) => Some(path),

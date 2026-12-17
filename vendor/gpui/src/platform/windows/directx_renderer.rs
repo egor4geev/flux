@@ -45,6 +45,8 @@ pub(crate) struct DirectXRenderer {
     pipelines: DirectXRenderPipelines,
     direct_composition: Option<DirectComposition>,
     font_info: &'static FontInfo,
+    /// Flux patch (memory report): the frames presented since the window opened.
+    frames_presented: u64,
 }
 
 /// Direct3D objects
@@ -164,6 +166,7 @@ impl DirectXRenderer {
             pipelines,
             direct_composition,
             font_info: Self::get_font_info(),
+            frames_presented: 0,
         })
     }
 
@@ -312,7 +315,56 @@ impl DirectXRenderer {
                     scene.polychrome_sprites.len(),
                     scene.surfaces.len(),))?;
         }
-        self.present()
+        self.present()?;
+        // Flux patch (memory report).
+        self.frames_presented += 1;
+        Ok(())
+    }
+
+    /// Flux patch (memory report): the swap chain's buffers, the path textures (the size of the
+    /// window, the multisampled one with [`PATH_MULTISAMPLE_COUNT`] samples a pixel), the atlas's
+    /// textures and the pipelines' instance buffers, as their sizes and formats say. Direct3D 11
+    /// doesn't tell what it allocated in all: the process's video memory is DXGI's
+    /// `QueryVideoMemoryInfo`, which Flux reads itself.
+    pub(crate) fn graphics_memory(&self) -> GraphicsMemory {
+        let (width, height) = (self.resources.width, self.resources.height);
+        // `RENDER_TARGET_FORMAT`: four bytes a pixel.
+        let frame = u64::from(width) * u64::from(height) * 4;
+        let texture = |purpose, bytes| GraphicsTexture {
+            purpose,
+            width,
+            height,
+            bytes,
+        };
+        let mut textures: Vec<GraphicsTexture> = (0..BUFFER_COUNT)
+            .map(|_| texture(GraphicsPurpose::Frame, frame))
+            .collect();
+        textures.push(texture(GraphicsPurpose::PathAtlas, frame));
+        textures.push(texture(
+            GraphicsPurpose::PathAtlasMultisample,
+            frame * u64::from(PATH_MULTISAMPLE_COUNT),
+        ));
+        textures.extend(self.atlas.memory());
+        let pipelines = &self.pipelines;
+        let instances = pipelines.shadow_pipeline.buffer_bytes()
+            + pipelines.quad_pipeline.buffer_bytes()
+            + pipelines.path_rasterization_pipeline.buffer_bytes()
+            + pipelines.path_sprite_pipeline.buffer_bytes()
+            + pipelines.underline_pipeline.buffer_bytes()
+            + pipelines.mono_sprites.buffer_bytes()
+            + pipelines.poly_sprites.buffer_bytes();
+        textures.push(GraphicsTexture {
+            purpose: GraphicsPurpose::InstanceBuffer,
+            width: 0,
+            height: 0,
+            bytes: instances,
+        });
+        GraphicsMemory {
+            textures,
+            shared: Vec::new(),
+            frames_presented: self.frames_presented,
+            device_allocated: None,
+        }
     }
 
     pub(crate) fn resize(&mut self, new_size: Size<DevicePixels>) -> Result<()> {
@@ -871,6 +923,11 @@ struct PipelineState<T> {
 }
 
 impl<T> PipelineState<T> {
+    /// Flux patch (memory report): what its instance buffer takes.
+    fn buffer_bytes(&self) -> u64 {
+        (self.buffer_size * std::mem::size_of::<T>()) as u64
+    }
+
     fn new(
         device: &ID3D11Device,
         label: &'static str,

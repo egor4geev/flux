@@ -394,6 +394,15 @@ impl TranscriptState {
         }
     }
 
+    /// Its decoded thumbnails (the memory report).
+    pub(crate) fn count_images(&self, tally: &mut crate::image_memory::Tally) {
+        for thumb in self.images.values() {
+            if let DecodedThumb::Ready { image, .. } = thumb {
+                tally.image(image);
+            }
+        }
+    }
+
     /// The end of the conversation is in view: new content scrolls in.
     pub fn at_bottom(&self) -> bool {
         self.list.logical_scroll_top().item_ix >= self.list.item_count()

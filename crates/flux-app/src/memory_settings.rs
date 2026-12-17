@@ -21,6 +21,7 @@ use gpui::{
 
 use crate::i18n::{tr, trf, trn};
 use crate::icons::{IconName, icon};
+use crate::image_memory::ImageCacheFacts;
 use crate::memory_report::{self, ChildGroup, GrammarLine, MemoryReport, OwnerKind};
 use crate::settings;
 use crate::theme::{self, Theme, UiColors};
@@ -256,8 +257,10 @@ impl Render for MemorySettingsPage {
                 .flex_col()
                 .gap_4()
                 .children(parts_card(report, ui))
+                .children(graphics_card(report, ui))
                 .child(programs_card(&report.children, ui))
                 .child(plugins_card(&report.plugins, ui))
+                .child(pictures_card(&report.facts.images, ui))
                 .child(grammars_card(report.stores, &report.grammars, ui))
                 .child(screens_card(report, ui))
         });
@@ -445,6 +448,116 @@ fn parts_card(report: &MemoryReport, ui: UiColors) -> Option<Div> {
     )
 }
 
+/// Each window's graphics — its frames, path textures and atlases —, the buffers the windows share
+/// and what Metal has allocated in all; `None` where the windows can't tell.
+fn graphics_card(report: &MemoryReport, ui: UiColors) -> Option<Div> {
+    let total = report.window_graphics()?;
+    let mut rows = Vec::new();
+    for (index, window) in report.facts.windows.iter().enumerate() {
+        let Some(graphics) = &window.graphics else {
+            continue;
+        };
+        let size = trf(
+            "{0}×{1} pt, scale {2}",
+            &[
+                &format!("{:.0}", window.width),
+                &format!("{:.0}", window.height),
+                &window.scale,
+            ],
+        );
+        rows.push(
+            row(trf("Window {0} · {1}", &[&(index + 1), &size])).child(value(
+                size_label(graphics.bytes(None)),
+                VALUE_WIDTH,
+                ui.foreground,
+            )),
+        );
+        for line in memory_report::graphics_lines(graphics) {
+            rows.push(
+                row(div()
+                    .pl_4()
+                    .flex()
+                    .gap_2()
+                    .child(memory_report::purpose_name(line.purpose))
+                    .child(
+                        div()
+                            .text_color(ui.dim)
+                            .child(memory_report::graphics_detail(&line)),
+                    ))
+                .text_color(ui.text_muted)
+                .child(value(
+                    size_label(line.bytes),
+                    VALUE_WIDTH,
+                    ui.text_muted,
+                )),
+            );
+        }
+    }
+    if total.shared > 0 {
+        rows.push(row(tr("Instance buffers of all windows")).child(value(
+            size_label(total.shared),
+            VALUE_WIDTH,
+            ui.foreground,
+        )));
+    }
+    if let Some(device) = total.device {
+        rows.push(
+            row(tr("Metal in all, with the system's own"))
+                .text_color(ui.text_muted)
+                .child(value(size_label(device), VALUE_WIDTH, ui.text_muted)),
+        );
+    }
+    Some(
+        card(ui)
+            .child(heading(
+                tr("Window Graphics"),
+                Some(size_label(total.total())),
+                ui,
+            ))
+            .children(rows)
+            .child(
+                div()
+                    .px_3()
+                    .pt_1()
+                    .pb_2()
+                    .text_size(px(theme::TEXT_SM))
+                    .text_color(ui.dim)
+                    .child(tr(
+                        "While a window draws frame after frame — an animation, scrolling, an agent at work — the graphics driver holds working memory of its own on top of this, and gives it back a few seconds after the last frame.",
+                    )),
+            ),
+    )
+}
+
+/// The decoded pictures, by the cache that holds them.
+fn pictures_card(images: &[ImageCacheFacts], ui: UiColors) -> Div {
+    let count: usize = images.iter().map(|cache| cache.images).sum();
+    let bytes: u64 = images.iter().map(|cache| cache.bytes).sum();
+    let summary = (!images.is_empty()).then(|| {
+        format!(
+            "{} · {}",
+            trn(count, "{n} picture", "{n} pictures"),
+            size_label(bytes)
+        )
+    });
+    let rows = images.iter().map(|cache| {
+        row(memory_report::image_cache_name(cache.cache))
+            .child(value(
+                trn(cache.images, "{n} picture", "{n} pictures"),
+                COUNT_WIDTH,
+                ui.dim,
+            ))
+            .child(value(size_label(cache.bytes), VALUE_WIDTH, ui.foreground))
+    });
+    card(ui)
+        .child(heading(tr("Decoded Pictures"), summary, ui))
+        .when(images.is_empty(), |card| {
+            card.child(empty(tr("No pictures are held decoded."), ui))
+        })
+        .children(rows)
+        .when(!images.is_empty(), |card| card.child(div().h(px(4.))))
+}
+
 /// The programs Flux started, by who started them, with their processes.
 fn programs_card(children: &[ChildGroup], ui: UiColors) -> Div {
     let processes: usize = children.iter().map(|group| group.processes).sum();
@@ -544,17 +657,14 @@ fn grammars_card(stores: usize, grammars: &[GrammarLine], ui: UiColors) -> Div {
         ],
     );
     let rows = grammars.iter().map(|line| {
-        row(div()
-            .font_family(theme::code_font())
-            .text_size(px(theme::TEXT_SM))
-            .child(line.language.clone()))
-        .child(value(line.tabs.to_string(), VALUE_WIDTH, ui.foreground))
-        .child(value(line.nodes.to_string(), COUNT_WIDTH, ui.foreground))
-        .child(value(
-            (line.documents + line.layers).to_string(),
-            VALUE_WIDTH,
-            ui.foreground,
-        ))
+        row(line.name.clone())
+            .child(value(line.tabs.to_string(), VALUE_WIDTH, ui.foreground))
+            .child(value(line.nodes.to_string(), COUNT_WIDTH, ui.foreground))
+            .child(value(
+                (line.documents + line.layers).to_string(),
+                VALUE_WIDTH,
+                ui.foreground,
+            ))
     });
     card(ui)
         .child(heading(tr("Grammars"), Some(summary), ui))

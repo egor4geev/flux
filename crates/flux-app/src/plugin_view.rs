@@ -420,6 +420,13 @@ impl PluginView {
         cx.notify();
     }
 
+    /// Its conversations (the memory report counts their media).
+    pub(crate) fn conversations(&self) -> impl Iterator<Item = &Entity<Conversation>> {
+        self.conversations
+            .values()
+            .map(|(conversation, _)| conversation)
+    }
+
     /// The plugin's changes of a `conversation` element of the view (API 0.5); dropped when the
     /// view has no such element (yet).
     pub fn update_conversation(

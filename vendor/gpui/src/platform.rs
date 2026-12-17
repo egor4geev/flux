@@ -469,6 +469,66 @@ pub(crate) struct RequestFrameOptions {
     pub(crate) force_render: bool,
 }
 
+/// Flux patch (memory report, 2026-12-17): what a window's renderer holds in the GPU's memory
+/// ([`Window::graphics_memory`]) — Flux's memory report shows it per window.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GraphicsMemory {
+    /// The window's own textures and buffers.
+    pub textures: Vec<GraphicsTexture>,
+    /// What every window shares (macOS's instance buffers): the same in each window's answer,
+    /// to be counted once.
+    pub shared: Vec<GraphicsTexture>,
+    /// The frames the window has presented since it opened.
+    pub frames_presented: u64,
+    /// What the GPU device has allocated for the whole process — every window, and what the
+    /// system's frameworks allocated with it (Metal's `currentAllocatedSize`). `None` where the
+    /// platform doesn't say.
+    pub device_allocated: Option<u64>,
+}
+
+impl GraphicsMemory {
+    /// The window's own textures' and buffers' bytes, of one purpose or all.
+    pub fn bytes(&self, purpose: Option<GraphicsPurpose>) -> u64 {
+        self.textures
+            .iter()
+            .filter(|texture| purpose.is_none_or(|purpose| texture.purpose == purpose))
+            .map(|texture| texture.bytes)
+            .sum()
+    }
+}
+
+/// Flux patch (memory report): a texture or a buffer of a window's renderer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GraphicsTexture {
+    /// What it is for.
+    pub purpose: GraphicsPurpose,
+    /// Its width in device pixels; 0 for a buffer.
+    pub width: u32,
+    /// Its height in device pixels; 0 for a buffer.
+    pub height: u32,
+    /// What it takes in memory, as the GPU allocated it; 0 when it takes none (a memoryless
+    /// multisampled texture lives in the GPU's tile memory).
+    pub bytes: u64,
+}
+
+/// Flux patch (memory report): what a renderer's texture or buffer is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GraphicsPurpose {
+    /// A frame the window draws and the system shows: a drawable of the `CAMetalLayer`, a buffer
+    /// of the swap chain.
+    Frame,
+    /// The texture paths are rasterized into before they are copied into the frame.
+    PathAtlas,
+    /// Its multisampled copy, which the paths are drawn into first.
+    PathAtlasMultisample,
+    /// Glyphs and monochrome icons, one channel.
+    MonochromeAtlas,
+    /// Pictures, emoji and colored glyphs.
+    PolychromeAtlas,
+    /// The vertices and instances of the primitives a frame draws.
+    InstanceBuffer,
+}
+
 pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn bounds(&self) -> Bounds<Pixels>;
     fn is_maximized(&self) -> bool;
@@ -514,6 +574,11 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     /// Flux patch (headless scenario screenshots): `scene` rendered offscreen, RGBA with
     /// premultiplied alpha, if the platform can.
     fn render_to_image(&self, _scene: &Scene) -> Option<image::RgbaImage> {
+        None
+    }
+    /// Flux patch (memory report): what the window's renderer holds in the GPU's memory, if the
+    /// platform can tell.
+    fn graphics_memory(&self) -> Option<GraphicsMemory> {
         None
     }
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;

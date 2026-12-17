@@ -88,6 +88,21 @@ pub fn memory(cx: &App) -> usize {
         .map_or(0, |pictures| pictures.total)
 }
 
+/// The decoded pictures, for the memory report.
+pub(crate) fn count_images(cx: &App, tally: &mut crate::image_memory::Tally) {
+    if let Some(pictures) = cx.try_global::<Pictures>() {
+        count_pictures(pictures, tally);
+    }
+}
+
+fn count_pictures(pictures: &Pictures, tally: &mut crate::image_memory::Tally) {
+    for slot in pictures.slots.values() {
+        if let Slot::Ready { image, .. } = slot {
+            tally.image(image);
+        }
+    }
+}
+
 /// Whether a plugin may show the picture at `path`: an absolute path without `..` in the plugin's
 /// install folder or its data folder, or a file the user handed to the plugin ([`grant`]). Others
 /// are refused with a line in the log, once.
@@ -415,6 +430,24 @@ mod tests {
         picture(&mut pictures, "a", BUDGET, now);
         picture(&mut pictures, "b", BUDGET / 2, now);
         assert!(evict(&mut pictures, now).is_empty());
+    }
+
+    #[test]
+    fn the_ready_pictures_are_counted() {
+        let mut pictures = Pictures::default();
+        picture(&mut pictures, "a", 4, Instant::now());
+        picture(&mut pictures, "b", 4, Instant::now());
+        pictures.slots.insert(Key::Preview(1, 4, 3), Slot::Failed);
+        pictures
+            .slots
+            .insert(Key::Preview(2, 4, 3), Slot::Loading(HashSet::new()));
+        let mut tally = crate::image_memory::Tally::default();
+        count_pictures(&pictures, &mut tally);
+        let facts = tally
+            .facts(crate::image_memory::ImageCache::PluginPictures)
+            .unwrap();
+        // Two pictures of 1×1 pixel.
+        assert_eq!((facts.images, facts.bytes), (2, 8));
     }
 
     #[test]

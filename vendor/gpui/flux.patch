@@ -1,12 +1,10 @@
 diff -ruN a/src/app.rs b/src/app.rs
---- a/src/app.rs	2026-11-19 10:04:16
-+++ b/src/app.rs	2026-11-19 10:04:16
-@@ -748,6 +748,32 @@
-     /// Gracefully quit the application via the platform's standard routine.
-     pub fn quit(&self) {
+--- a/src/app.rs	2026-12-17 23:21:20
++++ b/src/app.rs	2026-12-17 23:21:20
+@@ -750,6 +750,32 @@
          self.platform.quit();
-+    }
-+
+     }
+ 
 +    /// Flux patch (part 10.5): `callback` is asked when the platform wants the application to quit
 +    /// on its own — macOS: Quit in the Dock or its menu, the end of the user's session (logging
 +    /// out, restarting, shutting down) — but not after [`App::quit`]. The platform waits while the
@@ -31,9 +29,11 @@ diff -ruN a/src/app.rs b/src/app.rs
 +    /// ([`App::on_quit_requested`]); does nothing without such a request.
 +    pub fn cancel_quit(&self) {
 +        self.platform.cancel_quit();
-     }
- 
++    }
++
      /// Schedules all windows in the application to be redrawn. This can be called
+     /// multiple times in an update cycle and still result in a single redraw.
+     pub fn refresh_windows(&mut self) {
 @@ -1042,6 +1068,13 @@
          self.platform.write_to_clipboard(item)
      }
@@ -755,8 +755,8 @@ diff -ruN a/src/elements/div.rs b/src/elements/div.rs
                          window.refresh();
                      })
 diff -ruN a/src/elements/list.rs b/src/elements/list.rs
---- a/src/elements/list.rs	2026-12-17 18:33:06
-+++ b/src/elements/list.rs	2026-12-17 18:35:34
+--- a/src/elements/list.rs	2026-12-17 23:21:20
++++ b/src/elements/list.rs	2026-12-17 23:21:20
 @@ -64,6 +64,12 @@
      last_padding: Option<Edges<Pixels>>,
      items: SumTree<ListItem>,
@@ -1170,7 +1170,7 @@ diff -ruN a/src/elements/list.rs b/src/elements/list.rs
 +        let offset = state.logical_scroll_top();
 +        assert_eq!(offset.item_ix, 7);
 +        assert_eq!(offset.offset_in_item, px(40.));
-     }
++    }
 +
 +    #[gpui::test]
 +    fn test_bottom_scroll_does_not_skip_unmeasured_trailing_items(cx: &mut TestAppContext) {
@@ -1215,7 +1215,7 @@ diff -ruN a/src/elements/list.rs b/src/elements/list.rs
 +            "expected to stay within measured region, jumped to {}",
 +            offset.item_ix
 +        );
-+    }
+     }
  }
 diff -ruN a/src/elements/surface.rs b/src/elements/surface.rs
 --- a/src/elements/surface.rs	2026-11-18 18:46:58
@@ -1239,8 +1239,8 @@ diff -ruN a/src/elements/surface.rs b/src/elements/surface.rs
              #[allow(unreachable_patterns)]
              _ => {}
 diff -ruN a/src/elements/text.rs b/src/elements/text.rs
---- a/src/elements/text.rs	2026-12-17 21:06:18
-+++ b/src/elements/text.rs	2026-12-17 21:06:18
+--- a/src/elements/text.rs	2026-12-17 23:21:20
++++ b/src/elements/text.rs	2026-12-17 23:21:20
 @@ -1,8 +1,8 @@
  use crate::{
 -    ActiveTooltip, AnyView, App, Bounds, DispatchPhase, Element, ElementId, GlobalElementId,
@@ -1294,7 +1294,7 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
      }
  
      fn paint(
-@@ -316,8 +316,72 @@
+@@ -316,10 +316,74 @@
      lines: SmallVec<[WrappedLine; 1]>,
      line_height: Pixels,
      wrap_width: Option<Pixels>,
@@ -1307,8 +1307,8 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
 +    /// Flux patch: what the lines were shaped from, to shape them again at the width the layout
 +    /// finally gave the text (`TextLayout::prepaint`).
 +    source: Option<Rc<TextSource>>,
-+}
-+
+ }
+ 
 +/// Flux patch: a text with its style, as `TextLayout::layout` shapes it.
 +struct TextSource {
 +    text: SharedString,
@@ -1364,9 +1364,11 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
 +        }
 +        Some((lines, len, size))
 +    }
- }
- 
++}
++
  impl TextLayout {
+     fn layout(
+         &self,
 @@ -334,17 +398,33 @@
              .line_height
              .to_pixels(font_size.into(), window.rem_size());
@@ -1442,8 +1444,8 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
 +                    && text_layout.truncate_width == truncate_width
                  {
                      return text_layout.size.unwrap();
--                }
--
+                 }
+ 
 -                let mut line_wrapper = cx.text_system().line_wrapper(text_style.font(), font_size);
 -                let text = if let Some(truncate_width) = truncate_width {
 -                    line_wrapper.truncate_line(
@@ -1484,8 +1486,8 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
 -                    let line_size = line.size(line_height);
 -                    size.height += line_size.height;
 -                    size.width = size.width.max(line_size.width).ceil();
-                 }
- 
+-                }
+-
 +                let (lines, len, size) = source
 +                    .shape(wrap_width, truncate_width, window, cx)
 +                    .unwrap_or_default();
@@ -1563,10 +1565,12 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
      }
  
      fn paint(&self, text: &str, window: &mut Window, cx: &mut App) {
-@@ -912,3 +999,112 @@
+@@ -910,5 +997,114 @@
+ 
+     fn into_element(self) -> Self::Element {
          self
-     }
- }
++    }
++}
 +
 +#[cfg(test)]
 +mod tests {
@@ -1674,8 +1678,8 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
 +            assert_eq!(inner.truncate_width, Some(px(2000.)));
 +            window.invalidator.set_phase(DrawPhase::None);
 +        });
-+    }
-+}
+     }
+ }
 diff -ruN a/src/interactive.rs b/src/interactive.rs
 --- a/src/interactive.rs	2026-10-30 13:10:46
 +++ b/src/interactive.rs	2026-10-30 13:10:46
@@ -1765,8 +1769,8 @@ diff -ruN a/src/interactive.rs b/src/interactive.rs
      }
  }
 diff -ruN a/src/platform.rs b/src/platform.rs
---- a/src/platform.rs	2026-10-30 13:10:46
-+++ b/src/platform.rs	2026-10-30 13:10:46
+--- a/src/platform.rs	2026-12-17 23:21:20
++++ b/src/platform.rs	2026-12-17 23:21:20
 @@ -81,6 +81,9 @@
  pub(crate) use test::*;
  #[cfg(target_os = "windows")]
@@ -1793,7 +1797,74 @@ diff -ruN a/src/platform.rs b/src/platform.rs
  
      fn set_menus(&self, menus: Vec<Menu>, keymap: &Keymap);
      fn get_menus(&self) -> Option<Vec<OwnedMenu>> {
-@@ -499,6 +511,11 @@
+@@ -457,6 +469,66 @@
+     pub(crate) force_render: bool,
+ }
+ 
++/// Flux patch (memory report, 2026-12-17): what a window's renderer holds in the GPU's memory
++/// ([`Window::graphics_memory`]) — Flux's memory report shows it per window.
++#[derive(Clone, Debug, Default, PartialEq)]
++pub struct GraphicsMemory {
++    /// The window's own textures and buffers.
++    pub textures: Vec<GraphicsTexture>,
++    /// What every window shares (macOS's instance buffers): the same in each window's answer,
++    /// to be counted once.
++    pub shared: Vec<GraphicsTexture>,
++    /// The frames the window has presented since it opened.
++    pub frames_presented: u64,
++    /// What the GPU device has allocated for the whole process — every window, and what the
++    /// system's frameworks allocated with it (Metal's `currentAllocatedSize`). `None` where the
++    /// platform doesn't say.
++    pub device_allocated: Option<u64>,
++}
++
++impl GraphicsMemory {
++    /// The window's own textures' and buffers' bytes, of one purpose or all.
++    pub fn bytes(&self, purpose: Option<GraphicsPurpose>) -> u64 {
++        self.textures
++            .iter()
++            .filter(|texture| purpose.is_none_or(|purpose| texture.purpose == purpose))
++            .map(|texture| texture.bytes)
++            .sum()
++    }
++}
++
++/// Flux patch (memory report): a texture or a buffer of a window's renderer.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub struct GraphicsTexture {
++    /// What it is for.
++    pub purpose: GraphicsPurpose,
++    /// Its width in device pixels; 0 for a buffer.
++    pub width: u32,
++    /// Its height in device pixels; 0 for a buffer.
++    pub height: u32,
++    /// What it takes in memory, as the GPU allocated it; 0 when it takes none (a memoryless
++    /// multisampled texture lives in the GPU's tile memory).
++    pub bytes: u64,
++}
++
++/// Flux patch (memory report): what a renderer's texture or buffer is for.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
++pub enum GraphicsPurpose {
++    /// A frame the window draws and the system shows: a drawable of the `CAMetalLayer`, a buffer
++    /// of the swap chain.
++    Frame,
++    /// The texture paths are rasterized into before they are copied into the frame.
++    PathAtlas,
++    /// Its multisampled copy, which the paths are drawn into first.
++    PathAtlasMultisample,
++    /// Glyphs and monochrome icons, one channel.
++    MonochromeAtlas,
++    /// Pictures, emoji and colored glyphs.
++    PolychromeAtlas,
++    /// The vertices and instances of the primitives a frame draws.
++    InstanceBuffer,
++}
++
+ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+     fn bounds(&self) -> Bounds<Pixels>;
+     fn is_maximized(&self) -> bool;
+@@ -499,6 +571,16 @@
      fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
      fn draw(&self, scene: &Scene);
      fn completed_frame(&self) {}
@@ -1802,10 +1873,15 @@ diff -ruN a/src/platform.rs b/src/platform.rs
 +    fn render_to_image(&self, _scene: &Scene) -> Option<image::RgbaImage> {
 +        None
 +    }
++    /// Flux patch (memory report): what the window's renderer holds in the GPU's memory, if the
++    /// platform can tell.
++    fn graphics_memory(&self) -> Option<GraphicsMemory> {
++        None
++    }
      fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
  
      // macOS specific methods
-@@ -514,6 +531,8 @@
+@@ -514,6 +596,8 @@
      fn set_edited(&mut self, _edited: bool) {}
      fn show_character_palette(&self) {}
      fn titlebar_double_click(&self) {}
@@ -1814,7 +1890,7 @@ diff -ruN a/src/platform.rs b/src/platform.rs
      fn on_move_tab_to_new_window(&self, _callback: Box<dyn FnMut()>) {}
      fn on_merge_all_windows(&self, _callback: Box<dyn FnMut()>) {}
      fn on_select_previous_tab(&self, _callback: Box<dyn FnMut()>) {}
-@@ -940,7 +959,11 @@
+@@ -940,7 +1024,11 @@
  
      fn bounds_for_range(&mut self, range_utf16: Range<usize>) -> Option<Bounds<Pixels>> {
          self.cx
@@ -1827,7 +1903,7 @@ diff -ruN a/src/platform.rs b/src/platform.rs
              .ok()
              .flatten()
      }
-@@ -970,7 +993,11 @@
+@@ -970,7 +1058,11 @@
      #[allow(unused)]
      pub fn character_index_for_point(&mut self, point: Point<Pixels>) -> Option<usize> {
          self.cx
@@ -1840,7 +1916,7 @@ diff -ruN a/src/platform.rs b/src/platform.rs
              .ok()
              .flatten()
      }
-@@ -1503,6 +1530,9 @@
+@@ -1503,6 +1595,9 @@
  #[derive(Clone, Debug, Eq, PartialEq)]
  pub struct ClipboardItem {
      entries: Vec<ClipboardEntry>,
@@ -1850,7 +1926,7 @@ diff -ruN a/src/platform.rs b/src/platform.rs
  }
  
  /// Either a ClipboardString or a ClipboardImage
-@@ -1512,6 +1542,9 @@
+@@ -1512,6 +1607,9 @@
      String(ClipboardString),
      /// An image entry
      Image(Image),
@@ -1860,7 +1936,7 @@ diff -ruN a/src/platform.rs b/src/platform.rs
  }
  
  impl ClipboardItem {
-@@ -1519,6 +1552,7 @@
+@@ -1519,6 +1617,7 @@
      pub fn new_string(text: String) -> Self {
          Self {
              entries: vec![ClipboardEntry::String(ClipboardString::new(text))],
@@ -1868,7 +1944,7 @@ diff -ruN a/src/platform.rs b/src/platform.rs
          }
      }
  
-@@ -1529,6 +1563,7 @@
+@@ -1529,6 +1628,7 @@
                  text,
                  metadata: Some(metadata),
              })],
@@ -1876,7 +1952,7 @@ diff -ruN a/src/platform.rs b/src/platform.rs
          }
      }
  
-@@ -1538,6 +1573,7 @@
+@@ -1538,6 +1638,7 @@
              entries: vec![ClipboardEntry::String(
                  ClipboardString::new(text).with_json_metadata(metadata),
              )],
@@ -1884,7 +1960,7 @@ diff -ruN a/src/platform.rs b/src/platform.rs
          }
      }
  
-@@ -1545,9 +1581,58 @@
+@@ -1545,9 +1646,58 @@
      pub fn new_image(image: &Image) -> Self {
          Self {
              entries: vec![ClipboardEntry::Image(image.clone())],
@@ -1943,7 +2019,7 @@ diff -ruN a/src/platform.rs b/src/platform.rs
      /// Concatenates together all the ClipboardString entries in the item.
      /// Returns None if there were no ClipboardString entries.
      pub fn text(&self) -> Option<String> {
-@@ -1608,6 +1693,7 @@
+@@ -1608,6 +1758,7 @@
      fn from(value: ClipboardEntry) -> Self {
          Self {
              entries: vec![value],
@@ -2004,9 +2080,15 @@ diff -ruN a/src/platform/mac/events.rs b/src/platform/mac/events.rs
                  }),
                  NSEventType::NSLeftMouseDragged
 diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
---- a/src/platform/mac/metal_atlas.rs	2026-11-19 10:04:16
-+++ b/src/platform/mac/metal_atlas.rs	2026-11-19 10:04:16
-@@ -5,26 +5,55 @@
+--- a/src/platform/mac/metal_atlas.rs	2026-12-17 23:21:20
++++ b/src/platform/mac/metal_atlas.rs	2026-12-17 23:21:20
+@@ -1,30 +1,81 @@
+ use crate::{
+-    AtlasKey, AtlasTextureId, AtlasTextureKind, AtlasTile, Bounds, DevicePixels, PlatformAtlas,
+-    Point, Size, platform::AtlasTextureList,
++    AtlasKey, AtlasTextureId, AtlasTextureKind, AtlasTile, Bounds, DevicePixels, GraphicsPurpose,
++    GraphicsTexture, PlatformAtlas, Point, Size, platform::AtlasTextureList,
+ };
  use anyhow::{Context as _, Result};
  use collections::FxHashMap;
  use derive_more::{Deref, DerefMut};
@@ -2052,6 +2134,28 @@ diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
 +        self.state.lock().texture(id).metal_texture.clone()
      }
 +
++    /// Flux patch (memory report): the atlas's textures, glyphs' and pictures', with what Metal
++    /// allocated for each.
++    pub(crate) fn memory(&self) -> Vec<GraphicsTexture> {
++        let lock = self.state.lock();
++        let lists = [
++            (GraphicsPurpose::MonochromeAtlas, &lock.monochrome_textures),
++            (GraphicsPurpose::PolychromeAtlas, &lock.polychrome_textures),
++        ];
++        let mut textures = Vec::new();
++        for (purpose, list) in lists {
++            for texture in list.textures.iter().flatten() {
++                textures.push(GraphicsTexture {
++                    purpose,
++                    width: texture.metal_texture.width() as u32,
++                    height: texture.metal_texture.height() as u32,
++                    bytes: texture.metal_texture.allocated_size(),
++                });
++            }
++        }
++        textures
++    }
++
 +    /// Flux patch: the renderer commits a frame that samples the atlas; returns its number for
 +    /// [`MetalAtlas::frame_completed`]. The removed tiles no frame samples any more are freed.
 +    pub(crate) fn frame_committed(&self) -> u64 {
@@ -2071,7 +2175,7 @@ diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
  }
  
  struct MetalAtlasState {
-@@ -32,21 +61,52 @@
+@@ -32,21 +83,52 @@
      monochrome_textures: AtlasTextureList<MetalAtlasTexture>,
      polychrome_textures: AtlasTextureList<MetalAtlasTexture>,
      tiles_by_key: FxHashMap<AtlasKey, AtlasTile>,
@@ -2125,7 +2229,7 @@ diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
              let tile = lock
                  .allocate(size, key.texture_kind())
                  .context("failed to allocate")?;
-@@ -57,39 +117,93 @@
+@@ -57,39 +139,93 @@
          }
      }
  
@@ -2150,10 +2254,6 @@ diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
 +    }
 +}
  
--        let textures = match id.kind {
--            AtlasTextureKind::Monochrome => &mut lock.monochrome_textures,
--            AtlasTextureKind::Polychrome => &mut lock.polychrome_textures,
--        };
 +impl MetalAtlasState {
 +    /// Flux patch: frees the space of the removed tiles no frame samples any more — their last
 +    /// frame is known and the GPU has completed it (`completed`).
@@ -2171,20 +2271,23 @@ diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
 +            }
 +        }
 +    }
- 
++
++    /// Flux patch: gives a tile's space back to its texture's allocator; a texture left without
++    /// tiles is released (its slot taken by the next new texture).
++    fn free_tile(&mut self, tile: &AtlasTile) {
++        let id = tile.texture_id;
+         let textures = match id.kind {
+-            AtlasTextureKind::Monochrome => &mut lock.monochrome_textures,
+-            AtlasTextureKind::Polychrome => &mut lock.polychrome_textures,
++            AtlasTextureKind::Monochrome => &mut self.monochrome_textures,
++            AtlasTextureKind::Polychrome => &mut self.polychrome_textures,
+         };
+-
 -        let Some(texture_slot) = textures
 -            .textures
 -            .iter_mut()
 -            .find(|texture| texture.as_ref().is_some_and(|v| v.id == id))
 -        else {
-+    /// Flux patch: gives a tile's space back to its texture's allocator; a texture left without
-+    /// tiles is released (its slot taken by the next new texture).
-+    fn free_tile(&mut self, tile: &AtlasTile) {
-+        let id = tile.texture_id;
-+        let textures = match id.kind {
-+            AtlasTextureKind::Monochrome => &mut self.monochrome_textures,
-+            AtlasTextureKind::Polychrome => &mut self.polychrome_textures,
-+        };
 +        let Some(Some(texture)) = textures.textures.get_mut(id.index as usize) else {
              return;
          };
@@ -2241,7 +2344,7 @@ diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
      fn allocate(
          &mut self,
          size: Size<DevicePixels>,
-@@ -160,21 +274,26 @@
+@@ -160,21 +296,26 @@
                  index: index.unwrap_or(texture_list.textures.len()) as u32,
                  kind,
              },
@@ -2274,7 +2377,7 @@ diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
      }
  
      fn texture(&self, id: AtlasTextureId) -> &MetalAtlasTexture {
-@@ -188,8 +307,10 @@
+@@ -188,8 +329,10 @@
  
  struct MetalAtlasTexture {
      id: AtlasTextureId,
@@ -2286,10 +2389,11 @@ diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
      live_atlas_keys: u32,
  }
  
-@@ -232,14 +353,6 @@
+@@ -231,14 +374,6 @@
+             RGBA8Unorm | BGRA8Unorm => 4,
              _ => unimplemented!(),
          }
-     }
+-    }
 -
 -    fn decrement_ref_count(&mut self) {
 -        self.live_atlas_keys -= 1;
@@ -2297,26 +2401,26 @@ diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
 -
 -    fn is_unreferenced(&mut self) -> bool {
 -        self.live_atlas_keys == 0
--    }
+     }
  }
  
- impl From<Size<DevicePixels>> for etagere::Size {
 diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer.rs
---- a/src/platform/mac/metal_renderer.rs	2026-12-17 18:33:06
-+++ b/src/platform/mac/metal_renderer.rs	2026-12-17 18:35:34
-@@ -1,8 +1,8 @@
+--- a/src/platform/mac/metal_renderer.rs	2026-12-17 23:21:20
++++ b/src/platform/mac/metal_renderer.rs	2026-12-17 23:30:45
+@@ -1,8 +1,9 @@
  use super::metal_atlas::MetalAtlas;
  use crate::{
 -    AtlasTextureId, Background, Bounds, ContentMask, DevicePixels, MonochromeSprite, PaintSurface,
 -    Path, Point, PolychromeSprite, PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow, Size,
 -    Surface, Underline, point, size,
-+    AtlasTextureId, Background, Bounds, ContentMask, Corners, DevicePixels, MonochromeSprite,
-+    PaintSurface, Path, Point, PolychromeSprite, PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow,
-+    Size, Underline, point, size,
++    AtlasTextureId, Background, Bounds, ContentMask, Corners, DevicePixels, GraphicsMemory,
++    GraphicsPurpose, GraphicsTexture, MonochromeSprite, PaintSurface, Path, Point,
++    PolychromeSprite, PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow, Size, Underline, point,
++    size,
  };
  use anyhow::Result;
  use block::ConcreteBlock;
-@@ -19,13 +19,19 @@
+@@ -19,13 +20,19 @@
  };
  use foreign_types::{ForeignType, ForeignTypeRef};
  use metal::{
@@ -2338,7 +2442,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  
  // Exported to metal
  pub(crate) type PointF = crate::Point<f32>;
-@@ -37,6 +43,10 @@
+@@ -37,6 +44,10 @@
  // Use 4x MSAA, all devices support it.
  // https://developer.apple.com/documentation/metal/mtldevice/1433355-supportstexturesamplecount
  const PATH_SAMPLE_COUNT: u32 = 4;
@@ -2349,7 +2453,48 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  
  pub type Context = Arc<Mutex<InstanceBufferPool>>;
  pub type Renderer = MetalRenderer;
-@@ -114,11 +124,39 @@
+@@ -54,6 +65,8 @@
+ pub(crate) struct InstanceBufferPool {
+     buffer_size: usize,
+     buffers: Vec<metal::Buffer>,
++    /// Flux patch (memory report): the bytes of the buffers alive — in the pool and in frames.
++    live_bytes: usize,
+ }
+ 
+ impl Default for InstanceBufferPool {
+@@ -61,6 +74,7 @@
+         Self {
+             buffer_size: 2 * 1024 * 1024,
+             buffers: Vec::new(),
++            live_bytes: 0,
+         }
+     }
+ }
+@@ -72,12 +86,14 @@
+ 
+ impl InstanceBufferPool {
+     pub(crate) fn reset(&mut self, buffer_size: usize) {
++        self.live_bytes -= self.buffers.len() * self.buffer_size;
+         self.buffer_size = buffer_size;
+         self.buffers.clear();
+     }
+ 
+     pub(crate) fn acquire(&mut self, device: &metal::Device) -> InstanceBuffer {
+         let buffer = self.buffers.pop().unwrap_or_else(|| {
++            self.live_bytes += self.buffer_size;
+             device.new_buffer(
+                 self.buffer_size as u64,
+                 MTLResourceOptions::StorageModeManaged,
+@@ -92,6 +108,8 @@
+     pub(crate) fn release(&mut self, buffer: InstanceBuffer) {
+         if buffer.size == self.buffer_size {
+             self.buffers.push(buffer.metal_buffer)
++        } else {
++            self.live_bytes -= buffer.size;
+         }
+     }
+ }
+@@ -114,11 +132,50 @@
      instance_buffer_pool: Arc<Mutex<InstanceBufferPool>>,
      sprite_atlas: Arc<MetalAtlas>,
      core_video_texture_cache: core_video::metal_texture_cache::CVMetalTextureCache,
@@ -2359,6 +2504,17 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +    /// `path_intermediate_msaa_texture`.
 +    path_atlas: PathAtlas,
      path_sample_count: u32,
++    /// Flux patch (memory report): the layer's drawables drawn into since the last resize — the
++    /// layer keeps up to `maximumDrawableCount` of them —, and the frames presented.
++    drawables: Vec<SeenDrawable>,
++    frames_presented: u64,
+ }
+ 
++/// Flux patch (memory report): a drawable of the layer, told apart by its texture (the layer
++/// reuses its drawables).
++struct SeenDrawable {
++    texture: usize,
++    memory: GraphicsTexture,
 +}
 +
 +/// Flux patch (memory, 2026-12-17): the textures paths are rasterized into (4× MSAA, resolved into
@@ -2376,8 +2532,8 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +    memoryless_msaa: bool,
 +    /// When a batch last used more than half of the textures (or they were made).
 +    last_large_use: Instant,
- }
- 
++}
++
 +/// Flux patch (memory): what [`MetalRenderer::draw_paths_to_intermediate`] did with a batch.
 +enum PathsPass {
 +    /// The paths cover no pixel of the frame: nothing to copy.
@@ -2391,7 +2547,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  #[repr(C)]
  pub struct PathRasterizationVertex {
      pub xy_position: Point<ScaledPixels>,
-@@ -250,6 +288,13 @@
+@@ -250,6 +307,13 @@
          );
  
          let command_queue = device.new_command_queue();
@@ -2405,7 +2561,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          let sprite_atlas = Arc::new(MetalAtlas::new(device.clone()));
          let core_video_texture_cache =
              CVMetalTextureCache::new(None, device.clone(), None).unwrap();
-@@ -271,8 +316,7 @@
+@@ -271,9 +335,10 @@
              instance_buffer_pool,
              sprite_atlas,
              core_video_texture_cache,
@@ -2413,9 +2569,12 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 -            path_intermediate_msaa_texture: None,
 +            path_atlas,
              path_sample_count: PATH_SAMPLE_COUNT,
++            drawables: Vec::new(),
++            frames_presented: 0,
          }
      }
-@@ -306,40 +350,8 @@
+ 
+@@ -306,42 +371,12 @@
                  setDrawableSize: size
              ];
          }
@@ -2424,8 +2583,12 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 -            height: DevicePixels(size.height as i32),
 -        };
 -        self.update_path_intermediate_textures(device_pixels_size);
--    }
--
++        // Flux patch (memory): the path textures are made for the paths drawn ([`PathAtlas`]), not
++        // for the window's size.
++        // Flux patch (memory report): the layer makes new drawables at the new size.
++        self.drawables.clear();
+     }
+ 
 -    fn update_path_intermediate_textures(&mut self, size: Size<DevicePixels>) {
 -        // We are uncertain when this happens, but sometimes size can be 0 here. Most likely before
 -        // the layout pass on window creation. Zero-sized texture creation causes SIGABRT.
@@ -2453,12 +2616,17 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 -        } else {
 -            self.path_intermediate_msaa_texture = None;
 -        }
-+        // Flux patch (memory): the path textures are made for the paths drawn ([`PathAtlas`]), not
-+        // for the window's size.
-     }
- 
+-    }
+-
      pub fn update_transparency(&self, _transparent: bool) {
-@@ -370,17 +382,26 @@
+         // todo(mac)?
+     }
+@@ -366,21 +401,31 @@
+             );
+             return;
+         };
++        self.note_drawable(drawable.texture());
+ 
          loop {
              let mut instance_buffer = self.instance_buffer_pool.lock().acquire(&self.device);
  
@@ -2487,13 +2655,83 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                      });
                      let block = block.copy();
                      command_buffer.add_completed_handler(&block);
-@@ -411,16 +432,80 @@
-                         "increased instance buffer size to {}",
-                         instance_buffer_pool.buffer_size
+@@ -393,6 +438,7 @@
+                         command_buffer.present_drawable(drawable);
+                         command_buffer.commit();
+                     }
++                    self.frames_presented += 1;
+                     return;
+                 }
+                 Err(err) => {
+@@ -401,6 +447,8 @@
+                         err
                      );
-+                }
-+            }
+                     let mut instance_buffer_pool = self.instance_buffer_pool.lock();
++                    // Flux patch (memory report): back to the pool, which counts its bytes.
++                    instance_buffer_pool.release(instance_buffer);
+                     let buffer_size = instance_buffer_pool.buffer_size;
+                     if buffer_size >= 256 * 1024 * 1024 {
+                         log::error!("instance buffer size grew too large: {}", buffer_size);
+@@ -416,11 +464,134 @@
+         }
+     }
+ 
++    /// Flux patch (memory report): the window's frames, path textures and atlases, the instance
++    /// buffers every window shares, and what Metal has allocated for the whole process.
++    pub fn graphics_memory(&self) -> GraphicsMemory {
++        let mut textures: Vec<GraphicsTexture> =
++            self.drawables.iter().map(|seen| seen.memory).collect();
++        if let Some(texture) = &self.path_atlas.texture {
++            textures.push(texture_memory(GraphicsPurpose::PathAtlas, texture));
 +        }
++        if let Some(texture) = &self.path_atlas.msaa_texture {
++            let mut memory = texture_memory(GraphicsPurpose::PathAtlasMultisample, texture);
++            if self.path_atlas.memoryless_msaa {
++                memory.bytes = 0;
++            }
++            textures.push(memory);
++        }
++        textures.extend(self.sprite_atlas.memory());
++        let instance_bytes = self.instance_buffer_pool.lock().live_bytes as u64;
++        let shared = (instance_bytes > 0)
++            .then_some(GraphicsTexture {
++                purpose: GraphicsPurpose::InstanceBuffer,
++                width: 0,
++                height: 0,
++                bytes: instance_bytes,
++            })
++            .into_iter()
++            .collect();
++        GraphicsMemory {
++            textures,
++            shared,
++            frames_presented: self.frames_presented,
++            device_allocated: Some(self.device.current_allocated_size()),
++        }
++    }
++
++    /// Flux patch (memory report): counts a drawable the layer gave, once.
++    fn note_drawable(&mut self, texture: &metal::TextureRef) {
++        let id = texture.as_ptr() as usize;
++        if self.drawables.iter().any(|seen| seen.texture == id) {
++            return;
++        }
++        // The layer keeps at most `maximumDrawableCount`: one more replaced one of them.
++        if self.drawables.len() >= self.layer.maximum_drawable_count() as usize {
++            self.drawables.remove(0);
++        }
++        let memory = texture_memory(GraphicsPurpose::Frame, texture);
++        log::debug!(
++            "drawable {}: {}×{}, {:.1} MB",
++            self.drawables.len() + 1,
++            memory.width,
++            memory.height,
++            memory.bytes as f64 / (1024. * 1024.)
++        );
++        self.drawables.push(SeenDrawable {
++            texture: id,
++            memory,
++        });
 +    }
 +
 +    /// Flux patch (headless scenario screenshots): renders `scene` into an offscreen texture the
@@ -2532,18 +2770,19 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +                    command_buffer.wait_until_completed();
 +                    self.instance_buffer_pool.lock().release(instance_buffer);
 +                    break;
-                 }
++                }
 +                Err(err) => {
 +                    log::error!("failed to render offscreen: {err}");
 +                    let mut instance_buffer_pool = self.instance_buffer_pool.lock();
++                    instance_buffer_pool.release(instance_buffer);
 +                    let buffer_size = instance_buffer_pool.buffer_size;
 +                    if buffer_size >= 256 * 1024 * 1024 {
 +                        return None;
 +                    }
 +                    instance_buffer_pool.reset(buffer_size * 2);
 +                }
-             }
-         }
++            }
++        }
 +        let mut bytes = vec![0u8; (width * height * 4) as usize];
 +        texture.get_bytes(
 +            bytes.as_mut_ptr() as *mut c_void,
@@ -2556,8 +2795,8 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +            pixel.swap(0, 2);
 +        }
 +        image::RgbaImage::from_raw(width as u32, height as u32, bytes)
-     }
- 
++    }
++
 +    /// Flux patch: draws into `target` — the layer's drawable, or an offscreen texture
 +    /// ([`Self::render_to_image`]).
      fn draw_primitives(
@@ -2569,7 +2808,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          viewport_size: Size<DevicePixels>,
      ) -> Result<metal::CommandBuffer> {
          let command_queue = self.command_queue.clone();
-@@ -430,7 +515,7 @@
+@@ -430,7 +601,7 @@
  
          let mut command_encoder = new_command_encoder(
              command_buffer,
@@ -2578,7 +2817,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
              viewport_size,
              |color_attachment| {
                  color_attachment.set_load_action(metal::MTLLoadAction::Clear);
-@@ -457,7 +542,7 @@
+@@ -457,7 +628,7 @@
                  PrimitiveBatch::Paths(paths) => {
                      command_encoder.end_encoding();
  
@@ -2587,7 +2826,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                          paths,
                          instance_buffer,
                          &mut instance_offset,
-@@ -467,23 +552,24 @@
+@@ -467,23 +638,24 @@
  
                      command_encoder = new_command_encoder(
                          command_buffer,
@@ -2618,7 +2857,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                      }
                  }
                  PrimitiveBatch::Underlines(underlines) => self.draw_underlines(
-@@ -548,19 +634,27 @@
+@@ -548,19 +720,27 @@
      }
  
      fn draw_paths_to_intermediate(
@@ -2653,7 +2892,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  
          let render_pass_descriptor = metal::RenderPassDescriptor::new();
          let color_attachment = render_pass_descriptor
-@@ -570,7 +664,7 @@
+@@ -570,7 +750,7 @@
          color_attachment.set_load_action(metal::MTLLoadAction::Clear);
          color_attachment.set_clear_color(metal::MTLClearColor::new(0., 0., 0., 0.));
  
@@ -2662,7 +2901,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
              color_attachment.set_texture(Some(msaa_texture));
              color_attachment.set_resolve_texture(Some(intermediate_texture));
              color_attachment.set_store_action(metal::MTLStoreAction::MultisampleResolve);
-@@ -596,7 +690,7 @@
+@@ -596,7 +776,7 @@
          let next_offset = *instance_offset + vertices_bytes_len;
          if next_offset > instance_buffer.size {
              command_encoder.end_encoding();
@@ -2671,7 +2910,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          }
          command_encoder.set_vertex_buffer(
              PathRasterizationInputIndex::Vertices as u64,
-@@ -604,10 +698,20 @@
+@@ -604,10 +784,20 @@
              *instance_offset as u64,
          );
          command_encoder.set_vertex_bytes(
@@ -2695,7 +2934,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          command_encoder.set_fragment_buffer(
              PathRasterizationInputIndex::Vertices as u64,
              Some(&instance_buffer.metal_buffer),
-@@ -630,7 +734,7 @@
+@@ -630,7 +820,7 @@
          *instance_offset = next_offset;
  
          command_encoder.end_encoding();
@@ -2704,7 +2943,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
      }
  
      fn draw_shadows(
-@@ -758,6 +862,7 @@
+@@ -758,6 +948,7 @@
      fn draw_paths_from_intermediate(
          &self,
          paths: &[Path<ScaledPixels>],
@@ -2712,7 +2951,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          instance_buffer: &mut InstanceBuffer,
          instance_offset: &mut usize,
          viewport_size: Size<DevicePixels>,
-@@ -767,9 +872,11 @@
+@@ -767,9 +958,11 @@
              return true;
          };
  
@@ -2725,12 +2964,10 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  
          command_encoder.set_render_pipeline_state(&self.path_sprites_pipeline_state);
          command_encoder.set_vertex_buffer(
-@@ -781,6 +888,17 @@
-             SpriteInputIndex::ViewportSize as u64,
-             mem::size_of_val(&viewport_size) as u64,
+@@ -783,6 +976,17 @@
              &viewport_size as *const Size<DevicePixels> as *const _,
-+        );
-+
+         );
+ 
 +        command_encoder.set_vertex_bytes(
 +            SpriteInputIndex::AtlasTextureSize as u64,
 +            mem::size_of_val(&atlas_size) as u64,
@@ -2740,10 +2977,12 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +            SpriteInputIndex::AtlasOrigin as u64,
 +            mem::size_of_val(&atlas_origin) as u64,
 +            &atlas_origin as *const PointF as *const _,
-         );
- 
++        );
++
          command_encoder.set_fragment_texture(
-@@ -1111,7 +1229,7 @@
+             SpriteInputIndex::AtlasTexture as u64,
+             Some(intermediate_texture),
+@@ -1111,7 +1315,7 @@
                  .unwrap();
  
              align_offset(instance_offset);
@@ -2752,7 +2991,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
              if next_offset > instance_buffer.size {
                  return false;
              }
-@@ -1121,6 +1239,12 @@
+@@ -1121,6 +1325,12 @@
                  Some(&instance_buffer.metal_buffer),
                  *instance_offset as u64,
              );
@@ -2765,7 +3004,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
              command_encoder.set_vertex_bytes(
                  SurfaceInputIndex::TextureSize as u64,
                  mem::size_of_val(&texture_size) as u64,
-@@ -1145,6 +1269,8 @@
+@@ -1145,6 +1355,8 @@
                      SurfaceBounds {
                          bounds: surface.bounds,
                          content_mask: surface.content_mask.clone(),
@@ -2774,10 +3013,20 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                      },
                  );
              }
-@@ -1156,9 +1282,139 @@
+@@ -1156,9 +1368,149 @@
      }
  }
  
++/// Flux patch (memory report): a texture's size and what Metal allocated for it.
++fn texture_memory(purpose: GraphicsPurpose, texture: &metal::TextureRef) -> GraphicsTexture {
++    GraphicsTexture {
++        purpose,
++        width: texture.width() as u32,
++        height: texture.height() as u32,
++        bytes: texture.allocated_size(),
++    }
++}
++
 +impl PathAtlas {
 +    /// Makes the textures fit a batch covering `needed` device pixels of a frame of
 +    /// `viewport_size` ([`path_atlas_resize`]).
@@ -2915,7 +3164,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
      viewport_size: Size<DevicePixels>,
      configure_color_attachment: impl Fn(&RenderPassColorAttachmentDescriptorRef),
  ) -> &'a metal::RenderCommandEncoderRef {
-@@ -1167,7 +1423,7 @@
+@@ -1167,7 +1519,7 @@
          .color_attachments()
          .object_at(0)
          .unwrap();
@@ -2924,7 +3173,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
      color_attachment.set_store_action(metal::MTLStoreAction::Store);
      configure_color_attachment(color_attachment);
  
-@@ -1323,6 +1579,8 @@
+@@ -1323,6 +1675,8 @@
      ViewportSize = 2,
      AtlasTextureSize = 3,
      AtlasTexture = 4,
@@ -2933,7 +3182,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  }
  
  #[repr(C)]
-@@ -1338,7 +1596,10 @@
+@@ -1338,7 +1692,10 @@
  #[repr(C)]
  enum PathRasterizationInputIndex {
      Vertices = 0,
@@ -2945,7 +3194,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  }
  
  #[derive(Clone, Debug, Eq, PartialEq)]
-@@ -1347,9 +1608,139 @@
+@@ -1347,9 +1704,202 @@
      pub bounds: Bounds<ScaledPixels>,
  }
  
@@ -2958,7 +3207,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +    /// Flux patch (FluxGram part 4): rounded corners and opacity.
 +    pub corner_radii: Corners<ScaledPixels>,
 +    pub opacity: f32,
- }
++}
 +
 +/// Flux patch (memory): run from `vendor/gpui` with `cargo test --lib --features
 +/// test-support,runtime_shaders path_atlas` — gpui isn't a member of Flux's workspace.
@@ -3086,6 +3335,69 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +        assert_eq!(paths_region(&[], frame), None);
 +    }
 +}
++
++/// Flux patch (memory report): run from `vendor/gpui` with `cargo test --lib --features
++/// test-support,runtime_shaders graphics_memory_tests`.
++#[cfg(test)]
++mod graphics_memory_tests {
++    use super::*;
++
++    /// The pool counts the bytes of every buffer alive — handed out or kept —, and forgets those
++    /// it drops: the kept ones when it grows, an old-size one given back after.
++    #[test]
++    fn instance_buffers_are_counted_while_alive() {
++        let Some(device) = metal::Device::system_default() else {
++            return;
++        };
++        const MB: usize = 1024 * 1024;
++        let mut pool = InstanceBufferPool::default();
++        let first = pool.acquire(&device);
++        let second = pool.acquire(&device);
++        assert_eq!(pool.live_bytes, 4 * MB);
++        pool.release(first);
++        assert_eq!(pool.live_bytes, 4 * MB, "a kept buffer is still alive");
++        pool.reset(4 * MB);
++        assert_eq!(
++            pool.live_bytes,
++            2 * MB,
++            "the kept one went, the one in a frame stays"
++        );
++        pool.release(second);
++        assert_eq!(pool.live_bytes, 0, "an old-size buffer is dropped");
++        let third = pool.acquire(&device);
++        assert_eq!(pool.live_bytes, 4 * MB);
++        pool.release(third);
++        let again = pool.acquire(&device);
++        assert_eq!(pool.live_bytes, 4 * MB, "a kept buffer is handed out again");
++        pool.release(again);
++    }
++
++    #[test]
++    fn graphics_memory_sums_by_purpose() {
++        let texture = |purpose, bytes| GraphicsTexture {
++            purpose,
++            width: 1,
++            height: 1,
++            bytes,
++        };
++        let memory = GraphicsMemory {
++            textures: vec![
++                texture(GraphicsPurpose::Frame, 10),
++                texture(GraphicsPurpose::Frame, 10),
++                texture(GraphicsPurpose::MonochromeAtlas, 3),
++            ],
++            shared: vec![texture(GraphicsPurpose::InstanceBuffer, 100)],
++            ..GraphicsMemory::default()
++        };
++        assert_eq!(
++            memory.bytes(None),
++            23,
++            "the shared buffers aren't the window's"
++        );
++        assert_eq!(memory.bytes(Some(GraphicsPurpose::Frame)), 20);
++        assert_eq!(memory.bytes(Some(GraphicsPurpose::PathAtlas)), 0);
++    }
+ }
 diff -ruN a/src/platform/mac/platform.rs b/src/platform/mac/platform.rs
 --- a/src/platform/mac/platform.rs	2026-10-30 13:10:46
 +++ b/src/platform/mac/platform.rs	2026-10-30 13:10:46
@@ -3637,20 +3949,21 @@ diff -ruN a/src/platform/mac/shaders.metal b/src/platform/mac/shaders.metal
  
  float4 hsla_to_rgba(Hsla hsla) {
 diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
---- a/src/platform/mac/window.rs	2026-10-30 13:10:46
-+++ b/src/platform/mac/window.rs	2026-10-30 13:10:46
-@@ -167,6 +167,11 @@
-                 );
-                 decl.add_method(
+--- a/src/platform/mac/window.rs	2026-12-17 23:21:20
++++ b/src/platform/mac/window.rs	2026-12-17 23:21:20
+@@ -169,7 +169,12 @@
                      sel!(swipeWithEvent:),
-+                    handle_view_event as extern "C" fn(&Object, Sel, id),
-+                );
-+                // Flux patch (pinch): a pinch on the trackpad, a `PinchEvent`.
-+                decl.add_method(
-+                    sel!(magnifyWithEvent:),
                      handle_view_event as extern "C" fn(&Object, Sel, id),
                  );
++                // Flux patch (pinch): a pinch on the trackpad, a `PinchEvent`.
                  decl.add_method(
++                    sel!(magnifyWithEvent:),
++                    handle_view_event as extern "C" fn(&Object, Sel, id),
++                );
++                decl.add_method(
+                     sel!(flagsChanged:),
+                     handle_view_event as extern "C" fn(&Object, Sel, id),
+                 );
 @@ -419,6 +424,10 @@
      select_previous_tab_callback: Option<Box<dyn FnMut()>>,
      toggle_tab_bar_callback: Option<Box<dyn FnMut()>>,
@@ -3698,7 +4011,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
              })));
  
              (*native_window).set_ivar(
-@@ -1474,6 +1498,11 @@
+@@ -1474,6 +1498,16 @@
          this.renderer.draw(scene);
      }
  
@@ -3707,10 +4020,15 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
 +        self.0.lock().renderer.render_to_image(scene)
 +    }
 +
++    #[cfg(not(feature = "macos-blade"))]
++    fn graphics_memory(&self) -> Option<crate::GraphicsMemory> {
++        Some(self.0.lock().renderer.graphics_memory())
++    }
++
      fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
          self.0.lock().renderer.sprite_atlas().clone()
      }
-@@ -1498,9 +1527,21 @@
+@@ -1498,9 +1532,21 @@
              .detach()
      }
  
@@ -3732,7 +4050,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
          this.executor
              .spawn(async move {
                  unsafe {
-@@ -1842,6 +1883,11 @@
+@@ -1842,6 +1888,11 @@
  
          match &event {
              PlatformInput::MouseDown(_) => {
@@ -3744,10 +4062,12 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
                  drop(lock);
                  unsafe {
                      let input_context: id = msg_send![this, inputContext];
-@@ -1957,6 +2003,15 @@
-     unsafe { NSProcessInfo::processInfo(nil).isOperatingSystemAtLeastVersion(version) }
- }
+@@ -1955,6 +2006,15 @@
  
+ pub(crate) fn is_macos_version_at_least(version: NSOperatingSystemVersion) -> bool {
+     unsafe { NSProcessInfo::processInfo(nil).isOperatingSystemAtLeastVersion(version) }
++}
++
 +/// Flux patch (title bar double click): since macOS 27 the window frame's click recognizers act on
 +/// a double click in the system title bar strip by the system setting — zoom, fill, minimize or
 +/// nothing — even over the content view, which still gets both clicks, the release after AppKit
@@ -3755,11 +4075,9 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
 +/// the view gets the click.
 +fn appkit_handles_titlebar_double_click() -> bool {
 +    is_macos_version_at_least(NSOperatingSystemVersion::new(27, 0, 0))
-+}
-+
+ }
+ 
  extern "C" fn window_did_move(this: &Object, _: Sel, _: id) {
-     let window_state = unsafe { get_window_state(this) };
-     let mut lock = window_state.as_ref().lock();
 diff -ruN a/src/platform/windows.rs b/src/platform/windows.rs
 --- a/src/platform/windows.rs	2026-10-30 13:10:46
 +++ b/src/platform/windows.rs	2026-10-30 13:10:46
@@ -4026,8 +4344,8 @@ diff -ruN a/src/platform/windows/clipboard.rs b/src/platform/windows/clipboard.r
  
  fn with_clipboard_data<F, R>(format: u32, f: F) -> Option<R>
 diff -ruN a/src/platform/windows/directx_atlas.rs b/src/platform/windows/directx_atlas.rs
---- a/src/platform/windows/directx_atlas.rs	2026-11-19 10:04:16
-+++ b/src/platform/windows/directx_atlas.rs	2026-11-19 10:04:16
+--- a/src/platform/windows/directx_atlas.rs	2026-12-17 23:21:20
++++ b/src/platform/windows/directx_atlas.rs	2026-12-17 23:21:20
 @@ -1,5 +1,5 @@
  use collections::FxHashMap;
 -use etagere::BucketedAtlasAllocator;
@@ -4035,6 +4353,17 @@ diff -ruN a/src/platform/windows/directx_atlas.rs b/src/platform/windows/directx
  use parking_lot::Mutex;
  use windows::Win32::Graphics::{
      Direct3D11::{
+@@ -10,8 +10,8 @@
+ };
+ 
+ use crate::{
+-    AtlasKey, AtlasTextureId, AtlasTextureKind, AtlasTile, Bounds, DevicePixels, PlatformAtlas,
+-    Point, Size, platform::AtlasTextureList,
++    AtlasKey, AtlasTextureId, AtlasTextureKind, AtlasTile, Bounds, DevicePixels, GraphicsPurpose,
++    GraphicsTexture, PlatformAtlas, Point, Size, platform::AtlasTextureList,
+ };
+ 
+ pub(crate) struct DirectXAtlas(Mutex<DirectXAtlasState>);
 @@ -22,14 +22,22 @@
      monochrome_textures: AtlasTextureList<DirectXAtlasTexture>,
      polychrome_textures: AtlasTextureList<DirectXAtlasTexture>,
@@ -4067,7 +4396,40 @@ diff -ruN a/src/platform/windows/directx_atlas.rs b/src/platform/windows/directx
          }))
      }
  
-@@ -64,6 +73,7 @@
+@@ -53,6 +62,32 @@
+         tex.view.clone()
+     }
+ 
++    /// Flux patch (memory report): the atlas's textures, glyphs' and pictures', as their sizes
++    /// and formats say.
++    pub(crate) fn memory(&self) -> Vec<GraphicsTexture> {
++        let lock = self.0.lock();
++        let lists = [
++            (GraphicsPurpose::MonochromeAtlas, &lock.monochrome_textures),
++            (GraphicsPurpose::PolychromeAtlas, &lock.polychrome_textures),
++        ];
++        let mut textures = Vec::new();
++        for (purpose, list) in lists {
++            for texture in list.textures.iter().flatten() {
++                let size = texture.allocator.size();
++                let (width, height) = (size.width.max(0) as u32, size.height.max(0) as u32);
++                textures.push(GraphicsTexture {
++                    purpose,
++                    width,
++                    height,
++                    bytes: u64::from(width)
++                        * u64::from(height)
++                        * u64::from(texture.bytes_per_pixel),
++                });
++            }
++        }
++        textures
++    }
++
+     pub(crate) fn handle_device_lost(
+         &self,
+         device: &ID3D11Device,
+@@ -64,6 +99,7 @@
          lock.monochrome_textures = AtlasTextureList::default();
          lock.polychrome_textures = AtlasTextureList::default();
          lock.tiles_by_key.clear();
@@ -4075,7 +4437,7 @@ diff -ruN a/src/platform/windows/directx_atlas.rs b/src/platform/windows/directx
      }
  }
  
-@@ -76,6 +86,10 @@
+@@ -76,6 +112,10 @@
          >,
      ) -> anyhow::Result<Option<AtlasTile>> {
          let mut lock = self.0.lock();
@@ -4086,7 +4448,7 @@ diff -ruN a/src/platform/windows/directx_atlas.rs b/src/platform/windows/directx
          if let Some(tile) = lock.tiles_by_key.get(key) {
              Ok(Some(tile.clone()))
          } else {
-@@ -92,35 +106,39 @@
+@@ -92,35 +132,39 @@
          }
      }
  
@@ -4107,15 +4469,14 @@ diff -ruN a/src/platform/windows/directx_atlas.rs b/src/platform/windows/directx
 -            return;
 -        };
 -
--        let textures = match id.kind {
--            AtlasTextureKind::Monochrome => &mut lock.monochrome_textures,
--            AtlasTextureKind::Polychrome => &mut lock.polychrome_textures,
 +impl DirectXAtlasState {
 +    /// Flux patch: gives a tile's space back to its texture's allocator; a texture left without
 +    /// tiles is released (its slot taken by the next new texture).
 +    fn free_tile(&mut self, tile: &AtlasTile) {
 +        let id = tile.texture_id;
-+        let textures = match id.kind {
+         let textures = match id.kind {
+-            AtlasTextureKind::Monochrome => &mut lock.monochrome_textures,
+-            AtlasTextureKind::Polychrome => &mut lock.polychrome_textures,
 +            AtlasTextureKind::Monochrome => &mut self.monochrome_textures,
 +            AtlasTextureKind::Polychrome => &mut self.polychrome_textures,
          };
@@ -4146,7 +4507,7 @@ diff -ruN a/src/platform/windows/directx_atlas.rs b/src/platform/windows/directx
      fn allocate(
          &mut self,
          size: Size<DevicePixels>,
-@@ -219,7 +237,10 @@
+@@ -219,7 +263,10 @@
                  kind,
              },
              bytes_per_pixel,
@@ -4158,10 +4519,11 @@ diff -ruN a/src/platform/windows/directx_atlas.rs b/src/platform/windows/directx
              texture,
              view,
              live_atlas_keys: 0,
-@@ -282,14 +303,6 @@
+@@ -281,14 +328,6 @@
+                 0,
              );
          }
-     }
+-    }
 -
 -    fn decrement_ref_count(&mut self) {
 -        self.live_atlas_keys -= 1;
@@ -4169,14 +4531,102 @@ diff -ruN a/src/platform/windows/directx_atlas.rs b/src/platform/windows/directx
 -
 -    fn is_unreferenced(&mut self) -> bool {
 -        self.live_atlas_keys == 0
--    }
+     }
  }
  
- impl From<Size<DevicePixels>> for etagere::Size {
 diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/directx_renderer.rs
---- a/src/platform/windows/directx_renderer.rs	2026-10-30 13:10:46
-+++ b/src/platform/windows/directx_renderer.rs	2026-10-30 13:10:46
-@@ -1391,7 +1391,9 @@
+--- a/src/platform/windows/directx_renderer.rs	2026-12-17 23:21:20
++++ b/src/platform/windows/directx_renderer.rs	2026-12-17 23:21:20
+@@ -45,6 +45,8 @@
+     pipelines: DirectXRenderPipelines,
+     direct_composition: Option<DirectComposition>,
+     font_info: &'static FontInfo,
++    /// Flux patch (memory report): the frames presented since the window opened.
++    frames_presented: u64,
+ }
+ 
+ /// Direct3D objects
+@@ -164,6 +166,7 @@
+             pipelines,
+             direct_composition,
+             font_info: Self::get_font_info(),
++            frames_presented: 0,
+         })
+     }
+ 
+@@ -312,9 +315,58 @@
+                     scene.polychrome_sprites.len(),
+                     scene.surfaces.len(),))?;
+         }
+-        self.present()
++        self.present()?;
++        // Flux patch (memory report).
++        self.frames_presented += 1;
++        Ok(())
+     }
+ 
++    /// Flux patch (memory report): the swap chain's buffers, the path textures (the size of the
++    /// window, the multisampled one with [`PATH_MULTISAMPLE_COUNT`] samples a pixel), the atlas's
++    /// textures and the pipelines' instance buffers, as their sizes and formats say. Direct3D 11
++    /// doesn't tell what it allocated in all: the process's video memory is DXGI's
++    /// `QueryVideoMemoryInfo`, which Flux reads itself.
++    pub(crate) fn graphics_memory(&self) -> GraphicsMemory {
++        let (width, height) = (self.resources.width, self.resources.height);
++        // `RENDER_TARGET_FORMAT`: four bytes a pixel.
++        let frame = u64::from(width) * u64::from(height) * 4;
++        let texture = |purpose, bytes| GraphicsTexture {
++            purpose,
++            width,
++            height,
++            bytes,
++        };
++        let mut textures: Vec<GraphicsTexture> = (0..BUFFER_COUNT)
++            .map(|_| texture(GraphicsPurpose::Frame, frame))
++            .collect();
++        textures.push(texture(GraphicsPurpose::PathAtlas, frame));
++        textures.push(texture(
++            GraphicsPurpose::PathAtlasMultisample,
++            frame * u64::from(PATH_MULTISAMPLE_COUNT),
++        ));
++        textures.extend(self.atlas.memory());
++        let pipelines = &self.pipelines;
++        let instances = pipelines.shadow_pipeline.buffer_bytes()
++            + pipelines.quad_pipeline.buffer_bytes()
++            + pipelines.path_rasterization_pipeline.buffer_bytes()
++            + pipelines.path_sprite_pipeline.buffer_bytes()
++            + pipelines.underline_pipeline.buffer_bytes()
++            + pipelines.mono_sprites.buffer_bytes()
++            + pipelines.poly_sprites.buffer_bytes();
++        textures.push(GraphicsTexture {
++            purpose: GraphicsPurpose::InstanceBuffer,
++            width: 0,
++            height: 0,
++            bytes: instances,
++        });
++        GraphicsMemory {
++            textures,
++            shared: Vec::new(),
++            frames_presented: self.frames_presented,
++            device_allocated: None,
++        }
++    }
++
+     pub(crate) fn resize(&mut self, new_size: Size<DevicePixels>) -> Result<()> {
+         let width = new_size.width.0.max(1) as u32;
+         let height = new_size.height.0.max(1) as u32;
+@@ -871,6 +923,11 @@
+ }
+ 
+ impl<T> PipelineState<T> {
++    /// Flux patch (memory report): what its instance buffer takes.
++    fn buffer_bytes(&self) -> u64 {
++        (self.buffer_size * std::mem::size_of::<T>()) as u64
++    }
++
+     fn new(
+         device: &ID3D11Device,
+         label: &'static str,
+@@ -1391,7 +1448,9 @@
  pub(crate) mod shader_resources {
      use anyhow::Result;
  
@@ -4187,7 +4637,7 @@ diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/dire
      use windows::{
          Win32::Graphics::Direct3D::{
              Fxc::{D3DCOMPILE_DEBUG, D3DCOMPILE_SKIP_OPTIMIZATION, D3DCompileFromFile},
-@@ -1421,17 +1423,23 @@
+@@ -1421,17 +1480,23 @@
      pub(crate) struct RawShaderBytes<'t> {
          inner: &'t [u8],
  
@@ -4214,7 +4664,7 @@ diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/dire
              {
                  let blob = build_shader_blob(module, target)?;
                  let inner = unsafe {
-@@ -1448,7 +1456,7 @@
+@@ -1448,7 +1513,7 @@
              self.inner
          }
  
@@ -4223,7 +4673,7 @@ diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/dire
          fn from_bytes(module: ShaderModule, target: ShaderTarget) -> Self {
              let bytes = match module {
                  ShaderModule::Quad => match target {
-@@ -1488,7 +1496,7 @@
+@@ -1488,7 +1553,7 @@
          }
      }
  
@@ -4232,7 +4682,7 @@ diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/dire
      pub(super) fn build_shader_blob(entry: ShaderModule, target: ShaderTarget) -> Result<ID3DBlob> {
          unsafe {
              use windows::Win32::Graphics::{
-@@ -1554,10 +1562,124 @@
+@@ -1554,10 +1619,124 @@
          }
      }
  
@@ -4506,6 +4956,20 @@ diff -ruN a/src/platform/windows/platform.rs b/src/platform/windows/platform.rs
      }
  
      fn close_one_window(&self, target_window: HWND) -> bool {
+diff -ruN a/src/platform/windows/window.rs b/src/platform/windows/window.rs
+--- a/src/platform/windows/window.rs	2026-12-17 23:21:20
++++ b/src/platform/windows/window.rs	2026-12-17 23:21:20
+@@ -849,6 +849,10 @@
+         self.0.state.borrow().renderer.sprite_atlas()
+     }
+ 
++    fn graphics_memory(&self) -> Option<GraphicsMemory> {
++        Some(self.0.state.borrow().renderer.graphics_memory())
++    }
++
+     fn get_raw_handle(&self) -> HWND {
+         self.0.hwnd
+     }
 diff -ruN a/src/scene.rs b/src/scene.rs
 --- a/src/scene.rs	2026-11-18 18:46:58
 +++ b/src/scene.rs	2026-11-18 18:46:58
@@ -4596,8 +5060,8 @@ diff -ruN a/src/taffy.rs b/src/taffy.rs
          }
  
 diff -ruN a/src/window.rs b/src/window.rs
---- a/src/window.rs	2026-11-18 18:46:58
-+++ b/src/window.rs	2026-11-18 18:46:58
+--- a/src/window.rs	2026-12-17 23:21:20
++++ b/src/window.rs	2026-12-17 23:21:20
 @@ -7,17 +7,22 @@
      DispatchNodeId, DispatchTree, DisplayId, Edges, Effect, Entity, EntityId, EventEmitter,
      FileDropEvent, FontId, Global, GlobalElementId, GlyphId, GpuSpecs, Hsla, InputHandler, IsZero,
@@ -5084,7 +5548,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          ArenaClearNeeded
      }
  
-@@ -2010,6 +2259,32 @@
+@@ -2010,6 +2259,38 @@
          profiling::finish_frame!();
      }
  
@@ -5114,10 +5578,16 @@ diff -ruN a/src/window.rs b/src/window.rs
 +        self.platform_window.render_to_image(&self.rendered_frame.scene)
 +    }
 +
++    /// Flux patch (memory report): what the window's renderer holds in the GPU's memory — its
++    /// frames, path textures, atlases and buffers — if the platform can tell.
++    pub fn graphics_memory(&self) -> Option<crate::GraphicsMemory> {
++        self.platform_window.graphics_memory()
++    }
++
      fn draw_roots(&mut self, cx: &mut App) {
          self.invalidator.set_phase(DrawPhase::Prepaint);
          self.tooltip_bounds.take();
-@@ -2052,14 +2327,22 @@
+@@ -2052,14 +2333,22 @@
              element.prepaint_as_root(Point::default(), root_size.into(), self, cx);
              prompt_element = Some(element);
              self.prompt = Some(prompt);
@@ -5141,7 +5611,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          }
  
          self.mouse_hit_test = self.next_frame.hit_test(self.mouse_position);
-@@ -2077,8 +2360,8 @@
+@@ -2077,8 +2366,8 @@
              prompt_element.paint(self, cx);
          } else if let Some(mut drag_element) = active_drag_element {
              drag_element.paint(self, cx);
@@ -5152,7 +5622,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          }
  
          #[cfg(any(feature = "inspector", debug_assertions))]
-@@ -2149,11 +2432,64 @@
+@@ -2149,11 +2438,64 @@
                  id: tooltip_request.id,
                  bounds: tooltip_bounds,
              });
@@ -5217,7 +5687,7 @@ diff -ruN a/src/window.rs b/src/window.rs
      fn prepaint_deferred_draws(&mut self, deferred_draw_indices: &[usize], cx: &mut App) {
          assert_eq!(self.element_id_stack.len(), 0);
  
-@@ -2448,6 +2784,166 @@
+@@ -2448,6 +2790,166 @@
          result
      }
  
@@ -5384,7 +5854,7 @@ diff -ruN a/src/window.rs b/src/window.rs
      /// Perform prepaint on child elements in a "retryable" manner, so that any side effects
      /// of prepaints can be discarded before prepainting again. This is used to support autoscroll
      /// where we need to prepaint children to detect the autoscroll bounds, then adjust the
-@@ -2783,8 +3279,10 @@
+@@ -2783,8 +3285,10 @@
          self.invalidator.debug_assert_paint();
  
          let scale_factor = self.scale_factor();
@@ -5397,7 +5867,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          if !clipped_bounds.is_empty() {
              self.next_frame
                  .scene
-@@ -2812,13 +3310,17 @@
+@@ -2812,13 +3316,17 @@
          self.invalidator.debug_assert_paint();
  
          let scale_factor = self.scale_factor();
@@ -5418,7 +5888,7 @@ diff -ruN a/src/window.rs b/src/window.rs
                  bounds: shadow_bounds.scale(scale_factor),
                  content_mask: content_mask.scale(scale_factor),
                  corner_radii: corner_radii.scale(scale_factor),
-@@ -2840,16 +3342,22 @@
+@@ -2840,16 +3348,22 @@
          self.invalidator.debug_assert_paint();
  
          let scale_factor = self.scale_factor();
@@ -5445,7 +5915,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              border_style: quad.border_style,
          });
      }
-@@ -2861,9 +3369,20 @@
+@@ -2861,9 +3375,20 @@
          self.invalidator.debug_assert_paint();
  
          let scale_factor = self.scale_factor();
@@ -5467,7 +5937,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          let color: Background = color.into();
          path.color = color.opacity(opacity);
          self.next_frame
-@@ -2888,11 +3407,11 @@
+@@ -2888,11 +3413,11 @@
          } else {
              style.thickness
          };
@@ -5482,7 +5952,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          let element_opacity = self.element_opacity();
  
          self.next_frame.scene.insert_primitive(Underline {
-@@ -2901,7 +3420,7 @@
+@@ -2901,7 +3426,7 @@
              bounds: bounds.scale(scale_factor),
              content_mask: content_mask.scale(scale_factor),
              color: style.color.unwrap_or_default().opacity(element_opacity),
@@ -5491,7 +5961,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              wavy: if style.wavy { 1 } else { 0 },
          });
      }
-@@ -2919,11 +3438,11 @@
+@@ -2919,11 +3444,11 @@
  
          let scale_factor = self.scale_factor();
          let height = style.thickness;
@@ -5506,7 +5976,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          let opacity = self.element_opacity();
  
          self.next_frame.scene.insert_primitive(Underline {
-@@ -2931,7 +3450,7 @@
+@@ -2931,7 +3456,7 @@
              pad: 0,
              bounds: bounds.scale(scale_factor),
              content_mask: content_mask.scale(scale_factor),
@@ -5515,7 +5985,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              color: style.color.unwrap_or_default().opacity(opacity),
              wavy: 0,
          });
-@@ -2981,11 +3500,11 @@
+@@ -2981,11 +3506,11 @@
                      Ok(Some((size, Cow::Owned(bytes))))
                  })?
                  .expect("Callback above only errors or returns Some");
@@ -5530,7 +6000,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              self.next_frame.scene.insert_primitive(MonochromeSprite {
                  order: 0,
                  pad: 0,
-@@ -3038,11 +3557,11 @@
+@@ -3038,11 +3563,11 @@
                  })?
                  .expect("Callback above only errors or returns Some");
  
@@ -5545,7 +6015,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              let opacity = self.element_opacity();
  
              self.next_frame.scene.insert_primitive(PolychromeSprite {
-@@ -3094,7 +3613,7 @@
+@@ -3094,7 +3619,7 @@
          else {
              return Ok(());
          };
@@ -5554,7 +6024,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          let svg_bounds = Bounds {
              origin: bounds.center()
                  - Point::new(
-@@ -3110,13 +3629,15 @@
+@@ -3110,13 +3635,15 @@
          self.next_frame.scene.insert_primitive(MonochromeSprite {
              order: 0,
              pad: 0,
@@ -5574,7 +6044,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          });
  
          Ok(())
-@@ -3155,17 +3676,21 @@
+@@ -3155,17 +3682,21 @@
                  )))
              })?
              .expect("Callback above only returns Some");
@@ -5601,7 +6071,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              content_mask,
              corner_radii,
              tile,
-@@ -3176,20 +3701,34 @@
+@@ -3176,20 +3707,34 @@
  
      /// Paint a surface into the scene for the next frame at the current z-index.
      ///
@@ -5639,7 +6109,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              image_buffer,
          });
      }
-@@ -3305,7 +3844,12 @@
+@@ -3305,7 +3850,12 @@
      pub fn insert_hitbox(&mut self, bounds: Bounds<Pixels>, behavior: HitboxBehavior) -> Hitbox {
          self.invalidator.debug_assert_prepaint();
  
@@ -5653,7 +6123,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          let mut id = self.next_hitbox_id;
          self.next_hitbox_id = self.next_hitbox_id.next();
          let hitbox = Hitbox {
-@@ -3579,7 +4123,8 @@
+@@ -3579,7 +4129,8 @@
      /// Dispatch a mouse or keyboard event on the window.
      #[profiling::function]
      pub fn dispatch_event(&mut self, event: PlatformInput, cx: &mut App) -> DispatchEventResult {
@@ -5663,7 +6133,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          // Handlers may set this to false by calling `stop_propagation`.
          cx.propagate_event = true;
          // Handlers may set this to true by calling `prevent_default`.
-@@ -3615,8 +4160,16 @@
+@@ -3615,8 +4166,16 @@
              PlatformInput::ScrollWheel(scroll_wheel) => {
                  self.mouse_position = scroll_wheel.position;
                  self.modifiers = scroll_wheel.modifiers;
@@ -5680,7 +6150,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              // Translate dragging and dropping of external files from the operating system
              // to internal drag and drop events.
              PlatformInput::FileDrop(file_drop) => match file_drop {
-@@ -3668,6 +4221,10 @@
+@@ -3668,6 +4227,10 @@
              self.dispatch_key_event(any_key_event, cx);
          }
  
@@ -5691,7 +6161,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          DispatchEventResult {
              propagate: cx.propagate_event,
              default_prevented: self.default_prevented,
-@@ -4128,7 +4685,10 @@
+@@ -4128,7 +4691,10 @@
          self.on_next_frame(|window, cx| {
              if let Some(mut input_handler) = window.platform_window.take_input_handler() {
                  if let Some(bounds) = input_handler.selected_bounds(window, cx) {
@@ -5703,7 +6173,7 @@ diff -ruN a/src/window.rs b/src/window.rs
                  }
                  window.platform_window.set_input_handler(input_handler);
              }
-@@ -5099,5 +5659,81 @@
+@@ -5099,5 +5665,81 @@
          border_widths: (1.).into(),
          border_color: border_color.into(),
          border_style,
@@ -5785,16 +6255,3 @@ diff -ruN a/src/window.rs b/src/window.rs
 +        size: scale_size(bounds.size, factor),
      }
  }
---- a/build.rs	2026-10-30 13:10:46
-+++ b/build.rs	2026-10-30 13:10:46
-@@ -256,7 +256,9 @@
- 
-     pub(super) fn build() {
-         // Compile HLSL shaders
--        #[cfg(not(debug_assertions))]
-+        // Flux patch (runtime shaders on Windows): with `runtime_shaders` the renderer compiles
-+        // them at runtime (`shader_resources::runtime` in `directx_renderer.rs`): no fxc.exe.
-+        #[cfg(not(any(debug_assertions, feature = "runtime_shaders")))]
-         compile_shaders();
- 
-         // Embed the Windows manifest and resource file

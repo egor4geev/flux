@@ -363,6 +363,36 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
   - Tests: `text::tests` (`cargo test --lib --features test-support,runtime_shaders text::tests`
     from `vendor/gpui`).
 
+- **Graphics memory per window** (2026-12-17, release 0.9.0 — memory report part B,
+  `crates/flux-app/src/memory_report.rs`): Flux's memory report shows what each window's renderer
+  holds in the GPU's memory, so that a tester's report says which buffers grew.
+  - `src/platform.rs`: `GraphicsMemory` (the window's textures and buffers, those every window
+    shares, the frames presented, what the device allocated in all), `GraphicsTexture` (purpose,
+    size in device pixels, bytes) and `GraphicsPurpose` (frame, path atlas and its multisampled
+    copy, monochrome and polychrome atlas, instance buffer); `PlatformWindow::graphics_memory`
+    (default `None`) and `Window::graphics_memory`.
+  - macOS (`metal_renderer.rs`, `metal_atlas.rs`): the layer's drawables are counted as the
+    renderer draws into them — told apart by their texture (the layer reuses them), up to
+    `maximumDrawableCount`, forgotten on resize —; the path atlas, the sprite atlas's textures and
+    the drawables report Metal's `allocatedSize` (a memoryless multisampled texture counts 0); the
+    instance buffer pool, shared by the windows, counts the bytes of its buffers alive
+    (`live_bytes`: kept and in frames; a buffer of a failed frame goes back to the pool so it is
+    counted); `device_allocated` is `MTLDevice.currentAllocatedSize`.
+  - Windows (`directx_renderer.rs`, `directx_atlas.rs`): the swap chain's buffers, the two
+    window-sized path textures, the atlas's textures (by their allocator's size and format) and
+    each pipeline's instance buffer, by size and format; Direct3D 11 doesn't tell the device's
+    total (Flux reads the process's video memory from DXGI itself).
+  - Checked against `vmmap -w` on a 1240×821 window at 2×: the three drawables 47.5 MB = the three
+    `CAMetalLayer Display Drawable` IOSurfaces; atlases and instance buffers 7.0 of the 8.1 MB of
+    `IOAccelerator (graphics)` (the rest is Metal's own); a 256×512 path atlas 0.5 MB, in the
+    owned unmapped memory. While a window presents frame after frame (an animation, scrolling, a
+    working agent's pulse) the GPU driver holds ~41 MB more of its own (twenty 2 MB blocks of
+    owned unmapped graphics memory, outside `currentAllocatedSize`), and marks it purgeable ~2.5 s
+    after the last frame — two drawables instead of three, an opaque layer or a command queue of
+    four buffers don't change it.
+  - Tests: `graphics_memory_tests` (`cargo test --lib --features test-support,runtime_shaders
+    graphics_memory` from `vendor/gpui`).
+
 ## Moving to a newer gpui
 
 1. Copy the new crate from `~/.cargo/registry/src/*/gpui-<version>/` (`src/`, `build.rs`,

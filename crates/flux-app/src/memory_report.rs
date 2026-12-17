@@ -15,9 +15,10 @@ use flux_platform::process::ProcessEntry;
 use flux_plugin::memory::PluginMemory;
 use flux_plugin::runtime::InstanceRole;
 use flux_syntax::{StoreKind, grammar_stores};
-use gpui::{App, AppContext, Task};
+use gpui::{App, AppContext, GraphicsMemory, GraphicsPurpose, Task};
 
 use crate::i18n::{tr, trf, trn};
+use crate::image_memory::{ImageCache, ImageCacheFacts};
 use crate::workspace::Workspace;
 
 /// Who started a child process.
@@ -38,12 +39,14 @@ pub struct Owner {
     pub pid: u32,
 }
 
-/// A window: its size in points and its scale.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// A window: its size in points, its scale, and what its renderer holds in the GPU's memory.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct WindowFacts {
     pub width: f32,
     pub height: f32,
     pub scale: f32,
+    /// `None` where gpui can't tell (Linux).
+    pub graphics: Option<GraphicsMemory>,
 }
 
 /// A tab's syntax tree.
@@ -61,6 +64,8 @@ pub struct AppFacts {
     pub screens: Vec<(f32, f32)>,
     pub owners: Vec<Owner>,
     pub trees: Vec<TreeFacts>,
+    /// The caches of decoded pictures that hold one.
+    pub images: Vec<ImageCacheFacts>,
 }
 
 /// The processes of one owner (or of nobody known: `kind` is `None`, the label is the program).
@@ -75,7 +80,10 @@ pub struct ChildGroup {
 /// One language's grammar stores and trees.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GrammarLine {
+    /// The language's key: "rust".
     pub language: String,
+    /// Its name for people: "Rust" (the key when the language isn't registered any more).
+    pub name: String,
     /// Stores of tabs' parsers.
     pub documents: usize,
     /// Stores of layers' parsers that hold the language (one store may hold several).
@@ -119,6 +127,7 @@ pub fn app_facts(cx: &mut App) -> AppFacts {
                 (f32::from(size.width), f32::from(size.height))
             })
             .collect(),
+        images: crate::image_memory::collect(cx),
         ..AppFacts::default()
     };
     for handle in cx.windows() {
@@ -137,15 +146,16 @@ pub fn app_facts(cx: &mut App) -> AppFacts {
                 .map(|(language, nodes)| TreeFacts { language, nodes }),
         );
         // A window being updated (the report asked from inside it) can't be read: left out.
-        if let Ok(size) = handle.update(cx, |_, window, _| {
+        if let Ok(window) = handle.update(cx, |_, window, _| {
             let size = window.viewport_size();
             WindowFacts {
                 width: f32::from(size.width),
                 height: f32::from(size.height),
                 scale: window.scale_factor(),
+                graphics: window.graphics_memory(),
             }
         }) {
-            facts.windows.push(size);
+            facts.windows.push(window);
         }
     }
     let mut seen = Vec::new();
@@ -217,7 +227,12 @@ pub fn build(facts: AppFacts) -> MemoryReport {
     }
     let children = attribute(&list, &descendants, &owners, memory::of_pid);
     let stores = grammar_stores();
-    let grammars = grammar_lines(&facts.trees, &stores);
+    let grammars = grammar_lines(&facts.trees, &stores, |language| {
+        flux_syntax::language_by_name(language).map_or_else(
+            || language.to_string(),
+            |found| found.display_name().to_string(),
+        )
+    });
     MemoryReport {
         uptime: uptime(),
         process,
@@ -321,8 +336,13 @@ fn attribute(
     groups
 }
 
-/// The languages of the tabs and of the stores, with their counts, in the order of their name.
-fn grammar_lines(trees: &[TreeFacts], stores: &[flux_syntax::GrammarStore]) -> Vec<GrammarLine> {
+/// The languages of the tabs and of the stores, with their counts and their names for people
+/// (`name_of`), in the order of those names.
+fn grammar_lines(
+    trees: &[TreeFacts],
+    stores: &[flux_syntax::GrammarStore],
+    name_of: impl Fn(&str) -> String,
+) -> Vec<GrammarLine> {
     let mut lines: Vec<GrammarLine> = Vec::new();
     fn line<'a>(lines: &'a mut Vec<GrammarLine>, language: &str) -> &'a mut GrammarLine {
         let index = match lines.iter().position(|line| line.language == language) {
@@ -351,7 +371,10 @@ fn grammar_lines(trees: &[TreeFacts], stores: &[flux_syntax::GrammarStore]) -> V
             }
         }
     }
-    lines.sort_by(|a, b| a.language.cmp(&b.language));
+    for line in &mut lines {
+        line.name = name_of(&line.language);
+    }
+    lines.sort_by_key(|line| line.name.to_lowercase());
     lines
 }
 
@@ -376,7 +399,118 @@ pub fn kind_name(kind: MemoryKind) -> &'static str {
     }
 }
 
+/// A window's textures of one purpose, as the report shows them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GraphicsLine {
+    pub purpose: GraphicsPurpose,
+    pub textures: usize,
+    pub bytes: u64,
+    /// The textures' size in device pixels, when they all have the same.
+    pub size: Option<(u32, u32)>,
+}
+
+/// A window's textures by purpose, in a fixed order; those that take no memory (a memoryless
+/// multisampled texture) are left out.
+pub fn graphics_lines(graphics: &GraphicsMemory) -> Vec<GraphicsLine> {
+    const ORDER: [GraphicsPurpose; 6] = [
+        GraphicsPurpose::Frame,
+        GraphicsPurpose::PathAtlas,
+        GraphicsPurpose::PathAtlasMultisample,
+        GraphicsPurpose::MonochromeAtlas,
+        GraphicsPurpose::PolychromeAtlas,
+        GraphicsPurpose::InstanceBuffer,
+    ];
+    ORDER
+        .into_iter()
+        .filter_map(|purpose| {
+            let textures: Vec<_> = graphics
+                .textures
+                .iter()
+                .filter(|texture| texture.purpose == purpose && texture.bytes > 0)
+                .collect();
+            let first = textures.first()?;
+            let size = textures
+                .iter()
+                .all(|texture| (texture.width, texture.height) == (first.width, first.height))
+                .then_some((first.width, first.height))
+                .filter(|&(width, height)| width > 0 && height > 0);
+            Some(GraphicsLine {
+                purpose,
+                textures: textures.len(),
+                bytes: textures.iter().map(|texture| texture.bytes).sum(),
+                size,
+            })
+        })
+        .collect()
+}
+
+/// A cache of decoded pictures, as the report names it.
+pub fn image_cache_name(cache: ImageCache) -> &'static str {
+    match cache {
+        ImageCache::PluginPictures => tr("Plugins' pictures (avatars, photos)"),
+        ImageCache::PluginMedia => tr("Media playing (videos, stickers)"),
+        ImageCache::ImageViewer => tr("Picture viewer"),
+        ImageCache::VideoViewer => tr("Video viewer"),
+        ImageCache::Transcripts => tr("Pictures in agents' chats"),
+    }
+}
+
+/// What a renderer's texture or buffer is for, as the report names it.
+pub fn purpose_name(purpose: GraphicsPurpose) -> &'static str {
+    match purpose {
+        GraphicsPurpose::Frame => tr("Frames"),
+        GraphicsPurpose::PathAtlas => tr("Paths"),
+        GraphicsPurpose::PathAtlasMultisample => tr("Paths, multisampled"),
+        GraphicsPurpose::MonochromeAtlas => tr("Glyphs and icons"),
+        GraphicsPurpose::PolychromeAtlas => tr("Pictures and emoji"),
+        GraphicsPurpose::InstanceBuffer => tr("Instance buffers"),
+    }
+}
+
+/// "3 × 2480×1640" or "2 textures".
+pub fn graphics_detail(line: &GraphicsLine) -> String {
+    match line.size {
+        Some((width, height)) => format!("{} × {width}×{height}", line.textures),
+        None => trn(line.textures, "{n} texture", "{n} textures"),
+    }
+}
+
+/// What the windows' renderers hold in all.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WindowGraphics {
+    /// The windows' own textures and buffers, together.
+    pub windows: u64,
+    /// What they share (macOS's instance buffers), once.
+    pub shared: u64,
+    /// What Metal has allocated for the whole process, when the platform says.
+    pub device: Option<u64>,
+}
+
+impl WindowGraphics {
+    pub fn total(&self) -> u64 {
+        self.windows + self.shared
+    }
+}
+
 impl MemoryReport {
+    /// What the windows' renderers hold; `None` when no window could tell.
+    pub fn window_graphics(&self) -> Option<WindowGraphics> {
+        let mut graphics = self
+            .facts
+            .windows
+            .iter()
+            .filter_map(|window| window.graphics.as_ref())
+            .peekable();
+        let first = graphics.peek().copied()?;
+        let shared = first.shared.iter().map(|texture| texture.bytes).sum();
+        let device = first.device_allocated;
+        Some(WindowGraphics {
+            windows: graphics.map(|graphics| graphics.bytes(None)).sum(),
+            shared,
+            device,
+        })
+    }
+
     /// What the programs Flux started take, all together.
     pub fn children_total(&self) -> u64 {
         self.children.iter().map(|group| group.bytes).sum()
@@ -415,10 +549,16 @@ impl MemoryReport {
         lines.push(trf("Screens: {0}", &[&screens.join(", ")]));
         lines.push(String::new());
         self.process_lines(&mut lines);
+        if self.window_graphics().is_some() {
+            lines.push(String::new());
+            self.graphics_lines(&mut lines);
+        }
         lines.push(String::new());
         self.children_lines(&mut lines);
         lines.push(String::new());
         self.plugin_lines(&mut lines);
+        lines.push(String::new());
+        self.image_lines(&mut lines);
         lines.push(String::new());
         self.grammar_lines(&mut lines);
         lines.push(String::new());
@@ -485,6 +625,61 @@ impl MemoryReport {
         }
     }
 
+    /// Each window's frames, path textures and atlases; the buffers they share; what Metal has
+    /// allocated in all.
+    fn graphics_lines(&self, lines: &mut Vec<String>) {
+        let Some(total) = self.window_graphics() else {
+            return;
+        };
+        lines.push(trf("Window graphics: {0}", &[&megabytes(total.total())]));
+        for (index, window) in self.facts.windows.iter().enumerate() {
+            let Some(graphics) = &window.graphics else {
+                continue;
+            };
+            let size = trf(
+                "{0}×{1} pt, scale {2}",
+                &[
+                    &format!("{:.0}", window.width),
+                    &format!("{:.0}", window.height),
+                    &window.scale,
+                ],
+            );
+            lines.push(format!(
+                "    {}",
+                trf(
+                    "Window {0} — {1}: {2}",
+                    &[&(index + 1), &size, &megabytes(graphics.bytes(None))]
+                )
+            ));
+            for line in graphics_lines(graphics) {
+                lines.push(format!(
+                    "        {}: {} ({})",
+                    purpose_name(line.purpose),
+                    megabytes(line.bytes),
+                    graphics_detail(&line)
+                ));
+            }
+        }
+        if total.shared > 0 {
+            lines.push(format!(
+                "    {}",
+                trf(
+                    "Instance buffers of all windows: {0}",
+                    &[&megabytes(total.shared)]
+                )
+            ));
+        }
+        if let Some(device) = total.device {
+            lines.push(format!(
+                "    {}",
+                trf(
+                    "Metal has allocated in all: {0} (with the system's own)",
+                    &[&megabytes(device)]
+                )
+            ));
+        }
+    }
+
     fn children_lines(&self, lines: &mut Vec<String>) {
         let processes: usize = self.children.iter().map(|group| group.processes).sum();
         let bytes = self.children_total();
@@ -537,6 +732,24 @@ impl MemoryReport {
         }
     }
 
+    /// The decoded pictures, by cache.
+    fn image_lines(&self, lines: &mut Vec<String>) {
+        let images: usize = self.facts.images.iter().map(|cache| cache.images).sum();
+        let bytes: u64 = self.facts.images.iter().map(|cache| cache.bytes).sum();
+        lines.push(trf(
+            "Decoded pictures: {0}, {1}",
+            &[&images, &megabytes(bytes)],
+        ));
+        for cache in &self.facts.images {
+            lines.push(format!(
+                "    {}: {} ({})",
+                image_cache_name(cache.cache),
+                megabytes(cache.bytes),
+                trn(cache.images, "{n} picture", "{n} pictures"),
+            ));
+        }
+    }
+
     fn grammar_lines(&self, lines: &mut Vec<String>) {
         lines.push(trf(
             "Grammar stores: {0}, about {1} (estimate)",
@@ -551,7 +764,7 @@ impl MemoryReport {
                 trf(
                     "{0}: tabs {1}, tree nodes {2}, stores of tabs {3}, stores of layers {4}",
                     &[
-                        &line.language,
+                        &line.name,
                         &line.tabs,
                         &line.nodes,
                         &line.documents,
@@ -573,6 +786,51 @@ mod tests {
             parent,
             name: name.to_string(),
         }
+    }
+
+    fn texture(
+        purpose: GraphicsPurpose,
+        width: u32,
+        height: u32,
+        bytes: u64,
+    ) -> gpui::GraphicsTexture {
+        gpui::GraphicsTexture {
+            purpose,
+            width,
+            height,
+            bytes,
+        }
+    }
+
+    /// The windows' own textures add up, the shared buffers count once, and Metal's total is
+    /// the first window's.
+    #[test]
+    fn window_graphics_add_up() {
+        let window = |frame: u64| WindowFacts {
+            graphics: Some(GraphicsMemory {
+                textures: vec![texture(GraphicsPurpose::Frame, 100, 100, frame)],
+                shared: vec![texture(GraphicsPurpose::InstanceBuffer, 0, 0, 7)],
+                frames_presented: 0,
+                device_allocated: Some(1000),
+            }),
+            ..WindowFacts::default()
+        };
+        let report = MemoryReport {
+            facts: AppFacts {
+                windows: vec![window(10), window(20), WindowFacts::default()],
+                ..AppFacts::default()
+            },
+            ..MemoryReport::default()
+        };
+        assert_eq!(
+            report.window_graphics(),
+            Some(WindowGraphics {
+                windows: 30,
+                shared: 7,
+                device: Some(1000),
+            })
+        );
+        assert_eq!(MemoryReport::default().window_graphics(), None);
     }
 
     fn owner(kind: OwnerKind, label: &str, pid: u32) -> Owner {
@@ -664,7 +922,11 @@ mod tests {
                 languages: vec!["rust".into(), "toml".into()],
             },
         ];
-        let lines = grammar_lines(&trees, &stores);
+        let lines = grammar_lines(&trees, &stores, |language| match language {
+            "rust" => "Rust".into(),
+            "markdown" => "Markdown".into(),
+            other => other.into(),
+        });
         let rust = lines.iter().find(|line| line.language == "rust").unwrap();
         assert_eq!(
             (rust.tabs, rust.nodes, rust.documents, rust.layers),
@@ -672,12 +934,13 @@ mod tests {
         );
         let toml = lines.iter().find(|line| line.language == "toml").unwrap();
         assert_eq!((toml.tabs, toml.layers), (0, 1));
+        // In the order of the names people read, an unknown language by its key.
         assert_eq!(
             lines
                 .iter()
-                .map(|line| line.language.as_str())
+                .map(|line| line.name.as_str())
                 .collect::<Vec<_>>(),
-            ["markdown", "rust", "toml"]
+            ["Markdown", "Rust", "toml"]
         );
     }
 
@@ -710,8 +973,26 @@ mod tests {
                     width: 1512.,
                     height: 945.,
                     scale: 2.,
+                    graphics: Some(GraphicsMemory {
+                        textures: vec![
+                            texture(GraphicsPurpose::Frame, 3024, 1890, 23 << 20),
+                            texture(GraphicsPurpose::Frame, 3024, 1890, 23 << 20),
+                            texture(GraphicsPurpose::PathAtlas, 512, 256, 1 << 19),
+                            texture(GraphicsPurpose::PathAtlasMultisample, 512, 256, 0),
+                            texture(GraphicsPurpose::MonochromeAtlas, 1024, 1024, 1 << 20),
+                            texture(GraphicsPurpose::MonochromeAtlas, 2048, 1024, 2 << 20),
+                        ],
+                        shared: vec![texture(GraphicsPurpose::InstanceBuffer, 0, 0, 2 << 20)],
+                        frames_presented: 10,
+                        device_allocated: Some(60 << 20),
+                    }),
                 }],
                 screens: vec![(1512., 982.)],
+                images: vec![ImageCacheFacts {
+                    cache: ImageCache::PluginPictures,
+                    images: 3,
+                    bytes: 5 << 20,
+                }],
                 ..AppFacts::default()
             },
             uptime: Some(Duration::from_secs(3 * 3600 + 120)),
@@ -744,6 +1025,7 @@ mod tests {
             stores: 2,
             grammars: vec![GrammarLine {
                 language: "rust".into(),
+                name: "Rust".into(),
                 documents: 2,
                 layers: 0,
                 tabs: 2,
@@ -752,12 +1034,25 @@ mod tests {
             took: Duration::from_millis(12),
         };
         let text = report.to_text();
+        assert!(
+            !text.contains("multisampled"),
+            "a memoryless texture is left out:\n{text}"
+        );
         for expected in [
             "Flux memory report",
             "Uptime: 3 h 2 min",
             "Open windows: 1 — 1512×945 pt, scale 2",
             "Screens: 1512×982",
             "Memory: 1000.0 MB (peak 1200.0 MB)",
+            "Window graphics: 51.5 MB",
+            "    Window 1 — 1512×945 pt, scale 2: 49.5 MB",
+            "        Frames: 46.0 MB (2 × 3024×1890)",
+            "        Paths: 0.5 MB (1 × 512×256)",
+            "        Glyphs and icons: 3.0 MB (2 textures)",
+            "    Instance buffers of all windows: 2.0 MB",
+            "    Metal has allocated in all: 60.0 MB (with the system's own)",
+            "Decoded pictures: 3, 5.0 MB",
+            "    Plugins' pictures (avatars, photos): 5.0 MB (3 pictures)",
             "    Graphics buffers: 600.0 MB",
             "    Heap: 375.0 MB",
             "    Other: 25.0 MB",
@@ -766,7 +1061,7 @@ mod tests {
             "Plugins: 1, memory 2.0 MB, code 1.0 MB",
             "    TODO (service): memory 2.0 MB, peak 3.0 MB, code 1.0 MB",
             "Grammar stores: 2, about 2.2 MB (estimate)",
-            "    rust: tabs 2, tree nodes 1234, stores of tabs 2, stores of layers 0",
+            "    Rust: tabs 2, tree nodes 1234, stores of tabs 2, stores of layers 0",
             "Collected in 12 ms",
         ] {
             assert!(text.contains(expected), "{expected:?} not in:\n{text}");

@@ -10,8 +10,8 @@ use windows::Win32::Graphics::{
 };
 
 use crate::{
-    AtlasKey, AtlasTextureId, AtlasTextureKind, AtlasTile, Bounds, DevicePixels, PlatformAtlas,
-    Point, Size, platform::AtlasTextureList,
+    AtlasKey, AtlasTextureId, AtlasTextureKind, AtlasTile, Bounds, DevicePixels, GraphicsPurpose,
+    GraphicsTexture, PlatformAtlas, Point, Size, platform::AtlasTextureList,
 };
 
 pub(crate) struct DirectXAtlas(Mutex<DirectXAtlasState>);
@@ -60,6 +60,32 @@ impl DirectXAtlas {
         let lock = self.0.lock();
         let tex = lock.texture(id);
         tex.view.clone()
+    }
+
+    /// Flux patch (memory report): the atlas's textures, glyphs' and pictures', as their sizes
+    /// and formats say.
+    pub(crate) fn memory(&self) -> Vec<GraphicsTexture> {
+        let lock = self.0.lock();
+        let lists = [
+            (GraphicsPurpose::MonochromeAtlas, &lock.monochrome_textures),
+            (GraphicsPurpose::PolychromeAtlas, &lock.polychrome_textures),
+        ];
+        let mut textures = Vec::new();
+        for (purpose, list) in lists {
+            for texture in list.textures.iter().flatten() {
+                let size = texture.allocator.size();
+                let (width, height) = (size.width.max(0) as u32, size.height.max(0) as u32);
+                textures.push(GraphicsTexture {
+                    purpose,
+                    width,
+                    height,
+                    bytes: u64::from(width)
+                        * u64::from(height)
+                        * u64::from(texture.bytes_per_pixel),
+                });
+            }
+        }
+        textures
     }
 
     pub(crate) fn handle_device_lost(

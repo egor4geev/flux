@@ -1503,6 +1503,11 @@ impl PlatformWindow for MacWindow {
         self.0.lock().renderer.render_to_image(scene)
     }
 
+    #[cfg(not(feature = "macos-blade"))]
+    fn graphics_memory(&self) -> Option<crate::GraphicsMemory> {
+        Some(self.0.lock().renderer.graphics_memory())
+    }
+
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
         self.0.lock().renderer.sprite_atlas().clone()
     }

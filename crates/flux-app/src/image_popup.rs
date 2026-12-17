@@ -267,6 +267,21 @@ impl ImagePopup {
         popup
     }
 
+    /// Its pictures' views and the video playing (the memory report).
+    pub(crate) fn count_images(
+        &self,
+        pictures: &mut crate::image_memory::Tally,
+        videos: &mut crate::image_memory::Tally,
+        cx: &App,
+    ) {
+        for view in self.views.iter().flatten() {
+            view.read(cx).count_images(pictures);
+        }
+        if let Some((_, player)) = &self.player {
+            player.read(cx).count_images(videos);
+        }
+    }
+
     /// The `index`th video's file came: it plays if it is in sight.
     pub fn set_video_path(&mut self, index: usize, path: PathBuf, cx: &mut Context<Self>) {
         if let Some(Some(video)) = self.videos.get_mut(index) {

@@ -63,6 +63,11 @@ impl ClaudeChat {
     }
 
     /// The session's transcript, then each open subagent's.
+    pub(crate) fn transcripts(&self) -> impl Iterator<Item = &TranscriptState> {
+        std::iter::once(&self.transcript).chain(self.agents.iter().map(|agent| &agent.transcript))
+    }
+
+    /// The session's transcript, then each open subagent's.
     pub(crate) fn transcripts_mut(&mut self) -> impl Iterator<Item = &mut TranscriptState> {
         std::iter::once(&mut self.transcript)
             .chain(self.agents.iter_mut().map(|agent| &mut agent.transcript))

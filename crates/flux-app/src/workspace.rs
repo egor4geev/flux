@@ -2900,6 +2900,14 @@ impl Workspace {
             .collect()
     }
 
+    /// The picture tabs of the window (the memory report).
+    pub(crate) fn image_views(&self) -> Vec<Entity<ImageView>> {
+        self.tabs
+            .iter()
+            .filter_map(|tab| tab.item.image().cloned())
+            .collect()
+    }
+
     /// Goes to a diff's tab.
     pub(crate) fn activate_diff_view(
         &mut self,
@@ -8260,7 +8268,7 @@ impl Workspace {
     }
 
     /// Every chat of the window: the editor's tabs of sessions.
-    fn claude_chats(&self, _cx: &App) -> Vec<Entity<ClaudeChat>> {
+    pub(crate) fn claude_chats(&self, _cx: &App) -> Vec<Entity<ClaudeChat>> {
         self.tabs
             .iter()
             .filter_map(|tab| tab.item.claude().cloned())

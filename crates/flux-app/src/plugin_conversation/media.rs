@@ -60,6 +60,7 @@ use gpui::{
 use super::{Conversation, render_picture, window_active};
 use crate::i18n::tr;
 use crate::icons::{IconName, icon};
+use crate::image_memory::Tally;
 use crate::image_popup::{ImagePopup, MediaItem, VideoItem};
 use crate::image_view::ImageSource;
 use crate::theme::{self, Theme, UiColors};
@@ -195,6 +196,14 @@ impl Video {
         }
     }
 
+    fn count_images(&self, tally: &mut Tally) {
+        match &self.frame {
+            Some(Shown::Image(image)) => tally.image(image),
+            Some(Shown::Surface(frame)) => tally.frame(frame.bytes()),
+            None => {}
+        }
+    }
+
     /// Its picture leaves the atlases.
     fn release(self, cx: &mut App) {
         if let Some(Shown::Image(image)) = self.frame {
@@ -316,6 +325,19 @@ impl Playing {
     /// How long a shown frame stays: the file's frame, times the stride.
     fn step(&self) -> Duration {
         self.animation.frame_duration().max(MIN_TICK) * self.stride
+    }
+
+    /// The frame shown, and the next one read ahead (part of the same picture).
+    fn count_images(&self, tally: &mut Tally) {
+        if let Some(image) = &self.image {
+            tally.image(image);
+        }
+        // The reading thread holds the lock for a moment: not waited for.
+        if let Ok(next) = self.next.try_lock()
+            && let Some(Ok((_, pixels))) = next.as_ref()
+        {
+            tally.pixels(pixels.len() as u64);
+        }
     }
 
     fn release(self, cx: &mut App) {
@@ -1278,7 +1300,27 @@ impl Media {
     }
 }
 
+impl Media {
+    /// The frames of its videos and animations (those of removed messages too).
+    fn count_images(&self, tally: &mut Tally) {
+        for video in self.videos.values() {
+            video.count_images(tally);
+        }
+        for playing in self.animations.values() {
+            playing.count_images(tally);
+        }
+        for (_, playing) in &self.orphans {
+            playing.count_images(tally);
+        }
+    }
+}
+
 impl Conversation {
+    /// Its media's decoded frames (the memory report).
+    pub(crate) fn count_images(&self, tally: &mut Tally) {
+        self.media.count_images(tally);
+    }
+
     // --- Voice messages ---
 
     /// ▶ / ⏸ of a voice part: the one played pauses or goes on; another one plays from its start
@@ -2589,6 +2631,25 @@ mod tests {
         media.message_removed("m1");
         assert_eq!(media.orphans.len(), 2);
         assert_eq!(media.animations.keys().collect::<Vec<_>>(), vec!["m10/0"]);
+        std::fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn the_frames_playing_count_with_the_ones_read_ahead() {
+        let path = animation_file("count", 3);
+        let mut media = Media::new("flux.fluxgram".into());
+        let playing = Playing::first(&path, true).unwrap();
+        *playing.next.lock().unwrap() = Some(Ok((1, vec![0; 32])));
+        media.animations.insert("m1/0".into(), playing);
+        let orphan = Playing::first(&path, false).unwrap();
+        media.orphans.push((1, orphan));
+        let mut tally = Tally::default();
+        media.count_images(&mut tally);
+        let facts = tally
+            .facts(crate::image_memory::ImageCache::PluginMedia)
+            .unwrap();
+        // Two first frames of 4×2 pixels and one frame read ahead.
+        assert_eq!((facts.images, facts.bytes), (2, 32 + 32 + 32));
         std::fs::remove_dir_all(path.parent().unwrap()).ok();
     }
 

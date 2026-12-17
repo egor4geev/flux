@@ -1,8 +1,9 @@
 use super::metal_atlas::MetalAtlas;
 use crate::{
-    AtlasTextureId, Background, Bounds, ContentMask, Corners, DevicePixels, MonochromeSprite,
-    PaintSurface, Path, Point, PolychromeSprite, PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow,
-    Size, Underline, point, size,
+    AtlasTextureId, Background, Bounds, ContentMask, Corners, DevicePixels, GraphicsMemory,
+    GraphicsPurpose, GraphicsTexture, MonochromeSprite, PaintSurface, Path, Point,
+    PolychromeSprite, PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow, Size, Underline, point,
+    size,
 };
 use anyhow::Result;
 use block::ConcreteBlock;
@@ -64,6 +65,8 @@ pub unsafe fn new_renderer(
 pub(crate) struct InstanceBufferPool {
     buffer_size: usize,
     buffers: Vec<metal::Buffer>,
+    /// Flux patch (memory report): the bytes of the buffers alive — in the pool and in frames.
+    live_bytes: usize,
 }
 
 impl Default for InstanceBufferPool {
@@ -71,6 +74,7 @@ impl Default for InstanceBufferPool {
         Self {
             buffer_size: 2 * 1024 * 1024,
             buffers: Vec::new(),
+            live_bytes: 0,
         }
     }
 }
@@ -82,12 +86,14 @@ pub(crate) struct InstanceBuffer {
 
 impl InstanceBufferPool {
     pub(crate) fn reset(&mut self, buffer_size: usize) {
+        self.live_bytes -= self.buffers.len() * self.buffer_size;
         self.buffer_size = buffer_size;
         self.buffers.clear();
     }
 
     pub(crate) fn acquire(&mut self, device: &metal::Device) -> InstanceBuffer {
         let buffer = self.buffers.pop().unwrap_or_else(|| {
+            self.live_bytes += self.buffer_size;
             device.new_buffer(
                 self.buffer_size as u64,
                 MTLResourceOptions::StorageModeManaged,
@@ -102,6 +108,8 @@ impl InstanceBufferPool {
     pub(crate) fn release(&mut self, buffer: InstanceBuffer) {
         if buffer.size == self.buffer_size {
             self.buffers.push(buffer.metal_buffer)
+        } else {
+            self.live_bytes -= buffer.size;
         }
     }
 }
@@ -128,6 +136,17 @@ pub(crate) struct MetalRenderer {
     /// `path_intermediate_msaa_texture`.
     path_atlas: PathAtlas,
     path_sample_count: u32,
+    /// Flux patch (memory report): the layer's drawables drawn into since the last resize — the
+    /// layer keeps up to `maximumDrawableCount` of them —, and the frames presented.
+    drawables: Vec<SeenDrawable>,
+    frames_presented: u64,
+}
+
+/// Flux patch (memory report): a drawable of the layer, told apart by its texture (the layer
+/// reuses its drawables).
+struct SeenDrawable {
+    texture: usize,
+    memory: GraphicsTexture,
 }
 
 /// Flux patch (memory, 2026-12-17): the textures paths are rasterized into (4× MSAA, resolved into
@@ -318,6 +337,8 @@ impl MetalRenderer {
             core_video_texture_cache,
             path_atlas,
             path_sample_count: PATH_SAMPLE_COUNT,
+            drawables: Vec::new(),
+            frames_presented: 0,
         }
     }
 
@@ -352,6 +373,8 @@ impl MetalRenderer {
         }
         // Flux patch (memory): the path textures are made for the paths drawn ([`PathAtlas`]), not
         // for the window's size.
+        // Flux patch (memory report): the layer makes new drawables at the new size.
+        self.drawables.clear();
     }
 
     pub fn update_transparency(&self, _transparent: bool) {
@@ -378,6 +401,7 @@ impl MetalRenderer {
             );
             return;
         };
+        self.note_drawable(drawable.texture());
 
         loop {
             let mut instance_buffer = self.instance_buffer_pool.lock().acquire(&self.device);
@@ -414,6 +438,7 @@ impl MetalRenderer {
                         command_buffer.present_drawable(drawable);
                         command_buffer.commit();
                     }
+                    self.frames_presented += 1;
                     return;
                 }
                 Err(err) => {
@@ -422,6 +447,8 @@ impl MetalRenderer {
                         err
                     );
                     let mut instance_buffer_pool = self.instance_buffer_pool.lock();
+                    // Flux patch (memory report): back to the pool, which counts its bytes.
+                    instance_buffer_pool.release(instance_buffer);
                     let buffer_size = instance_buffer_pool.buffer_size;
                     if buffer_size >= 256 * 1024 * 1024 {
                         log::error!("instance buffer size grew too large: {}", buffer_size);
@@ -435,6 +462,64 @@ impl MetalRenderer {
                 }
             }
         }
+    }
+
+    /// Flux patch (memory report): the window's frames, path textures and atlases, the instance
+    /// buffers every window shares, and what Metal has allocated for the whole process.
+    pub fn graphics_memory(&self) -> GraphicsMemory {
+        let mut textures: Vec<GraphicsTexture> =
+            self.drawables.iter().map(|seen| seen.memory).collect();
+        if let Some(texture) = &self.path_atlas.texture {
+            textures.push(texture_memory(GraphicsPurpose::PathAtlas, texture));
+        }
+        if let Some(texture) = &self.path_atlas.msaa_texture {
+            let mut memory = texture_memory(GraphicsPurpose::PathAtlasMultisample, texture);
+            if self.path_atlas.memoryless_msaa {
+                memory.bytes = 0;
+            }
+            textures.push(memory);
+        }
+        textures.extend(self.sprite_atlas.memory());
+        let instance_bytes = self.instance_buffer_pool.lock().live_bytes as u64;
+        let shared = (instance_bytes > 0)
+            .then_some(GraphicsTexture {
+                purpose: GraphicsPurpose::InstanceBuffer,
+                width: 0,
+                height: 0,
+                bytes: instance_bytes,
+            })
+            .into_iter()
+            .collect();
+        GraphicsMemory {
+            textures,
+            shared,
+            frames_presented: self.frames_presented,
+            device_allocated: Some(self.device.current_allocated_size()),
+        }
+    }
+
+    /// Flux patch (memory report): counts a drawable the layer gave, once.
+    fn note_drawable(&mut self, texture: &metal::TextureRef) {
+        let id = texture.as_ptr() as usize;
+        if self.drawables.iter().any(|seen| seen.texture == id) {
+            return;
+        }
+        // The layer keeps at most `maximumDrawableCount`: one more replaced one of them.
+        if self.drawables.len() >= self.layer.maximum_drawable_count() as usize {
+            self.drawables.remove(0);
+        }
+        let memory = texture_memory(GraphicsPurpose::Frame, texture);
+        log::debug!(
+            "drawable {}: {}×{}, {:.1} MB",
+            self.drawables.len() + 1,
+            memory.width,
+            memory.height,
+            memory.bytes as f64 / (1024. * 1024.)
+        );
+        self.drawables.push(SeenDrawable {
+            texture: id,
+            memory,
+        });
     }
 
     /// Flux patch (headless scenario screenshots): renders `scene` into an offscreen texture the
@@ -477,6 +562,7 @@ impl MetalRenderer {
                 Err(err) => {
                     log::error!("failed to render offscreen: {err}");
                     let mut instance_buffer_pool = self.instance_buffer_pool.lock();
+                    instance_buffer_pool.release(instance_buffer);
                     let buffer_size = instance_buffer_pool.buffer_size;
                     if buffer_size >= 256 * 1024 * 1024 {
                         return None;
@@ -1282,6 +1368,16 @@ impl MetalRenderer {
     }
 }
 
+/// Flux patch (memory report): a texture's size and what Metal allocated for it.
+fn texture_memory(purpose: GraphicsPurpose, texture: &metal::TextureRef) -> GraphicsTexture {
+    GraphicsTexture {
+        purpose,
+        width: texture.width() as u32,
+        height: texture.height() as u32,
+        bytes: texture.allocated_size(),
+    }
+}
+
 impl PathAtlas {
     /// Makes the textures fit a batch covering `needed` device pixels of a frame of
     /// `viewport_size` ([`path_atlas_resize`]).
@@ -1742,5 +1838,68 @@ mod path_atlas_tests {
         let off_frame = [path(pixels(-100., -100., 20., 20.), everywhere)];
         assert_eq!(paths_region(&off_frame, frame), None);
         assert_eq!(paths_region(&[], frame), None);
+    }
+}
+
+/// Flux patch (memory report): run from `vendor/gpui` with `cargo test --lib --features
+/// test-support,runtime_shaders graphics_memory_tests`.
+#[cfg(test)]
+mod graphics_memory_tests {
+    use super::*;
+
+    /// The pool counts the bytes of every buffer alive — handed out or kept —, and forgets those
+    /// it drops: the kept ones when it grows, an old-size one given back after.
+    #[test]
+    fn instance_buffers_are_counted_while_alive() {
+        let Some(device) = metal::Device::system_default() else {
+            return;
+        };
+        const MB: usize = 1024 * 1024;
+        let mut pool = InstanceBufferPool::default();
+        let first = pool.acquire(&device);
+        let second = pool.acquire(&device);
+        assert_eq!(pool.live_bytes, 4 * MB);
+        pool.release(first);
+        assert_eq!(pool.live_bytes, 4 * MB, "a kept buffer is still alive");
+        pool.reset(4 * MB);
+        assert_eq!(
+            pool.live_bytes,
+            2 * MB,
+            "the kept one went, the one in a frame stays"
+        );
+        pool.release(second);
+        assert_eq!(pool.live_bytes, 0, "an old-size buffer is dropped");
+        let third = pool.acquire(&device);
+        assert_eq!(pool.live_bytes, 4 * MB);
+        pool.release(third);
+        let again = pool.acquire(&device);
+        assert_eq!(pool.live_bytes, 4 * MB, "a kept buffer is handed out again");
+        pool.release(again);
+    }
+
+    #[test]
+    fn graphics_memory_sums_by_purpose() {
+        let texture = |purpose, bytes| GraphicsTexture {
+            purpose,
+            width: 1,
+            height: 1,
+            bytes,
+        };
+        let memory = GraphicsMemory {
+            textures: vec![
+                texture(GraphicsPurpose::Frame, 10),
+                texture(GraphicsPurpose::Frame, 10),
+                texture(GraphicsPurpose::MonochromeAtlas, 3),
+            ],
+            shared: vec![texture(GraphicsPurpose::InstanceBuffer, 100)],
+            ..GraphicsMemory::default()
+        };
+        assert_eq!(
+            memory.bytes(None),
+            23,
+            "the shared buffers aren't the window's"
+        );
+        assert_eq!(memory.bytes(Some(GraphicsPurpose::Frame)), 20);
+        assert_eq!(memory.bytes(Some(GraphicsPurpose::PathAtlas)), 0);
     }
 }

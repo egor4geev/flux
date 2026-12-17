@@ -52,6 +52,15 @@ pub struct VideoView {
 }
 
 impl VideoView {
+    /// The frame on screen (the memory report).
+    pub(crate) fn count_images(&self, tally: &mut crate::image_memory::Tally) {
+        match &self.frame {
+            Some(Shown::Image(image)) => tally.image(image),
+            Some(Shown::Surface(frame)) => tally.frame(frame.bytes()),
+            None => {}
+        }
+    }
+
     /// Opens the file and plays it with sound (a GIF looped).
     pub fn new(path: PathBuf, looped: bool, cx: &mut Context<Self>) -> Self {
         // The last frame drawn from pixels leaves the windows' atlases with the view (the viewer

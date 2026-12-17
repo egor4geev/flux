@@ -62,6 +62,39 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "{0}: вкладок {1}, узлов дерева {2}, хранилищ вкладок {3}, хранилищ слоёв {4}",
     ),
     ("Collected in {0}", "Собран за {0}"),
+    // The windows' graphics (part B).
+    ("Window graphics: {0}", "Графика окон: {0}"),
+    ("Window {0} — {1}: {2}", "Окно {0} — {1}: {2}"),
+    ("Frames", "Кадры"),
+    ("Paths", "Пути"),
+    ("Paths, multisampled", "Пути, мультисэмплинг"),
+    ("Glyphs and icons", "Глифы и значки"),
+    ("Pictures and emoji", "Картинки и эмодзи"),
+    ("Instance buffers", "Буферы примитивов"),
+    (
+        "Instance buffers of all windows: {0}",
+        "Буферы примитивов всех окон: {0}",
+    ),
+    (
+        "Metal has allocated in all: {0} (with the system's own)",
+        "Metal выделил всего: {0} (вместе с системой)",
+    ),
+    // The decoded pictures (part B).
+    (
+        "Decoded pictures: {0}, {1}",
+        "Раскодированные картинки: {0}, {1}",
+    ),
+    (
+        "Plugins' pictures (avatars, photos)",
+        "Картинки плагинов (аватары, фото)",
+    ),
+    (
+        "Media playing (videos, stickers)",
+        "Играющие медиа (видео, стикеры)",
+    ),
+    ("Picture viewer", "Просмотр картинок"),
+    ("Video viewer", "Просмотр видео"),
+    ("Pictures in agents' chats", "Картинки в чатах агентов"),
     // Settings → Memory and Help → Memory Report.
     ("Memory", "Память"),
     ("Memory Report", "Отчёт о памяти"),
@@ -118,6 +151,25 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Хранилище — рабочая память грамматики: у каждой вкладки своё, вставленный язык добавляет ещё одно. Размер — оценка.",
     ),
     ("Windows and Screens", "Окна и экраны"),
+    ("Window Graphics", "Графика окон"),
+    ("Window {0} · {1}", "Окно {0} · {1}"),
+    (
+        "Instance buffers of all windows",
+        "Буферы примитивов всех окон",
+    ),
+    (
+        "Metal in all, with the system's own",
+        "Metal всего, вместе с системой",
+    ),
+    (
+        "While a window draws frame after frame — an animation, scrolling, an agent at work — the graphics driver holds working memory of its own on top of this, and gives it back a few seconds after the last frame.",
+        "Пока окно рисует кадр за кадром — анимация, прокрутка, работа агента, — видеодрайвер держит сверх этого свою рабочую память и отдаёт её через несколько секунд после последнего кадра.",
+    ),
+    ("Decoded Pictures", "Раскодированные картинки"),
+    (
+        "No pictures are held decoded.",
+        "Раскодированных картинок нет.",
+    ),
     ("{0}×{1} pt", "{0}×{1} пт"),
     ("Screens", "Экраны"),
     ("Uptime", "Время работы"),
@@ -135,5 +187,13 @@ pub(super) const PLURALS: &[(&str, [&str; 3])] = &[
     (
         "{n} store",
         ["{n} хранилище", "{n} хранилища", "{n} хранилищ"],
+    ),
+    (
+        "{n} texture",
+        ["{n} текстура", "{n} текстуры", "{n} текстур"],
+    ),
+    (
+        "{n} picture",
+        ["{n} картинка", "{n} картинки", "{n} картинок"],
     ),
 ];

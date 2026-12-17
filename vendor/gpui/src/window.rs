@@ -2285,6 +2285,12 @@ impl Window {
         self.platform_window.render_to_image(&self.rendered_frame.scene)
     }
 
+    /// Flux patch (memory report): what the window's renderer holds in the GPU's memory — its
+    /// frames, path textures, atlases and buffers — if the platform can tell.
+    pub fn graphics_memory(&self) -> Option<crate::GraphicsMemory> {
+        self.platform_window.graphics_memory()
+    }
+
     fn draw_roots(&mut self, cx: &mut App) {
         self.invalidator.set_phase(DrawPhase::Prepaint);
         self.tooltip_bounds.take();
