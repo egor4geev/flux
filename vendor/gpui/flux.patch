@@ -754,6 +754,469 @@ diff -ruN a/src/elements/div.rs b/src/elements/div.rs
                          *active_tooltip.borrow_mut() = new_tooltip;
                          window.refresh();
                      })
+diff -ruN a/src/elements/list.rs b/src/elements/list.rs
+--- a/src/elements/list.rs	2026-12-17 18:33:06
++++ b/src/elements/list.rs	2026-12-17 18:35:34
+@@ -64,6 +64,12 @@
+     last_padding: Option<Edges<Pixels>>,
+     items: SumTree<ListItem>,
+     logical_scroll_top: Option<ListOffset>,
++    /// Scroll top used by the latest prepaint, shifted on `splice` so wheel events
++    /// arriving between `splice` and the next paint never read a stale item index.
++    last_painted_scroll_top: Option<ListOffset>,
++    /// Bumped whenever the scroll anchor is programmatically changed or repainted,
++    /// resetting `accumulated_scroll_delta` in the active wheel handler.
++    scroll_base_version: u64,
+     alignment: ListAlignment,
+     overdraw: Pixels,
+     reset: bool,
+@@ -150,6 +156,7 @@
+ pub struct ListPrepaintState {
+     hitbox: Hitbox,
+     layout: LayoutItemsResponse,
++    scroll_base_version: u64,
+ }
+ 
+ #[derive(Clone)]
+@@ -160,18 +167,42 @@
+     Measured {
+         size: Size<Pixels>,
+         focus_handle: Option<FocusHandle>,
++        /// Needs re-layout on the next pass while preserving `size` in the sum tree until then.
++        stale: bool,
+     },
+ }
+ 
+ impl ListItem {
+     fn size(&self) -> Option<Size<Pixels>> {
+-        if let ListItem::Measured { size, .. } = self {
++        if let ListItem::Measured {
++            size, stale: false, ..
++        } = self
++        {
+             Some(*size)
+         } else {
+             None
+         }
+     }
+ 
++    fn has_height(&self) -> bool {
++        matches!(self, ListItem::Measured { .. })
++    }
++
++    fn mark_stale(&self) -> Self {
++        match self {
++            ListItem::Unmeasured { focus_handle } => ListItem::Unmeasured {
++                focus_handle: focus_handle.clone(),
++            },
++            ListItem::Measured {
++                size, focus_handle, ..
++            } => ListItem::Measured {
++                size: *size,
++                focus_handle: focus_handle.clone(),
++                stale: true,
++            },
++        }
++    }
++
+     fn focus_handle(&self) -> Option<FocusHandle> {
+         match self {
+             ListItem::Unmeasured { focus_handle } | ListItem::Measured { focus_handle, .. } => {
+@@ -219,6 +250,8 @@
+             last_padding: None,
+             items: SumTree::default(),
+             logical_scroll_top: None,
++            last_painted_scroll_top: None,
++            scroll_base_version: 0,
+             alignment,
+             overdraw,
+             scroll_handler: None,
+@@ -247,6 +280,8 @@
+             state.reset = true;
+             state.measuring_behavior.reset();
+             state.logical_scroll_top = None;
++            state.last_painted_scroll_top = None;
++            state.scroll_base_version = state.scroll_base_version.wrapping_add(1);
+             state.scrollbar_drag_start_height = None;
+             state.items.summary().count
+         };
+@@ -265,6 +300,33 @@
+         self.splice_focusable(old_range, (0..count).map(|_| None))
+     }
+ 
++    /// Marks the items in `range` as needing re-layout on the next frame while keeping
++    /// their previously measured heights in the sum tree until then and leaving the scroll
++    /// position untouched.
++    pub fn invalidate(&self, range: Range<usize>) {
++        if range.is_empty() {
++            return;
++        }
++        let state = &mut *self.0.borrow_mut();
++        let count = state.items.summary().count;
++        let start = range.start.min(count);
++        let end = range.end.min(count);
++        if start >= end {
++            return;
++        }
++        let mut cursor = state.items.cursor::<Count>(());
++        let mut new_items = cursor.slice(&Count(start), Bias::Right);
++        for _ in start..end {
++            if let Some(item) = cursor.item() {
++                new_items.push(item.mark_stale(), ());
++            }
++            cursor.next();
++        }
++        new_items.append(cursor.suffix(), ());
++        drop(cursor);
++        state.items = new_items;
++    }
++
+     /// Register with the list state that the items in `old_range` have been replaced
+     /// by new items. As opposed to [`Self::splice`], this method allows an iterator of optional focus handles
+     /// to be supplied to properly integrate with items in the list that can be focused. If a focused item
+@@ -304,6 +366,19 @@
+                 *item_ix = *item_ix - (old_range.end - old_range.start) + spliced_count;
+             }
+         }
++        if let Some(ListOffset {
++            item_ix,
++            offset_in_item,
++        }) = state.last_painted_scroll_top.as_mut()
++        {
++            if old_range.contains(item_ix) {
++                *item_ix = old_range.start;
++                *offset_in_item = px(0.);
++                state.scroll_base_version = state.scroll_base_version.wrapping_add(1);
++            } else if old_range.end <= *item_ix {
++                *item_ix = *item_ix - (old_range.end - old_range.start) + spliced_count;
++            }
++        }
+     }
+ 
+     /// Set a handler that will be called when the list is scrolled.
+@@ -342,6 +417,8 @@
+             item_ix: cursor.start().count,
+             offset_in_item: new_pixel_offset - cursor.start().height,
+         });
++        state.last_painted_scroll_top = state.logical_scroll_top;
++        state.scroll_base_version = state.scroll_base_version.wrapping_add(1);
+     }
+ 
+     /// Scroll the list to the given offset
+@@ -354,6 +431,8 @@
+         }
+ 
+         state.logical_scroll_top = Some(scroll_top);
++        state.last_painted_scroll_top = (scroll_top.item_ix < item_count).then_some(scroll_top);
++        state.scroll_base_version = state.scroll_base_version.wrapping_add(1);
+     }
+ 
+     /// Scroll the list to the given item, such that the item is fully visible.
+@@ -386,6 +465,8 @@
+         }
+ 
+         state.logical_scroll_top = Some(scroll_top);
++        state.last_painted_scroll_top = Some(scroll_top);
++        state.scroll_base_version = state.scroll_base_version.wrapping_add(1);
+     }
+ 
+     /// Get the bounds for the given item in window coordinates, if it's
+@@ -486,7 +567,7 @@
+ 
+     fn scroll(
+         &mut self,
+-        scroll_top: &ListOffset,
++        scroll_top: Option<ListOffset>,
+         height: Pixels,
+         delta: Point<Pixels>,
+         current_view: EntityId,
+@@ -502,11 +583,19 @@
+         let padding = self.last_padding.unwrap_or_default();
+         let scroll_max =
+             (self.items.summary().height + padding.top + padding.bottom - height).max(px(0.));
+-        let new_scroll_top = (self.scroll_top(scroll_top) - delta.y)
+-            .max(px(0.))
+-            .min(scroll_max);
++        let base_scroll_top = match scroll_top {
++            Some(offset) => self.scroll_top(&offset),
++            None if self.alignment == ListAlignment::Bottom => scroll_max,
++            None => px(0.),
++        };
++        let new_scroll_top = (base_scroll_top - delta.y).max(px(0.)).min(scroll_max);
+ 
+-        if self.alignment == ListAlignment::Bottom && new_scroll_top == scroll_max {
++        // Only pin to the bottom sentinel when the last item has actually been measured;
++        // otherwise `scroll_max` is merely the end of trailing overdraw and pinning would
++        // skip all unmeasured items below it.
++        let last_measured = self.items.last().is_some_and(ListItem::has_height);
++        if self.alignment == ListAlignment::Bottom && last_measured && new_scroll_top == scroll_max
++        {
+             self.logical_scroll_top = None;
+         } else {
+             let (start, ..) =
+@@ -521,7 +610,8 @@
+         }
+ 
+         if self.scroll_handler.is_some() {
+-            let visible_range = self.visible_range(height, scroll_top);
++            let current_top = self.logical_scroll_top();
++            let visible_range = self.visible_range(height, &current_top);
+             self.scroll_handler.as_mut().unwrap()(
+                 &ListScrollEvent {
+                     visible_range,
+@@ -595,6 +685,7 @@
+             measured_items.push(ListItem::Measured {
+                 size,
+                 focus_handle: item.focus_handle(),
++                stale: false,
+             });
+         }
+ 
+@@ -662,6 +753,7 @@
+             measured_items.push_back(ListItem::Measured {
+                 size,
+                 focus_handle: item.focus_handle(),
++                stale: false,
+             });
+         }
+         rendered_height += padding.bottom;
+@@ -683,6 +775,7 @@
+                     measured_items.push_front(ListItem::Measured {
+                         size: element_size,
+                         focus_handle,
++                        stale: false,
+                     });
+                     item_layouts.push_front(ItemLayout {
+                         index: item_index,
+@@ -722,17 +815,16 @@
+         while leading_overdraw < self.overdraw {
+             cursor.prev();
+             if let Some(item) = cursor.item() {
+-                let size = if let ListItem::Measured { size, .. } = item {
+-                    *size
+-                } else {
++                let size = item.size().unwrap_or_else(|| {
+                     let mut element = render_item(cursor.start().0, window, cx);
+                     element.layout_as_root(available_item_space, window, cx)
+-                };
++                });
+ 
+                 leading_overdraw += size.height;
+                 measured_items.push_front(ListItem::Measured {
+                     size,
+                     focus_handle: item.focus_handle(),
++                    stale: false,
+                 });
+             } else {
+                 break;
+@@ -897,6 +989,8 @@
+                 offset_in_item,
+             });
+         }
++        self.last_painted_scroll_top = self.logical_scroll_top;
++        self.scroll_base_version = self.scroll_base_version.wrapping_add(1);
+     }
+ }
+ 
+@@ -1022,17 +1116,13 @@
+ 
+         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+ 
+-        // If the width of the list has changed, invalidate all cached item heights
++        // If the width of the list has changed, mark cached heights stale so items are
++        // re-measured as they come into view while preserving estimated heights off-screen.
+         if state
+             .last_layout_bounds
+             .is_none_or(|last_bounds| last_bounds.size.width != bounds.size.width)
+         {
+-            let new_items = SumTree::from_iter(
+-                state.items.iter().map(|item| ListItem::Unmeasured {
+-                    focus_handle: item.focus_handle(),
+-                }),
+-                (),
+-            );
++            let new_items = SumTree::from_iter(state.items.iter().map(ListItem::mark_stale), ());
+ 
+             state.items = new_items;
+         }
+@@ -1053,7 +1143,14 @@
+ 
+         state.last_layout_bounds = Some(bounds);
+         state.last_padding = Some(padding);
+-        ListPrepaintState { hitbox, layout }
++        state.last_painted_scroll_top = Some(layout.scroll_top);
++        state.scroll_base_version = state.scroll_base_version.wrapping_add(1);
++        let scroll_base_version = state.scroll_base_version;
++        ListPrepaintState {
++            hitbox,
++            layout,
++            scroll_base_version,
++        }
+     }
+ 
+     fn paint(
+@@ -1075,15 +1172,21 @@
+ 
+         let list_state = self.state.clone();
+         let height = bounds.size.height;
+-        let scroll_top = prepaint.layout.scroll_top;
+         let hitbox_id = prepaint.hitbox.id;
+         let mut accumulated_scroll_delta = ScrollDelta::default();
++        let mut last_base_version = prepaint.scroll_base_version;
+         window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
+             if phase == DispatchPhase::Bubble && hitbox_id.should_handle_scroll(window) {
++                let mut state = list_state.0.borrow_mut();
++                if state.scroll_base_version != last_base_version {
++                    accumulated_scroll_delta = ScrollDelta::default();
++                    last_base_version = state.scroll_base_version;
++                }
+                 accumulated_scroll_delta = accumulated_scroll_delta.coalesce(event.delta);
+                 let pixel_delta = accumulated_scroll_delta.pixel_delta(px(20.));
+-                list_state.0.borrow_mut().scroll(
+-                    &scroll_top,
++                let scroll_top = state.last_painted_scroll_top;
++                state.scroll(
++                    scroll_top,
+                     height,
+                     pixel_delta,
+                     current_view,
+@@ -1283,5 +1386,136 @@
+         let offset = state.logical_scroll_top();
+         assert_eq!(offset.item_ix, 0);
+         assert_eq!(offset.offset_in_item, px(0.));
++    }
++
++    #[gpui::test]
++    fn test_invalidate_preserves_height_during_scroll_before_paint(cx: &mut TestAppContext) {
++        use crate::{
++            AppContext, Context, Element, IntoElement, ListOffset, ListState, Render, Styled,
++            Window, div, list, point, px, size,
++        };
++
++        let cx = cx.add_empty_window();
++        let state = ListState::new(10, crate::ListAlignment::Bottom, px(400.));
++
++        struct TestView(ListState);
++        impl Render for TestView {
++            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
++                list(self.0.clone(), |_, _, _| {
++                    div().h(px(360.)).w_full().into_any()
++                })
++                .w_full()
++                .h_full()
++            }
++        }
++
++        // Scroll to the middle of item 5 (height 360px), paint.
++        state.scroll_to(ListOffset {
++            item_ix: 5,
++            offset_in_item: px(180.),
++        });
++        cx.draw(point(px(0.), px(0.)), size(px(400.), px(600.)), |_, cx| {
++            cx.new(|_| TestView(state.clone()))
++        });
++
++        // Invalidate item 5 (e.g. a message updated in place) and immediately receive a tiny wheel
++        // event before the next paint: it must not skip item 5 by 360px.
++        state.invalidate(5..6);
++        cx.simulate_event(ScrollWheelEvent {
++            position: point(px(10.), px(10.)),
++            delta: ScrollDelta::Pixels(point(px(0.), px(-10.))),
++            ..Default::default()
++        });
++
++        let offset = state.logical_scroll_top();
++        assert_eq!(offset.item_ix, 5);
++        assert_eq!(offset.offset_in_item, px(190.));
++    }
++
++    #[gpui::test]
++    fn test_splice_above_keeps_wheel_anchor_before_paint(cx: &mut TestAppContext) {
++        use crate::{
++            AppContext, Context, Element, IntoElement, ListOffset, ListState, Render, Styled,
++            Window, div, list, point, px, size,
++        };
++
++        let cx = cx.add_empty_window();
++        let state = ListState::new(10, crate::ListAlignment::Bottom, px(400.));
++
++        struct TestView(ListState);
++        impl Render for TestView {
++            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
++                list(self.0.clone(), |_, _, _| {
++                    div().h(px(100.)).w_full().into_any()
++                })
++                .w_full()
++                .h_full()
++            }
++        }
++
++        state.scroll_to(ListOffset {
++            item_ix: 2,
++            offset_in_item: px(30.),
++        });
++        cx.draw(point(px(0.), px(0.)), size(px(400.), px(300.)), |_, cx| {
++            cx.new(|_| TestView(state.clone()))
++        });
++
++        // Prepend 5 older items before the next paint, then receive a small scroll down.
++        state.splice(0..0, 5);
++        cx.simulate_event(ScrollWheelEvent {
++            position: point(px(10.), px(10.)),
++            delta: ScrollDelta::Pixels(point(px(0.), px(-10.))),
++            ..Default::default()
++        });
++
++        let offset = state.logical_scroll_top();
++        assert_eq!(offset.item_ix, 7);
++        assert_eq!(offset.offset_in_item, px(40.));
+     }
++
++    #[gpui::test]
++    fn test_bottom_scroll_does_not_skip_unmeasured_trailing_items(cx: &mut TestAppContext) {
++        use crate::{
++            AppContext, Context, Element, IntoElement, ListOffset, ListState, Render, Styled,
++            Window, div, list, point, px, size,
++        };
++
++        let cx = cx.add_empty_window();
++        // 50 items of 100px each, small overdraw so items near the end stay unmeasured.
++        let state = ListState::new(50, crate::ListAlignment::Bottom, px(100.));
++
++        struct TestView(ListState);
++        impl Render for TestView {
++            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
++                list(self.0.clone(), |_, _, _| {
++                    div().h(px(100.)).w_full().into_any()
++                })
++                .w_full()
++                .h_full()
++            }
++        }
++
++        state.scroll_to(ListOffset {
++            item_ix: 0,
++            offset_in_item: px(0.),
++        });
++        cx.draw(point(px(0.), px(0.)), size(px(400.), px(200.)), |_, cx| {
++            cx.new(|_| TestView(state.clone()))
++        });
++
++        // Fast downward scroll past the measured overdraw must NOT jump to item 50.
++        cx.simulate_event(ScrollWheelEvent {
++            position: point(px(10.), px(10.)),
++            delta: ScrollDelta::Pixels(point(px(0.), px(-5000.))),
++            ..Default::default()
++        });
++
++        let offset = state.logical_scroll_top();
++        assert!(
++            offset.item_ix < 10,
++            "expected to stay within measured region, jumped to {}",
++            offset.item_ix
++        );
++    }
+ }
 diff -ruN a/src/elements/surface.rs b/src/elements/surface.rs
 --- a/src/elements/surface.rs	2026-11-18 18:46:58
 +++ b/src/elements/surface.rs	2026-11-18 18:46:58
@@ -1457,8 +1920,8 @@ diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
  
  impl From<Size<DevicePixels>> for etagere::Size {
 diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer.rs
---- a/src/platform/mac/metal_renderer.rs	2026-11-19 10:04:16
-+++ b/src/platform/mac/metal_renderer.rs	2026-11-19 10:04:16
+--- a/src/platform/mac/metal_renderer.rs	2026-12-17 18:33:06
++++ b/src/platform/mac/metal_renderer.rs	2026-12-17 18:35:34
 @@ -1,8 +1,8 @@
  use super::metal_atlas::MetalAtlas;
  use crate::{
@@ -1471,7 +1934,149 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  };
  use anyhow::Result;
  use block::ConcreteBlock;
-@@ -370,17 +370,26 @@
+@@ -19,13 +19,19 @@
+ };
+ use foreign_types::{ForeignType, ForeignTypeRef};
+ use metal::{
+-    CAMetalLayer, CommandQueue, MTLPixelFormat, MTLResourceOptions, NSRange,
++    CAMetalLayer, CommandQueue, MTLGPUFamily, MTLPixelFormat, MTLResourceOptions, NSRange,
+     RenderPassColorAttachmentDescriptorRef,
+ };
+ use objc::{self, msg_send, sel, sel_impl};
+ use parking_lot::Mutex;
+ 
+-use std::{cell::Cell, ffi::c_void, mem, ptr, sync::Arc};
++use std::{
++    cell::Cell,
++    ffi::c_void,
++    mem, ptr,
++    sync::Arc,
++    time::{Duration, Instant},
++};
+ 
+ // Exported to metal
+ pub(crate) type PointF = crate::Point<f32>;
+@@ -37,6 +43,10 @@
+ // Use 4x MSAA, all devices support it.
+ // https://developer.apple.com/documentation/metal/mtldevice/1433355-supportstexturesamplecount
+ const PATH_SAMPLE_COUNT: u32 = 4;
++/// Flux patch (memory): the path textures ([`PathAtlas`]) grow in steps of this many device pixels…
++const PATH_ATLAS_STEP: u32 = 256;
++/// …and shrink to what a batch needs once no batch has used more than half of them for this long.
++const PATH_ATLAS_SHRINK_AFTER: Duration = Duration::from_secs(10);
+ 
+ pub type Context = Arc<Mutex<InstanceBufferPool>>;
+ pub type Renderer = MetalRenderer;
+@@ -114,11 +124,39 @@
+     instance_buffer_pool: Arc<Mutex<InstanceBufferPool>>,
+     sprite_atlas: Arc<MetalAtlas>,
+     core_video_texture_cache: core_video::metal_texture_cache::CVMetalTextureCache,
+-    path_intermediate_texture: Option<metal::Texture>,
+-    path_intermediate_msaa_texture: Option<metal::Texture>,
++    /// Flux patch (memory): replaces the window-sized `path_intermediate_texture` and
++    /// `path_intermediate_msaa_texture`.
++    path_atlas: PathAtlas,
+     path_sample_count: u32,
++}
++
++/// Flux patch (memory, 2026-12-17): the textures paths are rasterized into (4× MSAA, resolved into
++/// `texture`) before they are copied into the frame. gpui 0.2.2 kept both the size of the window —
++/// ~160 MB for a 1800×1130 window at 2×, 130 MB of it the MSAA texture — while Flux's paths (an
++/// agent composer's context ring, the git gutter's wedges, the git graph, the diff's connectors, an
++/// Automations canvas's edges) cover a small part of it. The textures now cover a batch's region of
++/// the frame (`origin` is where it starts): they grow to fit a larger one, in steps of
++/// [`PATH_ATLAS_STEP`] and at most the frame, and shrink once no batch has used more than half of
++/// them for [`PATH_ATLAS_SHRINK_AFTER`]. On Apple GPUs the MSAA texture is memoryless: it lives in
++/// tile memory for the one pass that clears it and resolves it into `texture`, and takes no memory.
++struct PathAtlas {
++    texture: Option<metal::Texture>,
++    msaa_texture: Option<metal::Texture>,
++    memoryless_msaa: bool,
++    /// When a batch last used more than half of the textures (or they were made).
++    last_large_use: Instant,
+ }
+ 
++/// Flux patch (memory): what [`MetalRenderer::draw_paths_to_intermediate`] did with a batch.
++enum PathsPass {
++    /// The paths cover no pixel of the frame: nothing to copy.
++    Empty,
++    /// Rasterized into the [`PathAtlas`], which starts at this region's origin.
++    Drawn(Bounds<DevicePixels>),
++    /// The instance buffer is full: the frame is drawn again with a larger one.
++    Failed,
++}
++
+ #[repr(C)]
+ pub struct PathRasterizationVertex {
+     pub xy_position: Point<ScaledPixels>,
+@@ -250,6 +288,13 @@
+         );
+ 
+         let command_queue = device.new_command_queue();
++        let path_atlas = PathAtlas {
++            texture: None,
++            msaa_texture: None,
++            // Every Apple GPU has memoryless render targets, Apple silicon Macs start at Apple7.
++            memoryless_msaa: device.supports_family(MTLGPUFamily::Apple7),
++            last_large_use: Instant::now(),
++        };
+         let sprite_atlas = Arc::new(MetalAtlas::new(device.clone()));
+         let core_video_texture_cache =
+             CVMetalTextureCache::new(None, device.clone(), None).unwrap();
+@@ -271,8 +316,7 @@
+             instance_buffer_pool,
+             sprite_atlas,
+             core_video_texture_cache,
+-            path_intermediate_texture: None,
+-            path_intermediate_msaa_texture: None,
++            path_atlas,
+             path_sample_count: PATH_SAMPLE_COUNT,
+         }
+     }
+@@ -306,40 +350,8 @@
+                 setDrawableSize: size
+             ];
+         }
+-        let device_pixels_size = Size {
+-            width: DevicePixels(size.width as i32),
+-            height: DevicePixels(size.height as i32),
+-        };
+-        self.update_path_intermediate_textures(device_pixels_size);
+-    }
+-
+-    fn update_path_intermediate_textures(&mut self, size: Size<DevicePixels>) {
+-        // We are uncertain when this happens, but sometimes size can be 0 here. Most likely before
+-        // the layout pass on window creation. Zero-sized texture creation causes SIGABRT.
+-        // https://github.com/zed-industries/zed/issues/36229
+-        if size.width.0 <= 0 || size.height.0 <= 0 {
+-            self.path_intermediate_texture = None;
+-            self.path_intermediate_msaa_texture = None;
+-            return;
+-        }
+-
+-        let texture_descriptor = metal::TextureDescriptor::new();
+-        texture_descriptor.set_width(size.width.0 as u64);
+-        texture_descriptor.set_height(size.height.0 as u64);
+-        texture_descriptor.set_pixel_format(metal::MTLPixelFormat::BGRA8Unorm);
+-        texture_descriptor
+-            .set_usage(metal::MTLTextureUsage::RenderTarget | metal::MTLTextureUsage::ShaderRead);
+-        self.path_intermediate_texture = Some(self.device.new_texture(&texture_descriptor));
+-
+-        if self.path_sample_count > 1 {
+-            let mut msaa_descriptor = texture_descriptor;
+-            msaa_descriptor.set_texture_type(metal::MTLTextureType::D2Multisample);
+-            msaa_descriptor.set_storage_mode(metal::MTLStorageMode::Private);
+-            msaa_descriptor.set_sample_count(self.path_sample_count as _);
+-            self.path_intermediate_msaa_texture = Some(self.device.new_texture(&msaa_descriptor));
+-        } else {
+-            self.path_intermediate_msaa_texture = None;
+-        }
++        // Flux patch (memory): the path textures are made for the paths drawn ([`PathAtlas`]), not
++        // for the window's size.
+     }
+ 
+     pub fn update_transparency(&self, _transparent: bool) {
+@@ -370,17 +382,26 @@
          loop {
              let mut instance_buffer = self.instance_buffer_pool.lock().acquire(&self.device);
  
@@ -1500,7 +2105,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                      });
                      let block = block.copy();
                      command_buffer.add_completed_handler(&block);
-@@ -411,16 +420,80 @@
+@@ -411,16 +432,80 @@
                          "increased instance buffer size to {}",
                          instance_buffer_pool.buffer_size
                      );
@@ -1582,7 +2187,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          viewport_size: Size<DevicePixels>,
      ) -> Result<metal::CommandBuffer> {
          let command_queue = self.command_queue.clone();
-@@ -430,7 +503,7 @@
+@@ -430,7 +515,7 @@
  
          let mut command_encoder = new_command_encoder(
              command_buffer,
@@ -1591,7 +2196,16 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
              viewport_size,
              |color_attachment| {
                  color_attachment.set_load_action(metal::MTLLoadAction::Clear);
-@@ -467,7 +540,7 @@
+@@ -457,7 +542,7 @@
+                 PrimitiveBatch::Paths(paths) => {
+                     command_encoder.end_encoding();
+ 
+-                    let did_draw = self.draw_paths_to_intermediate(
++                    let pass = self.draw_paths_to_intermediate(
+                         paths,
+                         instance_buffer,
+                         &mut instance_offset,
+@@ -467,23 +552,24 @@
  
                      command_encoder = new_command_encoder(
                          command_buffer,
@@ -1600,7 +2214,154 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                          viewport_size,
                          |color_attachment| {
                              color_attachment.set_load_action(metal::MTLLoadAction::Load);
-@@ -1111,12 +1184,18 @@
+                         },
+                     );
+ 
+-                    if did_draw {
+-                        self.draw_paths_from_intermediate(
++                    match pass {
++                        PathsPass::Empty => true,
++                        PathsPass::Drawn(region) => self.draw_paths_from_intermediate(
+                             paths,
++                            region,
+                             instance_buffer,
+                             &mut instance_offset,
+                             viewport_size,
+                             command_encoder,
+-                        )
+-                    } else {
+-                        false
++                        ),
++                        PathsPass::Failed => false,
+                     }
+                 }
+                 PrimitiveBatch::Underlines(underlines) => self.draw_underlines(
+@@ -548,19 +634,27 @@
+     }
+ 
+     fn draw_paths_to_intermediate(
+-        &self,
++        &mut self,
+         paths: &[Path<ScaledPixels>],
+         instance_buffer: &mut InstanceBuffer,
+         instance_offset: &mut usize,
+         viewport_size: Size<DevicePixels>,
+         command_buffer: &metal::CommandBufferRef,
+-    ) -> bool {
+-        if paths.is_empty() {
+-            return true;
+-        }
+-        let Some(intermediate_texture) = &self.path_intermediate_texture else {
+-            return false;
++    ) -> PathsPass {
++        let Some(region) = paths_region(paths, viewport_size) else {
++            return PathsPass::Empty;
+         };
++        self.path_atlas.prepare(
++            &self.device,
++            region.size,
++            viewport_size,
++            self.path_sample_count,
++        );
++        let Some(intermediate_texture) = &self.path_atlas.texture else {
++            return PathsPass::Empty;
++        };
++        let atlas_size = texture_size(intermediate_texture);
++        let atlas_origin = region_origin(region);
+ 
+         let render_pass_descriptor = metal::RenderPassDescriptor::new();
+         let color_attachment = render_pass_descriptor
+@@ -570,7 +664,7 @@
+         color_attachment.set_load_action(metal::MTLLoadAction::Clear);
+         color_attachment.set_clear_color(metal::MTLClearColor::new(0., 0., 0., 0.));
+ 
+-        if let Some(msaa_texture) = &self.path_intermediate_msaa_texture {
++        if let Some(msaa_texture) = &self.path_atlas.msaa_texture {
+             color_attachment.set_texture(Some(msaa_texture));
+             color_attachment.set_resolve_texture(Some(intermediate_texture));
+             color_attachment.set_store_action(metal::MTLStoreAction::MultisampleResolve);
+@@ -596,7 +690,7 @@
+         let next_offset = *instance_offset + vertices_bytes_len;
+         if next_offset > instance_buffer.size {
+             command_encoder.end_encoding();
+-            return false;
++            return PathsPass::Failed;
+         }
+         command_encoder.set_vertex_buffer(
+             PathRasterizationInputIndex::Vertices as u64,
+@@ -604,10 +698,20 @@
+             *instance_offset as u64,
+         );
+         command_encoder.set_vertex_bytes(
+-            PathRasterizationInputIndex::ViewportSize as u64,
+-            mem::size_of_val(&viewport_size) as u64,
+-            &viewport_size as *const Size<DevicePixels> as *const _,
++            PathRasterizationInputIndex::AtlasSize as u64,
++            mem::size_of_val(&atlas_size) as u64,
++            &atlas_size as *const Size<DevicePixels> as *const _,
+         );
++        command_encoder.set_vertex_bytes(
++            PathRasterizationInputIndex::AtlasOrigin as u64,
++            mem::size_of_val(&atlas_origin) as u64,
++            &atlas_origin as *const PointF as *const _,
++        );
++        command_encoder.set_fragment_bytes(
++            PathRasterizationInputIndex::AtlasOrigin as u64,
++            mem::size_of_val(&atlas_origin) as u64,
++            &atlas_origin as *const PointF as *const _,
++        );
+         command_encoder.set_fragment_buffer(
+             PathRasterizationInputIndex::Vertices as u64,
+             Some(&instance_buffer.metal_buffer),
+@@ -630,7 +734,7 @@
+         *instance_offset = next_offset;
+ 
+         command_encoder.end_encoding();
+-        true
++        PathsPass::Drawn(region)
+     }
+ 
+     fn draw_shadows(
+@@ -758,6 +862,7 @@
+     fn draw_paths_from_intermediate(
+         &self,
+         paths: &[Path<ScaledPixels>],
++        region: Bounds<DevicePixels>,
+         instance_buffer: &mut InstanceBuffer,
+         instance_offset: &mut usize,
+         viewport_size: Size<DevicePixels>,
+@@ -767,9 +872,11 @@
+             return true;
+         };
+ 
+-        let Some(ref intermediate_texture) = self.path_intermediate_texture else {
++        let Some(ref intermediate_texture) = self.path_atlas.texture else {
+             return false;
+         };
++        let atlas_size = texture_size(intermediate_texture);
++        let atlas_origin = region_origin(region);
+ 
+         command_encoder.set_render_pipeline_state(&self.path_sprites_pipeline_state);
+         command_encoder.set_vertex_buffer(
+@@ -781,6 +888,17 @@
+             SpriteInputIndex::ViewportSize as u64,
+             mem::size_of_val(&viewport_size) as u64,
+             &viewport_size as *const Size<DevicePixels> as *const _,
++        );
++
++        command_encoder.set_vertex_bytes(
++            SpriteInputIndex::AtlasTextureSize as u64,
++            mem::size_of_val(&atlas_size) as u64,
++            &atlas_size as *const Size<DevicePixels> as *const _,
++        );
++        command_encoder.set_vertex_bytes(
++            SpriteInputIndex::AtlasOrigin as u64,
++            mem::size_of_val(&atlas_origin) as u64,
++            &atlas_origin as *const PointF as *const _,
+         );
+ 
+         command_encoder.set_fragment_texture(
+@@ -1111,7 +1229,7 @@
                  .unwrap();
  
              align_offset(instance_offset);
@@ -1609,18 +2370,20 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
              if next_offset > instance_buffer.size {
                  return false;
              }
- 
-             command_encoder.set_vertex_buffer(
+@@ -1121,6 +1239,12 @@
+                 Some(&instance_buffer.metal_buffer),
+                 *instance_offset as u64,
+             );
++            // Flux patch (FluxGram part 4): the fragment shader rounds the corners.
++            command_encoder.set_fragment_buffer(
 +                SurfaceInputIndex::Surfaces as u64,
 +                Some(&instance_buffer.metal_buffer),
 +                *instance_offset as u64,
 +            );
-+            // Flux patch (FluxGram part 4): the fragment shader rounds the corners.
-+            command_encoder.set_fragment_buffer(
-                 SurfaceInputIndex::Surfaces as u64,
-                 Some(&instance_buffer.metal_buffer),
-                 *instance_offset as u64,
-@@ -1145,6 +1224,8 @@
+             command_encoder.set_vertex_bytes(
+                 SurfaceInputIndex::TextureSize as u64,
+                 mem::size_of_val(&texture_size) as u64,
+@@ -1145,6 +1269,8 @@
                      SurfaceBounds {
                          bounds: surface.bounds,
                          content_mask: surface.content_mask.clone(),
@@ -1629,8 +2392,140 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                      },
                  );
              }
-@@ -1158,7 +1239,7 @@
+@@ -1156,9 +1282,139 @@
+     }
+ }
  
++impl PathAtlas {
++    /// Makes the textures fit a batch covering `needed` device pixels of a frame of
++    /// `viewport_size` ([`path_atlas_resize`]).
++    fn prepare(
++        &mut self,
++        device: &metal::DeviceRef,
++        needed: Size<DevicePixels>,
++        viewport_size: Size<DevicePixels>,
++        sample_count: u32,
++    ) {
++        let now = Instant::now();
++        let current = self.texture.as_ref().map(|texture| texture_size(texture));
++        if let Some(current) = current
++            && uses_more_than_half(needed, current)
++        {
++            self.last_large_use = now;
++        }
++        let stale = now.duration_since(self.last_large_use) >= PATH_ATLAS_SHRINK_AFTER;
++        let Some(size) = path_atlas_resize(current, needed, viewport_size, stale) else {
++            return;
++        };
++
++        let descriptor = metal::TextureDescriptor::new();
++        descriptor.set_width(size.width.0 as u64);
++        descriptor.set_height(size.height.0 as u64);
++        descriptor.set_pixel_format(metal::MTLPixelFormat::BGRA8Unorm);
++        descriptor
++            .set_usage(metal::MTLTextureUsage::RenderTarget | metal::MTLTextureUsage::ShaderRead);
++        // Only the GPU touches it (macOS's default is managed: a copy in system memory on Intel).
++        descriptor.set_storage_mode(metal::MTLStorageMode::Private);
++        self.texture = Some(device.new_texture(&descriptor));
++        self.msaa_texture = (sample_count > 1).then(|| {
++            descriptor.set_texture_type(metal::MTLTextureType::D2Multisample);
++            descriptor.set_sample_count(sample_count as _);
++            if self.memoryless_msaa {
++                descriptor.set_storage_mode(metal::MTLStorageMode::Memoryless);
++                descriptor.set_usage(metal::MTLTextureUsage::RenderTarget);
++            }
++            device.new_texture(&descriptor)
++        });
++        self.last_large_use = now;
++        log::debug!(
++            "path atlas: {}×{} for a batch of {}×{} (frame {}×{}), memoryless MSAA: {}",
++            size.width.0,
++            size.height.0,
++            needed.width.0,
++            needed.height.0,
++            viewport_size.width.0,
++            viewport_size.height.0,
++            self.memoryless_msaa
++        );
++    }
++}
++
++/// Flux patch (memory): the size to remake the [`PathAtlas`] at for a batch covering `needed`
++/// device pixels, or `None` to keep the `current` textures. They grow to fit the batch — and what
++/// they fit already, so that alternately wide and tall batches don't remake them every frame — and
++/// shrink to it once they have been more than twice too large for a while (`stale`). Sides are
++/// rounded up to [`PATH_ATLAS_STEP`], at most the frame's.
++fn path_atlas_resize(
++    current: Option<Size<DevicePixels>>,
++    needed: Size<DevicePixels>,
++    viewport_size: Size<DevicePixels>,
++    stale: bool,
++) -> Option<Size<DevicePixels>> {
++    let side = |needed: DevicePixels, frame: DevicePixels| {
++        let rounded = (needed.0.max(1) as u32).div_ceil(PATH_ATLAS_STEP) * PATH_ATLAS_STEP;
++        DevicePixels((rounded as i32).min(frame.0.max(needed.0)).max(1))
++    };
++    let fitted = |needed: Size<DevicePixels>| {
++        size(
++            side(needed.width, viewport_size.width),
++            side(needed.height, viewport_size.height),
++        )
++    };
++    let Some(current) = current else {
++        return Some(fitted(needed));
++    };
++    if needed.width > current.width || needed.height > current.height {
++        return Some(fitted(size(
++            needed.width.max(current.width),
++            needed.height.max(current.height),
++        )));
++    }
++    let shrunk = fitted(needed);
++    (stale && !uses_more_than_half(shrunk, current)).then_some(shrunk)
++}
++
++/// Whether `needed` takes more than half of the area of `size`.
++fn uses_more_than_half(needed: Size<DevicePixels>, size: Size<DevicePixels>) -> bool {
++    let area = |size: Size<DevicePixels>| i64::from(size.width.0) * i64::from(size.height.0);
++    area(needed) * 2 > area(size)
++}
++
++/// Flux patch (memory): the device pixels a batch of paths covers in a frame of `viewport_size` —
++/// the union of their clipped bounds, rounded out to whole pixels and kept inside the frame (the
++/// sprites that copy them into the frame never reach further); `None` when that's nothing.
++fn paths_region(
++    paths: &[Path<ScaledPixels>],
++    viewport_size: Size<DevicePixels>,
++) -> Option<Bounds<DevicePixels>> {
++    let bounds = paths
++        .iter()
++        .map(|path| path.clipped_bounds())
++        .filter(|bounds| !bounds.is_empty())
++        .reduce(|region, bounds| region.union(&bounds))?;
++    let left = (bounds.origin.x.0.floor() as i32).max(0);
++    let top = (bounds.origin.y.0.floor() as i32).max(0);
++    let right =
++        ((bounds.origin.x.0 + bounds.size.width.0).ceil() as i32).min(viewport_size.width.0);
++    let bottom =
++        ((bounds.origin.y.0 + bounds.size.height.0).ceil() as i32).min(viewport_size.height.0);
++    (right > left && bottom > top).then(|| Bounds {
++        origin: point(DevicePixels(left), DevicePixels(top)),
++        size: size(DevicePixels(right - left), DevicePixels(bottom - top)),
++    })
++}
++
++fn texture_size(texture: &metal::TextureRef) -> Size<DevicePixels> {
++    size(
++        DevicePixels(texture.width() as i32),
++        DevicePixels(texture.height() as i32),
++    )
++}
++
++/// Where the [`PathAtlas`] starts in the frame, for the shaders.
++fn region_origin(region: Bounds<DevicePixels>) -> PointF {
++    point(region.origin.x.0 as f32, region.origin.y.0 as f32)
++}
++
  fn new_command_encoder<'a>(
      command_buffer: &'a metal::CommandBufferRef,
 -    drawable: &'a metal::MetalDrawableRef,
@@ -1638,7 +2533,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
      viewport_size: Size<DevicePixels>,
      configure_color_attachment: impl Fn(&RenderPassColorAttachmentDescriptorRef),
  ) -> &'a metal::RenderCommandEncoderRef {
-@@ -1167,7 +1248,7 @@
+@@ -1167,7 +1423,7 @@
          .color_attachments()
          .object_at(0)
          .unwrap();
@@ -1647,7 +2542,28 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
      color_attachment.set_store_action(metal::MTLStoreAction::Store);
      configure_color_attachment(color_attachment);
  
-@@ -1347,9 +1428,12 @@
+@@ -1323,6 +1579,8 @@
+     ViewportSize = 2,
+     AtlasTextureSize = 3,
+     AtlasTexture = 4,
++    /// Flux patch (memory): where the [`PathAtlas`] starts in the frame, for the path sprites.
++    AtlasOrigin = 5,
+ }
+ 
+ #[repr(C)]
+@@ -1338,7 +1596,10 @@
+ #[repr(C)]
+ enum PathRasterizationInputIndex {
+     Vertices = 0,
+-    ViewportSize = 1,
++    /// Flux patch (memory): the [`PathAtlas`]'s size (gpui 0.2.2: the viewport's, `ViewportSize`)
++    /// and where it starts in the frame.
++    AtlasSize = 1,
++    AtlasOrigin = 2,
+ }
+ 
+ #[derive(Clone, Debug, Eq, PartialEq)]
+@@ -1347,9 +1608,139 @@
      pub bounds: Bounds<ScaledPixels>,
  }
  
@@ -1661,6 +2577,133 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +    pub corner_radii: Corners<ScaledPixels>,
 +    pub opacity: f32,
  }
++
++/// Flux patch (memory): run from `vendor/gpui` with `cargo test --lib --features
++/// test-support,runtime_shaders path_atlas` — gpui isn't a member of Flux's workspace.
++#[cfg(test)]
++mod path_atlas_tests {
++    use super::*;
++    use crate::{Pixels, px};
++
++    fn device(width: i32, height: i32) -> Size<DevicePixels> {
++        size(DevicePixels(width), DevicePixels(height))
++    }
++
++    /// A triangle across `bounds`, clipped to `mask`, at a scale factor of 2.
++    fn path(bounds: Bounds<Pixels>, mask: Bounds<Pixels>) -> Path<ScaledPixels> {
++        let mut path = Path::new(bounds.origin);
++        path.push_triangle(
++            (bounds.origin, bounds.top_right(), bounds.bottom_left()),
++            (point(0., 1.), point(0., 1.), point(0., 1.)),
++        );
++        path.content_mask = ContentMask { bounds: mask };
++        path.scale(2.)
++    }
++
++    fn pixels(x: f32, y: f32, width: f32, height: f32) -> Bounds<Pixels> {
++        Bounds {
++            origin: point(px(x), px(y)),
++            size: size(px(width), px(height)),
++        }
++    }
++
++    #[test]
++    fn path_atlas_fits_a_batch_and_grows_with_it() {
++        let frame = device(2480, 1642);
++        // The first batch — an agent composer's context ring — takes one step.
++        assert_eq!(
++            path_atlas_resize(None, device(28, 28), frame, false),
++            Some(device(256, 256))
++        );
++        // A batch the textures fit keeps them.
++        assert_eq!(
++            path_atlas_resize(Some(device(256, 512)), device(10, 478), frame, false),
++            None
++        );
++        // A larger one grows them, keeping what they fit: alternately wide and tall batches
++        // don't remake them every frame.
++        assert_eq!(
++            path_atlas_resize(Some(device(256, 512)), device(1662, 286), frame, false),
++            Some(device(1792, 512))
++        );
++        assert_eq!(
++            path_atlas_resize(Some(device(1792, 256)), device(200, 900), frame, false),
++            Some(device(1792, 1024))
++        );
++        // Never larger than the frame, whose sides aren't multiples of the step.
++        assert_eq!(
++            path_atlas_resize(None, device(2470, 1640), frame, false),
++            Some(frame)
++        );
++        // Never zero-sized.
++        assert_eq!(
++            path_atlas_resize(None, device(1, 1), device(1, 1), false),
++            Some(device(1, 1))
++        );
++    }
++
++    #[test]
++    fn path_atlas_shrinks_once_too_large_for_a_while() {
++        let frame = device(2480, 1642);
++        assert_eq!(
++            path_atlas_resize(Some(frame), device(28, 28), frame, false),
++            None
++        );
++        assert_eq!(
++            path_atlas_resize(Some(frame), device(28, 28), frame, true),
++            Some(device(256, 256))
++        );
++        // A batch using more than half of them keeps them.
++        assert_eq!(
++            path_atlas_resize(Some(frame), device(2000, 1500), frame, true),
++            None
++        );
++        // The window got smaller than the textures.
++        assert_eq!(
++            path_atlas_resize(Some(frame), device(300, 300), device(800, 600), true),
++            Some(device(512, 512))
++        );
++    }
++
++    #[test]
++    fn paths_region_is_the_clipped_paths_inside_the_frame() {
++        let frame = device(2480, 1642);
++        let everywhere = pixels(0., 0., 10_000., 10_000.);
++        // Two paths: their union, in device pixels, rounded out to whole pixels.
++        let paths = [
++            path(pixels(10.25, 20., 7., 7.), everywhere),
++            path(pixels(100., 300.5, 20., 10.), everywhere),
++        ];
++        assert_eq!(
++            paths_region(&paths, frame),
++            Some(Bounds {
++                origin: point(DevicePixels(20), DevicePixels(40)),
++                size: device(220, 581),
++            })
++        );
++        // Clipped by its content mask, and by the frame.
++        let clipped = [path(
++            pixels(1000., 700., 500., 500.),
++            pixels(1100., 0., 50., 10_000.),
++        )];
++        assert_eq!(
++            paths_region(&clipped, frame),
++            Some(Bounds {
++                origin: point(DevicePixels(2200), DevicePixels(1400)),
++                size: device(100, 242),
++            })
++        );
++        // Masked out entirely, or off the frame: nothing to draw.
++        let hidden = [path(
++            pixels(10., 10., 20., 20.),
++            pixels(500., 500., 10., 10.),
++        )];
++        assert_eq!(paths_region(&hidden, frame), None);
++        let off_frame = [path(pixels(-100., -100., 20., 20.), everywhere)];
++        assert_eq!(paths_region(&off_frame, frame), None);
++        assert_eq!(paths_region(&[], frame), None);
++    }
++}
 diff -ruN a/src/platform/mac/platform.rs b/src/platform/mac/platform.rs
 --- a/src/platform/mac/platform.rs	2026-10-30 13:10:46
 +++ b/src/platform/mac/platform.rs	2026-10-30 13:10:46
@@ -2106,9 +3149,67 @@ diff -ruN a/src/platform/mac/platform.rs b/src/platform/mac/platform.rs
          platform.write_to_clipboard(item.clone());
          assert_eq!(platform.read_from_clipboard(), Some(item));
 diff -ruN a/src/platform/mac/shaders.metal b/src/platform/mac/shaders.metal
---- a/src/platform/mac/shaders.metal	2026-11-18 18:46:58
-+++ b/src/platform/mac/shaders.metal	2026-11-18 18:46:58
-@@ -837,12 +837,14 @@
+--- a/src/platform/mac/shaders.metal	2026-12-17 18:33:06
++++ b/src/platform/mac/shaders.metal	2026-12-17 18:35:34
+@@ -734,10 +734,12 @@
+ vertex PathRasterizationVertexOutput path_rasterization_vertex(
+   uint vertex_id [[vertex_id]],
+   constant PathRasterizationVertex *vertices [[buffer(PathRasterizationInputIndex_Vertices)]],
+-  constant Size_DevicePixels *atlas_size [[buffer(PathRasterizationInputIndex_ViewportSize)]]
++  constant Size_DevicePixels *atlas_size [[buffer(PathRasterizationInputIndex_AtlasSize)]],
++  constant float2 *atlas_origin [[buffer(PathRasterizationInputIndex_AtlasOrigin)]]
+ ) {
+   PathRasterizationVertex v = vertices[vertex_id];
+-  float2 vertex_position = float2(v.xy_position.x, v.xy_position.y);
++  // Flux patch (memory): the atlas covers the paths' region of the frame, from `atlas_origin`.
++  float2 vertex_position = float2(v.xy_position.x, v.xy_position.y) - *atlas_origin;
+   float4 position = float4(
+     vertex_position * float2(2. / atlas_size->width, -2. / atlas_size->height) + float2(-1., 1.),
+     0.,
+@@ -758,7 +760,8 @@
+ 
+ fragment float4 path_rasterization_fragment(
+   PathRasterizationFragmentInput input [[stage_in]],
+-  constant PathRasterizationVertex *vertices [[buffer(PathRasterizationInputIndex_Vertices)]]
++  constant PathRasterizationVertex *vertices [[buffer(PathRasterizationInputIndex_Vertices)]],
++  constant float2 *atlas_origin [[buffer(PathRasterizationInputIndex_AtlasOrigin)]]
+ ) {
+   float2 dx = dfdx(input.st_position);
+   float2 dy = dfdy(input.st_position);
+@@ -787,9 +790,10 @@
+     background.colors[1].color
+   );
+ 
++  // Flux patch (memory): a gradient is laid out in the frame, the atlas starts at `atlas_origin`.
+   float4 color = fill_color(
+     background,
+-    input.position.xy,
++    input.position.xy + *atlas_origin,
+     path_bounds,
+     gradient_color.solid,
+     gradient_color.color0,
+@@ -808,7 +812,9 @@
+   uint sprite_id [[instance_id]],
+   constant float2 *unit_vertices [[buffer(SpriteInputIndex_Vertices)]],
+   constant PathSprite *sprites [[buffer(SpriteInputIndex_Sprites)]],
+-  constant Size_DevicePixels *viewport_size [[buffer(SpriteInputIndex_ViewportSize)]]
++  constant Size_DevicePixels *viewport_size [[buffer(SpriteInputIndex_ViewportSize)]],
++  constant Size_DevicePixels *atlas_size [[buffer(SpriteInputIndex_AtlasTextureSize)]],
++  constant float2 *atlas_origin [[buffer(SpriteInputIndex_AtlasOrigin)]]
+ ) {
+   float2 unit_vertex = unit_vertices[unit_vertex_id];
+   PathSprite sprite = sprites[sprite_id];
+@@ -818,7 +824,8 @@
+       to_device_position(unit_vertex, sprite.bounds, viewport_size);
+ 
+   float2 screen_position = float2(sprite.bounds.origin.x, sprite.bounds.origin.y) + unit_vertex * float2(sprite.bounds.size.width, sprite.bounds.size.height);
+-  float2 texture_coords = screen_position / float2(viewport_size->width, viewport_size->height);
++  // Flux patch (memory): the atlas covers the paths' region of the frame, from `atlas_origin`.
++  float2 texture_coords = (screen_position - *atlas_origin) / float2(atlas_size->width, atlas_size->height);
+ 
+   return PathSpriteVertexOutput{
+     device_position,
+@@ -837,12 +844,14 @@
  struct SurfaceVertexOutput {
    float4 position [[position]];
    float2 texture_position;
@@ -2123,7 +3224,7 @@ diff -ruN a/src/platform/mac/shaders.metal b/src/platform/mac/shaders.metal
  };
  
  vertex SurfaceVertexOutput surface_vertex(
-@@ -865,10 +867,13 @@
+@@ -865,10 +874,13 @@
    return SurfaceVertexOutput{
        device_position,
        texture_position,
@@ -2137,7 +3238,7 @@ diff -ruN a/src/platform/mac/shaders.metal b/src/platform/mac/shaders.metal
                                   texture2d<float> y_texture
                                   [[texture(SurfaceInputIndex_YTexture)]],
                                   texture2d<float> cb_cr_texture
-@@ -883,7 +888,14 @@
+@@ -883,7 +895,14 @@
        y_texture.sample(texture_sampler, input.texture_position).r,
        cb_cr_texture.sample(texture_sampler, input.texture_position).rg, 1.0);
  
