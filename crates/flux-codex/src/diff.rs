@@ -110,6 +110,14 @@ pub fn reconstruct_file_diffs(
     changes: &[FileChangeEntry],
     pre_snapshots: &HashMap<PathBuf, String>,
 ) -> Vec<FileDiff> {
+    reconstruct_file_diffs_with(changes, pre_snapshots, |path| fs::read_to_string(path).ok())
+}
+
+fn reconstruct_file_diffs_with(
+    changes: &[FileChangeEntry],
+    pre_snapshots: &HashMap<PathBuf, String>,
+    mut after_text: impl FnMut(&Path) -> Option<String>,
+) -> Vec<FileDiff> {
     let mut diffs = Vec::new();
     for change in changes {
         match &change.kind {
@@ -129,10 +137,9 @@ pub fn reconstruct_file_diffs(
             }
             FileChangeKind::Update { move_path: None } => {
                 if let Some((old_text, new_text)) = reconstruct_update(
-                    &change.path,
-                    &change.path,
                     &change.diff,
                     pre_snapshots.get(&change.path).map(String::as_str),
+                    after_text(&change.path),
                 ) {
                     diffs.push(FileDiff {
                         path: change.path.clone(),
@@ -146,10 +153,9 @@ pub fn reconstruct_file_diffs(
             } => {
                 let hunk_text = strip_move_suffix(&change.diff, dest);
                 if let Some((old_text, new_text)) = reconstruct_update(
-                    &change.path,
-                    dest,
                     hunk_text,
                     pre_snapshots.get(&change.path).map(String::as_str),
+                    after_text(dest),
                 ) {
                     // Emit both halves so Flux rollback restores the old path and trashes the new
                     // destination path byte-for-byte.
@@ -170,15 +176,56 @@ pub fn reconstruct_file_diffs(
     diffs
 }
 
+/// Reconstruct older patches against the text just after each edit. A path already visited may
+/// be absent or have an unknown state, so only the newest edit can read its after-text from disk.
+pub(crate) fn history_file_diffs<'a>(
+    newest_first: impl Iterator<Item = &'a Value>,
+) -> HashMap<String, Vec<FileDiff>> {
+    let mut snapshots = HashMap::new();
+    let mut by_item = HashMap::new();
+    let no_pre_snapshots = HashMap::new();
+    for item in newest_first {
+        if item["type"] != "fileChange" || item["status"] != "completed" {
+            continue;
+        }
+        let Some(id) = item["id"].as_str().filter(|id| !id.is_empty()) else {
+            continue;
+        };
+        if by_item.contains_key(id) {
+            continue;
+        }
+        let changes = parse_file_changes(&item["changes"]);
+        let diffs = reconstruct_file_diffs_with(&changes, &no_pre_snapshots, |path| {
+            snapshots
+                .get(path)
+                .cloned()
+                .unwrap_or_else(|| fs::read_to_string(path).ok())
+        });
+        for change in changes {
+            snapshots.insert(change.path, None);
+            if let FileChangeKind::Update {
+                move_path: Some(dest),
+            } = change.kind
+            {
+                snapshots.insert(dest, None);
+            }
+        }
+        for diff in &diffs {
+            snapshots.insert(diff.path.clone(), diff.old_text.clone());
+        }
+        by_item.insert(id.to_string(), diffs);
+    }
+    by_item
+}
+
 fn reconstruct_update(
-    old_path: &Path,
-    after_path: &Path,
     hunk_text: &str,
     pre_snapshot: Option<&str>,
+    after_snapshot: Option<String>,
 ) -> Option<(String, String)> {
     // Pure rename with no textual hunks.
     if hunk_text.trim().is_empty() {
-        if let Ok(after) = fs::read_to_string(after_path) {
+        if let Some(after) = after_snapshot {
             return Some((after.clone(), after));
         }
         if let Some(before) = pre_snapshot {
@@ -188,7 +235,7 @@ fn reconstruct_update(
     }
 
     // Primary path: read after-image at destination and reverse-apply hunks (`PROTOCOL.md`).
-    if let Ok(after) = fs::read_to_string(after_path)
+    if let Some(after) = after_snapshot
         && let Ok(before) = apply_hunks_reverse(&after, hunk_text)
     {
         return Some((before, after));
@@ -202,7 +249,6 @@ fn reconstruct_update(
     }
 
     // Explicit mismatch / missing file: never infer creation from a missing original.
-    let _ = old_path;
     None
 }
 
@@ -675,6 +721,47 @@ mod tests {
         assert_eq!(diffs[4].path, remove_path);
         assert_eq!(diffs[4].old_text.as_deref(), Some("gone\n"));
         assert_eq!(diffs[4].new_text, "");
+    }
+
+    #[test]
+    fn history_rewinds_later_edits_before_reconstructing_older_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("original.txt");
+        let moved = dir.path().join("moved.txt");
+        let change = |id: &str, path: &Path, kind: Value, diff: &str| {
+            json!({
+                "type": "fileChange", "id": id, "status": "completed",
+                "changes": [{ "path": path, "kind": kind, "diff": diff }]
+            })
+        };
+        let edit = change(
+            "edit",
+            &original,
+            json!({ "type": "update" }),
+            "@@ -1 +1 @@\n-first\n+second\n",
+        );
+        let rename = change(
+            "rename",
+            &original,
+            json!({ "type": "update", "move_path": moved }),
+            &format!(
+                "@@ -1 +1 @@\n-second\n+third\n\n\nMoved to: {}",
+                moved.display()
+            ),
+        );
+        let delete = change("delete", &moved, json!({ "type": "delete" }), "third\n");
+
+        let diffs = history_file_diffs([&delete, &rename, &edit].into_iter());
+        assert_eq!(diffs["rename"].len(), 2);
+        assert_eq!(diffs["edit"][0].old_text.as_deref(), Some("first\n"));
+        assert_eq!(diffs["edit"][0].new_text, "second\n");
+        assert!(!original.exists());
+        assert!(!moved.exists());
+
+        fs::write(&original, "second\n").unwrap();
+        let diffs = history_file_diffs([&rename, &edit].into_iter());
+        assert!(diffs["rename"].is_empty());
+        assert!(diffs["edit"].is_empty());
     }
 
     #[test]

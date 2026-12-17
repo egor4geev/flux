@@ -46,6 +46,27 @@ fn settings_for(state_dir: &Path) -> (AgentSettings, Vec<(String, String)>) {
     (settings, env)
 }
 
+#[cfg(unix)]
+fn settings_with_saved_state(state_dir: &Path) -> AgentSettings {
+    use std::os::unix::fs::PermissionsExt;
+
+    let wrapper = state_dir.join("codex-state.sh");
+    fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nexport FAKE_CODEX_STATE_DIR=\"{}\"\nexec \"{}\" \"$@\"\n",
+            state_dir.display(),
+            fake_codex_path().display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    AgentSettings {
+        executable: Some(wrapper),
+        ..AgentSettings::default()
+    }
+}
+
 fn drain_until(
     rx: &mut UnboundedReceiver<AgentEvent>,
     session: &mut Session,
@@ -306,23 +327,8 @@ fn live_session_streams_vision_renames_and_replays_paginated_history() {
     // state via a wrapper script that exports `FAKE_CODEX_STATE_DIR`.
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
         let session_id = session.info.session_id.clone().expect("session_id");
-        let wrapper = state_dir.path().join("codex-state.sh");
-        fs::write(
-            &wrapper,
-            format!(
-                "#!/bin/sh\nexport FAKE_CODEX_STATE_DIR=\"{}\"\nexec \"{}\" \"$@\"\n",
-                state_dir.path().display(),
-                fake_codex_path().display()
-            ),
-        )
-        .unwrap();
-        fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
-        let state_settings = AgentSettings {
-            executable: Some(wrapper),
-            ..AgentSettings::default()
-        };
+        let state_settings = settings_with_saved_state(state_dir.path());
 
         let listed = factory
             .list_sessions(&state_settings, dir.path())
@@ -355,6 +361,22 @@ fn live_session_streams_vision_renames_and_replays_paginated_history() {
             })
             .collect();
         assert_eq!(replayed_texts, vec!["Blue", "Echo: Second turn"]);
+        let turn_positions: Vec<_> = loaded
+            .entries
+            .iter()
+            .enumerate()
+            .filter_map(|(index, entry)| match &entry.kind {
+                EntryKind::TurnEnd(summary) => Some((index, summary.duration)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            turn_positions,
+            vec![
+                (2, Duration::from_millis(42)),
+                (5, Duration::from_millis(42))
+            ]
+        );
 
         factory
             .delete_session(&state_settings, dir.path(), &session_id)
@@ -489,6 +511,94 @@ fn file_change_approvals_reconstruct_all_four_diffs_and_ignore_declined() {
         Some("gone\n")
     );
 
+    conn.close();
+
+    #[cfg(unix)]
+    {
+        let loaded = factory
+            .load_session(
+                &settings_with_saved_state(state_dir.path()),
+                dir.path(),
+                session.info.session_id.as_deref().unwrap(),
+            )
+            .expect("load_session");
+        let ends: Vec<_> = loaded
+            .entries
+            .iter()
+            .filter(|entry| matches!(entry.kind, EntryKind::TurnEnd(_)))
+            .map(|entry| entry.id)
+            .collect();
+        assert_eq!(ends.len(), 2);
+        assert!(loaded.turn_changes(ends[0]).is_empty());
+        assert!(loaded.turn_restores(ends[0]).is_empty());
+        assert_eq!(loaded.turn_changes(ends[1]), session.turn_changes(turn_end));
+        assert_eq!(loaded.turn_restores(ends[1]), restores);
+    }
+}
+
+/// In «Ask» mode an approved command runs outside the sandbox: what it writes reaches the
+/// session's changed files, so the turn's «Done» card and rollback know it.
+#[cfg(unix)]
+#[test]
+fn an_approved_command_s_file_writes_join_the_turn_s_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let git = |args: &[&str]| {
+        let status = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir.path())
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@example.com")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@example.com")
+            .output()
+            .unwrap()
+            .status;
+        assert!(status.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    fs::write(dir.path().join("counter.txt"), "value = 10\n").unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "init"]);
+
+    let state_dir = tempfile::tempdir().unwrap();
+    let factory = factory_with_fake_bridge();
+    let (settings, extra_env) = settings_for(state_dir.path());
+    let (conn, mut rx) = factory
+        .start_session(SessionStartOptions {
+            cwd: dir.path().to_path_buf(),
+            settings,
+            extra_env,
+            ..SessionStartOptions::default()
+        })
+        .expect("start_session");
+    let mut session = Session::new("chatgpt".into(), dir.path().to_path_buf());
+    drain_until(&mut rx, &mut session, Duration::from_secs(10), |_, ev| {
+        matches!(ev, AgentEvent::Ready { .. })
+    });
+
+    conn.send(UserInput {
+        text: "run-cmd-write".into(),
+        ..UserInput::default()
+    })
+    .unwrap();
+    drain_until(&mut rx, &mut session, Duration::from_secs(10), |_, ev| {
+        matches!(ev, AgentEvent::PendingRequest(_))
+    });
+    let pending = session.pending[0].clone();
+    conn.answer(&pending.id, Answer::Allow { remember: vec![] })
+        .unwrap();
+    wait_idle(&mut rx, &mut session);
+
+    let changed = session
+        .changed_files
+        .iter()
+        .find(|file| file.path.ends_with("counter.txt"))
+        .expect("the command's write is a change of the turn");
+    assert_eq!(changed.original.as_deref(), Some("value = 10\n"));
+    assert_eq!(
+        fs::read_to_string(dir.path().join("counter.txt")).unwrap(),
+        "value = 10\nvalue = 20\n"
+    );
     conn.close();
 }
 
@@ -852,6 +962,113 @@ fn mcp_bridge_delivers_flux_tools_and_images_without_leaking_token_to_argv() {
     assert!(!log_text.contains("FLUX_MCP_TOKEN"));
 
     conn.close();
+}
+
+/// A hidden session (ADR-046): ephemeral thread with disk writers switched off, databases and
+/// logs in a private directory that is gone after close, crashed sessions' leftovers swept.
+#[test]
+fn hidden_session_keeps_state_in_a_private_dir_removed_on_close() {
+    let dir = tempfile::tempdir().unwrap();
+    let state_dir = tempfile::tempdir().unwrap();
+    let private_root = tempfile::tempdir().unwrap();
+    let log_file = dir.path().join("launch.log");
+    // A session directory left by a Flux that is gone.
+    let crashed = private_root.path().join(format!("{}-1-1", u32::MAX - 1));
+    fs::create_dir_all(crashed.join("sqlite")).unwrap();
+
+    let factory = factory_with_fake_bridge().with_private_root(private_root.path());
+    let (settings, mut extra_env) = settings_for(state_dir.path());
+    extra_env.push((
+        "FAKE_CODEX_LOG".into(),
+        log_file.to_string_lossy().into_owned(),
+    ));
+    let (conn, mut rx) = factory
+        .start_session(SessionStartOptions {
+            cwd: dir.path().to_path_buf(),
+            settings,
+            extra_env,
+            strip_user_extra_args: true,
+            ephemeral: true,
+            ..SessionStartOptions::default()
+        })
+        .expect("start_session");
+    assert!(!crashed.exists(), "crashed session leftovers are swept");
+    let mut session = Session::new("chatgpt".into(), dir.path().to_path_buf());
+    drain_until(&mut rx, &mut session, Duration::from_secs(10), |_, ev| {
+        matches!(ev, AgentEvent::Ready { .. })
+    });
+    conn.send(UserInput {
+        text: "hello".into(),
+        ..UserInput::default()
+    })
+    .unwrap();
+    wait_idle(&mut rx, &mut session);
+
+    let session_dirs: Vec<PathBuf> = fs::read_dir(private_root.path())
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    assert_eq!(session_dirs.len(), 1);
+    let private_dir = session_dirs[0].clone();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&private_dir).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
+    let thread_id = fs::read_to_string(private_dir.join("thread")).unwrap();
+    assert_eq!(session.info.session_id.as_deref(), Some(thread_id.as_str()));
+
+    let log_text = fs::read_to_string(&log_file).unwrap();
+    let records: Vec<Value> = log_text
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let launch = records.iter().find(|r| r.get("argv").is_some()).unwrap();
+    let sqlite_home = private_dir.join("sqlite");
+    assert_eq!(
+        launch["CODEX_SQLITE_HOME"],
+        sqlite_home.to_string_lossy().as_ref()
+    );
+    let argv: Vec<&str> = launch["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let joined = argv.join(" ");
+    for feature in [
+        "memories",
+        "memory_tool",
+        "shell_snapshot",
+        "image_generation",
+    ] {
+        assert!(joined.contains(&format!("--disable {feature}")), "{joined}");
+    }
+    // A TOML string: on Windows the path's backslashes come escaped.
+    let sqlite_value = Value::String(sqlite_home.to_string_lossy().into_owned());
+    assert!(
+        joined.contains(&format!("sqlite_home={sqlite_value}")),
+        "{joined}"
+    );
+    assert!(joined.contains("log_dir="));
+    let start = records
+        .iter()
+        .find_map(|r| r.get("thread_start"))
+        .expect("thread/start logged");
+    assert_eq!(start["ephemeral"], true);
+    let config = &start["config"];
+    assert!(config.get("features").is_none(), "{config}");
+    assert_eq!(config["features.shell_snapshot"], false);
+    assert_eq!(config["features.memories"], false);
+    assert_eq!(config["features.memory_tool"], false);
+    assert_eq!(config["features.image_generation"], false);
+    assert_eq!(config["memories.generate_memories"], false);
+    assert_eq!(config["history.persistence"], "none");
+
+    conn.close();
+    assert!(!private_dir.exists(), "private dir removed on close");
 }
 
 /// Offline check against the real installed `codex` binary in a disposable `CODEX_HOME`.

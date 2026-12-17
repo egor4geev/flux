@@ -176,7 +176,8 @@ pub struct SessionStartOptions {
     /// `--append-system-prompt-file`, ACP — `session/new` `_meta` (new sessions only).
     pub system_prompt_append: Option<String>,
     /// Save nothing of the conversation to disk (an automation's private step): Claude —
-    /// `--no-session-persistence`. Only for a factory whose
+    /// `--no-session-persistence`, ChatGPT — an ephemeral thread with Codex's own state in a
+    /// private directory removed with the session (ADR-046). Only for a factory whose
     /// [`AgentFactory::supports_ephemeral_sessions`]; others refuse to start.
     pub ephemeral: bool,
 }
@@ -476,7 +477,8 @@ pub trait AgentFactory: Send + Sync {
     /// Whether this agent is allowed to run private/hidden-chat automation steps.
     ///
     /// Defaults to `true`. Agents whose CLI may persist private artifacts outside deleted sessions
-    /// (for example, Codex writing generated PNGs on disk — see ADR-046) override this to `false`.
+    /// (ADR-046: Codex did until hidden sessions got a private state directory) override this to
+    /// `false`.
     fn supports_private_sessions(&self) -> bool {
         true
     }

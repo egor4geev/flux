@@ -2082,7 +2082,7 @@ dependencies = [
 
 [[package]]
 name = "flux-acp"
-version = "0.9.0-beta.1"
+version = "0.9.0-beta.2"
 dependencies = [
  "base64 0.22.1",
  "flux-agent",
@@ -2094,7 +2094,7 @@ dependencies = [
 
 [[package]]
 name = "flux-agent"
-version = "0.9.0-beta.1"
+version = "0.9.0-beta.2"
 dependencies = [
  "base64 0.22.1",
  "flux-platform",
@@ -2108,7 +2108,7 @@ dependencies = [
 
 [[package]]
 name = "flux-app"
-version = "0.9.0-beta.1"
+version = "0.9.0-beta.2"
 dependencies = [
  "anyhow",
  "block",
@@ -2142,14 +2142,17 @@ dependencies = [
  "resvg",
  "serde",
  "serde_json",
+ "shlex 1.3.0",
  "toml 1.1.6+spec-1.1.0",
+ "tree-sitter",
+ "tree-sitter-bash",
  "windows 0.61.3",
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "flux-claude"
-version = "0.9.0-beta.1"
+version = "0.9.0-beta.2"
 dependencies = [
  "base64 0.22.1",
  "flux-agent",
@@ -2162,7 +2165,7 @@ dependencies = [
 
 [[package]]
 name = "flux-codex"
-version = "0.9.0-beta.1"
+version = "0.9.0-beta.2"
 dependencies = [
  "base64 0.22.1",
  "flux-agent",
@@ -2175,7 +2178,7 @@ dependencies = [
 
 [[package]]
 name = "flux-core"
-version = "0.9.0-beta.1"
+version = "0.9.0-beta.2"
 dependencies = [
  "ropey",
  "unicode-segmentation",
@@ -2183,7 +2186,7 @@ dependencies = [
 
 [[package]]
 name = "flux-flow"
-version = "0.9.0-beta.1"
+version = "0.9.0-beta.2"
 dependencies = [
  "flux-agent",
  "flux-platform",
@@ -2198,7 +2201,7 @@ dependencies = [
 
 [[package]]
 name = "flux-fs"
-version = "0.9.0-beta.1"
+version = "0.9.0-beta.2"
 dependencies = [
  "flux-platform",
  "ignore",
@@ -2211,7 +2214,7 @@ dependencies = [
 
 [[package]]
 name = "flux-git"
-version = "0.9.0-beta.1"
+version = "0.9.0-beta.2"
 dependencies = [
  "flux-platform",
  "imara-diff",
@@ -2222,7 +2225,7 @@ dependencies = [
 
 [[package]]
 name = "flux-lsp"
-version = "0.9.0-beta.1"
+version = "0.9.0-beta.2"
 dependencies = [
  "flux-core",
  "flux-platform",
@@ -2238,7 +2241,7 @@ dependencies = [
 
 [[package]]
 name = "flux-media"
-version = "0.9.0-beta.1"
+version = "0.9.0-beta.2"
 dependencies = [
  "block2",
  "core-foundation 0.10.0",
@@ -2264,7 +2267,7 @@ dependencies = [
 
 [[package]]
 name = "flux-platform"
-version = "0.9.0-beta.1"
+version = "0.9.0-beta.2"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
@@ -2272,7 +2275,7 @@ dependencies = [
 
 [[package]]
 name = "flux-plugin"
-version = "0.9.0-beta.1"
+version = "0.9.0-beta.2"
 dependencies = [
  "bytes",
  "flate2",
@@ -2298,7 +2301,7 @@ dependencies = [
 
 [[package]]
 name = "flux-plugin-api"
-version = "0.9.0-beta.1"
+version = "0.9.0-beta.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -2307,7 +2310,7 @@ dependencies = [
 
 [[package]]
 name = "flux-search"
-version = "0.9.0-beta.1"
+version = "0.9.0-beta.2"
 dependencies = [
  "flux-core",
  "flux-fs",
@@ -2322,7 +2325,7 @@ dependencies = [
 
 [[package]]
 name = "flux-syntax"
-version = "0.9.0-beta.1"
+version = "0.9.0-beta.2"
 dependencies = [
  "flux-core",
  "flux-platform",
@@ -2343,7 +2346,7 @@ dependencies = [
 
 [[package]]
 name = "flux-term"
-version = "0.9.0-beta.1"
+version = "0.9.0-beta.2"
 dependencies = [
  "alacritty_terminal",
  "flux-platform",
@@ -2354,7 +2357,7 @@ dependencies = [
 
 [[package]]
 name = "flux-update"
-version = "0.9.0-beta.1"
+version = "0.9.0-beta.2"
 dependencies = [
  "base64 0.22.1",
  "flux-platform",

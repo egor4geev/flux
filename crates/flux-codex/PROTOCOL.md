@@ -176,3 +176,58 @@ thread/delete. Both test outputs were removed separately. An ephemeral flag alon
 cannot satisfy private automation requirements. Keep private support off until image
 generation is disabled for private runs and storage, logging and error paths have been
 validated. Never send private or user-supplied media to agent-images.
+
+### Hidden sessions (0.178.0, 2026-12-17)
+
+Hidden chats and private automation steps run an ephemeral thread (path=null) in an
+app-server started with `-c sqlite_home=<private>/sqlite`, `CODEX_SQLITE_HOME`, `-c
+log_dir=<private>/log`, `history.persistence="none"`, memories off and `--disable` for
+memories, memory_tool, shell_snapshot and image_generation (`src/private.rs`). The
+private directory (0700, under Flux's caches) is removed on close, kill or app-server
+exit; the next start sweeps directories whose Flux pid is gone. auth.json stays in the
+default CODEX_HOME.
+
+A nested `features` object in the thread `config` replaces the whole features table: it
+undid the process `--disable shell_snapshot` and a snapshot named after the thread
+landed in `shell_snapshots/`. Dotted keys (`features.shell_snapshot=false`) keep the
+other features.
+
+Codex applies every thread `config` key as a dotted path that replaces the value there,
+so Flux sends leaf paths only (`src/protocol.rs`): `mcp_servers.flux`,
+`features.image_generation`, `sandbox_workspace_write.writable_roots`. A nested table
+would wipe the user's `config.toml` table of the same name (their own MCP servers,
+features such as memories, `network_access`). Checked live on 0.178.0: a thread started
+with `features.shell_snapshot=false` wrote no shell snapshot while one with no config
+did, and a server given as `mcp_servers.<name>` started (`mcpServer/startupStatus/updated`)
+just as the nested form did.
+
+Live checks with a unique marker, comparing every file under `~/.codex` by hash and
+dumping its SQLite databases: a completed turn, a turn whose app-server and client were
+SIGKILLed mid-answer, and an image request changed only `models_cache.json` (model
+catalog). The marker and thread id were found nowhere under it. The crash left Codex's
+own `tmp/arg0-macos/codex-arg0*` helper (symlinks to the binary), which the next Codex
+start removes. With image generation off the model had no image tool.
+
+### Beta 2 findings (0.178.0, 2026-12-17)
+
+- **Reasoning.** With `summary: "detailed"` the tested model (gpt-6.2-sol, 4 short
+  ephemeral turns) still sent reasoning items with an empty `summary`. Flux shows
+  «Thinking…» when a top-level reasoning item starts (not while replaying history) and a
+  summary only when one comes.
+- **Plan.** Asked to call `update_plan`, the model answered that the tool is not available;
+  no plan item arrived. The plan view stays for when it does.
+- **Child processes.** On startup in a fresh `CODEX_HOME` the app-server runs
+  `git fetch https://github.com/openai/plugins.git` (plugin sync). Those git processes
+  outlive both stdin EOF and SIGKILL of the app-server. With the author's home no children
+  appeared within 8 s of `initialize`; `codex-code-mode-host` exits on stdin EOF. Flux
+  starts the app-server in its own process group and kills the group on close, kill, exit
+  and Flux quit (`process.rs`, `end_all`).
+- **fileId images.** Never seen live. When an `imageGeneration` item has neither base64
+  bytes nor `savedPath`, Flux reads `<codexHome>/generated_images/<thread>/<item-id>.png`
+  (`codexHome` from `initialize`; plain ids only).
+- **Command writes in Ask mode.** `commandExecution` items carry `commandActions`. When a
+  command waits for approval, Flux snapshots the git worktree into a scratch index and
+  object directory (the repo's objects as alternates, nothing written to `.git`) and diffs
+  it at `item/completed`, so files the approved command wrote join the turn's changes and
+  undo (`src/worktree.rs`; 8 s, 200 files, 2 MB per file). Auto-approved commands in a
+  writable sandbox are not snapshotted.

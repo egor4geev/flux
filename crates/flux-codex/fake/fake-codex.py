@@ -88,6 +88,7 @@ def log_launch(argv: list[str]) -> None:
         "HTTPS_PROXY": os.environ.get("HTTPS_PROXY"),
         "ALL_PROXY": os.environ.get("ALL_PROXY"),
         "HTTP_PROXY": os.environ.get("HTTP_PROXY"),
+        "CODEX_SQLITE_HOME": os.environ.get("CODEX_SQLITE_HOME"),
     }
     with open(log_path, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(record) + "\n")
@@ -361,6 +362,11 @@ class FakeAppServer:
             return
 
         if method == "thread/start":
+            # Hidden (ephemeral) sessions only: other tests check the log for MCP tokens.
+            log_path = os.environ.get("FAKE_CODEX_LOG")
+            if log_path and params.get("ephemeral"):
+                with open(log_path, "a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({"thread_start": params}) + "\n")
             tid = str(uuid.uuid4())
             now = int(time.time())
             ephemeral = bool(params.get("ephemeral", False))
@@ -462,6 +468,7 @@ class FakeAppServer:
                     "itemsView": "summary",
                     "status": t["status"],
                     "error": None,
+                    "durationMs": t.get("durationMs"),
                 }
                 for t in slice_turns
             ]
@@ -623,8 +630,13 @@ class FakeAppServer:
         try:
             if "edit-all" in prompt_text:
                 self._scenario_edit_all(thread, turn_id, cwd, approval_policy, recorded_items)
+            elif "run-chain" in prompt_text:
+                self._scenario_run_chain(thread, turn_id, cwd, recorded_items)
             elif "run-cmd" in prompt_text:
-                self._scenario_run_cmd(thread, turn_id, cwd, approval_policy, recorded_items)
+                self._scenario_run_cmd(
+                    thread, turn_id, cwd, approval_policy, recorded_items,
+                    writes="run-cmd-write" in prompt_text,
+                )
             elif "ask-perm" in prompt_text:
                 self._scenario_permissions(thread, turn_id, cwd, recorded_items)
             elif "ask-question" in prompt_text:
@@ -706,7 +718,9 @@ class FakeAppServer:
     ) -> None:
         tid = thread["id"]
         thread["updatedAt"] = int(time.time())
-        thread["turns"].append({"id": turn_id, "status": status, "items": recorded_items})
+        thread["turns"].append(
+            {"id": turn_id, "status": status, "items": recorded_items, "durationMs": 42}
+        )
         self._save_state()
         # Repeat the last agentMessage inside `turn.items` just like real Codex (`vision.jsonl`)
         # to verify client deduplication.
@@ -805,8 +819,28 @@ class FakeAppServer:
         self.notify("item/completed", {"threadId": tid, "turnId": turn_id, "item": completed})
         self._emit_agent_message(tid, turn_id, f"edits:{status}", recorded)
 
+    def _scenario_run_chain(self, thread: dict, turn_id: str, cwd: str, recorded: list[dict]) -> None:
+        """One shell call with three statements (`FAKE_CODEX_CHAIN_DELAY` seconds of running)."""
+        tid = thread["id"]
+        item_id = f"cmd-{uuid.uuid4()}"
+        cmd = "/bin/zsh -lc 'ls\ncat counter.txt\ngit status --short'"
+        item = {"type": "commandExecution", "id": item_id, "command": cmd, "cwd": cwd, "status": "inProgress"}
+        self.notify("item/started", {"threadId": tid, "turnId": turn_id, "item": item})
+        time.sleep(float(os.environ.get("FAKE_CODEX_CHAIN_DELAY", "0")))
+        output = "README.md\ncounter.txt\nvalue = 10\n M counter.txt\n"
+        completed = dict(item, status="completed", aggregatedOutput=output, exitCode=0)
+        recorded.append(completed)
+        self.notify("item/completed", {"threadId": tid, "turnId": turn_id, "item": completed})
+        self._emit_agent_message(tid, turn_id, "chain:done", recorded)
+
     def _scenario_run_cmd(
-        self, thread: dict, turn_id: str, cwd: str, approval_policy: str, recorded: list[dict]
+        self,
+        thread: dict,
+        turn_id: str,
+        cwd: str,
+        approval_policy: str,
+        recorded: list[dict],
+        writes: bool = False,
     ) -> None:
         tid = thread["id"]
         item_id = f"cmd-{uuid.uuid4()}"
@@ -847,6 +881,10 @@ class FakeAppServer:
             decision = res.get("decision", "decline")
 
         accepted = decision == "accept" or isinstance(decision, dict)
+        if accepted and writes:
+            # What `printf … >> counter.txt` does once approved outside the sandbox.
+            with open(os.path.join(cwd, "counter.txt"), "a", encoding="utf-8", newline="") as f:
+                f.write("value = 20\n")
         if accepted:
             self.notify(
                 "item/commandExecution/outputDelta",
@@ -1053,7 +1091,9 @@ class FakeAppServer:
 
     def _scenario_mcp(self, thread: dict, turn_id: str, recorded: list[dict]) -> None:
         tid = thread["id"]
-        flux_srv = ((thread.get("config") or {}).get("mcp_servers") or {}).get("flux")
+        config = thread.get("config") or {}
+        # Flux sends a dotted path (`mcp_servers.flux`), as Codex applies config keys.
+        flux_srv = config.get("mcp_servers.flux") or (config.get("mcp_servers") or {}).get("flux")
         if not flux_srv:
             self._emit_agent_message(tid, turn_id, "no-mcp-server", recorded)
             return

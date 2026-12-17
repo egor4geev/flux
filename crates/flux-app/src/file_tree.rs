@@ -40,10 +40,10 @@ use flux_fs::{
 use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui::{
-    Action, AnyElement, App, ClickEvent, ClipboardItem, Context, CursorStyle, DismissEvent, Div,
-    DragMoveEvent, Entity, EventEmitter, ExternalPaths, FileDropEvent, FocusHandle, Focusable,
-    KeyBinding, MouseButton, MouseDownEvent, Pixels, Point, Render, ScrollStrategy, SharedString,
-    Stateful, Subscription, Task, UniformListScrollHandle, Window, actions, canvas, deferred, div,
+    Action, AnyElement, App, ClickEvent, ClipboardItem, Context, DismissEvent, Div, DragMoveEvent,
+    Entity, EventEmitter, ExternalPaths, FileDropEvent, FocusHandle, Focusable, KeyBinding,
+    MouseButton, MouseDownEvent, Pixels, Point, Render, ScrollStrategy, SharedString, Stateful,
+    Subscription, Task, UniformListScrollHandle, Window, actions, canvas, deferred, div,
     prelude::*, px, relative, uniform_list,
 };
 
@@ -74,10 +74,6 @@ const NAME_GAP: f32 = 6.;
 const TEXT_SIZE: f32 = 13.;
 /// Icon opacity in a muted row (excluded by .gitignore, or cut).
 const MUTED_ICON_ALPHA: f32 = 0.45;
-/// The width handle occupies the gap between islands to the right of the panel: from the island's
-/// border (1 px) for the width of the gap; between Flat panels it straddles their line
-/// (`ui::resize_handle_center`).
-const RESIZE_HANDLE_WIDTH: f32 = ui::GAP;
 /// Row hover group: the box is highlighted when the mouse is over the row, including its insets.
 const ROW_GROUP: &str = "file-tree-row";
 /// Watcher event coalescing: after the first event, wait for the rest to arrive.
@@ -260,10 +256,6 @@ pub(crate) struct DraggedEntry {
     name: SharedString,
     is_dir: bool,
 }
-
-/// Dragging the panel's right edge.
-#[derive(Debug, Clone, Copy)]
-struct DraggedEdge;
 
 /// A row that has just arrived — a new file, a renamed, moved or copied one — glows so the eye
 /// finds it ([`GLOW`]), from the moment its row shows.
@@ -2444,8 +2436,8 @@ impl Render for FileTreePanel {
             .on_drop(cx.listener(|this, files: &ExternalPaths, window, cx| {
                 this.drop_files(files, window, cx)
             }))
-            .on_drag_move(
-                cx.listener(|this, event: &DragMoveEvent<DraggedEdge>, _, cx| {
+            .on_drag_move(cx.listener(
+                |this, event: &DragMoveEvent<ui::DraggedLeftIslandEdge>, _, cx| {
                     // The handle sits in the gap to the right of the edge: the panel edge follows
                     // the mouse without jumping.
                     let width = f32::from(event.event.position.x - event.bounds.left())
@@ -2453,8 +2445,8 @@ impl Render for FileTreePanel {
                     this.width.set(width);
                     this.resizing = true;
                     cx.notify();
-                }),
-            )
+                },
+            ))
             .child(self.render_header(window, cx))
             .child(
                 div()
@@ -2486,7 +2478,8 @@ impl Render for FileTreePanel {
                     )
                     .child(list),
             )
-            .child(resize_handle(
+            .child(ui::left_island_resize_handle(
+                "file-tree-resize",
                 self.resizing,
                 ui::resize_handle_center(ui::style(cx)),
                 ui,
@@ -2548,12 +2541,6 @@ impl Render for DraggedEntry {
             .child(file.render().size(px(14.)))
             .child(self.name.clone());
         motion::Appear::pop((0., 0.)).apply("file-tree-drag", preview)
-    }
-}
-
-impl Render for DraggedEdge {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        gpui::Empty
     }
 }
 
@@ -2674,38 +2661,6 @@ fn drop_overlay(ui: UiColors) -> Div {
         .right(px(ROW_INSET))
         .rounded(px(RADIUS_SM))
         .bg(ui.drop_target)
-}
-
-/// Width handle in the gap between islands: an accent line on hover and while it is being dragged.
-/// Its middle is `center` past the edge (`ui::resize_handle_center`): in the gap between islands,
-/// or on the line between Flat panels (part 10.4).
-fn resize_handle(resizing: bool, center: f32, ui: UiColors) -> impl IntoElement {
-    div()
-        .id("file-tree-resize")
-        .group("file-tree-resize")
-        .absolute()
-        .top_0()
-        .bottom_0()
-        .right(px(-(center + RESIZE_HANDLE_WIDTH / 2.)))
-        .w(px(RESIZE_HANDLE_WIDTH))
-        .py(px(ui::RADIUS_LG))
-        .flex()
-        .justify_center()
-        .cursor(CursorStyle::ResizeLeftRight)
-        .on_drag(DraggedEdge, |_, _, _, cx| cx.new(|_| DraggedEdge))
-        .child(
-            div()
-                .w(px(2.))
-                .h_full()
-                .rounded(px(1.))
-                .bg(ui.focus_border)
-                // An id: the line fades in and out under the pointer.
-                .id("file-tree-resize-line")
-                .when(!resizing, |line| {
-                    line.opacity(0.)
-                        .group_hover("file-tree-resize", |style| style.opacity(1.))
-                }),
-        )
 }
 
 // --- Pure logic ---

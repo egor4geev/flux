@@ -7,9 +7,9 @@ icon = "chatgpt"
 color = "foreground"
 action = "claude::OpenSettings"
 title = "ChatGPT via Codex CLI"
-text = "Connect ChatGPT in Settings → Agents with your ChatGPT account or API key. Review edits, undo changes and check your limits in Flux. For automations with hidden chats, choose another agent."
+text = "Connect ChatGPT in Settings → Agents with your ChatGPT account or API key. Review edits, undo changes and check your limits in Flux. ChatGPT works in hidden chats and their automations too."
 ru.title = "ChatGPT через Codex CLI"
-ru.text = "Откройте «Настройки → Агенты» и войдите в аккаунт ChatGPT или укажите ключ API. Во Flux можно просматривать и откатывать правки, а также следить за лимитами. Для автоматизаций со скрытыми чатами выберите другого агента."
+ru.text = "Откройте «Настройки → Агенты» и войдите в аккаунт ChatGPT или укажите ключ API. Во Flux можно просматривать и откатывать правки, а также следить за лимитами. ChatGPT работает и в скрытых чатах, и в их автоматизациях."
 
 [[items]]
 icon = "sparkle"

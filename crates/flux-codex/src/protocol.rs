@@ -179,6 +179,9 @@ pub fn thread_resume_params(thread_id: &str, cfg: &ThreadConfigParams<'_>) -> Va
     Value::Object(params)
 }
 
+/// The thread `config` overrides. Codex applies each key as a dotted path that replaces what is
+/// there, so every key points at a leaf: a nested `features` or `mcp_servers` table would wipe
+/// the user's own `config.toml` tables (measured on Codex CLI 0.178).
 fn build_thread_config_map(cfg: &ThreadConfigParams<'_>) -> Option<Map<String, Value>> {
     let mut config = Map::new();
     if let Some(entry) = cfg.mcp_server {
@@ -192,12 +195,10 @@ fn build_thread_config_map(cfg: &ThreadConfigParams<'_>) -> Option<Map<String, V
         if !env_map.is_empty() {
             server.insert("env".into(), Value::Object(env_map));
         }
-        let mut servers = Map::new();
-        servers.insert(entry.name.clone(), Value::Object(server));
-        config.insert("mcp_servers".into(), Value::Object(servers));
+        config.insert(format!("mcp_servers.{}", entry.name), Value::Object(server));
     }
     if !cfg.image_generation {
-        config.insert("features".into(), json!({ "image_generation": false }));
+        config.insert("features.image_generation".into(), json!(false));
     }
     if !cfg.additional_dirs.is_empty() && cfg.sandbox == "workspace-write" {
         let roots: Vec<String> = cfg
@@ -206,8 +207,8 @@ fn build_thread_config_map(cfg: &ThreadConfigParams<'_>) -> Option<Map<String, V
             .map(|dir| dir.to_string_lossy().into_owned())
             .collect();
         config.insert(
-            "sandbox_workspace_write".into(),
-            json!({ "writable_roots": roots }),
+            "sandbox_workspace_write.writable_roots".into(),
+            json!(roots),
         );
     }
     (!config.is_empty()).then_some(config)
@@ -1049,12 +1050,15 @@ mod tests {
 
         assert_eq!(params["approvalsReviewer"], "user");
         assert_eq!(
-            params["config"]["mcp_servers"]["flux"]["env"]["FLUX_MCP_TOKEN"],
+            params["config"]["mcp_servers.flux"]["env"]["FLUX_MCP_TOKEN"],
             "secret-token"
         );
-        assert_eq!(params["config"]["features"]["image_generation"], false);
+        // Leaf paths only: a nested table would replace the user's whole table.
+        assert_eq!(params["config"]["features.image_generation"], false);
+        assert!(params["config"].get("features").is_none());
+        assert!(params["config"].get("mcp_servers").is_none());
         assert_eq!(
-            params["config"]["sandbox_workspace_write"]["writable_roots"][0],
+            params["config"]["sandbox_workspace_write.writable_roots"][0],
             "/fixture/extra"
         );
         assert_eq!(params["developerInstructions"], "Be concise.");

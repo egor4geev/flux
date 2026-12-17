@@ -158,9 +158,9 @@ pub struct TranscriptState {
     arrived: HashMap<EntryId, Instant>,
     /// Bodies unfolding or folding away (a click on a row, a card, a group; a group closing by
     /// itself when its turn moves on), by entry.
-    folds: HashMap<EntryId, Fold>,
+    folds: HashMap<FoldKey, Fold>,
     /// The natural height of each folding body as last drawn: its clip glides to it.
-    fold_heights: Rc<RefCell<HashMap<EntryId, Pixels>>>,
+    fold_heights: Rc<RefCell<HashMap<FoldKey, Pixels>>>,
     /// The group open while its turn runs, as of the last sync: when it closes by itself, it folds.
     live_group: Option<EntryId>,
     /// A redraw at the next animation tick is on its way ([`request_tick`]).
@@ -199,8 +199,8 @@ const TOOL_THUMB_MAX_SIDE: u32 = 560;
 /// Maximum device-pixel edge for compact user-message thumbnails.
 const USER_THUMB_MAX_SIDE: u32 = 256;
 /// Maximum logical width and height for `ToolCall::ImageGeneration` inline previews.
-const GEN_PREVIEW_MAX_W: f32 = 280.;
-const GEN_PREVIEW_MAX_H: f32 = 260.;
+const GEN_PREVIEW_MAX_W: f32 = 520.;
+const GEN_PREVIEW_MAX_H: f32 = 360.;
 /// Maximum logical width and height for generic `ToolResult.images` previews (e.g. MCP media).
 const TOOL_PREVIEW_MAX_W: f32 = 220.;
 const TOOL_PREVIEW_MAX_H: f32 = 180.;
@@ -264,6 +264,13 @@ enum Redraw {
     Tick,
     /// Every frame: what the user did (a click, a message sent) — rare and watched.
     Frame,
+}
+
+/// A group and its first step have the same entry ID but separate disclosures.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum FoldKey {
+    Entry(EntryId),
+    Group(EntryId),
 }
 
 /// A body unfolding (`open`) or folding away, from where it was (`from`, its shown share: a
@@ -532,13 +539,13 @@ impl TranscriptState {
         if !self.toggled.remove(&id) {
             self.toggled.insert(id);
         }
-        self.fold(id, !expanded, Redraw::Frame);
+        self.fold(FoldKey::Entry(id), !expanded, Redraw::Frame);
         self.dirty = true;
     }
 
     /// The body of `id` starts to unfold (`open`) or fold away — from where a fold still running
     /// has it.
-    fn fold(&mut self, id: EntryId, open: bool, redraw: Redraw) {
+    fn fold(&mut self, id: FoldKey, open: bool, redraw: Redraw) {
         self.folds.retain(|_, fold| fold.running());
         if !motion::enabled() {
             return;
@@ -563,7 +570,7 @@ impl TranscriptState {
     }
 
     /// The fold of the body of `id`, while it runs toward `open`.
-    fn folding(&self, id: EntryId, open: bool) -> Option<Fold> {
+    fn folding(&self, id: FoldKey, open: bool) -> Option<Fold> {
         self.folds
             .get(&id)
             .copied()
@@ -815,7 +822,7 @@ fn note_live_group(state: &mut TranscriptState, entries: &[Entry], items: &[Item
     if let Some(previous) = state.live_group.filter(|previous| live != Some(*previous))
         && !state.opened.contains_key(&previous)
     {
-        state.fold(previous, false, Redraw::Tick);
+        state.fold(FoldKey::Group(previous), false, Redraw::Tick);
     }
     state.live_group = live;
 }
@@ -997,6 +1004,14 @@ impl Item {
 pub(crate) fn is_minor(kind: &EntryKind) -> bool {
     match kind {
         EntryKind::Thinking { .. } => true,
+        EntryKind::Tool(tool) if matches!(tool.call, ToolCall::Command { .. }) => {
+            matches!(&tool.call, ToolCall::Command { command, background: false, .. }
+                if is_inspection_command(command))
+                && tool
+                    .result
+                    .as_ref()
+                    .is_none_or(|result| result.diffs.is_empty())
+        }
         EntryKind::Tool(tool) => matches!(
             tool.call,
             ToolCall::Read { .. }
@@ -1014,6 +1029,113 @@ pub(crate) fn is_minor(kind: &EntryKind) -> bool {
         ),
         _ => false,
     }
+}
+
+/// A small set of commands used to inspect a project. Shell scripts and commands with options
+/// that can write files or launch other programs keep their own cards.
+fn is_inspection_command(command: &str) -> bool {
+    if command.contains(['\n', '\r', ';', '|', '&', '<', '>', '$', '`']) {
+        return false;
+    }
+    let Some(argv) = shlex::split(command) else {
+        return false;
+    };
+    let Some((program, args)) = argv.split_first() else {
+        return false;
+    };
+    let has_option = |name: &str| {
+        args.iter().any(|arg| {
+            arg == name
+                || arg
+                    .strip_prefix(name)
+                    .is_some_and(|rest| rest.starts_with('='))
+        })
+    };
+    match program.as_str() {
+        "cat" | "ls" | "pwd" => true,
+        "rg" => !has_option("--pre"),
+        "sed" => {
+            matches!(args, [flag, script, ..] if flag == "-n" && script.strip_suffix('p')
+            .is_some_and(|address| address.bytes().all(|byte| byte.is_ascii_digit() || byte == b',')))
+                && args[2..]
+                    .iter()
+                    .all(|arg| !arg.starts_with('-') || arg == "--")
+        }
+        "git" => {
+            let args = if args.first().is_some_and(|arg| arg == "--no-pager") {
+                &args[1..]
+            } else {
+                args
+            };
+            matches!(
+                args.first().map(String::as_str),
+                Some("status" | "log" | "diff")
+            ) && !has_option("--output")
+                && !has_option("--ext-diff")
+        }
+        _ => false,
+    }
+}
+
+/// Top-level statements in a shell call, in source order. Quoted separators, pipelines and
+/// compound statements stay intact. Keep conditional operators with the statement they follow.
+fn shell_command_chain(command: &str) -> Option<Vec<&str>> {
+    if !command.contains(['\n', ';', '&', '|']) {
+        return None;
+    }
+    let mut parser = tree_sitter::Parser::new();
+    parser
+        .set_language(&tree_sitter_bash::LANGUAGE.into())
+        .ok()?;
+    let tree = parser.parse(command, None)?;
+    let root = tree.root_node();
+    if root.has_error() {
+        return None;
+    }
+
+    let mut pending = vec![root];
+    let mut starts = Vec::new();
+    while let Some(node) = pending.pop() {
+        match node.kind() {
+            "program" | "list" => {
+                pending.extend(
+                    (0..node.named_child_count())
+                        .rev()
+                        .filter_map(|index| node.named_child(index as u32)),
+                );
+            }
+            "comment" => {}
+            _ => starts.push(node.start_byte()),
+        }
+    }
+    if starts.len() < 2 {
+        return None;
+    }
+    starts[0] = 0;
+    starts.push(command.len());
+    Some(
+        starts
+            .windows(2)
+            .map(|range| command[range[0]..range[1]].trim())
+            .collect(),
+    )
+}
+
+fn command_output(tool: &ToolEntry) -> (&str, &str, bool) {
+    let Some(result) = &tool.result else {
+        return ("", "", false);
+    };
+    let structured = result.structured.as_ref();
+    let stdout = structured
+        .and_then(|result| result["stdout"].as_str())
+        .unwrap_or(&result.text);
+    let stderr = structured
+        .and_then(|result| result["stderr"].as_str())
+        .unwrap_or("");
+    let interrupted = structured
+        .and_then(|result| result["interrupted"].as_bool())
+        .unwrap_or(false);
+    (stdout, stderr, interrupted)
 }
 
 /// The user's side of the conversation: their messages and `!` commands.
@@ -1227,7 +1349,11 @@ fn collect_pictures(
                                 key: (entry.id, index),
                                 media_type: image.media_type.clone(),
                                 data: image.data.clone(),
-                                max_side: TOOL_THUMB_MAX_SIDE,
+                                max_side: if matches!(tool.call, ToolCall::ImageGeneration { .. }) {
+                                    GEN_PREVIEW_MAX_W as u32 * 2
+                                } else {
+                                    TOOL_THUMB_MAX_SIDE
+                                },
                             });
                         }
                     }
@@ -1695,6 +1821,10 @@ impl Renderer<'_> {
     /// for a moment after it flips, it unfolds — its clip glides from nothing to the body's height
     /// (`SMOOTH`) as it fades in — or folds away, taking no input.
     fn fold(&self, id: EntryId, open: bool, body: Option<AnyElement>) -> Option<AnyElement> {
+        self.fold_body(FoldKey::Entry(id), open, body)
+    }
+
+    fn fold_body(&self, id: FoldKey, open: bool, body: Option<AnyElement>) -> Option<AnyElement> {
         let Some(fold) = self.state.folding(id, open) else {
             return body.filter(|_| open);
         };
@@ -2337,7 +2467,7 @@ impl Renderer<'_> {
                     .child(chevron(expanded, ui))
                     .on_click(self.toggle(id, expanded))
             });
-        let folding = expandable && self.state.folding(id, false).is_some();
+        let folding = expandable && self.state.folding(FoldKey::Entry(id), false).is_some();
         let body = (expanded || folding).then(|| {
             let color = if shell.state == ShellState::Failed {
                 ui.error
@@ -2499,7 +2629,7 @@ impl Renderer<'_> {
                     .child(chevron(expanded, ui))
                     .on_click(self.toggle(id, expanded))
             });
-        let folding = expandable && self.state.folding(id, false).is_some();
+        let folding = expandable && self.state.folding(FoldKey::Entry(id), false).is_some();
         let body = (expanded || folding).then(|| {
             let blocks = self
                 .state
@@ -2580,6 +2710,14 @@ impl Renderer<'_> {
                     .count();
                 crate::plugin_tools::group_title(&plugin.plugin_name, steps)
             }
+            None if shown
+                .iter()
+                .filter(|entry| matches!(entry.kind, EntryKind::Tool(_)))
+                .nth(1)
+                .is_some() =>
+            {
+                tr("Call chain").to_string()
+            }
             None => group_summary(&shown),
         };
         let chat = self.chat.clone();
@@ -2622,13 +2760,13 @@ impl Renderer<'_> {
                 chat.update(cx, |chat, cx| {
                     let transcript = chat.shown_transcript_mut();
                     transcript.opened.insert(id, !open);
-                    transcript.fold(id, !open, Redraw::Frame);
+                    transcript.fold(FoldKey::Group(id), !open, Redraw::Frame);
                     transcript.invalidate();
                     cx.notify();
                 })
                 .ok();
             });
-        let folding = self.state.folding(id, false).is_some();
+        let folding = self.state.folding(FoldKey::Group(id), false).is_some();
         let rows = (open || folding).then(|| {
             div()
                 .flex()
@@ -2648,7 +2786,7 @@ impl Renderer<'_> {
                 }))
                 .into_any_element()
         });
-        let rows = self.fold(id, open, rows);
+        let rows = self.fold_body(FoldKey::Group(id), open, rows);
         div()
             .flex()
             .flex_col()
@@ -2748,8 +2886,9 @@ impl Renderer<'_> {
             _ if failed => ui.error,
             _ => ui.success,
         };
+        let steps = shell_command_chain(command);
         let body = self
-            .details_body(id, tool, 0)
+            .command_body(id, tool, command, steps.as_deref())
             .map(|body| div().px(px(10.)).py(px(8.)).child(body).into_any_element());
         let expanded = body.is_some()
             && self
@@ -2777,10 +2916,18 @@ impl Renderer<'_> {
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .font_family(theme::code_font())
-                .text_size(px(12.))
                 .text_color(ui.foreground)
-                .child(self.marked(id, first_line(command)))
+                .when(steps.is_none(), |label| {
+                    label.font_family(theme::code_font()).text_size(px(12.))
+                })
+                .child(
+                    self.marked(
+                        id,
+                        steps
+                            .as_ref()
+                            .map_or_else(|| first_line(command), |_| tr("Call chain").to_string()),
+                    ),
+                )
                 .into_any_element(),
         ];
         if *background {
@@ -3443,53 +3590,7 @@ impl Renderer<'_> {
             ToolCall::Edit { .. } | ToolCall::Write { .. } | ToolCall::NotebookEdit { .. } => {
                 return self.edit_body(id, tool, structured);
             }
-            ToolCall::Command { command, .. } => {
-                let (stdout, stderr) = match structured {
-                    Some(result) if result.is_object() => (
-                        result["stdout"].as_str().unwrap_or("").to_string(),
-                        result["stderr"].as_str().unwrap_or("").to_string(),
-                    ),
-                    _ => (
-                        tool.result
-                            .as_ref()
-                            .map(|result| result.text.clone())
-                            .unwrap_or_default(),
-                        String::new(),
-                    ),
-                };
-                let interrupted = structured
-                    .and_then(|result| result["interrupted"].as_bool())
-                    .unwrap_or(false);
-                let long_command = command.contains('\n') || command.len() > 60;
-                if stdout.trim().is_empty()
-                    && stderr.trim().is_empty()
-                    && !interrupted
-                    && !long_command
-                {
-                    // Nothing came out: the reason it didn't run, if any.
-                    return self.result_body(id, tool);
-                }
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .when(long_command, |column| {
-                        column.child(
-                            code_box("", ui.text_muted, ui)
-                                .child(self.marked(id, command.to_string())),
-                        )
-                    })
-                    .when(!stdout.trim().is_empty(), |column| {
-                        column.child(self.marked_output_lines(id, stdout.trim_end(), ui.foreground))
-                    })
-                    .when(!stderr.trim().is_empty(), |column| {
-                        column.child(self.marked_output_lines(id, stderr.trim_end(), ui.warning))
-                    })
-                    .when(interrupted, |column| {
-                        column.child(note(tr("The command was interrupted"), ui.warning))
-                    })
-                    .into_any_element()
-            }
+            ToolCall::Command { command, .. } => return self.command_body(id, tool, command, None),
             ToolCall::ExitPlanMode { plan } => {
                 let plan = if plan.is_empty() {
                     structured
@@ -3688,245 +3789,249 @@ impl Renderer<'_> {
         }
     }
 
-    /// Standalone card for `ToolCall::ImageGeneration`: inline image preview (click → ImageView
-    /// tab), Save As / Show in Finder / Open actions, revised prompt, and generating/error states.
+    fn command_body(
+        &self,
+        id: EntryId,
+        tool: &ToolEntry,
+        command: &str,
+        steps: Option<&[&str]>,
+    ) -> Option<AnyElement> {
+        let ui = self.ui;
+        let (stdout, stderr, interrupted) = command_output(tool);
+        let long_command = command.contains('\n') || command.len() > 60;
+        if steps.is_none()
+            && !long_command
+            && stdout.trim().is_empty()
+            && stderr.trim().is_empty()
+            && !interrupted
+        {
+            return self.result_body(id, tool);
+        }
+        let script = match steps {
+            // One plate, a row per statement behind a prompt mark: the steps read as one call.
+            Some(steps) => Some(
+                code_box("", ui.foreground, ui)
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .children(steps.iter().map(|step| {
+                        div()
+                            .flex()
+                            .gap(px(6.))
+                            .child(div().flex_none().text_color(ui.dim).child("$"))
+                            .child(div().min_w_0().child(self.marked(id, (*step).to_string())))
+                    }))
+                    .into_any_element(),
+            ),
+            None if long_command => Some(
+                code_box("", ui.text_muted, ui)
+                    .child(self.marked(id, command.to_string()))
+                    .into_any_element(),
+            ),
+            None => None,
+        };
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .children(script)
+                .when(!stdout.trim().is_empty(), |column| {
+                    column.child(self.marked_output_lines(id, stdout.trim_end(), ui.foreground))
+                })
+                .when(!stderr.trim().is_empty(), |column| {
+                    column.child(self.marked_output_lines(id, stderr.trim_end(), ui.warning))
+                })
+                .when(interrupted, |column| {
+                    column.child(note(tr("The command was interrupted"), ui.warning))
+                })
+                .into_any_element(),
+        )
+    }
+
+    /// Generated image, its file actions, and a disclosure for the generation prompt.
     fn image_generation_card(&self, id: EntryId, tool: &ToolEntry) -> AnyElement {
         let ui = self.ui;
         let ToolCall::ImageGeneration {
-            prompt,
             revised_prompt,
             saved_path,
+            ..
         } = &tool.call
         else {
             return self.tool(id, tool, 0);
         };
-        let running = matches!(tool.state, ToolState::Streaming | ToolState::Running);
-        let image_count = tool.result.as_ref().map_or(0, |r| r.images.len());
         let existing_file = saved_path.as_ref().filter(|path| path.is_file()).cloned();
-        let has_previewable = image_count > 0 || existing_file.is_some();
-
-        let leading = if running {
-            pulse(("claude-img-gen-pulse", id), ui).into_any_element()
-        } else {
-            icon(IconName::Sparkle, tool_color(tool.state, ui))
-                .size(px(14.))
-                .into_any_element()
-        };
-        let prompt_line = if prompt.trim().is_empty() {
-            if running {
-                tr("Generating image…").to_string()
-            } else {
-                String::new()
-            }
-        } else {
-            clip_chars(prompt.trim(), 120)
-        };
-
-        let mut header: Vec<AnyElement> = vec![
-            div()
-                .flex_none()
-                .w(px(16.))
-                .flex()
+        let image_count = tool.result.as_ref().map_or(0, |result| result.images.len());
+        let running = matches!(tool.state, ToolState::Streaming | ToolState::Running);
+        let card = div()
+            .id(("claude-img-gen", id))
+            .w_full()
+            .max_w(px(GEN_PREVIEW_MAX_W + 24.))
+            .rounded(px(RADIUS_MD))
+            .border_1()
+            .border_color(ui.island_border)
+            .bg(UiColors::tint(ui.foreground, 0.03))
+            .p_3()
+            .flex()
+            .flex_col()
+            .gap_2();
+        if running {
+            return card
+                .min_h(px(132.))
+                .items_center()
                 .justify_center()
-                .child(leading)
-                .into_any_element(),
-            div()
-                .min_w_0()
-                .truncate()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(ui.foreground)
-                .child(tr("Image generation"))
-                .into_any_element(),
-        ];
-        if !prompt_line.is_empty() {
-            header.push(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(ui.text_muted)
-                    .child(self.marked(id, prompt_line))
-                    .into_any_element(),
-            );
-        } else {
-            header.push(div().flex_1().into_any_element());
-        }
-
-        if !running && has_previewable {
-            let chat_save = self.chat.clone();
-            header.push(
-                ui::icon_button(("claude-img-save", id), IconName::Download, ui)
-                    .tooltip(ui::tooltip(tr("Save As…"), None))
-                    .on_click(move |_, window, cx| {
-                        cx.stop_propagation();
-                        chat_save
-                            .update(cx, |chat, cx| chat.save_tool_image(id, 0, window, cx))
-                            .ok();
-                    })
-                    .into_any_element(),
-            );
-            if let Some(path) = existing_file.clone() {
-                let reveal_label = if cfg!(target_os = "windows") {
-                    tr("Show in Explorer")
-                } else {
-                    tr("Show in Finder")
-                };
-                let reveal_path = path.clone();
-                header.push(
-                    ui::icon_button(("claude-img-reveal", id), IconName::FolderOpen, ui)
-                        .tooltip(ui::tooltip(reveal_label, None))
-                        .on_click(move |_, _, cx| {
-                            cx.stop_propagation();
-                            crate::plugin_conversation::reveal_path(&reveal_path, cx);
-                        })
-                        .into_any_element(),
-                );
-                header.push(
-                    ui::icon_button(("claude-img-open-sys", id), IconName::LayoutEditor, ui)
-                        .tooltip(ui::tooltip(tr("Open"), None))
-                        .on_click(move |_, _, cx| {
-                            cx.stop_propagation();
-                            crate::plugin_conversation::open_with_system(&path, cx);
-                        })
-                        .into_any_element(),
-                );
-            }
-        }
-        if let Some(mark) = state_mark(tool.state, ui) {
-            header.push(mark);
-        }
-
-        let body: Option<AnyElement> = if running {
-            Some(
-                div()
-                    .p_3()
-                    .child(
-                        div()
-                            .w(px(220.))
-                            .max_w_full()
-                            .h(px(132.))
-                            .rounded(px(RADIUS_MD))
-                            .bg(UiColors::tint(ui.foreground, 0.04))
-                            .border_1()
-                            .border_color(ui.divider)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .gap_2()
-                            .text_size(px(theme::TEXT_SM))
-                            .text_color(ui.dim)
-                            .flex_col()
-                            .child(tr("Generating image…"))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(pulse(("claude-img-gen-body-pulse", id), ui))
-                                    .child(format_elapsed(tool.started.elapsed())),
-                            ),
-                    )
-                    .into_any_element(),
-            )
-        } else {
-            let strip =
-                self.tool_images_strip(id, tool, GEN_PREVIEW_MAX_W, GEN_PREVIEW_MAX_H, false);
-            let revised = revised_prompt
-                .as_deref()
-                .map(str::trim)
-                .filter(|rp| !rp.is_empty() && *rp != prompt.trim())
-                .map(|rp| {
-                    let full = rp.to_string();
+                .text_size(px(theme::TEXT_SM))
+                .text_color(ui.text_muted)
+                .child(tr("Generating image…"))
+                .child(
                     div()
-                        .id(("claude-img-revised", id))
-                        .text_size(px(theme::TEXT_XS))
-                        .text_color(ui.dim)
-                        .tooltip(ui::tooltip(full, None))
-                        .child(clip_chars(rp, 220))
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(pulse(("claude-img-gen-pulse", id), ui))
+                        .child(format_elapsed(tool.started.elapsed())),
+                )
+                .into_any_element();
+        }
+
+        let chat = self.chat.clone();
+        let open = move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
+            cx.stop_propagation();
+            chat.update(cx, |chat, cx| chat.open_tool_image(id, 0, cx))
+                .ok();
+        };
+        let preview = self
+            .tool_images_strip(id, tool, GEN_PREVIEW_MAX_W, GEN_PREVIEW_MAX_H, false)
+            .or_else(|| {
+                existing_file.as_ref().map(|path| {
+                    div()
+                        .id(("claude-img-disk-open", id))
+                        .w_full()
+                        .h(px(GEN_PREVIEW_MAX_H))
+                        .overflow_hidden()
+                        .rounded(px(RADIUS_MD))
+                        .cursor_pointer()
+                        .child(
+                            img(path.clone())
+                                .size_full()
+                                .object_fit(gpui::ObjectFit::Contain),
+                        )
+                        .on_click(open.clone())
                         .into_any_element()
-                });
-            let fallback_text = tool
+                })
+            });
+        let chat_save = self.chat.clone();
+        let actions = (image_count > 0 || existing_file.is_some()).then(|| {
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_1()
+                .child(
+                    ui::text_button(("claude-img-open", id), tr("Open in Tab"), false, ui)
+                        .on_click(open),
+                )
+                .child(
+                    ui::text_button(("claude-img-save", id), tr("Save a copy…"), false, ui)
+                        .on_click(move |_, window, cx| {
+                            chat_save
+                                .update(cx, |chat, cx| chat.save_tool_image(id, 0, window, cx))
+                                .ok();
+                        }),
+                )
+                .when_some(existing_file, |row, path| {
+                    let reveal_label = if cfg!(target_os = "windows") {
+                        tr("Show in Explorer")
+                    } else {
+                        tr("Show in Finder")
+                    };
+                    let reveal_path = path.clone();
+                    row.child(
+                        ui::text_button(("claude-img-reveal", id), reveal_label, false, ui)
+                            .on_click(move |_, _, cx| {
+                                crate::plugin_conversation::reveal_path(&reveal_path, cx)
+                            }),
+                    )
+                    .child(
+                        ui::text_button(
+                            ("claude-img-open-sys", id),
+                            tr("Open in System App"),
+                            false,
+                            ui,
+                        )
+                        .on_click(move |_, _, cx| {
+                            crate::plugin_conversation::open_with_system(&path, cx)
+                        }),
+                    )
+                })
+        });
+        let status = (preview.is_none() && image_count == 0 && actions.is_none()).then(|| {
+            let text = tool
                 .result
                 .as_ref()
-                .filter(|r| {
-                    r.images.is_empty()
-                        && !r.text.trim().is_empty()
-                        && revised_prompt.as_deref() != Some(r.text.as_str())
-                })
-                .map(|r| {
-                    let color = if r.is_error || tool.state == ToolState::Failed {
-                        ui.error
-                    } else {
-                        ui.text_muted
-                    };
-                    div()
-                        .text_size(px(theme::TEXT_SM))
-                        .text_color(color)
-                        .child(clip_chars(tr(r.text.trim()), 400))
-                        .into_any_element()
-                });
-            let open_disk_only =
-                (image_count == 0)
-                    .then_some(existing_file)
-                    .flatten()
-                    .map(|path| {
-                        let chat = self.chat.clone();
-                        let label = path
-                            .file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| path.display().to_string());
+                .map(|r| r.text.trim())
+                .filter(|text| !text.is_empty() && revised_prompt.as_deref() != Some(*text));
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_size(px(theme::TEXT_SM))
+                .text_color(ui.text_muted)
+                .children(state_mark(tool.state, ui))
+                .child(text.map_or_else(
+                    || tr("Image unavailable").to_string(),
+                    |text| clip_chars(tr(text), 400),
+                ))
+        });
+        let prompt = revised_prompt
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(|text| {
+                let expanded = self.state.expanded(id, false);
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
                         div()
-                            .id(("claude-img-disk-open", id))
+                            .id(("claude-img-revised", id))
                             .flex()
                             .items_center()
-                            .gap_1p5()
-                            .px_2p5()
-                            .py_1p5()
-                            .rounded(px(RADIUS_SM))
-                            .bg(UiColors::tint(ui.foreground, 0.06))
-                            .border_1()
-                            .border_color(ui.island_border)
+                            .gap_1()
                             .text_size(px(theme::TEXT_SM))
-                            .text_color(ui.accent_text)
+                            .text_color(ui.text_muted)
                             .cursor_pointer()
-                            .hover(move |s| s.bg(ui.hover))
-                            .child(icon(IconName::Sparkle, ui.accent_text).size(px(13.)))
-                            .child(label)
-                            .on_click(move |_, _, cx| {
-                                cx.stop_propagation();
-                                chat.update(cx, |chat, cx| chat.open_tool_image(id, 0, cx))
-                                    .ok();
-                            })
-                            .into_any_element()
-                    });
-            if strip.is_some()
-                || revised.is_some()
-                || fallback_text.is_some()
-                || open_disk_only.is_some()
-            {
-                Some(
-                    div()
-                        .px_3()
-                        .py_2p5()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .children(strip)
-                        .children(open_disk_only)
-                        .children(fallback_text)
-                        .children(revised)
-                        .into_any_element(),
-                )
-            } else {
-                None
-            }
-        };
-
-        let expanded = body.is_some() && self.state.expanded(id, true);
-        let toggle = body.is_some().then_some(expanded);
-        let body = self.fold(id, expanded, body);
-        let card = self.card(("claude-img-gen", id), header, body, toggle, None);
-        self.clickable_card(id, card, toggle)
+                            .hover(move |style| style.text_color(ui.foreground))
+                            .child(
+                                crate::icons::chevron(
+                                    if expanded { 1. } else { 0. },
+                                    ui.text_muted,
+                                )
+                                .size(px(12.)),
+                            )
+                            .child(tr("Generation prompt"))
+                            .on_click(self.toggle(id, expanded)),
+                    )
+                    .children(
+                        self.fold(
+                            id,
+                            expanded,
+                            Some(
+                                div()
+                                    .pl_4()
+                                    .text_size(px(theme::TEXT_SM))
+                                    .text_color(ui.text_muted)
+                                    .child(self.marked(id, text.to_string()))
+                                    .into_any_element(),
+                            ),
+                        ),
+                    )
+            });
+        card.children(preview)
+            .children(status)
+            .children(actions)
+            .children(prompt)
+            .into_any_element()
     }
 
     /// Clickable preview strip for `ToolResult.images` (click → opens in an `ImageView` tab).
@@ -3952,7 +4057,12 @@ impl Renderer<'_> {
                         width,
                         height,
                     }) => {
-                        let (w, h) = preview_dimensions(*width, *height, max_w, max_h);
+                        let (w, h) = if with_save_button {
+                            preview_dimensions(*width, *height, max_w, max_h)
+                        } else {
+                            let scale = (max_w / *width as f32).min(max_h / *height as f32);
+                            (*width as f32 * scale, *height as f32 * scale)
+                        };
                         (
                             w,
                             h,
@@ -4050,6 +4160,7 @@ impl Renderer<'_> {
                 .flex()
                 .flex_wrap()
                 .items_start()
+                .when(!with_save_button, |row| row.justify_center())
                 .gap_2()
                 .children(previews)
                 .into_any_element(),
@@ -4984,6 +5095,7 @@ pub(crate) fn group_summary(entries: &[&Entry]) -> String {
     let mut streaming = false;
     let mut files: HashSet<&Path> = HashSet::new();
     let (mut searches, mut web, mut pages, mut tasks, mut tools) = (0, 0, 0, 0, 0);
+    let mut commands = 0;
     let mut single_flux_tool: Option<&str> = None;
     for entry in entries {
         match &entry.kind {
@@ -5005,6 +5117,7 @@ pub(crate) fn group_summary(entries: &[&Entry]) -> String {
                 ToolCall::Search { .. } | ToolCall::Glob { .. } => searches += 1,
                 ToolCall::WebSearch { .. } => web += 1,
                 ToolCall::WebFetch { .. } => pages += 1,
+                ToolCall::Command { .. } => commands += 1,
                 ToolCall::TaskCreate { .. }
                 | ToolCall::TaskUpdate { .. }
                 | ToolCall::TodoWrite { .. } => tasks += 1,
@@ -5050,6 +5163,9 @@ pub(crate) fn group_summary(entries: &[&Entry]) -> String {
     }
     if tasks > 0 {
         parts.push(tr("updated the tasks").to_string());
+    }
+    if commands > 0 {
+        parts.push(trn(commands, "{n} command", "{n} commands"));
     }
     if let Some(short) = single_flux_tool {
         parts.push(trf("called flux:{0}", &[&short]));
@@ -5473,6 +5589,7 @@ fn tool_color(state: ToolState, ui: UiColors) -> Hsla {
 }
 
 /// Text in the code font on a quiet background.
+/// Code on a faint plate; with no `text` it waits for the caller's children (no empty line on top).
 fn code_box(text: &str, color: Hsla, ui: UiColors) -> gpui::Div {
     div()
         .px_2()
@@ -5483,7 +5600,7 @@ fn code_box(text: &str, color: Hsla, ui: UiColors) -> gpui::Div {
         .text_size(px(12.))
         .line_height(px(18.))
         .text_color(color)
-        .child(text.to_string())
+        .when(!text.is_empty(), |code| code.child(text.to_string()))
 }
 
 fn note(text: &str, color: Hsla) -> gpui::Div {
@@ -5769,7 +5886,13 @@ fn activity_label(activity: &Activity, model: &Session) -> (String, Option<u64>)
         Activity::Thinking { tokens } => (tr("Thinking…").to_string(), Some(*tokens)),
         Activity::Responding => (tr("Writing…").to_string(), None),
         Activity::Tool(name) if name == "Generating image" => (tr("Generating…").into(), None),
-        Activity::Tool(name) => (trf("Running {0}…", &[&tool_display_name(name)]), None),
+        // One line: the status row has the height of one, and a script would run under the box.
+        // The template ends with its own "…": a name cut short ("ls …") doesn't add another.
+        Activity::Tool(name) => {
+            let name = first_line(name);
+            let name = name.trim_end_matches('…').trim_end();
+            (trf("Running {0}…", &[&tool_display_name(name)]), None)
+        }
         Activity::Compacting => (tr("Compacting the conversation…").to_string(), None),
         Activity::Retrying { attempt, max } => {
             (trf("Retrying ({0} of {1})…", &[attempt, max]), None)
@@ -6400,9 +6523,11 @@ fn first_lines(text: &str, count: usize) -> String {
         .join(" ")
 }
 
+/// The first non-blank line of `text`, with " …" when more lines follow.
 pub(crate) fn first_line(text: &str) -> String {
-    let line = text.lines().next().unwrap_or("").trim();
-    if text.trim().lines().nth(1).is_some() {
+    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    let line = lines.next().unwrap_or("");
+    if lines.next().is_some() {
         format!("{line} …")
     } else {
         line.to_string()
@@ -6760,18 +6885,95 @@ mod tests {
             bash,
             read(6),
         ];
-        // A lone step (the last read) is its own item, not a group of one.
+        // The command and read after the answer share a group.
         assert_eq!(
             items(&entries, &|_| None),
             [
                 Item::Group { start: 0, end: 3 },
                 Item::Entry(3),
-                Item::Entry(4),
-                Item::Entry(5),
+                Item::Group { start: 4, end: 6 },
             ]
         );
         let shown: Vec<&Entry> = entries[..3].iter().collect();
         assert_eq!(group_summary(&shown), "Read 1 file");
+        let shown: Vec<&Entry> = entries[4..].iter().collect();
+        assert_eq!(group_summary(&shown), "Read 1 file · 1 command");
+    }
+
+    #[test]
+    fn groups_project_inspection_without_folding_shell_edits() {
+        for command in [
+            "ls -la",
+            "rg --files",
+            "cat 'two words'",
+            "sed -n '1,30p' a.rs",
+            "git --no-pager diff",
+        ] {
+            assert!(is_inspection_command(command), "{command}");
+        }
+        for command in [
+            "ls > files.txt",
+            "cat a.txt; touch b.txt",
+            "rg --pre=script text",
+            "sed -ni '1,30p' a.rs",
+            "git diff --output=changes.txt",
+            "git commit",
+        ] {
+            assert!(!is_inspection_command(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn shell_call_chains_keep_source_order_and_shell_operators() {
+        assert_eq!(
+            shell_command_chain("\nls\ncat counter.txt\ngit status --short\n"),
+            Some(vec!["ls", "cat counter.txt", "git status --short"])
+        );
+        assert_eq!(
+            shell_command_chain("ls && cat 'notes; old.txt' || pwd; git status --short"),
+            Some(vec![
+                "ls &&",
+                "cat 'notes; old.txt' ||",
+                "pwd;",
+                "git status --short"
+            ])
+        );
+        assert_eq!(
+            shell_command_chain("if test -f x; then cat x; fi\nls | head"),
+            Some(vec!["if test -f x; then cat x; fi", "ls | head"])
+        );
+        assert_eq!(shell_command_chain("cat 'one; two'"), None);
+        assert_eq!(shell_command_chain("ls | head"), None);
+        assert_eq!(shell_command_chain("ls && '"), None);
+    }
+
+    #[test]
+    fn a_script_names_its_first_statement_on_one_line() {
+        assert_eq!(
+            first_line("\nls\ncat counter.txt\ngit status --short\n"),
+            "ls …"
+        );
+        assert_eq!(first_line("  git status --short  "), "git status --short");
+        assert_eq!(first_line(""), "");
+    }
+
+    #[test]
+    fn command_metadata_with_only_an_exit_code_keeps_aggregated_output() {
+        let mut command = tool(
+            "Bash",
+            ToolCall::Command {
+                command: "ls\npwd".into(),
+                description: None,
+                background: false,
+            },
+            json!({}),
+            Some(json!({ "exitCode": 0 })),
+        );
+        command.result.as_mut().unwrap().text = "counter.txt\n/project".into();
+        assert_eq!(
+            command_output(&command),
+            ("counter.txt\n/project", "", false)
+        );
     }
 
     #[test]

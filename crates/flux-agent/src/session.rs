@@ -1911,7 +1911,7 @@ fn collect_turn_changes(entries: &[Entry], files: &mut Vec<TurnFile>) {
             continue;
         };
         collect_turn_changes(&tool.children, files);
-        if tool.state != ToolState::Done {
+        if tool.state != ToolState::Done && !command_with_changes(tool) {
             continue;
         }
         let result = tool.result.as_ref();
@@ -1997,8 +1997,18 @@ fn collect_restores(entries: &[Entry], files: &mut Vec<FileRestore>) {
     }
 }
 
+/// A command that changed files (a Codex command approved outside the sandbox reports them as
+/// diffs): they count whether or not it succeeded — a failing script may have written them.
+fn command_with_changes(tool: &ToolEntry) -> bool {
+    matches!(tool.call, ToolCall::Command { .. })
+        && tool
+            .result
+            .as_ref()
+            .is_some_and(|result| !result.diffs.is_empty())
+}
+
 fn restores_of(tool: &ToolEntry) -> Vec<FileRestore> {
-    if tool.state != ToolState::Done {
+    if tool.state != ToolState::Done && !command_with_changes(tool) {
         return Vec::new();
     }
     let Some(result) = tool.result.as_ref() else {
@@ -2157,6 +2167,58 @@ mod tests {
         assert_eq!(restores[0].before.as_deref(), Some("move me\n"));
         assert_eq!(restores[1].path, PathBuf::from("/tmp/project/new.txt"));
         assert_eq!(restores[1].before, None);
+    }
+
+    #[test]
+    fn a_failing_command_s_file_changes_still_belong_to_the_turn() {
+        let mut session = Session::new(AgentId::from("chatgpt"), PathBuf::from("/tmp/project"));
+        session.push_user_message("Append a line".into(), vec![], None);
+        session.apply_event(AgentEvent::ToolStart {
+            tool_use_id: "cmd-1".into(),
+            parent: None,
+            name: "Bash".into(),
+            input: json!({}),
+            call: ToolCall::Command {
+                command: "printf 'value = 20\\n' >> counter.txt; false".into(),
+                description: None,
+                background: false,
+            },
+            state: ToolState::Running,
+            activity_label: None,
+        });
+        session.apply_event(AgentEvent::ToolUpdate {
+            tool_use_id: "cmd-1".into(),
+            state: Some(ToolState::Failed),
+            input: None,
+            call: None,
+            result: Some(ToolResult {
+                text: String::new(),
+                is_error: true,
+                images: Vec::new(),
+                diffs: vec![FileDiff {
+                    path: PathBuf::from("/tmp/project/counter.txt"),
+                    old_text: Some("value = 10\n".into()),
+                    new_text: "value = 10\nvalue = 20\n".into(),
+                }],
+                structured: None,
+            }),
+            task: None,
+        });
+        session.apply_event(AgentEvent::TurnFinished(TurnSummary {
+            duration: Duration::from_millis(10),
+            cost_usd: 0.0,
+            is_error: false,
+            reason: None,
+            errors: Vec::new(),
+            new_lsp_errors: None,
+        }));
+        let turn_end = session.entries.last().unwrap().id;
+        let changes = session.turn_changes(turn_end);
+        assert_eq!(changes.len(), 1);
+        assert_eq!((changes[0].added, changes[0].removed), (1, 0));
+        let restores = session.turn_restores(turn_end);
+        assert_eq!(restores.len(), 1);
+        assert_eq!(restores[0].before.as_deref(), Some("value = 10\n"));
     }
 
     #[test]
