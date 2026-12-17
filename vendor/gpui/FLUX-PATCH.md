@@ -286,6 +286,51 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
     released, with the atlas's textures, their megabytes, the removed tiles not freed yet and the
     number of the last frame committed.
 
+- **Lists keep their heights and scroll anchor** (2026-12-15, release 0.8.0-beta.8,
+  `crates/flux-app/src/plugin_conversation.rs`): a FluxGram conversation with many photos and videos
+  jumped while it scrolled. `src/elements/list.rs`:
+  - `ListState::invalidate(range)` marks items for a new layout while their measured heights stay
+    in the sum tree until the next paint (`ListItem::Measured { stale }`); `splice` threw the
+    heights away and the scroll position moved by the items' height.
+  - The wheel handler reads `last_painted_scroll_top`, which `splice` shifts by the items added or
+    removed above it, and `scroll_base_version` resets the delta it has accumulated: a wheel event
+    between a `splice` (older messages loaded) and the next paint no longer jumps by a page.
+  - A bottom-aligned list pins to the bottom only once its last item is measured: a fast scroll
+    down no longer skips the items below the measured overdraw.
+  - Tests: `list::test` (`cargo test --lib --features test-support,runtime_shaders list::` from
+    `vendor/gpui`).
+- **Path textures cover the paths** (2026-12-17, release 0.9.0 — memory,
+  `src/platform/mac/metal_renderer.rs`, `src/platform/mac/shaders.metal`): paths are rasterized with
+  4× MSAA into a texture, resolved into another and copied into the frame. gpui 0.2.2 kept both the
+  size of the window for as long as it lived — for a 1800×1130 window at 2× ~130 MB of MSAA and
+  ~33 MB more, the largest part of Flux's memory with two windows open — while Flux's paths (an
+  agent composer's context ring, the git gutter's wedges, the git graph, the diff's and the merge
+  view's connectors, the edges of an Automations canvas) cover a small part of it.
+  - `PathAtlas` covers the region of a batch of paths (`paths_region`: their clipped bounds, in
+    whole device pixels, inside the frame) and is made when a batch needs it, not when the window
+    resizes: it grows to fit a larger batch in steps of 256 pixels (and keeps fitting what it fit:
+    wide and tall batches in turns don't remake it), at most the frame, and shrinks to a batch
+    once none has used more than half of it for 10 s (`path_atlas_resize`).
+  - The shaders get the atlas's origin and size: the rasterization subtracts the origin from the
+    vertices and adds it back for a gradient's position (`fill_color` lays gradients out in the
+    frame); the sprite that copies a path into the frame samples the atlas at its position minus
+    the origin. Whole-pixel origins keep the samples where they were: the editor and the git graph
+    come out the same to the pixel, an Automations canvas differs in two edge pixels (float
+    rounding of a sample on a curve's edge).
+  - On Apple GPUs (`MTLGPUFamily::Apple7`, every Apple silicon Mac) the MSAA texture is
+    memoryless: it lives in tile memory for the one pass that clears it and resolves it into the
+    atlas, and takes no memory. The atlas is private (macOS's default for textures is managed: a
+    copy in system memory on Intel).
+  - Measured on a 1240×820 window at 2× with the git gutter's wedges drawn (debug build, the same
+    scenario A/B three times): Metal's `currentAllocatedSize` 136.3 → 56.3 MB, the footprint 82–85 MB
+    lower in each pair. A window that hasn't drawn a path yet didn't hold the textures' memory
+    before either (Metal commits it on first use).
+  - Windows' DirectX renderer still keeps window-sized path textures (its MSAA can't be
+    memoryless): the same atlas there is in the 0.9.0 plan.
+  - `FLUX_LOG=gpui::platform::mac::metal_renderer=debug`: a line for every atlas made, with its
+    size, the batch's and the frame's. Tests: `path_atlas_tests` (`cargo test --lib --features
+    test-support,runtime_shaders path_atlas` from `vendor/gpui`).
+
 ## Moving to a newer gpui
 
 1. Copy the new crate from `~/.cargo/registry/src/*/gpui-<version>/` (`src/`, `build.rs`,
@@ -312,4 +357,6 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
    FluxGram chat a round video message plays as a circle with smooth edges and a video's corners
    are rounded, at 100 % and 125 %. A chat with animated stickers playing for minutes: the
    stickers, avatars and pictures stay right, nothing flickers, and Flux's memory in Activity
-   Monitor stays flat.
+   Monitor stays flat. Paths look as before: the git gutter's wedges, the git graph, the diff's
+   connectors, an agent composer's context ring and an Automations canvas's edges with their
+   gradients, also after resizing the window and scrolling them to its edges.

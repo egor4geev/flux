@@ -734,10 +734,12 @@ struct PathRasterizationFragmentInput {
 vertex PathRasterizationVertexOutput path_rasterization_vertex(
   uint vertex_id [[vertex_id]],
   constant PathRasterizationVertex *vertices [[buffer(PathRasterizationInputIndex_Vertices)]],
-  constant Size_DevicePixels *atlas_size [[buffer(PathRasterizationInputIndex_ViewportSize)]]
+  constant Size_DevicePixels *atlas_size [[buffer(PathRasterizationInputIndex_AtlasSize)]],
+  constant float2 *atlas_origin [[buffer(PathRasterizationInputIndex_AtlasOrigin)]]
 ) {
   PathRasterizationVertex v = vertices[vertex_id];
-  float2 vertex_position = float2(v.xy_position.x, v.xy_position.y);
+  // Flux patch (memory): the atlas covers the paths' region of the frame, from `atlas_origin`.
+  float2 vertex_position = float2(v.xy_position.x, v.xy_position.y) - *atlas_origin;
   float4 position = float4(
     vertex_position * float2(2. / atlas_size->width, -2. / atlas_size->height) + float2(-1., 1.),
     0.,
@@ -758,7 +760,8 @@ vertex PathRasterizationVertexOutput path_rasterization_vertex(
 
 fragment float4 path_rasterization_fragment(
   PathRasterizationFragmentInput input [[stage_in]],
-  constant PathRasterizationVertex *vertices [[buffer(PathRasterizationInputIndex_Vertices)]]
+  constant PathRasterizationVertex *vertices [[buffer(PathRasterizationInputIndex_Vertices)]],
+  constant float2 *atlas_origin [[buffer(PathRasterizationInputIndex_AtlasOrigin)]]
 ) {
   float2 dx = dfdx(input.st_position);
   float2 dy = dfdy(input.st_position);
@@ -787,9 +790,10 @@ fragment float4 path_rasterization_fragment(
     background.colors[1].color
   );
 
+  // Flux patch (memory): a gradient is laid out in the frame, the atlas starts at `atlas_origin`.
   float4 color = fill_color(
     background,
-    input.position.xy,
+    input.position.xy + *atlas_origin,
     path_bounds,
     gradient_color.solid,
     gradient_color.color0,
@@ -808,7 +812,9 @@ vertex PathSpriteVertexOutput path_sprite_vertex(
   uint sprite_id [[instance_id]],
   constant float2 *unit_vertices [[buffer(SpriteInputIndex_Vertices)]],
   constant PathSprite *sprites [[buffer(SpriteInputIndex_Sprites)]],
-  constant Size_DevicePixels *viewport_size [[buffer(SpriteInputIndex_ViewportSize)]]
+  constant Size_DevicePixels *viewport_size [[buffer(SpriteInputIndex_ViewportSize)]],
+  constant Size_DevicePixels *atlas_size [[buffer(SpriteInputIndex_AtlasTextureSize)]],
+  constant float2 *atlas_origin [[buffer(SpriteInputIndex_AtlasOrigin)]]
 ) {
   float2 unit_vertex = unit_vertices[unit_vertex_id];
   PathSprite sprite = sprites[sprite_id];
@@ -818,7 +824,8 @@ vertex PathSpriteVertexOutput path_sprite_vertex(
       to_device_position(unit_vertex, sprite.bounds, viewport_size);
 
   float2 screen_position = float2(sprite.bounds.origin.x, sprite.bounds.origin.y) + unit_vertex * float2(sprite.bounds.size.width, sprite.bounds.size.height);
-  float2 texture_coords = screen_position / float2(viewport_size->width, viewport_size->height);
+  // Flux patch (memory): the atlas covers the paths' region of the frame, from `atlas_origin`.
+  float2 texture_coords = (screen_position - *atlas_origin) / float2(atlas_size->width, atlas_size->height);
 
   return PathSpriteVertexOutput{
     device_position,
