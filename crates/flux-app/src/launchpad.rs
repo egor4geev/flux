@@ -28,6 +28,10 @@ actions!(
         /// The Claude icon: shows the console, or hides it when shown, whatever has the focus
         /// (⌘Esc, `claude::ToggleClaude`, goes by the focus). Not in the command palette.
         ToggleClaude,
+        /// The Commit icon toggles the visible panel regardless of focus.
+        ToggleCommit,
+        /// The Terminal icon toggles the visible panel regardless of focus.
+        ToggleTerminal,
     ]
 );
 
@@ -105,9 +109,9 @@ impl Tool {
     fn action(self) -> Box<dyn Action> {
         match self {
             Tool::Project => Box::new(file_tree::ToggleOpen),
-            Tool::Commit => Box::new(git::ToggleCommitWindow),
+            Tool::Commit => Box::new(ToggleCommit),
             Tool::FindInFiles => Box::new(project_search::Toggle),
-            Tool::Terminal => Box::new(terminal_panel::TogglePanel),
+            Tool::Terminal => Box::new(ToggleTerminal),
             Tool::Git => Box::new(git::ToggleGitWindow),
             Tool::Claude => Box::new(ToggleClaude),
             Tool::Flows => Box::new(flows_view::Toggle),
@@ -115,10 +119,11 @@ impl Tool {
         }
     }
 
-    /// The action whose keys the tooltip shows: the icon's own, except Claude's, whose icon has no
-    /// keys — ⌘Esc brings Claude as well.
+    /// The tooltip shows the keyboard action where the icon has its own action.
     fn keys_action(self) -> Box<dyn Action> {
         match self {
+            Tool::Commit => Box::new(git::ToggleCommitWindow),
+            Tool::Terminal => Box::new(terminal_panel::TogglePanel),
             Tool::Claude => Box::new(crate::claude::ToggleClaude),
             tool => tool.action(),
         }
@@ -309,6 +314,7 @@ fn plugin_tool_button(
         window: tool.id.clone(),
     };
     let keys = ui::shortcut_for(&action, cx);
+    let key = tool.key;
     let path = tool
         .icon
         .clone()
@@ -323,7 +329,9 @@ fn plugin_tool_button(
                 .size(px(BUTTON_SIZE))
                 .rounded(px(ui::RADIUS_MD))
                 .tooltip(ui::tooltip(tool.title.clone(), keys))
-                .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx)),
+                .on_click(cx.listener(move |workspace, _, window, cx| {
+                    workspace.toggle_plugin_tool(key, false, window, cx)
+                })),
         ))
         .child(count_badge(
             ("plugin-tool-badge", tool.key.0 as usize),

@@ -462,6 +462,7 @@ class FakeAppServer:
                     "itemsView": "summary",
                     "status": t["status"],
                     "error": None,
+                    "durationMs": t.get("durationMs"),
                 }
                 for t in slice_turns
             ]
@@ -706,7 +707,9 @@ class FakeAppServer:
     ) -> None:
         tid = thread["id"]
         thread["updatedAt"] = int(time.time())
-        thread["turns"].append({"id": turn_id, "status": status, "items": recorded_items})
+        thread["turns"].append(
+            {"id": turn_id, "status": status, "items": recorded_items, "durationMs": 42}
+        )
         self._save_state()
         # Repeat the last agentMessage inside `turn.items` just like real Codex (`vision.jsonl`)
         # to verify client deduplication.

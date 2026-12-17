@@ -7,10 +7,10 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gpui::{
-    Action, AnyElement, AnyView, App, Bounds, BoxShadow, Context, Div, ElementId, FocusHandle,
-    FontWeight, Hsla, IntoElement, KeyBinding, KeyContext, Keymap, Pixels, Point, Render,
-    SharedString, Stateful, Window, WindowBackgroundAppearance, canvas, div, linear_color_stop,
-    linear_gradient, point, prelude::*, px,
+    Action, AnyElement, AnyView, App, Bounds, BoxShadow, Context, CursorStyle, Div, ElementId,
+    FocusHandle, FontWeight, Hsla, IntoElement, KeyBinding, KeyContext, Keymap, Pixels, Point,
+    Render, SharedString, Stateful, Window, WindowBackgroundAppearance, canvas, div,
+    linear_color_stop, linear_gradient, point, prelude::*, px,
 };
 
 use crate::command_palette::keystroke_label;
@@ -51,9 +51,8 @@ pub fn dialog_height(preferred: f32, window: &Window) -> f32 {
     preferred.min(room).max(DIALOG_MIN_HEIGHT)
 }
 
-/// The width of the left island. The project tree and the commit window take turns in it and share
-/// it: dragging the edge of either resizes both, so switching between them (⌘1, ⌘0) doesn't move
-/// the editor.
+/// The width shared by the tools in the left island, so switching between them leaves the editor
+/// in place.
 #[derive(Clone)]
 pub struct LeftIslandWidth(std::rc::Rc<std::cell::Cell<f32>>);
 
@@ -203,6 +202,51 @@ pub fn resize_handle_center(style: UiStyle) -> f32 {
         UiStyle::Islands => 1. + RESIZE_HANDLE / 2.,
         UiStyle::Flat => 0.5,
     }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct DraggedLeftIslandEdge;
+
+impl Render for DraggedLeftIslandEdge {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        gpui::Empty
+    }
+}
+
+/// The right edge of a left-island tool, with a resize cursor and an accent line while hovered
+/// or dragged.
+pub(crate) fn left_island_resize_handle(
+    id: &'static str,
+    resizing: bool,
+    center: f32,
+    ui: UiColors,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .group(id)
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .right(px(-(center + RESIZE_HANDLE / 2.)))
+        .w(px(RESIZE_HANDLE))
+        .py(px(RADIUS_LG))
+        .flex()
+        .justify_center()
+        .cursor(CursorStyle::ResizeLeftRight)
+        .on_drag(DraggedLeftIslandEdge, |_, _, _, cx| {
+            cx.new(|_| DraggedLeftIslandEdge)
+        })
+        .child(
+            div()
+                .id("resize-line")
+                .w(px(2.))
+                .h_full()
+                .rounded(px(1.))
+                .bg(ui.focus_border)
+                .when(!resizing, |line| {
+                    line.opacity(0.).group_hover(id, |style| style.opacity(1.))
+                }),
+        )
 }
 
 /// Island: a standalone panel on the window's glass frame (tree, editor). The corner rounding

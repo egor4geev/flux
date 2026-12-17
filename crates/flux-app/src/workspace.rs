@@ -245,8 +245,9 @@ pub struct Workspace {
     /// root.
     git: Entity<GitStore>,
     _git_subscription: Subscription,
-    /// The width of the left island, shared by the tree and the commit window.
+    /// The width shared by the tools in the left island.
     left_width: ui::LeftIslandWidth,
+    left_resizing: bool,
     /// The commit window: in the left island instead of the tree (⌘0, ⌘K); made when first shown.
     commit_panel: Option<CommitPanelHandle>,
     commit_open: bool,
@@ -311,6 +312,7 @@ pub struct Workspace {
     pub(crate) plugins: Entity<PluginStore>,
     /// Full-content Automations workspace mode (ADR-045 Part 2, ⇧⌘2); not persisted in project layout.
     flows_open: bool,
+    flows_transition: Option<(Instant, f32)>,
     /// Per-window Automations UI observing global `FlowsModel` (created lazily on first open).
     flows_view: Option<Entity<crate::flows_view::FlowsView>>,
     /// Claude Code: the window's sessions (stage 9).
@@ -925,6 +927,7 @@ impl Workspace {
             git,
             _git_subscription: git_subscription,
             left_width,
+            left_resizing: false,
             commit_panel: None,
             commit_open: false,
             tree_before_commit: false,
@@ -953,6 +956,7 @@ impl Workspace {
             journal_open: false,
             plugins,
             flows_open: false,
+            flows_transition: None,
             flows_view: None,
             claude,
             claude_console,
@@ -3127,6 +3131,14 @@ impl Workspace {
         self.show_commit_window(false, window, cx)
     }
 
+    fn toggle_launchpad_commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tool_open(Tool::Commit, cx) {
+            self.tree_before_commit = false;
+            return self.hide_commit_window(window, cx);
+        }
+        self.show_commit_window(false, window, cx);
+    }
+
     fn hide_commit_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let focused = self
             .commit_panel
@@ -3553,7 +3565,9 @@ impl Workspace {
             .flows_view
             .get_or_insert_with(|| cx.new(|cx| crate::flows_view::FlowsView::new(root, cx)))
             .clone();
-        self.flows_open = true;
+        if !self.flows_open {
+            self.begin_flows_transition(true);
+        }
         self.sync_covered(cx);
         view.read(cx).focus(window);
         cx.notify();
@@ -3570,13 +3584,30 @@ impl Workspace {
             .flows_view
             .as_ref()
             .is_some_and(|view| view.read(cx).contains_focus(window, cx));
-        self.flows_open = false;
+        self.begin_flows_transition(false);
         self.sync_covered(cx);
         if focused {
             self.focus_active(window, cx);
         }
         cx.notify();
         true
+    }
+
+    fn begin_flows_transition(&mut self, open: bool) {
+        let visibility = self.flows_visibility();
+        self.flows_open = open;
+        self.flows_transition = crate::motion::enabled().then(|| (Instant::now(), visibility));
+    }
+
+    fn flows_visibility(&self) -> f32 {
+        let target = if self.flows_open { 1. } else { 0. };
+        self.flows_transition.map_or(target, |(since, from)| {
+            crate::motion::lerp(
+                from,
+                target,
+                crate::motion::progress(since, crate::motion::FADE),
+            )
+        })
     }
 
     /// What Automations cover is out of sight while they are open, and back in sight after: the
@@ -3701,6 +3732,7 @@ impl Workspace {
     pub(crate) fn toggle_plugin_tool(
         &mut self,
         key: ToolKey,
+        restore_previous: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -3722,6 +3754,9 @@ impl Workspace {
         }
         if left {
             return if self.left_tool() == Some(LeftTool::Plugin(key)) {
+                if !restore_previous {
+                    self.left_before_plugin = (false, false);
+                }
                 self.hide_left_plugin(window, cx)
             } else {
                 self.show_left_plugin(key, true, window, cx)
@@ -4655,6 +4690,18 @@ impl Workspace {
         if self.terminal_open && self.terminal_panel.read(cx).contains_focus(window, cx) {
             return self.hide_terminal(window, cx);
         }
+        self.show_terminal(window, cx);
+    }
+
+    fn toggle_launchpad_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tool_open(Tool::Terminal, cx) {
+            return self.hide_terminal(window, cx);
+        }
+        self.leave_flows(window, cx);
+        self.show_terminal(window, cx);
+    }
+
+    fn show_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.terminal_open = true;
         self.git_open = false;
         self.terminal_panel
@@ -6676,6 +6723,11 @@ impl Render for Workspace {
                     }),
                 )
                 .on_action(
+                    cx.listener(|this, _: &crate::launchpad::ToggleTerminal, window, cx| {
+                        this.toggle_launchpad_terminal(window, cx)
+                    }),
+                )
+                .on_action(
                     cx.listener(|this, _: &terminal_panel::NewTerminal, window, cx| {
                         this.new_terminal(window, cx)
                     }),
@@ -6703,13 +6755,18 @@ impl Render for Workspace {
                             .find(|tool| tool.plugin == action.plugin && tool.id == action.window)
                             .map(|tool| tool.key);
                         if let Some(key) = key {
-                            this.toggle_plugin_tool(key, window, cx)
+                            this.toggle_plugin_tool(key, true, window, cx)
                         }
                     }),
                 )
                 .on_action(cx.listener(|this, _: &file_tree::ToggleFocus, window, cx| {
                     this.toggle_tree_focus(window, cx)
                 }))
+                .on_action(
+                    cx.listener(|this, _: &crate::launchpad::ToggleCommit, window, cx| {
+                        this.toggle_launchpad_commit(window, cx)
+                    }),
+                )
                 .on_action(cx.listener(|this, _: &project_search::Toggle, window, cx| {
                     // Project search and other overlay windows are never open at the same time; behind
                     // a dialog, it doesn't open.
@@ -6899,11 +6956,38 @@ impl Render for Workspace {
         // The islands of tool windows glide open and closed (`IslandGlide`, `island_slot`); their
         // sizes across the window are their tools' and their borders.
         let border = if flat { 1. } else { 2. };
-        // The left island: the Claude console, the commit window in place of the tree, or the tree.
+        // The left island: the tree, the commit window, the console, or a plugin's tool window.
         let left_tool = self.left_tool();
+        self.left_resizing &= cx.has_active_drag();
         let tree = self.left_glide.frame(left_tool, window).and_then(|frame| {
             let animating = frame.open < 1. || frame.replaced.is_some();
             let tool = self.render_left_tool(frame.tool, !animating, cx)?;
+            let tool = if matches!(frame.tool, LeftTool::Console | LeftTool::Plugin(_)) {
+                let center = ui::resize_handle_center(style);
+                div()
+                    .relative()
+                    .flex_none()
+                    .w(px(self.left_width.get()))
+                    .h_full()
+                    .on_drag_move(cx.listener(
+                        move |this, event: &DragMoveEvent<ui::DraggedLeftIslandEdge>, _, cx| {
+                            let width = f32::from(event.event.position.x - event.bounds.left());
+                            this.left_width.set(width - center);
+                            this.left_resizing = true;
+                            cx.notify();
+                        },
+                    ))
+                    .child(tool)
+                    .child(ui::left_island_resize_handle(
+                        "left-tool-resize",
+                        self.left_resizing,
+                        center,
+                        ui,
+                    ))
+                    .into_any_element()
+            } else {
+                tool
+            };
             let replaced = frame.replaced.and_then(|(old, progress)| {
                 Some((self.render_left_tool(old, false, cx)?, progress))
             });
@@ -7056,6 +7140,46 @@ impl Render for Workspace {
                         .child(self.notifications_panel.clone()),
                 )
         });
+        let flows_visibility = self.flows_visibility();
+        let switching_flows = self
+            .flows_transition
+            .is_some_and(|(since, _)| crate::motion::running(since, crate::motion::FADE));
+        if switching_flows {
+            window.request_animation_frame();
+        } else {
+            self.flows_transition = None;
+        }
+        let workspace_islands = (!self.flows_open || switching_flows).then(|| {
+            let layer = div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .gap(px(gap))
+                .opacity(1. - flows_visibility)
+                .children(tree)
+                .child(main)
+                .children(right);
+            if self.flows_open {
+                crate::motion::inert(layer).into_any_element()
+            } else {
+                layer.into_any_element()
+            }
+        });
+        let flows_island = (self.flows_open || switching_flows).then(|| {
+            let layer = ui::island(ui, style)
+                .absolute()
+                .inset_0()
+                .overflow_hidden()
+                .children(self.flows_view.clone());
+            let layer = crate::motion::Appear::fade()
+                .scale(0.985)
+                .style(layer, flows_visibility);
+            if self.flows_open {
+                layer.into_any_element()
+            } else {
+                crate::motion::inert(layer).into_any_element()
+            }
+        });
         // On the left, the launchpad (the tool strip) on the frame, followed by the islands. Flat:
         // no glow, and lines under the title bar and over the status bar.
         root.when(!flat, |root| root.child(ui::frame_glow(ui)))
@@ -7071,20 +7195,15 @@ impl Render for Workspace {
                     .gap(px(gap))
                     .when(flat, |row| row.border_y_1().border_color(line))
                     .child(launchpad::render(self, cx))
-                    .when(self.flows_open, |row| {
-                        let view = self.flows_view.clone();
-                        row.child(
-                            ui::island(ui, style)
-                                .flex_1()
-                                .min_w_0()
-                                .min_h_0()
-                                .overflow_hidden()
-                                .children(view),
-                        )
-                    })
-                    .when(!self.flows_open, |row| {
-                        row.children(tree).child(main).children(right)
-                    }),
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .children(workspace_islands)
+                            .children(flows_island),
+                    ),
             )
             .child(
                 div()
@@ -8206,6 +8325,7 @@ impl Workspace {
             return self.show_console(window, cx);
         }
         if self.console_open {
+            self.left_before_console = (false, false);
             self.hide_console(window, cx);
         } else {
             self.show_console(window, cx);

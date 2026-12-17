@@ -46,6 +46,27 @@ fn settings_for(state_dir: &Path) -> (AgentSettings, Vec<(String, String)>) {
     (settings, env)
 }
 
+#[cfg(unix)]
+fn settings_with_saved_state(state_dir: &Path) -> AgentSettings {
+    use std::os::unix::fs::PermissionsExt;
+
+    let wrapper = state_dir.join("codex-state.sh");
+    fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nexport FAKE_CODEX_STATE_DIR=\"{}\"\nexec \"{}\" \"$@\"\n",
+            state_dir.display(),
+            fake_codex_path().display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    AgentSettings {
+        executable: Some(wrapper),
+        ..AgentSettings::default()
+    }
+}
+
 fn drain_until(
     rx: &mut UnboundedReceiver<AgentEvent>,
     session: &mut Session,
@@ -306,23 +327,8 @@ fn live_session_streams_vision_renames_and_replays_paginated_history() {
     // state via a wrapper script that exports `FAKE_CODEX_STATE_DIR`.
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
         let session_id = session.info.session_id.clone().expect("session_id");
-        let wrapper = state_dir.path().join("codex-state.sh");
-        fs::write(
-            &wrapper,
-            format!(
-                "#!/bin/sh\nexport FAKE_CODEX_STATE_DIR=\"{}\"\nexec \"{}\" \"$@\"\n",
-                state_dir.path().display(),
-                fake_codex_path().display()
-            ),
-        )
-        .unwrap();
-        fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
-        let state_settings = AgentSettings {
-            executable: Some(wrapper),
-            ..AgentSettings::default()
-        };
+        let state_settings = settings_with_saved_state(state_dir.path());
 
         let listed = factory
             .list_sessions(&state_settings, dir.path())
@@ -355,6 +361,22 @@ fn live_session_streams_vision_renames_and_replays_paginated_history() {
             })
             .collect();
         assert_eq!(replayed_texts, vec!["Blue", "Echo: Second turn"]);
+        let turn_positions: Vec<_> = loaded
+            .entries
+            .iter()
+            .enumerate()
+            .filter_map(|(index, entry)| match &entry.kind {
+                EntryKind::TurnEnd(summary) => Some((index, summary.duration)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            turn_positions,
+            vec![
+                (2, Duration::from_millis(42)),
+                (5, Duration::from_millis(42))
+            ]
+        );
 
         factory
             .delete_session(&state_settings, dir.path(), &session_id)
@@ -490,6 +512,28 @@ fn file_change_approvals_reconstruct_all_four_diffs_and_ignore_declined() {
     );
 
     conn.close();
+
+    #[cfg(unix)]
+    {
+        let loaded = factory
+            .load_session(
+                &settings_with_saved_state(state_dir.path()),
+                dir.path(),
+                session.info.session_id.as_deref().unwrap(),
+            )
+            .expect("load_session");
+        let ends: Vec<_> = loaded
+            .entries
+            .iter()
+            .filter(|entry| matches!(entry.kind, EntryKind::TurnEnd(_)))
+            .map(|entry| entry.id)
+            .collect();
+        assert_eq!(ends.len(), 2);
+        assert!(loaded.turn_changes(ends[0]).is_empty());
+        assert!(loaded.turn_restores(ends[0]).is_empty());
+        assert_eq!(loaded.turn_changes(ends[1]), session.turn_changes(turn_end));
+        assert_eq!(loaded.turn_restores(ends[1]), restores);
+    }
 }
 
 #[test]

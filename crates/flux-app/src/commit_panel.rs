@@ -59,10 +59,10 @@ use flux_git::{
 };
 use gpui::{
     Action, Animation, AnimationExt, AnyElement, App, AsyncApp, ClickEvent, ClipboardItem, Context,
-    CursorStyle, DismissEvent, Div, DragMoveEvent, Entity, EntityId, EventEmitter, FocusHandle,
-    Focusable, FontWeight, KeyBinding, MouseButton, MouseDownEvent, Pixels, Point, Render,
-    ScrollStrategy, SharedString, Subscription, Task, UniformListScrollHandle, Window, actions,
-    canvas, div, prelude::*, px, uniform_list,
+    DismissEvent, Div, DragMoveEvent, Entity, EntityId, EventEmitter, FocusHandle, Focusable,
+    FontWeight, KeyBinding, MouseButton, MouseDownEvent, Pixels, Point, Render, ScrollStrategy,
+    SharedString, Subscription, Task, UniformListScrollHandle, Window, actions, canvas, div,
+    prelude::*, px, uniform_list,
 };
 
 use crate::claude::{self, ClaudeStore, ClaudeStoreEvent};
@@ -92,8 +92,6 @@ const CHEVRON_WIDTH: f32 = 16.;
 const CHEVRON_SIZE: f32 = 12.;
 /// Height of the message field.
 const MESSAGE_HEIGHT: f32 = 112.;
-/// The width handle sits in the gap to the right of the island, as the tree's does.
-const RESIZE_HANDLE_WIDTH: f32 = ui::GAP;
 /// How many recent messages the history offers.
 const HISTORY_LIMIT: usize = 20;
 /// A history item shows the first line of a message, shortened to this many characters.
@@ -708,16 +706,6 @@ struct Menu {
     menu: Entity<ContextMenu>,
     position: Point<Pixels>,
     _subscriptions: [Subscription; 2],
-}
-
-/// Dragging the island's right edge.
-#[derive(Debug, Clone, Copy)]
-struct DraggedCommitEdge;
-
-impl Render for DraggedCommitEdge {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        gpui::Empty
-    }
 }
 
 pub struct CommitPanel {
@@ -3871,40 +3859,6 @@ fn link(
         .child(label.to_string())
 }
 
-/// The island's right edge, in the gap between islands: an accent line on hover and while dragged.
-/// Its middle is `center` past the edge (`ui::resize_handle_center`): in the gap between islands,
-/// or on the line between Flat panels (part 10.4).
-fn resize_handle(resizing: bool, center: f32, ui: UiColors) -> impl IntoElement {
-    div()
-        .id("commit-resize")
-        .group("commit-resize")
-        .absolute()
-        .top_0()
-        .bottom_0()
-        .right(px(-(center + RESIZE_HANDLE_WIDTH / 2.)))
-        .w(px(RESIZE_HANDLE_WIDTH))
-        .py(px(ui::RADIUS_LG))
-        .flex()
-        .justify_center()
-        .cursor(CursorStyle::ResizeLeftRight)
-        .on_drag(DraggedCommitEdge, |_, _, _, cx| {
-            cx.new(|_| DraggedCommitEdge)
-        })
-        .child(
-            div()
-                // An id: the line fades in and out under the mouse.
-                .id("commit-resize-line")
-                .w(px(2.))
-                .h_full()
-                .rounded(px(1.))
-                .bg(ui.focus_border)
-                .when(!resizing, |line| {
-                    line.opacity(0.)
-                        .group_hover("commit-resize", |style| style.opacity(1.))
-                }),
-        )
-}
-
 /// Each row's key with the key of the node it is under: a file entering a changelist keeps its key
 /// but arrives under another node.
 fn places(rows: &[Row]) -> Vec<(RowKey, Option<RowKey>)> {
@@ -4078,15 +4032,15 @@ impl Render for CommitPanel {
             .on_action(
                 cx.listener(|_, _: &editor::Cancel, _, cx| cx.emit(CommitPanelEvent::FocusEditor)),
             )
-            .on_drag_move(
-                cx.listener(|this, event: &DragMoveEvent<DraggedCommitEdge>, _, cx| {
+            .on_drag_move(cx.listener(
+                |this, event: &DragMoveEvent<ui::DraggedLeftIslandEdge>, _, cx| {
                     let width = f32::from(event.event.position.x - event.bounds.left())
                         - ui::resize_handle_center(ui::style(cx));
                     this.width.set(width);
                     this.resizing = true;
                     cx.notify();
-                }),
-            )
+                },
+            ))
             .child(self.render_tabs(cx))
             .child(self.render_toolbar(window, cx));
         // The tab's content fades in when the tab is switched.
@@ -4111,7 +4065,12 @@ impl Render for CommitPanel {
         };
         let center = ui::resize_handle_center(ui::style(cx));
         root.child(content)
-            .child(resize_handle(self.resizing, center, ui))
+            .child(ui::left_island_resize_handle(
+                "commit-resize",
+                self.resizing,
+                center,
+                ui,
+            ))
             .child(ContextMenu::slot(
                 "commit-menu",
                 self.menu.as_ref().map(|menu| (&menu.menu, menu.position)),

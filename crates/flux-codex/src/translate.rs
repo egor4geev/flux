@@ -14,9 +14,9 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use flux_agent::{
-    Activity, AgentEvent, Answer, ContextUsage, ImageAttachment, Notice, Pending, PendingKind,
-    PermissionOption, PermissionOptionKind, Question, QuestionOption, TaskItem, TaskProgress,
-    TaskStatus, ToolCall, ToolResult, ToolState, TurnSummary,
+    Activity, AgentEvent, Answer, ContextUsage, FileDiff, ImageAttachment, Notice, Pending,
+    PendingKind, PermissionOption, PermissionOptionKind, Question, QuestionOption, TaskItem,
+    TaskProgress, TaskStatus, ToolCall, ToolResult, ToolState, TurnSummary,
 };
 use serde_json::{Map, Value, json};
 
@@ -90,6 +90,7 @@ pub struct CodexTranslator {
     /// True during offline history replay (`load_session`): emits `UserReplay` for `userMessage`
     /// items and skips taking pre-edit disk snapshots.
     replaying: bool,
+    history_diffs: HashMap<String, Vec<FileDiff>>,
     /// Auto-approve `item/fileChange/requestApproval` (Flux `AcceptEdits` mode).
     auto_approve_edits: bool,
     /// Auto-approve all approval requests (Flux `BypassPermissions` mode).
@@ -127,9 +128,10 @@ impl CodexTranslator {
         Self::default()
     }
 
-    pub fn for_replay() -> Self {
+    pub fn for_replay(history_diffs: HashMap<String, Vec<FileDiff>>) -> Self {
         Self {
             replaying: true,
+            history_diffs,
             ..Self::default()
         }
     }
@@ -343,11 +345,7 @@ impl CodexTranslator {
 
     /// Translates one paginated history item (from `thread/items/list`) into [`AgentEvent`]s.
     pub fn translate_history_item(&mut self, item: &Value) -> Vec<AgentEvent> {
-        let prev = self.replaying;
-        self.replaying = true;
-        let events = self.translate_item_completed(item, self.main_thread_id.clone().as_deref());
-        self.replaying = prev;
-        events
+        self.translate_item_completed(item, self.main_thread_id.clone().as_deref())
     }
 
     /// Translates one server -> client JSON-RPC request into either an automatic reply or a
@@ -526,17 +524,31 @@ impl CodexTranslator {
                 self.started_items.insert(id.to_string());
                 let command = display_command(item["command"].as_str().unwrap_or_default());
                 let cwd = item["cwd"].as_str().unwrap_or_default().to_string();
-                let label = command_activity_label(&command);
+                let (name, label, call) = if reads_imagegen_skill(&command) {
+                    (
+                        "Skill",
+                        "imagegen".to_string(),
+                        ToolCall::Skill {
+                            name: "imagegen".into(),
+                        },
+                    )
+                } else {
+                    (
+                        "Bash",
+                        command_activity_label(&command),
+                        ToolCall::Command {
+                            command: command.clone(),
+                            description: None,
+                            background: false,
+                        },
+                    )
+                };
                 vec![AgentEvent::ToolStart {
                     tool_use_id: id.to_string(),
                     parent,
-                    name: "Bash".into(),
+                    name: name.into(),
                     input: json!({ "command": command, "cwd": cwd }),
-                    call: ToolCall::Command {
-                        command,
-                        description: None,
-                        background: false,
-                    },
+                    call,
                     state: ToolState::Running,
                     activity_label: Some(label),
                 }]
@@ -795,7 +807,9 @@ impl CodexTranslator {
                 };
                 // Record FileDiffs ONLY for completed success (`PROTOCOL.md`): declined items
                 // still carry their proposed patches.
-                let diffs = if state == ToolState::Done {
+                let diffs = if self.replaying {
+                    self.history_diffs.remove(id).unwrap_or_default()
+                } else if state == ToolState::Done {
                     reconstruct_file_diffs(&changes, &pre_snapshots)
                 } else {
                     Vec::new()
@@ -1408,30 +1422,9 @@ impl CodexTranslator {
 
         if status == "interrupted" {
             events.push(AgentEvent::Interrupted);
-            events.push(AgentEvent::Idle);
-        } else {
-            let err_obj = turn.get("error").filter(|v| !v.is_null());
-            let mut errors = Vec::new();
-            if let Some(err) = err_obj {
-                let msg = err["message"]
-                    .as_str()
-                    .or_else(|| err.as_str())
-                    .unwrap_or("Turn failed")
-                    .to_string();
-                errors.push(msg);
-            }
-            let is_error = status == "failed" || !errors.is_empty();
-            let reason = (status != "completed").then(|| status.to_string());
-            events.push(AgentEvent::TurnFinished(TurnSummary {
-                duration,
-                cost_usd: 0.0,
-                is_error,
-                reason,
-                errors,
-                new_lsp_errors: None,
-            }));
-            events.push(AgentEvent::Idle);
         }
+        events.push(turn_finished(turn, status, duration));
+        events.push(AgentEvent::Idle);
         events
     }
 
@@ -1734,6 +1727,51 @@ impl CodexTranslator {
 }
 
 // --- Pure helpers ---
+
+pub(crate) fn history_turn_end(turn: &Value) -> Option<AgentEvent> {
+    let status = turn["status"].as_str()?;
+    if !matches!(status, "completed" | "failed" | "interrupted") {
+        return None;
+    }
+    let duration = turn["durationMs"]
+        .as_u64()
+        .map(Duration::from_millis)
+        .or_else(|| {
+            let started = turn["startedAt"].as_u64()?;
+            let completed = turn["completedAt"].as_u64()?;
+            completed.checked_sub(started).map(Duration::from_secs)
+        })
+        .unwrap_or_default();
+    Some(turn_finished(turn, status, duration))
+}
+
+fn turn_finished(turn: &Value, status: &str, duration: Duration) -> AgentEvent {
+    let errors: Vec<String> = turn
+        .get("error")
+        .filter(|value| !value.is_null())
+        .map(|error| {
+            error["message"]
+                .as_str()
+                .or_else(|| error.as_str())
+                .unwrap_or("Turn failed")
+                .to_string()
+        })
+        .into_iter()
+        .collect();
+    let reason = match status {
+        "completed" => None,
+        "interrupted" => Some("aborted_tools".into()),
+        _ => Some(status.to_string()),
+    };
+    AgentEvent::TurnFinished(TurnSummary {
+        duration,
+        cost_usd: 0.0,
+        is_error: matches!(status, "failed" | "interrupted") || !errors.is_empty(),
+        reason,
+        errors,
+        new_lsp_errors: None,
+    })
+}
 
 fn pick_accept_decision(available: Option<&Vec<Value>>) -> Value {
     if let Some(list) = available {
@@ -2210,6 +2248,14 @@ fn command_activity_label(command: &str) -> String {
     }
 }
 
+fn reads_imagegen_skill(command: &str) -> bool {
+    !command.contains(['\n', '\r', ';', '|', '&', '<', '>', '$', '`'])
+        && shlex::split(command).is_some_and(|argv| {
+            matches!(argv.as_slice(), [program, path] if program == "cat"
+                && path.ends_with("/.codex/skills/.system/imagegen/SKILL.md"))
+        })
+}
+
 fn truncate_chars(text: &str, max_chars: usize) -> String {
     let mut chars = text.chars();
     let taken: String = chars.by_ref().take(max_chars).collect();
@@ -2250,6 +2296,24 @@ fn parse_retry_counts(text: &str) -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn imagegen_skill_read_is_a_skill_step() {
+        let mut translator = CodexTranslator::new();
+        let params = json!({
+            "item": {
+                "type": "commandExecution", "id": "command-1",
+                "command": "/bin/zsh -lc 'cat ~/.codex/skills/.system/imagegen/SKILL.md'"
+            }
+        });
+        let events = translator.translate_notification("item/started", &params);
+        assert!(matches!(events.as_slice(), [AgentEvent::ToolStart {
+            call: ToolCall::Skill { name }, ..
+        }] if name == "imagegen"));
+        assert!(!reads_imagegen_skill(
+            "cat ~/.codex/skills/.system/imagegen/SKILL.md > copy.md"
+        ));
+    }
     use flux_agent::{AgentId, EntryKind, Session};
 
     #[test]

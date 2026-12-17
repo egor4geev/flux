@@ -199,8 +199,8 @@ const TOOL_THUMB_MAX_SIDE: u32 = 560;
 /// Maximum device-pixel edge for compact user-message thumbnails.
 const USER_THUMB_MAX_SIDE: u32 = 256;
 /// Maximum logical width and height for `ToolCall::ImageGeneration` inline previews.
-const GEN_PREVIEW_MAX_W: f32 = 280.;
-const GEN_PREVIEW_MAX_H: f32 = 260.;
+const GEN_PREVIEW_MAX_W: f32 = 520.;
+const GEN_PREVIEW_MAX_H: f32 = 360.;
 /// Maximum logical width and height for generic `ToolResult.images` previews (e.g. MCP media).
 const TOOL_PREVIEW_MAX_W: f32 = 220.;
 const TOOL_PREVIEW_MAX_H: f32 = 180.;
@@ -997,6 +997,14 @@ impl Item {
 pub(crate) fn is_minor(kind: &EntryKind) -> bool {
     match kind {
         EntryKind::Thinking { .. } => true,
+        EntryKind::Tool(tool) if matches!(tool.call, ToolCall::Command { .. }) => {
+            matches!(&tool.call, ToolCall::Command { command, background: false, .. }
+                if is_inspection_command(command))
+                && tool
+                    .result
+                    .as_ref()
+                    .is_none_or(|result| result.diffs.is_empty())
+        }
         EntryKind::Tool(tool) => matches!(
             tool.call,
             ToolCall::Read { .. }
@@ -1012,6 +1020,52 @@ pub(crate) fn is_minor(kind: &EntryKind) -> bool {
                 | ToolCall::EnterPlanMode
                 | ToolCall::Other { .. }
         ),
+        _ => false,
+    }
+}
+
+/// A small set of commands used to inspect a project. Shell scripts and commands with options
+/// that can write files or launch other programs keep their own cards.
+fn is_inspection_command(command: &str) -> bool {
+    if command.contains(['\n', '\r', ';', '|', '&', '<', '>', '$', '`']) {
+        return false;
+    }
+    let Some(argv) = shlex::split(command) else {
+        return false;
+    };
+    let Some((program, args)) = argv.split_first() else {
+        return false;
+    };
+    let has_option = |name: &str| {
+        args.iter().any(|arg| {
+            arg == name
+                || arg
+                    .strip_prefix(name)
+                    .is_some_and(|rest| rest.starts_with('='))
+        })
+    };
+    match program.as_str() {
+        "cat" | "ls" | "pwd" => true,
+        "rg" => !has_option("--pre"),
+        "sed" => {
+            matches!(args, [flag, script, ..] if flag == "-n" && script.strip_suffix('p')
+            .is_some_and(|address| address.bytes().all(|byte| byte.is_ascii_digit() || byte == b',')))
+                && args[2..]
+                    .iter()
+                    .all(|arg| !arg.starts_with('-') || arg == "--")
+        }
+        "git" => {
+            let args = if args.first().is_some_and(|arg| arg == "--no-pager") {
+                &args[1..]
+            } else {
+                args
+            };
+            matches!(
+                args.first().map(String::as_str),
+                Some("status" | "log" | "diff")
+            ) && !has_option("--output")
+                && !has_option("--ext-diff")
+        }
         _ => false,
     }
 }
@@ -1227,7 +1281,11 @@ fn collect_pictures(
                                 key: (entry.id, index),
                                 media_type: image.media_type.clone(),
                                 data: image.data.clone(),
-                                max_side: TOOL_THUMB_MAX_SIDE,
+                                max_side: if matches!(tool.call, ToolCall::ImageGeneration { .. }) {
+                                    GEN_PREVIEW_MAX_W as u32 * 2
+                                } else {
+                                    TOOL_THUMB_MAX_SIDE
+                                },
                             });
                         }
                     }
@@ -3688,245 +3746,189 @@ impl Renderer<'_> {
         }
     }
 
-    /// Standalone card for `ToolCall::ImageGeneration`: inline image preview (click → ImageView
-    /// tab), Save As / Show in Finder / Open actions, revised prompt, and generating/error states.
+    /// Generated image, its file actions, and a disclosure for the generation prompt.
     fn image_generation_card(&self, id: EntryId, tool: &ToolEntry) -> AnyElement {
         let ui = self.ui;
         let ToolCall::ImageGeneration {
-            prompt,
             revised_prompt,
             saved_path,
+            ..
         } = &tool.call
         else {
             return self.tool(id, tool, 0);
         };
-        let running = matches!(tool.state, ToolState::Streaming | ToolState::Running);
-        let image_count = tool.result.as_ref().map_or(0, |r| r.images.len());
         let existing_file = saved_path.as_ref().filter(|path| path.is_file()).cloned();
-        let has_previewable = image_count > 0 || existing_file.is_some();
-
-        let leading = if running {
-            pulse(("claude-img-gen-pulse", id), ui).into_any_element()
-        } else {
-            icon(IconName::Sparkle, tool_color(tool.state, ui))
-                .size(px(14.))
-                .into_any_element()
-        };
-        let prompt_line = if prompt.trim().is_empty() {
-            if running {
-                tr("Generating image…").to_string()
-            } else {
-                String::new()
-            }
-        } else {
-            clip_chars(prompt.trim(), 120)
-        };
-
-        let mut header: Vec<AnyElement> = vec![
-            div()
-                .flex_none()
-                .w(px(16.))
-                .flex()
+        let image_count = tool.result.as_ref().map_or(0, |result| result.images.len());
+        let running = matches!(tool.state, ToolState::Streaming | ToolState::Running);
+        let card = div()
+            .id(("claude-img-gen", id))
+            .w_full()
+            .max_w(px(GEN_PREVIEW_MAX_W + 24.))
+            .rounded(px(RADIUS_MD))
+            .border_1()
+            .border_color(ui.island_border)
+            .bg(UiColors::tint(ui.foreground, 0.03))
+            .p_3()
+            .flex()
+            .flex_col()
+            .gap_2();
+        if running {
+            return card
+                .min_h(px(132.))
+                .items_center()
                 .justify_center()
-                .child(leading)
-                .into_any_element(),
-            div()
-                .min_w_0()
-                .truncate()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(ui.foreground)
-                .child(tr("Image generation"))
-                .into_any_element(),
-        ];
-        if !prompt_line.is_empty() {
-            header.push(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(ui.text_muted)
-                    .child(self.marked(id, prompt_line))
-                    .into_any_element(),
-            );
-        } else {
-            header.push(div().flex_1().into_any_element());
-        }
-
-        if !running && has_previewable {
-            let chat_save = self.chat.clone();
-            header.push(
-                ui::icon_button(("claude-img-save", id), IconName::Download, ui)
-                    .tooltip(ui::tooltip(tr("Save As…"), None))
-                    .on_click(move |_, window, cx| {
-                        cx.stop_propagation();
-                        chat_save
-                            .update(cx, |chat, cx| chat.save_tool_image(id, 0, window, cx))
-                            .ok();
-                    })
-                    .into_any_element(),
-            );
-            if let Some(path) = existing_file.clone() {
-                let reveal_label = if cfg!(target_os = "windows") {
-                    tr("Show in Explorer")
-                } else {
-                    tr("Show in Finder")
-                };
-                let reveal_path = path.clone();
-                header.push(
-                    ui::icon_button(("claude-img-reveal", id), IconName::FolderOpen, ui)
-                        .tooltip(ui::tooltip(reveal_label, None))
-                        .on_click(move |_, _, cx| {
-                            cx.stop_propagation();
-                            crate::plugin_conversation::reveal_path(&reveal_path, cx);
-                        })
-                        .into_any_element(),
-                );
-                header.push(
-                    ui::icon_button(("claude-img-open-sys", id), IconName::LayoutEditor, ui)
-                        .tooltip(ui::tooltip(tr("Open"), None))
-                        .on_click(move |_, _, cx| {
-                            cx.stop_propagation();
-                            crate::plugin_conversation::open_with_system(&path, cx);
-                        })
-                        .into_any_element(),
-                );
-            }
-        }
-        if let Some(mark) = state_mark(tool.state, ui) {
-            header.push(mark);
-        }
-
-        let body: Option<AnyElement> = if running {
-            Some(
-                div()
-                    .p_3()
-                    .child(
-                        div()
-                            .w(px(220.))
-                            .max_w_full()
-                            .h(px(132.))
-                            .rounded(px(RADIUS_MD))
-                            .bg(UiColors::tint(ui.foreground, 0.04))
-                            .border_1()
-                            .border_color(ui.divider)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .gap_2()
-                            .text_size(px(theme::TEXT_SM))
-                            .text_color(ui.dim)
-                            .flex_col()
-                            .child(tr("Generating image…"))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(pulse(("claude-img-gen-body-pulse", id), ui))
-                                    .child(format_elapsed(tool.started.elapsed())),
-                            ),
-                    )
-                    .into_any_element(),
-            )
-        } else {
-            let strip =
-                self.tool_images_strip(id, tool, GEN_PREVIEW_MAX_W, GEN_PREVIEW_MAX_H, false);
-            let revised = revised_prompt
-                .as_deref()
-                .map(str::trim)
-                .filter(|rp| !rp.is_empty() && *rp != prompt.trim())
-                .map(|rp| {
-                    let full = rp.to_string();
+                .text_size(px(theme::TEXT_SM))
+                .text_color(ui.text_muted)
+                .child(tr("Generating image…"))
+                .child(
                     div()
-                        .id(("claude-img-revised", id))
-                        .text_size(px(theme::TEXT_XS))
-                        .text_color(ui.dim)
-                        .tooltip(ui::tooltip(full, None))
-                        .child(clip_chars(rp, 220))
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(pulse(("claude-img-gen-pulse", id), ui))
+                        .child(format_elapsed(tool.started.elapsed())),
+                )
+                .into_any_element();
+        }
+
+        let chat = self.chat.clone();
+        let open = move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
+            cx.stop_propagation();
+            chat.update(cx, |chat, cx| chat.open_tool_image(id, 0, cx))
+                .ok();
+        };
+        let preview = self
+            .tool_images_strip(id, tool, GEN_PREVIEW_MAX_W, GEN_PREVIEW_MAX_H, false)
+            .or_else(|| {
+                existing_file.as_ref().map(|path| {
+                    div()
+                        .id(("claude-img-disk-open", id))
+                        .w_full()
+                        .h(px(GEN_PREVIEW_MAX_H))
+                        .overflow_hidden()
+                        .rounded(px(RADIUS_MD))
+                        .cursor_pointer()
+                        .child(
+                            img(path.clone())
+                                .size_full()
+                                .object_fit(gpui::ObjectFit::Contain),
+                        )
+                        .on_click(open.clone())
                         .into_any_element()
-                });
-            let fallback_text = tool
+                })
+            });
+        let chat_save = self.chat.clone();
+        let actions = (image_count > 0 || existing_file.is_some()).then(|| {
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_1()
+                .child(
+                    ui::text_button(("claude-img-open", id), tr("Open in Tab"), false, ui)
+                        .on_click(open),
+                )
+                .child(
+                    ui::text_button(("claude-img-save", id), tr("Save a copy…"), false, ui)
+                        .on_click(move |_, window, cx| {
+                            chat_save
+                                .update(cx, |chat, cx| chat.save_tool_image(id, 0, window, cx))
+                                .ok();
+                        }),
+                )
+                .when_some(existing_file, |row, path| {
+                    let reveal_label = if cfg!(target_os = "windows") {
+                        tr("Show in Explorer")
+                    } else {
+                        tr("Show in Finder")
+                    };
+                    let reveal_path = path.clone();
+                    row.child(
+                        ui::text_button(("claude-img-reveal", id), reveal_label, false, ui)
+                            .on_click(move |_, _, cx| {
+                                crate::plugin_conversation::reveal_path(&reveal_path, cx)
+                            }),
+                    )
+                    .child(
+                        ui::text_button(
+                            ("claude-img-open-sys", id),
+                            tr("Open in System App"),
+                            false,
+                            ui,
+                        )
+                        .on_click(move |_, _, cx| {
+                            crate::plugin_conversation::open_with_system(&path, cx)
+                        }),
+                    )
+                })
+        });
+        let status = (preview.is_none() && image_count == 0 && actions.is_none()).then(|| {
+            let text = tool
                 .result
                 .as_ref()
-                .filter(|r| {
-                    r.images.is_empty()
-                        && !r.text.trim().is_empty()
-                        && revised_prompt.as_deref() != Some(r.text.as_str())
-                })
-                .map(|r| {
-                    let color = if r.is_error || tool.state == ToolState::Failed {
-                        ui.error
-                    } else {
-                        ui.text_muted
-                    };
-                    div()
-                        .text_size(px(theme::TEXT_SM))
-                        .text_color(color)
-                        .child(clip_chars(tr(r.text.trim()), 400))
-                        .into_any_element()
-                });
-            let open_disk_only =
-                (image_count == 0)
-                    .then_some(existing_file)
-                    .flatten()
-                    .map(|path| {
-                        let chat = self.chat.clone();
-                        let label = path
-                            .file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| path.display().to_string());
+                .map(|r| r.text.trim())
+                .filter(|text| !text.is_empty() && revised_prompt.as_deref() != Some(*text));
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_size(px(theme::TEXT_SM))
+                .text_color(ui.text_muted)
+                .children(state_mark(tool.state, ui))
+                .child(text.map_or_else(
+                    || tr("Image unavailable").to_string(),
+                    |text| clip_chars(tr(text), 400),
+                ))
+        });
+        let prompt = revised_prompt
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(|text| {
+                let expanded = self.state.expanded(id, false);
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
                         div()
-                            .id(("claude-img-disk-open", id))
+                            .id(("claude-img-revised", id))
                             .flex()
                             .items_center()
-                            .gap_1p5()
-                            .px_2p5()
-                            .py_1p5()
-                            .rounded(px(RADIUS_SM))
-                            .bg(UiColors::tint(ui.foreground, 0.06))
-                            .border_1()
-                            .border_color(ui.island_border)
+                            .gap_1()
                             .text_size(px(theme::TEXT_SM))
-                            .text_color(ui.accent_text)
+                            .text_color(ui.text_muted)
                             .cursor_pointer()
-                            .hover(move |s| s.bg(ui.hover))
-                            .child(icon(IconName::Sparkle, ui.accent_text).size(px(13.)))
-                            .child(label)
-                            .on_click(move |_, _, cx| {
-                                cx.stop_propagation();
-                                chat.update(cx, |chat, cx| chat.open_tool_image(id, 0, cx))
-                                    .ok();
-                            })
-                            .into_any_element()
-                    });
-            if strip.is_some()
-                || revised.is_some()
-                || fallback_text.is_some()
-                || open_disk_only.is_some()
-            {
-                Some(
-                    div()
-                        .px_3()
-                        .py_2p5()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .children(strip)
-                        .children(open_disk_only)
-                        .children(fallback_text)
-                        .children(revised)
-                        .into_any_element(),
-                )
-            } else {
-                None
-            }
-        };
-
-        let expanded = body.is_some() && self.state.expanded(id, true);
-        let toggle = body.is_some().then_some(expanded);
-        let body = self.fold(id, expanded, body);
-        let card = self.card(("claude-img-gen", id), header, body, toggle, None);
-        self.clickable_card(id, card, toggle)
+                            .hover(move |style| style.text_color(ui.foreground))
+                            .child(
+                                crate::icons::chevron(
+                                    if expanded { 1. } else { 0. },
+                                    ui.text_muted,
+                                )
+                                .size(px(12.)),
+                            )
+                            .child(tr("Generation prompt"))
+                            .on_click(self.toggle(id, expanded)),
+                    )
+                    .children(
+                        self.fold(
+                            id,
+                            expanded,
+                            Some(
+                                div()
+                                    .pl_4()
+                                    .text_size(px(theme::TEXT_SM))
+                                    .text_color(ui.text_muted)
+                                    .child(self.marked(id, text.to_string()))
+                                    .into_any_element(),
+                            ),
+                        ),
+                    )
+            });
+        card.children(preview)
+            .children(status)
+            .children(actions)
+            .children(prompt)
+            .into_any_element()
     }
 
     /// Clickable preview strip for `ToolResult.images` (click → opens in an `ImageView` tab).
@@ -3952,7 +3954,12 @@ impl Renderer<'_> {
                         width,
                         height,
                     }) => {
-                        let (w, h) = preview_dimensions(*width, *height, max_w, max_h);
+                        let (w, h) = if with_save_button {
+                            preview_dimensions(*width, *height, max_w, max_h)
+                        } else {
+                            let scale = (max_w / *width as f32).min(max_h / *height as f32);
+                            (*width as f32 * scale, *height as f32 * scale)
+                        };
                         (
                             w,
                             h,
@@ -4050,6 +4057,7 @@ impl Renderer<'_> {
                 .flex()
                 .flex_wrap()
                 .items_start()
+                .when(!with_save_button, |row| row.justify_center())
                 .gap_2()
                 .children(previews)
                 .into_any_element(),
@@ -4984,6 +4992,7 @@ pub(crate) fn group_summary(entries: &[&Entry]) -> String {
     let mut streaming = false;
     let mut files: HashSet<&Path> = HashSet::new();
     let (mut searches, mut web, mut pages, mut tasks, mut tools) = (0, 0, 0, 0, 0);
+    let mut commands = 0;
     let mut single_flux_tool: Option<&str> = None;
     for entry in entries {
         match &entry.kind {
@@ -5005,6 +5014,7 @@ pub(crate) fn group_summary(entries: &[&Entry]) -> String {
                 ToolCall::Search { .. } | ToolCall::Glob { .. } => searches += 1,
                 ToolCall::WebSearch { .. } => web += 1,
                 ToolCall::WebFetch { .. } => pages += 1,
+                ToolCall::Command { .. } => commands += 1,
                 ToolCall::TaskCreate { .. }
                 | ToolCall::TaskUpdate { .. }
                 | ToolCall::TodoWrite { .. } => tasks += 1,
@@ -5050,6 +5060,9 @@ pub(crate) fn group_summary(entries: &[&Entry]) -> String {
     }
     if tasks > 0 {
         parts.push(tr("updated the tasks").to_string());
+    }
+    if commands > 0 {
+        parts.push(trn(commands, "{n} command", "{n} commands"));
     }
     if let Some(short) = single_flux_tool {
         parts.push(trf("called flux:{0}", &[&short]));
@@ -6760,18 +6773,42 @@ mod tests {
             bash,
             read(6),
         ];
-        // A lone step (the last read) is its own item, not a group of one.
+        // The command and read after the answer share a group.
         assert_eq!(
             items(&entries, &|_| None),
             [
                 Item::Group { start: 0, end: 3 },
                 Item::Entry(3),
-                Item::Entry(4),
-                Item::Entry(5),
+                Item::Group { start: 4, end: 6 },
             ]
         );
         let shown: Vec<&Entry> = entries[..3].iter().collect();
         assert_eq!(group_summary(&shown), "Read 1 file");
+        let shown: Vec<&Entry> = entries[4..].iter().collect();
+        assert_eq!(group_summary(&shown), "Read 1 file · 1 command");
+    }
+
+    #[test]
+    fn groups_project_inspection_without_folding_shell_edits() {
+        for command in [
+            "ls -la",
+            "rg --files",
+            "cat 'two words'",
+            "sed -n '1,30p' a.rs",
+            "git --no-pager diff",
+        ] {
+            assert!(is_inspection_command(command), "{command}");
+        }
+        for command in [
+            "ls > files.txt",
+            "cat a.txt; touch b.txt",
+            "rg --pre=script text",
+            "sed -ni '1,30p' a.rs",
+            "git diff --output=changes.txt",
+            "git commit",
+        ] {
+            assert!(!is_inspection_command(command), "{command}");
+        }
     }
 
     #[test]

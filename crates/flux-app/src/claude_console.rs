@@ -93,6 +93,10 @@ actions!(
 #[action(namespace = claude_console, no_json)]
 pub struct AnswerOption(pub usize);
 
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = claude_console, no_json)]
+struct FilterAgent(Option<String>);
+
 /// The header, as the commit window's.
 const HEADER_HEIGHT: f32 = 46.;
 /// Rows are inset from the island's edges; the highlight is a rounded box inside.
@@ -1061,7 +1065,7 @@ impl ClaudeConsole {
             )
     }
 
-    /// Filter chips under the header: "All N · Gemini N · Claude N".
+    /// One filter below the header, with the current agent and session count.
     fn render_agent_filters(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let factories = crate::agent_registry::all_factories(cx);
         if factories.len() <= 1 {
@@ -1102,90 +1106,72 @@ impl ClaudeConsole {
             total += 1;
         }
 
-        let mut bar = div()
-            .id("agents-filter-bar")
-            .flex_none()
-            .w_full()
-            .min_w_0()
-            .px(px(ROW_INSET + 4.))
-            .pb(px(6.))
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(2.));
-
-        let all_active = self.agent_filter.is_none();
-        bar = bar.child(
-            div()
-                .id("agents-filter-all")
-                .flex_none()
-                .h(px(22.))
-                .px(px(6.))
-                .rounded(px(RADIUS_SM))
-                .cursor_pointer()
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .whitespace_nowrap()
-                .text_size(px(theme::TEXT_XS))
-                .when(all_active, |c| {
-                    c.bg(ui.list_selected)
-                        .text_color(ui.foreground)
-                        .font_weight(FontWeight::MEDIUM)
-                })
-                .when(!all_active, |c| {
-                    c.text_color(ui.text_muted).hover(move |s| s.bg(ui.hover))
-                })
-                .child(tr("All"))
-                .child(div().text_color(ui.dim).child(total.to_string()))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.agent_filter = None;
-                    cx.notify();
-                })),
+        let selected = factories
+            .iter()
+            .find(|factory| self.agent_filter.as_deref() == Some(factory.descriptor().id.as_str()));
+        let (glyph, name, count) = selected.map_or_else(
+            || {
+                (
+                    icon(IconName::Filter, ui.text_muted)
+                        .size(px(13.))
+                        .into_any_element(),
+                    tr("All agents").to_string(),
+                    total,
+                )
+            },
+            |factory| {
+                let desc = factory.descriptor();
+                (
+                    crate::icons::agent_brand_icon(desc, 13., ui).into_any_element(),
+                    desc.name.clone(),
+                    counts.get(desc.id.as_str()).copied().unwrap_or(0),
+                )
+            },
         );
 
-        for factory in factories {
-            let desc = factory.descriptor().clone();
-            let id = desc.id.as_str().to_string();
-            let count = counts.get(&id).copied().unwrap_or(0);
-            let active = self.agent_filter.as_deref() == Some(id.as_str());
-            let id_for_click = id.clone();
-            bar = bar.child(
-                div()
-                    .id(SharedString::from(format!("agents-filter-{id}")))
-                    .flex_none()
-                    .h(px(22.))
-                    .px(px(6.))
-                    .rounded(px(RADIUS_SM))
-                    .cursor_pointer()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .whitespace_nowrap()
-                    .text_size(px(theme::TEXT_XS))
-                    .when(active, |c| {
-                        c.bg(ui.list_selected)
-                            .text_color(ui.foreground)
-                            .font_weight(FontWeight::MEDIUM)
-                    })
-                    .when(!active, |c| {
-                        c.text_color(ui.text_muted).hover(move |s| s.bg(ui.hover))
-                    })
-                    .child(crate::icons::agent_brand_icon(&desc, 11., ui))
-                    .child(desc.name)
-                    .child(div().text_color(ui.dim).child(count.to_string()))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        if this.agent_filter.as_deref() == Some(id_for_click.as_str()) {
-                            this.agent_filter = None;
-                        } else {
-                            this.agent_filter = Some(id_for_click.clone());
-                        }
-                        cx.notify();
-                    })),
-            );
-        }
-
-        Some(bar.into_any_element())
+        Some(
+            div()
+                .flex()
+                .px(px(ROW_INSET + 4.))
+                .pb(px(6.))
+                .child(
+                    ui::text_button("agents-filter-menu", "", false, ui)
+                        .gap_1p5()
+                        .child(glyph)
+                        .child(name)
+                        .child(div().text_color(ui.dim).child(count.to_string()))
+                        .child(icon(IconName::ChevronDown, ui.text_muted).size(px(12.)))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                cx.stop_propagation();
+                                window.focus(&this.focus_handle);
+                                let menu = cx.new(|cx| {
+                                    let mut menu = ContextMenu::new(window, cx).entry_with_icon(
+                                        format!("{} · {total}", tr("All agents")),
+                                        IconName::Filter,
+                                        ui.text_muted,
+                                        FilterAgent(None),
+                                    );
+                                    for factory in &factories {
+                                        let desc = factory.descriptor();
+                                        let id = desc.id.as_str();
+                                        let count = counts.get(id).copied().unwrap_or(0);
+                                        menu = menu.entry_with_icon(
+                                            format!("{} · {count}", desc.name),
+                                            crate::icons::agent_icon_name(&desc.icon),
+                                            crate::icons::agent_brand_color(desc, ui),
+                                            FilterAgent(Some(id.to_string())),
+                                        );
+                                    }
+                                    menu
+                                });
+                                this.show_menu(menu, under(event.position), window, cx);
+                            }),
+                        ),
+                )
+                .into_any_element(),
+        )
     }
 
     /// Over the list while an enabled agent (or the filtered agent) is blocked: why, and Check
@@ -3006,6 +2992,10 @@ impl Render for ClaudeConsole {
             .on_action(cx.listener(Self::close_selected))
             .on_action(cx.listener(Self::archive_selected))
             .on_action(cx.listener(Self::show_menu_action))
+            .on_action(cx.listener(|this, action: &FilterAgent, _, cx| {
+                this.agent_filter = action.0.clone();
+                cx.notify();
+            }))
             .on_action(cx.listener(Self::focus_filter))
             .on_action(cx.listener(Self::leave))
             .on_action(cx.listener(Self::answer_option))

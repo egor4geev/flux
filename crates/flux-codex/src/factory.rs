@@ -26,6 +26,7 @@ use futures::executor::block_on;
 use serde_json::{Value, json};
 
 use crate::cli::{CodexCli, install_commands, proxy_env_pairs};
+use crate::diff::history_file_diffs;
 use crate::process::{AppServerProcess, ProcessEvent, RpcError, SpawnOptions, lock, safe_cwd};
 use crate::protocol::{
     AccountInfo, ThreadConfigParams, account_read_params, codex_default_efforts,
@@ -37,7 +38,7 @@ use crate::protocol::{
     thread_read_params, thread_resume_params, thread_start_params, thread_turns_list_params,
     thread_unsubscribe_params, turn_interrupt_params, turn_start_params, turn_steer_params,
 };
-use crate::translate::{CodexTranslator, RequestAction};
+use crate::translate::{CodexTranslator, RequestAction, history_turn_end};
 
 /// Stable agent identifier for ChatGPT via Codex CLI.
 pub const CHATGPT_AGENT_ID: &str = "chatgpt";
@@ -637,7 +638,7 @@ impl AgentFactory for CodexFactory {
             let meta = parse_thread_metadata(&read_val);
 
             // Page turns in ascending chronological order.
-            let mut turn_ids = Vec::new();
+            let mut turns = Vec::new();
             let mut turn_cursor: Option<String> = None;
             for _ in 0..MAX_HISTORY_PAGES {
                 let turns_val = process
@@ -648,8 +649,8 @@ impl AgentFactory for CodexFactory {
                     )?
                     .map_err(rpc_to_agent_error)?;
                 for turn in turns_val["data"].as_array().into_iter().flatten() {
-                    if let Some(tid) = turn["id"].as_str().filter(|s| !s.is_empty()) {
-                        turn_ids.push(tid.to_string());
+                    if turn["id"].as_str().is_some_and(|id| !id.is_empty()) {
+                        turns.push((turn.clone(), Vec::<Value>::new()));
                     }
                 }
                 turn_cursor = turns_val["nextCursor"]
@@ -672,30 +673,24 @@ impl AgentFactory for CodexFactory {
             session.info.available_modes = codex_default_modes();
             session.info.available_efforts = codex_default_efforts();
 
-            let mut translator = CodexTranslator::for_replay();
-            translator.set_cwd(session.info.cwd.clone());
-            translator.set_main_thread_id(session_id);
-
             // Page items for each turn in ascending order.
-            for turn_id in &turn_ids {
+            for (turn, items) in &mut turns {
+                let turn_id = turn["id"].as_str();
                 let mut item_cursor: Option<String> = None;
                 for _ in 0..MAX_HISTORY_PAGES {
-                    let items_val = process
+                    let mut items_val = process
                         .request_sync(
                             "thread/items/list",
-                            thread_items_list_params(
-                                session_id,
-                                Some(turn_id),
-                                item_cursor.as_deref(),
-                            ),
+                            thread_items_list_params(session_id, turn_id, item_cursor.as_deref()),
                             RPC_TIMEOUT,
                         )?
                         .map_err(rpc_to_agent_error)?;
-                    for row in items_val["data"].as_array().into_iter().flatten() {
-                        let item = row.get("item").unwrap_or(row);
-                        for ev in translator.translate_history_item(item) {
-                            session.apply_event(ev);
-                        }
+                    if let Value::Array(rows) = items_val["data"].take() {
+                        items.extend(rows.into_iter().map(|mut row| {
+                            row.as_object_mut()
+                                .and_then(|object| object.remove("item"))
+                                .unwrap_or(row)
+                        }));
                     }
                     item_cursor = items_val["nextCursor"]
                         .as_str()
@@ -707,6 +702,21 @@ impl AgentFactory for CodexFactory {
                 }
             }
 
+            let mut translator = CodexTranslator::for_replay(history_file_diffs(
+                turns.iter().rev().flat_map(|(_, items)| items.iter().rev()),
+            ));
+            translator.set_cwd(session.info.cwd.clone());
+            translator.set_main_thread_id(session_id);
+            for (turn, items) in turns {
+                for item in items {
+                    for ev in translator.translate_history_item(&item) {
+                        session.apply_event(ev);
+                    }
+                }
+                if let Some(event) = history_turn_end(&turn) {
+                    session.apply_event(event);
+                }
+            }
             session.finish_restore();
             Ok(session)
         })();
