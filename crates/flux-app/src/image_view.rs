@@ -1052,7 +1052,7 @@ fn pinch_zoom(scale: f32, delta: f32) -> f32 {
 }
 
 /// Where Save As… starts: the Downloads folder when present, else the user's home folder.
-fn default_save_directory() -> PathBuf {
+pub(crate) fn default_save_directory() -> PathBuf {
     let home = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)

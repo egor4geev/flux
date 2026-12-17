@@ -62,6 +62,9 @@ pub struct Settings {
     /// Settings → Updates (part 10.8): checking for new versions of Flux and their channel
     /// (`updates`).
     pub updates: UpdateSettings,
+    /// Settings → Memory (release 0.9.0): Flux's memory shown in every window's status bar
+    /// (`memory.status_bar`); off by default.
+    pub memory_in_status_bar: bool,
     /// The user's settings of language servers (part 10.5), by server name, as written in
     /// `settings.json` (`lsp`): `settings`, `initialization_options`, the command and its arguments
     /// over what the language plugin brings ([`crate::lsp_settings`]).
@@ -535,6 +538,7 @@ impl Default for Settings {
             editor: EditorSettings::default(),
             welcome: WelcomeSettings::default(),
             updates: UpdateSettings::default(),
+            memory_in_status_bar: false,
             lsp: serde_json::Map::new(),
             agents: AgentsSettings::default(),
             unknown: serde_json::Map::new(),
@@ -991,6 +995,18 @@ pub fn update_updates(cx: &mut App, change: impl FnOnce(&mut UpdateSettings)) {
     save(settings);
 }
 
+/// Settings → Memory: Flux's memory in the status bar (release 0.9.0).
+pub fn memory_in_status_bar(cx: &App) -> bool {
+    cx.try_global::<Settings>()
+        .is_some_and(|settings| settings.memory_in_status_bar)
+}
+
+pub fn set_memory_in_status_bar(on: bool, cx: &mut App) {
+    let settings = cx.default_global::<Settings>();
+    settings.memory_in_status_bar = on;
+    save(settings);
+}
+
 /// Multi-agent settings (`agents`).
 pub fn agents(cx: &App) -> AgentsSettings {
     cx.try_global::<Settings>()
@@ -1259,6 +1275,9 @@ fn parse_value(value: &Value) -> Settings {
                 .and_then(flux_update::Channel::from_key)
                 .unwrap_or(defaults.updates.channel),
         },
+        memory_in_status_bar: value["memory"]["status_bar"]
+            .as_bool()
+            .unwrap_or(defaults.memory_in_status_bar),
         lsp: value["lsp"].as_object().cloned().unwrap_or_default(),
         agents: parse_agents(&value["agents"], &value["claude"]),
         ..defaults
@@ -1745,6 +1764,7 @@ fn known_json(settings: &Settings) -> Value {
             "check_automatically": settings.updates.check_automatically,
             "channel": settings.updates.channel.key(),
         },
+        "memory": { "status_bar": settings.memory_in_status_bar },
         "lsp": settings.lsp,
     })
 }
@@ -1857,6 +1877,7 @@ mod tests {
                 check_automatically: false,
                 channel: flux_update::Channel::Beta,
             },
+            memory_in_status_bar: true,
             lsp: serde_json::Map::from_iter([(
                 "rust-analyzer".to_string(),
                 json!({ "settings": { "rust-analyzer": { "check": { "command": "clippy" } } } }),

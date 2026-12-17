@@ -36,6 +36,7 @@ pub mod install;
 pub mod locales;
 pub mod log;
 pub mod manifest;
+pub mod memory;
 pub mod paths;
 pub mod registry;
 pub mod runtime;

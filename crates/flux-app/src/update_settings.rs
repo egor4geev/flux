@@ -237,8 +237,8 @@ pub fn channel_color(channel: Channel, ui: UiColors) -> gpui::Hsla {
     }
 }
 
-/// A row with a title, a line of detail under it, and a switch on the right.
-fn switch_row(
+/// A row with a title, a line of detail under it, and a switch on the right (Updates, Memory).
+pub(crate) fn switch_row(
     id: &'static str,
     title: &'static str,
     detail: &'static str,
@@ -277,7 +277,8 @@ fn switch_row(
         ))
 }
 
-fn card(ui: UiColors) -> Div {
+/// A group of rows in a quiet border (Updates, Memory).
+pub(crate) fn card(ui: UiColors) -> Div {
     div()
         .flex()
         .flex_col()

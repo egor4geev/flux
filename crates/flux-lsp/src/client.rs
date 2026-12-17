@@ -372,6 +372,12 @@ impl LanguageServer {
         &self.shared.name
     }
 
+    /// The server's process id while it runs (the memory report).
+    pub fn pid(&self) -> Option<u32> {
+        let child = self.shared.child.lock().unwrap_or_else(|e| e.into_inner());
+        child.as_ref().map(Child::id)
+    }
+
     /// After [`ServerEvent::Initialized`].
     pub fn capabilities(&self) -> Option<Arc<ServerCapabilities>> {
         self.shared.state().capabilities.clone()

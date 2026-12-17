@@ -730,6 +730,13 @@ impl ClaudeSession {
         &self.factory.descriptor().id
     }
 
+    /// The agent's process id while the session runs one (the memory report).
+    pub fn pid(&self) -> Option<u32> {
+        self.connection
+            .as_ref()
+            .and_then(|connection| connection.pid())
+    }
+
     /// The agent's remembered default model for drafts when Settings → Agents leaves the model
     /// on default.
     pub fn default_model(&self) -> Option<&str> {

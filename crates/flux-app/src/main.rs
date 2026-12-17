@@ -86,6 +86,9 @@ mod lsp_status;
 mod lsp_watch;
 mod markdown;
 mod markdown_preview;
+mod memory_report;
+mod memory_settings;
+mod memory_status;
 mod merge_view;
 mod motion;
 mod navigation;
@@ -352,6 +355,7 @@ fn main() {
         app_log::init(cx);
         welcome::init(cx);
         updates::init(cx);
+        memory_status::init(cx);
         update_notes::init(cx);
 
         // The project of the command line, or the projects open when Flux quit (part 10.1);

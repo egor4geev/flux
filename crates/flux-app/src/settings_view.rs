@@ -23,6 +23,8 @@
 //!   developer, the source code; Report a Bug… and Copy — the facts for a report, as JetBrains' Copy
 //!   and Close (part 10.6, [`crate::feedback`]). «About Flux» in the app menu ([`About`]) opens
 //!   Settings on this section.
+//! - Memory (release 0.9.0), after About: the memory report and the status bar's memory
+//!   ([`crate::memory_settings`]); Help → Memory Report opens Settings on it.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -49,6 +51,7 @@ use crate::i18n::{tr, trf};
 use crate::icons::{self, IconName, file_icon, icon};
 use crate::input::{InputEvent, TextInput};
 use crate::lsp::LspStore;
+use crate::memory_settings::{MemorySettingsPage, ShowMemoryReport};
 use crate::motion::{self, TransitionExt};
 use crate::notification_center::{self, Display};
 use crate::plugin_manager::{PluginManager, PluginManagerEvent};
@@ -101,7 +104,8 @@ pub fn init(cx: &mut App) {
     );
     // Open Settings switch to About themselves (they have focus); otherwise the action reaches the
     // app, and the active window opens them on About.
-    cx.on_action(about);
+    cx.on_action(|_: &About, cx| open_in_active_window(Section::About, cx));
+    cx.on_action(|_: &ShowMemoryReport, cx| open_in_active_window(Section::Memory, cx));
 }
 
 /// A section of Settings, listed on the left.
@@ -129,6 +133,8 @@ pub enum Section {
     /// Claude Code: the chat and the CLI.
     Claude,
     About,
+    /// The memory report (release 0.9.0), after About.
+    Memory,
 }
 
 impl Section {
@@ -167,6 +173,7 @@ impl Section {
             Section::Plugins | Section::Plugin(_) => tr("Plugins"),
             Section::Claude => tr("Agents"),
             Section::About => tr("About"),
+            Section::Memory => tr("Memory"),
         }
     }
 
@@ -184,6 +191,7 @@ impl Section {
             Section::Plugins | Section::Plugin(_) => IconName::Puzzle,
             Section::Claude => IconName::Agents,
             Section::About => IconName::Info,
+            Section::Memory => IconName::Gauge,
         }
     }
 
@@ -215,6 +223,7 @@ impl Section {
             Section::Plugin(id) => format!("plugin-{id}").into(),
             Section::Claude => "claude".into(),
             Section::About => "about".into(),
+            Section::Memory => "memory".into(),
         }
     }
 }
@@ -301,14 +310,16 @@ fn scenario_section() -> Option<Section> {
         "version-control" => Section::VersionControl,
         "claude" | "agents" => Section::Claude,
         "about" => Section::About,
+        "memory" => Section::Memory,
         other => Section::Plugin(other.strip_prefix("plugin:")?.to_string().into()),
     })
 }
 
-/// «About Flux» with Settings closed (or without focus in them): the active window opens them on
-/// About — or the first window, when none is active (all of them minimized). The action arrives
-/// while that window is being updated, so the window is updated after.
-fn about(_: &About, cx: &mut App) {
+/// «About Flux» (or Help → Memory Report) with Settings closed (or without focus in them): the
+/// active window opens them on the section — or the first window, when none is active (all of them
+/// minimized). The action arrives while that window is being updated, so the window is updated
+/// after.
+fn open_in_active_window(section: Section, cx: &mut App) {
     let window = cx
         .active_window()
         .into_iter()
@@ -320,7 +331,7 @@ fn about(_: &About, cx: &mut App) {
     cx.defer(move |cx| {
         window
             .update(cx, |workspace, window, cx| {
-                open(workspace, Section::About, window, cx)
+                open(workspace, section, window, cx)
             })
             .ok();
     });
@@ -352,6 +363,8 @@ pub struct SettingsView {
     editor: Option<Entity<EditorSettingsPage>>,
     /// Settings → Updates (part 10.8), made when first shown.
     updates: Option<Entity<UpdatesSettingsPage>>,
+    /// Settings → Memory (release 0.9.0), made when first shown; it refreshes only while shown.
+    memory: Option<Entity<MemorySettingsPage>>,
     servers: Vec<ServerRow>,
     /// Operations in progress or failed, by server name.
     jobs: HashMap<String, Job>,
@@ -529,6 +542,7 @@ impl SettingsView {
             appearance: None,
             editor: None,
             updates: None,
+            memory: None,
             servers,
             jobs: HashMap::new(),
             user_servers: settings::lsp(cx),
@@ -906,6 +920,12 @@ impl SettingsView {
         if section == Section::Claude {
             self.selected_agent = None;
         }
+        // The memory report refreshes only while it shows.
+        if section != Section::Memory
+            && let Some(page) = &self.memory
+        {
+            page.update(cx, |page, cx| page.set_shown(false, cx));
+        }
         match &section {
             Section::Plugins => {
                 let manager = self.manager(window, cx);
@@ -965,6 +985,16 @@ impl SettingsView {
                     window.focus(&self.focus_handle);
                 }
             }
+            Section::Memory => {
+                let page = self
+                    .memory
+                    .get_or_insert_with(|| cx.new(|cx| MemorySettingsPage::new(window, cx)))
+                    .clone();
+                page.update(cx, |page, cx| page.set_shown(true, cx));
+                if !self.focus_handle.is_focused(window) {
+                    window.focus(&self.focus_handle);
+                }
+            }
             _ => {
                 // The focus leaves a field of the page that goes away (Esc must still close).
                 if !self.focus_handle.is_focused(window) {
@@ -984,6 +1014,9 @@ impl SettingsView {
             && let Some(page) = self.plugin_pages.get(id)
         {
             page.update(cx, |page, cx| page.set_in_sight(false, cx));
+        }
+        if let Some(page) = &self.memory {
+            page.update(cx, |page, cx| page.set_shown(false, cx));
         }
     }
 
@@ -1045,6 +1078,9 @@ impl SettingsView {
                 Some(first_plugin + index)
             })
             .or_else(|| (self.section == Section::About).then(|| first_plugin + plugin_pages.len()))
+            .or_else(|| {
+                (self.section == Section::Memory).then(|| first_plugin + plugin_pages.len() + 1)
+            })
     }
 
     /// The list of sections on the left; the open one is highlighted. The plugins' pages are
@@ -1164,6 +1200,7 @@ impl SettingsView {
             }),
         );
         rows.push(row(Section::About, tr("About").into(), false, None, cx).into_any_element());
+        rows.push(row(Section::Memory, tr("Memory").into(), false, None, cx).into_any_element());
         // The selection's backdrop, under the rows: it glides to the row chosen (`motion::SMOOTH`).
         let highlight = selected.map(|index| {
             let top = SIDEBAR_PADDING + index as f32 * (SIDEBAR_ROW_HEIGHT + SIDEBAR_ROW_GAP);
@@ -3431,6 +3468,10 @@ impl Render for SettingsView {
                 None => div().into_any_element(),
             }),
             Section::About => Some(self.render_about(cx).into_any_element()),
+            Section::Memory => Some(match &self.memory {
+                Some(page) => page.clone().into_any_element(),
+                None => div().into_any_element(),
+            }),
         };
         // A page coming in fades in rising a little, once: keyed by the section, so the page shown
         // doesn't play it again when it redraws.
@@ -3471,6 +3512,9 @@ impl Render for SettingsView {
             .on_action(
                 cx.listener(|this, _: &About, window, cx| this.select(Section::About, window, cx)),
             )
+            .on_action(cx.listener(|this, _: &ShowMemoryReport, window, cx| {
+                this.select(Section::Memory, window, cx)
+            }))
             .w(px(width))
             .h(px(height))
             .flex()

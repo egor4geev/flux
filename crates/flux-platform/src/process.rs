@@ -244,8 +244,8 @@ pub struct ProcessEntry {
     pub name: String,
 }
 
-/// The processes running now, in the system's order (Windows: a Toolhelp32 snapshot). Unix systems
-/// ask about one process at a time instead (libproc, `/proc`).
+/// The processes running now, in the system's order (Windows: a Toolhelp32 snapshot; macOS:
+/// libproc, a call per process — the processes of other users it can't read are left out).
 #[cfg(windows)]
 pub fn list() -> Vec<ProcessEntry> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
@@ -277,6 +277,74 @@ pub fn list() -> Vec<ProcessEntry> {
         CloseHandle(snapshot);
     }
     list
+}
+
+/// The processes running now (see the Windows version).
+#[cfg(target_os = "macos")]
+pub fn list() -> Vec<ProcessEntry> {
+    all_pids()
+        .into_iter()
+        .filter_map(|pid| {
+            let info = bsd_info(pid)?;
+            let name = &info.pbi_name;
+            let name: &[libc::c_char] = if name[0] != 0 { name } else { &info.pbi_comm };
+            let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+            let bytes: Vec<u8> = name[..len].iter().map(|&c| c as u8).collect();
+            Some(ProcessEntry {
+                pid,
+                parent: info.pbi_ppid,
+                name: String::from_utf8_lossy(&bytes).into_owned(),
+            })
+        })
+        .collect()
+}
+
+/// When a process started, in microseconds since 1970: a child starts after its parent, which
+/// tells a real parent from a newer process with a reused id.
+#[cfg(target_os = "macos")]
+pub fn started(pid: u32) -> Option<u64> {
+    let info = bsd_info(pid)?;
+    Some(info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
+}
+
+#[cfg(target_os = "macos")]
+fn all_pids() -> Vec<u32> {
+    use std::mem::size_of;
+    // SAFETY: a null buffer asks for the count; the second call fills at most the buffer.
+    unsafe {
+        let count = libc::proc_listallpids(std::ptr::null_mut(), 0);
+        if count <= 0 {
+            return Vec::new();
+        }
+        let mut pids: Vec<libc::pid_t> = vec![0; count as usize + 64];
+        let bytes = (pids.len() * size_of::<libc::pid_t>()) as libc::c_int;
+        let filled = libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes);
+        pids.truncate(filled.max(0) as usize);
+        pids.into_iter()
+            .filter_map(|pid| u32::try_from(pid).ok())
+            .filter(|&pid| pid != 0)
+            .collect()
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn bsd_info(pid: u32) -> Option<libc::proc_bsdinfo> {
+    use std::mem::{MaybeUninit, size_of};
+    let pid = libc::pid_t::try_from(pid).ok()?;
+    let mut info = MaybeUninit::<libc::proc_bsdinfo>::zeroed();
+    let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    // SAFETY: the kernel writes at most `size` bytes into `info`.
+    let written = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            info.as_mut_ptr().cast(),
+            size,
+        )
+    };
+    // SAFETY: the whole struct was written.
+    (written == size).then(|| unsafe { info.assume_init() })
 }
 
 /// When a process started, in Windows' ticks (100 ns since 1601): a child starts after its parent,
@@ -478,6 +546,26 @@ mod tests {
         assert_eq!(found, [20, 30, 40]);
         // A parent whose start can't be read leads nowhere.
         assert!(descendants(&list, 10, |_| None).is_empty());
+    }
+
+    /// The list has this process under its parent, and the test's own child is its descendant.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_list_has_this_process_and_its_child() {
+        let mut child = Command::new("/bin/sleep").arg("5").spawn().unwrap();
+        let list = list();
+        let own = std::process::id();
+        let me = list
+            .iter()
+            .find(|entry| entry.pid == own)
+            .expect("this process");
+        assert_ne!(me.parent, 0);
+        let found = descendants(&list, own, started);
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(found.contains(&child.id()), "{found:?}");
+        let sleep = list.iter().find(|entry| entry.pid == child.id()).unwrap();
+        assert_eq!(sleep.name, "sleep");
     }
 
     #[cfg(windows)]

@@ -3,9 +3,9 @@
 //! Services, hiding, and Quit, the Window menu (part 10.1): Minimize, Zoom, the next and the
 //! previous Flux window, Bring All to Front, and — added by macOS — the list of the windows, and the
 //! Help menu: the welcome guide, the keys to remember and What's New (part 10.7), reporting a bug,
-//! an idea or a question on GitHub, and the log (part 10.6) — with the search field macOS adds to
-//! it. The items dispatch the same actions as their keys; macOS shows the shortcuts from the
-//! keymap.
+//! an idea or a question on GitHub, the log (part 10.6) and the memory report (release 0.9.0) —
+//! with the search field macOS adds to it. The items dispatch the same actions as their keys; macOS
+//! shows the shortcuts from the keymap.
 //!
 //! The menu's titles are in the interface language: when it changes while Flux runs (Settings →
 //! Appearance → Language), the menu is built anew ([`rebuild`]).
@@ -16,7 +16,7 @@ use crate::context_menu::ContextMenu;
 use crate::i18n::tr;
 use crate::keymap::KeyOs;
 use crate::workspace::Workspace;
-use crate::{app_log, feedback, settings_view, updates, welcome, workspace};
+use crate::{app_log, feedback, memory_settings, settings_view, updates, welcome, workspace};
 
 actions!(flux, [Hide, HideOthers, ShowAll]);
 
@@ -160,6 +160,7 @@ pub fn menus(os: KeyOs) -> Vec<Menu> {
                 } else {
                     MenuItem::action(tr("Show Log in Explorer"), app_log::ShowLog)
                 },
+                MenuItem::action(tr("Memory Report"), memory_settings::ShowMemoryReport),
             ],
         },
     ]

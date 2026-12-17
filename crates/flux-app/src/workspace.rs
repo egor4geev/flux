@@ -7224,6 +7224,8 @@ impl Render for Workspace {
                     }))
                     // A voice message playing anywhere in Flux (FluxGram part 4): who, ⏸.
                     .children(crate::now_playing::status_item(cx))
+                    // Flux's memory, when Settings → Memory turns it on (release 0.9.0).
+                    .children(crate::memory_status::status_item(cx))
                     // An update of Flux on its way (part 10.8): the download, a restart to finish.
                     .children(crate::updates::status_item(cx).map(|update| {
                         crate::motion::Appear::fade()

@@ -23,7 +23,9 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use flux_core::{ChangeSet, Rope};
-use tree_sitter::{InputEdit, ParseOptions, ParseState, Parser, Point, Tree};
+use tree_sitter::{InputEdit, ParseOptions, ParseState, Point, Tree};
+
+use crate::stores::{GrammarParser, StoreKind};
 
 use crate::edit::input_edits;
 use crate::highlight::{self, HighlightMaps, HighlightSpan};
@@ -66,9 +68,9 @@ pub struct Syntax {
     version: u64,
     job: Option<InFlight>,
     /// The parser kept between jobs, so memory isn't reallocated for each one.
-    parser: Option<Parser>,
+    parser: Option<GrammarParser>,
     /// The same for the embedded documents.
-    layer_parser: Option<Parser>,
+    layer_parser: Option<GrammarParser>,
 }
 
 /// The job handed out to the application.
@@ -158,6 +160,16 @@ impl Syntax {
     /// The current tree; after edits with no re-parse, it is the edited, stale one.
     pub fn tree(&self) -> Option<&Tree> {
         self.tree.as_ref()
+    }
+
+    /// The nodes of the trees it keeps: the document's and its layers' (the memory report). Each
+    /// tree knows its count: no walk.
+    pub fn node_count(&self) -> usize {
+        self.tree
+            .iter()
+            .chain(self.layers.iter().filter_map(|layer| layer.tree.as_ref()))
+            .map(|tree| tree.root_node().descendant_count())
+            .sum()
     }
 
     /// Whether a job is in progress (handed out and neither finished nor abandoned).
@@ -416,7 +428,7 @@ pub struct ParseJob {
     /// The edited tree for incremental parsing.
     old_tree: Option<Tree>,
     /// A parser carrying the state of an interrupted parse, if there was one.
-    parser: Option<Parser>,
+    parser: Option<GrammarParser>,
     newlines: Option<usize>,
     token: Arc<()>,
     version: u64,
@@ -431,8 +443,8 @@ pub struct ParseResult {
     tree: Option<Tree>,
     layers: Vec<Layer>,
     /// None when no parser could be made (the grammar didn't load).
-    parser: Option<Parser>,
-    layer_parser: Option<Parser>,
+    parser: Option<GrammarParser>,
+    layer_parser: Option<GrammarParser>,
     /// The number of `\n` in the snapshot text.
     newlines: usize,
     token: Arc<()>,
@@ -569,11 +581,15 @@ impl ParseJob {
 }
 
 /// A parser of the language; one of a WebAssembly grammar gets a store of its own.
-fn new_parser(language: &Language) -> Option<Parser> {
+fn new_parser(language: &Language) -> Option<GrammarParser> {
     let grammar = language.grammar()?;
-    let mut parser = Parser::new();
+    let mut parser = GrammarParser::default();
     if language.is_wasm() {
-        parser.set_wasm_store(crate::wasm::new_store().ok()?).ok()?;
+        let store = crate::wasm::new_store().ok()?;
+        if !parser.set_store(store, StoreKind::Document) {
+            return None;
+        }
+        parser.loaded(language.name());
     }
     parser.set_language(grammar).ok()?;
     Some(parser)
@@ -605,6 +621,44 @@ mod tests {
         assert_eq!(root.kind(), "source_file");
         assert!(!root.has_error());
         assert_eq!(syntax.newlines, Some(1));
+    }
+
+    /// A parser's WebAssembly store is counted while the parser lives — in a job on another thread
+    /// too — and no more once it is gone; a grammar built into Flux needs none.
+    #[test]
+    fn stores_are_counted_while_their_parsers_live() {
+        crate::standard::register();
+        let rust = language_by_name("rust").unwrap();
+        assert!(!rust.is_wasm());
+        assert!(new_parser(&rust).is_some_and(|parser| parser.store_kind().is_none()));
+        // Other tests make and drop stores meanwhile: only this one's language is counted.
+        let counted = || {
+            crate::grammar_stores()
+                .into_iter()
+                .filter(|store| store.languages == ["stores-test"])
+                .count()
+        };
+        let mut parser = GrammarParser::default();
+        assert!(parser.set_store(crate::wasm::new_store().unwrap(), StoreKind::Layers));
+        assert_eq!(parser.store_kind(), Some(StoreKind::Layers));
+        parser.loaded("stores-test");
+        parser.loaded("stores-test");
+        assert_eq!(counted(), 1);
+        let parser = std::thread::spawn(move || parser).join().unwrap();
+        assert_eq!(counted(), 1);
+        drop(parser);
+        assert_eq!(counted(), 0);
+    }
+
+    #[test]
+    fn the_tree_knows_its_nodes() {
+        crate::standard::register();
+        let text = Rope::from_str("fn main() { let x = 1; }\n");
+        let mut syntax = Syntax::new(language_by_name("rust").unwrap());
+        assert_eq!(syntax.node_count(), 0);
+        let job = syntax.parse_job(&text).unwrap();
+        assert!(syntax.finish(job.run()));
+        assert!(syntax.node_count() > 10, "{}", syntax.node_count());
     }
 
     #[test]

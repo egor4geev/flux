@@ -53,6 +53,10 @@
 //!     (negative — left);
 //!   - `mark:name` — a line `MARK name` in the output and in the frame log (`FLUX_SCENARIO_FRAMES`):
 //!     the phases of a measurement (idle, scrolling) split the log.
+//!   - `memory-report:<path>` — the memory report's text ([`crate::memory_report`]) written to
+//!     the file, and next to it `<path>.regions`: the process's memory regions summed by tag (macOS),
+//!     to check the report against `footprint` and `vmmap` taken at the same moment. A line
+//!     `MEMORY-REPORT <path> <ms>` once it is written.
 //!   - `hub:<call>` — a call of Claude for remote work (API 0.6, [`crate::claude_hub`]) as a plugin
 //!     makes it; the reply is printed as `HUB <call> <reply>` (one that takes a while — the limits'
 //!     probe, a rollback, a new session's window — when it comes): `hub:sessions`,
@@ -659,6 +663,9 @@ fn run_step(step: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration 
         println!("MARK {name}");
         frame_log(&format!("MARK {name}"));
         return STEP_PAUSE;
+    }
+    if let Some(path) = step.strip_prefix("memory-report:") {
+        return memory_report_step(path, cx);
     }
     if step == "app-terminate" {
         request_terminate();
@@ -1607,6 +1614,53 @@ fn flows_step(cmd: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration
         }
         other => println!("FLOWS unknown:{other}"),
     }
+    STEP_PAUSE
+}
+
+/// `memory-report:<path>`: the report built as the UI builds it, written in the background.
+fn memory_report_step(path: &str, cx: &mut AsyncApp) -> Duration {
+    let path = std::path::PathBuf::from(path);
+    let started = std::time::Instant::now();
+    let Ok(report) = cx.update(crate::memory_report::report) else {
+        println!("MEMORY-REPORT {} no app", path.display());
+        return STEP_PAUSE;
+    };
+    cx.background_executor()
+        .spawn(async move {
+            let report = report.await;
+            let mut written = std::fs::write(&path, report.to_text()).is_ok();
+            #[cfg(target_os = "macos")]
+            {
+                let regions: Vec<String> = flux_platform::memory::regions_by_tag()
+                    .iter()
+                    .map(|total| {
+                        format!(
+                            "tag {:3} share {} external {} cache {} libs {} volatile {} \
+                             regions {:5} dirty {:10} swapped {:10}",
+                            total.tag,
+                            total.share_mode,
+                            u8::from(total.external),
+                            u8::from(total.shared_cache),
+                            u8::from(total.shared_region),
+                            u8::from(total.reclaimable),
+                            total.regions,
+                            total.dirty,
+                            total.swapped
+                        )
+                    })
+                    .collect();
+                let mut regions_path = path.clone().into_os_string();
+                regions_path.push(".regions");
+                written &= std::fs::write(regions_path, regions.join("\n")).is_ok();
+            }
+            println!(
+                "MEMORY-REPORT {} {} ms{}",
+                path.display(),
+                started.elapsed().as_millis(),
+                if written { "" } else { " (not written)" }
+            );
+        })
+        .detach();
     STEP_PAUSE
 }
 

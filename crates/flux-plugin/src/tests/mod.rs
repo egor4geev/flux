@@ -409,6 +409,30 @@ fn running_out_of_memory_stops_the_plugin() {
     assert_eq!(error, "ran out of memory (512 MB)");
 }
 
+/// A running plugin is in the memory report's registry with its linear memory and code, and
+/// leaves it when it stops.
+#[test]
+fn a_running_plugin_reports_its_memory() {
+    let Some(entry) = probe("test.memory-report", "none") else {
+        return;
+    };
+    let mut probe = start(entry, None, Map::new());
+    assert_eq!(probe.run("hello"), "hello");
+    let listed = || {
+        crate::memory::snapshot()
+            .into_iter()
+            .filter(|store| &*store.id == "test.memory-report")
+            .collect::<Vec<_>>()
+    };
+    let stores = listed();
+    assert_eq!(stores.len(), 1, "{stores:?}");
+    assert!(stores[0].memory >= 64 << 10, "{stores:?}");
+    assert_eq!(stores[0].peak, stores[0].memory);
+    assert!(stores[0].code > 0, "{stores:?}");
+    assert!(probe.instance.stop_and_wait(Duration::from_secs(5)));
+    assert!(listed().is_empty());
+}
+
 #[test]
 fn searches_the_project_it_may_read() {
     let project = temp_dir("search-project");

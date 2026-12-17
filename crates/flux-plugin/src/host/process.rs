@@ -71,6 +71,18 @@ struct Started {
 }
 
 impl Processes {
+    /// The pids of the programs running now, read whenever the memory report asks.
+    pub(crate) fn pids(&self) -> crate::memory::Pids {
+        let running = self.running.clone();
+        Box::new(move || {
+            let running = running.lock().unwrap_or_else(|e| e.into_inner());
+            running
+                .values()
+                .filter_map(|started| u32::try_from(started.group).ok())
+                .collect()
+        })
+    }
+
     /// Reads the login shell's environment in the background, so that the plugin's first program
     /// doesn't wait for it.
     pub(crate) fn prepare_environment(&self) {

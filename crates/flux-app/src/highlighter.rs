@@ -88,6 +88,12 @@ impl Highlighter {
         }
     }
 
+    /// The language of the tree and its nodes (the memory report); `None` without a syntax.
+    pub fn tree_facts(&self) -> Option<(String, usize)> {
+        let syntax = self.syntax.as_ref()?;
+        Some((syntax.language().name().to_string(), syntax.node_count()))
+    }
+
     /// The label for the status bar.
     pub fn status(&self) -> String {
         match (&self.language, &self.syntax) {

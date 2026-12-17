@@ -53,6 +53,7 @@ mod lsp;
 mod lsp_settings;
 mod lsp_status;
 mod markdown_preview;
+mod memory_report;
 mod menu;
 mod messages;
 mod motion;
@@ -189,6 +190,7 @@ pub(super) const STRINGS: &[&[(&str, &str)]] = &[
     project_popup::STRINGS,
     command_usage::STRINGS,
     markdown_preview::STRINGS,
+    memory_report::STRINGS,
     search_files::STRINGS,
     soft_wrap::STRINGS,
     scrollbar::STRINGS,
@@ -274,6 +276,7 @@ pub(super) const PLURALS: &[&[(&str, [&str; 3])]] = &[
     project_popup::PLURALS,
     command_usage::PLURALS,
     markdown_preview::PLURALS,
+    memory_report::PLURALS,
     search_files::PLURALS,
     soft_wrap::PLURALS,
     scrollbar::PLURALS,

@@ -15,7 +15,7 @@
 //! - grammars are compiled into Flux (JavaScript, TypeScript) or WebAssembly modules of plugins,
 //!   run by tree-sitter on wasmtime (`wasm`): never on the UI thread, each parse on a thread of its
 //!   own ([`ParseJob::spawn`]), under a watchdog; [`set_wasm_cache_dir`] keeps compiled grammars on
-//!   disk.
+//!   disk; [`grammar_stores`] lists the parsers' WebAssembly stores (the memory report).
 //!
 //! Positions are characters on the outside (as everywhere in flux) and UTF-8 bytes and tree-sitter
 //! points on the inside.
@@ -28,6 +28,7 @@ mod language;
 #[cfg(feature = "standard-languages")]
 #[doc(hidden)]
 pub mod standard;
+mod stores;
 mod syntax;
 mod text;
 mod wasm;
@@ -39,6 +40,7 @@ pub use language::{
     generation, injected_language, language_by_name, language_for_path, languages, register,
     unregister,
 };
+pub use stores::{GrammarStore, STORE_ESTIMATE, StoreKind, grammar_stores};
 pub use syntax::{Injection, ParseJob, ParseResult, Syntax};
 pub use tree_sitter;
 pub use wasm::{PARSE_LIMIT, set_wasm_cache_dir};

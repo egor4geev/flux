@@ -30,11 +30,11 @@ use std::time::Instant;
 
 use flux_core::Rope;
 use tree_sitter::{
-    InputEdit, Node, ParseOptions, ParseState, Parser, Point, Query, QueryCursor,
-    StreamingIterator, Tree,
+    InputEdit, Node, ParseOptions, ParseState, Point, Query, QueryCursor, StreamingIterator, Tree,
 };
 
 use crate::language::{Language, injected_language};
+use crate::stores::{GrammarParser, StoreKind};
 use crate::text::{byte_chunks, chunk_from};
 
 /// How deep injections nest: a document's own are depth 1, those inside them 2, and so on.
@@ -275,7 +275,7 @@ pub(crate) struct Injector {
     /// The document's own injections are found.
     started: bool,
     /// The parser of the layers, kept between jobs.
-    parser: Option<Parser>,
+    parser: Option<GrammarParser>,
     /// It has a store for WebAssembly grammars.
     wasm_store: bool,
 }
@@ -310,7 +310,7 @@ impl Injector {
     pub(crate) fn new(
         old: Vec<Layer>,
         edited: Option<Vec<Range<usize>>>,
-        parser: Option<Parser>,
+        parser: Option<GrammarParser>,
     ) -> Self {
         Self {
             old,
@@ -333,7 +333,7 @@ impl Injector {
     }
 
     /// The new layers and the parser, once [`Injector::run`] has finished.
-    pub(crate) fn into_parts(self) -> (Vec<Layer>, Option<Parser>) {
+    pub(crate) fn into_parts(self) -> (Vec<Layer>, Option<GrammarParser>) {
         (self.new, self.parser)
     }
 
@@ -393,22 +393,21 @@ impl Injector {
         let old_tree = self.state[index]
             .origin
             .and_then(|origin| self.old[origin].tree.as_ref());
-        let parser = self.parser.get_or_insert_with(Parser::new);
+        let parser = self.parser.get_or_insert_with(GrammarParser::default);
         let mut tree = None;
         let mut timed_out = false;
         let ready = !ranges.is_empty()
             && (!language.is_wasm()
                 || self.wasm_store
                 || crate::wasm::new_store()
-                    .ok()
-                    .and_then(|store| parser.set_wasm_store(store).ok())
-                    .is_some())
+                    .is_ok_and(|store| parser.set_store(store, StoreKind::Layers)))
             && language
                 .grammar()
                 .is_some_and(|grammar| parser.set_language(grammar).is_ok())
             && parser.set_included_ranges(&ranges).is_ok();
         if language.is_wasm() && ready {
             self.wasm_store = true;
+            parser.loaded(language.name());
         }
         if ready {
             // Compiled here, off the UI thread, for the highlighting and the layers inside.

@@ -34,7 +34,7 @@ use std::time::{Duration, Instant};
 use futures::channel::mpsc::UnboundedSender;
 use serde_json::{Map, Value};
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
-use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap, UpdateDeadline};
+use wasmtime::{Config, Engine, Store, StoreLimitsBuilder, Trap, UpdateDeadline};
 use wasmtime_wasi::{FsPerms, WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use crate::api::agent::SessionSpec;
@@ -712,7 +712,10 @@ fn millis(duration: Duration) -> String {
 pub(crate) struct State {
     wasi: WasiCtx,
     table: ResourceTable,
-    limits: StoreLimits,
+    /// The limits, counting the memory for the report.
+    limits: crate::memory::CountingLimits,
+    /// The store in the memory report's registry; leaves with the store.
+    _memory: crate::memory::Registration,
     /// The clock of the call in progress.
     clock: CallClock,
     pub(crate) host: HostState,
@@ -1085,6 +1088,7 @@ impl Runner {
         };
         let store = new_store(
             &runner_config,
+            component.as_ref().map_or(0, code_size),
             config.project_root,
             config.settings,
             &stdout,
@@ -1254,6 +1258,7 @@ impl Runner {
         self.deactivate();
         self.store = new_store(
             &self.config,
+            self.component.as_ref().map_or(0, code_size),
             root,
             settings,
             &self.stdout,
@@ -1283,6 +1288,7 @@ impl Runner {
 /// (the API makes requests and runs programs, as the permissions say).
 fn new_store(
     config: &RunnerConfig,
+    code: usize,
     root: Option<PathBuf>,
     settings: Map<String, Value>,
     stdout: &LogStream,
@@ -1381,10 +1387,23 @@ fn new_store(
     if !config.entry.manifest.permissions.processes.is_empty() {
         host.processes.prepare_environment();
     }
+    let usage = Arc::new(crate::memory::Usage::default());
+    let registration = crate::memory::Registration::new(
+        id.into(),
+        config.entry.manifest.name.clone(),
+        config.role,
+        code,
+        usage.clone(),
+        host.processes.pids(),
+    );
     let state = State {
         wasi: wasi.build(),
         table: ResourceTable::new(),
-        limits: StoreLimitsBuilder::new().memory_size(MEMORY_LIMIT).build(),
+        limits: crate::memory::CountingLimits::new(
+            StoreLimitsBuilder::new().memory_size(MEMORY_LIMIT).build(),
+            usage,
+        ),
+        _memory: registration,
         clock: CallClock::new(id),
         host,
     };
@@ -1405,6 +1424,12 @@ fn new_store(
         })
     });
     Ok(store)
+}
+
+/// The bytes of the component's compiled code in memory.
+fn code_size(component: &Component) -> usize {
+    let range = component.image_range();
+    (range.end as usize).saturating_sub(range.start as usize)
 }
 
 /// A call into the plugin begins: its clock starts, it hasn't waited yet, and the deadline is the
