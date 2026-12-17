@@ -1247,7 +1247,17 @@ mod tests {
         assert_eq!(read(dir.join("flux.log")), "first\n");
         assert_eq!(read(dir.join("flux.1.log")), "the run before");
         drop(first);
-        let third = Sink::open_in(&dir).unwrap();
+        // Git commands start with a fork (`pre_exec`): a git another test starts at this moment
+        // holds a copy of every open file, the lock's too, until git runs. The lock goes with it.
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let third = loop {
+            let sink = Sink::open_in(&dir).unwrap();
+            if sink.lock.is_some() || std::time::Instant::now() >= deadline {
+                break sink;
+            }
+            drop(sink);
+            std::thread::sleep(Duration::from_millis(5));
+        };
         assert!(third.lock.is_some(), "the lock goes with its Flux");
     }
 
