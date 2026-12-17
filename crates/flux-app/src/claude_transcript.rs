@@ -158,9 +158,9 @@ pub struct TranscriptState {
     arrived: HashMap<EntryId, Instant>,
     /// Bodies unfolding or folding away (a click on a row, a card, a group; a group closing by
     /// itself when its turn moves on), by entry.
-    folds: HashMap<EntryId, Fold>,
+    folds: HashMap<FoldKey, Fold>,
     /// The natural height of each folding body as last drawn: its clip glides to it.
-    fold_heights: Rc<RefCell<HashMap<EntryId, Pixels>>>,
+    fold_heights: Rc<RefCell<HashMap<FoldKey, Pixels>>>,
     /// The group open while its turn runs, as of the last sync: when it closes by itself, it folds.
     live_group: Option<EntryId>,
     /// A redraw at the next animation tick is on its way ([`request_tick`]).
@@ -264,6 +264,13 @@ enum Redraw {
     Tick,
     /// Every frame: what the user did (a click, a message sent) — rare and watched.
     Frame,
+}
+
+/// A group and its first step have the same entry ID but separate disclosures.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum FoldKey {
+    Entry(EntryId),
+    Group(EntryId),
 }
 
 /// A body unfolding (`open`) or folding away, from where it was (`from`, its shown share: a
@@ -532,13 +539,13 @@ impl TranscriptState {
         if !self.toggled.remove(&id) {
             self.toggled.insert(id);
         }
-        self.fold(id, !expanded, Redraw::Frame);
+        self.fold(FoldKey::Entry(id), !expanded, Redraw::Frame);
         self.dirty = true;
     }
 
     /// The body of `id` starts to unfold (`open`) or fold away — from where a fold still running
     /// has it.
-    fn fold(&mut self, id: EntryId, open: bool, redraw: Redraw) {
+    fn fold(&mut self, id: FoldKey, open: bool, redraw: Redraw) {
         self.folds.retain(|_, fold| fold.running());
         if !motion::enabled() {
             return;
@@ -563,7 +570,7 @@ impl TranscriptState {
     }
 
     /// The fold of the body of `id`, while it runs toward `open`.
-    fn folding(&self, id: EntryId, open: bool) -> Option<Fold> {
+    fn folding(&self, id: FoldKey, open: bool) -> Option<Fold> {
         self.folds
             .get(&id)
             .copied()
@@ -815,7 +822,7 @@ fn note_live_group(state: &mut TranscriptState, entries: &[Entry], items: &[Item
     if let Some(previous) = state.live_group.filter(|previous| live != Some(*previous))
         && !state.opened.contains_key(&previous)
     {
-        state.fold(previous, false, Redraw::Tick);
+        state.fold(FoldKey::Group(previous), false, Redraw::Tick);
     }
     state.live_group = live;
 }
@@ -1068,6 +1075,67 @@ fn is_inspection_command(command: &str) -> bool {
         }
         _ => false,
     }
+}
+
+/// Top-level statements in a shell call, in source order. Quoted separators, pipelines and
+/// compound statements stay intact. Keep conditional operators with the statement they follow.
+fn shell_command_chain(command: &str) -> Option<Vec<&str>> {
+    if !command.contains(['\n', ';', '&', '|']) {
+        return None;
+    }
+    let mut parser = tree_sitter::Parser::new();
+    parser
+        .set_language(&tree_sitter_bash::LANGUAGE.into())
+        .ok()?;
+    let tree = parser.parse(command, None)?;
+    let root = tree.root_node();
+    if root.has_error() {
+        return None;
+    }
+
+    let mut pending = vec![root];
+    let mut starts = Vec::new();
+    while let Some(node) = pending.pop() {
+        match node.kind() {
+            "program" | "list" => {
+                pending.extend(
+                    (0..node.named_child_count())
+                        .rev()
+                        .filter_map(|index| node.named_child(index as u32)),
+                );
+            }
+            "comment" => {}
+            _ => starts.push(node.start_byte()),
+        }
+    }
+    if starts.len() < 2 {
+        return None;
+    }
+    starts[0] = 0;
+    starts.push(command.len());
+    Some(
+        starts
+            .windows(2)
+            .map(|range| command[range[0]..range[1]].trim())
+            .collect(),
+    )
+}
+
+fn command_output(tool: &ToolEntry) -> (&str, &str, bool) {
+    let Some(result) = &tool.result else {
+        return ("", "", false);
+    };
+    let structured = result.structured.as_ref();
+    let stdout = structured
+        .and_then(|result| result["stdout"].as_str())
+        .unwrap_or(&result.text);
+    let stderr = structured
+        .and_then(|result| result["stderr"].as_str())
+        .unwrap_or("");
+    let interrupted = structured
+        .and_then(|result| result["interrupted"].as_bool())
+        .unwrap_or(false);
+    (stdout, stderr, interrupted)
 }
 
 /// The user's side of the conversation: their messages and `!` commands.
@@ -1753,6 +1821,10 @@ impl Renderer<'_> {
     /// for a moment after it flips, it unfolds — its clip glides from nothing to the body's height
     /// (`SMOOTH`) as it fades in — or folds away, taking no input.
     fn fold(&self, id: EntryId, open: bool, body: Option<AnyElement>) -> Option<AnyElement> {
+        self.fold_body(FoldKey::Entry(id), open, body)
+    }
+
+    fn fold_body(&self, id: FoldKey, open: bool, body: Option<AnyElement>) -> Option<AnyElement> {
         let Some(fold) = self.state.folding(id, open) else {
             return body.filter(|_| open);
         };
@@ -2395,7 +2467,7 @@ impl Renderer<'_> {
                     .child(chevron(expanded, ui))
                     .on_click(self.toggle(id, expanded))
             });
-        let folding = expandable && self.state.folding(id, false).is_some();
+        let folding = expandable && self.state.folding(FoldKey::Entry(id), false).is_some();
         let body = (expanded || folding).then(|| {
             let color = if shell.state == ShellState::Failed {
                 ui.error
@@ -2557,7 +2629,7 @@ impl Renderer<'_> {
                     .child(chevron(expanded, ui))
                     .on_click(self.toggle(id, expanded))
             });
-        let folding = expandable && self.state.folding(id, false).is_some();
+        let folding = expandable && self.state.folding(FoldKey::Entry(id), false).is_some();
         let body = (expanded || folding).then(|| {
             let blocks = self
                 .state
@@ -2638,6 +2710,14 @@ impl Renderer<'_> {
                     .count();
                 crate::plugin_tools::group_title(&plugin.plugin_name, steps)
             }
+            None if shown
+                .iter()
+                .filter(|entry| matches!(entry.kind, EntryKind::Tool(_)))
+                .nth(1)
+                .is_some() =>
+            {
+                tr("Call chain").to_string()
+            }
             None => group_summary(&shown),
         };
         let chat = self.chat.clone();
@@ -2680,13 +2760,13 @@ impl Renderer<'_> {
                 chat.update(cx, |chat, cx| {
                     let transcript = chat.shown_transcript_mut();
                     transcript.opened.insert(id, !open);
-                    transcript.fold(id, !open, Redraw::Frame);
+                    transcript.fold(FoldKey::Group(id), !open, Redraw::Frame);
                     transcript.invalidate();
                     cx.notify();
                 })
                 .ok();
             });
-        let folding = self.state.folding(id, false).is_some();
+        let folding = self.state.folding(FoldKey::Group(id), false).is_some();
         let rows = (open || folding).then(|| {
             div()
                 .flex()
@@ -2706,7 +2786,7 @@ impl Renderer<'_> {
                 }))
                 .into_any_element()
         });
-        let rows = self.fold(id, open, rows);
+        let rows = self.fold_body(FoldKey::Group(id), open, rows);
         div()
             .flex()
             .flex_col()
@@ -2806,8 +2886,9 @@ impl Renderer<'_> {
             _ if failed => ui.error,
             _ => ui.success,
         };
+        let steps = shell_command_chain(command);
         let body = self
-            .details_body(id, tool, 0)
+            .command_body(id, tool, command, steps.as_deref())
             .map(|body| div().px(px(10.)).py(px(8.)).child(body).into_any_element());
         let expanded = body.is_some()
             && self
@@ -2835,10 +2916,18 @@ impl Renderer<'_> {
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .font_family(theme::code_font())
-                .text_size(px(12.))
                 .text_color(ui.foreground)
-                .child(self.marked(id, first_line(command)))
+                .when(steps.is_none(), |label| {
+                    label.font_family(theme::code_font()).text_size(px(12.))
+                })
+                .child(
+                    self.marked(
+                        id,
+                        steps
+                            .as_ref()
+                            .map_or_else(|| first_line(command), |_| tr("Call chain").to_string()),
+                    ),
+                )
                 .into_any_element(),
         ];
         if *background {
@@ -3501,53 +3590,7 @@ impl Renderer<'_> {
             ToolCall::Edit { .. } | ToolCall::Write { .. } | ToolCall::NotebookEdit { .. } => {
                 return self.edit_body(id, tool, structured);
             }
-            ToolCall::Command { command, .. } => {
-                let (stdout, stderr) = match structured {
-                    Some(result) if result.is_object() => (
-                        result["stdout"].as_str().unwrap_or("").to_string(),
-                        result["stderr"].as_str().unwrap_or("").to_string(),
-                    ),
-                    _ => (
-                        tool.result
-                            .as_ref()
-                            .map(|result| result.text.clone())
-                            .unwrap_or_default(),
-                        String::new(),
-                    ),
-                };
-                let interrupted = structured
-                    .and_then(|result| result["interrupted"].as_bool())
-                    .unwrap_or(false);
-                let long_command = command.contains('\n') || command.len() > 60;
-                if stdout.trim().is_empty()
-                    && stderr.trim().is_empty()
-                    && !interrupted
-                    && !long_command
-                {
-                    // Nothing came out: the reason it didn't run, if any.
-                    return self.result_body(id, tool);
-                }
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .when(long_command, |column| {
-                        column.child(
-                            code_box("", ui.text_muted, ui)
-                                .child(self.marked(id, command.to_string())),
-                        )
-                    })
-                    .when(!stdout.trim().is_empty(), |column| {
-                        column.child(self.marked_output_lines(id, stdout.trim_end(), ui.foreground))
-                    })
-                    .when(!stderr.trim().is_empty(), |column| {
-                        column.child(self.marked_output_lines(id, stderr.trim_end(), ui.warning))
-                    })
-                    .when(interrupted, |column| {
-                        column.child(note(tr("The command was interrupted"), ui.warning))
-                    })
-                    .into_any_element()
-            }
+            ToolCall::Command { command, .. } => return self.command_body(id, tool, command, None),
             ToolCall::ExitPlanMode { plan } => {
                 let plan = if plan.is_empty() {
                     structured
@@ -3744,6 +3787,61 @@ impl Renderer<'_> {
             (None, Some(text_el)) => Some(text_el),
             (None, None) => None,
         }
+    }
+
+    fn command_body(
+        &self,
+        id: EntryId,
+        tool: &ToolEntry,
+        command: &str,
+        steps: Option<&[&str]>,
+    ) -> Option<AnyElement> {
+        let ui = self.ui;
+        let (stdout, stderr, interrupted) = command_output(tool);
+        let long_command = command.contains('\n') || command.len() > 60;
+        if steps.is_none()
+            && !long_command
+            && stdout.trim().is_empty()
+            && stderr.trim().is_empty()
+            && !interrupted
+        {
+            return self.result_body(id, tool);
+        }
+        let script = match steps {
+            Some(steps) => Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .children(steps.iter().map(|step| {
+                        code_box("", ui.foreground, ui).child(self.marked(id, (*step).to_string()))
+                    }))
+                    .into_any_element(),
+            ),
+            None if long_command => Some(
+                code_box("", ui.text_muted, ui)
+                    .child(self.marked(id, command.to_string()))
+                    .into_any_element(),
+            ),
+            None => None,
+        };
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .children(script)
+                .when(!stdout.trim().is_empty(), |column| {
+                    column.child(self.marked_output_lines(id, stdout.trim_end(), ui.foreground))
+                })
+                .when(!stderr.trim().is_empty(), |column| {
+                    column.child(self.marked_output_lines(id, stderr.trim_end(), ui.warning))
+                })
+                .when(interrupted, |column| {
+                    column.child(note(tr("The command was interrupted"), ui.warning))
+                })
+                .into_any_element(),
+        )
     }
 
     /// Generated image, its file actions, and a disclosure for the generation prompt.
@@ -6809,6 +6907,49 @@ mod tests {
         ] {
             assert!(!is_inspection_command(command), "{command}");
         }
+    }
+
+    #[test]
+    fn shell_call_chains_keep_source_order_and_shell_operators() {
+        assert_eq!(
+            shell_command_chain("\nls\ncat counter.txt\ngit status --short\n"),
+            Some(vec!["ls", "cat counter.txt", "git status --short"])
+        );
+        assert_eq!(
+            shell_command_chain("ls && cat 'notes; old.txt' || pwd; git status --short"),
+            Some(vec![
+                "ls &&",
+                "cat 'notes; old.txt' ||",
+                "pwd;",
+                "git status --short"
+            ])
+        );
+        assert_eq!(
+            shell_command_chain("if test -f x; then cat x; fi\nls | head"),
+            Some(vec!["if test -f x; then cat x; fi", "ls | head"])
+        );
+        assert_eq!(shell_command_chain("cat 'one; two'"), None);
+        assert_eq!(shell_command_chain("ls | head"), None);
+        assert_eq!(shell_command_chain("ls && '"), None);
+    }
+
+    #[test]
+    fn command_metadata_with_only_an_exit_code_keeps_aggregated_output() {
+        let mut command = tool(
+            "Bash",
+            ToolCall::Command {
+                command: "ls\npwd".into(),
+                description: None,
+                background: false,
+            },
+            json!({}),
+            Some(json!({ "exitCode": 0 })),
+        );
+        command.result.as_mut().unwrap().text = "counter.txt\n/project".into();
+        assert_eq!(
+            command_output(&command),
+            ("counter.txt\n/project", "", false)
+        );
     }
 
     #[test]
