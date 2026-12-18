@@ -120,10 +120,6 @@ fn	169	crates/flux-app/src/editor_settings.rs	<EditorSettingsPage as Render>::re
 file	1016	crates/flux-app/src/element.rs
 fn	516	crates/flux-app/src/element.rs	<EditorElement as Element>::prepaint
 file	1153	crates/flux-app/src/feedback.rs
-file	3123	crates/flux-app/src/file_tree.rs
-fn	176	crates/flux-app/src/file_tree.rs	<FileTreePanel as Render>::render
-fn	148	crates/flux-app/src/file_tree.rs	FileTreePanel::render_row
-fn	107	crates/flux-app/src/file_tree.rs	FileTreePanel::secondary_click
 file	1108	crates/flux-app/src/find_bar.rs
 fn	234	crates/flux-app/src/find_bar.rs	<FindBar as Render>::render
 file	1319	crates/flux-app/src/flow_host.rs
@@ -288,6 +284,10 @@ fn	215	crates/flux-app/src/plugin_view.rs	PluginView::render_two_line_row
 fn	111	crates/flux-app/src/plugin_view.rs	PluginView::set_view
 file	3670	crates/flux-app/src/plugins.rs
 fn	252	crates/flux-app/src/plugins.rs	PluginStore::handle_store_call
+file	3123	crates/flux-app/src/project/file_tree.rs
+fn	176	crates/flux-app/src/project/file_tree.rs	<FileTreePanel as Render>::render
+fn	148	crates/flux-app/src/project/file_tree.rs	FileTreePanel::render_row
+fn	107	crates/flux-app/src/project/file_tree.rs	FileTreePanel::secondary_click
 file	2014	crates/flux-app/src/prompt_input.rs
 fn	108	crates/flux-app/src/prompt_input.rs	<PromptElement as Element>::prepaint
 fn	117	crates/flux-app/src/prompt_input.rs	<PromptInput as Render>::render

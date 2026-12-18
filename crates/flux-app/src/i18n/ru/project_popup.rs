@@ -1,4 +1,4 @@
-//! Part 10.4: the project popup in the title bar (`project_popup.rs`) — recent projects, Open….
+//! Part 10.4: the project popup in the title bar (`project/popup.rs`) — recent projects, Open….
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
     // A project open in another Flux window: choosing it brings that window forward.

@@ -26,6 +26,7 @@ use crate::claude_session::{ClaudeSession, SessionEvent};
 use crate::claude_transcript::{self, TranscriptState};
 use crate::i18n::{tr, trf};
 use crate::motion::Appear;
+use crate::project::file_tree;
 use crate::region_guard::{self, Refusal, Verdict};
 use crate::theme::{self, Theme, UiColors};
 use crate::ui::{self, RADIUS_MD, RADIUS_SM};
@@ -803,17 +804,17 @@ impl Render for ClaudeChat {
             .flex()
             .flex_col()
             .text_color(ui.foreground)
-            .drag_over::<crate::file_tree::DraggedEntry>(move |style, _, _, _| drop_style(style))
+            .drag_over::<file_tree::DraggedEntry>(move |style, _, _, _| drop_style(style))
             .drag_over::<crate::workspace::DraggedEditorTab>(move |style, _, _, _| {
                 drop_style(style)
             })
             .drag_over::<gpui::ExternalPaths>(move |style, _, _, _| drop_style(style))
-            .on_drop(cx.listener(
-                |this, dragged: &crate::file_tree::DraggedEntry, window, cx| {
+            .on_drop(
+                cx.listener(|this, dragged: &file_tree::DraggedEntry, window, cx| {
                     let path = dragged.path.clone();
                     this.drop_mentions(vec![path], window, cx)
-                },
-            ))
+                }),
+            )
             .on_drop(cx.listener(
                 |this, dragged: &crate::workspace::DraggedEditorTab, window, cx| {
                     let path = dragged

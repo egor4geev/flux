@@ -84,7 +84,7 @@ fn groups() -> Vec<Group> {
             title: "Windows",
             width: 190.,
             keys: vec![
-                (Box::new(crate::file_tree::ToggleOpen), "Project"),
+                (Box::new(crate::project::file_tree::ToggleOpen), "Project"),
                 (Box::new(crate::terminal::panel::TogglePanel), "Terminal"),
                 (Box::new(crate::git::ToggleGitWindow), "Git"),
                 (Box::new(crate::claude::ToggleClaude), "Agents"),

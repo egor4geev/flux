@@ -24,7 +24,7 @@ use crate::theme::{self, Theme, UiColors};
 use crate::ui::{self, RADIUS_LG, RADIUS_MD};
 use crate::workspace::{self, OpenProject, Workspace, tilde};
 use crate::{
-    file_tree,
+    project::file_tree,
     search::{command_palette, file_finder, project_search},
 };
 
@@ -460,7 +460,7 @@ fn recent_row(index: usize, path: &Path, current: bool, ui: UiColors) -> Statefu
         .gap_3()
         .rounded(px(RADIUS_MD))
         // The project's own tile, as in the title bar's project popup (part 10.4).
-        .child(crate::project_popup::project_tile(path, &ui).size(px(TILE_SIZE)))
+        .child(crate::project::popup::project_tile(path, &ui).size(px(TILE_SIZE)))
         .child(
             div()
                 .flex_1()

@@ -48,7 +48,6 @@ mod editor_settings;
 mod element;
 mod emoji;
 mod feedback;
-mod file_tree;
 mod find_bar;
 mod flow_host;
 mod flow_models;
@@ -119,12 +118,10 @@ mod plugin_view;
 mod plugins;
 mod popup;
 mod power;
-mod project_popup;
-mod project_state;
+mod project;
 mod prompt_input;
 mod push_dialog;
 mod rebase_dialog;
-mod recent;
 mod region_guard;
 mod region_status;
 mod rename;
@@ -141,7 +138,6 @@ mod stash_panel;
 mod system_notify;
 mod system_shortcuts;
 mod tab_strip;
-mod task_contexts;
 mod terminal;
 mod theme;
 mod title_bar;
@@ -160,6 +156,11 @@ mod wrap;
 pub(crate) use crate::media::image_popup;
 pub(crate) use crate::media::image_view;
 pub(crate) use crate::media::now_playing;
+pub(crate) use crate::project::file_tree;
+pub(crate) use crate::project::popup as project_popup;
+pub(crate) use crate::project::recent;
+pub(crate) use crate::project::state as project_state;
+pub(crate) use crate::project::task_contexts;
 pub(crate) use crate::search::command_palette;
 pub(crate) use crate::search::file_finder;
 pub(crate) use crate::search::project_search;
@@ -280,7 +281,7 @@ fn main() {
         search::command_palette::init(cx);
         context_menu::init(cx);
         search::file_finder::init(cx);
-        file_tree::init(cx);
+        project::file_tree::init(cx);
         find_bar::init(cx);
         go_to_line::init(cx);
         search::project_search::init(cx);
@@ -347,9 +348,9 @@ fn main() {
         prompt_input::init(cx);
         plugin_manager::init(cx);
         plugin_settings::init(cx);
-        task_contexts::init(cx);
+        project::task_contexts::init(cx);
         ui_scale::init(cx);
-        project_popup::init(cx);
+        project::popup::init(cx);
         search::command_usage::init(cx);
         markdown_preview::init(cx);
         wrap::init(cx);
@@ -381,7 +382,7 @@ fn main() {
         }
         open_urls::run(urls, cx);
         // The recent projects for the Dock menu, also those opened before Flux reported them.
-        recent::tell_the_system(cx);
+        project::recent::tell_the_system(cx);
         #[cfg(feature = "scenario")]
         scenario::run(_window, cx);
 

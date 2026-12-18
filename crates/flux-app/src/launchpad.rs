@@ -21,7 +21,8 @@ use crate::theme::{Theme, UiColors};
 use crate::ui;
 use crate::workspace::Workspace;
 use crate::{
-    file_tree, flows_view, git, notifications_panel, search::project_search, terminal::panel,
+    flows_view, git, notifications_panel, project::file_tree, search::project_search,
+    terminal::panel,
 };
 
 actions!(

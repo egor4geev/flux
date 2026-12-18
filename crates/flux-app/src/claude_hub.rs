@@ -2291,7 +2291,7 @@ fn projects(cx: &App) -> Vec<RemoteProject> {
         |path: &Path| flux_platform::path_style::canonicalize(path).unwrap_or(path.to_path_buf());
     let mut list: Vec<RemoteProject> = open.iter().map(|path| project(path, true)).collect();
     let mut known: Vec<PathBuf> = open.iter().map(|path| canonical(path)).collect();
-    for path in crate::recent::load() {
+    for path in crate::project::recent::load() {
         let path = canonical(&path);
         if !known
             .iter()

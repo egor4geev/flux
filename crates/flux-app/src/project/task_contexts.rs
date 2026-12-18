@@ -36,7 +36,7 @@ use crate::i18n::{tr, trf, trn};
 use crate::icons::{IconName, icon};
 use crate::input_dialog::InputDialog;
 use crate::picker::{self, Picker, PickerDelegate, highlighted_text};
-use crate::project_state::SavedTab;
+use crate::project::state::SavedTab;
 use crate::theme::{self, Theme};
 use crate::workspace::Workspace;
 

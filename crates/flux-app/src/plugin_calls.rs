@@ -2,7 +2,7 @@
 //! closing a tab, the browser and the clipboard here; terminals ([`crate::plugin_terminals`]) and
 //! proposals ([`crate::plugin_review`]) in their own modules; API 0.3 (part 10.3) — branches and
 //! the commit template ([`crate::plugin_git`]), links ([`crate::plugin_links`]), Claude sessions
-//! ([`crate::plugin_claude`]), contexts ([`crate::task_contexts`]), the settings page
+//! ([`crate::plugin_claude`]), contexts ([`crate::project::task_contexts`]), the settings page
 //! ([`crate::plugin_settings`]). The plugin's thread waits for the
 //! reply to the calls that return something ([`WindowReply`]) — up to 10 s, so slow work (a diff,
 //! reading files) runs in the background and replies from there; the window checks that a
@@ -36,6 +36,7 @@ use crate::diagnostics::{Diagnostic, KnownFile, Severity};
 use crate::git::GitStore;
 use crate::i18n::{tr, trf};
 use crate::plugins::{path_text, resolve, to_offset, to_position};
+use crate::project::task_contexts;
 use crate::workspace::Workspace;
 
 /// A diff larger than this isn't given to a plugin.
@@ -166,7 +167,7 @@ pub(crate) fn window_call(
         WindowCall::NewClaudeSession(spec) => {
             crate::plugin_claude::new_session(workspace, plugin, spec, reply.clone(), window, cx)
         }
-        WindowCall::SwitchContext { save, load } => crate::task_contexts::switch_for_plugin(
+        WindowCall::SwitchContext { save, load } => task_contexts::switch_for_plugin(
             workspace,
             plugin,
             save.clone(),
@@ -176,7 +177,7 @@ pub(crate) fn window_call(
             cx,
         ),
         WindowCall::RemoveContext(key) => {
-            crate::task_contexts::remove_for_plugin(workspace, plugin, key, cx)
+            task_contexts::remove_for_plugin(workspace, plugin, key, cx)
         }
     }
 }

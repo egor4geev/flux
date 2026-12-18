@@ -21,7 +21,7 @@ use crate::i18n::{tr, trn};
 use crate::icons::{IconName, file_icon, folder_icon, icon};
 use crate::settings::UiStyle;
 use crate::theme::{self, Theme, UiColors};
-use crate::{code_actions, file_tree, git, search::project_search, terminal::panel, ui};
+use crate::{code_actions, git, project::file_tree, search::project_search, terminal::panel, ui};
 
 /// The size a picture is drawn at: the right side of a tour slide.
 pub const SCENE_WIDTH: f32 = 560.;
