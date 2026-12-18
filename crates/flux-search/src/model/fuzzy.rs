@@ -18,16 +18,7 @@ use nucleo::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo::{Config, Injector, Matcher, Nucleo, Utf32Str};
 use unicode_segmentation::UnicodeSegmentation;
 
-/// A list item's match against the query.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FuzzyMatch {
-    /// The index of the item in the input list.
-    pub index: usize,
-    /// The higher, the better the match.
-    pub score: u32,
-    /// Matched characters: `char` indices into the item's string, ascending, without duplicates.
-    pub positions: Vec<usize>,
-}
+pub use crate::api::{FuzzyMatch, PathMatch};
 
 /// Matches the query against a list of strings. The result is sorted by descending score, with ties
 /// kept in the original order. An empty query gives all items in order, without positions.
@@ -178,15 +169,6 @@ pub fn min_name_score(chars: usize) -> u32 {
         _ => 20,
     };
     per_char * chars as u32
-}
-
-/// A path's match against the query of a [`PathMatcher`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PathMatch {
-    /// The path relative to the project root, with `/` as the separator.
-    pub path: Arc<str>,
-    /// Matched characters: `char` indices into `path`, ascending, without duplicates.
-    pub positions: Vec<usize>,
 }
 
 /// Fuzzy search over a large list of paths (file search). Paths are added through a

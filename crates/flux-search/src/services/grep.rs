@@ -3,7 +3,7 @@
 
 use std::io;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use grep_matcher::{LineTerminator, Matcher};
@@ -11,8 +11,9 @@ use grep_regex::RegexMatcher;
 use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder, Sink, SinkMatch};
 use ignore::WalkState;
 
+pub use crate::api::{FileMatches, GrepSummary, LineMatch};
 use crate::files::{file_entry, relative, walker};
-use crate::query::{QueryError, SearchQuery};
+use crate::{QueryError, SearchQuery};
 
 /// Project search limits.
 #[derive(Debug, Clone)]
@@ -34,46 +35,6 @@ impl Default for GrepOptions {
             max_file_bytes: 10 * 1024 * 1024,
         }
     }
-}
-
-/// Matches in a single file.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FileMatches {
-    /// Path relative to the project root.
-    pub path: PathBuf,
-    /// Lines with matches, in ascending line-number order.
-    pub lines: Vec<LineMatch>,
-}
-
-/// A line with matches.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LineMatch {
-    /// Zero-based line number (lines are separated by `\n`).
-    pub line: usize,
-    /// Line text without the trailing newline. For a long line, a window of
-    /// [`GrepOptions::max_line_chars`] characters around the first match.
-    pub text: String,
-    /// Column (in characters) where `text` starts within the real line: greater than zero if the
-    /// start of the line was cut off by the window.
-    pub column_offset: usize,
-    /// Matches: columns in characters within `text`, in ascending order. Those that fall outside
-    /// the window are clipped at its edge or dropped.
-    pub ranges: Vec<Range<usize>>,
-}
-
-/// Search summary.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct GrepSummary {
-    /// How many files were scanned (including binary ones).
-    pub files_searched: usize,
-    /// How many files contained matches.
-    pub files_matched: usize,
-    /// How many matches were returned (at most [`GrepOptions::max_matches`]).
-    pub matches: usize,
-    /// Stopped at [`GrepOptions::max_matches`].
-    pub truncated: bool,
-    /// Stopped because of the cancellation flag.
-    pub cancelled: bool,
 }
 
 /// Searches the project files for the query, using the same walk rules as

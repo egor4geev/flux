@@ -364,11 +364,10 @@ layout	crates/flux-plugin/src/tests/net.rs
 layout	crates/flux-plugin/src/tests/process.rs
 layout	crates/flux-plugin/src/tests/remote.rs
 layout	crates/flux-plugin/src/tests/service.rs
-layout	crates/flux-search/src/buffer.rs
-layout	crates/flux-search/src/files.rs
-layout	crates/flux-search/src/fuzzy.rs
-layout	crates/flux-search/src/grep.rs
-layout	crates/flux-search/src/query.rs
+layout	crates/flux-search/src/model/buffer.rs
+layout	crates/flux-search/src/model/fuzzy.rs
+layout	crates/flux-search/src/model/query.rs
+layout	crates/flux-search/src/services/grep.rs
 layout	crates/flux-syntax/src/alloc.rs
 layout	crates/flux-syntax/src/edit.rs
 layout	crates/flux-syntax/src/highlight.rs

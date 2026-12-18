@@ -12,7 +12,8 @@ use flux_core::Rope;
 use grep_matcher::{Captures, Matcher};
 use grep_regex::RegexMatcher;
 
-use crate::query::{QueryError, SearchQuery};
+pub use crate::api::BufferMatches;
+use crate::{QueryError, SearchQuery};
 
 /// [`find_all`] does not collect more matches than this (`truncated`): highlighting and the "N of
 /// M" counter are useless for a larger number. The limit does not apply to "replace all".
@@ -20,15 +21,6 @@ pub const MAX_BUFFER_MATCHES: usize = 100_000;
 
 /// How often (counted in matches found) to check the cancellation flag.
 const CANCEL_CHECK_EVERY: usize = 1024;
-
-/// The matches of the query in the document.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct BufferMatches {
-    /// Character ranges: ascending, non-overlapping, non-empty.
-    pub ranges: Vec<Range<usize>>,
-    /// There are more matches than [`MAX_BUFFER_MATCHES`]; only the first ones were collected.
-    pub truncated: bool,
-}
 
 /// All matches of the query in the text. Empty matches (`^`, `a*`) are skipped. On cancellation
 /// (`cancel`) it returns whatever was found so far; the result should be discarded.

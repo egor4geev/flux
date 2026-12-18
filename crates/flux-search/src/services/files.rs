@@ -9,20 +9,11 @@ use flux_fs::project_walker;
 use flux_fs::rules::VCS_DIRS;
 use ignore::{DirEntry, WalkBuilder, WalkState};
 
+pub use crate::api::WalkSummary;
+
 /// The walk does not yield more files than this (`truncated`): searching for a file across the
 /// whole home directory must not eat up memory and time.
 pub const MAX_FILES: usize = 100_000;
-
-/// The result of the walk.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct WalkSummary {
-    /// How many files were yielded.
-    pub files: usize,
-    /// Stopped at [`MAX_FILES`].
-    pub truncated: bool,
-    /// Stopped by the cancellation flag.
-    pub cancelled: bool,
-}
 
 /// The project root for the directory `start`: the nearest ancestor (including `start` itself) that
 /// contains `.git` (a directory or a file; for git worktrees and submodules it is a file), `.hg`,
