@@ -16,7 +16,7 @@ use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
-use super::{MemoryKind, ProcessMemory};
+use crate::services::memory::{MemoryKind, ProcessMemory};
 
 fn counters(process: HANDLE) -> Option<PROCESS_MEMORY_COUNTERS_EX2> {
     // SAFETY: the struct is plain data, its size set first as the call requires; the EX2 form is

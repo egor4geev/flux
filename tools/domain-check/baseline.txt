@@ -313,10 +313,6 @@ layout	crates/flux-media/src/voice.rs
 layout	crates/flux-media/src/voice/output.rs
 layout	crates/flux-media/src/voice/source.rs
 layout	crates/flux-media/src/voice/stretch.rs
-layout	crates/flux-platform/src/services/memory.rs
-layout	crates/flux-platform/src/services/memory/macos.rs
-layout	crates/flux-platform/src/services/path_style.rs
-layout	crates/flux-platform/src/services/process.rs
 layout	crates/flux-plugin/src/automation.rs
 layout	crates/flux-plugin/src/catalog.rs
 layout	crates/flux-plugin/src/claude_remote.rs
