@@ -354,7 +354,7 @@ fn	101	crates/flux-app/src/welcome/scenes.rs	windows
 file	1088	crates/flux-app/src/welcome/scenes_vcs.rs
 fn	239	crates/flux-app/src/welcome/scenes_vcs.rs	chat_island
 fn	134	crates/flux-app/src/welcome/scenes_vcs.rs	commit_window
-file	10049	crates/flux-app/src/workspace.rs
+file	8959	crates/flux-app/src/workspace.rs
 fn	674	crates/flux-app/src/workspace.rs	<Workspace as Render>::render
 fn	197	crates/flux-app/src/workspace.rs	Workspace::new
 fn	239	crates/flux-app/src/workspace.rs	Workspace::on_claude_event

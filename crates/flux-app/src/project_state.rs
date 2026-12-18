@@ -550,6 +550,38 @@ mod tests {
     }
 
     #[test]
+    fn reads_a_saved_project_from_disk() {
+        let file =
+            std::env::temp_dir().join(format!("flux-project-state-{}.json", std::process::id()));
+        let saved = r#"{
+            "projects": {
+                "/p": {
+                    "tabs": [
+                        {"path": "/p/src/main.rs", "line": 12, "column": 4, "scroll": 3.5},
+                        {"path": "/p/README.md", "line": 0, "column": 0, "scroll": 0.0}
+                    ],
+                    "active": 1,
+                    "left": "claude",
+                    "left_plugin": null,
+                    "plugin_tabs": [
+                        {"plugin": "flux.chats", "window": "chat/42", "title": "Anna",
+                         "index": 1, "active": false}
+                    ],
+                    "terminal": true,
+                    "right": "notifications",
+                    "bounds": {"x": 120, "y": 64, "width": 1240, "height": 820, "mode": "maximized"},
+                    "saved_at": 7
+                }
+            }
+        }"#;
+        let saved = saved.replace("/p", &abs("/p").replace('\\', "\\\\"));
+        fs::write(&file, saved).unwrap();
+        let value = read(&file);
+        fs::remove_file(&file).unwrap();
+        assert_eq!(parse_project(&value["projects"][&abs("/p")]), Some(state()));
+    }
+
+    #[test]
     fn a_project_round_trips_through_the_json() {
         let mut value = json!({});
         put_project(&mut value, Path::new(&abs("/p")), &state(), 7);
