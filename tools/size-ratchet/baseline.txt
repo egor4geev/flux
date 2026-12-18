@@ -14,10 +14,10 @@ fn	113	crates/flux-acp/src/translate.rs	AcpTranslator::translate_update
 fn	145	crates/flux-acp/src/translate.rs	classify_tool_call
 fn	105	crates/flux-acp/tests/factory.rs	mcp_bridge_roundtrip_auto_approves_read_only_and_prompts_write
 fn	112	crates/flux-acp/tests/factory.rs	signed_out_probe_and_history_list_load_delete
-file	2188	crates/flux-agent/src/model/session.rs
-fn	595	crates/flux-agent/src/model/session.rs	Session::apply_event
-fn	107	crates/flux-agent/src/services/mcp_bridge.rs	start_unix
-fn	107	crates/flux-agent/src/services/mcp_bridge.rs	tests::bridge_handles_discover_initialize_list_and_tool_call
+file	1654	crates/flux-agent/src/model/session/implementations/conversation.rs
+fn	595	crates/flux-agent/src/model/session/implementations/conversation.rs	Session::apply_event
+fn	107	crates/flux-agent/src/services/mcp_bridge/implementations/bridge_connections.rs	start_unix
+fn	107	crates/flux-agent/src/services/mcp_bridge/implementations/mcp_bridge_server.rs	tests::bridge_handles_discover_initialize_list_and_tool_call
 fn	111	crates/flux-app/src/agents/agent_view.rs	render_header
 file	2844	crates/flux-app/src/agents/cards.rs
 fn	107	crates/flux-app/src/agents/cards.rs	render_background
