@@ -7,7 +7,7 @@
 
 use gpui::{Action, AnyElement, App, Context, Div, FontWeight, Window, div, prelude::*, px};
 
-use super::{WelcomeGuide, heading};
+use super::guide::{WelcomeGuide, heading};
 use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::picker::highlighted_text;

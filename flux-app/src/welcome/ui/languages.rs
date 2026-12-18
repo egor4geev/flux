@@ -16,7 +16,7 @@ use gpui::{
     Render, SharedString, Stateful, Task, Window, div, prelude::*, px,
 };
 
-use super::heading;
+use super::guide::heading;
 use crate::base::icons::{self, IconName, icon};
 use crate::base::notifications::{Progress, progress_bar};
 use crate::base::theme::{self, Theme, UiColors};

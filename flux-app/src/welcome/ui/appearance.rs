@@ -18,7 +18,7 @@ use gpui::{
     Stateful, Window, div, prelude::*, px,
 };
 
-use super::{WelcomeGuide, heading};
+use super::guide::{WelcomeGuide, heading};
 use crate::base::icons::{IconName, icon};
 use crate::base::notifications::{Progress, progress_bar};
 use crate::base::settings::{self, UiStyle};

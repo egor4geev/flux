@@ -20,8 +20,8 @@ use gpui::{
     div, img, point, prelude::*, px, size,
 };
 
-use super::WelcomeGuide;
 use super::claude::front_workspace;
+use super::guide::WelcomeGuide;
 use crate::base::components::{self as ui, RADIUS_MD};
 use crate::base::icons::{self, IconName, icon};
 use crate::base::theme::{self, Theme, UiColors};

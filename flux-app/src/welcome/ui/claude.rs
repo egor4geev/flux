@@ -14,7 +14,7 @@ use gpui::{
     WindowHandle, div, prelude::*, px,
 };
 
-use super::{CONTEXT, WelcomeGuide, heading};
+use super::guide::{CONTEXT, WelcomeGuide, heading};
 use crate::agents::region_status;
 use crate::agents::{self, AgentRuntimeState, CliState};
 use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM};

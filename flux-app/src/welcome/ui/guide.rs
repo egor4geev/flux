@@ -1,39 +1,17 @@
-//! The welcome guide (part 10.7): a window of its own, slide after slide. First the setup — the
-//! interface language ([`intro`]), the look ([`appearance`]), the languages one writes in
-//! ([`languages`]), Claude Code ([`claude`]) — then five slides about working in Flux, each with a
-//! picture Flux draws itself in the chosen theme and a live task: press the keys, and the picture
-//! does what Flux would ([`tour`], [`scenes`]); the keys to remember ([`shortcuts`]); and "All set"
-//! with the projects to open ([`finish`]). The dots at the bottom group the slides by chapter: Setup,
-//! Tour, Start. Every choice applies at once, to the guide itself as well.
-//!
-//! The guide opens by itself on the first launch (no `settings.json` yet): alone when Flux starts
-//! from the Dock — the start screen comes when it closes — or over the project's window a moment
-//! after it, when Flux starts with a project. Later: Help → Welcome Guide and the palette; Help →
-//! Keyboard Shortcuts opens it on the keys. After an update to a new minor version the same window
-//! shows What's New once ([`whats_new`]). It is a window like the project windows, but not one of
-//! them: ⌘` doesn't go to it, it isn't reopened on startup, quitting doesn't ask about it.
-
-mod appearance;
-mod claude;
-mod finish;
-mod intro;
-mod languages;
-mod scenes;
-mod scenes_vcs;
-mod shortcuts;
-mod tour;
-mod whats_new;
+//! The guide's window and view: the slides and chapters, opening the window, moving between the
+//! slides, and the heading and buttons the slides share.
 
 use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui::{
-    Action, AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, BoxShadow, ClickEvent,
-    Context, DisplayId, Div, ElementId, Entity, FocusHandle, Focusable, FontWeight, KeyBinding,
-    Pixels, Render, SharedString, Size, Stateful, Subscription, TitlebarOptions, Window,
-    WindowBounds, WindowHandle, WindowOptions, actions, div, point, prelude::*, px, size,
+    AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, BoxShadow, ClickEvent, Context,
+    DisplayId, Div, ElementId, Entity, FocusHandle, Focusable, FontWeight, KeyBinding, Pixels,
+    Render, SharedString, Size, Stateful, Subscription, TitlebarOptions, Window, WindowBounds,
+    WindowHandle, WindowOptions, actions, div, point, prelude::*, px, size,
 };
 
+use super::{appearance, claude, finish, intro, languages, shortcuts, tour, whats_new};
 use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::motion::{self, TransitionExt as _};
@@ -41,6 +19,7 @@ use crate::base::notifications::Notification;
 use crate::base::theme::{self, Theme, UiColors};
 use crate::frame::title_bar;
 use crate::i18n::tr;
+use crate::welcome::actions::TryTask;
 use crate::workspace::{self, Workspace};
 
 // The Help menu's actions: in its namespace, so the palette shows them as "Help: …" with the
@@ -71,12 +50,6 @@ actions!(
         CloseWindow,
     ]
 );
-
-/// A tour slide's live task: its keys were pressed in the guide (bound in the guide's own key
-/// context, [`CONTEXT`], by [`tour::bind_keys`]).
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = welcome, no_json)]
-pub struct TryTask(pub Tour);
 
 /// The guide's key context: its own keys, the live tasks' keys.
 pub const CONTEXT: &str = "WelcomeGuide";

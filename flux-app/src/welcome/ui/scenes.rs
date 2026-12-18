@@ -16,7 +16,7 @@ use gpui::{
     AnyElement, App, BoxShadow, Div, FontWeight, Hsla, IntoElement, div, point, prelude::*, px,
 };
 
-use super::{Tour, scenes_vcs};
+use super::{guide::Tour, scenes_vcs};
 use crate::base::icons::{IconName, file_icon, folder_icon, icon};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::base::{components as ui, settings::UiStyle};

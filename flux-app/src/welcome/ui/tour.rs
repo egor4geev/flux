@@ -1,6 +1,6 @@
 //! The tour (five slides): a way of working in Flux, its keys, and a picture Flux draws in the
 //! chosen theme ([`super::scenes`]). Each slide has a live task — "Try it: press ⌘P": the keys are
-//! bound in the guide's own context to [`super::TryTask`], and pressing them plays the picture's
+//! bound in the guide's own context to [`TryTask`], and pressing them plays the picture's
 //! little show (the search opens in it) and marks the task done. The picture also plays once by
 //! itself a moment after the slide shows.
 //!
@@ -15,10 +15,12 @@ use gpui::{
     div, point, prelude::*, px,
 };
 
-use super::{CONTEXT, Tour, TryTask, WelcomeGuide, heading, reduce_motion, scenes};
+use super::guide::{CONTEXT, Tour, WelcomeGuide, heading, reduce_motion};
+use super::scenes;
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{Theme, UiColors};
 use crate::i18n::{tr, trf};
+use crate::welcome::actions::TryTask;
 use crate::{
     agents,
     base::components as ui,
@@ -121,7 +123,7 @@ fn task_action(tour: Tour) -> Box<dyn Action> {
     }
 }
 
-/// Binds each task's keys (the keys of the action the slide teaches) to [`super::TryTask`] in the
+/// Binds each task's keys (the keys of the action the slide teaches) to [`TryTask`] in the
 /// guide's key context: every binding that works in a window, not only the labelled one — ⇧⌘1
 /// arrives as ⌘! ([`ui::window_bindings`]). Runs after the other parts bound their keys
 /// (`welcome::init` comes last).

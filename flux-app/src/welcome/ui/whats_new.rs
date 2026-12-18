@@ -14,7 +14,7 @@ use gpui::{
     AnyElement, App, Context, FontWeight, Hsla, SharedString, Window, div, img, prelude::*, px,
 };
 
-use super::{BAR_HEIGHT, Slide, Start, WelcomeGuide};
+use super::guide::{BAR_HEIGHT, Slide, Start, WelcomeGuide};
 use crate::base::icons::{self, IconName, icon};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::{self, Lang, tr, trf};
@@ -23,15 +23,15 @@ use crate::{base::components as ui, base::settings};
 
 /// The notes of every version that has them: `assets/whats-new/<version>.toml`.
 const NOTES: &[&str] = &[
-    include_str!("../../assets/whats-new/0.1.0.toml"),
-    include_str!("../../assets/whats-new/0.2.0.toml"),
-    include_str!("../../assets/whats-new/0.3.0.toml"),
-    include_str!("../../assets/whats-new/0.4.0.toml"),
-    include_str!("../../assets/whats-new/0.5.0.toml"),
-    include_str!("../../assets/whats-new/0.6.0.toml"),
-    include_str!("../../assets/whats-new/0.7.0.toml"),
-    include_str!("../../assets/whats-new/0.8.0.toml"),
-    include_str!("../../assets/whats-new/0.9.0.toml"),
+    include_str!("../../../assets/whats-new/0.1.0.toml"),
+    include_str!("../../../assets/whats-new/0.2.0.toml"),
+    include_str!("../../../assets/whats-new/0.3.0.toml"),
+    include_str!("../../../assets/whats-new/0.4.0.toml"),
+    include_str!("../../../assets/whats-new/0.5.0.toml"),
+    include_str!("../../../assets/whats-new/0.6.0.toml"),
+    include_str!("../../../assets/whats-new/0.7.0.toml"),
+    include_str!("../../../assets/whats-new/0.8.0.toml"),
+    include_str!("../../../assets/whats-new/0.9.0.toml"),
 ];
 
 /// Where a version's full release notes are read: the release of its tag.

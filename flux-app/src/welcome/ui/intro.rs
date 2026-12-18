@@ -7,7 +7,7 @@ use gpui::{
     point, prelude::*, px,
 };
 
-use super::WelcomeGuide;
+use super::guide::WelcomeGuide;
 use crate::base::components as ui;
 use crate::base::icons::{self, IconName, icon};
 use crate::base::settings::{self, LanguageChoice};
