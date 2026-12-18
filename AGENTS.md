@@ -19,23 +19,36 @@ breaks one of them is not done, however well it runs.
    `media/`, `git/`, `agents/`, `plugins/`, `flows/`, and on top `workspace/`, `frame/`, `project/`,
    `search/`, `welcome/`, `app/`. A file doesn't repeat its folder's name (`git/log.rs`, not
    `git/git_log.rs`). Each folder becomes a crate.
-2. Dependencies go one way: base → terminal → editor (with media) → git → agents → plugins → flows →
+2. Inside a domain or a crate, code lives in layers that its index (`terminal.rs`, a crate's
+   `lib.rs`) declares inline: `api` (the contracts others use: types, events, traits), `actions.rs`
+   (actions and key bindings), `model/` (state and logic, tested without a window), `ui/` (gpui
+   views), `services/` (processes, disk, network, OS). A layer appears when it has code; an index
+   holds only `mod` and `use`.
+3. Types live apart from code. A topic with its own types is a folder: `structs/`, `enums/` and
+   `traits/` hold one type per file, named after the type; `implementations/<type>.rs` holds all
+   the code of that type (its `impl` blocks and trait impls), `implementations/<purpose>.rs` the
+   functions without a type. A topic with only functions stays one file; tests stay next to their
+   code. The reference is the terminal: `crates/flux-app/src/terminal/` and `crates/flux-term/`.
+4. Dependencies go one way: base → terminal → editor (with media) → git → agents → plugins → flows →
    the top. A module uses its own folder and the ones before it. To reach the other way, put an
    action or a registry in `base/` with the handler in the owner, or emit an event the top
-   subscribes to.
-3. No new `WeakEntity<Workspace>` outside `workspace.rs` and `workspace/`: a domain's glue with the
+   subscribes to. Rules 2–4 are checked in CI (`tools/domain-check`): what predates them is listed
+   in its baseline, which only shrinks.
+5. No new `WeakEntity<Workspace>` outside `workspace.rs` and `workspace/`: a domain's glue with the
    window lives in `workspace/<zone>.rs`, and the domain gets data, a callback or its own entity.
-4. New files stay under 1,000 lines, new functions under 100; the big ones that exist only shrink
+6. New files stay under 1,000 lines, new functions under 100; the big ones that exist only shrink
    (`tools/size-ratchet`, checked in CI).
-5. One responsibility per file and function. Logic without gpui (parsing, building rows, sorting)
+7. One responsibility per file and function. Logic without gpui (parsing, building rows, sorting)
    is separate from views and tested without a window.
-6. No duplicates and no `utils`/`helpers`/`common` dumps: look in `base/` first; a helper two
+8. No duplicates and no `utils`/`helpers`/`common` dumps: look in `base/` first; a helper two
    domains need goes to `base/`.
-7. No abstractions for the future: a shared type or trait needs two or three real cases.
-8. Minimal visibility: `pub(crate)` only for what other modules use; entity fields stay private.
-9. Moving code and changing behavior go in separate commits.
-10. Before reporting done: `cargo fmt`, clippy with `-D warnings` with and without the `scenario`
-    feature, on macOS and Windows (`scripts/check-windows.sh`), the tests, the size ratchet.
+9. No abstractions for the future: a shared type or trait needs two or three real cases.
+10. Minimal visibility: `pub(crate)` only for what other modules use; entity fields stay private
+    (`pub(in <topic>)` when the type's code in `implementations/` needs them).
+11. Moving code and changing behavior go in separate commits.
+12. Before reporting done: `cargo fmt`, clippy with `-D warnings` with and without the `scenario`
+    feature, on macOS and Windows (`scripts/check-windows.sh`), the tests, the size ratchet and the
+    domain check.
 
 ## Conventions
 

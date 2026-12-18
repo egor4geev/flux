@@ -1,0 +1,529 @@
+# The domain check's baseline (tools/domain-check, 0.9.0). Generated: don't edit by hand.
+# What doesn't follow the rules yet; entries may only go away.
+#   check:  cargo run --locked --manifest-path tools/domain-check/Cargo.toml
+#   update: cargo run --locked --manifest-path tools/domain-check/Cargo.toml -- update
+# layout<TAB>PATH — a file not yet in the layer structure
+# up<TAB>FROM<TAB>TO<TAB>ITEM — domain FROM uses ITEM of domain TO, which is above it
+layout	crates/flux-acp/src/cli.rs
+layout	crates/flux-acp/src/factory.rs
+layout	crates/flux-acp/src/process.rs
+layout	crates/flux-acp/src/protocol.rs
+layout	crates/flux-acp/src/translate.rs
+layout	crates/flux-acp/src/usage.rs
+layout	crates/flux-agent/src/config.rs
+layout	crates/flux-agent/src/edits.rs
+layout	crates/flux-agent/src/factory.rs
+layout	crates/flux-agent/src/mcp.rs
+layout	crates/flux-agent/src/mcp_bridge.rs
+layout	crates/flux-agent/src/picture_store.rs
+layout	crates/flux-agent/src/region.rs
+layout	crates/flux-agent/src/session.rs
+layout	crates/flux-agent/src/shell.rs
+layout	crates/flux-agent/src/types.rs
+layout	crates/flux-app/src/agents/actions.rs
+layout	crates/flux-app/src/agents/agent_view.rs
+layout	crates/flux-app/src/agents/cards.rs
+layout	crates/flux-app/src/agents/chat.rs
+layout	crates/flux-app/src/agents/composer.rs
+layout	crates/flux-app/src/agents/console.rs
+layout	crates/flux-app/src/agents/diff.rs
+layout	crates/flux-app/src/agents/history.rs
+layout	crates/flux-app/src/agents/hub.rs
+layout	crates/flux-app/src/agents/hub_fake.rs
+layout	crates/flux-app/src/agents/region_status.rs
+layout	crates/flux-app/src/agents/search.rs
+layout	crates/flux-app/src/agents/session.rs
+layout	crates/flux-app/src/agents/status.rs
+layout	crates/flux-app/src/agents/store.rs
+layout	crates/flux-app/src/agents/system_notify.rs
+layout	crates/flux-app/src/agents/tools.rs
+layout	crates/flux-app/src/agents/transcript.rs
+layout	crates/flux-app/src/agents/turns.rs
+layout	crates/flux-app/src/app/feedback.rs
+layout	crates/flux-app/src/app/leftovers.rs
+layout	crates/flux-app/src/app/log.rs
+layout	crates/flux-app/src/app/memory_report.rs
+layout	crates/flux-app/src/app/memory_report/plugins.rs
+layout	crates/flux-app/src/app/memory_settings.rs
+layout	crates/flux-app/src/app/memory_status.rs
+layout	crates/flux-app/src/app/menu.rs
+layout	crates/flux-app/src/app/open_urls.rs
+layout	crates/flux-app/src/app/power.rs
+layout	crates/flux-app/src/app/scenario.rs
+layout	crates/flux-app/src/app/second_launch.rs
+layout	crates/flux-app/src/app/system_shortcuts.rs
+layout	crates/flux-app/src/app/update_notes.rs
+layout	crates/flux-app/src/app/update_settings.rs
+layout	crates/flux-app/src/app/updates.rs
+layout	crates/flux-app/src/base/agent_registry.rs
+layout	crates/flux-app/src/base/badge.rs
+layout	crates/flux-app/src/base/context_menu.rs
+layout	crates/flux-app/src/base/contributions.rs
+layout	crates/flux-app/src/base/dialog.rs
+layout	crates/flux-app/src/base/display.rs
+layout	crates/flux-app/src/base/find_bar.rs
+layout	crates/flux-app/src/base/icon_themes.rs
+layout	crates/flux-app/src/base/icons.rs
+layout	crates/flux-app/src/base/input.rs
+layout	crates/flux-app/src/base/input_dialog.rs
+layout	crates/flux-app/src/base/keymap.rs
+layout	crates/flux-app/src/base/links.rs
+layout	crates/flux-app/src/base/markdown.rs
+layout	crates/flux-app/src/base/motion.rs
+layout	crates/flux-app/src/base/notification_center.rs
+layout	crates/flux-app/src/base/notifications.rs
+layout	crates/flux-app/src/base/picker.rs
+layout	crates/flux-app/src/base/popup.rs
+layout	crates/flux-app/src/base/prompt_input.rs
+layout	crates/flux-app/src/base/prompt_input/conceal.rs
+layout	crates/flux-app/src/base/region_guard.rs
+layout	crates/flux-app/src/base/selection.rs
+layout	crates/flux-app/src/base/settings.rs
+layout	crates/flux-app/src/base/settings_file.rs
+layout	crates/flux-app/src/base/tab_strip.rs
+layout	crates/flux-app/src/base/theme.rs
+layout	crates/flux-app/src/base/ui.rs
+layout	crates/flux-app/src/base/ui_scale.rs
+layout	crates/flux-app/src/editor/blame.rs
+layout	crates/flux-app/src/editor/code_actions.rs
+layout	crates/flux-app/src/editor/completion.rs
+layout	crates/flux-app/src/editor/diagnostics.rs
+layout	crates/flux-app/src/editor/diff_view.rs
+layout	crates/flux-app/src/editor/element.rs
+layout	crates/flux-app/src/editor/git_gutter.rs
+layout	crates/flux-app/src/editor/go_to_line.rs
+layout	crates/flux-app/src/editor/highlighter.rs
+layout	crates/flux-app/src/editor/hover.rs
+layout	crates/flux-app/src/editor/locations.rs
+layout	crates/flux-app/src/editor/lsp.rs
+layout	crates/flux-app/src/editor/lsp/settings.rs
+layout	crates/flux-app/src/editor/lsp/status.rs
+layout	crates/flux-app/src/editor/lsp/store.rs
+layout	crates/flux-app/src/editor/lsp/watch.rs
+layout	crates/flux-app/src/editor/markdown_preview.rs
+layout	crates/flux-app/src/editor/merge_view.rs
+layout	crates/flux-app/src/editor/navigation.rs
+layout	crates/flux-app/src/editor/rename.rs
+layout	crates/flux-app/src/editor/scrollbar.rs
+layout	crates/flux-app/src/editor/settings.rs
+layout	crates/flux-app/src/editor/view.rs
+layout	crates/flux-app/src/editor/wrap.rs
+layout	crates/flux-app/src/flows/host.rs
+layout	crates/flux-app/src/flows/models.rs
+layout	crates/flux-app/src/flows/service.rs
+layout	crates/flux-app/src/flows/summary.rs
+layout	crates/flux-app/src/flows/templates.rs
+layout	crates/flux-app/src/flows/view/ai_builder.rs
+layout	crates/flux-app/src/flows/view/builder_chat.rs
+layout	crates/flux-app/src/flows/view/builder_fake.rs
+layout	crates/flux-app/src/flows/view/canvas_view.rs
+layout	crates/flux-app/src/flows/view/catalog.rs
+layout	crates/flux-app/src/flows/view/geometry.rs
+layout	crates/flux-app/src/flows/view/groups.rs
+layout	crates/flux-app/src/flows/view/inspector.rs
+layout	crates/flux-app/src/flows/view/list_menu.rs
+layout	crates/flux-app/src/flows/view/mod.rs
+layout	crates/flux-app/src/flows/view/overlays.rs
+layout	crates/flux-app/src/flows/view/targets.rs
+layout	crates/flux-app/src/flows/view/zones.rs
+layout	crates/flux-app/src/frame/appearance_settings.rs
+layout	crates/flux-app/src/frame/editor_menu.rs
+layout	crates/flux-app/src/frame/launchpad.rs
+layout	crates/flux-app/src/frame/notifications_panel.rs
+layout	crates/flux-app/src/frame/settings_view.rs
+layout	crates/flux-app/src/frame/start_screen.rs
+layout	crates/flux-app/src/frame/title_bar.rs
+layout	crates/flux-app/src/git/branch_dialogs.rs
+layout	crates/flux-app/src/git/branches_popup.rs
+layout	crates/flux-app/src/git/commit_details.rs
+layout	crates/flux-app/src/git/commit_panel.rs
+layout	crates/flux-app/src/git/compare_dialog.rs
+layout	crates/flux-app/src/git/conflicts_dialog.rs
+layout	crates/flux-app/src/git/graph.rs
+layout	crates/flux-app/src/git/log.rs
+layout	crates/flux-app/src/git/log_actions.rs
+layout	crates/flux-app/src/git/push_dialog.rs
+layout	crates/flux-app/src/git/rebase_dialog.rs
+layout	crates/flux-app/src/git/stash_panel.rs
+layout	crates/flux-app/src/git/store.rs
+layout	crates/flux-app/src/git/sync.rs
+layout	crates/flux-app/src/git/vcs_menu.rs
+layout	crates/flux-app/src/git/window.rs
+layout	crates/flux-app/src/media/image_memory.rs
+layout	crates/flux-app/src/media/image_popup.rs
+layout	crates/flux-app/src/media/image_view.rs
+layout	crates/flux-app/src/media/now_playing.rs
+layout	crates/flux-app/src/media/video_view.rs
+layout	crates/flux-app/src/plugins/bundled.rs
+layout	crates/flux-app/src/plugins/calls.rs
+layout	crates/flux-app/src/plugins/catalog.rs
+layout	crates/flux-app/src/plugins/claude.rs
+layout	crates/flux-app/src/plugins/conversation.rs
+layout	crates/flux-app/src/plugins/conversation/keyboard.rs
+layout	crates/flux-app/src/plugins/conversation/markup.rs
+layout	crates/flux-app/src/plugins/conversation/media.rs
+layout	crates/flux-app/src/plugins/conversation/panel.rs
+layout	crates/flux-app/src/plugins/conversation/pinned.rs
+layout	crates/flux-app/src/plugins/conversation/poll.rs
+layout	crates/flux-app/src/plugins/conversation/reactions.rs
+layout	crates/flux-app/src/plugins/conversation/selecting.rs
+layout	crates/flux-app/src/plugins/conversation/suggest.rs
+layout	crates/flux-app/src/plugins/dialog.rs
+layout	crates/flux-app/src/plugins/emoji.rs
+layout	crates/flux-app/src/plugins/emoji/data.rs
+layout	crates/flux-app/src/plugins/form.rs
+layout	crates/flux-app/src/plugins/gallery.rs
+layout	crates/flux-app/src/plugins/git.rs
+layout	crates/flux-app/src/plugins/images.rs
+layout	crates/flux-app/src/plugins/manager.rs
+layout	crates/flux-app/src/plugins/menus.rs
+layout	crates/flux-app/src/plugins/picker.rs
+layout	crates/flux-app/src/plugins/qr.rs
+layout	crates/flux-app/src/plugins/review.rs
+layout	crates/flux-app/src/plugins/services.rs
+layout	crates/flux-app/src/plugins/settings.rs
+layout	crates/flux-app/src/plugins/store.rs
+layout	crates/flux-app/src/plugins/suggestions.rs
+layout	crates/flux-app/src/plugins/tasks.rs
+layout	crates/flux-app/src/plugins/terminals.rs
+layout	crates/flux-app/src/plugins/tools.rs
+layout	crates/flux-app/src/plugins/updates.rs
+layout	crates/flux-app/src/plugins/view.rs
+layout	crates/flux-app/src/project/file_tree.rs
+layout	crates/flux-app/src/project/popup.rs
+layout	crates/flux-app/src/project/recent.rs
+layout	crates/flux-app/src/project/state.rs
+layout	crates/flux-app/src/project/task_contexts.rs
+layout	crates/flux-app/src/search/command_palette.rs
+layout	crates/flux-app/src/search/command_usage.rs
+layout	crates/flux-app/src/search/file_finder.rs
+layout	crates/flux-app/src/search/project_search.rs
+layout	crates/flux-app/src/search/quick_switch.rs
+layout	crates/flux-app/src/welcome/appearance.rs
+layout	crates/flux-app/src/welcome/claude.rs
+layout	crates/flux-app/src/welcome/finish.rs
+layout	crates/flux-app/src/welcome/intro.rs
+layout	crates/flux-app/src/welcome/languages.rs
+layout	crates/flux-app/src/welcome/mod.rs
+layout	crates/flux-app/src/welcome/scenes.rs
+layout	crates/flux-app/src/welcome/scenes_vcs.rs
+layout	crates/flux-app/src/welcome/shortcuts.rs
+layout	crates/flux-app/src/welcome/tour.rs
+layout	crates/flux-app/src/welcome/whats_new.rs
+layout	crates/flux-app/src/workspace.rs
+layout	crates/flux-app/src/workspace/actions.rs
+layout	crates/flux-app/src/workspace/bottom_island.rs
+layout	crates/flux-app/src/workspace/chat_console.rs
+layout	crates/flux-app/src/workspace/chat_mentions.rs
+layout	crates/flux-app/src/workspace/chat_tabs.rs
+layout	crates/flux-app/src/workspace/chats.rs
+layout	crates/flux-app/src/workspace/chrome.rs
+layout	crates/flux-app/src/workspace/close.rs
+layout	crates/flux-app/src/workspace/git_tabs.rs
+layout	crates/flux-app/src/workspace/islands.rs
+layout	crates/flux-app/src/workspace/left_island.rs
+layout	crates/flux-app/src/workspace/main_island.rs
+layout	crates/flux-app/src/workspace/modals.rs
+layout	crates/flux-app/src/workspace/open.rs
+layout	crates/flux-app/src/workspace/plugin_islands.rs
+layout	crates/flux-app/src/workspace/state.rs
+layout	crates/flux-app/src/workspace/sync.rs
+layout	crates/flux-app/src/workspace/tab_bar.rs
+layout	crates/flux-app/src/workspace/tab_face.rs
+layout	crates/flux-app/src/workspace/tabs.rs
+layout	crates/flux-app/src/workspace/windows.rs
+layout	crates/flux-claude/src/cli.rs
+layout	crates/flux-claude/src/edits.rs
+layout	crates/flux-claude/src/factory.rs
+layout	crates/flux-claude/src/mcp.rs
+layout	crates/flux-claude/src/process.rs
+layout	crates/flux-claude/src/protocol.rs
+layout	crates/flux-claude/src/region.rs
+layout	crates/flux-claude/src/session.rs
+layout	crates/flux-claude/src/shell.rs
+layout	crates/flux-claude/src/transcript.rs
+layout	crates/flux-claude/src/translate.rs
+layout	crates/flux-claude/src/types.rs
+layout	crates/flux-codex/src/cli.rs
+layout	crates/flux-codex/src/diff.rs
+layout	crates/flux-codex/src/factory.rs
+layout	crates/flux-codex/src/private.rs
+layout	crates/flux-codex/src/process.rs
+layout	crates/flux-codex/src/protocol.rs
+layout	crates/flux-codex/src/translate.rs
+layout	crates/flux-codex/src/worktree.rs
+layout	crates/flux-core/src/document.rs
+layout	crates/flux-core/src/edit.rs
+layout	crates/flux-core/src/history.rs
+layout	crates/flux-core/src/movement.rs
+layout	crates/flux-core/src/selection.rs
+layout	crates/flux-core/src/text.rs
+layout	crates/flux-core/src/transaction.rs
+layout	crates/flux-flow/src/engine.rs
+layout	crates/flux-flow/src/event.rs
+layout	crates/flux-flow/src/guards.rs
+layout	crates/flux-flow/src/model.rs
+layout	crates/flux-flow/src/ports.rs
+layout	crates/flux-flow/src/queue.rs
+layout	crates/flux-flow/src/quota.rs
+layout	crates/flux-flow/src/schedule.rs
+layout	crates/flux-flow/src/security.rs
+layout	crates/flux-flow/src/storage.rs
+layout	crates/flux-flow/src/template.rs
+layout	crates/flux-fs/src/list.rs
+layout	crates/flux-fs/src/ops.rs
+layout	crates/flux-fs/src/rules.rs
+layout	crates/flux-fs/src/tree.rs
+layout	crates/flux-fs/src/watch.rs
+layout	crates/flux-git/src/blame.rs
+layout	crates/flux-git/src/blob.rs
+layout	crates/flux-git/src/branch.rs
+layout	crates/flux-git/src/cli.rs
+layout	crates/flux-git/src/commit.rs
+layout	crates/flux-git/src/conflict.rs
+layout	crates/flux-git/src/diff.rs
+layout	crates/flux-git/src/history.rs
+layout	crates/flux-git/src/ignore.rs
+layout	crates/flux-git/src/log.rs
+layout	crates/flux-git/src/merge3.rs
+layout	crates/flux-git/src/ops.rs
+layout	crates/flux-git/src/push.rs
+layout	crates/flux-git/src/rebase.rs
+layout	crates/flux-git/src/repo.rs
+layout	crates/flux-git/src/rollback.rs
+layout	crates/flux-git/src/stash.rs
+layout	crates/flux-git/src/status.rs
+layout	crates/flux-git/src/sync.rs
+layout	crates/flux-git/src/testing.rs
+layout	crates/flux-git/src/watch.rs
+layout	crates/flux-git/src/worktree.rs
+layout	crates/flux-lsp/src/client.rs
+layout	crates/flux-lsp/src/config.rs
+layout	crates/flux-lsp/src/edit.rs
+layout	crates/flux-lsp/src/install.rs
+layout	crates/flux-lsp/src/merge.rs
+layout	crates/flux-lsp/src/output.rs
+layout	crates/flux-lsp/src/position.rs
+layout	crates/flux-lsp/src/pull.rs
+layout	crates/flux-lsp/src/snippet.rs
+layout	crates/flux-lsp/src/sync.rs
+layout	crates/flux-lsp/src/transport.rs
+layout	crates/flux-lsp/src/watch.rs
+layout	crates/flux-media/src/extract.rs
+layout	crates/flux-media/src/extract/macos.rs
+layout	crates/flux-media/src/extract/windows.rs
+layout	crates/flux-media/src/fxa.rs
+layout	crates/flux-media/src/lib.rs
+layout	crates/flux-media/src/sound.rs
+layout	crates/flux-media/src/video.rs
+layout	crates/flux-media/src/video/macos.rs
+layout	crates/flux-media/src/video/windows.rs
+layout	crates/flux-media/src/voice.rs
+layout	crates/flux-media/src/voice/output.rs
+layout	crates/flux-media/src/voice/source.rs
+layout	crates/flux-media/src/voice/stretch.rs
+layout	crates/flux-platform/src/disk.rs
+layout	crates/flux-platform/src/glob.rs
+layout	crates/flux-platform/src/memory.rs
+layout	crates/flux-platform/src/memory/macos.rs
+layout	crates/flux-platform/src/memory/windows.rs
+layout	crates/flux-platform/src/path_style.rs
+layout	crates/flux-platform/src/paths.rs
+layout	crates/flux-platform/src/process.rs
+layout	crates/flux-platform/src/time.rs
+layout	crates/flux-plugin-api/src/agent.rs
+layout	crates/flux-plugin-api/src/agents.rs
+layout	crates/flux-plugin-api/src/automation.rs
+layout	crates/flux-plugin-api/src/claude.rs
+layout	crates/flux-plugin-api/src/context.rs
+layout	crates/flux-plugin-api/src/contexts.rs
+layout	crates/flux-plugin-api/src/conversation.rs
+layout	crates/flux-plugin-api/src/diagnostics.rs
+layout	crates/flux-plugin-api/src/git.rs
+layout	crates/flux-plugin-api/src/http.rs
+layout	crates/flux-plugin-api/src/lib.rs
+layout	crates/flux-plugin-api/src/links.rs
+layout	crates/flux-plugin-api/src/media.rs
+layout	crates/flux-plugin-api/src/picker.rs
+layout	crates/flux-plugin-api/src/process.rs
+layout	crates/flux-plugin-api/src/remote.rs
+layout	crates/flux-plugin-api/src/review.rs
+layout	crates/flux-plugin-api/src/secrets.rs
+layout	crates/flux-plugin-api/src/server.rs
+layout	crates/flux-plugin-api/src/service.rs
+layout	crates/flux-plugin-api/src/settings.rs
+layout	crates/flux-plugin-api/src/status.rs
+layout	crates/flux-plugin-api/src/system.rs
+layout	crates/flux-plugin-api/src/tasks.rs
+layout	crates/flux-plugin-api/src/terminal.rs
+layout	crates/flux-plugin-api/src/text.rs
+layout	crates/flux-plugin-api/src/timers.rs
+layout	crates/flux-plugin-api/src/tools.rs
+layout	crates/flux-plugin-api/src/url.rs
+layout	crates/flux-plugin-api/src/view.rs
+layout	crates/flux-plugin/src/automation.rs
+layout	crates/flux-plugin/src/catalog.rs
+layout	crates/flux-plugin/src/claude_remote.rs
+layout	crates/flux-plugin/src/compat.rs
+layout	crates/flux-plugin/src/compat/v010.rs
+layout	crates/flux-plugin/src/compat/v03.rs
+layout	crates/flux-plugin/src/compat/v05.rs
+layout	crates/flux-plugin/src/compat/v06.rs
+layout	crates/flux-plugin/src/compat/v07.rs
+layout	crates/flux-plugin/src/compat/v08.rs
+layout	crates/flux-plugin/src/compat/v09.rs
+layout	crates/flux-plugin/src/compiled.rs
+layout	crates/flux-plugin/src/dev.rs
+layout	crates/flux-plugin/src/helpers.rs
+layout	crates/flux-plugin/src/host/automation.rs
+layout	crates/flux-plugin/src/host/claude_remote.rs
+layout	crates/flux-plugin/src/host/http.rs
+layout	crates/flux-plugin/src/host/media.rs
+layout	crates/flux-plugin/src/host/mod.rs
+layout	crates/flux-plugin/src/host/process.rs
+layout	crates/flux-plugin/src/host/secrets.rs
+layout	crates/flux-plugin/src/host/server.rs
+layout	crates/flux-plugin/src/host/service.rs
+layout	crates/flux-plugin/src/host/tasks.rs
+layout	crates/flux-plugin/src/host/timers.rs
+layout	crates/flux-plugin/src/host/tools.rs
+layout	crates/flux-plugin/src/host/window.rs
+layout	crates/flux-plugin/src/install.rs
+layout	crates/flux-plugin/src/lib.rs
+layout	crates/flux-plugin/src/locales.rs
+layout	crates/flux-plugin/src/log.rs
+layout	crates/flux-plugin/src/manifest.rs
+layout	crates/flux-plugin/src/memory.rs
+layout	crates/flux-plugin/src/paths.rs
+layout	crates/flux-plugin/src/registry.rs
+layout	crates/flux-plugin/src/runtime.rs
+layout	crates/flux-plugin/src/secrets.rs
+layout	crates/flux-plugin/src/services.rs
+layout	crates/flux-plugin/src/tests/api03.rs
+layout	crates/flux-plugin/src/tests/automation.rs
+layout	crates/flux-plugin/src/tests/compat.rs
+layout	crates/flux-plugin/src/tests/compat010.rs
+layout	crates/flux-plugin/src/tests/compat03.rs
+layout	crates/flux-plugin/src/tests/compat05.rs
+layout	crates/flux-plugin/src/tests/compat06.rs
+layout	crates/flux-plugin/src/tests/compat07.rs
+layout	crates/flux-plugin/src/tests/compat08.rs
+layout	crates/flux-plugin/src/tests/compat09.rs
+layout	crates/flux-plugin/src/tests/media.rs
+layout	crates/flux-plugin/src/tests/mod.rs
+layout	crates/flux-plugin/src/tests/net.rs
+layout	crates/flux-plugin/src/tests/process.rs
+layout	crates/flux-plugin/src/tests/remote.rs
+layout	crates/flux-plugin/src/tests/service.rs
+layout	crates/flux-search/src/buffer.rs
+layout	crates/flux-search/src/files.rs
+layout	crates/flux-search/src/fuzzy.rs
+layout	crates/flux-search/src/grep.rs
+layout	crates/flux-search/src/query.rs
+layout	crates/flux-syntax/src/alloc.rs
+layout	crates/flux-syntax/src/edit.rs
+layout	crates/flux-syntax/src/highlight.rs
+layout	crates/flux-syntax/src/injection.rs
+layout	crates/flux-syntax/src/language.rs
+layout	crates/flux-syntax/src/standard.rs
+layout	crates/flux-syntax/src/stores.rs
+layout	crates/flux-syntax/src/syntax.rs
+layout	crates/flux-syntax/src/text.rs
+layout	crates/flux-syntax/src/wasm.rs
+layout	crates/flux-update/src/check.rs
+layout	crates/flux-update/src/download.rs
+layout	crates/flux-update/src/http.rs
+layout	crates/flux-update/src/install.rs
+layout	crates/flux-update/src/install/folder.rs
+layout	crates/flux-update/src/lib.rs
+layout	crates/flux-update/src/manifest.rs
+layout	crates/flux-update/src/signing.rs
+layout	crates/flux-update/src/version.rs
+up	agents	app	init
+up	agents	app	set_awake
+up	agents	app	state
+up	agents	frame	Section
+up	agents	frame	open
+up	agents	plugins	CallEnd
+up	agents	plugins	FlowToolFilter
+up	agents	plugins	PluginStatus
+up	agents	plugins	PluginStore
+up	agents	plugins	PluginStoreEvent
+up	agents	plugins	PluginTool
+up	agents	plugins	SessionTools
+up	agents	plugins	StepOutput
+up	agents	plugins	broadcast_agents_changed
+up	agents	plugins	group_title
+up	agents	plugins	open_with_system
+up	agents	plugins	reveal_path
+up	agents	project	file_tree
+up	agents	project	load
+up	agents	workspace	DraggedEditorTab
+up	agents	workspace	Location
+up	agents	workspace	Workspace
+up	agents	workspace	open_project_window_in_background
+up	agents	workspace	project_window
+up	base	agents	ClaudeChat
+up	base	agents	on_event
+up	base	editor	Editor
+up	base	editor	EditorEvent
+up	base	editor	LineLayout
+up	base	frame	apply_language
+up	base	plugins	PluginStore
+up	base	plugins	plugins
+up	base	search	keystroke_label
+up	base	search	keystroke_label_for
+up	base	workspace	Location
+up	base	workspace	TRAFFIC_LIGHTS_WIDTH
+up	base	workspace	Workspace
+up	editor	agents	Ask
+up	editor	agents	ClaudeSession
+up	editor	agents	FixProblemsWithClaude
+up	editor	agents	OpenSettings
+up	editor	agents	Problem
+up	editor	agents	SessionEvent
+up	editor	agents	actions
+up	editor	agents	label_for
+up	editor	frame	Section
+up	editor	frame	editor_menu
+up	editor	frame	settings_view
+up	editor	git	GitEvent
+up	editor	git	GitStore
+up	editor	git	ResolveConflicts
+up	editor	git	ShowDiff
+up	editor	git	conflicts_dialog
+up	editor	git	git
+up	editor	plugins	PluginStore
+up	editor	workspace	Location
+up	editor	workspace	Workspace
+up	flows	app	month_label
+up	flows	app	set_awake
+up	flows	app	state
+up	flows	app	thermal_level
+up	flows	workspace	Workspace
+up	git	agents	ClaudeStore
+up	git	agents	ClaudeStoreEvent
+up	git	agents	agents
+up	git	workspace	Workspace
+up	i18n	base	KeyOs
+up	i18n	base	LanguageChoice
+up	media	plugins	Conversation
+up	media	plugins	count_images
+up	media	plugins	file
+up	media	plugins	open_with_system
+up	media	plugins	reveal_path
+up	media	workspace	Workspace
+up	plugins	app	background
+up	plugins	app	feedback
+up	plugins	flows	handle_plugin_call
+up	plugins	flows	service_started
+up	plugins	frame	FocusEditor
+up	plugins	frame	Hide
+up	plugins	frame	Section
+up	plugins	frame	open
+up	plugins	frame	settings_view
+up	plugins	project	task_contexts
+up	plugins	search	keystroke_label
+up	plugins	workspace	Workspace
+up	plugins	workspace	open_project_window_in_background
+up	plugins	workspace	project_window
