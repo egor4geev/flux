@@ -1,4 +1,4 @@
-//! Part 10.4: files by name in Find in Files (`project_search.rs`).
+//! Part 10.4: files by name in Find in Files (`search/project_search.rs`).
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
     // The empty window: what to type.

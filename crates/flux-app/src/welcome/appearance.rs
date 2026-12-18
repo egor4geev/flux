@@ -25,7 +25,7 @@ use crate::icons::{IconName, icon};
 use crate::notifications::{Progress, progress_bar};
 use crate::settings::{self, UiStyle};
 use crate::theme::{self, Appearance, FLUX_DAY, FLUX_NIGHT, Theme, UiColors};
-use crate::{plugin_catalog, quick_switch, ui, ui_scale};
+use crate::{plugin_catalog, search::quick_switch, ui, ui_scale};
 
 /// A theme card: as wide as six fit in a row of the slide.
 const CARD_WIDTH: f32 = 140.;

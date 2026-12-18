@@ -44,7 +44,7 @@ use crate::ui;
 use crate::workspace::{self, Workspace};
 
 // The Help menu's actions: in its namespace, so the palette shows them as "Help: …" with the
-// menu's own titles (`command_palette::own_title`).
+// menu's own titles (`search::command_palette::own_title`).
 actions!(
     help,
     [

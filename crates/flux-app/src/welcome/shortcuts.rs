@@ -39,10 +39,19 @@ fn groups() -> Vec<Group> {
             title: "Find",
             width: 232.,
             keys: vec![
-                (Box::new(crate::file_finder::Toggle), "Find File"),
-                (Box::new(crate::project_search::Toggle), "Find in Files"),
-                (Box::new(crate::command_palette::Toggle), "Command Palette"),
-                (Box::new(crate::quick_switch::Toggle), "Quick Switch"),
+                (Box::new(crate::search::file_finder::Toggle), "Find File"),
+                (
+                    Box::new(crate::search::project_search::Toggle),
+                    "Find in Files",
+                ),
+                (
+                    Box::new(crate::search::command_palette::Toggle),
+                    "Command Palette",
+                ),
+                (
+                    Box::new(crate::search::quick_switch::Toggle),
+                    "Quick Switch",
+                ),
             ],
         },
         Group {
@@ -90,7 +99,7 @@ pub fn render(
     cx: &mut Context<WelcomeGuide>,
 ) -> AnyElement {
     let ui = Theme::ui(cx);
-    let palette = ui::shortcut_for(&crate::command_palette::Toggle, cx)
+    let palette = ui::shortcut_for(&crate::search::command_palette::Toggle, cx)
         .map(|keys| keys.to_string())
         .unwrap_or_default();
     let lead = trf(

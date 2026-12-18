@@ -13,10 +13,10 @@ use gpui::{
     linear_color_stop, linear_gradient, point, prelude::*, px,
 };
 
-use crate::command_palette::keystroke_label;
 use crate::icons::{IconName, icon};
 use crate::keymap::{self, KeyOs};
 use crate::motion::{self, TransitionExt};
+use crate::search::command_palette::keystroke_label;
 use crate::settings::{self, UiStyle};
 use crate::theme::{self, Theme, UiColors};
 

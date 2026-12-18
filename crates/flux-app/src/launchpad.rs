@@ -20,7 +20,9 @@ use crate::settings::UiStyle;
 use crate::theme::{Theme, UiColors};
 use crate::ui;
 use crate::workspace::Workspace;
-use crate::{file_tree, flows_view, git, notifications_panel, project_search, terminal::panel};
+use crate::{
+    file_tree, flows_view, git, notifications_panel, search::project_search, terminal::panel,
+};
 
 actions!(
     launchpad,

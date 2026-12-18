@@ -23,7 +23,10 @@ use crate::motion::{self, Appear};
 use crate::theme::{self, Theme, UiColors};
 use crate::ui::{self, RADIUS_LG, RADIUS_MD};
 use crate::workspace::{self, OpenProject, Workspace, tilde};
-use crate::{command_palette, file_finder, file_tree, project_search};
+use crate::{
+    file_tree,
+    search::{command_palette, file_finder, project_search},
+};
 
 /// Width of the content, centered in the island; if the island is narrower, the content takes its
 /// full width with margins.

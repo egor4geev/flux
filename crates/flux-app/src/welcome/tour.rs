@@ -20,8 +20,10 @@ use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};
 use crate::theme::{Theme, UiColors};
 use crate::{
-    claude, code_actions, command_palette, file_finder, file_tree, git, navigation, project_search,
-    quick_switch, terminal::panel, ui,
+    claude, code_actions, file_tree, git, navigation,
+    search::{command_palette, file_finder, project_search, quick_switch},
+    terminal::panel,
+    ui,
 };
 
 /// How long after a tour slide shows its picture plays by itself.

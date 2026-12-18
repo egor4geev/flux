@@ -37,7 +37,6 @@ use gpui::{
     prelude::*, px, svg, uniform_list,
 };
 
-use crate::command_palette::keystroke_label;
 use crate::context_menu::ContextMenu;
 use crate::dialog::Dialog;
 use crate::feedback;
@@ -46,6 +45,7 @@ use crate::icons::{self, IconName, icon};
 use crate::input::{InputEvent, TextInput};
 use crate::plugin_catalog::{self, PluginCatalog};
 use crate::plugins::{self, PluginStatus, PluginStore};
+use crate::search::command_palette::keystroke_label;
 use crate::settings;
 use crate::settings_view::{self, Section};
 use crate::theme::{self, Theme, UiColors};

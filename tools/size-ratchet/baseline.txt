@@ -288,16 +288,12 @@ fn	215	crates/flux-app/src/plugin_view.rs	PluginView::render_two_line_row
 fn	111	crates/flux-app/src/plugin_view.rs	PluginView::set_view
 file	3670	crates/flux-app/src/plugins.rs
 fn	252	crates/flux-app/src/plugins.rs	PluginStore::handle_store_call
-file	2255	crates/flux-app/src/project_search.rs
-fn	115	crates/flux-app/src/project_search.rs	ProjectSearch::render_preview
-fn	216	crates/flux-app/src/project_search.rs	ProjectSearch::render_row_content
 file	2014	crates/flux-app/src/prompt_input.rs
 fn	108	crates/flux-app/src/prompt_input.rs	<PromptElement as Element>::prepaint
 fn	117	crates/flux-app/src/prompt_input.rs	<PromptInput as Render>::render
 file	1245	crates/flux-app/src/push_dialog.rs
 fn	123	crates/flux-app/src/push_dialog.rs	<PushDialog as Render>::render
 fn	170	crates/flux-app/src/push_dialog.rs	PushDialog::render_repo
-fn	154	crates/flux-app/src/quick_switch.rs	<QuickSwitch as Render>::render
 file	1923	crates/flux-app/src/rebase_dialog.rs
 fn	142	crates/flux-app/src/rebase_dialog.rs	<RebaseDialog as Render>::render
 fn	121	crates/flux-app/src/rebase_dialog.rs	RebaseDialog::render_row
@@ -310,6 +306,10 @@ fn	192	crates/flux-app/src/scenario.rs	run_step
 file	2332	crates/flux-app/src/scrollbar.rs
 fn	214	crates/flux-app/src/scrollbar.rs	<ScrollbarElement as Element>::prepaint
 fn	173	crates/flux-app/src/scrollbar.rs	widget
+file	2255	crates/flux-app/src/search/project_search.rs
+fn	115	crates/flux-app/src/search/project_search.rs	ProjectSearch::render_preview
+fn	216	crates/flux-app/src/search/project_search.rs	ProjectSearch::render_row_content
+fn	154	crates/flux-app/src/search/quick_switch.rs	<QuickSwitch as Render>::render
 file	2129	crates/flux-app/src/settings.rs
 fn	120	crates/flux-app/src/settings.rs	parse_value
 fn	104	crates/flux-app/src/settings.rs	tests::settings_round_trip_through_the_file

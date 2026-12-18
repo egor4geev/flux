@@ -28,7 +28,7 @@ use crate::start_screen::{display_name, shorten_path};
 use crate::theme::{self, Theme, UiColors};
 use crate::ui::{self, RADIUS_MD};
 use crate::workspace::{self, tilde};
-use crate::{command_palette, recent};
+use crate::{recent, search::command_palette};
 
 /// How many recent projects the slide offers.
 const MAX_SHOWN: usize = 5;

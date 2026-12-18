@@ -5,7 +5,7 @@
 //! gpui knows which actions are handled along the path from the focused element to the root. Making
 //! a choice returns focus to where it was and dispatches the action there.
 //!
-//! The palette remembers what is chosen in it (part 10.4, [`crate::command_usage`]): with an empty
+//! The palette remembers what is chosen in it (part 10.4, [`crate::search::command_usage`]): with an empty
 //! query the frequent and recent commands come first, under Recently Used; with a query, they rise
 //! among matches of the same quality.
 
@@ -17,11 +17,11 @@ use gpui::{
     Modifiers, SharedString, Window, actions, div, prelude::*, px,
 };
 
-use crate::command_usage;
 use crate::i18n::{tr, trf, trn};
 use crate::keymap::KeyOs;
 use crate::picker::{Picker, PickerDelegate, highlighted_text};
 use crate::plugins::{PaletteCommand, PaletteToolWindow};
+use crate::search::command_usage;
 use crate::theme::{self, Theme, UiColors};
 use crate::ui::{self, RADIUS_SM};
 use crate::workspace::Workspace;

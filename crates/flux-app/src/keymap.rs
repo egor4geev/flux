@@ -539,7 +539,11 @@ pub fn keys_label(os: KeyOs, keys: &str) -> String {
     keys.split_whitespace()
         .filter_map(|keys| gpui::Keystroke::parse(keys).ok())
         .map(|keystroke| {
-            crate::command_palette::keystroke_label_for(os, &keystroke.modifiers, &keystroke.key)
+            crate::search::command_palette::keystroke_label_for(
+                os,
+                &keystroke.modifiers,
+                &keystroke.key,
+            )
         })
         .collect::<Vec<_>>()
         .join(" ")

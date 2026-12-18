@@ -28,7 +28,7 @@ pub fn render(
     // The ways of working, with the keys the keymap really has.
     let chips = [
         (
-            ui::shortcut_for(&crate::file_finder::Toggle, cx),
+            ui::shortcut_for(&crate::search::file_finder::Toggle, cx),
             tr("Everything from the keyboard"),
         ),
         (
