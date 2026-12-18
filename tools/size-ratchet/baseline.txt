@@ -362,7 +362,6 @@ fn	114	crates/flux-app/src/workspace.rs	Workspace::render_modal
 fn	156	crates/flux-app/src/workspace.rs	Workspace::render_status_bar
 fn	112	crates/flux-app/src/workspace.rs	Workspace::render_title_bar
 fn	116	crates/flux-app/src/workspace/chat_tabs.rs	Workspace::render_claude_tab
-fn	239	crates/flux-app/src/workspace/chats.rs	Workspace::on_claude_event
 fn	103	crates/flux-app/src/workspace/plugin_islands.rs	Workspace::on_plugin_store_event
 fn	120	crates/flux-app/src/workspace/tab_bar.rs	Workspace::render_tab_bar
 fn	164	crates/flux-claude/src/factory.rs	<ClaudeFactory as AgentFactory>::start_session

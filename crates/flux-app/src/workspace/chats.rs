@@ -1,3 +1,4 @@
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use gpui::{App, Context, Entity, EntityId, SharedString, WeakEntity, Window, prelude::*};
@@ -6,6 +7,7 @@ use super::{Tab, TabItem, Workspace};
 use crate::claude::{self, ClaudeStore, ClaudeStoreEvent};
 use crate::claude_chat::{ClaudeChat, ClaudeChatEvent};
 use crate::claude_console::SessionRef;
+use crate::claude_session::ClaudeSession;
 use crate::dialog::Dialog;
 use crate::i18n::{tr, trf};
 use crate::launchpad;
@@ -376,237 +378,338 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match event {
+        // `Break`: a card with nothing to ask, a session in sight — nothing to save.
+        let flow = match event {
             ClaudeStoreEvent::SessionAdded(session) => {
-                let chat = self.open_claude_session(session, window, cx);
-                if let Some(mention) = self.claude_pending_mention.take() {
-                    chat.update(cx, |chat, cx| chat.insert(&mention, window, cx));
-                }
-                if std::mem::take(&mut self.claude_keep_console_focus) {
-                    self.refocus_console(window, cx);
-                }
+                self.on_session_added(session, window, cx);
+                ControlFlow::Continue(())
             }
             ClaudeStoreEvent::SessionRemoved(session) => {
-                self.forget_claude_notifications(session.entity_id(), cx);
-                let chat = self
-                    .claude_chats(cx)
-                    .into_iter()
-                    .find(|chat| chat.read(cx).session() == session);
-                if let Some(chat) = chat {
-                    self.claude_chat_subscriptions
-                        .retain(|(known, _)| *known != chat);
-                    if let Some(index) = self
-                        .tabs
-                        .iter()
-                        .position(|tab| tab.item.claude() == Some(&chat))
-                    {
-                        self.remove_tab_at(index, window, cx);
-                    }
-                }
+                self.on_session_removed(session, window, cx);
+                ControlFlow::Continue(())
             }
             ClaudeStoreEvent::Attention { session, request } => {
-                let Some(pending) = session.read(cx).model().pending(request).cloned() else {
-                    return;
-                };
-                let is_edit = matches!(pending.kind, flux_agent::PendingKind::Edit(_));
-                if is_edit && crate::settings::claude(cx).diff_tabs {
-                    crate::claude_diff::open(
-                        self,
-                        session.clone(),
-                        request.clone(),
-                        false,
-                        window,
-                        cx,
-                    );
-                }
-                // A session without a tab (closed while it worked) asks too.
-                if self.claude_session_in_sight(session, window, cx) {
-                    return;
-                }
-                let title = session.read(cx).title();
-                let body = match &pending.kind {
-                    flux_agent::PendingKind::Questions(questions) => questions
-                        .first()
-                        .map(|question| question.question.clone())
-                        .unwrap_or_default(),
-                    flux_agent::PendingKind::Plan { .. } => String::new(),
-                    _ => match &pending.description {
-                        Some(description) => format!("{}: {description}", pending.display_name),
-                        None => pending.display_name.clone(),
-                    },
-                };
-                let body = if body.is_empty() {
-                    title.to_string()
-                } else {
-                    format!("{title} · {body}")
-                };
-                // A plugin's card (API 0.5) names what it asks: "Reply in «Backend · team»".
-                let card_title = session
-                    .read(cx)
-                    .plugin_tools()
-                    .card(&pending.id)
-                    .map(|(_, card)| card.title.clone())
-                    .filter(|title| !title.trim().is_empty());
-                let agent_name = session.read(cx).descriptor().name.clone();
-                let (heading, body) = match card_title {
-                    Some(card_title) => {
-                        let body = match &pending.description {
-                            Some(description) => format!("{title} · {description}"),
-                            None => title.to_string(),
-                        };
-                        (SharedString::from(card_title), body)
-                    }
-                    None => (
-                        claude::attention_title_for(&agent_name, &pending.kind).into(),
-                        body,
-                    ),
-                };
-                let mut notification = Notification::info(heading)
-                    .body(body)
-                    .action(tr("Open chat"), claude::ShowSession(session.entity_id()))
-                    .action(tr("Configure"), claude::OpenSettings)
-                    .group(NotificationGroup::Claude);
-                // Claude waits until the user answers: the card waits too.
-                notification.sticky = true;
-                let id = self
-                    .notification_center
-                    .update(cx, |center, cx| center.notify(notification, cx));
-                self.claude_attention
-                    .insert((session.entity_id(), request.clone()), id);
+                self.on_session_attention(session, request, window, cx)
             }
             ClaudeStoreEvent::Resolved { session, request } => {
-                if let Some(id) = self
-                    .claude_attention
-                    .remove(&(session.entity_id(), request.clone()))
-                {
-                    self.notification_center
-                        .update(cx, |center, cx| center.expire(id, cx));
-                }
+                self.on_session_resolved(session, request, cx);
+                ControlFlow::Continue(())
             }
             ClaudeStoreEvent::Finished { session, is_error } => {
-                // Attach LSP error count for files edited during the finished turn.
-                let changed: Vec<PathBuf> = {
-                    let s = session.read(cx);
-                    s.model()
-                        .entries
-                        .iter()
-                        .rev()
-                        .find(|e| matches!(e.kind, flux_agent::EntryKind::TurnEnd(_)))
-                        .map(|e| {
-                            s.model()
-                                .turn_changes(e.id)
-                                .into_iter()
-                                .map(|c| c.path)
-                                .collect()
-                        })
-                        .unwrap_or_default()
-                };
-                if !changed.is_empty()
-                    && let Some(errors) =
-                        crate::claude_tools::count_errors_in_files(self, &changed, cx)
-                {
-                    session.update(cx, |s, cx| s.set_last_turn_lsp_errors(errors, cx));
-                }
-                if self.claude_session_in_sight(session, window, cx) {
-                    let id = session.entity_id();
-                    self.claude.update(cx, |store, cx| store.mark_seen(id, cx));
-                    return;
-                }
-                let (title, agent_name) = {
-                    let s = session.read(cx);
-                    (s.title(), s.descriptor().name.clone())
-                };
-                let notification = if *is_error {
-                    Notification::warning(trf(
-                        "{0} stopped with an error: {1}",
-                        &[&agent_name, &title],
-                    ))
-                    .transient()
-                } else {
-                    Notification::success(trf("{0} finished: {1}", &[&agent_name, &title]))
-                }
-                .action(tr("Open chat"), claude::ShowSession(session.entity_id()))
-                .group(NotificationGroup::Claude);
-                self.notify(notification, cx);
+                self.on_session_finished(session, *is_error, window, cx)
             }
             ClaudeStoreEvent::Failed {
                 session,
                 code,
                 stderr,
-            } => {
-                if self.claude_session_in_sight(session, window, cx) {
-                    return;
-                }
-                let (session_title, agent_name) = {
-                    let s = session.read(cx);
-                    (s.title(), s.descriptor().name.clone())
-                };
-                let title = trf("{0} stopped: {1}", &[&agent_name, &session_title]);
-                let body = stderr.last().cloned().unwrap_or_else(|| match code {
-                    Some(code) => trf("The process exited with code {0}.", &[code]),
-                    None => tr("The process ended unexpectedly.").to_string(),
-                });
-                let mut notification = Notification::error(title.clone())
-                    .body(body)
-                    .group(NotificationGroup::Claude);
-                if stderr.len() > 1 {
-                    notification = notification.action(
-                        tr("Details"),
-                        claude::ShowExitDetails {
-                            title,
-                            output: stderr.join("\n"),
-                        },
-                    );
-                }
-                notification =
-                    notification.action(tr("Open chat"), claude::ShowSession(session.entity_id()));
-                self.notify(notification, cx);
+            } => self.on_session_failed(session, *code, stderr, window, cx),
+            ClaudeStoreEvent::FilesChanged(paths) => {
+                self.sync_documents(Some(paths.clone()), cx);
+                ControlFlow::Continue(())
             }
-            ClaudeStoreEvent::FilesChanged(paths) => self.sync_documents(Some(paths.clone()), cx),
-            ClaudeStoreEvent::Changed => cx.notify(),
+            ClaudeStoreEvent::Changed => {
+                cx.notify();
+                ControlFlow::Continue(())
+            }
             ClaudeStoreEvent::ToolCall {
                 session,
                 request,
                 tool,
                 input,
             } => {
-                let output = crate::claude_tools::call(self, tool, input, window, cx);
-                let session = session.downgrade();
-                let request = request.clone();
-                cx.spawn(async move |_, cx| {
-                    let output = output.await;
-                    session
-                        .update(cx, |session, cx| session.answer_tool(&request, output, cx))
-                        .ok();
-                })
-                .detach();
+                self.on_tool_call(session, request, tool, input, window, cx);
+                ControlFlow::Continue(())
             }
             ClaudeStoreEvent::EditHook {
                 session,
                 request,
                 path,
             } => {
-                let problems = crate::claude_tools::after_edit(self, path, cx);
-                let session = session.downgrade();
-                let request = request.clone();
-                cx.spawn(async move |_, cx| {
-                    let problems = problems.await;
-                    session
-                        .update(cx, |session, cx| {
-                            session.answer_edit_hook(&request, problems, cx)
-                        })
-                        .ok();
-                })
-                .detach();
+                self.on_edit_hook(session, request, path, cx);
+                ControlFlow::Continue(())
             }
             ClaudeStoreEvent::SessionRestored {
                 session,
                 place: _,
                 active,
-            } => self.restore_claude_chat(session, *active, window, cx),
+            } => {
+                self.restore_claude_chat(session, *active, window, cx);
+                ControlFlow::Continue(())
+            }
+        };
+        if flow.is_continue() {
+            // Sessions came, went or got their ids: the next start reopens them.
+            self.save_claude_sessions(cx);
         }
-        // Sessions came, went or got their ids: the next start reopens them.
-        self.save_claude_sessions(cx);
+    }
+
+    /// A session started or resumed: its chat, the mention waiting for it, the keyboard back to
+    /// the console if a click there started it.
+    fn on_session_added(
+        &mut self,
+        session: &Entity<ClaudeSession>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let chat = self.open_claude_session(session, window, cx);
+        if let Some(mention) = self.claude_pending_mention.take() {
+            chat.update(cx, |chat, cx| chat.insert(&mention, window, cx));
+        }
+        if std::mem::take(&mut self.claude_keep_console_focus) {
+            self.refocus_console(window, cx);
+        }
+    }
+
+    /// A session ended: its cards and its chat go.
+    fn on_session_removed(
+        &mut self,
+        session: &Entity<ClaudeSession>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.forget_claude_notifications(session.entity_id(), cx);
+        let chat = self
+            .claude_chats(cx)
+            .into_iter()
+            .find(|chat| chat.read(cx).session() == session);
+        if let Some(chat) = chat {
+            self.claude_chat_subscriptions
+                .retain(|(known, _)| *known != chat);
+            if let Some(index) = self
+                .tabs
+                .iter()
+                .position(|tab| tab.item.claude() == Some(&chat))
+            {
+                self.remove_tab_at(index, window, cx);
+            }
+        }
+    }
+
+    /// A session asks (a permission, a question, a plan): an edit's diff tab, and a card unless the
+    /// chat is in sight. `Break` — nothing to ask about, or the chat is in sight.
+    fn on_session_attention(
+        &mut self,
+        session: &Entity<ClaudeSession>,
+        request: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> ControlFlow<()> {
+        let Some(pending) = session.read(cx).model().pending(request).cloned() else {
+            return ControlFlow::Break(());
+        };
+        let is_edit = matches!(pending.kind, flux_agent::PendingKind::Edit(_));
+        if is_edit && crate::settings::claude(cx).diff_tabs {
+            crate::claude_diff::open(self, session.clone(), request.to_owned(), false, window, cx);
+        }
+        // A session without a tab (closed while it worked) asks too.
+        if self.claude_session_in_sight(session, window, cx) {
+            return ControlFlow::Break(());
+        }
+        let title = session.read(cx).title();
+        let body = match &pending.kind {
+            flux_agent::PendingKind::Questions(questions) => questions
+                .first()
+                .map(|question| question.question.clone())
+                .unwrap_or_default(),
+            flux_agent::PendingKind::Plan { .. } => String::new(),
+            _ => match &pending.description {
+                Some(description) => format!("{}: {description}", pending.display_name),
+                None => pending.display_name.clone(),
+            },
+        };
+        let body = if body.is_empty() {
+            title.to_string()
+        } else {
+            format!("{title} · {body}")
+        };
+        // A plugin's card (API 0.5) names what it asks: "Reply in «Backend · team»".
+        let card_title = session
+            .read(cx)
+            .plugin_tools()
+            .card(&pending.id)
+            .map(|(_, card)| card.title.clone())
+            .filter(|title| !title.trim().is_empty());
+        let agent_name = session.read(cx).descriptor().name.clone();
+        let (heading, body) = match card_title {
+            Some(card_title) => {
+                let body = match &pending.description {
+                    Some(description) => format!("{title} · {description}"),
+                    None => title.to_string(),
+                };
+                (SharedString::from(card_title), body)
+            }
+            None => (
+                claude::attention_title_for(&agent_name, &pending.kind).into(),
+                body,
+            ),
+        };
+        let mut notification = Notification::info(heading)
+            .body(body)
+            .action(tr("Open chat"), claude::ShowSession(session.entity_id()))
+            .action(tr("Configure"), claude::OpenSettings)
+            .group(NotificationGroup::Claude);
+        // Claude waits until the user answers: the card waits too.
+        notification.sticky = true;
+        let id = self
+            .notification_center
+            .update(cx, |center, cx| center.notify(notification, cx));
+        self.claude_attention
+            .insert((session.entity_id(), request.to_owned()), id);
+        ControlFlow::Continue(())
+    }
+
+    /// The question was answered: its card expires.
+    fn on_session_resolved(
+        &mut self,
+        session: &Entity<ClaudeSession>,
+        request: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(id) = self
+            .claude_attention
+            .remove(&(session.entity_id(), request.to_owned()))
+        {
+            self.notification_center
+                .update(cx, |center, cx| center.expire(id, cx));
+        }
+    }
+
+    /// A turn finished: the errors in the files it edited, and a card unless the chat is in sight
+    /// (then it is seen). `Break` — the chat is in sight.
+    fn on_session_finished(
+        &mut self,
+        session: &Entity<ClaudeSession>,
+        is_error: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> ControlFlow<()> {
+        // Attach LSP error count for files edited during the finished turn.
+        let changed: Vec<PathBuf> = {
+            let s = session.read(cx);
+            s.model()
+                .entries
+                .iter()
+                .rev()
+                .find(|e| matches!(e.kind, flux_agent::EntryKind::TurnEnd(_)))
+                .map(|e| {
+                    s.model()
+                        .turn_changes(e.id)
+                        .into_iter()
+                        .map(|c| c.path)
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        if !changed.is_empty()
+            && let Some(errors) = crate::claude_tools::count_errors_in_files(self, &changed, cx)
+        {
+            session.update(cx, |s, cx| s.set_last_turn_lsp_errors(errors, cx));
+        }
+        if self.claude_session_in_sight(session, window, cx) {
+            let id = session.entity_id();
+            self.claude.update(cx, |store, cx| store.mark_seen(id, cx));
+            return ControlFlow::Break(());
+        }
+        let (title, agent_name) = {
+            let s = session.read(cx);
+            (s.title(), s.descriptor().name.clone())
+        };
+        let notification = if is_error {
+            Notification::warning(trf(
+                "{0} stopped with an error: {1}",
+                &[&agent_name, &title],
+            ))
+            .transient()
+        } else {
+            Notification::success(trf("{0} finished: {1}", &[&agent_name, &title]))
+        }
+        .action(tr("Open chat"), claude::ShowSession(session.entity_id()))
+        .group(NotificationGroup::Claude);
+        self.notify(notification, cx);
+        ControlFlow::Continue(())
+    }
+
+    /// The agent's process stopped: a card unless the chat is in sight. `Break` — it is in sight.
+    fn on_session_failed(
+        &mut self,
+        session: &Entity<ClaudeSession>,
+        code: Option<i32>,
+        stderr: &[String],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> ControlFlow<()> {
+        if self.claude_session_in_sight(session, window, cx) {
+            return ControlFlow::Break(());
+        }
+        let (session_title, agent_name) = {
+            let s = session.read(cx);
+            (s.title(), s.descriptor().name.clone())
+        };
+        let title = trf("{0} stopped: {1}", &[&agent_name, &session_title]);
+        let body = stderr.last().cloned().unwrap_or_else(|| match code {
+            Some(code) => trf("The process exited with code {0}.", &[&code]),
+            None => tr("The process ended unexpectedly.").to_string(),
+        });
+        let mut notification = Notification::error(title.clone())
+            .body(body)
+            .group(NotificationGroup::Claude);
+        if stderr.len() > 1 {
+            notification = notification.action(
+                tr("Details"),
+                claude::ShowExitDetails {
+                    title,
+                    output: stderr.join("\n"),
+                },
+            );
+        }
+        notification =
+            notification.action(tr("Open chat"), claude::ShowSession(session.entity_id()));
+        self.notify(notification, cx);
+        ControlFlow::Continue(())
+    }
+
+    /// A tool of Flux called by the agent: its answer goes back when ready.
+    fn on_tool_call(
+        &mut self,
+        session: &Entity<ClaudeSession>,
+        request: &str,
+        tool: &str,
+        input: &serde_json::Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let output = crate::claude_tools::call(self, tool, input, window, cx);
+        let session = session.downgrade();
+        let request = request.to_owned();
+        cx.spawn(async move |_, cx| {
+            let output = output.await;
+            session
+                .update(cx, |session, cx| session.answer_tool(&request, output, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    /// The agent edited a file: the problems the language server finds go back to it.
+    fn on_edit_hook(
+        &mut self,
+        session: &Entity<ClaudeSession>,
+        request: &str,
+        path: &Path,
+        cx: &mut Context<Self>,
+    ) {
+        let problems = crate::claude_tools::after_edit(self, path, cx);
+        let session = session.downgrade();
+        let request = request.to_owned();
+        cx.spawn(async move |_, cx| {
+            let problems = problems.await;
+            session
+                .update(cx, |session, cx| {
+                    session.answer_edit_hook(&request, problems, cx)
+                })
+                .ok();
+        })
+        .detach();
     }
 
     /// The chat of a session of the window, subscribed to.
