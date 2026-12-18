@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::{App, Context, Entity, SharedString, Subscription, Window, prelude::*};
 
+use super::structs::git_window_handle::GitWindowHandle;
 use super::{Location, TabItem, Workspace, contains_focus};
 use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
@@ -11,12 +12,6 @@ use crate::git::window::{GitWindow, GitWindowEvent};
 use crate::i18n::{tr, trf};
 use crate::terminal::api::{TerminalGroupEvent, TerminalLink, TerminalPanelEvent};
 use crate::terminal::{TerminalGroup, TerminalPanel};
-
-/// The Git window and the subscriptions to it.
-pub(super) struct GitWindowHandle {
-    pub(super) window: Entity<GitWindow>,
-    _subscriptions: [Subscription; 2],
-}
 
 impl Workspace {
     /// All terminal tabs of the window: the panel's, then those in the editor area.

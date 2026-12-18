@@ -1,8 +1,9 @@
+use gpui::{App, Context, Entity, Focusable, SharedString, Window, prelude::*};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use gpui::{App, Context, Entity, Focusable, SharedString, Subscription, Window, prelude::*};
-
+use super::structs::left_island::LeftIsland;
+use super::structs::tree_panel::TreePanel;
 use super::{LeftTool, RightTool, TabItem, Workspace};
 use crate::agents;
 use crate::base::components as ui;
@@ -14,40 +15,6 @@ use crate::i18n::trf;
 use crate::plugins::ToolKey;
 use crate::project::file_tree::{FileTreeEvent, FileTreePanel};
 use crate::project::state;
-
-/// The file tree and the subscription to its events; recreated whenever the project root changes.
-pub(super) struct TreePanel {
-    pub(super) panel: Entity<FileTreePanel>,
-    _subscription: Subscription,
-}
-
-/// What the left island shows: the tree (cmd-1), the commit window in its place (⌘0, ⌘K), the
-/// Claude console (⌘Esc, part «Пульт Claude») or a plugin's window (`location = "left"`, API 0.5)
-/// over them — and what comes back when the one on top goes. Whether the tree and the commit
-/// window exist is the workspace's: the transitions that depend on it are told.
-pub(super) struct LeftIsland {
-    /// The tree is shown (cmd-1).
-    tree: bool,
-    /// The commit window: in the left island instead of the tree.
-    commit: bool,
-    /// The tree was shown when the commit window took its place: hiding the commit window brings it
-    /// back.
-    tree_before_commit: bool,
-    /// The Claude console in the left island instead of the tree or the commit window.
-    console: bool,
-    /// What the left island showed before the console took it (the tree, the commit window):
-    /// hiding the console brings it back.
-    before_console: (bool, bool),
-    /// A plugin's window of the left island in place of the tree or the commit window; the console
-    /// comes over it and goes back to it.
-    plugin: Option<ToolKey>,
-    /// What the left island showed before the plugin's window took it (the tree, the commit
-    /// window): hiding the window brings it back.
-    before_plugin: (bool, bool),
-    /// The plugin's window the project's state had on the left (plugin, window): shown once the
-    /// plugins are found.
-    pending_plugin: Option<(SharedString, SharedString)>,
-}
 
 impl LeftIsland {
     /// A new window: the tree.

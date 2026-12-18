@@ -23,21 +23,40 @@ mod tab_bar;
 mod tab_face;
 mod tabs;
 mod windows;
+/// The enums of the window, one per file.
+mod enums {
+    pub(super) mod face_icon;
+    pub(super) mod modal_kind;
+    pub(super) mod processes;
+    pub(super) mod source;
+}
+/// The structs of the window, one per file.
+mod structs {
+    pub(super) mod commit_panel_handle;
+    pub(super) mod dragged_editor_tab;
+    pub(super) mod git_window_handle;
+    pub(super) mod layout_key;
+    pub(super) mod left_island;
+    pub(super) mod location;
+    pub(super) mod modal;
+    pub(super) mod open_error;
+    pub(super) mod quitting;
+    pub(super) mod tree_panel;
+    pub(super) mod workspace;
+}
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use flux_core::Document;
 use flux_platform::paths::tilde;
 use gpui::{
-    Action, App, Context, Entity, EntityId, FocusHandle, Focusable, KeyBinding, Render,
-    ScrollHandle, SharedString, Subscription, Task, WeakEntity, Window, WindowBounds, actions, div,
-    prelude::*, px,
+    Action, App, Context, Entity, FocusHandle, Focusable, KeyBinding, Render, ScrollHandle,
+    SharedString, Subscription, Window, actions, div, prelude::*, px,
 };
 
 use crate::agents::ClaudeStore;
-use crate::agents::chat::ClaudeChat;
 use crate::agents::console::ClaudeConsole;
 use crate::base::components as ui;
 use crate::base::find_bar::{self, FindBar};
@@ -53,23 +72,28 @@ use crate::frame::launchpad;
 use crate::frame::notifications_panel::NotificationsPanel;
 use crate::git::{GitEvent, GitStore};
 use crate::i18n::{tr, trf};
-use crate::plugins::{PluginStore, ToolKey, updates};
+use crate::plugins::{PluginStore, updates};
 use crate::project::recent;
-use crate::project::state::{self as project_state, ProjectState};
+use crate::project::state as project_state;
 use crate::search::project_search::ProjectSearch;
 use crate::terminal::{TerminalGroup, TerminalPanel};
 
-use bottom_island::GitWindowHandle;
-use close::Processes;
-use git_tabs::CommitPanelHandle;
-use islands::{BottomTool, IslandGlide, IslandLook, LeftTool, RightTool};
-use left_island::{LeftIsland, TreePanel};
-use modals::Modal;
+pub use actions::{ActivateTab, OpenProject};
 #[cfg(doc)]
-pub(crate) use modals::ModalKind;
-use open::{OpenError, Source};
-use state::LayoutKey;
-pub(crate) use tab_bar::DraggedEditorTab;
+pub(crate) use enums::modal_kind::ModalKind;
+use enums::processes::Processes;
+use enums::source::Source;
+use islands::{BottomTool, IslandGlide, IslandLook, LeftTool, RightTool};
+use structs::commit_panel_handle::CommitPanelHandle;
+pub(crate) use structs::dragged_editor_tab::DraggedEditorTab;
+use structs::git_window_handle::GitWindowHandle;
+use structs::layout_key::LayoutKey;
+use structs::left_island::LeftIsland;
+pub use structs::location::Location;
+use structs::modal::Modal;
+use structs::open_error::OpenError;
+use structs::tree_panel::TreePanel;
+pub use structs::workspace::Workspace;
 use tab_face::{
     TAB_HEIGHT, close_button, insertion_index, label, moved_index, status_text, tab_details,
     tab_face, tab_shell, terminal_details,
@@ -115,16 +139,6 @@ actions!(
         ShowMainMenu,
     ]
 );
-
-/// Go to the tab with the given number (zero-based): ctrl-1…ctrl-8.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = workspace, no_json)]
-pub struct ActivateTab(pub usize);
-
-/// Make the directory the window's project root (a recent project on the start screen).
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = workspace, no_json)]
-pub struct OpenProject(pub PathBuf);
 
 pub fn init(cx: &mut App) {
     bind_keys(cx);
@@ -177,158 +191,6 @@ fn bind_keys(cx: &mut App) {
         cx,
         (1..=8).map(|n| KeyBinding::new(&format!("ctrl-{n}"), ActivateTab(n - 1), context)),
     );
-}
-
-/// A location in a file to jump to: a zero-based line and columns in characters; `start..end` is
-/// selected.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Location {
-    pub path: PathBuf,
-    pub line: usize,
-    pub start: usize,
-    pub end: usize,
-}
-
-/// Root view of the window: the tabs (one editor per document, terminal tabs moved from the panel)
-/// and the active one among them, the search panels, the terminal panel, the overlay windows.
-pub struct Workspace {
-    /// Project root: files (cmd-p) and text (cmd-shift-f) are searched within it.
-    root: Option<PathBuf>,
-    tabs: Vec<Tab>,
-    active: usize,
-    /// Focus handle of the empty window: without it, cmd-o, cmd-n, cmd-w, and cmd-q would not work.
-    focus_handle: FocusHandle,
-    tab_scroll: ScrollHandle,
-    /// The start screen was in the last drawn frame (see `render_start`).
-    start_drawn: bool,
-    /// Unsaved documents are being reviewed: new close requests are ignored.
-    closing: bool,
-    /// How many batches of files are still being read in the background.
-    loading: usize,
-    /// Message in the empty window; when tabs are open, messages go to the editor's status bar.
-    notice: Option<SharedString>,
-    /// A status bar message while a terminal tab is active; it goes away after a few seconds.
-    status_message: Option<SharedString>,
-    status_message_task: Option<Task<()>>,
-    /// Where a tab dragged over the tab strip would land: the strip shows a marker there.
-    tab_drop: Option<usize>,
-    /// The window title and the "has unsaved changes" flag as last set.
-    title: String,
-    edited: bool,
-    /// Overlay window above the tabs: command palette, file search.
-    modal: Option<Modal>,
-    /// The overlay window that just closed, fading out without input (`crate::base::motion`).
-    leaving_modal: Option<crate::base::motion::Leaving<Modal>>,
-    /// A plugin's form or text question over Settings (a sign-in from the plugin's page), the
-    /// media viewer over a dialog (a plugin's profile gallery, FluxGram part 5): the one overlay
-    /// window allowed above another, with a backdrop of its own; closing it gives what is under it
-    /// the focus back.
-    over: Option<Modal>,
-    /// [`Self::over`] that just closed, fading out.
-    leaving_over: Option<crate::base::motion::Leaving<Modal>>,
-    /// Back / Forward along go-to-definition jumps, and the language server request in flight.
-    pub(crate) navigation: crate::editor::navigation::NavState,
-    /// The in-document find bar (between the tabs and the text).
-    find_bar: Entity<FindBar>,
-    /// Project search panel (below the text).
-    project_search: Entity<ProjectSearch>,
-    /// The file tree on the left; present only when there is a project root.
-    file_tree: Option<TreePanel>,
-    /// What the left island shows — the tree, the commit window, the Claude console, a plugin's
-    /// window — and what comes back when the one on top goes.
-    left: LeftIsland,
-    /// The file last shown in the tree: the tree follows the active tab.
-    revealed: Option<PathBuf>,
-    /// Git of the project: repositories, changes, the branch in the title bar; recreated with the
-    /// root.
-    git: Entity<GitStore>,
-    _git_subscription: Subscription,
-    /// The width shared by the tools in the left island.
-    left_width: ui::LeftIslandWidth,
-    left_resizing: bool,
-    /// The commit window: in the left island instead of the tree (⌘0, ⌘K); made when first shown.
-    commit_panel: Option<CommitPanelHandle>,
-    /// The plugin's window of the left island its plugin was last told is shown.
-    left_in_sight: Option<ToolKey>,
-    /// Recent projects for the start screen, most recent first.
-    recent: Vec<PathBuf>,
-    /// Language servers of the project; recreated with the root.
-    pub(crate) lsp: Entity<LspStore>,
-    /// Terminals: an island under the editor (⌥F12).
-    terminal_panel: Entity<TerminalPanel>,
-    terminal_open: bool,
-    /// The island under the editor shows the terminals or the Git window; they share its height.
-    bottom_height: ui::BottomIslandHeight,
-    /// The Git window (⌘9): the log and histories; made when first shown, recreated with the git
-    /// hub.
-    git_window: Option<GitWindowHandle>,
-    git_open: bool,
-    /// The notification center: the journal (the Notifications window) and the cards in the bottom
-    /// right corner.
-    notification_center: Entity<NotificationCenter>,
-    /// The island on the right: the tool window shown in it, if any.
-    right_tool: Option<RightTool>,
-    /// The width of the island on the right, shared by its tool windows.
-    right_width: ui::RightIslandWidth,
-    /// The islands of tool windows gliding open and closed (`crate::base::motion`).
-    left_glide: IslandGlide<LeftTool>,
-    bottom_glide: IslandGlide<BottomTool>,
-    right_glide: IslandGlide<RightTool>,
-    /// The tab strip's motion (`crate::base::tab_strip`): the highlight gliding to the active tab, tabs
-    /// gliding into place, closed ones fading out.
-    tab_strip: crate::base::tab_strip::TabStrip,
-    /// The editor area fades in: the window took another project ("This Window"), or the first
-    /// tab replaced the start screen. Since when.
-    fade_in: Option<Instant>,
-    /// The bell's unread count as last drawn, and when it last grew (the badge bumps).
-    bell: std::cell::Cell<crate::base::badge::Bump>,
-    /// The Notifications window (the journal of the notification center).
-    notifications_panel: Entity<NotificationsPanel>,
-    /// The journal of notifications floats over the window ([`Self::open_journal`]).
-    journal_open: bool,
-    /// The window's plugins: their commands, tool windows (in the island on the right), status
-    /// bar items; they learn what happens in the window.
-    pub(crate) plugins: Entity<PluginStore>,
-    /// Full-content Automations workspace mode (ADR-045 Part 2, ⇧⌘2); not persisted in project layout.
-    flows_open: bool,
-    flows_transition: Option<(Instant, f32)>,
-    /// Per-window Automations UI observing global `FlowsModel` (created lazily on first open).
-    flows_view: Option<Entity<crate::flows::view::FlowsView>>,
-    /// Claude Code: the window's sessions (stage 9).
-    pub(crate) claude: Entity<ClaudeStore>,
-    /// The Claude console: the sessions of the project, in the left island.
-    claude_console: Entity<ClaudeConsole>,
-    /// The chat whose tab was last active: ⌘Esc from the console goes back to it.
-    claude_last_chat: Option<WeakEntity<ClaudeChat>>,
-    /// The chats' events, by chat (a chat goes with its session).
-    claude_chat_subscriptions: Vec<(Entity<ClaudeChat>, Subscription)>,
-    /// ⌥⌘K without a chat: the mention waits for the session being started.
-    claude_pending_mention: Option<String>,
-    /// A session resumed by a click in the console: its tab shows, the keyboard stays in the
-    /// console.
-    claude_keep_console_focus: bool,
-    /// The tab that was active before ⌘Esc went to a chat tab: ⌘Esc there goes back to it.
-    claude_return: Option<TabItem>,
-    /// The document last active in the editor: the chats mention its file and selection.
-    claude_last_editor: Option<WeakEntity<Editor>>,
-    /// The cards that ask the user about a session's question, by session and the CLI's request:
-    /// they expire once it is answered.
-    claude_attention: HashMap<(EntityId, String), crate::base::notification_center::NotificationId>,
-    /// The context menu of an editor tab (the right button).
-    tab_menu: Option<TabMenu>,
-    /// The window's frame as it last changed: saved with the project's state.
-    window_bounds: Option<WindowBounds>,
-    /// What the project's state depends on besides the carets, as last drawn: when it changes, a
-    /// save is scheduled.
-    layout: Option<LayoutKey>,
-    /// The project's state as last saved (part 10.1): an unchanged one isn't written again.
-    saved_state: Option<ProjectState>,
-    /// Saves the state a moment after the tabs or the layout changed.
-    state_save: Option<Task<()>>,
-    /// The saved tabs are being read back: until they are in, nothing is saved (the half-restored
-    /// window would be saved over the whole one).
-    restoring: bool,
-    _subscriptions: Vec<Subscription>,
 }
 
 impl Workspace {

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use gpui::{Context, Entity, Focusable, Subscription, Window, prelude::*};
 
+use super::structs::commit_panel_handle::CommitPanelHandle;
 use super::{TabItem, Workspace, canonical, is_modified, owned_editor, read_document};
 use crate::editor::Editor;
 use crate::editor::diff_view::{DiffSide, DiffView, DiffViewEvent};
@@ -9,12 +10,6 @@ use crate::editor::merge_view::{MergeView, MergeViewEvent};
 use crate::frame::launchpad::Tool;
 use crate::git::commit_panel::{CommitPanel, CommitPanelEvent};
 use crate::i18n::tr;
-
-/// The commit window and the subscription to its events; recreated with the git hub.
-pub(super) struct CommitPanelHandle {
-    pub(super) panel: Entity<CommitPanel>,
-    _subscription: Subscription,
-}
 
 impl Workspace {
     /// Closes a diff; the working copy it opened without a tab is asked about if it has unsaved

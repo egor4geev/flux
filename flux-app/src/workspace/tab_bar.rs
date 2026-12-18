@@ -5,6 +5,7 @@ use gpui::{
     MouseUpEvent, Pixels, Point, Render, SharedString, Window, div, prelude::*, px,
 };
 
+use super::structs::dragged_editor_tab::DraggedEditorTab;
 use super::{
     TAB_HEIGHT, TabItem, Workspace, close_button, document_name, insertion_index, label,
     moved_index, tab_details, tab_face, tab_shell, terminal_details,
@@ -32,13 +33,6 @@ pub(super) const TAB_BAR_HEIGHT: f32 = 40.;
 /// The tab strip's inset and the gap between tabs.
 pub(super) const TAB_STRIP_INSET: f32 = 6.;
 pub(super) const TAB_GAP: f32 = 4.;
-
-/// A file tab being dragged along the tab strip: it is also the label next to the pointer.
-#[derive(Clone)]
-pub(crate) struct DraggedEditorTab {
-    pub(crate) editor: Entity<Editor>,
-    name: SharedString,
-}
 
 impl Workspace {
     pub(super) fn render_tab_bar(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {

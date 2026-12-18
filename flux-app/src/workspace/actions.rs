@@ -1,11 +1,11 @@
 #[cfg(feature = "scenario")]
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use flux_core::Document;
-use gpui::{Context, Div, prelude::*};
+use gpui::{Action, Context, Div, prelude::*};
 
-use super::{ActivateTab, LastTab, NewFile, OpenProject, ShowMainMenu, Workspace};
+use super::{LastTab, NewFile, ShowMainMenu, Workspace};
 use crate::base::keymap::KeyOs;
 use crate::base::tab_strip::{NextTab, PrevTab};
 use crate::media::image_view::{self, ImageSource};
@@ -23,6 +23,16 @@ use crate::{
     search::project_search,
     terminal::actions::{HidePanel, NewTerminal, TogglePanel},
 };
+
+/// Go to the tab with the given number (zero-based): ctrl-1…ctrl-8.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = workspace, no_json)]
+pub struct ActivateTab(pub usize);
+
+/// Make the directory the window's project root (a recent project on the start screen).
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = workspace, no_json)]
+pub struct OpenProject(pub PathBuf);
 
 impl Workspace {
     /// The actions of the window, registered on its root as it draws. The order is the order the

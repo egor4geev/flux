@@ -6,6 +6,10 @@
 //! - The app's domains depend one way: base → terminal → editor (with media) → git → agents →
 //!   plugins → flows → the top.
 //!
+//! A flat domain (`workspace`, the author's decision) has no layers: its index and the files directly
+//! in its folder are the window's zones and hold code, `impl` blocks included; its types live one per
+//! file in its `structs/`, `enums/`, `traits/` or in a zone's topic folder (`islands/`, `tabs/`).
+//!
 //! What doesn't follow them yet is listed in `tools/domain-check/baseline.txt`, and the list may only
 //! shrink: a new file outside the rules or a new reference against the order fails.
 //!
@@ -233,7 +237,7 @@ fn scan(root: &Path) -> Result<(Vec<Violation>, usize), String> {
             *last = last.trim_end_matches(".rs").to_string();
         }
         let is_index = !stem.is_empty() && folders.contains(&(unit.clone(), stem));
-        let mut findings = layout::check_file(&located.place, is_index, file);
+        let mut findings = layout::check_file(located, is_index, file);
         if strays.contains(&index) {
             findings.push(Finding {
                 line: 1,

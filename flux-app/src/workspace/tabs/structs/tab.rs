@@ -1,0 +1,11 @@
+use gpui::Subscription;
+
+use crate::workspace::tabs::TabItem;
+
+/// A tab of the editor area.
+pub(in crate::workspace) struct Tab {
+    pub(in crate::workspace) item: TabItem,
+    /// The tab strip and the window title follow the item: an editor's changes, a terminal tab's
+    /// events.
+    pub(in crate::workspace) _subscriptions: Vec<Subscription>,
+}

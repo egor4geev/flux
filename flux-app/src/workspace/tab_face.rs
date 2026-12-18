@@ -6,9 +6,10 @@ use gpui::{
     div, prelude::*, px,
 };
 
+use super::enums::face_icon::FaceIcon;
 use super::{TabItem, Workspace, document_name};
 use crate::base::components::{self as ui, RADIUS_MD};
-use crate::base::icons::{FileIcon, IconName, file_icon, icon};
+use crate::base::icons::{IconName, file_icon, icon};
 use crate::base::tab_strip::shorten;
 use crate::base::theme::{Theme, UiColors};
 use crate::i18n::tr;
@@ -68,14 +69,6 @@ pub(super) fn status_text(text: &str, element: gpui::Div) -> AnyElement {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     text.hash(&mut hasher);
     crate::base::motion::Appear::fade().apply(("status-text", hasher.finish()), element)
-}
-
-/// The icon of a closed tab's ghost.
-pub(super) enum FaceIcon {
-    File(FileIcon),
-    Glyph(IconName, gpui::Hsla),
-    /// A plugin's own icon: the ghost keeps its room.
-    Blank,
 }
 
 /// How a tab looks as a ghost when it closes (`crate::base::tab_strip::Face`): its icon and labels, in

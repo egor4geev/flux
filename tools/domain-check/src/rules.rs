@@ -30,6 +30,13 @@ pub const FILE_LAYERS: &[&str] = &["api.rs", "actions.rs"];
 pub const TYPE_FOLDERS: &[&str] = &["structs", "enums", "traits"];
 pub const CODE_FOLDER: &str = "implementations";
 
+/// The domains without layers (the author's decision 3, 0.9.0): the window's coordinator
+/// `workspace/` stays flat — its files are the window's zones (`chats.rs`, `left_island.rs`), each
+/// with the code of `Workspace` for its part of the window, and its index `workspace.rs` holds code
+/// too. Its types still live apart from that code: one per file in `workspace/structs/`, `enums/`,
+/// `traits/`, or in the topic folder of a zone with types of its own (`islands/`, `tabs/`).
+pub const FLAT_DOMAINS: &[&str] = &["workspace"];
+
 /// The app sits at the repository's root, next to `crates/` with the libraries.
 const APP_SRC: &str = "flux-app/src/";
 
@@ -42,6 +49,11 @@ pub fn level(domain: &str) -> Option<u8> {
         .iter()
         .find(|(name, _)| *name == domain)
         .map(|(_, level)| *level)
+}
+
+/// A domain of [`FLAT_DOMAINS`]: no layers, its files are zones.
+pub fn is_flat(domain: &str) -> bool {
+    FLAT_DOMAINS.contains(&domain)
 }
 
 /// What the layout rules see in a path.

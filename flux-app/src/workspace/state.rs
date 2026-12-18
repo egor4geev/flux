@@ -2,16 +2,14 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use flux_core::{Document, Selection};
-use gpui::{App, AppContext, Context, EntityId, Window, point};
+use gpui::{App, AppContext, Context, Window, point};
 
+use super::structs::layout_key::LayoutKey;
 use super::windows::{other_project_windows, remember_open_projects};
-use super::{
-    OpenError, RightTool, Source, Tab, TabItem, Workspace, canonical, is_modified, read_document,
-};
+use super::{OpenError, Source, Tab, TabItem, Workspace, canonical, is_modified, read_document};
 use crate::agents;
 use crate::base::theme;
 use crate::media::image_view::{self, ImageSource, ImageView};
-use crate::plugins::ToolKey;
 use crate::project::state::{
     self, LeftIsland, OpenProjects, ProjectState, RightIsland, SavedBounds, SavedPluginTab,
     SavedTab, SavedWindow,
@@ -20,17 +18,6 @@ use crate::project::state::{
 /// The project's state is saved this long after its tabs or layout changed (part 10.1): a burst of
 /// changes is one write, and a crash loses little.
 const STATE_SAVE_DELAY: Duration = Duration::from_millis(1500);
-
-/// The tabs (by item), the active one and the islands: a change of any of them is a change of the
-/// project's saved state.
-#[derive(Clone, PartialEq)]
-pub(super) struct LayoutKey {
-    tabs: Vec<EntityId>,
-    active: usize,
-    islands: [bool; 5],
-    left: Option<ToolKey>,
-    right: Option<RightTool>,
-}
 
 impl Workspace {
     /// Brings the project's window back as it was left (part 10.1): the islands at once, the

@@ -1,5 +1,6 @@
 use gpui::{App, AsyncWindowContext, Context, Entity, Task, WeakEntity, Window};
 
+use super::enums::processes::Processes;
 #[cfg(doc)]
 use super::windows::confirm_processes;
 use super::{
@@ -336,15 +337,4 @@ pub(super) async fn ask_to_save(
         Some(1) => true,
         _ => false,
     }
-}
-
-/// What closing a window asks about the commands running in its terminals and Claude at work.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Processes {
-    /// The window closes: "Close the window?".
-    CloseWindow,
-    /// Another project opens in the window: "Close the project?".
-    CloseProject,
-    /// Flux quits and has asked once for every window ([`confirm_processes`]).
-    Asked,
 }

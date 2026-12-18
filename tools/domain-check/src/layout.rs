@@ -1,7 +1,10 @@
 //! The layout rules (AGENTS.md): the code of a domain or crate lives in a layer; a topic with its own
 //! types is a folder — one type per file in `structs/`, `enums/`, `traits/`, the code of the types in
 //! `implementations/`; an index holds only `mod` and `use`. Test code (`#[cfg(test)]`) is free, and
-//! so are the actions with fields (`#[derive(Action)] struct`) in a domain's `actions.rs`.
+//! so are the actions with fields (`#[derive(Action)] struct`) in a domain's `actions.rs`. A flat
+//! domain (`rules::FLAT_DOMAINS`, `workspace`) has no layers: its index and the files directly in
+//! its folder (its zones, `actions.rs` among them) hold code with `impl` blocks — but no types,
+//! which go one per file to its `structs/`, `enums/`, `traits/` or to a zone's topic folder.
 
 use std::collections::HashSet;
 
@@ -9,7 +12,7 @@ use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
 use syn::{Attribute, File, Item, Path, Token, Type};
 
-use crate::rules::{CODE_FOLDER, FILE_LAYERS, LAYERS, Place, TYPE_FOLDERS};
+use crate::rules::{CODE_FOLDER, FILE_LAYERS, LAYERS, Located, Place, TYPE_FOLDERS, is_flat};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
@@ -26,9 +29,10 @@ fn at(line: usize, message: impl Into<String>) -> Finding {
 
 /// The rules of one file. `is_index`: a topic's index, a file with a folder of its name next to
 /// it (`ui/view.rs` and `ui/view/`).
-pub fn check_file(place: &Place, is_index: bool, file: &File) -> Vec<Finding> {
+pub fn check_file(located: &Located, is_index: bool, file: &File) -> Vec<Finding> {
+    let flat = located.domain.as_deref().is_some_and(is_flat);
     let mut findings = Vec::new();
-    match place {
+    match &located.place {
         Place::Outside => {}
         Place::Index { index_is_mod_rs } => {
             if *index_is_mod_rs {
@@ -37,10 +41,24 @@ pub fn check_file(place: &Place, is_index: bool, file: &File) -> Vec<Finding> {
                     "a domain's index is `<domain>.rs` next to its folder, not `mod.rs` inside it",
                 ));
             }
-            index_items(&file.items, &mut findings);
+            if flat {
+                let code = Code {
+                    impls: true,
+                    actions: false,
+                };
+                code_items(code, &file.items, &mut findings);
+            } else {
+                index_items(&file.items, &mut findings);
+            }
         }
         Place::Inside(parts) => {
-            if !in_layer(parts) {
+            if flat && !in_flat_domain(parts) {
+                findings.push(at(
+                    1,
+                    "not in its place: a file of a flat domain is a zone directly in its folder, \
+                     a type in its structs/, enums/ or traits/, or a file of a zone's topic folder",
+                ));
+            } else if !flat && !in_layer(parts) {
                 findings.push(at(
                     1,
                     "not in a layer: the file goes under api/, model/, ui/ or services/ (or is \
@@ -60,7 +78,7 @@ pub fn check_file(place: &Place, is_index: bool, file: &File) -> Vec<Finding> {
                 type_file(kind, &file.items, &mut findings);
             } else {
                 let code = Code {
-                    implementations: folder == Some(CODE_FOLDER),
+                    impls: folder == Some(CODE_FOLDER) || (flat && parts.len() == 1),
                     actions: parts.as_slice() == ["actions.rs"],
                 };
                 code_items(code, &file.items, &mut findings);
@@ -75,6 +93,18 @@ fn in_layer(parts: &[String]) -> bool {
         [file] => FILE_LAYERS.contains(&file.as_str()),
         [layer, _, ..] => LAYERS.contains(&layer.as_str()),
         [] => false,
+    }
+}
+
+/// A file of a flat domain: a zone directly in its folder, a type in its `structs/`, `enums/`,
+/// `traits/`, or a file of a zone's topic folder (`islands/structs/island_look.rs`).
+fn in_flat_domain(parts: &[String]) -> bool {
+    let kinds = |name: &str| TYPE_FOLDERS.contains(&name) || name == CODE_FOLDER;
+    match parts {
+        [_] => true,
+        [kind, _] => TYPE_FOLDERS.contains(&kind.as_str()),
+        [_, kind, _] => kinds(kind),
+        _ => false,
     }
 }
 
@@ -145,8 +175,9 @@ fn type_file(kind: &str, items: &[Item], findings: &mut Vec<Finding>) {
 /// What a file of code may hold besides code.
 #[derive(Clone, Copy)]
 struct Code {
-    /// `implementations/`: the `impl` blocks of the topic's types.
-    implementations: bool,
+    /// The `impl` blocks: of the topic's types in `implementations/`; in a flat domain's index and
+    /// zones, of `Workspace` for the zone and of the zone's own types.
+    impls: bool,
     /// The domain's `actions.rs`: the actions with fields (`#[derive(Action)] struct`) live there
     /// with the others, not one per file in `structs/`.
     actions: bool,
@@ -172,7 +203,7 @@ fn code_items(code: Code, items: &[Item], findings: &mut Vec<Finding>) {
                     ),
                 ));
             }
-            Item::Impl(_) if !code.implementations => findings.push(at(
+            Item::Impl(_) if !code.impls => findings.push(at(
                 line(item),
                 format!(
                     "{} outside implementations/: the code of a type goes to \
@@ -313,10 +344,26 @@ fn type_name(ty: &Type) -> String {
 mod tests {
     use super::*;
 
+    /// The findings of a file below a crate's `src/`.
     fn findings(path: &str, is_index: bool, source: &str) -> Vec<String> {
         let parts = path.split('/').map(str::to_string).collect();
+        let located = Located {
+            unit: "flux-term".into(),
+            domain: None,
+            place: Place::Inside(parts),
+        };
+        listed(&located, is_index, source)
+    }
+
+    /// The findings of a file of the app, by its path from the repository's root.
+    fn app_findings(path: &str, is_index: bool, source: &str) -> Vec<String> {
+        let located = crate::rules::locate(path).unwrap().unwrap();
+        listed(&located, is_index, source)
+    }
+
+    fn listed(located: &Located, is_index: bool, source: &str) -> Vec<String> {
         let file = syn::parse_file(source).unwrap();
-        check_file(&Place::Inside(parts), is_index, &file)
+        check_file(located, is_index, &file)
             .into_iter()
             .map(|f| format!("{}: {}", f.line, f.message))
             .collect()
@@ -410,15 +457,93 @@ mod tests {
             "mod structs { pub(super) mod a; }\nfn helper() {}",
         );
         assert_eq!(with_fn.len(), 1, "{with_fn:?}");
-        let file = syn::parse_file("fn init() {}").unwrap();
-        let mod_rs = check_file(
-            &Place::Index {
-                index_is_mod_rs: true,
-            },
-            false,
-            &file,
-        );
+        let mod_rs = app_findings("flux-app/src/welcome/mod.rs", false, "fn init() {}");
         assert_eq!(mod_rs.len(), 2, "{mod_rs:?}");
+    }
+
+    const ZONE: &str =
+        "impl Workspace {\n    fn a(&self) {}\n}\nfn helper() {}\nconst GAP: f32 = 1.;\n";
+    const ONE_STRUCT: &str = "use x::Y;\npub struct Modal {\n    view: Y,\n}\n";
+
+    #[test]
+    fn a_zone_of_a_flat_domain_holds_code_but_no_types() {
+        assert!(app_findings("flux-app/src/workspace/chats.rs", false, ZONE).is_empty());
+        let typed = app_findings(
+            "flux-app/src/workspace/modals.rs",
+            false,
+            "struct Modal;\nimpl Modal {}\n",
+        );
+        assert_eq!(typed.len(), 1, "{typed:?}");
+        assert!(
+            typed[0].starts_with("1: struct `Modal` is a type"),
+            "{typed:?}"
+        );
+        let in_git = app_findings("flux-app/src/git/chats.rs", false, ZONE);
+        assert_eq!(in_git.len(), 2, "{in_git:?}");
+        let mod_rs = app_findings("flux-app/src/workspace/mod.rs", false, ZONE);
+        assert_eq!(mod_rs.len(), 1, "{mod_rs:?}");
+    }
+
+    #[test]
+    fn a_flat_domains_index_holds_code_but_no_types() {
+        let index = "mod chats;\nmod structs {\n    pub(super) mod modal;\n}\npub use structs::modal::Modal;\nactions!(workspace, [Open]);\npub fn init() {}\nimpl Render for Workspace {}\n";
+        assert!(app_findings("flux-app/src/workspace.rs", false, index).is_empty());
+        let typed = app_findings("flux-app/src/workspace.rs", false, "pub struct Workspace;");
+        assert_eq!(typed.len(), 1, "{typed:?}");
+        let in_git = app_findings("flux-app/src/git.rs", false, index);
+        assert_eq!(in_git.len(), 3, "{in_git:?}");
+    }
+
+    #[test]
+    fn a_flat_domains_actions_hold_code_and_the_actions_with_fields() {
+        let actions = "#[derive(Clone, PartialEq, Debug, Action)]\npub struct OpenProject(pub PathBuf);\nimpl Workspace {\n    fn register(&self) {}\n}\n";
+        assert!(app_findings("flux-app/src/workspace/actions.rs", false, actions).is_empty());
+        let elsewhere = app_findings("flux-app/src/workspace/chats.rs", false, actions);
+        assert_eq!(elsewhere.len(), 1, "{elsewhere:?}");
+        let plain = app_findings("flux-app/src/workspace/actions.rs", false, "struct Menu;");
+        assert_eq!(plain.len(), 1, "{plain:?}");
+        let in_git = app_findings("flux-app/src/git/actions.rs", false, actions);
+        assert_eq!(in_git.len(), 1, "{in_git:?}");
+    }
+
+    #[test]
+    fn a_flat_domains_types_live_one_per_file() {
+        let structs = "flux-app/src/workspace/structs/modal.rs";
+        assert!(app_findings(structs, false, ONE_STRUCT).is_empty());
+        let two = app_findings(structs, false, "struct A;\nstruct B;");
+        assert_eq!(
+            two,
+            ["1: a file of structs/ holds exactly one type: here struct `A`, struct `B`"]
+        );
+        let enums = "flux-app/src/workspace/enums/source.rs";
+        assert!(app_findings(enums, false, "pub enum Source { Dialog }").is_empty());
+        let topic = "flux-app/src/workspace/islands/structs/island_look.rs";
+        assert!(app_findings(topic, false, ONE_STRUCT).is_empty());
+        let code = "flux-app/src/workspace/islands/implementations/island_look.rs";
+        assert!(app_findings(code, false, "impl IslandLook {}").is_empty());
+        let topic_index = "mod structs {\n    pub(super) mod island_look;\n}\npub(super) use structs::island_look::IslandLook;\n";
+        let islands = "flux-app/src/workspace/islands.rs";
+        assert!(app_findings(islands, true, topic_index).is_empty());
+        let with_code = app_findings(islands, true, "mod structs {}\nfn helper() {}");
+        assert_eq!(with_code.len(), 1, "{with_code:?}");
+        let in_git = app_findings("flux-app/src/git/structs/modal.rs", false, ONE_STRUCT);
+        assert_eq!(in_git.len(), 1, "{in_git:?}");
+        let in_git_topic = app_findings("flux-app/src/git/islands/structs/a.rs", false, ONE_STRUCT);
+        assert_eq!(in_git_topic.len(), 1, "{in_git_topic:?}");
+    }
+
+    #[test]
+    fn a_flat_domain_keeps_its_files_in_their_places() {
+        let deep = app_findings("flux-app/src/workspace/islands/deeper/x.rs", false, ZONE);
+        assert!(deep[0].contains("not in its place"), "{deep:?}");
+        let code_folder = app_findings(
+            "flux-app/src/workspace/implementations/x.rs",
+            false,
+            "impl Workspace {}",
+        );
+        assert_eq!(code_folder.len(), 1, "{code_folder:?}");
+        let layered = app_findings("flux-app/src/workspace/ui/chats.rs", false, ZONE);
+        assert!(layered[0].contains("not in its place"), "{layered:?}");
     }
 
     #[test]

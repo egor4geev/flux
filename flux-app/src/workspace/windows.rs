@@ -8,6 +8,7 @@ use gpui::{
     px, size,
 };
 
+use super::structs::quitting::Quitting;
 use super::{Processes, Quit, Source, Workspace};
 use crate::base::dialog::Dialog;
 use crate::base::keymap::KeyOs;
@@ -157,11 +158,6 @@ impl Workspace {
         .detach();
     }
 }
-
-/// Quitting is already in progress: a repeated cmd-q (or Quit in the Dock) while dialogs are open
-/// does not start a second review.
-#[derive(Default)]
-struct Quitting(bool);
 
 impl Global for Quitting {}
 
