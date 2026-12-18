@@ -10,6 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
+use flux_platform::paths::tilde;
 use gpui::{
     Action, AnyElement, App, Axis, ClickEvent, Context, CursorStyle, DismissEvent, DragMoveEvent,
     Entity, EventEmitter, FocusHandle, Focusable, FontWeight, MouseButton, MouseDownEvent,
@@ -20,7 +21,7 @@ use gpui::{
 use crate::base::context_menu::ContextMenu;
 use crate::base::dialog::Dialog;
 use crate::base::icons::{IconName, icon};
-use crate::base::tab_strip::{self, Room, TabStrip};
+use crate::base::tab_strip::{self, NextTab, PrevTab, Room, TabStrip, shorten};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::base::ui::{self, GAP, RADIUS_LG, RADIUS_MD};
 use crate::i18n::{tr, trf};
@@ -29,7 +30,6 @@ use crate::terminal::actions::{
 };
 use crate::terminal::api::{DraggedTerminal, TerminalGroupEvent, TerminalPanelEvent};
 use crate::terminal::ui::group::TerminalGroup;
-use crate::workspace::{NextTab, PrevTab, tilde};
 
 /// The tab strip at the top of the panel, and its pills.
 const HEADER_HEIGHT: f32 = 38.;
@@ -923,20 +923,6 @@ fn directory_name(path: &Path) -> Option<String> {
     Some(name)
 }
 
-/// Shortens in the middle: "start…end".
-fn shorten(text: &str, max_chars: usize) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    if chars.len() <= max_chars {
-        return text.to_string();
-    }
-    let head = (max_chars - 1) / 2;
-    let tail = max_chars - 1 - head;
-    let mut short: String = chars[..head].iter().collect();
-    short.push('…');
-    short.extend(&chars[chars.len() - tail..]);
-    short
-}
-
 impl Focusable for TerminalPanel {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         match self.active_group() {
@@ -1016,12 +1002,6 @@ impl Render for TerminalPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn long_labels_are_shortened_in_the_middle() {
-        assert_eq!(shorten("zsh", 8), "zsh");
-        assert_eq!(shorten("very-long-process", 7), "ver…ess");
-    }
 
     #[test]
     fn directory_name_is_the_last_component() {

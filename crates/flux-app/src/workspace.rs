@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use flux_core::Document;
+use flux_platform::paths::tilde;
 use gpui::{
     Action, App, Context, Entity, EntityId, FocusHandle, Focusable, KeyBinding, Render,
     ScrollHandle, SharedString, Subscription, Task, WeakEntity, Window, WindowBounds, actions, div,
@@ -42,6 +43,7 @@ use crate::base::find_bar::{self, FindBar};
 use crate::base::keymap::KeyOs;
 use crate::base::notification_center::NotificationCenter;
 use crate::base::notifications;
+use crate::base::tab_strip::{NextTab, PrevTab};
 use crate::base::theme::{self, Theme};
 use crate::base::ui;
 use crate::editor::diff_view::DiffView;
@@ -108,8 +110,6 @@ actions!(
         CloseTab,
         CloseWindow,
         Quit,
-        NextTab,
-        PrevTab,
         LastTab,
         /// Windows: the title bar's menu (`Alt+\`), the menu bar's menus (part 10.9).
         ShowMainMenu,
@@ -910,26 +910,6 @@ fn canonical(path: &Path) -> PathBuf {
     }
 }
 
-/// Display path: the home directory is shown as `~` (on Windows `~\dev\app`).
-pub(crate) fn tilde(path: &Path) -> String {
-    let home = flux_platform::paths::home();
-    if flux_platform::PathStyle::NATIVE == flux_platform::PathStyle::Windows {
-        return match home {
-            Some(home) => flux_platform::PathStyle::Windows
-                .tilde(&path.to_string_lossy(), &home.to_string_lossy()),
-            None => path.display().to_string(),
-        };
-    }
-    match home
-        .as_deref()
-        .and_then(|home| path.strip_prefix(home).ok())
-    {
-        Some(rest) if rest.as_os_str().is_empty() => "~".into(),
-        Some(rest) => format!("~/{}", rest.display()),
-        None => path.display().to_string(),
-    }
-}
-
 /// The name of a document in the interface: its file name, «untitled» before it is saved.
 fn document_name(document: &Document) -> String {
     match document.path() {
@@ -955,16 +935,5 @@ mod tests {
         // closes it as any other window.
         assert!(last_window_quits(KeyOs::Windows));
         assert!(!last_window_quits(KeyOs::Mac));
-    }
-
-    #[test]
-    fn home_is_shown_as_tilde() {
-        let home = flux_platform::paths::home().unwrap();
-        assert_eq!(tilde(&home), "~");
-        assert_eq!(
-            tilde(&home.join("dev").join("flux")),
-            flux_platform::PathStyle::NATIVE.native("~/dev/flux")
-        );
-        assert_eq!(tilde(Path::new("/opt/x")), "/opt/x");
     }
 }

@@ -1,13 +1,14 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use flux_platform::paths::tilde;
 use gpui::{
     App, AppContext, AsyncApp, Bounds, Context, Global, Pixels, Subscription, TitlebarOptions,
     Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowId, WindowOptions, point,
     px, size,
 };
 
-use super::{Processes, Quit, Source, Workspace, tilde};
+use super::{Processes, Quit, Source, Workspace};
 use crate::base::dialog::Dialog;
 use crate::base::keymap::KeyOs;
 use crate::base::notifications::Notification;

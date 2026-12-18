@@ -1,9 +1,10 @@
 use std::path::Path;
 use std::time::Duration;
 
+use flux_platform::paths::tilde;
 use gpui::{Action, App, Context, Div, Entity, SharedString, Window, div, point, prelude::*, px};
 
-use super::{TabItem, Workspace, document_name, status_text, tilde};
+use super::{TabItem, Workspace, document_name, status_text};
 use crate::base::context_menu::ContextMenu;
 use crate::base::icons::{IconName, file_icon, icon};
 use crate::base::keymap::KeyOs;

@@ -34,6 +34,7 @@ use std::time::Duration;
 
 use flux_lsp::config::ServerConfig;
 use flux_lsp::install::{self, Source};
+use flux_platform::paths::tilde;
 use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui::{
@@ -43,8 +44,7 @@ use gpui::{
     linear_color_stop, linear_gradient, point, prelude::*, px, svg,
 };
 
-use crate::agents::region_status;
-use crate::agents::{self, ClaudeStore, CliState};
+use crate::agents::{self, ClaudeStore, CliState, region_status};
 use crate::app::feedback;
 use crate::app::memory_settings::{MemorySettingsPage, ShowMemoryReport};
 use crate::app::update_settings::UpdatesSettingsPage;
@@ -63,7 +63,7 @@ use crate::i18n::{tr, trf};
 use crate::plugins::manager::{PluginManager, PluginManagerEvent};
 use crate::plugins::settings::PluginSettingsPage;
 use crate::plugins::{PluginStatus, PluginStore};
-use crate::workspace::{Workspace, tilde};
+use crate::workspace::Workspace;
 
 actions!(settings, [Toggle, Dismiss, About]);
 

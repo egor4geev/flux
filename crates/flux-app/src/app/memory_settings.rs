@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use flux_platform::memory::MemoryKind;
+use flux_platform::paths::tilde;
 use flux_plugin::memory::PluginMemory;
 use gpui::{
     ClickEvent, ClipboardItem, Context, Div, FontWeight, Hsla, IntoElement, Render, SharedString,
@@ -161,7 +162,7 @@ impl MemorySettingsPage {
         let unavailable = report.is_some_and(|report| report.process.is_none());
         let saved = self.saved.as_ref().map(|saved| {
             let (text, color) = match saved {
-                Ok(path) => (trf("Saved: {0}", &[&crate::workspace::tilde(path)]), ui.dim),
+                Ok(path) => (trf("Saved: {0}", &[&tilde(path)]), ui.dim),
                 Err(error) => (trf("Couldn't save: {0}", &[error]), ui.error),
             };
             div()

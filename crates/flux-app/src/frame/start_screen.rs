@@ -12,6 +12,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use flux_platform::paths::tilde;
 use gpui::{
     Action, AnyElement, BoxShadow, Context, Div, FontWeight, Hsla, SharedString, Stateful, div,
     linear_color_stop, linear_gradient, point, prelude::*, px,
@@ -22,7 +23,7 @@ use crate::base::motion::{self, Appear};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::base::ui::{self, RADIUS_LG, RADIUS_MD};
 use crate::i18n::tr;
-use crate::workspace::{self, OpenProject, Workspace, tilde};
+use crate::workspace::{self, OpenProject, Workspace};
 use crate::{
     project::file_tree,
     search::{command_palette, file_finder, project_search},

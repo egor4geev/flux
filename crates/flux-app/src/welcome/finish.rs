@@ -14,6 +14,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use flux_platform::paths::tilde;
 use gpui::{
     AnyElement, App, BoxShadow, Context, FontWeight, PathPromptOptions, Task, Window, WindowBounds,
     div, img, point, prelude::*, px, size,
@@ -27,7 +28,7 @@ use crate::base::ui::{self, RADIUS_MD};
 use crate::frame::start_screen::{display_name, shorten_path};
 use crate::i18n::{tr, trf};
 use crate::project::popup::{branch_label, head_branch, project_tile};
-use crate::workspace::{self, tilde};
+use crate::workspace;
 use crate::{project::recent, search::command_palette};
 
 /// How many recent projects the slide offers.

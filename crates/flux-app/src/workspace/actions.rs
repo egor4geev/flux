@@ -5,10 +5,9 @@ use std::path::Path;
 use flux_core::Document;
 use gpui::{Context, Div, prelude::*};
 
-use super::{
-    ActivateTab, LastTab, NewFile, NextTab, OpenProject, PrevTab, ShowMainMenu, Workspace,
-};
+use super::{ActivateTab, LastTab, NewFile, OpenProject, ShowMainMenu, Workspace};
 use crate::base::keymap::KeyOs;
+use crate::base::tab_strip::{NextTab, PrevTab};
 use crate::media::image_view::{self, ImageSource};
 use crate::{
     base::find_bar,

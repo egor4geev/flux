@@ -666,11 +666,13 @@ mod tests {
     }
 
     /// Every `KeyBinding::new("keys", Action, context)` of Flux's sources, with the namespace of
-    /// the action where the file declares it (`actions!(namespace, [...])`) or names it (`a::B`).
+    /// the action where the file declares it (`actions!(namespace, [...])`) or names it (`a::B`),
+    /// else where the only declaration of that name is (`base::tab_strip`'s tab actions).
     fn sources() -> Vec<Source> {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut files = vec![root];
         let mut found = Vec::new();
+        let mut declared_anywhere = Vec::new();
         while let Some(path) = files.pop() {
             if path.is_dir() {
                 for entry in std::fs::read_dir(&path).unwrap() {
@@ -683,6 +685,7 @@ mod tests {
             }
             let text = std::fs::read_to_string(&path).unwrap();
             let declared = declared_actions(&text);
+            declared_anywhere.extend(declared.iter().cloned());
             let file = path.to_string_lossy().to_string();
             for (start, _) in text.match_indices("KeyBinding::new(") {
                 let rest = text[start + "KeyBinding::new(".len()..].trim_start();
@@ -727,6 +730,14 @@ mod tests {
                     context,
                     namespace,
                 });
+            }
+        }
+        for source in found.iter_mut().filter(|source| source.namespace.is_none()) {
+            let mut elsewhere = declared_anywhere
+                .iter()
+                .filter(|(_, name)| *name == source.action);
+            if let (Some((namespace, _)), None) = (elsewhere.next(), elsewhere.next()) {
+                source.namespace = Some(namespace.clone());
             }
         }
         found

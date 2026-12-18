@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::sync::Once;
 use std::time::{Duration, SystemTime};
 
+use flux_platform::paths::tilde;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Context, Div, Entity, Focusable as _,
     FontWeight, KeyBinding, NoAction, Render, SharedString, Subscription, Task, Window,
@@ -26,7 +27,7 @@ use crate::i18n::{tr, trf};
 use crate::terminal::TerminalView;
 use crate::terminal::actions::ClosePane;
 use crate::terminal::api::{SpawnSpec, TerminalLink, TerminalViewEvent};
-use crate::workspace::{Workspace, tilde};
+use crate::workspace::Workspace;
 
 /// Height of the inline sign-in / install terminal drawn full-width below the agent cards.
 const TERMINAL_HEIGHT: f32 = 152.;

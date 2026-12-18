@@ -11,6 +11,7 @@ use flux_core::Rope;
 use flux_core::text::{line_len, line_start};
 use flux_lsp::lsp_types::{self, GotoDefinitionResponse, Location};
 use flux_lsp::position::{self, Lines};
+use flux_platform::paths::tilde;
 use flux_search::{FuzzyMatch, match_list};
 use gpui::{
     AnyElement, Context, DismissEvent, SharedString, WeakEntity, Window, div, prelude::*, px,
@@ -21,7 +22,7 @@ use crate::base::picker::{Picker, PickerDelegate, highlighted_text};
 use crate::base::theme::{self, Theme};
 use crate::editor::navigation::{self, Place, canonical};
 use crate::i18n::{tr, trf, trn};
-use crate::workspace::{Workspace, tilde};
+use crate::workspace::Workspace;
 
 /// A row shows at most this many characters of its line; a long line is cut around the symbol.
 const MAX_LINE_CHARS: usize = 120;

@@ -22,12 +22,16 @@ use std::time::Instant;
 
 use gpui::{
     AnyElement, App, Bounds, ContentMask, Element, ElementId, EntityId, GlobalElementId, Hsla,
-    InspectorElementId, IntoElement, LayoutId, Pixels, ScrollHandle, Window, canvas, div, point,
-    prelude::*, px, size,
+    InspectorElementId, IntoElement, LayoutId, Pixels, ScrollHandle, Window, actions, canvas, div,
+    point, prelude::*, px, size,
 };
 
 use crate::base::motion::{self, Animatable, TransitionExt};
 use crate::base::theme::UiColors;
+
+// The next and previous tab of a strip: the editor's tabs, the terminal panel, the Git window.
+// The `workspace` namespace keeps their names for the keymaps.
+actions!(workspace, [NextTab, PrevTab]);
 
 /// How far the tabs part where a dragged tab would land.
 const ROOM: f32 = 22.;
@@ -617,6 +621,22 @@ impl Element for Slot {
     }
 }
 
+/// Shortens in the middle: "start…end", so that both the beginning of the name and the extension
+/// stay visible. The font is monospaced, so the character count is also the width. (gpui's own
+/// ellipsis does not work here: in a scrollable strip the text width is unconstrained.)
+pub(crate) fn shorten(text: &str, max_chars: usize) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= max_chars {
+        return text.to_string();
+    }
+    let head = (max_chars - 1) / 2;
+    let tail = max_chars - 1 - head;
+    let mut short: String = chars[..head].iter().collect();
+    short.push('…');
+    short.extend(&chars[chars.len() - tail..]);
+    short
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -628,5 +648,14 @@ mod tests {
         assert_eq!(Room::at(2, 3, Some(3)), Room::After);
         assert_eq!(Room::at(1, 3, Some(3)), Room::None);
         assert_eq!(Room::at(1, 3, None), Room::None);
+    }
+
+    #[test]
+    fn long_labels_are_shortened_in_the_middle() {
+        assert_eq!(shorten("main.rs", 9), "main.rs");
+        assert_eq!(shorten("abcdefghij.md", 9), "abcd…j.md");
+        assert_eq!(shorten("абвгдеёжзий", 5), "аб…ий");
+        assert_eq!(shorten("zsh", 8), "zsh");
+        assert_eq!(shorten("very-long-process", 7), "ver…ess");
     }
 }

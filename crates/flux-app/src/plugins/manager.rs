@@ -50,7 +50,7 @@ use crate::i18n::{lang_code, tr, trf, trn};
 use crate::plugins::catalog::{self, PluginCatalog};
 use crate::plugins::{self, PluginStatus, PluginStore};
 use crate::search::command_palette::keystroke_label;
-use crate::workspace::{Workspace, tilde};
+use crate::workspace::Workspace;
 
 actions!(plugin_manager, [SelectNext, SelectPrevious]);
 
@@ -1805,7 +1805,7 @@ impl PluginManager {
                     .hover(|style| style.underline())
                     .tooltip(ui::tooltip(tr("Show in Finder"), None))
                     .on_click(move |_, _, cx| cx.reveal_path(&path))
-                    .child(tilde(dir))
+                    .child(flux_platform::paths::tilde(dir))
                     .into_any_element(),
             ));
         }

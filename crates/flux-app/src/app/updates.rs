@@ -685,11 +685,11 @@ fn explain_cannot_install(
         .to_string(),
         CannotInstall::ReadOnly(folder) if cfg!(windows) => trf(
             "Flux can't write to {0}. Download the installer of the new version and run it: it installs Flux in your own folder.",
-            &[&crate::workspace::tilde(folder)],
+            &[&flux_platform::paths::tilde(folder)],
         ),
         CannotInstall::ReadOnly(folder) => trf(
             "Flux can't write to {0}. Download the new version and replace Flux yourself, or move Flux to a folder you can change, such as Applications.",
-            &[&crate::workspace::tilde(folder)],
+            &[&flux_platform::paths::tilde(folder)],
         ),
         CannotInstall::Translocated => tr(
             "Flux runs from the disk image or another read-only place. Move Flux to the Applications folder, open it from there and update again.",

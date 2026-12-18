@@ -34,7 +34,7 @@ use crate::editor::lsp::settings::ConfigureServer;
 use crate::editor::lsp::{LspStore, ServerKey};
 use crate::frame::settings_view::{self, Section};
 use crate::i18n::{tr, trf, trn};
-use crate::workspace::{Workspace, tilde};
+use crate::workspace::Workspace;
 
 // In the language servers' namespace: the palette shows it as "Language Server: Show Servers".
 actions!(language_server, [ShowServers]);
@@ -851,7 +851,7 @@ impl ServersPopup {
                                         .truncate()
                                         .text_size(px(theme::TEXT_XS))
                                         .text_color(ui.dim)
-                                        .child(tilde(&row.key.root)),
+                                        .child(flux_platform::paths::tilde(&row.key.root)),
                                 )
                             }),
                     )

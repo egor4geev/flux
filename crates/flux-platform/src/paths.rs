@@ -26,6 +26,27 @@ pub fn home() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// Display path: the home directory is shown as `~` (on Windows `~\dev\app`).
+pub fn tilde(path: &Path) -> String {
+    let home = crate::paths::home();
+    if crate::PathStyle::NATIVE == crate::PathStyle::Windows {
+        return match home {
+            Some(home) => {
+                crate::PathStyle::Windows.tilde(&path.to_string_lossy(), &home.to_string_lossy())
+            }
+            None => path.display().to_string(),
+        };
+    }
+    match home
+        .as_deref()
+        .and_then(|home| path.strip_prefix(home).ok())
+    {
+        Some(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    }
+}
+
 /// Flux's own folder for settings, state, servers and plugins.
 pub fn support_dir() -> Option<PathBuf> {
     home().map(|home| support_dir_in(&home))
@@ -117,5 +138,16 @@ mod tests {
             logs_dir_in(home),
             Path::new(r"C:\Users\me\AppData\Local\Flux\logs")
         );
+    }
+
+    #[test]
+    fn home_is_shown_as_tilde() {
+        let home = crate::paths::home().unwrap();
+        assert_eq!(tilde(&home), "~");
+        assert_eq!(
+            tilde(&home.join("dev").join("flux")),
+            crate::PathStyle::NATIVE.native("~/dev/flux")
+        );
+        assert_eq!(tilde(Path::new("/opt/x")), "/opt/x");
     }
 }

@@ -16,6 +16,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use flux_platform::paths::tilde;
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, DismissEvent, Div, EventEmitter, FocusHandle,
     Focusable, FontWeight, Hsla, KeyBinding, MouseButton, Pixels, Render, Stateful, WeakEntity,
@@ -28,7 +29,7 @@ use crate::base::theme::{self, Theme, UiColors};
 use crate::base::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::frame::start_screen::{display_name, shorten_path};
 use crate::i18n::{tr, trf};
-use crate::workspace::{self, Workspace, tilde};
+use crate::workspace::{self, Workspace};
 
 actions!(
     project_popup,

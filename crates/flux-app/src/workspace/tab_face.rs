@@ -1,12 +1,14 @@
 use std::path::{Path, PathBuf};
 
+use flux_platform::paths::tilde;
 use gpui::{
     AnyElement, App, ClickEvent, Context, EntityId, FontWeight, MouseButton, Pixels, SharedString,
     div, prelude::*, px,
 };
 
-use super::{TabItem, Workspace, document_name, tilde};
+use super::{TabItem, Workspace, document_name};
 use crate::base::icons::{FileIcon, IconName, file_icon, icon};
+use crate::base::tab_strip::shorten;
 use crate::base::theme::{Theme, UiColors};
 use crate::base::ui::{self, RADIUS_MD};
 use crate::i18n::tr;
@@ -57,22 +59,6 @@ pub(super) fn label(text: &str) -> gpui::Div {
     div()
         .whitespace_nowrap()
         .child(shorten(text, TAB_LABEL_MAX_CHARS))
-}
-
-/// Shortens in the middle: "start…end", so that both the beginning of the name and the extension
-/// stay visible. The font is monospaced, so the character count is also the width. (gpui's own
-/// ellipsis does not work here: in a scrollable strip the text width is unconstrained.)
-pub(super) fn shorten(text: &str, max_chars: usize) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    if chars.len() <= max_chars {
-        return text.to_string();
-    }
-    let head = (max_chars - 1) / 2;
-    let tail = max_chars - 1 - head;
-    let mut short: String = chars[..head].iter().collect();
-    short.push('…');
-    short.extend(&chars[chars.len() - tail..]);
-    short
 }
 
 /// What the left of the status bar says, fading in whenever it changes (`crate::base::motion::FADE`):
@@ -334,13 +320,6 @@ mod tests {
                 .map(|dir| Some(flux_platform::PathStyle::NATIVE.native(dir).into_owned()))
                 .to_vec()
         );
-    }
-
-    #[test]
-    fn long_labels_are_shortened_in_the_middle() {
-        assert_eq!(shorten("main.rs", 9), "main.rs");
-        assert_eq!(shorten("abcdefghij.md", 9), "abcd…j.md");
-        assert_eq!(shorten("абвгдеёжзий", 5), "аб…ий");
     }
 
     #[test]

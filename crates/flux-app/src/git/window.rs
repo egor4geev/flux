@@ -15,13 +15,12 @@ use gpui::{
 use crate::base::context_menu::ContextMenu;
 use crate::base::icons::{IconName, icon};
 use crate::base::motion;
-use crate::base::tab_strip::{self, Room, TabStrip};
+use crate::base::tab_strip::{self, NextTab, PrevTab, Room, TabStrip};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::base::ui::{self, GAP, RADIUS_LG, RADIUS_MD};
 use crate::git::GitStore;
 use crate::git::log::{GitLogView, LogScope, relative_in_repo};
 use crate::i18n::tr;
-use crate::workspace::{NextTab, PrevTab};
 
 actions!(
     git_window,
