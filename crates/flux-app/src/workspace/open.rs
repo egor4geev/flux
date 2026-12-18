@@ -460,4 +460,12 @@ impl Workspace {
             self.notify(notification, cx);
         }
     }
+
+    /// The picture tabs of the window (the memory report).
+    pub(crate) fn image_views(&self) -> Vec<Entity<ImageView>> {
+        self.tabs
+            .iter()
+            .filter_map(|tab| tab.item.image().cloned())
+            .collect()
+    }
 }
