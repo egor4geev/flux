@@ -4,8 +4,10 @@
 //! The counts cost nothing while nobody looks: the store's limiter ([`CountingLimits`]) adds what
 //! the memories grow by to atomics, and [`snapshot`] reads them. A store registers itself when it
 //! is made and leaves when it is dropped ([`Registration`]); an instance whose project root
-//! changes gets a new store, and its counts start anew.
+//! changes gets a new store, and its counts start anew. The instances of a plugin run one compiled
+//! code (`runtime::component`): the first of them listed counts it.
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -24,7 +26,8 @@ pub struct PluginMemory {
     pub memory: usize,
     /// The most they have been in this store.
     pub peak: usize,
-    /// The size of its compiled code in memory.
+    /// The size of its compiled code in memory (mapped from the cache file, outside Flux's
+    /// footprint); 0 when an instance listed before runs the same code, or the plugin has none.
     pub code: usize,
     /// The programs it started (helpers among them) that are still running.
     pub pids: Vec<u32>,
@@ -33,6 +36,7 @@ pub struct PluginMemory {
 /// The stores of the running plugins, in the order they were made.
 pub fn snapshot() -> Vec<PluginMemory> {
     let stores = registry().lock().unwrap_or_else(|e| e.into_inner());
+    let mut counted = HashSet::new();
     stores
         .iter()
         .map(|(_, store)| PluginMemory {
@@ -41,10 +45,22 @@ pub fn snapshot() -> Vec<PluginMemory> {
             role: store.role,
             memory: store.usage.now.load(Ordering::Relaxed),
             peak: store.usage.peak.load(Ordering::Relaxed),
-            code: store.code,
+            code: if counted.insert(store.code.id) {
+                store.code.bytes
+            } else {
+                0
+            },
             pids: (store.pids)(),
         })
         .collect()
+}
+
+/// The compiled code a store runs: which code (the plugin's instances share one) and its bytes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Code {
+    /// Tells the shared code apart; 0 for none.
+    pub(crate) id: usize,
+    pub(crate) bytes: usize,
 }
 
 /// The linear memories of a store: now and at most.
@@ -120,7 +136,7 @@ struct Registered {
     id: Arc<str>,
     name: String,
     role: InstanceRole,
-    code: usize,
+    code: Code,
     usage: Arc<Usage>,
     pids: Pids,
 }
@@ -140,7 +156,7 @@ impl Registration {
         id: Arc<str>,
         name: String,
         role: InstanceRole,
-        code: usize,
+        code: Code,
         usage: Arc<Usage>,
         pids: Pids,
     ) -> Self {
@@ -205,11 +221,13 @@ mod tests {
                 .filter(|store| store.id == id)
                 .collect::<Vec<_>>()
         };
+        // Odd: never the address of a shared code (`runtime::code_of`), which is aligned.
+        let code = Code { id: 1, bytes: 42 };
         let registration = Registration::new(
             id.clone(),
             "Registry".into(),
             InstanceRole::Service,
-            42,
+            code,
             usage,
             Box::new(|| vec![7, 8]),
         );
@@ -222,5 +240,45 @@ mod tests {
         assert_eq!(stores[0].pids, [7, 8]);
         drop(registration);
         assert!(listed().is_empty());
+    }
+
+    #[test]
+    fn shared_code_is_counted_once() {
+        let id: Arc<str> = "test.memory-shared-code".into();
+        let listed = || {
+            snapshot()
+                .into_iter()
+                .filter(|store| store.id == id)
+                .map(|store| (store.role, store.code))
+                .collect::<Vec<_>>()
+        };
+        let register = |role, code| {
+            Registration::new(
+                id.clone(),
+                "Shared".into(),
+                role,
+                code,
+                Arc::new(Usage::default()),
+                Box::new(Vec::new),
+            )
+        };
+        // Odd ids: never the address of a real shared code.
+        let shared = Code {
+            id: 3,
+            bytes: 6 << 20,
+        };
+        let service = register(InstanceRole::Service, shared);
+        let window = register(InstanceRole::Window(1), shared);
+        assert_eq!(
+            listed(),
+            [
+                (InstanceRole::Service, 6 << 20),
+                (InstanceRole::Window(1), 0)
+            ]
+        );
+        // The service stops: the window's instance counts the code now.
+        drop(service);
+        assert_eq!(listed(), [(InstanceRole::Window(1), 6 << 20)]);
+        drop(window);
     }
 }

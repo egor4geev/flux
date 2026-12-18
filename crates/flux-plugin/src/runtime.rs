@@ -24,7 +24,6 @@
 //! count toward the time limit.
 
 use std::collections::VecDeque;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -609,9 +608,15 @@ fn shared() -> Result<&'static Shared, String> {
         .map_err(Clone::clone)
 }
 
+/// The process's engine, for tests of what it loads.
+#[cfg(test)]
+pub(crate) fn engine() -> &'static Engine {
+    &shared().unwrap().engine
+}
+
 /// The settings of the process's engine, and of the short-lived engines that compile for it
-/// ([`component`]): the same, or what one compiles doesn't load into the other.
-fn config() -> Config {
+/// ([`crate::compiled`]): the same, or what one compiles doesn't load into the other.
+pub(crate) fn config() -> Config {
     let mut config = Config::new();
     config.epoch_interruption(true);
     config
@@ -643,81 +648,6 @@ pub(crate) fn test_limits() -> &'static std::sync::Mutex<std::collections::HashM
     static LIMITS: OnceLock<std::sync::Mutex<std::collections::HashMap<String, Duration>>> =
         OnceLock::new();
     LIMITS.get_or_init(Default::default)
-}
-
-/// The compiled component: from the cache, or compiled by Cranelift and put there. Says which
-/// in the log, with the time.
-fn component(engine: &Engine, bytes: &[u8], log: &PluginLog) -> wasmtime::Result<Component> {
-    let mut hasher = DefaultHasher::new();
-    bytes.hash(&mut hasher);
-    engine.precompile_compatibility_hash().hash(&mut hasher);
-    let dir = crate::paths::cache_dir();
-    let file = dir.join(format!("{:016x}-{}.cwasm", hasher.finish(), bytes.len()));
-    let started = Instant::now();
-    if let Ok(compiled) = std::fs::read(&file) {
-        // SAFETY: the file is Flux's own cache, written by `serialize` below for this engine
-        // (its compatibility hash is in the name); `deserialize` checks the header and the
-        // version, and a file it refuses is compiled again.
-        if let Ok(component) = unsafe { Component::deserialize(engine, &compiled) } {
-            log.write(
-                Level::Debug,
-                &format!("Loaded from the cache in {} ms", millis(started.elapsed())),
-            );
-            // Recently used: the cache keeps it over older ones.
-            if let Ok(cached) = std::fs::File::options().append(true).open(&file) {
-                let _ = cached.set_modified(std::time::SystemTime::now());
-            }
-            return Ok(component);
-        }
-    }
-    // An engine keeps Cranelift's working memory for reuse after it compiles, until it is gone
-    // (release 0.9.0, heap profile: 110–150 MB after the plugins and grammars of a cold start, kept
-    // for the whole session): a short-lived engine with the same settings compiles, and the
-    // process's engine only loads the result.
-    let compiled = {
-        let compiler = Engine::new(&config())?;
-        Component::new(&compiler, bytes)?.serialize()?
-    };
-    // SAFETY: made just now by an engine with the same settings as `engine` (`config`);
-    // `deserialize` checks the header and the version all the same.
-    let component = unsafe { Component::deserialize(engine, &compiled) }?;
-    log.write(
-        Level::Debug,
-        &format!("Compiled in {} ms", millis(started.elapsed())),
-    );
-    let _ = std::fs::create_dir_all(&dir);
-    let temp = file.with_extension(format!("tmp{}", std::process::id()));
-    if std::fs::write(&temp, compiled).is_ok() && std::fs::rename(&temp, &file).is_err() {
-        let _ = std::fs::remove_file(&temp);
-    }
-    trim_cache(&dir);
-    Ok(component)
-}
-
-/// The compiled components the cache keeps: every rebuild of a plugin under development adds
-/// one, so the least recently used go.
-const CACHE_FILES: usize = 64;
-
-fn trim_cache(dir: &std::path::Path) {
-    let mut files: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "cwasm"))
-        .filter_map(|path| Some((std::fs::metadata(&path).ok()?.modified().ok()?, path)))
-        .collect();
-    if files.len() <= CACHE_FILES {
-        return;
-    }
-    files.sort();
-    for (_, path) in &files[..files.len() - CACHE_FILES] {
-        let _ = std::fs::remove_file(path);
-    }
-}
-
-fn millis(duration: Duration) -> String {
-    format!("{:.1}", duration.as_secs_f64() * 1000.)
 }
 
 // --- The plugin's thread ---
@@ -1051,7 +981,8 @@ impl Exports {
 struct Runner {
     store: Store<State>,
     plugin: Option<Exports>,
-    component: Option<Component>,
+    /// Shared with the plugin's other instances ([`crate::compiled::component`]).
+    component: Option<Arc<Component>>,
     config: Arc<RunnerConfig>,
     stdout: LogStream,
     stderr: LogStream,
@@ -1095,14 +1026,18 @@ impl Runner {
                     Stop::new(format!("The component {wasm} is missing"), String::new())
                 })?;
                 let shared = shared().map_err(|err| Stop::new("Plugins can't run", err))?;
-                let component = component(&shared.engine, &bytes, &runner_config.log)
-                    .map_err(|err| Stop::new(first_line(&err), format!("{err:?}")))?;
+                let component =
+                    crate::compiled::component(&shared.engine, &bytes, &runner_config.log)
+                        .map_err(|err| Stop::new(first_line(&err), format!("{err:?}")))?;
                 Some(component)
             }
         };
         let store = new_store(
             &runner_config,
-            component.as_ref().map_or(0, code_size),
+            component
+                .as_ref()
+                .map(crate::compiled::code_of)
+                .unwrap_or_default(),
             config.project_root,
             config.settings,
             &stdout,
@@ -1272,7 +1207,10 @@ impl Runner {
         self.deactivate();
         self.store = new_store(
             &self.config,
-            self.component.as_ref().map_or(0, code_size),
+            self.component
+                .as_ref()
+                .map(crate::compiled::code_of)
+                .unwrap_or_default(),
             root,
             settings,
             &self.stdout,
@@ -1302,7 +1240,7 @@ impl Runner {
 /// (the API makes requests and runs programs, as the permissions say).
 fn new_store(
     config: &RunnerConfig,
-    code: usize,
+    code: crate::memory::Code,
     root: Option<PathBuf>,
     settings: Map<String, Value>,
     stdout: &LogStream,
@@ -1438,12 +1376,6 @@ fn new_store(
         })
     });
     Ok(store)
-}
-
-/// The bytes of the component's compiled code in memory.
-fn code_size(component: &Component) -> usize {
-    let range = component.image_range();
-    (range.end as usize).saturating_sub(range.start as usize)
 }
 
 /// A call into the plugin begins: its clock starts, it hasn't waited yet, and the deadline is the

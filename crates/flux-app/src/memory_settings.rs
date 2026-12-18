@@ -656,7 +656,8 @@ fn owner_icon(kind: Option<OwnerKind>) -> IconName {
     }
 }
 
-/// Each plugin's instance: its memory now and at its peak, and its compiled code.
+/// Each plugin's instance: its memory now and at its peak, and its compiled code ("—" when
+/// another instance counts the same code: a plugin's instances share it).
 fn plugins_card(plugins: &[PluginMemory], ui: UiColors) -> Div {
     let memory: usize = plugins.iter().map(|plugin| plugin.memory).sum();
     let code: usize = plugins.iter().map(|plugin| plugin.code).sum();
@@ -672,7 +673,15 @@ fn plugins_card(plugins: &[PluginMemory], ui: UiColors) -> Div {
                 ui.foreground,
             ))
             .child(value(size_label(plugin.peak as u64), VALUE_WIDTH, ui.dim))
-            .child(value(size_label(plugin.code as u64), VALUE_WIDTH, ui.dim))
+            .child(value(
+                if plugin.code == 0 {
+                    "—".into()
+                } else {
+                    size_label(plugin.code as u64)
+                },
+                VALUE_WIDTH,
+                ui.dim,
+            ))
     });
     card(ui)
         .child(heading(tr("Plugins"), summary, ui))

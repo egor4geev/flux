@@ -29,6 +29,7 @@ pub mod automation;
 pub mod catalog;
 pub mod claude_remote;
 pub(crate) mod compat;
+mod compiled;
 pub mod dev;
 pub mod helpers;
 mod host;

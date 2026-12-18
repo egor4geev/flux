@@ -79,7 +79,7 @@ pub(crate) fn temp_dir(name: &str) -> PathBuf {
 }
 
 /// The probe plugin's component.
-fn probe_wasm() -> Option<&'static [u8]> {
+pub(crate) fn probe_wasm() -> Option<&'static [u8]> {
     static WASM: OnceLock<Option<Vec<u8>>> = OnceLock::new();
     WASM.get_or_init(|| {
         let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -111,6 +111,36 @@ fn probe_wasm() -> Option<&'static [u8]> {
         std::fs::read(target.join("wasm32-wasip2/release/flux_plugin_probe.wasm")).ok()
     })
     .as_deref()
+}
+
+/// The probe's bytes with a custom section naming `tag` at the end: a component of its own — the
+/// instances of a plugin share its compiled code by its bytes (`runtime::component`), so the
+/// tests' probes otherwise run one code — and one not in the cache yet in this run.
+pub(crate) fn unique_wasm(tag: &str) -> Option<Vec<u8>> {
+    static RUN: OnceLock<String> = OnceLock::new();
+    let run = RUN.get_or_init(|| format!("{:?}", std::time::SystemTime::now()));
+    let name = b"flux-test";
+    let payload = format!("{tag} {run}");
+    let size = 1 + name.len() + payload.len();
+    assert!(size < 128, "one byte of LEB128: {payload}");
+    let mut bytes = probe_wasm()?.to_vec();
+    bytes.extend([0, size as u8, name.len() as u8]);
+    bytes.extend(name);
+    bytes.extend(payload.as_bytes());
+    Some(bytes)
+}
+
+/// [`probe`] with code of its own ([`unique_wasm`]).
+fn unique_probe(id: &str, project: &str) -> Option<PluginEntry> {
+    let wasm = unique_wasm(id)?;
+    Some(plugin_folder(
+        id,
+        crate::API_VERSION,
+        &wasm,
+        &format!("project = \"{project}\""),
+        &[],
+        "",
+    ))
 }
 
 /// A plugin folder with the probe component, a manifest with `project` access and the probe's
@@ -413,7 +443,7 @@ fn running_out_of_memory_stops_the_plugin() {
 /// leaves it when it stops.
 #[test]
 fn a_running_plugin_reports_its_memory() {
-    let Some(entry) = probe("test.memory-report", "none") else {
+    let Some(entry) = unique_probe("test.memory-report", "none") else {
         return;
     };
     let mut probe = start(entry, None, Map::new());
@@ -519,18 +549,40 @@ fn a_new_project_root_restarts_a_plugin_with_access() {
     assert!(probe.log_text().contains("probe: deactivated"));
 }
 
+/// The first instance compiles the component, the second runs the same code, and once both have
+/// stopped the next one loads it from the cache (release 0.9.0: one compiled code per process).
 #[test]
-fn the_second_load_comes_from_the_cache() {
-    let Some(entry) = probe("test.cache", "none") else {
+fn a_plugins_instances_share_its_code_and_the_cache_keeps_it() {
+    let Some(entry) = unique_probe("test.cache", "none") else {
         return;
     };
-    // The first instance of the run may compile the component or find it (another test did).
     let first = start(entry.clone(), None, Map::new());
-    let second = start(entry, None, Map::new());
+    let second = start(entry.clone(), None, Map::new());
     let first_log = first.log_text();
     let second_log = second.log_text();
-    eprintln!("first load: {first_log}\nsecond load: {second_log}");
-    assert!(second_log.contains("Loaded from the cache"), "{second_log}");
+    assert!(first_log.contains("Compiled in"), "{first_log}");
+    assert!(
+        second_log.contains("Runs the code its other instance loaded"),
+        "{second_log}"
+    );
+    let code = |id: &str| {
+        crate::memory::snapshot()
+            .into_iter()
+            .filter(|store| &*store.id == id)
+            .map(|store| store.code)
+            .collect::<Vec<_>>()
+    };
+    let counted = code("test.cache");
+    assert_eq!(counted.len(), 2, "{counted:?}");
+    assert!(
+        counted[0] > 0 && counted[1] == 0,
+        "counted once: {counted:?}"
+    );
+    assert!(first.instance.stop_and_wait(Duration::from_secs(5)));
+    assert!(second.instance.stop_and_wait(Duration::from_secs(5)));
+    let third = start(entry, None, Map::new());
+    let third_log = third.log_text();
+    assert!(third_log.contains("Loaded from the cache"), "{third_log}");
 }
 
 #[test]
