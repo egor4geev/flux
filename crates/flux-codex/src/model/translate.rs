@@ -2427,7 +2427,7 @@ mod tests {
         tr.set_main_thread_id("00000000-0000-4000-8000-000000000002");
         let mut session = Session::new(AgentId::from("chatgpt"), PathBuf::from("/fixture/project"));
 
-        for line in include_str!("../tests/fixtures/vision.jsonl").lines() {
+        for line in include_str!("../../tests/fixtures/vision.jsonl").lines() {
             let row: Value = serde_json::from_str(line).unwrap();
             let msg = &row["message"];
             let method = msg["method"].as_str().unwrap();
@@ -2557,7 +2557,7 @@ mod tests {
         tr.set_main_thread_id("00000000-0000-4000-8000-000000000002");
         let mut session = Session::new(AgentId::from("chatgpt"), PathBuf::from("/fixture/project"));
 
-        for line in include_str!("../tests/fixtures/denied.jsonl").lines() {
+        for line in include_str!("../../tests/fixtures/denied.jsonl").lines() {
             let row: Value = serde_json::from_str(line).unwrap();
             if row["from"] != "server" {
                 continue;
@@ -2596,7 +2596,7 @@ mod tests {
         tr.note_user_prompt("Draw a paper boat");
         let mut session = Session::new(AgentId::from("chatgpt"), PathBuf::from("/fixture/project"));
 
-        for line in include_str!("../tests/fixtures/generated.jsonl").lines() {
+        for line in include_str!("../../tests/fixtures/generated.jsonl").lines() {
             let row: Value = serde_json::from_str(line).unwrap();
             let msg = &row["message"];
             for ev in tr.translate_notification(msg["method"].as_str().unwrap(), &msg["params"]) {
@@ -2641,7 +2641,7 @@ mod tests {
         let mut session = Session::new(AgentId::from("chatgpt"), PathBuf::from("/fixture/project"));
 
         let mut encoded_reply = None;
-        for line in include_str!("../tests/fixtures/interactive.jsonl").lines() {
+        for line in include_str!("../../tests/fixtures/interactive.jsonl").lines() {
             let row: Value = serde_json::from_str(line).unwrap();
             if row["from"] != "server" {
                 continue;
@@ -2698,7 +2698,7 @@ mod tests {
         tr.set_main_thread_id("00000000-0000-4000-8000-000000000003");
         let mut session = Session::new(AgentId::from("chatgpt"), PathBuf::from("/fixture/project"));
 
-        for line in include_str!("../tests/fixtures/subagent.jsonl").lines() {
+        for line in include_str!("../../tests/fixtures/subagent.jsonl").lines() {
             let row: Value = serde_json::from_str(line).unwrap();
             let msg = &row["message"];
             for ev in tr.translate_notification(msg["method"].as_str().unwrap(), &msg["params"]) {
@@ -2788,7 +2788,7 @@ mod tests {
         let mut tr = CodexTranslator::new();
         tr.set_main_thread_id("00000000-0000-4000-8000-000000000001");
         let mut events = Vec::new();
-        for line in include_str!("../tests/fixtures/plan.jsonl").lines() {
+        for line in include_str!("../../tests/fixtures/plan.jsonl").lines() {
             let row: Value = serde_json::from_str(line).unwrap();
             if row["from"] != "server" {
                 continue;
@@ -2826,7 +2826,7 @@ mod tests {
         let mut tr = CodexTranslator::new();
         tr.set_main_thread_id("00000000-0000-4000-8000-000000000002");
         let mut session = Session::new(AgentId::from("chatgpt"), PathBuf::from("/fixture/project"));
-        for line in include_str!("../tests/fixtures/allowed.jsonl").lines() {
+        for line in include_str!("../../tests/fixtures/allowed.jsonl").lines() {
             let row: Value = serde_json::from_str(line).unwrap();
             if row["from"] != "server" {
                 continue;
@@ -2875,7 +2875,7 @@ mod tests {
         // 2. inline-question.jsonl: async agentMessage with questions (no blocking request)
         let mut tr = CodexTranslator::new();
         let mut session = Session::new(AgentId::from("chatgpt"), PathBuf::from("/fixture/project"));
-        for line in include_str!("../tests/fixtures/inline-question.jsonl").lines() {
+        for line in include_str!("../../tests/fixtures/inline-question.jsonl").lines() {
             let row: Value = serde_json::from_str(line).unwrap();
             let msg = &row["message"];
             for ev in tr.translate_notification(msg["method"].as_str().unwrap(), &msg["params"]) {
@@ -2891,12 +2891,12 @@ mod tests {
         // 3. flux-tool.jsonl and dynamic-tool.jsonl (each trace stands alone with masked IDs)
         for (trace, expected_name, expected_text) in [
             (
-                include_str!("../tests/fixtures/flux-tool.jsonl"),
+                include_str!("../../tests/fixtures/flux-tool.jsonl"),
                 "mcp_flux_list_scratch",
                 "add.txt, edit.txt, new.txt",
             ),
             (
-                include_str!("../tests/fixtures/dynamic-tool.jsonl"),
+                include_str!("../../tests/fixtures/dynamic-tool.jsonl"),
                 "flux_ping",
                 "dyn-ok",
             ),
@@ -2928,7 +2928,7 @@ mod tests {
         // 4. turn.jsonl: interrupted turn emits Notice::Interrupted + Idle
         let mut tr = CodexTranslator::new();
         let mut session = Session::new(AgentId::from("chatgpt"), PathBuf::from("/fixture/project"));
-        for line in include_str!("../tests/fixtures/turn.jsonl").lines() {
+        for line in include_str!("../../tests/fixtures/turn.jsonl").lines() {
             let row: Value = serde_json::from_str(line).unwrap();
             if row["from"] != "server" {
                 continue;
@@ -2953,7 +2953,7 @@ mod tests {
         // 5. history.jsonl: thread/name/updated + commandExecution outputDelta -> completed
         let mut tr = CodexTranslator::new();
         let mut session = Session::new(AgentId::from("chatgpt"), PathBuf::from("/fixture/project"));
-        for line in include_str!("../tests/fixtures/history.jsonl").lines() {
+        for line in include_str!("../../tests/fixtures/history.jsonl").lines() {
             let row: Value = serde_json::from_str(line).unwrap();
             if row["from"] != "server" {
                 continue;

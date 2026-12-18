@@ -361,20 +361,20 @@ fn	103	crates/flux-claude/src/model/protocol/implementations/frame_parsing.rs	pa
 fn	144	crates/flux-claude/src/model/translate/implementations/claude_translator.rs	ClaudeTranslator::translate_system
 fn	102	crates/flux-claude/src/services/transcript/implementations/transcript_reader.rs	Reader::read
 fn	104	crates/flux-claude/tests/process.rs	a_flux_tool_call_waits_for_the_host
-file	1987	crates/flux-codex/src/factory.rs
-fn	194	crates/flux-codex/src/factory.rs	<CodexFactory as AgentFactory>::ask
-fn	113	crates/flux-codex/src/factory.rs	<CodexFactory as AgentFactory>::load_session
-fn	206	crates/flux-codex/src/factory.rs	<CodexFactory as AgentFactory>::start_session
-fn	162	crates/flux-codex/src/factory.rs	run_handshake
-fn	118	crates/flux-codex/src/process.rs	AppServerProcess::spawn
-file	1066	crates/flux-codex/src/protocol.rs
-file	2982	crates/flux-codex/src/translate.rs
-fn	114	crates/flux-codex/src/translate.rs	CodexTranslator::translate_file_change_approval
-fn	346	crates/flux-codex/src/translate.rs	CodexTranslator::translate_item_completed
-fn	206	crates/flux-codex/src/translate.rs	CodexTranslator::translate_item_started
-fn	149	crates/flux-codex/src/translate.rs	CodexTranslator::translate_notification
-fn	109	crates/flux-codex/src/translate.rs	CodexTranslator::translate_subagent_activity
-fn	158	crates/flux-codex/src/translate.rs	tests::replays_allowed_inline_question_flux_tool_dynamic_tool_history_and_turn_fixtures
+file	1987	crates/flux-codex/src/model/factory.rs
+fn	194	crates/flux-codex/src/model/factory.rs	<CodexFactory as AgentFactory>::ask
+fn	113	crates/flux-codex/src/model/factory.rs	<CodexFactory as AgentFactory>::load_session
+fn	206	crates/flux-codex/src/model/factory.rs	<CodexFactory as AgentFactory>::start_session
+fn	162	crates/flux-codex/src/model/factory.rs	run_handshake
+file	1066	crates/flux-codex/src/model/protocol.rs
+file	2982	crates/flux-codex/src/model/translate.rs
+fn	114	crates/flux-codex/src/model/translate.rs	CodexTranslator::translate_file_change_approval
+fn	346	crates/flux-codex/src/model/translate.rs	CodexTranslator::translate_item_completed
+fn	206	crates/flux-codex/src/model/translate.rs	CodexTranslator::translate_item_started
+fn	149	crates/flux-codex/src/model/translate.rs	CodexTranslator::translate_notification
+fn	109	crates/flux-codex/src/model/translate.rs	CodexTranslator::translate_subagent_activity
+fn	158	crates/flux-codex/src/model/translate.rs	tests::replays_allowed_inline_question_flux_tool_dynamic_tool_history_and_turn_fixtures
+fn	118	crates/flux-codex/src/services/process.rs	AppServerProcess::spawn
 file	1120	crates/flux-codex/tests/factory.rs
 fn	199	crates/flux-codex/tests/factory.rs	command_permissions_questions_plan_images_subagents_and_modes
 fn	146	crates/flux-codex/tests/factory.rs	file_change_approvals_reconstruct_all_four_diffs_and_ignore_declined
