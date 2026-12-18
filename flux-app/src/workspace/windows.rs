@@ -15,7 +15,7 @@ use crate::base::notifications::Notification;
 use crate::base::settings::OpenProjectIn;
 use crate::i18n::{tr, trf, trn};
 use crate::project::state::{self, OpenProjects, SavedBounds};
-use crate::{base::ui, project::recent};
+use crate::{base::components as ui, project::recent};
 
 /// A window's size when nothing else says it (the first launch, a project never opened).
 const WINDOW_SIZE: (f32, f32) = (1240., 820.);

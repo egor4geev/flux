@@ -6,10 +6,10 @@ use gpui::{
 use super::{TabItem, Workspace, close_button, label, tab_shell};
 use crate::agents::chat::{ClaudeChat, DraggedClaudeChat};
 use crate::agents::{self, ClaudeStore};
+use crate::base::components as ui;
+use crate::base::components::RADIUS_SM;
 use crate::base::motion::TransitionExt;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
-use crate::base::ui::RADIUS_SM;
 use crate::i18n::{tr, trf};
 
 impl Workspace {

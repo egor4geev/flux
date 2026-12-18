@@ -436,7 +436,7 @@ pub struct Change {
 }
 
 /// A file's checkbox: in the commit wholly, partly (some of its hunks), or not at all.
-pub use crate::base::ui::CheckState;
+pub use crate::base::components::CheckState;
 
 /// What the next commit includes: the user's choices over the defaults (a tracked change is in, an
 /// untracked file is out — the caller passes the default of each file). Hunks are keyed by their
@@ -2440,7 +2440,7 @@ pub fn status_item(git: &GitStore, ui: UiColors) -> Option<gpui::AnyElement> {
                 .items_center()
                 .gap_1p5()
                 .px_1p5()
-                .rounded(px(crate::base::ui::RADIUS_SM))
+                .rounded(px(crate::base::components::RADIUS_SM))
                 .cursor_pointer()
                 .text_color(color)
                 .hover(move |style| style.bg(ui.hover))

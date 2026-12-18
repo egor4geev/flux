@@ -18,9 +18,9 @@ use gpui::{
     FontWeight, KeyBinding, Render, WeakEntity, Window, actions, div, prelude::*, px, relative,
 };
 
+use crate::base::components as ui;
 use crate::base::icons::IconName;
 use crate::base::theme::{self, Theme};
-use crate::base::ui;
 use crate::frame::notifications_panel::{FocusEditor, Hide};
 use crate::i18n::tr;
 use crate::plugins::view::{FocusNextField, FocusPreviousField, PluginView};

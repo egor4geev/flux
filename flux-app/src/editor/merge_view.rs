@@ -40,11 +40,11 @@ use gpui::{
     Subscription, Task, Window, actions, canvas, div, point, prelude::*, px,
 };
 
+use crate::base::components as ui;
 use crate::base::dialog::Dialog;
 use crate::base::icons::{IconName, icon};
 use crate::base::motion;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::editor::diff_view::Decorations;
 use crate::editor::{self, Editor, EditorEvent};
 use crate::git::{GitStore, conflicts_dialog};

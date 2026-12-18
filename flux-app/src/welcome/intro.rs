@@ -8,10 +8,10 @@ use gpui::{
 };
 
 use super::WelcomeGuide;
+use crate::base::components as ui;
 use crate::base::icons::{self, IconName, icon};
 use crate::base::settings::{self, LanguageChoice};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::frame::appearance_settings;
 use crate::i18n::{self, Lang, tr, trf};
 

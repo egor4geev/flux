@@ -20,9 +20,9 @@ use gpui::{
     prelude::*, px, relative,
 };
 
+use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, Theme};
-use crate::base::ui;
 use crate::i18n::tr;
 
 /// The speeds the viewer's speed button goes round.

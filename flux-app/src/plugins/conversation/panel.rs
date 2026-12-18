@@ -37,11 +37,11 @@ use gpui::{
 };
 
 use super::{CancelEdit, ClearSelection, Conversation, fit, render_picture};
+use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::motion;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::i18n::tr;
 use crate::plugins::emoji::{self, Emoji, Recent, Tone};
 

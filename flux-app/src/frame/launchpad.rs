@@ -12,11 +12,11 @@
 
 use gpui::{Action, Context, ElementId, IntoElement, actions, div, prelude::*, px};
 
+use crate::base::components as ui;
 use crate::base::icons::IconName;
 use crate::base::motion::{self, TransitionExt};
 use crate::base::settings::UiStyle;
 use crate::base::theme::{Theme, UiColors};
-use crate::base::ui;
 use crate::i18n::tr;
 use crate::plugins::{ToggleToolWindow, ToolWindow};
 use crate::workspace::Workspace;

@@ -45,6 +45,7 @@ use gpui::{
     px, relative, uniform_list,
 };
 
+use crate::base::components::{self as ui, CheckState, GAP, RADIUS_SM};
 use crate::base::icons::{self, IconName, icon, plugin_icon};
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::markdown::{self, Block};
@@ -52,7 +53,6 @@ use crate::base::motion::{self, Appear, Disclosure, TransitionExt, unfold_style}
 use crate::base::notifications::{Progress, progress_bar};
 use crate::base::prompt_input::{PromptInput, PromptInputEvent};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, CheckState, GAP, RADIUS_SM};
 use crate::frame::notifications_panel::{FocusEditor, Hide};
 use crate::i18n::tr;
 use crate::plugins::conversation::{Conversation, ConversationEvent};

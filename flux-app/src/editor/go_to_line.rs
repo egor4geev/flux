@@ -8,10 +8,10 @@ use gpui::{
     SharedString, Subscription, Window, actions, div, prelude::*, px,
 };
 
+use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::theme::{self, Theme};
-use crate::base::ui;
 use crate::editor::Editor;
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;

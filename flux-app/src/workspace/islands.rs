@@ -9,7 +9,10 @@ use super::Workspace;
 use crate::base::settings::UiStyle;
 use crate::base::theme::UiColors;
 use crate::plugins::ToolKey;
-use crate::{base::ui, frame::notifications_panel, git::window as git_window, terminal::actions};
+use crate::{
+    base::components as ui, frame::notifications_panel, git::window as git_window,
+    terminal::actions,
+};
 
 /// A tool window of the island on the right: Notifications or a plugin's window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

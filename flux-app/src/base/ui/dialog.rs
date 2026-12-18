@@ -33,10 +33,11 @@ use gpui::{
     SharedString, Window, WindowId, actions, div, prelude::*, px,
 };
 
+pub(crate) use crate::base::api::ButtonRole;
+use crate::base::components::{self as ui, CheckState, RADIUS_MD};
 use crate::base::icons::{IconName, icon};
 use crate::base::motion;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, CheckState, RADIUS_MD};
 use crate::i18n::tr;
 
 actions!(
@@ -63,18 +64,6 @@ const DETAILS_HEIGHT: f32 = 220.;
 const TOP: f32 = ui::TITLE_BAR_HEIGHT + 64.;
 /// The answer of a dialog closed by Esc without a Cancel button.
 const DISMISSED: usize = usize::MAX;
-
-/// What a button does to the dialog's look and keys.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ButtonRole {
-    /// The default answer: accent background, ↵.
-    Primary,
-    Normal,
-    /// Destroys something (Force Push, Delete, Don't Save): red text; never the default.
-    Danger,
-    /// Backs out: Esc, closing the dialog.
-    Cancel,
-}
 
 #[derive(Debug, Clone)]
 pub struct DialogButton {

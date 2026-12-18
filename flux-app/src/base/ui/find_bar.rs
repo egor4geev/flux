@@ -25,11 +25,11 @@ use gpui::{
     Render, SharedString, Subscription, Task, WeakEntity, Window, actions, div, prelude::*, px,
 };
 
+use crate::base::components::{self as ui, GAP, ICON_BUTTON_SIZE};
 use crate::base::icons::{IconName, icon};
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::motion;
 use crate::base::theme::{self, Theme};
-use crate::base::ui::{self, GAP, ICON_BUTTON_SIZE};
 use crate::editor::{Editor, EditorEvent};
 use crate::i18n::{tr, trf, trn};
 

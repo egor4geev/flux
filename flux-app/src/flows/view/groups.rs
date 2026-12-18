@@ -23,9 +23,9 @@ use super::zones::{
     next_zone_tone, node_world_rects, unique_zone_id, zone_member_ids, zone_rect,
 };
 use super::{CanvasInteraction, FlowsView, NodeDrag};
+use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, RADIUS_SM};
 use crate::base::{agent_registry, context_menu::ContextMenu};
 use crate::i18n::{tr, trn};
 

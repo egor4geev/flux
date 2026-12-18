@@ -23,10 +23,10 @@ use gpui::{
     Window, WindowId, actions, div, point, prelude::*, px,
 };
 
+use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM};
 use crate::base::icons::{IconName, icon};
 use crate::base::notifications::Notification;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::frame::start_screen::{display_name, shorten_path};
 use crate::i18n::{tr, trf};
 use crate::workspace::{self, Workspace};

@@ -34,7 +34,7 @@ use crate::agents::{self, ClaudeStore};
 use crate::base::icons::{IconName, icon};
 use crate::base::picker::{self, Picker, PickerDelegate, highlighted_text};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::{agent_registry, dialog::Dialog, keymap};
+use crate::base::{agent_registry, components, dialog::Dialog, keymap};
 use crate::git::log::local_offset;
 use crate::i18n::{tr, trf, trn};
 use crate::workspace::Workspace;
@@ -230,9 +230,9 @@ impl PickerDelegate for HistoryDelegate {
         let alone = prompt.is_none();
         // The trash shows on the row under the mouse and on the selected one; under the mouse it
         // fades in (the button's id keeps the fade), moved to with the arrows it is there at once.
-        let delete = crate::base::ui::icon_button(("history-delete", index), IconName::Trash, ui)
+        let delete = components::icon_button(("history-delete", index), IconName::Trash, ui)
             .flex_none()
-            .tooltip(crate::base::ui::tooltip(
+            .tooltip(components::tooltip(
                 tr("Delete Session"),
                 Some(keymap::shortcut("picker::DeleteSelected", "cmd-backspace").into()),
             ))
@@ -281,7 +281,7 @@ impl PickerDelegate for HistoryDelegate {
                     )),
             )
             .children(prompt)
-            .children(open.then(|| crate::base::ui::badge(tr("already open"), ui.accent_text)))
+            .children(open.then(|| components::badge(tr("already open"), ui.accent_text)))
             .children(
                 session
                     .branch

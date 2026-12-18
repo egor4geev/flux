@@ -2,34 +2,56 @@
 //! menus, notifications, settings and keys, Markdown, and the registries other domains read (coding agents, what
 //! plugins contribute, link patterns, the country check). It becomes the crate every other one builds on (release
 //! 0.9.0, step 3), so it must not import another domain.
+//!
+//! By layers: what other domains get (`api`), state and decisions without a window (`model`), the design system's
+//! components and views (`ui`), and the settings file on disk (`services`).
 
-pub(crate) mod agent_registry;
-pub(crate) mod badge;
-pub(crate) mod selection;
+/// What other domains get: events, Markdown's parts, themes and icon sets to choose, a list's delegate.
+pub(crate) mod api;
+/// State and decisions: settings, theme, icons, keys, contributions, registries, notifications, the country check.
+mod model {
+    pub(crate) mod agent_registry;
+    pub(crate) mod badge;
+    pub(crate) mod contributions;
+    pub(crate) mod display;
+    pub(crate) mod icon_themes;
+    pub(crate) mod icons;
+    pub(crate) mod keymap;
+    pub(crate) mod links;
+    pub(crate) mod notification_center;
+    pub(crate) mod region_guard;
+    pub(crate) mod settings;
+    pub(crate) mod theme;
+    pub(crate) mod ui_scale;
+}
+/// Views and elements: the components, motion, dialogs, inputs, lists, menus, notifications, Markdown, selection.
+mod ui {
+    pub(crate) mod components;
+    pub(crate) mod context_menu;
+    pub(crate) mod dialog;
+    pub(crate) mod find_bar;
+    pub(crate) mod input;
+    pub(crate) mod input_dialog;
+    pub(crate) mod markdown;
+    pub(crate) mod motion;
+    pub(crate) mod notifications;
+    pub(crate) mod picker;
+    pub(crate) mod popup;
+    pub(crate) mod prompt_input;
+    pub(crate) mod selection;
+    pub(crate) mod tab_strip;
+}
+/// The disk: reading and watching the settings file.
+mod services {
+    pub(crate) mod settings_file;
+}
 
-pub(crate) mod context_menu;
-pub(crate) mod contributions;
-pub(crate) mod dialog;
-pub(crate) mod display;
-pub(crate) mod find_bar;
-pub(crate) mod icon_themes;
-pub(crate) mod icons;
-pub(crate) mod input;
-pub(crate) mod input_dialog;
-pub(crate) mod keymap;
-pub(crate) mod markdown;
-pub(crate) mod motion;
-pub(crate) mod notification_center;
-pub(crate) mod notifications;
-pub(crate) mod picker;
-
-pub(crate) mod links;
-pub(crate) mod popup;
-pub(crate) mod prompt_input;
-pub(crate) mod region_guard;
-pub(crate) mod settings;
-pub(crate) mod settings_file;
-pub(crate) mod tab_strip;
-pub(crate) mod theme;
-pub(crate) mod ui;
-pub(crate) mod ui_scale;
+pub(crate) use model::{
+    agent_registry, badge, contributions, display, icon_themes, icons, keymap, links,
+    notification_center, region_guard, settings, theme, ui_scale,
+};
+pub(crate) use services::settings_file;
+pub(crate) use ui::{
+    components, context_menu, dialog, find_bar, input, input_dialog, markdown, motion,
+    notifications, picker, popup, prompt_input, selection, tab_strip,
+};

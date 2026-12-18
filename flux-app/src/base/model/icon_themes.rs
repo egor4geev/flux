@@ -19,6 +19,7 @@ use std::sync::{Arc, LazyLock, RwLock};
 use flux_plugin::registry::PluginEntry;
 use gpui::{App, Hsla, SharedString, rgba};
 
+pub(crate) use crate::base::api::IconThemeInfo;
 use crate::base::icons::{self, FileIcon, IconSource};
 use crate::base::settings;
 use crate::base::theme::UiColors;
@@ -37,13 +38,6 @@ pub struct IconTheme {
     pub plugin: SharedString,
     defaults: Defaults,
     rules: Rules,
-}
-
-/// A set that may be chosen.
-#[derive(Debug, Clone, PartialEq)]
-pub struct IconThemeInfo {
-    pub name: SharedString,
-    pub plugin: SharedString,
 }
 
 /// The icon a language plugin gives to its files.
@@ -698,7 +692,7 @@ pub(crate) mod tests {
     pub(crate) fn flux_set() -> IconTheme {
         parse_icon_theme(
             "flux.icons",
-            include_str!("../../../plugins/icons/icon-themes/flux.toml"),
+            include_str!("../../../../plugins/icons/icon-themes/flux.toml"),
         )
         .unwrap()
     }

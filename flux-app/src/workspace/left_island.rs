@@ -5,10 +5,10 @@ use gpui::{App, Context, Entity, Focusable, SharedString, Subscription, Window, 
 
 use super::{LeftTool, RightTool, TabItem, Workspace};
 use crate::agents;
+use crate::base::components as ui;
 use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
 use crate::base::theme::Theme;
-use crate::base::ui;
 use crate::frame::launchpad::Tool;
 use crate::i18n::trf;
 use crate::plugins::ToolKey;

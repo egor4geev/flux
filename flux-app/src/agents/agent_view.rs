@@ -18,9 +18,9 @@ use gpui::{
 use crate::agents::chat::ClaudeChat;
 use crate::agents::composer::{AgentTarget, Composer};
 use crate::agents::transcript::{self, TranscriptState};
+use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::i18n::{tr, trf};
 
 /// The key context of the chat while a subagent is in sight.

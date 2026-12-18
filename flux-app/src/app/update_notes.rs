@@ -11,11 +11,11 @@ use gpui::{
 
 use crate::app::update_settings::{channel_color, channel_label};
 use crate::app::updates::{self, Phase};
+use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::markdown::{self, Block};
 use crate::base::motion::TransitionExt;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;
 

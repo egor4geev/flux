@@ -31,13 +31,13 @@ use gpui::{
     anchored, canvas, deferred, div, point, prelude::*, px,
 };
 
+use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::links;
 use crate::base::markdown::{self, Block, CodeBlock};
 use crate::base::motion;
 use crate::base::popup::{self, POPUP_GAP, Side, WINDOW_MARGIN};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::editor::diagnostics::{Diagnostic, Severity};
 use crate::editor::{Editor, code_actions, lsp};
 use crate::i18n::tr;

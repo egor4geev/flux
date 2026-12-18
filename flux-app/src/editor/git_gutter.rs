@@ -24,11 +24,11 @@ use gpui::{
     WeakEntity, Window, actions, anchored, deferred, div, fill, point, prelude::*, px, size,
 };
 
+use crate::base::components as ui;
 use crate::base::icons::IconName;
 use crate::base::motion::{self, Leaving};
 use crate::base::popup::{self, Anchor, POPUP_GAP, Side, WINDOW_MARGIN};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::editor::Editor;
 use crate::editor::element::LayoutCache;
 use crate::git::GitStore;

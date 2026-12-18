@@ -19,10 +19,10 @@ use gpui::{
 };
 
 use super::{COLUMN_PADDING, COLUMN_WIDTH, Conversation};
+use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::motion;
 use crate::base::theme::{self, UiColors};
-use crate::base::ui;
 
 /// A button's height, and the gap between buttons and rows.
 const BUTTON_HEIGHT: f32 = 30.;

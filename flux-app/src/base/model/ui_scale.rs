@@ -9,8 +9,8 @@
 
 use gpui::{App, KeyBinding, Pixels, Point, SharedString, Window, actions, point, px};
 
+use crate::base::components as ui;
 use crate::base::settings;
-use crate::base::ui;
 use crate::i18n::trf;
 use crate::workspace::{TRAFFIC_LIGHTS_WIDTH, Workspace};
 

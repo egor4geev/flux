@@ -11,10 +11,10 @@ use gpui::{
     px,
 };
 
+use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::settings;
 use crate::base::theme::{self, Theme};
-use crate::base::ui;
 use crate::frame::settings_view::{self, Section};
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;

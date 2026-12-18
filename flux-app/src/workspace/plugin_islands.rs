@@ -7,7 +7,7 @@ use super::{IslandLook, LeftTool, RightTool, TabItem, Workspace};
 use crate::base::notification_center::NotificationCenter;
 use crate::frame::notifications_panel::NotificationsPanel;
 use crate::plugins::{self, PluginStore, PluginStoreEvent, ToolKey};
-use crate::{base::ui, frame::notifications_panel};
+use crate::{base::components as ui, frame::notifications_panel};
 
 impl Workspace {
     /// The tab of a plugin's window in the editor.

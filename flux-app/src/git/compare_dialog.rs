@@ -17,9 +17,9 @@ use gpui::{
     UniformListScrollHandle, Window, actions, div, prelude::*, px, uniform_list,
 };
 
+use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::icons::{IconName, file_icon, icon};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, RADIUS_SM};
 use crate::editor::diff_view::DiffSide;
 use crate::git::push_dialog::{age, note, now_seconds};
 use crate::git::{self, GitStore};

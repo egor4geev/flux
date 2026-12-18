@@ -34,11 +34,11 @@ use gpui::{
     canvas, deferred, div, point, prelude::*, px,
 };
 
+use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::icons::{IconName, icon};
 use crate::base::motion::{self, Appear, Leaving};
 use crate::base::popup;
 use crate::base::theme::Theme;
-use crate::base::ui::{self, RADIUS_SM};
 
 pub const MENU_MIN_WIDTH: f32 = 240.;
 const ITEM_HEIGHT: f32 = 28.;

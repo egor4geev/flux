@@ -3,7 +3,7 @@ use gpui::{Context, Render, Window, div, px};
 
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::{motion, ui};
+use crate::base::{components as ui, motion};
 use crate::terminal::api::DraggedTerminal;
 
 impl Render for DraggedTerminal {

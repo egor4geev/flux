@@ -63,6 +63,7 @@ use gpui::{
 };
 use serde_json::{Map, Value};
 
+use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::dialog::{ButtonRole, Dialog};
 use crate::base::input_dialog::InputDialog;
 use crate::base::notification_center::{
@@ -70,7 +71,6 @@ use crate::base::notification_center::{
 };
 use crate::base::notifications::{Notification, NotificationKind, Progress};
 use crate::base::theme::Theme;
-use crate::base::ui::{self, RADIUS_SM};
 use crate::editor::{Editor, EditorEvent};
 use crate::i18n::{tr, trf};
 use crate::plugins::view::{Chrome, PluginView, PluginViewEvent};

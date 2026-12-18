@@ -59,13 +59,13 @@ use self::geometry::{
     flow_content_bounds, insert_node_on_edge, primary_output_port, unique_node_id,
 };
 use crate::agents::LatestLimits;
+use crate::base::components as ui;
 use crate::base::dialog::Dialog;
 use crate::base::icons::{IconName, icon};
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::prompt_input::{PromptInput, PromptInputEvent};
 use crate::base::settings::UiStyle;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::base::{agent_registry, motion};
 use crate::flows::service::{self, FlowsModel, LiveNodeState};
 use crate::flows::templates::{TemplateKind, create_blank_flow, create_template_flow};

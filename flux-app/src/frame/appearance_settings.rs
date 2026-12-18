@@ -20,13 +20,13 @@ use gpui::{
     IntoElement, Render, SharedString, Stateful, Subscription, Window, div, prelude::*, px,
 };
 
+use crate::base::components as ui;
 use crate::base::contributions::Contributions;
 use crate::base::icon_themes::{self, IconThemeInfo};
 use crate::base::icons::{FileIcon, IconName, icon};
 use crate::base::motion::{self, TransitionExt};
 use crate::base::settings::{self, LanguageChoice, UiStyle};
 use crate::base::theme::{self, Appearance, FLUX_DAY, FLUX_NIGHT, Theme, ThemeInfo, UiColors};
-use crate::base::ui;
 use crate::base::ui_scale;
 use crate::frame::settings_view::{self, Section};
 use crate::i18n::{self, Lang, tr, trf};

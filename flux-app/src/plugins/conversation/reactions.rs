@@ -17,10 +17,10 @@ use gpui::{
 };
 
 use super::Conversation;
+use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::popup;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::i18n::tr;
 
 /// The row shows this many reactions; more — a ⌄ opens the grid.

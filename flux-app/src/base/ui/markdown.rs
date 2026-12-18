@@ -25,19 +25,18 @@ use std::time::Instant;
 
 use flux_core::Rope;
 use flux_lsp::lsp_types::{MarkupContent, MarkupKind};
-use flux_syntax::{
-    HighlightMap, HighlightSpan, Language, Syntax, language_by_name, language_for_path,
-};
+use flux_syntax::{HighlightMap, Language, Syntax, language_by_name, language_for_path};
 use gpui::{
     AnyElement, App, ClipboardItem, Div, ElementId, FontStyle, FontWeight, Hsla, StyledText,
     TextRun, div, font, prelude::*, px,
 };
 
+pub(crate) use crate::base::api::{Align, CodeBlock, Table};
+use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM};
 use crate::base::display::{display_line, text_runs};
 use crate::base::motion::{self, TransitionExt};
 use crate::base::selection::{Collect, Joint};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::base::{icons, links::Target};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -55,22 +54,6 @@ pub enum Block {
     Rule,
     /// A GitHub-style table: `| a | b |`, a `|---|:---:|` row, then rows.
     Table(Table),
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Table {
-    pub header: Vec<Vec<Span>>,
-    pub align: Vec<Align>,
-    pub rows: Vec<Vec<Vec<Span>>>,
-}
-
-/// A table column's alignment, from the colons of its separator (`:---`, `:---:`, `---:`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Align {
-    #[default]
-    Left,
-    Center,
-    Right,
 }
 
 /// A piece of text with one style; a paragraph is a sequence of them.
@@ -104,16 +87,6 @@ pub struct SpanStyle {
     pub kbd: bool,
     /// `~~struck out~~` (documents only).
     pub strike: bool,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct CodeBlock {
-    /// The first word of the fence's info string, lowercased ("rust"); `None` without one.
-    pub language: Option<String>,
-    /// Without the final line break.
-    pub text: String,
-    /// Highlight spans of each line, filled by [`highlight`]; empty without a known language.
-    pub highlights: Vec<Vec<HighlightSpan>>,
 }
 
 /// Parses Markdown into blocks.

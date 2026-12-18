@@ -39,13 +39,13 @@ use flux_agent::{
 use crate::agents::chat::{ClaudeChat, ClaudeChatEvent};
 use crate::agents::search::SearchMarks;
 use crate::agents::session::ClaudeSession;
+use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM};
 use crate::base::icons::{self, IconName, IconSource, file_icon, icon, source_icon};
 use crate::base::markdown::{self, Block, Marks};
 use crate::base::motion::{self, Appear, Curve, TransitionExt};
 use crate::base::region_guard::{self, Verdict};
 use crate::base::selection::{self, Collect};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::i18n::{tr, trf, trn};
 use crate::plugins::tools::SessionTools;
 use crate::workspace::Location;

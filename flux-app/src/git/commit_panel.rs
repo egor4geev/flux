@@ -66,13 +66,13 @@ use gpui::{
 };
 
 use crate::agents::{self, ClaudeStore, ClaudeStoreEvent};
+use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM};
 use crate::base::context_menu::ContextMenu;
 use crate::base::icons::{self, IconName, file_icon, folder_icon, icon};
 use crate::base::motion::{self, Appear, Disclosure, TransitionExt, unfold_style};
 use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::base::{dialog::Dialog, region_guard};
 use crate::editor::rename::difference;
 use crate::editor::{self, Editor};

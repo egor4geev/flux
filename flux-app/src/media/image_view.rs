@@ -26,10 +26,10 @@ use gpui::{
 };
 use resvg::{tiny_skia, usvg};
 
+use crate::base::components as ui;
 use crate::base::icons::IconName;
 use crate::base::motion;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::i18n::{tr, trf};
 
 pub const CONTEXT: &str = "ImageView";

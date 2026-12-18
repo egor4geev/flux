@@ -23,7 +23,9 @@ use crate::base::theme::{self, Theme, UiColors};
 use crate::editor::Editor;
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;
-use crate::{base::motion, base::settings, base::ui, plugins::catalog as plugin_catalog};
+use crate::{
+    base::components as ui, base::motion, base::settings, plugins::catalog as plugin_catalog,
+};
 
 /// What the banner offers for a file.
 #[derive(Debug, Clone, PartialEq)]

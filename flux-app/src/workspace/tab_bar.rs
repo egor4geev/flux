@@ -10,10 +10,10 @@ use super::{
     moved_index, tab_details, tab_face, tab_shell, terminal_details,
 };
 use crate::agents::chat::DraggedClaudeChat;
+use crate::base::components::{self as ui, GAP, RADIUS_MD};
 use crate::base::icons::{IconName, file_icon, icon};
 use crate::base::motion::TransitionExt;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, GAP, RADIUS_MD};
 use crate::editor::Editor;
 use crate::editor::diff_view::DiffView;
 use crate::editor::merge_view::MergeView;

@@ -3,9 +3,9 @@
 use gpui::prelude::*;
 use gpui::{Action, AnyElement, ClickEvent, Context, FocusHandle, Focusable, Window, div, px};
 
+use crate::base::components::{self as ui, GAP};
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, Theme};
-use crate::base::ui::{self, GAP};
 use crate::base::{find_bar, motion};
 use crate::i18n::tr;
 use crate::terminal::ui::search::{Counter, SearchState, Status, close, step, toggle};

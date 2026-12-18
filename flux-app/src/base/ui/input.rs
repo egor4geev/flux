@@ -19,11 +19,12 @@ use gpui::{
     prelude::*, px, relative, size,
 };
 
+pub(crate) use crate::base::api::InputEvent;
+use crate::base::components as ui;
 use crate::base::display::display_line;
 use crate::base::icons::{IconName, icon};
 use crate::base::motion::{self, TransitionExt};
 use crate::base::theme::{self, Theme};
-use crate::base::ui;
 use crate::editor::element::LineLayout;
 
 /// Font size and line height of the field; the large field is the query in a popover header.
@@ -99,13 +100,6 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("cmd-shift-z", Redo, context),
         ],
     );
-}
-
-/// Field events, for the parent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InputEvent {
-    /// The text changed: typing, paste, deletion, undo/redo, `set_text`.
-    Changed,
 }
 
 pub struct TextInput {

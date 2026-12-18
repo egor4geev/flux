@@ -28,10 +28,10 @@ use gpui::{
     div, px, rgb, white,
 };
 
+use crate::base::components::GAP;
 use crate::base::icons::{IconName, icon};
 use crate::base::keymap::KeyOs;
 use crate::base::theme::UiColors;
-use crate::base::ui::GAP;
 use crate::workspace::TRAFFIC_LIGHTS_WIDTH;
 
 /// A window button's width at 100 %, as Windows 11 draws its own.

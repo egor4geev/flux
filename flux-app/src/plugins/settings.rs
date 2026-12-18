@@ -42,6 +42,7 @@ use gpui::{
 };
 use serde_json::{Map, Value};
 
+use crate::base::components as ui;
 use crate::base::dialog::Dialog;
 use crate::base::icons::{self, IconName};
 use crate::base::input::{InputEvent, TextInput};
@@ -49,7 +50,6 @@ use crate::base::motion::{self, TransitionExt as _};
 use crate::base::prompt_input::{PromptInput, PromptInputEvent};
 use crate::base::settings;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::i18n::{lang_code, tr, trf};
 use crate::plugins::view::PluginView;
 use crate::plugins::{CommandOrigin, PluginStore, ToolKey};

@@ -11,9 +11,9 @@ use gpui::{
     prelude::*, px,
 };
 
+use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, Theme};
-use crate::base::ui;
 use crate::i18n::tr;
 use crate::plugins::conversation::Conversation;
 use crate::workspace::Workspace;

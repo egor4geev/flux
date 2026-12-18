@@ -28,13 +28,13 @@ use gpui::{
 };
 
 use crate::app::feedback;
+use crate::base::components as ui;
 use crate::base::dialog::Dialog;
 use crate::base::icons::{self, IconName, icon};
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::{self, Notification};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::i18n::{lang_code, tr, trf};
 use crate::plugins::PluginStore;
 use crate::plugins::manager::{self, INSTALL};

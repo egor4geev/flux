@@ -26,11 +26,11 @@ use super::{
     PausePolicyChoice, ResolvedTrace, format_duration_ms, has_invalid_quiet_hours,
     plugin_short_name, port_label, port_label_for_node, run_status_label, trigger_label,
 };
+use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM, RADIUS_XS};
 use crate::base::icons::{IconName, icon};
 use crate::base::input::TextInput;
 use crate::base::settings::UiStyle;
 use crate::base::theme::{self, UiColors};
-use crate::base::ui::{self, RADIUS_MD, RADIUS_SM, RADIUS_XS};
 use crate::base::{agent_registry, motion};
 use crate::flows::models::{MODEL_FAST, MODEL_STRONG, router_upstream};
 use crate::flows::templates::trigger_choices_for_plugin;

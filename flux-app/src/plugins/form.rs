@@ -33,13 +33,13 @@ use gpui::{
     prelude::*, px,
 };
 
+use crate::base::components::{self as ui, CheckState};
 use crate::base::context_menu::ContextMenu;
 use crate::base::icons::{IconName, icon};
 use crate::base::input::TextInput;
 use crate::base::motion::{self, TransitionExt as _};
 use crate::base::prompt_input::PromptInput;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, CheckState};
 use crate::editor::{self, Editor};
 use crate::i18n::tr;
 use crate::plugins::PendingQuestion;

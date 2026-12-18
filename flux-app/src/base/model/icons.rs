@@ -50,7 +50,7 @@ macro_rules! icons {
 
             fn source(self) -> &'static [u8] {
                 match self {
-                    $(IconName::$name => include_bytes!(concat!("../../assets/icons/", $file, ".svg"))),*
+                    $(IconName::$name => include_bytes!(concat!("../../../assets/icons/", $file, ".svg"))),*
                 }
             }
         }
@@ -390,8 +390,11 @@ pub const GEMINI_LOGO: &str = "brand/gemini.svg";
 
 /// Color brand assets: path → contents.
 const BRAND: &[(&str, &[u8])] = &[
-    (LOGO, include_bytes!("../../assets/brand/logo.svg")),
-    (GEMINI_LOGO, include_bytes!("../../assets/brand/gemini.svg")),
+    (LOGO, include_bytes!("../../../assets/brand/logo.svg")),
+    (
+        GEMINI_LOGO,
+        include_bytes!("../../../assets/brand/gemini.svg"),
+    ),
 ];
 
 /// App assets for gpui: icons `icons/<name>.svg` and branding `brand/…`.

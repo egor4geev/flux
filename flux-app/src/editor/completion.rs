@@ -51,12 +51,12 @@ use gpui::{
     uniform_list,
 };
 
+use crate::base::components::{self as ui, RADIUS_SM, RADIUS_XS};
 use crate::base::markdown::{self, Block};
 use crate::base::motion::{self, Appear, Leaving};
 use crate::base::picker::byte_ranges;
 use crate::base::popup::{self, Anchor, POPUP_GAP, Side, WINDOW_MARGIN};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, RADIUS_SM, RADIUS_XS};
 use crate::editor::Editor;
 
 /// Height of a menu row.

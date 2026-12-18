@@ -25,10 +25,10 @@ use super::{
     format_duration_ms, plugin_short_name, run_status_label,
 };
 use crate::agents::{self, LimitLevel};
+use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM, RADIUS_XL, RADIUS_XS};
 use crate::base::icons::{IconName, icon};
 use crate::base::settings::UiStyle;
 use crate::base::theme::{self, UiColors};
-use crate::base::ui::{self, RADIUS_MD, RADIUS_SM, RADIUS_XL, RADIUS_XS};
 use crate::base::{keymap, motion};
 use crate::flows::service::{self, digest_reason_label};
 use crate::flows::summary::{localized_run_summary, pause_reason_until};

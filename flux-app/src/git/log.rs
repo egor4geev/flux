@@ -36,12 +36,12 @@ use gpui::{
     UniformListScrollHandle, Window, actions, div, point, prelude::*, px, uniform_list,
 };
 
+use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::context_menu::ContextMenu;
 use crate::base::icons::{self, IconName, icon};
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::motion::{self, Disclosure, TransitionExt, unfold_style};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, RADIUS_SM};
 use crate::editor::diff_view::DiffSide;
 use crate::git::commit_details::CommitDetailsView;
 use crate::git::graph::{self, GraphLayout};

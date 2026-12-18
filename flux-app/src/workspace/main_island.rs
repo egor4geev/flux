@@ -6,7 +6,7 @@ use super::{IslandLook, TabItem, Workspace};
 use crate::frame::start_screen::{self, StartScreen};
 use crate::git::window::DraggedLogTab;
 use crate::terminal::api::DraggedTerminal;
-use crate::{base::ui, git::window as git_window, terminal::actions};
+use crate::{base::components as ui, git::window as git_window, terminal::actions};
 
 impl Workspace {
     pub(super) fn render_start(

@@ -24,6 +24,7 @@ use flux_agent::AgentId;
 use flux_agent::region::{self, Location, RouteKey};
 
 use crate::base::agent_registry;
+pub(crate) use crate::base::api::{Gate, RegionEvent};
 use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
 use crate::base::settings::Settings;
@@ -155,26 +156,6 @@ impl Refusal {
             ),
         }
     }
-}
-
-/// What the guard tells subscribers.
-#[derive(Debug, Clone, PartialEq)]
-pub enum RegionEvent {
-    /// Some agent's verdict changed in a way that shows: the flag, the banners.
-    Changed,
-    /// `agent_id` became blocked: its sessions kill their processes.
-    Blocked { agent_id: AgentId, refusal: Refusal },
-    /// `agent_id` is allowed again after a block.
-    Unblocked { agent_id: AgentId },
-}
-
-/// Whether an agent may go now ([`gate_for`]).
-#[derive(Debug, Clone, PartialEq)]
-pub enum Gate {
-    Go,
-    /// An answer is on its way: wait for it ([`wait_for`]).
-    Wait,
-    Refuse(Refusal),
 }
 
 type Waiter = Box<dyn FnOnce(Result<(), Refusal>, &mut App)>;

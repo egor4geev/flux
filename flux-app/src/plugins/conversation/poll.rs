@@ -22,9 +22,9 @@ use gpui::{
 };
 
 use super::{Conversation, LINE_HEIGHT, TEXT_SIZE, rich_runs};
+use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, UiColors};
-use crate::base::ui;
 use crate::i18n::tr;
 
 /// A poll's width in its bubble (up to the bubble's own): its rows and bars read best not too

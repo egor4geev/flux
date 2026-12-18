@@ -7,11 +7,11 @@ use gpui::{
     Window, div, prelude::*, px,
 };
 
+use crate::base::components as ui;
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::motion::{self, TransitionExt as _};
 use crate::base::settings::{self, EditorSettings};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::editor::wrap::{self, ToggleSoftWrap};
 use crate::i18n::tr;
 

@@ -18,10 +18,10 @@ use gpui::{
 
 use super::{Tour, scenes_vcs};
 use crate::base::icons::{IconName, file_icon, folder_icon, icon};
-use crate::base::settings::UiStyle;
 use crate::base::theme::{self, Theme, UiColors};
+use crate::base::{components as ui, settings::UiStyle};
 use crate::i18n::{tr, trn};
-use crate::{base::ui, editor, git, project::file_tree, search::project_search, terminal::actions};
+use crate::{editor, git, project::file_tree, search::project_search, terminal::actions};
 
 /// The size a picture is drawn at: the right side of a tour slide.
 pub const SCENE_WIDTH: f32 = 560.;

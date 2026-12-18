@@ -21,7 +21,6 @@
 //! between marks. Claude's field has none.
 
 use std::ops::Range as Utf16Range;
-use std::path::PathBuf;
 use std::time::Instant;
 
 use flux_core::movement::{self, Direction};
@@ -29,8 +28,8 @@ use flux_core::{Document, EditKind, Range, Rope, Selection, Transaction, edit};
 use gpui::{
     App, AvailableSpace, Bounds, ClipboardEntry, ClipboardItem, ContentMask, Context, CursorStyle,
     Element, ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle,
-    Focusable, GlobalElementId, Image, InspectorElementId, IntoElement, KeyBinding, KeyContext,
-    LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, PaintQuad, Pixels, Point, Render,
+    Focusable, GlobalElementId, InspectorElementId, IntoElement, KeyBinding, KeyContext, LayoutId,
+    MouseButton, MouseDownEvent, MouseMoveEvent, PaintQuad, Pixels, Point, Render,
     ScrollWheelEvent, SharedString, Size, StrikethroughStyle, Style, TextAlign, TextRun,
     UTF16Selection, UnderlineStyle, Window, WrappedLine, actions, div, fill, font, point,
     prelude::*, px, relative, size,
@@ -43,6 +42,7 @@ use crate::base::theme::{self, Theme, UiColors};
 
 mod conceal;
 
+pub(crate) use crate::base::api::{Markup, PromptInputEvent};
 use conceal::Concealed;
 pub use conceal::Span;
 
@@ -158,26 +158,6 @@ pub fn init(cx: &mut App) {
     );
 }
 
-/// Field events, for the parent.
-#[derive(Debug, Clone, PartialEq)]
-pub enum PromptInputEvent {
-    /// The text changed: typing, paste, deletion, undo/redo, `set_text`.
-    Changed,
-    /// The caret or the selection moved (a list for the text at the caret follows it).
-    SelectionChanged,
-    /// ⌘V with a picture on the clipboard: the parent attaches it.
-    ImagePasted(Image),
-    /// ⌘V with files copied in Finder or Explorer, in a field that takes files
-    /// ([`PromptInput::takes_files`]): the parent attaches them.
-    FilesPasted(Vec<PathBuf>),
-    /// ⌫ with the caret at the start and nothing selected: nothing to delete (the parent leaves a
-    /// mode of the field — the shell mode of Claude's field, part 10.2).
-    BackspaceAtStart,
-    /// ↑ in the empty field: nowhere to go (the parent may take it — a plugin's conversation edits
-    /// the user's last message, as the messengers do).
-    UpWhenEmpty,
-}
-
 /// How a stretch of the field's text looks: the parent's styling of what is typed
 /// ([`PromptInput::set_styling`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -191,14 +171,6 @@ pub struct Look {
     pub link: bool,
     /// On the spoiler's veil (lighter than the feed's: the text stays readable).
     pub spoiler: bool,
-}
-
-/// The parent's markup of the text: the looks of its stretches — character ranges in order, not
-/// overlapping; the rest is plain — and its spans, whose marks the field hides.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Markup {
-    pub looks: Vec<(std::ops::Range<usize>, Look)>,
-    pub spans: Vec<Span>,
 }
 
 /// The parent's styling: the markup of the text.

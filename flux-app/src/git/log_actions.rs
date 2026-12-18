@@ -17,12 +17,12 @@ use gpui::{
     px,
 };
 
+use crate::base::components as ui;
 use crate::base::context_menu::ContextMenu;
 use crate::base::dialog::Dialog;
 use crate::base::input_dialog::InputDialog;
 use crate::base::notifications::Notification;
 use crate::base::theme::{self, Theme};
-use crate::base::ui;
 use crate::git::log::LogSelection;
 use crate::git::{self, GitStore};
 use crate::i18n::{tr, trf, trn};

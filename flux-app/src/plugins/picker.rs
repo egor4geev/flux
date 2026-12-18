@@ -25,10 +25,10 @@ use gpui::{
     prelude::*, px, relative,
 };
 
+use crate::base::components as ui;
 use crate::base::icons::plugin_icon;
 use crate::base::picker::{PICKER_WIDTH, Picker, PickerDelegate, ROW_HEIGHT};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::i18n::tr;
 use crate::plugins::PluginStore;
 use crate::plugins::view::{single_line, tone_color};

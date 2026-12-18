@@ -21,13 +21,13 @@ use gpui::{
     div, prelude::*, px,
 };
 
+use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::dialog::Dialog;
 use crate::base::icons::{IconName, file_icon, icon};
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::notifications::Notification;
 use crate::base::settings::{self, UpdatePreference};
 use crate::base::theme::{self, Theme};
-use crate::base::ui::{self, RADIUS_SM};
 use crate::git::{self, CheckState, GitEvent, GitStore};
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;

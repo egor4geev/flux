@@ -84,7 +84,7 @@ use crate::base::icons::{IconName, icon};
 use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
 use crate::base::theme::UiColors;
-use crate::base::{settings, ui};
+use crate::base::{components as ui, settings};
 use crate::editor::{Editor, diagnostics, lsp::status};
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;

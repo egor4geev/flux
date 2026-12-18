@@ -25,10 +25,10 @@ use gpui::{
     Stateful, Subscription, WeakEntity, Window, actions, div, point, prelude::*, px,
 };
 
+use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM};
 use crate::base::icons::{IconName, file_icon, icon};
 use crate::base::motion;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::base::{notification_center::NotificationGroup, notifications::Notification};
 use crate::editor::lsp::settings::ConfigureServer;
 use crate::editor::lsp::{LspStore, ServerKey};

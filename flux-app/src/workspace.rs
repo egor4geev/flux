@@ -39,13 +39,13 @@ use gpui::{
 use crate::agents::ClaudeStore;
 use crate::agents::chat::ClaudeChat;
 use crate::agents::console::ClaudeConsole;
+use crate::base::components as ui;
 use crate::base::find_bar::{self, FindBar};
 use crate::base::keymap::KeyOs;
 use crate::base::notification_center::NotificationCenter;
 use crate::base::notifications;
 use crate::base::tab_strip::{NextTab, PrevTab};
 use crate::base::theme::{self, Theme};
-use crate::base::ui;
 use crate::editor::diff_view::DiffView;
 use crate::editor::lsp::LspStore;
 use crate::editor::{self, Editor};

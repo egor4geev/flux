@@ -19,7 +19,7 @@ use crate::base::icons::{self, IconName, icon};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::{self, Lang, tr, trf};
 use crate::workspace::Workspace;
-use crate::{base::settings, base::ui};
+use crate::{base::components as ui, base::settings};
 
 /// The notes of every version that has them: `assets/whats-new/<version>.toml`.
 const NOTES: &[&str] = &[

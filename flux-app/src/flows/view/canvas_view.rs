@@ -34,11 +34,11 @@ use super::{
     plugin_short_name, port_label_for_node, trigger_label,
 };
 use crate::agents::{self, LimitLevel};
+use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM, RADIUS_XL};
 use crate::base::icons::{self, IconName, icon};
 use crate::base::region_guard::{self, Verdict};
 use crate::base::settings::UiStyle;
 use crate::base::theme::{self, UiColors};
-use crate::base::ui::{self, RADIUS_MD, RADIUS_SM, RADIUS_XL};
 use crate::base::{agent_registry, motion};
 use crate::flows::service::LiveNodeState;
 use crate::flows::templates::TemplateKind;

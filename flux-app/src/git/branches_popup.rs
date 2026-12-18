@@ -26,12 +26,12 @@ use gpui::{
     actions, div, point, prelude::*, px, uniform_list,
 };
 
+use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::icons::{IconName, folder_icon, icon};
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::motion;
 use crate::base::picker::highlighted_text;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, RADIUS_SM};
 use crate::git::{self, GitStore};
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;

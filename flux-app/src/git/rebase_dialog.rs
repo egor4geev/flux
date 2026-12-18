@@ -23,10 +23,10 @@ use gpui::{
     WeakEntity, Window, actions, div, prelude::*, px,
 };
 
+use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM};
 use crate::base::dialog::Dialog;
 use crate::base::notifications::Notification;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::editor::rename::difference;
 use crate::editor::{Editor, EditorEvent};
 use crate::git;

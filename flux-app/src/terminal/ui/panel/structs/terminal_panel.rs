@@ -2,8 +2,8 @@ use std::path::PathBuf;
 
 use gpui::{FocusHandle, ScrollHandle, SharedString};
 
+use crate::base::components as ui;
 use crate::base::tab_strip::TabStrip;
-use crate::base::ui;
 use crate::terminal::ui::panel::{Menu, PanelTab};
 
 /// The window's terminal panel.

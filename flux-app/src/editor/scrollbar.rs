@@ -29,11 +29,11 @@ use gpui::{
     size,
 };
 
+use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::popup::{self, POPUP_GAP, WINDOW_MARGIN};
 use crate::base::settings::MarkdownLayout;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::editor::Editor;
 use crate::editor::diagnostics::{NextProblem, PreviousProblem, Severity};
 use crate::i18n::{tr, trf, trn};

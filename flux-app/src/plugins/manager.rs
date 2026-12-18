@@ -38,13 +38,13 @@ use gpui::{
 };
 
 use crate::app::feedback;
+use crate::base::components as ui;
 use crate::base::context_menu::ContextMenu;
 use crate::base::dialog::Dialog;
 use crate::base::icons::{self, IconName, icon};
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::settings;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::frame::settings_view::{self, Section};
 use crate::i18n::{lang_code, tr, trf, trn};
 use crate::plugins::catalog::{self, PluginCatalog};

@@ -32,6 +32,7 @@ use gpui::{
 };
 use serde_json::{Value, json};
 
+use crate::base::components;
 use crate::base::icons::{IconName, icon};
 use crate::base::input_dialog::InputDialog;
 use crate::base::picker::{self, Picker, PickerDelegate, highlighted_text};
@@ -393,9 +394,9 @@ impl PickerDelegate for ContextList {
         };
         // The trash shows on the row under the mouse and on the selected one: it fades in and out
         // with the row's hover (the button's id keeps the fade).
-        let delete = crate::base::ui::icon_button(("context-delete", index), IconName::Trash, ui)
+        let delete = components::icon_button(("context-delete", index), IconName::Trash, ui)
             .flex_none()
-            .tooltip(crate::base::ui::tooltip(
+            .tooltip(components::tooltip(
                 tr("Delete Context"),
                 Some(
                     crate::base::keymap::shortcut("picker::DeleteSelected", "cmd-backspace").into(),

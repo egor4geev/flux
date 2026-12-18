@@ -22,12 +22,12 @@ use gpui::{
     point, prelude::*, px,
 };
 
+use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
 use crate::base::theme::{self, Theme};
-use crate::base::ui;
 use crate::editor::Editor;
 use crate::editor::navigation::{Request, canonical, error_message, server_edits, word_at};
 use crate::i18n::{tr, trf, trn};

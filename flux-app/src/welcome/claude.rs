@@ -17,11 +17,11 @@ use gpui::{
 use super::{CONTEXT, WelcomeGuide, heading};
 use crate::agents::region_status;
 use crate::agents::{self, AgentRuntimeState, CliState};
+use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM};
 use crate::base::icons::{self, IconName, icon};
 use crate::base::region_guard::{self, Verdict};
 use crate::base::settings;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::frame::start_screen::shorten_path;
 use crate::i18n::{tr, trf};
 use crate::terminal::TerminalView;

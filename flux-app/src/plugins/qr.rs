@@ -8,6 +8,8 @@ use gpui::{
     rgb, size,
 };
 
+use crate::base::components;
+
 /// The side of the code, quiet zone included.
 pub const SIZE: f32 = 200.;
 /// The light margin around the modules, in modules.
@@ -32,14 +34,14 @@ pub fn render(text: &str) -> impl IntoElement + use<> {
     let square = div()
         .flex_none()
         .size(px(SIZE))
-        .rounded(px(crate::base::ui::RADIUS_MD))
+        .rounded(px(components::RADIUS_MD))
         .bg(rgb(0xffffff));
     if text.is_empty() {
         return square
             .flex()
             .items_center()
             .justify_center()
-            .child(crate::base::ui::pulse_dot(
+            .child(components::pulse_dot(
                 "plugin-qr-waiting",
                 10.,
                 rgb(0x8a8a8a).into(),

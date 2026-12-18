@@ -27,6 +27,7 @@ use gpui::{
     ScrollHandle, SharedString, Subscription, Window, actions, div, prelude::*, px,
 };
 
+use crate::base::components::{self as ui, GAP, RADIUS_MD, RADIUS_SM};
 use crate::base::context_menu::ContextMenu;
 use crate::base::icons::{IconName, icon};
 use crate::base::motion::{self, Leaving, TransitionExt};
@@ -35,7 +36,6 @@ use crate::base::notification_center::{
 };
 use crate::base::notifications::kind_icon;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, GAP, RADIUS_MD, RADIUS_SM};
 use crate::i18n::{tr, trf};
 
 actions!(

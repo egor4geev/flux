@@ -14,12 +14,12 @@ use gpui::{
     Window, actions, div, prelude::*, px,
 };
 
+use crate::base::components::{self as ui, CheckState, RADIUS_SM};
 use crate::base::icons::{IconName, icon};
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::notifications::Notification;
 use crate::base::settings::{self, UpdatePreference};
 use crate::base::theme::{self, Theme};
-use crate::base::ui::{self, CheckState, RADIUS_SM};
 use crate::git::{self, GitEvent, GitStore};
 use crate::i18n::{tr, trf, trn};
 use crate::workspace::Workspace;

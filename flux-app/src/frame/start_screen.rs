@@ -18,10 +18,10 @@ use gpui::{
     linear_color_stop, linear_gradient, point, prelude::*, px,
 };
 
+use crate::base::components::{self as ui, RADIUS_LG, RADIUS_MD};
 use crate::base::icons::{IconName, icon};
 use crate::base::motion::{self, Appear};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, RADIUS_LG, RADIUS_MD};
 use crate::i18n::tr;
 use crate::workspace::{self, OpenProject, Workspace};
 use crate::{

@@ -31,6 +31,7 @@ use gpui::{
     Window, actions, div, prelude::*, px, uniform_list,
 };
 
+use crate::base::components::{self as ui, CheckState, RADIUS_SM};
 use crate::base::context_menu::ContextMenu;
 use crate::base::dialog::Dialog;
 use crate::base::icons::{self, IconName, file_icon, icon};
@@ -39,7 +40,6 @@ use crate::base::input_dialog::InputDialog;
 use crate::base::motion::{self, Appear, Disclosure, unfold_style};
 use crate::base::notifications::Notification;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, CheckState, RADIUS_SM};
 use crate::editor::diff_view::DiffSide;
 use crate::git::commit_panel::{row_id, selection};
 use crate::git::{self, GitStore};

@@ -7,10 +7,10 @@ use gpui::{
 };
 
 use super::{TabItem, Workspace, document_name};
+use crate::base::components::{self as ui, RADIUS_MD};
 use crate::base::icons::{FileIcon, IconName, file_icon, icon};
 use crate::base::tab_strip::shorten;
 use crate::base::theme::{Theme, UiColors};
-use crate::base::ui::{self, RADIUS_MD};
 use crate::i18n::tr;
 
 pub(super) const TAB_HEIGHT: f32 = 30.;

@@ -23,12 +23,12 @@ use gpui::{
 };
 
 use crate::agents as claude;
+use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
 use crate::base::region_guard::{self, CheckCountry, Refusal, RegionEvent, Verdict};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;
 

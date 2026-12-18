@@ -27,10 +27,10 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, actions, div, prelude::*, px,
 };
 
+use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::icons::{self, IconName, file_icon, folder_icon, icon};
 use crate::base::motion::{self, Appear, Disclosure};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, RADIUS_SM};
 use crate::editor::diff_view::DiffSide;
 use crate::git::log::selected_bg;
 use crate::git::log_actions::OpenCommitFile;

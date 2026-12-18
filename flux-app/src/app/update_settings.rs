@@ -9,10 +9,10 @@ use gpui::{
 };
 
 use crate::app::updates::{self, Outcome, Phase, Updates};
+use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::settings;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::i18n::{tr, trf};
 
 /// The page, made when Settings first show it.

@@ -24,9 +24,9 @@ use gpui::{
 };
 
 use super::{COLUMN_PADDING, COLUMN_WIDTH, Conversation, civil_date, local_seconds, message_text};
+use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, UiColors};
-use crate::base::ui;
 use crate::i18n::{tr, trf};
 
 /// Room for the circle at a row's left edge while selecting: the circle and the gap after it.

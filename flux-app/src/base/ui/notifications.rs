@@ -27,11 +27,11 @@ use gpui::{
     relative,
 };
 
+use crate::base::components::{self as ui, GAP, RADIUS_LG, RADIUS_SM, STATUS_BAR_HEIGHT};
 use crate::base::icons::{IconName, icon};
 use crate::base::motion::{self, Leaving, TransitionExt};
 use crate::base::notification_center::{NotificationGroup, NotificationId};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, GAP, RADIUS_LG, RADIUS_SM, STATUS_BAR_HEIGHT};
 
 /// Width of a card.
 pub const WIDTH: f32 = 360.;

@@ -14,12 +14,12 @@ use gpui::{
     actions, div, prelude::*, px,
 };
 
+use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::icon_themes::{self, IconThemeInfo};
 use crate::base::icons::{FileIcon, IconName, icon};
 use crate::base::popup;
 use crate::base::settings::{self, LanguageChoice};
 use crate::base::theme::{self, Appearance, Theme, ThemeInfo};
-use crate::base::ui::{self, RADIUS_SM};
 use crate::frame::appearance_settings::{self, Page};
 use crate::i18n::{self, Lang, tr};
 use crate::workspace::Workspace;

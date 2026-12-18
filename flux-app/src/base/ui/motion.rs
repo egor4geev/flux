@@ -28,6 +28,7 @@ use std::f32::consts::TAU;
 use std::panic::Location;
 use std::time::{Duration, Instant};
 
+pub(crate) use crate::base::api::Easing;
 use gpui::{
     AnimationExt, AnyElement, App, Element, ElementId, GlobalElementId, Hsla, InspectorElementId,
     InteractionTransitions, IntoElement, LayoutId, Pixels, Styled, Window, px,
@@ -209,14 +210,6 @@ pub fn press(style: gpui::StyleRefinement) -> gpui::StyleRefinement {
 pub enum Curve {
     Spring { response: f32, damping: f32 },
     Ease { duration: Duration, easing: Easing },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Easing {
-    Linear,
-    OutCubic,
-    OutQuint,
-    InOutCubic,
 }
 
 /// A spring counts as settled when it is this close to its target.

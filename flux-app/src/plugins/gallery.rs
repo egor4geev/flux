@@ -35,8 +35,8 @@ use gpui::{
     ScrollHandle, SharedString, Subscription, Task, WeakEntity, Window, div, prelude::*, px,
 };
 
+use crate::base::components as ui;
 use crate::base::theme::Theme;
-use crate::base::ui;
 use crate::media::image_popup::{self, ImagePopup, MediaItem, MediaShown, VideoItem};
 use crate::media::image_view::ImageSource;
 

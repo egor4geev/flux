@@ -21,7 +21,7 @@ use crate::base::theme::{Theme, UiColors};
 use crate::i18n::{tr, trf};
 use crate::{
     agents,
-    base::ui,
+    base::components as ui,
     editor::{code_actions, navigation},
     git,
     project::file_tree,

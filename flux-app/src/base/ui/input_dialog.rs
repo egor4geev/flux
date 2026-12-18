@@ -13,9 +13,9 @@ use gpui::{
     px,
 };
 
+use crate::base::components::{self as ui, CheckState};
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::theme::{self, Theme};
-use crate::base::ui::{self, CheckState};
 use crate::i18n::tr;
 
 actions!(input_dialog, [Confirm, Dismiss]);

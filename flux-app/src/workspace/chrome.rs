@@ -5,11 +5,13 @@ use flux_platform::paths::tilde;
 use gpui::{Action, App, Context, Div, Entity, SharedString, Window, div, point, prelude::*, px};
 
 use super::{TabItem, Workspace, document_name, status_text};
+use crate::base::components::{
+    self as ui, GAP, RADIUS_MD, RADIUS_SM, STATUS_BAR_HEIGHT, TITLE_BAR_HEIGHT,
+};
 use crate::base::context_menu::ContextMenu;
 use crate::base::icons::{IconName, file_icon, icon};
 use crate::base::keymap::KeyOs;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, GAP, RADIUS_MD, RADIUS_SM, STATUS_BAR_HEIGHT, TITLE_BAR_HEIGHT};
 use crate::i18n::{tr, trf, trn};
 use crate::terminal::TerminalGroup;
 use crate::{

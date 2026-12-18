@@ -15,10 +15,10 @@ use flux_agent::{Entry, EntryId, EntryKind, PendingKind, Session, Status, ToolCa
 use crate::agents::chat::ClaudeChat;
 use crate::agents::session::ClaudeSession;
 use crate::agents::transcript::first_line;
+use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::icons::{IconName, icon};
 use crate::base::motion::{Appear, TransitionExt};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, RADIUS_SM};
 use crate::i18n::{tr, trf, trn};
 
 /// A command's line in the tooltip, at most.

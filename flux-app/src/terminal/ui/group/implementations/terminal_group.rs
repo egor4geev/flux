@@ -8,11 +8,11 @@ use gpui::{
     px, relative,
 };
 
+use crate::base::components as ui;
 use crate::base::dialog::Dialog;
 use crate::base::icons::{IconName, icon};
 use crate::base::motion::{self, TransitionExt};
 use crate::base::theme::{self, Theme};
-use crate::base::ui;
 use crate::i18n::{tr, trf};
 use crate::terminal::actions::{
     ClosePane, FocusNextPane, FocusPreviousPane, SplitDown, SplitRight,

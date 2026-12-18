@@ -8,12 +8,12 @@ use gpui::{
     Pixels, Point, Render, ScrollHandle, SharedString, Window, div, px,
 };
 
+use crate::base::components::{self as ui, GAP, RADIUS_MD};
 use crate::base::context_menu::ContextMenu;
 use crate::base::dialog::Dialog;
 use crate::base::icons::{IconName, icon};
 use crate::base::tab_strip::{self, NextTab, PrevTab, Room, TabStrip, shorten};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, GAP, RADIUS_MD};
 use crate::i18n::{tr, trf};
 use crate::terminal::actions::{
     CloseOtherTabs, CloseTab, HidePanel, MoveToEditor, NewTerminal, SplitDown, SplitRight,

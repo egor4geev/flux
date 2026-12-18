@@ -32,12 +32,12 @@ use serde_json::Value;
 
 use crate::agents::chat::{ClaudeChat, ClaudeChatEvent};
 use crate::agents::session::ClaudeSession;
+use crate::base::components as ui;
 use crate::base::icons::{IconName, IconSource, icon, source_icon};
 use crate::base::input::TextInput;
 use crate::base::markdown::{self, Block};
 use crate::base::motion::{Disclosure, unfold_style};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::i18n::{tr, trf};
 use crate::plugins::tools::PluginTool;
 use flux_plugin::api::tools::{ConfirmChoice, Confirmation};

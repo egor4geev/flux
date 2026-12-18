@@ -5,8 +5,8 @@
 use flux_core::text::line_start;
 use gpui::{App, Div, Pixels, Point, Window, div, point, prelude::*, px};
 
+use crate::base::components::{self as ui, RADIUS_LG};
 use crate::base::theme::{self, UiColors};
-use crate::base::ui::{self, RADIUS_LG};
 use crate::editor::Editor;
 use crate::workspace::Workspace;
 

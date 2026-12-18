@@ -81,13 +81,13 @@ use gpui::{
     relative,
 };
 
+use crate::base::components as ui;
 use crate::base::context_menu::ContextMenu;
 use crate::base::icons::{IconName, icon, plugin_icon};
 use crate::base::markdown::{self, Block, CodeBlock};
 use crate::base::prompt_input::{self, PromptInput, PromptInputEvent};
 use crate::base::selection::{self, Collect, Joint, Selection};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::i18n::{tr, trf};
 use crate::media::image_popup::{self, ImagePopup, MediaItem, VideoItem};
 use crate::media::image_view::ImageSource;

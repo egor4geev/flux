@@ -2028,7 +2028,7 @@ impl Conversation {
                 .id(id)
                 .flex_none()
                 .size(px(BAR_BUTTON))
-                .rounded(px(crate::base::ui::RADIUS_SM))
+                .rounded(px(crate::base::components::RADIUS_SM))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -2038,7 +2038,7 @@ impl Conversation {
                     button
                         .cursor_pointer()
                         .hover(|style| style.bg(ui.hover))
-                        .tooltip(crate::base::ui::tooltip(tip, None))
+                        .tooltip(crate::base::components::tooltip(tip, None))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             cx.stop_propagation();
                             this.skip_sound(forward, cx)
@@ -2049,7 +2049,7 @@ impl Conversation {
             .id("fg-playing-toggle")
             .flex_none()
             .size(px(BAR_BUTTON))
-            .rounded(px(crate::base::ui::RADIUS_SM))
+            .rounded(px(crate::base::components::RADIUS_SM))
             .flex()
             .items_center()
             .justify_center()
@@ -2059,7 +2059,7 @@ impl Conversation {
                 true => pause_glyph(12., ui.accent_text).into_any_element(),
                 false => play_glyph(26., ui.accent_text),
             })
-            .tooltip(crate::base::ui::tooltip(
+            .tooltip(crate::base::components::tooltip(
                 if now.playing { tr("Pause") } else { tr("Play") },
                 None,
             ))
@@ -2114,7 +2114,7 @@ impl Conversation {
             .relative()
             .flex_none()
             .child(
-                crate::base::ui::icon_button(
+                crate::base::components::icon_button(
                     "fg-playing-volume",
                     match volume <= 0. {
                         true => IconName::VolumeOff,
@@ -2123,7 +2123,7 @@ impl Conversation {
                     ui,
                 )
                 .when(!self.media.volume_open, |button| {
-                    button.tooltip(crate::base::ui::tooltip(tr("Volume"), None))
+                    button.tooltip(crate::base::components::tooltip(tr("Volume"), None))
                 })
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
@@ -2175,7 +2175,7 @@ impl Conversation {
                 )
                 .child(
                     speed_pill("fg-playing-speed", speed, ui)
-                        .tooltip(crate::base::ui::tooltip(tr("Speed"), None))
+                        .tooltip(crate::base::components::tooltip(tr("Speed"), None))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                             cx.stop_propagation();
                             this.cycle_speed(cx)
@@ -2183,8 +2183,8 @@ impl Conversation {
                 )
                 .child(volume_button)
                 .child(
-                    crate::base::ui::icon_button("fg-playing-stop", IconName::Close, ui)
-                        .tooltip(crate::base::ui::tooltip(tr("Stop"), None))
+                    crate::base::components::icon_button("fg-playing-stop", IconName::Close, ui)
+                        .tooltip(crate::base::components::tooltip(tr("Stop"), None))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                             cx.stop_propagation();
                             this.stop_sound(cx)

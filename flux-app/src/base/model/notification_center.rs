@@ -19,6 +19,7 @@ use std::time::SystemTime;
 
 use gpui::{App, AppContext as _, Context, Entity, EventEmitter, Global, SharedString};
 
+pub(crate) use crate::base::api::{GroupInfo, NotificationCenterEvent};
 use crate::base::notifications::{
     CardEvent, CardLife, LONG, Notification, NotificationKind, Notifications, Progress, SHORT,
 };
@@ -153,14 +154,6 @@ impl Display {
     }
 }
 
-/// A group as Settings list it: its title and the display it has until the user picks one.
-#[derive(Debug, Clone, PartialEq)]
-pub struct GroupInfo {
-    pub group: NotificationGroup,
-    pub title: SharedString,
-    pub default_display: Display,
-}
-
 /// The groups plugins registered.
 #[derive(Default)]
 struct PluginGroups(Vec<GroupInfo>);
@@ -239,11 +232,6 @@ pub struct Entry {
     pub read: bool,
     /// Its actions no longer apply ("Continue Rebase" after the rebase is over): shown disabled.
     pub expired: bool,
-}
-
-pub enum NotificationCenterEvent {
-    /// A notification was added, changed, read, expired or removed.
-    Changed,
 }
 
 /// How many entries are unread.

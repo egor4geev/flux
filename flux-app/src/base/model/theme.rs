@@ -19,6 +19,7 @@ use flux_plugin::registry::PluginEntry;
 use flux_syntax::Highlight;
 use gpui::{App, Global, Hsla, SharedString, rgb, rgba};
 
+pub(crate) use crate::base::api::{Appearance, ThemeInfo};
 use crate::base::settings;
 
 /// The UI font is the system font (SF Pro on macOS; gpui gives Segoe UI on Windows).
@@ -261,15 +262,6 @@ pub struct TerminalColors {
     pub ansi: [Hsla; 16],
 }
 
-/// Which macOS appearance a theme is made for: the window's glass and the choice of a theme when it
-/// follows the system.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Appearance {
-    #[default]
-    Dark,
-    Light,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Theme {
     /// The name people choose it by, also its key in the settings: "Flux Night".
@@ -371,8 +363,8 @@ pub const FLUX_NIGHT: &str = "Flux Night";
 pub const FLUX_DAY: &str = "Flux Day";
 
 /// The files of the bundled themes (the plugin `flux.themes`): the bases of dark and light themes.
-const FLUX_NIGHT_FILE: &str = include_str!("../../../plugins/themes/themes/flux-night.toml");
-const FLUX_DAY_FILE: &str = include_str!("../../../plugins/themes/themes/flux-day.toml");
+const FLUX_NIGHT_FILE: &str = include_str!("../../../../plugins/themes/themes/flux-night.toml");
+const FLUX_DAY_FILE: &str = include_str!("../../../../plugins/themes/themes/flux-day.toml");
 
 /// A theme file read, not yet applied to a base.
 struct ThemeFile {
@@ -585,15 +577,6 @@ fn syntax_style(value: &toml::Value, what: &str) -> Result<SyntaxStyle, String> 
         }
     }
     Ok(style)
-}
-
-/// A theme that may be chosen.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ThemeInfo {
-    pub name: SharedString,
-    pub appearance: Appearance,
-    /// The plugin that brings it; none for the fallback in the code.
-    pub plugin: Option<SharedString>,
 }
 
 /// The themes of the turned-on plugins, and what is shown now.

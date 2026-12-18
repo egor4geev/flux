@@ -17,10 +17,10 @@ use gpui::{
     Modifiers, SharedString, Window, actions, div, prelude::*, px,
 };
 
+use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::keymap::KeyOs;
 use crate::base::picker::{Picker, PickerDelegate, highlighted_text};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, RADIUS_SM};
 use crate::i18n::{tr, trf, trn};
 use crate::plugins::{PaletteCommand, PaletteToolWindow};
 use crate::search::command_usage;

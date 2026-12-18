@@ -40,13 +40,13 @@ use gpui::{
     prelude::*, px, relative, uniform_list,
 };
 
+use crate::base::components as ui;
 use crate::base::icons::{IconName, file_icon, icon};
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::keymap;
 use crate::base::motion;
 use crate::base::picker::highlighted_text;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::editor::Editor;
 use crate::i18n::{tr, trf, trn};
 use crate::workspace::Location;

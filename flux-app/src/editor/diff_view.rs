@@ -58,10 +58,10 @@ use gpui::{
 };
 
 use crate::agents::session::{ClaudeSession, SessionEvent};
+use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::motion;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::editor::element::LayoutCache;
 use crate::editor::{self, Editor, EditorEvent};
 use crate::git::GitStore;

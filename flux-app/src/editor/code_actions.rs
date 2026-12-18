@@ -38,13 +38,13 @@ use gpui::{
 };
 
 use crate::agents::actions;
+use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::icons::{IconName, icon};
 use crate::base::motion;
 use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
 use crate::base::popup;
 use crate::base::theme::{self, Theme};
-use crate::base::ui::{self, RADIUS_SM};
 use crate::editor::Editor;
 use crate::editor::diagnostics::{Diagnostic, Severity};
 use crate::editor::navigation::canonical;

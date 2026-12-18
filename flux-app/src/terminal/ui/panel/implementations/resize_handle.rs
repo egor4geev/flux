@@ -3,8 +3,8 @@
 use gpui::prelude::*;
 use gpui::{CursorStyle, div, px};
 
+use crate::base::components::{GAP, RADIUS_LG};
 use crate::base::theme::UiColors;
-use crate::base::ui::{GAP, RADIUS_LG};
 use crate::terminal::ui::panel::DraggedEdge;
 
 /// The height handle occupies the gap between the editor island and the panel: from the island's

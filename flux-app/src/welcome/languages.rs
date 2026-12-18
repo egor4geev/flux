@@ -21,7 +21,7 @@ use crate::base::icons::{self, IconName, icon};
 use crate::base::notifications::{Progress, progress_bar};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::{lang_code, tr, trn};
-use crate::{base::settings, base::ui, plugins::catalog};
+use crate::{base::components as ui, base::settings, plugins::catalog};
 
 /// A tile: three fit in a row of the slide, their lines unclipped in Russian too.
 const TILE_WIDTH: f32 = 294.;

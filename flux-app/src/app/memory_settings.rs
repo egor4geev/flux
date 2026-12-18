@@ -22,10 +22,10 @@ use gpui::{
 
 use crate::app::memory_report::{self, ChildGroup, GrammarLine, MemoryReport, OwnerKind};
 use crate::app::update_settings::{card, switch_row};
+use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::settings;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui;
 use crate::i18n::{tr, trf, trn};
 use crate::media::image_memory::ImageCacheFacts;
 

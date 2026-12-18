@@ -24,10 +24,10 @@ use crate::agents::composer::{ChooseAgent, Composer, Returned, follow_block};
 use crate::agents::search::{self, ChatSearch, SearchSlide};
 use crate::agents::session::{ClaudeSession, SessionEvent};
 use crate::agents::transcript::{self, TranscriptState};
+use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM};
 use crate::base::motion::Appear;
 use crate::base::region_guard::{self, Refusal, Verdict};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::i18n::{tr, trf};
 use crate::project::file_tree;
 

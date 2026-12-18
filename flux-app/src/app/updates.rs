@@ -36,13 +36,13 @@ use gpui::{
 };
 use serde_json::{Value, json};
 
+use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::dialog::Dialog;
 use crate::base::icons::{IconName, icon};
 use crate::base::motion::TransitionExt;
 use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
 use crate::base::theme::{self, Theme};
-use crate::base::ui::{self, RADIUS_SM};
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;
 use crate::{app::update_notes, base::settings};

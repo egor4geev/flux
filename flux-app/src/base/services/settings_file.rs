@@ -158,7 +158,7 @@ fn apply(old: &Settings, cx: &mut App) {
         for window in cx.windows() {
             window
                 .update(cx, |_, window, cx| {
-                    crate::base::ui::apply_window_style(window, cx)
+                    crate::base::components::apply_window_style(window, cx)
                 })
                 .ok();
         }

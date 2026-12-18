@@ -32,13 +32,13 @@ use gpui::{
     actions, canvas, div, img, list, prelude::*, px,
 };
 
+use crate::base::components::{self as ui, CheckState, RADIUS_MD, RADIUS_SM};
 use crate::base::icons::{IconName, icon};
 use crate::base::links::{self, Link};
 use crate::base::markdown::{self, Align, CodeBlock, Span, Table, Tag};
 use crate::base::motion;
 use crate::base::settings::{self, MarkdownLayout};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, CheckState, RADIUS_MD, RADIUS_SM};
 use crate::editor::Editor;
 use crate::i18n::tr;
 use crate::workspace::Workspace;

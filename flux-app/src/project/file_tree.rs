@@ -47,13 +47,13 @@ use gpui::{
     prelude::*, px, relative, uniform_list,
 };
 
+use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM};
 use crate::base::context_menu::ContextMenu;
 use crate::base::dialog::Dialog;
 use crate::base::icons::{self, ICON_SIZE, IconName, file_icon, folder_icon, icon};
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::motion::{self, TransitionExt};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::i18n::{tr, trf};
 
 const ROW_HEIGHT: f32 = 26.;

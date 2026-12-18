@@ -13,11 +13,11 @@ use gpui::{
     UTF16Selection, Window, div, px,
 };
 
+use crate::base::components as ui;
 use crate::base::context_menu::ContextMenu;
 use crate::base::icons::{IconName, icon};
 use crate::base::keymap::KeyOs;
 use crate::base::theme::{self, Theme};
-use crate::base::ui;
 use crate::i18n::{tr, trf};
 use crate::terminal::actions::{
     Clear, Copy, Paste, ScrollPageDown, ScrollPageUp, ScrollToBottom, ScrollToTop, SelectAll,

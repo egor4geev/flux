@@ -50,6 +50,7 @@ use gpui::{
 };
 
 use super::session::{Attachment, ClaudeSession, EditPoint, SessionEvent, with_attachments};
+use crate::base::components::{self as ui, RADIUS_LG, RADIUS_SM};
 use crate::base::context_menu::ContextMenu;
 use crate::base::icons::{IconName, file_icon, icon};
 use crate::base::motion::{self, Appear, TransitionExt};
@@ -59,7 +60,6 @@ use crate::base::prompt_input::{self, PromptInput, PromptInputEvent};
 use crate::base::region_guard::{self, Refusal, Verdict};
 use crate::base::settings;
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::{self, RADIUS_LG, RADIUS_SM};
 use crate::i18n::{tr, trf};
 use gpui::PathBuilder;
 

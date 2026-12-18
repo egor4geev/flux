@@ -22,9 +22,9 @@ use gpui::{
     px,
 };
 
+use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::UiColors;
-use crate::base::ui;
 use crate::editor::Editor;
 use crate::editor::element::LayoutCache;
 use crate::i18n::{tr, trf};

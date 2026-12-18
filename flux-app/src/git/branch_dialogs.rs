@@ -20,12 +20,12 @@ use gpui::{
     Task, WeakEntity, Window, actions, div, prelude::*, px,
 };
 
+use crate::base::components::{self as ui, CheckState};
 use crate::base::dialog::Dialog;
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::input_dialog::InputDialog;
 use crate::base::notifications::Notification;
 use crate::base::theme::{self, Theme};
-use crate::base::ui::{self, CheckState};
 use crate::git::{self, CheckoutDone, CheckoutMode, CheckoutTarget, GitStore};
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;
