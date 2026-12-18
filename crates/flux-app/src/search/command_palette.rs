@@ -489,29 +489,29 @@ fn own_title_for(action: &str, cx: &App) -> Option<String> {
         }),
         "claude::ExplainWithClaude" => Some(match &default_name {
             Some(name) => {
-                crate::claude_actions::label_for(crate::claude_actions::Ask::Explain, name)
+                crate::agents::actions::label_for(crate::agents::actions::Ask::Explain, name)
             }
             None => tr("Connect an agent…").to_string(),
         }),
         "claude::FixWithClaude" => Some(match &default_name {
-            Some(name) => crate::claude_actions::label_for(crate::claude_actions::Ask::Fix, name),
+            Some(name) => crate::agents::actions::label_for(crate::agents::actions::Ask::Fix, name),
             None => tr("Connect an agent…").to_string(),
         }),
         "claude::FindProblemsWithClaude" => Some(match &default_name {
             Some(name) => {
-                crate::claude_actions::label_for(crate::claude_actions::Ask::FindProblems, name)
+                crate::agents::actions::label_for(crate::agents::actions::Ask::FindProblems, name)
             }
             None => tr("Connect an agent…").to_string(),
         }),
         "claude::WriteTestsWithClaude" => Some(match &default_name {
             Some(name) => {
-                crate::claude_actions::label_for(crate::claude_actions::Ask::WriteTests, name)
+                crate::agents::actions::label_for(crate::agents::actions::Ask::WriteTests, name)
             }
             None => tr("Connect an agent…").to_string(),
         }),
         "claude::DocumentWithClaude" => Some(match &default_name {
             Some(name) => {
-                crate::claude_actions::label_for(crate::claude_actions::Ask::Document, name)
+                crate::agents::actions::label_for(crate::agents::actions::Ask::Document, name)
             }
             None => tr("Connect an agent…").to_string(),
         }),

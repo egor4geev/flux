@@ -1633,17 +1633,17 @@ impl FileTreePanel {
                         Some(factory) => {
                             let desc = factory.descriptor();
                             menu.separator().entry_with_icon(
-                                crate::claude_actions::send_to_default_label(cx),
+                                crate::agents::actions::send_to_default_label(cx),
                                 crate::icons::agent_icon_name(&desc.icon),
                                 crate::icons::agent_brand_color(desc, ui),
-                                crate::claude_actions::SendPathsToClaude(vec![path]),
+                                crate::agents::actions::SendPathsToClaude(vec![path]),
                             )
                         }
                         None => menu.separator().entry_with_icon(
                             tr("Connect an agent…"),
                             IconName::Agents,
                             ui.text_muted,
-                            crate::claude::OpenSettings,
+                            crate::agents::OpenSettings,
                         ),
                     }
                 }

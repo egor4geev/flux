@@ -24,7 +24,7 @@ use super::{
     CanvasInteraction, CatalogDrag, FlowsView, LeftTab, OverlayMetrics, PulseRightView, PulseTab,
     format_duration_ms, plugin_short_name, run_status_label,
 };
-use crate::claude::{self, LimitLevel};
+use crate::agents::{self, LimitLevel};
 use crate::flows::service::{self, digest_reason_label};
 use crate::flows::summary::{localized_run_summary, pause_reason_until};
 use crate::flows::templates::TemplateKind;
@@ -808,21 +808,21 @@ impl FlowsView {
             .children(factories.into_iter().map(|factory| {
                 let desc = factory.descriptor();
                 let id = desc.id.as_str();
-                let limits = claude::limits_for(id, cx);
+                let limits = agents::limits_for(id, cx);
                 let five_h = limits.and_then(|l| l.five_hour.as_ref());
-                let pct = five_h.map(|w| claude::percent(w.utilization));
+                let pct = five_h.map(|w| agents::percent(w.utilization));
                 let reserve = reserves.get(id).copied().unwrap_or(20);
                 let cap = 100u8.saturating_sub(reserve);
                 let brand = crate::icons::agent_brand_color(desc, ui);
-                let fill_color = match five_h.map(|w| claude::limit_level(w.utilization)) {
+                let fill_color = match five_h.map(|w| agents::limit_level(w.utilization)) {
                     Some(LimitLevel::Critical) => ui.error,
                     Some(LimitLevel::Warning) => ui.warning,
                     _ => brand,
                 };
                 let right_label = match five_h {
                     Some(w) => {
-                        let used = format!("{}%", claude::percent(w.utilization));
-                        let reset = claude::resets_in(w.resets_at, now);
+                        let used = format!("{}%", agents::percent(w.utilization));
+                        let reset = agents::resets_in(w.resets_at, now);
                         if reset.is_empty() {
                             used
                         } else {
@@ -946,9 +946,9 @@ impl FlowsView {
                 bar.children(factories.into_iter().take(max_quotas).map(|f| {
                     let desc = f.descriptor();
                     let id = desc.id.as_str();
-                    let pct = claude::limits_for(id, cx)
+                    let pct = agents::limits_for(id, cx)
                         .and_then(|l| l.five_hour.as_ref())
-                        .map(|w| claude::percent(w.utilization));
+                        .map(|w| agents::percent(w.utilization));
                     let cap = 100u8.saturating_sub(reserves.get(id).copied().unwrap_or(20));
                     let name = desc.name.as_str();
                     let color = crate::icons::agent_brand_color(desc, ui);

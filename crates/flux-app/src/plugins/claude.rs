@@ -18,10 +18,10 @@ use flux_plugin::runtime::WindowReply;
 use futures::channel::oneshot;
 use gpui::{Context, Entity, Window};
 
-use crate::claude::{self, CliState};
-use crate::claude_session::{
+use crate::agents::session::{
     Attachment, ClaudeSession, SessionDraft, SessionEvent, with_attachments,
 };
+use crate::agents::{self, CliState};
 use crate::workspace::Workspace;
 
 /// Maximum time to wait for an ACP agent to assign its conversation id after `send`.
@@ -79,7 +79,7 @@ pub(crate) fn new_session(
             .agent_state(&agent_id)
             .map(|s| s.cli.clone())
             .unwrap_or(CliState::Checking);
-        window.dispatch_action(Box::new(claude::NewSession), cx);
+        window.dispatch_action(Box::new(agents::NewSession), cx);
         let _ = reply.send(WindowReply::Session(Err(not_ready(&agent_name, &cli))));
         return;
     }
@@ -95,7 +95,7 @@ pub(crate) fn new_session(
             .map(|s| s.cli.clone())
             .unwrap_or_else(|| workspace.claude.read(cx).cli().clone());
         // The console shows what's wrong and how to fix it (install, sign in).
-        window.dispatch_action(Box::new(claude::NewSession), cx);
+        window.dispatch_action(Box::new(agents::NewSession), cx);
         let _ = reply.send(WindowReply::Session(Err(not_ready(&agent_name, &cli))));
         return;
     };

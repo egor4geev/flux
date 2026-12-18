@@ -1,5 +1,5 @@
 //! Flux's tools for Claude (part 9.2, wiki ADR-030): the `flux` MCP server of every session
-//! ([`crate::claude_session`]) offers them, the window runs them. What the IDE knows and the
+//! ([`crate::agents::session`]) offers them, the window runs them. What the IDE knows and the
 //! terminal CLI doesn't: the problems the language servers find, definitions, usages, types and
 //! symbols from the servers already running, the files open in the editor; and a file to show the
 //! user. They only read (and open a tab), so they run without a permission card.
@@ -164,7 +164,7 @@ pub fn specs() -> Vec<ToolSpec> {
     ]
 }
 
-/// Runs a tool Claude called ([`crate::claude::ClaudeStoreEvent::ToolCall`]).
+/// Runs a tool Claude called ([`crate::agents::ClaudeStoreEvent::ToolCall`]).
 pub fn call(
     workspace: &mut Workspace,
     tool: &str,

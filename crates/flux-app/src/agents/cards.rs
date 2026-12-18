@@ -30,8 +30,8 @@ use gpui::{
 };
 use serde_json::Value;
 
-use crate::claude_chat::{ClaudeChat, ClaudeChatEvent};
-use crate::claude_session::ClaudeSession;
+use crate::agents::chat::{ClaudeChat, ClaudeChatEvent};
+use crate::agents::session::ClaudeSession;
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, IconSource, icon, source_icon};
 use crate::input::TextInput;
@@ -2799,7 +2799,7 @@ mod tests {
         );
         let call = |task_id| {
             let (entry, agent) = task_call(&session, &session.entries, task_id)?;
-            let tool = crate::claude_transcript::find_tool(&session.entries, entry)?;
+            let tool = crate::agents::transcript::find_tool(&session.entries, entry)?;
             Some((tool.tool_use_id.clone(), agent))
         };
         assert_eq!(

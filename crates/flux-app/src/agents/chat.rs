@@ -18,12 +18,12 @@ use gpui::{
 
 use flux_agent::{Session, Status, UserInput};
 
-use crate::claude_agent_view::{self, AgentView};
-use crate::claude_cards::{self, CardsState};
-use crate::claude_composer::{ChooseAgent, Composer, Returned, follow_block};
-use crate::claude_search::{self, ChatSearch, SearchSlide};
-use crate::claude_session::{ClaudeSession, SessionEvent};
-use crate::claude_transcript::{self, TranscriptState};
+use crate::agents::agent_view::{self, AgentView};
+use crate::agents::cards::{self, CardsState};
+use crate::agents::composer::{ChooseAgent, Composer, Returned, follow_block};
+use crate::agents::search::{self, ChatSearch, SearchSlide};
+use crate::agents::session::{ClaudeSession, SessionEvent};
+use crate::agents::transcript::{self, TranscriptState};
 use crate::i18n::{tr, trf};
 use crate::motion::Appear;
 use crate::project::file_tree;
@@ -62,7 +62,7 @@ impl Render for DraggedClaudeChat {
             .text_size(px(theme::TEXT_MD))
             .text_color(ui.foreground)
             .child(crate::icons::agent_brand_icon(&desc, 13., ui))
-            .child(crate::claude::shorten(&self.title, DRAG_LABEL_MAX_CHARS));
+            .child(crate::agents::shorten(&self.title, DRAG_LABEL_MAX_CHARS));
         // Lifted off the tabs: it grows out of its middle as the drag starts (each drag is a new
         // view). Dropped, it is simply gone — the tab is already in its place.
         Appear::pop((0.5, 0.5)).apply(("claude-chat-drag", cx.entity_id().as_u64()), label)
@@ -108,13 +108,13 @@ pub struct ClaudeChat {
     pub(crate) cards: CardsState,
     composer: Entity<Composer>,
     /// The field of a subagent's view (made the first time one is opened): its own draft, the
-    /// message goes to Claude for the agent ([`crate::claude_composer::AgentTarget`]).
+    /// message goes to Claude for the agent ([`crate::agents::composer::AgentTarget`]).
     pub(crate) agent_composer: Option<Entity<Composer>>,
     pub(crate) focus_handle: FocusHandle,
-    /// Subagents in sight, one per level (`claude_agent_view`, part 10.2); empty — the session's
+    /// Subagents in sight, one per level (`agents::agent_view`, part 10.2); empty — the session's
     /// conversation.
     pub(crate) agents: Vec<AgentView>,
-    /// The search (⌘F) while its bar is open (`claude_search`, part 10.2).
+    /// The search (⌘F) while its bar is open (`agents::search`, part 10.2).
     pub(crate) search: Option<ChatSearch>,
     /// The search bar sliding in and out.
     pub(crate) search_slide: SearchSlide,
@@ -128,7 +128,7 @@ pub struct ClaudeChat {
     /// block: the last note of the block in the conversation is live meanwhile.
     region_refusal: Option<Refusal>,
     /// Watches, while the conversation is in memory, whether the chat is in sight: out of it
-    /// for [`crate::claude_session::UNLOAD_AFTER`], the conversation goes ([`Self::unload`]).
+    /// for [`crate::agents::session::UNLOAD_AFTER`], the conversation goes ([`Self::unload`]).
     sight_watch: Option<Task<()>>,
     /// Since when the chat in sight shows "Loading…" (a scenario's timing of a read).
     #[cfg(feature = "scenario")]
@@ -163,12 +163,12 @@ impl ClaudeChat {
                     SessionEvent::PendingAdded(_)
                         if this.agents.is_empty() && this.composer.read(cx).is_empty(cx) =>
                     {
-                        claude_cards::take_focus(&mut this.cards, session.read(cx).model(), window)
+                        cards::take_focus(&mut this.cards, session.read(cx).model(), window)
                     }
                     // The last one answered: back to the message field.
                     SessionEvent::PendingRemoved(_)
                         if session.read(cx).model().pending.is_empty()
-                            && claude_cards::has_focus(&this.cards, window) =>
+                            && cards::has_focus(&this.cards, window) =>
                     {
                         this.focus_composer(window, cx)
                     }
@@ -198,7 +198,7 @@ impl ClaudeChat {
             }));
         }
         // A draft offers the connected agents: they change when an agent is found or signs in.
-        subscriptions.push(cx.observe_global::<crate::claude::ReadyAgents>(|_, cx| cx.notify()));
+        subscriptions.push(cx.observe_global::<crate::agents::ReadyAgents>(|_, cx| cx.notify()));
         // Free decoded transcript thumbnails from gpui's GPU sprite atlas when the chat closes.
         subscriptions.push(cx.on_release(|chat: &mut Self, cx| {
             chat.release_transcript_images(cx);
@@ -241,13 +241,13 @@ impl ClaudeChat {
     }
 
     /// While the conversation is in memory, looks every few minutes whether a window draws the
-    /// chat: out of sight for [`crate::claude_session::UNLOAD_AFTER`], the conversation goes
+    /// chat: out of sight for [`crate::agents::session::UNLOAD_AFTER`], the conversation goes
     /// from memory if nothing needs it (release 0.9.0, «lazy chats»). One timer per chat.
     fn watch_sight(&mut self, cx: &mut Context<Self>) {
         if self.sight_watch.is_some() || !self.session.read(cx).has_history() {
             return;
         }
-        let after = crate::claude_session::unload_after();
+        let after = crate::agents::session::unload_after();
         let every = (after / 6).clamp(Duration::from_secs(1), Duration::from_secs(300));
         let chat = cx.entity_id();
         self.sight_watch = Some(cx.spawn(async move |this, cx| {
@@ -347,7 +347,7 @@ impl ClaudeChat {
         let root = self.session.read(cx).model().info.cwd.clone();
         let mentions: Vec<String> = paths
             .iter()
-            .map(|path| crate::claude_actions::path_mention(path, Some(&root)))
+            .map(|path| crate::agents::actions::path_mention(path, Some(&root)))
             .collect();
         if mentions.is_empty() {
             return;
@@ -369,7 +369,7 @@ impl ClaudeChat {
             .id
             .as_str()
             .to_string();
-        let factories = crate::claude::connected_factories(cx);
+        let factories = crate::agents::connected_factories(cx);
         if factories.is_empty() {
             return render_no_agents(ui);
         }
@@ -393,9 +393,9 @@ impl ClaudeChat {
             let id = desc.id.as_str().to_string();
             let selected = id == current_id;
             let is_default = id == default_id;
-            let five_h = crate::claude::limits_for(&id, cx)
+            let five_h = crate::agents::limits_for(&id, cx)
                 .and_then(|l| l.five_hour)
-                .map(|w| format!("{} {}%", tr("5h"), crate::claude::percent(w.utilization)));
+                .map(|w| format!("{} {}%", tr("5h"), crate::agents::percent(w.utilization)));
             let id_for_click = id.clone();
             switcher = switcher.child(
                 div()
@@ -652,11 +652,11 @@ fn render_no_agents(ui: UiColors) -> gpui::AnyElement {
                 .gap_2()
                 .child(button(
                     ui::primary_button("draft-agents-settings", tr("Agents Settings…"), true, ui),
-                    Box::new(crate::claude::OpenSettings),
+                    Box::new(crate::agents::OpenSettings),
                 ))
                 .child(button(
                     ui::text_button("draft-check-again", tr("Check Again"), false, ui),
-                    Box::new(crate::claude::CheckAgain),
+                    Box::new(crate::agents::CheckAgain),
                 )),
         ),
     )
@@ -754,7 +754,7 @@ impl Render for ClaudeChat {
         }
         self.refresh_search(cx);
         let session = self.session.clone();
-        claude_transcript::sync(self.shown_transcript_mut(), &session, cx);
+        transcript::sync(self.shown_transcript_mut(), &session, cx);
         let is_draft = session.read(cx).is_draft();
         let transcript = if loading {
             div()
@@ -770,12 +770,12 @@ impl Render for ClaudeChat {
         } else if is_draft && self.agents.is_empty() {
             self.render_draft(cx)
         } else {
-            claude_transcript::render(self, window, cx)
+            transcript::render(self, window, cx)
         };
-        let search_bar = claude_search::render_bar(self, window, cx);
+        let search_bar = search::render_bar(self, window, cx);
         // A subagent in sight: its bar on top, its line at the bottom, no cards, its own field.
-        let agent_header = claude_agent_view::render_header(self, cx);
-        let agent_footer = claude_agent_view::render_footer(self, cx);
+        let agent_header = agent_view::render_header(self, cx);
+        let agent_footer = agent_view::render_footer(self, cx);
         let in_agent = !self.agents.is_empty();
         let field = if self.view_only {
             None
@@ -788,12 +788,12 @@ impl Render for ClaudeChat {
         let cards = if in_agent {
             None
         } else {
-            claude_cards::render(&mut self.cards, &session, &light, window, cx)
+            cards::render(&mut self.cards, &session, &light, window, cx)
         };
         // Files dragged from the tree or a tab, or from the Finder onto the conversation: mentions
         // in the message (the field takes the Finder's itself, pictures as pictures).
         let drop_style = move |style: gpui::StyleRefinement| style.bg(ui.drop_target);
-        let root = crate::claude_turns::scenario_actions(div(), cx)
+        let root = crate::agents::turns::scenario_actions(div(), cx)
             .key_context(if in_agent {
                 "ClaudeChat ClaudeAgentView"
             } else {
@@ -833,33 +833,29 @@ impl Render for ClaudeChat {
                 }),
             )
             .on_action(
-                cx.listener(|this, _: &claude_agent_view::Back, window, cx| {
-                    this.agent_back(window, cx)
-                }),
+                cx.listener(|this, _: &agent_view::Back, window, cx| this.agent_back(window, cx)),
             )
-            .on_action(
-                cx.listener(|this, _: &claude_agent_view::OpenLatest, window, cx| {
-                    this.open_latest_agent(window, cx)
-                }),
-            )
+            .on_action(cx.listener(|this, _: &agent_view::OpenLatest, window, cx| {
+                this.open_latest_agent(window, cx)
+            }))
             .on_action(cx.listener(|_, action: &ChooseAgent, _, cx| {
                 cx.emit(ClaudeChatEvent::SwitchAgent(action.agent_id.to_string()));
             }));
         let root = crate::claude_select::actions(root, cx);
-        claude_search::actions(root, cx)
+        search::actions(root, cx)
             .children(agent_header)
             .children(search_bar)
             .child(transcript)
             // The cards and the field keep to the conversation's column (centered, at most
             // `COLUMN_MAX_WIDTH` wide in an editor tab); the field's own inset is 10 px.
-            .children(cards.map(|cards| claude_transcript::column(cards).flex_none()))
+            .children(cards.map(|cards| transcript::column(cards).flex_none()))
             .children(agent_footer)
             .children(field.map(|field| {
                 div().flex_none().w_full().flex().justify_center().child(
                     div()
                         .w_full()
-                        .max_w(px(claude_transcript::COLUMN_MAX_WIDTH))
-                        .px(px(claude_transcript::COLUMN_INSET - 10.))
+                        .max_w(px(transcript::COLUMN_MAX_WIDTH))
+                        .px(px(transcript::COLUMN_INSET - 10.))
                         .child(field),
                 )
             }))

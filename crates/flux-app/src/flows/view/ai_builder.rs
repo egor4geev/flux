@@ -97,7 +97,7 @@ pub(crate) fn collect_agent_model_choices(
         .iter()
         .filter_map(|agent_id| {
             let config = crate::settings::agent_config(agent_id, cx);
-            let state = crate::claude::cached_agent_state(agent_id, config.path.as_deref())?;
+            let state = crate::agents::cached_agent_state(agent_id, config.path.as_deref())?;
             Some(AgentModelChoices {
                 agent_id: agent_id.clone(),
                 models: state

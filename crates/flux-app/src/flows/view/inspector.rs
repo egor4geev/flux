@@ -1160,7 +1160,7 @@ impl FlowsView {
             .map(|(i, value)| {
                 let label = value.map_or_else(
                     || tr("As in settings").to_string(),
-                    |id| crate::claude_composer::effort_short(id, &[]),
+                    |id| crate::agents::composer::effort_short(id, &[]),
                 );
                 let value = value.map(str::to_string);
                 let active = self.form_effort == value;
@@ -1295,7 +1295,7 @@ impl FlowsView {
                 .chain(efforts.iter().map(|e| {
                     (
                         Some(e.id.clone()),
-                        crate::claude_composer::effort_short(&e.id, &efforts),
+                        crate::agents::composer::effort_short(&e.id, &efforts),
                     )
                 }))
                 .enumerate()
@@ -3151,7 +3151,7 @@ pub(super) struct AgentChoices {
 impl AgentChoices {
     fn of(agent_id: &str, cx: &App) -> Self {
         let path = crate::settings::agent_config(agent_id, cx).path;
-        let state = crate::claude::cached_agent_state(agent_id, path.as_deref());
+        let state = crate::agents::cached_agent_state(agent_id, path.as_deref());
         let models = state
             .as_ref()
             .map(|state| {

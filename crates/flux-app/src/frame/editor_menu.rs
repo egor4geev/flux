@@ -18,7 +18,7 @@ use gpui::{
 
 use flux_plugin::manifest::MenuLocation;
 
-use crate::claude_actions::{self, Ask};
+use crate::agents::actions::{self, Ask};
 use crate::context_menu::ContextMenu;
 use crate::editor::{self, Editor};
 use crate::i18n::{tr, trf};
@@ -162,7 +162,7 @@ fn facts(editor: &Editor, cx: &App) -> Facts {
         claude: file,
         default_agent,
         other_agents,
-        problems: !claude_actions::problems_here(editor).is_empty(),
+        problems: !actions::problems_here(editor).is_empty(),
         tracked: editor.git.base.is_some(),
         change_at_caret: editor.git.hunks.iter().any(|hunk| {
             hunk.new.contains(&line) || (hunk.new.is_empty() && hunk.new.start == line)
@@ -234,8 +234,8 @@ fn build(mut menu: ContextMenu, facts: &Facts, ui: UiColors) -> ContextMenu {
                             let enabled = ask != Ask::Fix || facts.problems;
                             sub = sub.boxed_entry_if(
                                 enabled,
-                                claude_actions::short_label_of(ask),
-                                claude_actions::action_of(ask),
+                                actions::short_label_of(ask),
+                                actions::action_of(ask),
                             );
                         }
                         let send = if facts.selection {
@@ -245,7 +245,7 @@ fn build(mut menu: ContextMenu, facts: &Facts, ui: UiColors) -> ContextMenu {
                         };
                         sub = sub
                             .separator()
-                            .entry(send, crate::claude::AddSelectionToClaude);
+                            .entry(send, crate::agents::AddSelectionToClaude);
                         if !others.is_empty() {
                             sub = sub.separator();
                             for other in others {
@@ -253,7 +253,7 @@ fn build(mut menu: ContextMenu, facts: &Facts, ui: UiColors) -> ContextMenu {
                                     trf("Run in {0}…", &[&other.name]),
                                     icons::agent_icon_name(&other.icon),
                                     icons::agent_brand_color(&other, ui),
-                                    claude_actions::SendSelectionToAgent(other.id.to_string()),
+                                    actions::SendSelectionToAgent(other.id.to_string()),
                                 );
                             }
                         }
@@ -264,7 +264,7 @@ fn build(mut menu: ContextMenu, facts: &Facts, ui: UiColors) -> ContextMenu {
                     tr("Connect an agent…"),
                     IconName::Agents,
                     ui.text_muted,
-                    crate::claude::OpenSettings,
+                    crate::agents::OpenSettings,
                 ),
             },
             Group::Git => menu.submenu("Git", |git| {
@@ -447,7 +447,7 @@ pub fn workspace_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
     }))
     .on_action(cx.listener(|this, _: &CopyPathFromRoot, _, cx| {
         copy(this, cx, |path, root, _| {
-            Some(claude_actions::cli_path(path, root))
+            Some(actions::cli_path(path, root))
         })
     }))
     .on_action(cx.listener(|this, _: &CopyFileName, _, cx| {
@@ -477,7 +477,7 @@ pub fn workspace_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
 
 /// `src/main.rs:12`: the file as from the project root and the line (1-based).
 fn reference(path: &Path, root: Option<&Path>, line: usize) -> String {
-    format!("{}:{line}", claude_actions::cli_path(path, root))
+    format!("{}:{line}", actions::cli_path(path, root))
 }
 
 /// Copies what `text` makes of the active document's path, the project root and the caret's line.

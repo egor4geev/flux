@@ -49,7 +49,7 @@ use gpui::{
     actions, anchored, canvas, deferred, div, img, point, prelude::*, px,
 };
 
-use crate::claude_session::{Attachment, ClaudeSession, EditPoint, SessionEvent, with_attachments};
+use super::session::{Attachment, ClaudeSession, EditPoint, SessionEvent, with_attachments};
 use crate::context_menu::ContextMenu;
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, file_icon, icon};
@@ -817,7 +817,7 @@ impl Composer {
                 },
             ),
             // A draft's agent picker offers the connected agents.
-            cx.observe_global::<crate::claude::ReadyAgents>(|_, cx| cx.notify()),
+            cx.observe_global::<crate::agents::ReadyAgents>(|_, cx| cx.notify()),
         ];
         // The banner and Send follow this session's agent country check: the chat's tab is a
         // cached view, it isn't drawn again with the window.
@@ -1088,7 +1088,7 @@ impl Composer {
         let mut mentions = Vec::new();
         for path in &paths {
             if path.is_dir() {
-                mentions.push(crate::claude_actions::path_mention(path, Some(&root)));
+                mentions.push(crate::agents::actions::path_mention(path, Some(&root)));
                 continue;
             }
             match image_format(path) {
@@ -1141,7 +1141,7 @@ impl Composer {
             self.editing = None;
             self.input.update(cx, |input, cx| input.set_text("", cx));
             self.close_suggestions(cx);
-            window.dispatch_action(Box::new(crate::claude::ResumeSession), cx);
+            window.dispatch_action(Box::new(crate::agents::ResumeSession), cx);
             return;
         }
         // `/rename [title]` is Flux's: renames any agent's session directly (or opens the dialog).
@@ -1152,7 +1152,7 @@ impl Composer {
             self.input.update(cx, |input, cx| input.set_text("", cx));
             self.close_suggestions(cx);
             if title.is_empty() {
-                window.dispatch_action(Box::new(crate::claude::RenameSession), cx);
+                window.dispatch_action(Box::new(crate::agents::RenameSession), cx);
             } else {
                 let title = title.to_string();
                 self.session
@@ -1793,7 +1793,7 @@ impl Composer {
         let menu = match picker {
             Picker::Agent => {
                 let current_id = self.session.read(cx).agent_id().as_str().to_string();
-                let factories = crate::claude::connected_factories(cx);
+                let factories = crate::agents::connected_factories(cx);
                 cx.new(|cx| {
                     let ui = Theme::ui(cx);
                     let mut menu = ContextMenu::new(window, cx).title(tr("Agent"));
@@ -2280,7 +2280,7 @@ impl Composer {
         );
         // Only connected agents are offered: with one there is nothing to switch to.
         let agent_picker = (is_draft
-            && crate::claude::connected_factories(cx)
+            && crate::agents::connected_factories(cx)
                 .iter()
                 .any(|factory| factory.descriptor().id != desc.id))
         .then(|| {

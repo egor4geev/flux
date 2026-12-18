@@ -1,6 +1,6 @@
 //! The country check in sight (part «Флаг страны», wiki ADR-041): the flag in the status bar and
 //! its popover, the notifications of a block and of its end. The guard itself —
-//! [`crate::region_guard`]; the console's banner ([`crate::claude_console`]) and Settings → Claude
+//! [`crate::region_guard`]; the console's banner ([`crate::agents::console`]) and Settings → Claude
 //! Code → Country Check ([`crate::frame::settings_view`]) use the marks and words of this module.
 //!
 //! The status bar's item is a pill at its right end: the flag and the country's code, muted while
@@ -22,7 +22,7 @@ use gpui::{
     Render, Subscription, Task, Window, actions, div, point, prelude::*, px,
 };
 
-use crate::claude;
+use crate::agents as claude;
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};
 use crate::notification_center::NotificationGroup;

@@ -1,7 +1,7 @@
 //! FluxGram part 1 (plugin API 0.5): agent C — Claude's tools from plugins, the confirmation card.
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
-    // A plugin's card in Claude's chat (`claude_cards.rs`)
+    // A plugin's card in Claude's chat (`agents/cards.rs`)
     ("waiting for you", "ждёт вас"),
 ];
 

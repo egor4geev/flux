@@ -1,5 +1,5 @@
 //! Stage 9: Claude Code — the conversation: messages, Claude's actions, notices
-//! (`claude_transcript.rs`, `claude_chat.rs`).
+//! (`agents/transcript.rs`, `agents/chat.rs`).
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
     // An empty session

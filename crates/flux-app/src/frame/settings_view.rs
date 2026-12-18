@@ -43,10 +43,11 @@ use gpui::{
     linear_color_stop, linear_gradient, point, prelude::*, px, svg,
 };
 
+use crate::agents::region_status;
+use crate::agents::{self, ClaudeStore, CliState};
 use crate::app::feedback;
 use crate::app::memory_settings::{MemorySettingsPage, ShowMemoryReport};
 use crate::app::update_settings::UpdatesSettingsPage;
-use crate::claude::{self, ClaudeStore, CliState};
 use crate::editor::lsp::{self, LspStore};
 use crate::editor::settings::EditorSettingsPage;
 use crate::frame::appearance_settings::{AppearancePage, Page};
@@ -59,7 +60,6 @@ use crate::plugins::manager::{PluginManager, PluginManagerEvent};
 use crate::plugins::settings::PluginSettingsPage;
 use crate::plugins::{PluginStatus, PluginStore};
 use crate::region_guard::{self, Verdict};
-use crate::region_status;
 use crate::settings::{self, OpenProjectIn, UpdatePreference};
 use crate::theme::{self, Theme, UiColors};
 use crate::ui;
@@ -1986,15 +1986,15 @@ impl SettingsView {
                             })
                             .map(|m| m.display_name.clone())
                     })
-                    .unwrap_or_else(|| crate::claude_composer::model_label(model_id));
+                    .unwrap_or_else(|| crate::agents::composer::model_label(model_id));
                 // Without an effort here, sessions think at the default one: shown as well.
-                let effort_id = cfg.effort.as_deref().unwrap_or(claude::DEFAULT_EFFORT);
+                let effort_id = cfg.effort.as_deref().unwrap_or(agents::DEFAULT_EFFORT);
                 let efforts_list = runtime.map(|r| r.efforts.as_slice()).unwrap_or(&[]);
-                let effort_name = crate::claude_composer::effort_short(effort_id, efforts_list);
+                let effort_name = crate::agents::composer::effort_short(effort_id, efforts_list);
                 meta.push(format!("{model_name} ({effort_name})"));
             }
-            if let Some(w) = claude::limits_for(&id, cx).and_then(|l| l.five_hour) {
-                meta.push(format!("{} {}%", tr("5h"), claude::percent(w.utilization)));
+            if let Some(w) = agents::limits_for(&id, cx).and_then(|l| l.five_hour) {
+                meta.push(format!("{} {}%", tr("5h"), agents::percent(w.utilization)));
             }
 
             let id_for_open = id.clone();
@@ -2234,19 +2234,19 @@ impl SettingsView {
                 if let Some(tier) = &runtime.tier {
                     status_parts.push(tier.clone());
                 }
-                if let Some(lim) = claude::limits_for(agent_id, cx) {
+                if let Some(lim) = agents::limits_for(agent_id, cx) {
                     if let Some(w) = lim.five_hour {
                         status_parts.push(format!(
                             "{} {}%",
                             tr("5h"),
-                            claude::percent(w.utilization)
+                            agents::percent(w.utilization)
                         ));
                     }
                     if let Some(w) = lim.seven_day {
                         status_parts.push(format!(
                             "{} {}%",
                             tr("7d"),
-                            claude::percent(w.utilization)
+                            agents::percent(w.utilization)
                         ));
                     }
                 }
@@ -2268,7 +2268,7 @@ impl SettingsView {
         let is_signed_out = matches!(runtime.cli, CliState::SignedOut { .. });
         let id_path_choose = agent_id.to_string();
         let id_path_reset = agent_id.to_string();
-        let path_label = |path: &std::path::Path| crate::claude::shorten(&tilde(path), 44);
+        let path_label = |path: &std::path::Path| crate::agents::shorten(&tilde(path), 44);
         let (path_text, path_color) = match (&cfg.executable, runtime.cli.executable()) {
             (Some(path), _) => (path_label(path), ui.foreground),
             (None, Some(executable)) => (path_label(executable), ui.foreground),
@@ -2390,7 +2390,7 @@ impl SettingsView {
                                 } else {
                                     tr("In Terminal")
                                 };
-                                let formatted = claude::format_terminal_command(&cmd);
+                                let formatted = agents::format_terminal_command(&cmd);
                                 let id_watch = agent_id.to_string();
                                 let btn = if is_signed_out {
                                     ui::primary_button("agent-detail-login", label, true, ui)
@@ -2402,7 +2402,7 @@ impl SettingsView {
                                         s.watch_sign_in_for(&id_watch, cx);
                                     });
                                     window.dispatch_action(
-                                        Box::new(claude::TypeInTerminal(formatted.clone())),
+                                        Box::new(agents::TypeInTerminal(formatted.clone())),
                                         cx,
                                     );
                                 }))
@@ -2495,8 +2495,8 @@ impl SettingsView {
         // "Default" is an effort of its own, not the model's: it names it.
         let default_effort = trf(
             "Default: {0}",
-            &[&crate::claude_composer::effort_short(
-                claude::DEFAULT_EFFORT,
+            &[&crate::agents::composer::effort_short(
+                agents::DEFAULT_EFFORT,
                 &efforts_src,
             )],
         );
@@ -2504,7 +2504,7 @@ impl SettingsView {
             .chain(efforts_src.iter().map(|e| {
                 (
                     Some(e.id.clone()),
-                    crate::claude_composer::effort_short(&e.id, &efforts_src),
+                    crate::agents::composer::effort_short(&e.id, &efforts_src),
                 )
             }))
             .collect();
@@ -2518,7 +2518,7 @@ impl SettingsView {
                 .chain(modes_src.iter().map(|m| {
                     (
                         Some(m.id.clone()),
-                        crate::claude_composer::mode_role_label(m.role, &m.name),
+                        crate::agents::composer::mode_role_label(m.role, &m.name),
                     )
                 }))
                 .collect();

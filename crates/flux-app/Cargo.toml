@@ -68,7 +68,7 @@ qrcodegen = "1.8"
 # The windows take the theme's appearance and read the system's (AppKit through `objc`, already in
 # the tree through gpui).
 [target.'cfg(target_os = "macos")'.dependencies]
-# Completion handlers of UserNotifications (`system_notify.rs`, part 10.2); already in the tree
+# Completion handlers of UserNotifications (`agents/system_notify.rs`, part 10.2); already in the tree
 # through gpui.
 block = "0.1.6"
 core-foundation = "0.10.0"
@@ -108,7 +108,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
-# Toasts of Claude sessions (`system_notify.rs`): WinRT's notifications, the same `windows` crate
+# Toasts of Claude sessions (`agents/system_notify.rs`): WinRT's notifications, the same `windows` crate
 # gpui uses.
 windows = { version = "0.61", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications"] }
 

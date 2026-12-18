@@ -65,7 +65,7 @@ use gpui::{
     prelude::*, px, uniform_list,
 };
 
-use crate::claude::{self, ClaudeStore, ClaudeStoreEvent};
+use crate::agents::{self, ClaudeStore, ClaudeStoreEvent};
 use crate::context_menu::ContextMenu;
 use crate::dialog::Dialog;
 use crate::editor::rename::difference;
@@ -992,7 +992,7 @@ impl CommitPanel {
 
     /// The files each session of the window changed (none while Claude Code is off).
     fn read_claude_lists(&self, cx: &App) -> Vec<ClaudeList> {
-        if !claude::enabled(cx) {
+        if !agents::enabled(cx) {
             return Vec::new();
         }
         self.claude
@@ -1026,7 +1026,7 @@ impl CommitPanel {
     /// while the panel is on screen they are read one at a time, and each goes from memory again
     /// unless a chat shows it.
     fn read_unread_chats(&mut self, cx: &mut Context<Self>) {
-        if self.chat_read.is_some() || !claude::enabled(cx) {
+        if self.chat_read.is_some() || !agents::enabled(cx) {
             return;
         }
         let next = self
@@ -2006,7 +2006,7 @@ impl CommitPanel {
                 )
                 .entry(tr("Move to Changes"), MoveToChanges)
                 .separator()
-                .entry(tr("Show Session"), claude::ShowSession(session))
+                .entry(tr("Show Session"), agents::ShowSession(session))
                 .separator()
                 .entry(tr("Stash Selected Files…"), StashSelectedFiles)
                 .entry(tr("Copy Path"), CopyPath)
@@ -2256,7 +2256,7 @@ impl CommitPanel {
     /// Whether the default enabled agent can write a commit message.
     fn can_generate(&self, cx: &App) -> bool {
         let store = self.claude.read(cx);
-        claude::enabled(cx) && store.is_ready(cx) && store.factory().capabilities().one_shot_ask
+        agents::enabled(cx) && store.is_ready(cx) && store.factory().capabilities().one_shot_ask
     }
 
     /// "Write with <Agent>": the checked changes as they would be committed (partly checked files
@@ -3092,7 +3092,7 @@ impl CommitPanel {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(|_, window, cx| {
                         cx.stop_propagation();
-                        window.dispatch_action(Box::new(claude::OpenSettings), cx);
+                        window.dispatch_action(Box::new(agents::OpenSettings), cx);
                     })
                     .into_any_element(),
             )

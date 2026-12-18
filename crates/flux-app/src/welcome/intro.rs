@@ -36,7 +36,7 @@ pub fn render(
             tr("Version control in windows"),
         ),
         (
-            ui::shortcut_for(&crate::claude::ToggleClaude, cx),
+            ui::shortcut_for(&crate::agents::ToggleClaude, cx),
             tr("AI coding agents inside"),
         ),
     ];

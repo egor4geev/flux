@@ -1015,15 +1015,15 @@ fn problem_actions(
                     let desc = factory.descriptor();
                     let glyph = crate::icons::agent_icon_name(&desc.icon);
                     let brand = crate::icons::agent_brand_color(desc, ui);
-                    let label = crate::claude_actions::label_for(
-                        crate::claude_actions::Ask::Fix,
+                    let label = crate::agents::actions::label_for(
+                        crate::agents::actions::Ask::Fix,
                         &desc.name,
                     );
-                    let action = crate::claude_actions::FixProblemsWithClaude {
+                    let action = crate::agents::actions::FixProblemsWithClaude {
                         path,
                         problems: problems
                             .iter()
-                            .map(|d| crate::claude_actions::Problem::of(d, editor))
+                            .map(|d| crate::agents::actions::Problem::of(d, editor))
                             .collect(),
                     };
                     link("hover-fix-with-claude")
@@ -1037,7 +1037,7 @@ fn problem_actions(
                     .child(icon(IconName::Agents, ui.text_muted).size(px(13.)))
                     .child(tr("Connect an agent…"))
                     .on_click(move |_, window, cx| {
-                        window.dispatch_action(Box::new(crate::claude::OpenSettings), cx)
+                        window.dispatch_action(Box::new(crate::agents::OpenSettings), cx)
                     }),
             },
         );

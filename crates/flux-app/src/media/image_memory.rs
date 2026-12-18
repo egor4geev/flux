@@ -29,7 +29,7 @@ pub enum ImageCache {
     ImageViewer,
     /// Videos open in tabs (`video_view`).
     VideoViewer,
-    /// Pictures in agents' transcripts (`claude_transcript`): screenshots pasted into a message,
+    /// Pictures in agents' transcripts (`agents::transcript`): screenshots pasted into a message,
     /// pictures a tool read.
     Transcripts,
     /// gpui's own cache of pictures shown by path or bytes (`img`): the Markdown preview's

@@ -541,7 +541,7 @@ impl MemoryReport {
         if let Some(uptime) = self.uptime {
             lines.push(trf(
                 "Uptime: {0}",
-                &[&crate::claude_transcript::format_duration(uptime)],
+                &[&crate::agents::transcript::format_duration(uptime)],
             ));
         }
         lines.push(trf("Open windows: {0}", &[&self.window_list()]));
@@ -573,7 +573,7 @@ impl MemoryReport {
         lines.push(String::new());
         lines.push(trf(
             "Collected in {0}",
-            &[&crate::claude_transcript::format_duration(self.took)],
+            &[&crate::agents::transcript::format_duration(self.took)],
         ));
         lines.join("\n")
     }

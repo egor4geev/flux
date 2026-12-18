@@ -173,7 +173,7 @@ impl MemorySettingsPage {
         let took = report.map(|report| {
             trf(
                 "Collected in {0}",
-                &[&crate::claude_transcript::format_duration(report.took)],
+                &[&crate::agents::transcript::format_duration(report.took)],
             )
         });
         let buttons = div()
@@ -781,7 +781,7 @@ fn screens_card(report: &MemoryReport, ui: UiColors) -> Div {
     if let Some(uptime) = report.uptime {
         facts.push((
             tr("Uptime"),
-            vec![crate::claude_transcript::format_duration(uptime)],
+            vec![crate::agents::transcript::format_duration(uptime)],
         ));
     }
     card(ui)

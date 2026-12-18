@@ -22,7 +22,7 @@ use gpui::{
 
 use flux_agent::EntryId;
 
-use crate::claude_chat::ClaudeChat;
+use crate::agents::chat::ClaudeChat;
 
 actions!(
     claude_chat,

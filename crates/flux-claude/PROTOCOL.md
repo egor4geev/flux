@@ -593,7 +593,7 @@ The host has **no channel into a subagent**. Recorded (foreground and background
   - The **agent id** is `task_started.task_id` of the Agent call (17 hex chars, `a…`) = the result's `agentId`.
   - A **running background** agent gets it; a **finished** agent (foreground or background) is **resumed** with it — as a background task: a new `task_started{task_id: <same agent id>, tool_use_id: <the SendMessage call>, is_backgrounded:true}`, then the agent's frames with `parent_tool_use_id` = the **original Agent call's** id, then `task_notification` and the CLI's own follow-up main turn. The resumed agent answered "Message received from coordinator: …".
   - Resuming needs the agent's transcript: with `--no-session-persistence` a finished foreground agent gives `{"success":false,"message":"Agent \"…\" could not be resumed: No transcript found for agent ID: …"}`.
-- **Flux** (`claude_composer::AgentTarget`): the subagent's view has its own field; its message goes to the main session as a normal (queued) message that names the agent, its id and SendMessage. No `priority:"now"` from there — it would abort the main turn and a foreground agent with it.
+- **Flux** (`agents::composer::AgentTarget`): the subagent's view has its own field; its message goes to the main session as a normal (queued) message that names the agent, its id and SendMessage. No `priority:"now"` from there — it would abort the main turn and a foreground agent with it.
 
 ---------------------------------------------------------------------------------------------------
 

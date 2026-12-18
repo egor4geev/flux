@@ -1,5 +1,5 @@
 //! Stage 9: Claude Code — the hub, the Claude window, sign-in, the status bar, notifications,
-//! settings (`claude.rs`, `claude_panel.rs`, `claude_session.rs`).
+//! settings (`agents/store.rs`, `claude_panel.rs`, `agents/session.rs`).
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Claude", "Claude"),

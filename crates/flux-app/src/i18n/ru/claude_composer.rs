@@ -1,5 +1,5 @@
 //! Stage 9: Claude Code — the message field: mentions, commands, images, the model, effort and
-//! mode pickers (`claude_composer.rs`, `prompt_input.rs`).
+//! mode pickers (`agents/composer.rs`, `prompt_input.rs`).
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
     (

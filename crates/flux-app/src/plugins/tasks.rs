@@ -3,7 +3,7 @@
 //! by the source plugin's instance there, so `flux-plugin` asks for the window
 //! ([`HostCall::ProjectWindow`](flux_plugin::runtime::HostCall)) before it sends the query: the one
 //! that has the project, or one opened in the background (as a remote session's,
-//! [`crate::claude_hub`]) — and only once it is ready for the action: its repositories found
+//! [`crate::agents::hub`]) — and only once it is ready for the action: its repositories found
 //! (`git.repositories` is empty before) and Claude's check done (`claude.new-session` fails while
 //! it runs). The reply is the window's id among the plugins' instances. The wait follows the
 //! stores' changes; nothing polls.
@@ -17,7 +17,7 @@ use std::time::Duration;
 use futures::channel::oneshot;
 use gpui::{App, Entity};
 
-use crate::claude::ClaudeStore;
+use crate::agents::ClaudeStore;
 use crate::git::GitStore;
 use crate::workspace::Workspace;
 

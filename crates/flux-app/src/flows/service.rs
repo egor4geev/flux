@@ -44,8 +44,8 @@ use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui::{App, AppContext as _, Context, Entity, Global, Subscription, Task, WeakEntity};
 
-use crate::claude::{LatestLimits, ReadyAgents};
-use crate::claude_session::{ClaudeSession, FlowSessionPolicy, SessionEvent};
+use crate::agents::session::{ClaudeSession, FlowSessionPolicy, SessionEvent};
+use crate::agents::{LatestLimits, ReadyAgents};
 use crate::flows::host::{
     AgentMirror, FlowHostMirrors, HostUiCommand, build_agent_prompt, build_host_services,
     parse_agent_output,
@@ -998,8 +998,8 @@ impl FlowsModel {
             let id = desc.id.as_str().to_string();
             let config = crate::settings::agent_config(&id, cx);
             let ready = ready_set.is_some_and(|r| r.contains(&id))
-                || crate::claude::cached_agent_state(&id, config.path.as_deref())
-                    .is_some_and(|s| matches!(s.cli, crate::claude::CliState::Ready { .. }));
+                || crate::agents::cached_agent_state(&id, config.path.as_deref())
+                    .is_some_and(|s| matches!(s.cli, crate::agents::CliState::Ready { .. }));
             agents.insert(
                 id,
                 AgentMirror {
@@ -1043,7 +1043,7 @@ impl FlowsModel {
         let mut map = HashMap::new();
         for factory in crate::agent_registry::all_factories(cx) {
             let id = factory.descriptor().id.as_str();
-            if let Some((at, limits)) = crate::claude::latest_limits_for(id, cx) {
+            if let Some((at, limits)) = crate::agents::latest_limits_for(id, cx) {
                 map.insert(id.to_string(), (at, limits.clone()));
             }
         }
@@ -1128,7 +1128,7 @@ impl FlowsModel {
                 crate::app::power::set_awake("flux.flows", mode, cx);
             }
             HostUiCommand::RefreshLimitsIfStale(agent_id) => {
-                crate::claude_hub::refresh_limits_if_stale(&agent_id, LIMITS_REFRESH_MAX_AGE, cx);
+                crate::agents::hub::refresh_limits_if_stale(&agent_id, LIMITS_REFRESH_MAX_AGE, cx);
             }
             HostUiCommand::StartAgentRun {
                 request,
@@ -1328,7 +1328,7 @@ impl FlowsModel {
                             .settings
                             .effort
                             .clone()
-                            .unwrap_or_else(|| crate::claude::DEFAULT_EFFORT.to_string()),
+                            .unwrap_or_else(|| crate::agents::DEFAULT_EFFORT.to_string()),
                     );
                 }
                 let plugin_store = find_plugin_store_for_cwd(&cwd, cx);

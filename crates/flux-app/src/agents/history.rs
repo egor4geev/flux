@@ -11,7 +11,7 @@
 //!   folder (subagents, tool results) go to the Trash; an open one is closed first.
 //! - The open sessions of a project ([`OpenSessions`]: the chats in the editor's tabs) are kept in `~/Library/Application Support/flux/claude-sessions.json`
 //!   (`FLUX_CLAUDE_SESSIONS_FILE`; in scenarios without it — neither read nor written), written
-//!   whenever they change ([`crate::claude::ClaudeStore::persist`]).
+//!   whenever they change ([`crate::agents::ClaudeStore::persist`]).
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashSet};
@@ -30,7 +30,7 @@ use gpui::{
 };
 use serde_json::{Value, json};
 
-use crate::claude::{self, ClaudeStore};
+use crate::agents::{self, ClaudeStore};
 use crate::dialog::Dialog;
 use crate::git::log::local_offset;
 use crate::i18n::{tr, trf, trn};
@@ -132,9 +132,9 @@ pub fn resume(
     let action: Box<dyn Action> = match session {
         // A new one comes into sight by itself (`ClaudeStoreEvent::SessionAdded`).
         Some(_) if !was_open => return,
-        Some(session) => Box::new(claude::ShowSession(session.entity_id())),
+        Some(session) => Box::new(agents::ShowSession(session.entity_id())),
         // Not ready: "New Session" shows the window, which says what to do.
-        None => Box::new(claude::NewSession),
+        None => Box::new(agents::NewSession),
     };
     window.dispatch_action(action, cx);
 }
@@ -419,7 +419,7 @@ impl PickerDelegate for HistoryDelegate {
             });
             if refreshed.is_err() {
                 RESELECT.with(|reselect| reselect.set(Some(index)));
-                cx.update(|window, cx| window.dispatch_action(Box::new(claude::ResumeSession), cx))
+                cx.update(|window, cx| window.dispatch_action(Box::new(agents::ResumeSession), cx))
                     .ok();
             }
         })

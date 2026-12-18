@@ -43,9 +43,9 @@ pub(crate) fn append(
         Path::is_dir,
     );
     for group in &mut groups {
-        group.name = crate::claude_actions::substitute_agent(&group.name, cx);
+        group.name = crate::agents::actions::substitute_agent(&group.name, cx);
         for item in &mut group.items {
-            item.label = crate::claude_actions::substitute_agent(&item.label, cx);
+            item.label = crate::agents::actions::substitute_agent(&item.label, cx);
         }
     }
     add_groups(menu, groups)

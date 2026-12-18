@@ -9,7 +9,7 @@
 //! file; in scenarios without it — neither read nor written). A window writes only its project's
 //! entry: the file is read, changed and written back through a temporary file and a `rename`, so
 //! two Flux processes don't erase each other's projects, and keys this version doesn't know stay.
-//! The chats of a project are kept apart, in `claude-sessions.json` ([`crate::claude_history`]).
+//! The chats of a project are kept apart, in `claude-sessions.json` ([`crate::agents::history`]).
 
 use std::ffi::OsString;
 use std::fs;

@@ -14,12 +14,12 @@ use gpui::{
 };
 
 use super::{CONTEXT, WelcomeGuide, heading};
-use crate::claude::{self, AgentRuntimeState, CliState};
+use crate::agents::region_status;
+use crate::agents::{self, AgentRuntimeState, CliState};
 use crate::frame::start_screen::shorten_path;
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};
 use crate::region_guard::{self, Verdict};
-use crate::region_status;
 use crate::settings;
 use crate::terminal::group::ClosePane;
 use crate::terminal::view::{SpawnSpec, TerminalLink, TerminalView, TerminalViewEvent};
@@ -86,7 +86,7 @@ impl ClaudeStep {
         for factory in crate::agent_registry::all_factories(cx) {
             let id = factory.descriptor().id.as_str().to_string();
             let configured_path = settings::agent_config(&id, cx).path;
-            if let Some(cached) = claude::cached_agent_state(&id, configured_path.as_deref()) {
+            if let Some(cached) = agents::cached_agent_state(&id, configured_path.as_deref()) {
                 step.states.insert(id, cached);
             }
         }
@@ -109,7 +109,7 @@ impl ClaudeStep {
         let id = agent_id.to_string();
         let agent_settings = crate::agent_registry::agent_settings(&id, cx);
         let check =
-            cx.background_spawn(async move { claude::probe_agent(&*factory, &agent_settings) });
+            cx.background_spawn(async move { agents::probe_agent(&*factory, &agent_settings) });
         let id_update = id.clone();
         let task = cx.spawn(async move |this, cx| {
             let state = check.await;
@@ -180,7 +180,7 @@ impl ClaudeStep {
         let Some(cmd) = factory.login_command(&agent_settings) else {
             return self.check_agent(&agent_id, cx);
         };
-        let cmd_line = claude::format_terminal_command(&cmd);
+        let cmd_line = agents::format_terminal_command(&cmd);
         let header = trf(
             "Sign in to {0} · {1}",
             &[&factory.descriptor().full_name, &cmd_line],
@@ -311,7 +311,7 @@ impl ClaudeStep {
                 let agent_settings = agent_settings.clone();
                 let state = cx
                     .background_spawn(
-                        async move { claude::probe_agent(&*factory, &agent_settings) },
+                        async move { agents::probe_agent(&*factory, &agent_settings) },
                     )
                     .await;
                 let ready = matches!(state.cli, CliState::Ready { .. });

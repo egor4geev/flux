@@ -12,8 +12,8 @@
 //! and failures at once. Nothing polls: with nothing happening the hub does nothing.
 //!
 //! Requests read as the chat's cards (their titles, «allow …» rows, the edit's diff) and answers go
-//! the cards' way ([`crate::claude_cards`]); a turn's rollback is the chat's without its dialog
-//! ([`crate::claude_turns`]): the plugin asks its user first. A session a plugin starts or resumes
+//! the cards' way ([`crate::agents::cards`]); a turn's rollback is the chat's without its dialog
+//! ([`crate::agents::turns`]): the plugin asks its user first. A session a plugin starts or resumes
 //! gets its chat tab out of sight, in its project's window — opened in the background when no window
 //! has the project. The computer's power, sleep and screen lock are [`crate::app::power`]'s.
 
@@ -40,10 +40,10 @@ use flux_plugin::claude_remote::{
 use futures::channel::oneshot;
 use gpui::{App, AppContext, Context, Entity, EntityId, Global, Subscription, Task, WeakEntity};
 
-use crate::claude::{self, ClaudeStore, ClaudeStoreEvent, CliState, ConsoleItem, LatestLimits};
-use crate::claude_console::SessionRef;
-use crate::claude_session::{Attachment, ClaudeSession, SessionDraft, SessionEvent};
-use crate::claude_transcript::Item;
+use crate::agents::console::SessionRef;
+use crate::agents::session::{Attachment, ClaudeSession, SessionDraft, SessionEvent};
+use crate::agents::transcript::Item;
+use crate::agents::{self, ClaudeStore, ClaudeStoreEvent, CliState, ConsoleItem, LatestLimits};
 use crate::plugins::{PluginStore, PluginStoreEvent};
 use crate::region_guard::{self, Verdict};
 use crate::workspace::Workspace;
@@ -191,8 +191,8 @@ fn global(cx: &App) -> Option<Entity<ClaudeHub>> {
 /// Carries out a plugin's call (the host has checked the permission) and replies.
 pub(crate) fn handle(plugin: &str, call: RemoteCall, reply: Sender<RemoteReply>, cx: &mut App) {
     #[cfg(feature = "scenario")]
-    if crate::claude_hub_fake::enabled() {
-        return crate::claude_hub_fake::handle(plugin, call, reply, cx);
+    if crate::agents::hub_fake::enabled() {
+        return crate::agents::hub_fake::handle(plugin, call, reply, cx);
     }
     match global(cx) {
         Some(hub) => hub.update(cx, |hub, cx| hub.call(plugin, call, reply, cx)),
@@ -205,8 +205,8 @@ pub(crate) fn handle(plugin: &str, call: RemoteCall, reply: Sender<RemoteReply>,
 /// Carries out a plugin's `agents` call (API 0.7; no special permission) and replies.
 pub(crate) fn handle_agents(call: AgentsCall, reply: Sender<AgentsReply>, cx: &mut App) {
     #[cfg(feature = "scenario")]
-    if crate::claude_hub_fake::enabled() {
-        return crate::claude_hub_fake::handle_agents(call, reply);
+    if crate::agents::hub_fake::enabled() {
+        return crate::agents::hub_fake::handle_agents(call, reply);
     }
     let answer = match call {
         AgentsCall::Default => {
@@ -266,7 +266,7 @@ fn agents_list_from_stores(stores: &[Entity<ClaudeStore>], cx: &App) -> Vec<Agen
             let config = crate::settings::agent_config(id, cx);
             let enabled = config.enabled;
             let ready = if stores.is_empty() {
-                crate::claude::cached_agent_state(id, config.path.as_deref())
+                crate::agents::cached_agent_state(id, config.path.as_deref())
                     .is_some_and(|s| matches!(s.cli, CliState::Ready { .. }))
             } else {
                 stores.iter().any(|store| store.read(cx).is_agent_ready(id))
@@ -314,7 +314,7 @@ pub(crate) fn run_action(plugin: &str, session: String, action: String) {
 /// Triggers a non-blocking background limits probe for `agent_id` if no cached snapshot exists
 /// or the latest snapshot is older than `max_age`.
 pub(crate) fn refresh_limits_if_stale(agent_id: &str, max_age: Duration, cx: &mut App) {
-    if let Some((at, _)) = claude::latest_limits_for(agent_id, cx)
+    if let Some((at, _)) = agents::latest_limits_for(agent_id, cx)
         && at.elapsed() < max_age
     {
         return;
@@ -637,7 +637,7 @@ impl ClaudeHub {
             .map_or(0, seconds);
         let agent = model.info.agent_id.as_str().to_string();
         let agent_name = agent_display_name(&agent, cx);
-        let activity = crate::claude_status::activity(model, &agent_name);
+        let activity = crate::agents::status::activity(model, &agent_name);
         Some(RemoteSession {
             id: owner.cli_id()?.to_string(),
             agent,
@@ -929,7 +929,7 @@ impl ClaudeHub {
         for factory in crate::agent_registry::all_factories(cx) {
             let desc = factory.descriptor();
             let id = desc.id.as_str();
-            let Some(raw) = claude::limits_for(id, cx) else {
+            let Some(raw) = agents::limits_for(id, cx) else {
                 continue;
             };
             let limits = remote_limits(id, &desc.name, raw);
@@ -1060,7 +1060,7 @@ impl ClaudeHub {
             )));
             return;
         }
-        if let Some((at, limits)) = claude::latest_limits_for(agent_id, cx)
+        if let Some((at, limits)) = agents::latest_limits_for(agent_id, cx)
             && at.elapsed() < LIMITS_FRESH
         {
             let _ = reply.send(Ok(remote_limits(agent_id, &agent_name, limits)));
@@ -1144,7 +1144,7 @@ impl ClaudeHub {
         }
         // The newest now: every window shows them.
         if let Ok(limits) = limits {
-            claude::report_limits_for(AgentId::from(agent_id.to_string()), limits, cx);
+            agents::report_limits_for(AgentId::from(agent_id.to_string()), limits, cx);
         }
         cx.notify();
     }
@@ -1469,12 +1469,12 @@ impl ClaudeHub {
         let model = session.read(cx).model();
         let end = turn_end(model, turn)?;
         let cwd = &model.info.cwd;
-        let files = crate::claude_turns::to_restore(model.turn_restores(end));
+        let files = crate::agents::turns::to_restore(model.turn_restores(end));
         Ok(RemoteReply::Rollback(RollbackCheck {
             files: files.iter().map(|file| relative(&file.path, cwd)).collect(),
             changed_since: files
                 .iter()
-                .filter(|file| crate::claude_turns::changed_since(file))
+                .filter(|file| crate::agents::turns::changed_since(file))
                 .map(|file| relative(&file.path, cwd))
                 .collect(),
             created: files
@@ -1498,7 +1498,7 @@ impl ClaudeHub {
             let end = turn_end(model, turn)?;
             Ok((
                 session.clone(),
-                crate::claude_turns::to_restore(model.turn_restores(end)),
+                crate::agents::turns::to_restore(model.turn_restores(end)),
             ))
         });
         let (session, files) = match files {
@@ -1512,7 +1512,7 @@ impl ClaudeHub {
             let _ = reply.send(RemoteReply::Done);
             return;
         }
-        let jobs = crate::claude_turns::restore_jobs(&files);
+        let jobs = crate::agents::turns::restore_jobs(&files);
         let paths: Vec<PathBuf> = files.into_iter().map(|file| file.path).collect();
         cx.spawn(async move |_, cx| {
             let errors = cx
@@ -1586,7 +1586,7 @@ fn start_new(
         }
         match new.prompt.filter(|prompt| !prompt.trim().is_empty()) {
             Some(prompt) => {
-                let text = crate::claude_session::with_attachments(&attachments, &prompt);
+                let text = crate::agents::session::with_attachments(&attachments, &prompt);
                 session.send(
                     UserInput {
                         text,
@@ -1784,7 +1784,7 @@ pub(crate) fn remote_request(pending: &Pending, cwd: &Path, agent_name: &str) ->
                         )
                     }),
                 ),
-                _ => (crate::claude_cards::tool_details(pending, cwd).0, None),
+                _ => (crate::agents::cards::tool_details(pending, cwd).0, None),
             };
             let choices = if pending.suppress_always_allow {
                 Vec::new()
@@ -1796,7 +1796,7 @@ pub(crate) fn remote_request(pending: &Pending, cwd: &Path, agent_name: &str) ->
                     .filter_map(|(index, suggestion)| {
                         // The card's label marks code with backticks; a plugin's button is
                         // plain text.
-                        crate::claude_cards::suggestion_label(suggestion, cwd, edit)
+                        crate::agents::cards::suggestion_label(suggestion, cwd, edit)
                             .map(|label| (index.to_string(), label.replace('`', "")))
                     })
                     .collect()
@@ -1813,7 +1813,7 @@ pub(crate) fn remote_request(pending: &Pending, cwd: &Path, agent_name: &str) ->
                     .collect()
             };
             RequestKind::Permission(PermissionRequest {
-                title: crate::claude_cards::request_title_for(pending, agent_name),
+                title: crate::agents::cards::request_title_for(pending, agent_name),
                 tool: pending.tool.clone(),
                 subject,
                 diff,
@@ -1874,7 +1874,7 @@ pub(crate) fn flux_answer(pending: &Pending, answer: RemoteAnswer) -> Result<Ans
         (
             PendingKind::Tool | PendingKind::Edit(_) | PendingKind::Questions(_),
             RemoteAnswer::Deny { message },
-        ) => Ok(crate::claude_cards::deny(&message)),
+        ) => Ok(crate::agents::cards::deny(&message)),
         (PendingKind::Questions(questions), RemoteAnswer::Answers(answers)) => Ok(Answer::Answers(
             questions
                 .iter()
@@ -1895,7 +1895,7 @@ pub(crate) fn flux_answer(pending: &Pending, answer: RemoteAnswer) -> Result<Ans
             Ok(Answer::ApprovePlan { accept_edits })
         }
         (PendingKind::Plan { .. }, RemoteAnswer::KeepPlanning(feedback)) => {
-            Ok(crate::claude_cards::keep_planning(&feedback))
+            Ok(crate::agents::cards::keep_planning(&feedback))
         }
         _ => Err("The answer doesn't fit the request".into()),
     }
@@ -2084,7 +2084,7 @@ fn collect_generated_images(
                     img.media_type.clone()
                 };
                 RemoteImage {
-                    filename: Some(crate::claude_transcript::tool_image_filename(
+                    filename: Some(crate::agents::transcript::tool_image_filename(
                         tool,
                         idx,
                         &media_type,
@@ -2116,10 +2116,10 @@ fn group_steps(
         EntryKind::Tool(tool) => tools.of_step(&tool.name).map(|tool| tool.plugin.clone()),
         _ => None,
     };
-    let items = crate::claude_transcript::items(entries, &owner);
+    let items = crate::agents::transcript::items(entries, &owner);
     let span = |item: &Item| match item {
         Item::Group { start, end } => Some((*start, *end)),
-        Item::Entry(index) if crate::claude_transcript::is_minor(&entries[*index].kind) => {
+        Item::Entry(index) if crate::agents::transcript::is_minor(&entries[*index].kind) => {
             Some((*index, *index + 1))
         }
         Item::Entry(_) => None,
@@ -2146,7 +2146,7 @@ fn group_steps(
         entries[start].id,
         RemoteSteps {
             group: 0,
-            summary: crate::claude_transcript::group_summary(&group),
+            summary: crate::agents::transcript::group_summary(&group),
             lines,
             done: false,
         },
@@ -2155,7 +2155,7 @@ fn group_steps(
 
 /// A step as the chat's row says it: «Read src/config.rs».
 fn step_line(tool: &ToolEntry, root: &Path, tasks: &[flux_agent::TaskItem]) -> String {
-    let summary = crate::claude_transcript::tool_summary(tool, root, tasks);
+    let summary = crate::agents::transcript::tool_summary(tool, root, tasks);
     let mut line = summary.title.to_string();
     if !summary.detail.is_empty() {
         line.push(' ');
@@ -2175,7 +2175,7 @@ fn transcript_items(entries: &[flux_agent::Entry], count: usize) -> Vec<Transcri
         .filter_map(|entry| match &entry.kind {
             EntryKind::User(user) if !user.cancelled => Some(TranscriptItem {
                 user: true,
-                text: crate::claude_transcript::bubble_text(&user.text).to_string(),
+                text: crate::agents::transcript::bubble_text(&user.text).to_string(),
             }),
             EntryKind::Text { text, .. } if !text.trim().is_empty() => Some(TranscriptItem {
                 user: false,
@@ -2217,7 +2217,7 @@ pub(crate) fn remote_limits(agent: &str, agent_name: &str, limits: &RateLimits) 
     let window = |window: &Option<flux_agent::LimitWindow>| {
         window.map(|window| {
             (
-                crate::claude::percent(window.utilization).min(100) as u8,
+                crate::agents::percent(window.utilization).min(100) as u8,
                 seconds(window.resets_at),
             )
         })
@@ -2443,7 +2443,7 @@ mod tests {
                     message: String::new()
                 }
             ),
-            Ok(crate::claude_cards::deny(""))
+            Ok(crate::agents::cards::deny(""))
         );
         let questions = PendingKind::Questions(vec![Question {
             question: "Which?".into(),

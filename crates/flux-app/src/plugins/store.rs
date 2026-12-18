@@ -879,8 +879,8 @@ impl PluginStore {
                         command: command.id.clone().into(),
                         origin: Some(CommandOrigin::new(CommandSource::Palette)),
                     },
-                    category: crate::claude_actions::substitute_agent(state.tr(category), cx),
-                    title: crate::claude_actions::substitute_agent(state.tr(&command.title), cx),
+                    category: crate::agents::actions::substitute_agent(state.tr(category), cx),
+                    title: crate::agents::actions::substitute_agent(state.tr(&command.title), cx),
                     enabled: !self
                         .disabled_commands
                         .contains(&(Arc::from(state.id()), command.id.clone())),
@@ -1739,7 +1739,7 @@ impl PluginStore {
         self.tool_windows.retain(|tool| !gone.contains(&tool.key));
         for spec in &manifest.tool_windows {
             let title: SharedString =
-                crate::claude_actions::substitute_agent(self.plugins[index].tr(&spec.title), cx)
+                crate::agents::actions::substitute_agent(self.plugins[index].tr(&spec.title), cx)
                     .into();
             let icon = spec
                 .icon
@@ -2309,7 +2309,7 @@ impl PluginStore {
                         .tool_windows
                         .iter()
                         .find(|tool| tool.id == declared)
-                        .map(|tool| crate::claude_actions::substitute_agent(state.tr(&tool.title), cx))
+                        .map(|tool| crate::agents::actions::substitute_agent(state.tr(&tool.title), cx))
                         .unwrap_or_default()
                         .into(),
                     title => title.to_string().into(),
@@ -2407,8 +2407,8 @@ impl PluginStore {
             HostCall::HelperProgress { helper, progress } => {
                 crate::plugins::services::helper_progress(self, &plugin, &helper, progress, cx)
             }
-            HostCall::Claude { call, reply } => crate::claude_hub::handle(&plugin, call, reply, cx),
-            HostCall::Agents { call, reply } => crate::claude_hub::handle_agents(call, reply, cx),
+            HostCall::Claude { call, reply } => crate::agents::hub::handle(&plugin, call, reply, cx),
+            HostCall::Agents { call, reply } => crate::agents::hub::handle_agents(call, reply, cx),
             HostCall::Automation { call, reply } => {
                 crate::flows::service::handle_plugin_call(&plugin, call, reply, cx)
             }

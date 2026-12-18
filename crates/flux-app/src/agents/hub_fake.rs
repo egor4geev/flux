@@ -1,5 +1,5 @@
 //! A made-up hub for scenarios (`FLUX_HUB_FAKE=1`): sessions, events and replies without Claude, so
-//! the plugin side of API 0.6 can be tried before the real hub ([`crate::claude_hub`]) has them.
+//! the plugin side of API 0.6 can be tried before the real hub ([`crate::agents::hub`]) has them.
 //!
 //! Three sessions in two projects; every call gets a canned reply. The first `watch` starts a
 //! short story in the first session — it works, reads files, writes a message (the text grows),

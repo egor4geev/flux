@@ -100,7 +100,7 @@ fn on_event(event: SystemEvent, cx: &mut App) {
         SystemEvent::WillSleep | SystemEvent::DidWake => true,
     });
     if changed {
-        crate::claude_hub::post(RemoteEvent::System(event));
+        crate::agents::hub::post(RemoteEvent::System(event));
         if matches!(event, SystemEvent::Power(_)) {
             crate::flows::service::on_power_or_thermal_changed(cx);
         }
@@ -109,7 +109,7 @@ fn on_event(event: SystemEvent, cx: &mut App) {
 
 /// A plugin's wish (`claude-remote.set-awake`): Flux holds the computer awake while any plugin
 /// asks. A plugin that stops asking (`Off`) lets it go, and one that stops running too (the hub
-/// tells, [`crate::claude_hub`]).
+/// tells, [`crate::agents::hub`]).
 pub(crate) fn set_awake(plugin: &str, mode: AwakeMode, _cx: &mut App) {
     with(|power| {
         match mode {

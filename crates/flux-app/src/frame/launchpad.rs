@@ -127,7 +127,7 @@ impl Tool {
         match self {
             Tool::Commit => Box::new(git::ToggleCommitWindow),
             Tool::Terminal => Box::new(panel::TogglePanel),
-            Tool::Claude => Box::new(crate::claude::ToggleClaude),
+            Tool::Claude => Box::new(crate::agents::ToggleClaude),
             tool => tool.action(),
         }
     }

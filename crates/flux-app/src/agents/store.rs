@@ -4,8 +4,8 @@
 //! question for the user, an edit to show in a diff tab, files Claude changed, a session that
 //! finished or failed.
 //!
-//! A session's chat lives in an editor tab ([`crate::claude_chat`]); the console in the left island
-//! ([`crate::claude_console`]) lists the sessions (part «Пульт Claude»). Closing a chat's tab doesn't
+//! A session's chat lives in an editor tab ([`crate::agents::chat`]); the console in the left island
+//! ([`crate::agents::console`]) lists the sessions (part «Пульт Claude»). Closing a chat's tab doesn't
 //! end its session: one that works or waits for the user goes on, an idle one is unloaded — its
 //! process stops, the console keeps it, opening it resumes it. Keys, as the Claude Code plugin for
 //! JetBrains IDEs: ⌘Esc focuses the console or goes back to the last chat, ⌥⌘K puts the selection
@@ -26,9 +26,9 @@ use gpui::{
     Subscription, Task, WeakEntity, actions,
 };
 
-use crate::claude_console::SessionRef;
-use crate::claude_history::{self, ConsoleState, OpenSessions, SessionPlace};
-use crate::claude_session::{ClaudeSession, SessionEvent};
+use crate::agents::console::SessionRef;
+use crate::agents::history::{self, ConsoleState, OpenSessions, SessionPlace};
+use crate::agents::session::{ClaudeSession, SessionEvent};
 use crate::i18n::{tr, trf};
 use crate::plugins::PluginStore;
 use crate::settings;
@@ -111,7 +111,7 @@ const SIGN_IN_POLL: Duration = Duration::from_secs(2);
 const SIGN_IN_WAIT: Duration = Duration::from_secs(300);
 
 pub fn init(cx: &mut App) {
-    crate::system_notify::init(cx);
+    crate::agents::system_notify::init(cx);
     crate::keymap::bind_keys(
         cx,
         [
@@ -237,7 +237,7 @@ pub enum ClaudeStoreEvent {
     FilesChanged(Vec<PathBuf>),
     /// The CLI's state, the limits, a session's status or title: redraw.
     Changed,
-    /// Claude calls a Flux tool: the window runs it ([`crate::claude_tools::call`]) and answers
+    /// Claude calls a Flux tool: the window runs it ([`crate::agents::tools::call`]) and answers
     /// the session ([`ClaudeSession::answer_tool`]).
     ToolCall {
         session: Entity<ClaudeSession>,
@@ -246,7 +246,7 @@ pub enum ClaudeStoreEvent {
         input: serde_json::Value,
     },
     /// An edit of Claude ran: the window tells Claude what language servers now find wrong in the
-    /// file ([`crate::claude_tools::after_edit`], [`ClaudeSession::answer_edit_hook`]).
+    /// file ([`crate::agents::tools::after_edit`], [`ClaudeSession::answer_edit_hook`]).
     EditHook {
         session: Entity<ClaudeSession>,
         request: String,
@@ -731,7 +731,7 @@ impl ClaudeStore {
     /// background task of the session still runs.
     pub fn keeps_running(session: &ClaudeSession) -> bool {
         let model = session.model();
-        model.is_working() || crate::claude_status::glance(model).background > 0
+        model.is_working() || crate::agents::status::glance(model).background > 0
     }
 
     /// The root's console as it was: "Now" (unloaded until opened) and the archive.
@@ -744,7 +744,7 @@ impl ClaudeStore {
         let Some(root) = &self.root else {
             return;
         };
-        let state = claude_history::load_console(root);
+        let state = history::load_console(root);
         self.console_ids = state.now.clone();
         self.archived = state.archived.clone();
         self.console_agents = state.agents.clone();
@@ -800,7 +800,7 @@ impl ClaudeStore {
         if self.saved_console.as_ref() == Some(&state) {
             return;
         }
-        claude_history::save_console(&root, &state);
+        history::save_console(&root, &state);
         self.saved_console = Some(state);
     }
 
@@ -832,7 +832,7 @@ impl ClaudeStore {
             store
                 .sessions
                 .iter()
-                .any(|session| crate::claude_status::glance(session.read(cx).model()).is_live())
+                .any(|session| crate::agents::status::glance(session.read(cx).model()).is_live())
         };
         if !live(self, cx) {
             self._ticker = None;
@@ -1368,7 +1368,7 @@ impl ClaudeStore {
                     all.append(&mut list);
                 }
             }
-            claude_history::apply_custom_titles(&mut all);
+            history::apply_custom_titles(&mut all);
             all.sort_by_key(|a| std::cmp::Reverse(a.modified));
             all
         })
@@ -1415,7 +1415,7 @@ impl ClaudeStore {
         true
     }
 
-    /// A session for remote work (API 0.6/0.7, [`crate::claude_hub`]): a new one for `agent_id`
+    /// A session for remote work (API 0.6/0.7, [`crate::agents::hub`]): a new one for `agent_id`
     /// (or the default enabled agent when `None`) in `mode`, or a saved one resumed (an open one
     /// is returned as it is). Its chat joins the editor's tabs without coming into sight — the
     /// user's tab and focus stay. `None` while the target agent isn't ready.
@@ -1536,7 +1536,7 @@ impl ClaudeStore {
             return;
         };
         if self.pending_open.is_none() {
-            let open = claude_history::load_open(&root);
+            let open = history::load_open(&root);
             self.saved_open = Some(open.clone());
             self.pending_open = Some(if settings::claude(cx).restore_sessions {
                 open
@@ -1576,7 +1576,7 @@ impl ClaudeStore {
         let root = root.to_path_buf();
         let list = cx.background_spawn(async move {
             let mut listed = factory.list_sessions(&agent_settings, &root)?;
-            claude_history::apply_custom_titles(&mut listed);
+            history::apply_custom_titles(&mut listed);
             Ok(listed)
         });
         let id = agent_id.to_string();
@@ -1650,7 +1650,7 @@ impl ClaudeStore {
         if self.saved_open.as_ref() == Some(&open) {
             return;
         }
-        claude_history::save_open(root, &open);
+        history::save_open(root, &open);
         self.saved_open = Some(open);
     }
 
@@ -1671,7 +1671,7 @@ impl ClaudeStore {
         if let Some(id) = session.read(cx).session_id() {
             self.console_ids.retain(|known| known != id);
         }
-        crate::system_notify::withdraw(session.entity_id());
+        crate::agents::system_notify::withdraw(session.entity_id());
         cx.emit(ClaudeStoreEvent::SessionRemoved(session.clone()));
         cx.emit(ClaudeStoreEvent::Changed);
         cx.notify();
@@ -1687,14 +1687,14 @@ impl ClaudeStore {
         self.keep_order(cx);
         match event {
             SessionEvent::PendingAdded(request) => {
-                crate::system_notify::session_waits(&session, cx);
+                crate::agents::system_notify::session_waits(&session, cx);
                 cx.emit(ClaudeStoreEvent::Attention {
                     session,
                     request: request.clone(),
                 })
             }
             SessionEvent::PendingRemoved(request) => {
-                crate::system_notify::withdraw(id);
+                crate::agents::system_notify::withdraw(id);
                 cx.emit(ClaudeStoreEvent::Resolved {
                     session,
                     request: request.clone(),
@@ -1713,7 +1713,7 @@ impl ClaudeStore {
                     self.worked.insert(id, SystemTime::now());
                     // Seen right away when its chat is in sight (the window says so).
                     self.unseen.insert(id);
-                    crate::system_notify::session_finished(&session, is_error, cx);
+                    crate::agents::system_notify::session_finished(&session, is_error, cx);
                     cx.emit(ClaudeStoreEvent::Finished { session, is_error });
                     self.refresh_saved(cx);
                 }
@@ -1749,7 +1749,7 @@ impl ClaudeStore {
                             _ => None,
                         })
                         .unwrap_or_default();
-                    crate::system_notify::session_finished(&session, true, cx);
+                    crate::agents::system_notify::session_finished(&session, true, cx);
                     cx.emit(ClaudeStoreEvent::Failed {
                         session,
                         code,

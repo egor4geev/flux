@@ -36,10 +36,10 @@ use flux_agent::{
     Activity, Entry, EntryId, EntryKind, Notice, Session, Status, ToolCall, ToolEntry, ToolState,
 };
 
-use crate::claude_chat::{ClaudeChat, ClaudeChatEvent};
-use crate::claude_search::SearchMarks;
+use crate::agents::chat::{ClaudeChat, ClaudeChatEvent};
+use crate::agents::search::SearchMarks;
+use crate::agents::session::ClaudeSession;
 use crate::claude_select::{self, Collect};
-use crate::claude_session::ClaudeSession;
 use crate::i18n::{tr, trf, trn};
 use crate::icons::{IconName, IconSource, file_icon, icon, source_icon};
 use crate::markdown::{self, Block, Marks};
@@ -87,7 +87,7 @@ const REVEAL_MARGIN: f32 = 48.;
 const MAX_ARRIVALS: usize = 6;
 
 pub fn init(cx: &mut App) {
-    crate::claude_agent_view::init(cx);
+    crate::agents::agent_view::init(cx);
     // After the subagent view's keys: Esc clears a selection before it goes back.
     claude_select::init(cx);
 }
@@ -4671,7 +4671,7 @@ impl Renderer<'_> {
         let (title, action): (SharedString, NoticeAction) = match kind {
             "authentication_failed" | "oauth_org_not_allowed" => (
                 trf("{0} needs you to sign in again", &[&agent_name]).into(),
-                Some((tr("Sign In").into(), Box::new(crate::claude::SignIn))),
+                Some((tr("Sign In").into(), Box::new(crate::agents::SignIn))),
             ),
             "rate_limit" => (tr("Usage limit reached").into(), None),
             "billing_error" => (tr("A billing problem stopped the request").into(), None),
@@ -6145,7 +6145,7 @@ fn empty_state(
             )
             .child(div().text_color(ui.text_muted).child(text.to_string()))
     };
-    crate::claude_chat::draft_screen(
+    crate::agents::chat::draft_screen(
         div()
             .flex_none()
             .text_size(px(theme::TEXT_SM))
@@ -7042,7 +7042,7 @@ mod tests {
 
     #[test]
     fn a_plugins_attachments_become_chips() {
-        // As `claude_session::with_attachments` sends them: blocks, a blank line, the message.
+        // As `agents::session::with_attachments` sends them: blocks, a blank line, the message.
         let message = "<attachment name=\"TRACK-142\">\n# Fix the sign-in\n\nSteps…\n</attachment>\n\n\
                        <attachment name=\"TRACK-7\">\nParent\n</attachment>\n\n@src/a.rs what now?";
         let (blocks, rest) = leading_attachments(message);

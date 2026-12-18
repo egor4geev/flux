@@ -57,7 +57,7 @@ use gpui::{
     prelude::*, px,
 };
 
-use crate::claude_session::{ClaudeSession, SessionEvent};
+use crate::agents::session::{ClaudeSession, SessionEvent};
 use crate::editor::element::LayoutCache;
 use crate::editor::{self, Editor, EditorEvent};
 use crate::git::GitStore;

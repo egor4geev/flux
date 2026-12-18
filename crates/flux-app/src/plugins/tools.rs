@@ -34,7 +34,7 @@ use flux_plugin::registry::PluginEntry;
 use gpui::{App, Context, EntityId, Global, SharedString, WeakEntity};
 use serde_json::{Value, json};
 
-use crate::claude_session::ClaudeSession;
+use crate::agents::session::ClaudeSession;
 use crate::i18n::trn;
 use crate::markdown::{self, Block};
 use crate::plugins::{PluginStatus, PluginStore, services};
@@ -463,7 +463,7 @@ mod kept {
 
     /// Keeps a step's look and writes the file (off the window's thread).
     pub(super) fn keep(tool_use_id: &str, output: &PluginOutput) {
-        let Some(file) = crate::claude_history::plugin_steps_path() else {
+        let Some(file) = crate::agents::history::plugin_steps_path() else {
             return;
         };
         let mut output = output.clone();
@@ -498,10 +498,10 @@ mod kept {
     }
 
     fn read() -> VecDeque<(String, PluginOutput)> {
-        crate::claude_history::plugin_steps_path()
+        crate::agents::history::plugin_steps_path()
             .and_then(|file| {
                 std::fs::read_to_string(&file).ok().or_else(|| {
-                    crate::claude_history::legacy_plugin_steps_path()
+                    crate::agents::history::legacy_plugin_steps_path()
                         .and_then(|legacy| std::fs::read_to_string(legacy).ok())
                 })
             })
@@ -1147,7 +1147,7 @@ fn list(
                 name,
                 plugin: Arc::from(entry.id()),
                 tool: spec.name.clone(),
-                title: crate::claude_actions::substitute_agent(
+                title: crate::agents::actions::substitute_agent(
                     entry.translate(lang, &spec.title),
                     cx,
                 )

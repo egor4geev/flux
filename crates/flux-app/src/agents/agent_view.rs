@@ -7,7 +7,7 @@
 //! its own list ([`TranscriptState`] with a scope).
 //!
 //! Under it, a message field of its own: the CLI takes no message for a subagent, so it goes to
-//! Claude, who passes it on with SendMessage (`claude_composer::AgentTarget`, `PROTOCOL.md` §10.1).
+//! Claude, who passes it on with SendMessage (`agents::composer::AgentTarget`, `PROTOCOL.md` §10.1).
 
 use flux_agent::{EntryId, ToolCall, ToolEntry, ToolState};
 use gpui::{
@@ -15,9 +15,9 @@ use gpui::{
     prelude::*, px,
 };
 
-use crate::claude_chat::ClaudeChat;
-use crate::claude_composer::{AgentTarget, Composer};
-use crate::claude_transcript::{self, TranscriptState};
+use crate::agents::chat::ClaudeChat;
+use crate::agents::composer::{AgentTarget, Composer};
+use crate::agents::transcript::{self, TranscriptState};
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};
 use crate::theme::{self, Theme, UiColors};
@@ -106,7 +106,7 @@ impl ClaudeChat {
     ) {
         let known = {
             let model = self.session().read(cx).model();
-            claude_transcript::find_tool(&model.entries, tool)
+            transcript::find_tool(&model.entries, tool)
                 .is_some_and(|call| matches!(call.call, ToolCall::Subagent { .. }))
         };
         if !known || self.agents.last().is_some_and(|agent| agent.tool == tool) {
@@ -128,7 +128,7 @@ impl ClaudeChat {
     pub(crate) fn open_latest_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let latest = {
             let model = self.session().read(cx).model();
-            let entries = claude_transcript::scope_entries(model, self.shown_transcript().scope);
+            let entries = transcript::scope_entries(model, self.shown_transcript().scope);
             entries.iter().rev().find_map(|entry| match &entry.kind {
                 flux_agent::EntryKind::Tool(tool)
                     if matches!(tool.call, ToolCall::Subagent { .. }) =>
@@ -199,7 +199,7 @@ impl ClaudeChat {
     fn agent_target(&self, cx: &App) -> Option<AgentTarget> {
         let current = self.agents.last()?;
         let model = self.session().read(cx).model();
-        let tool = claude_transcript::find_tool(&model.entries, current.tool)?;
+        let tool = transcript::find_tool(&model.entries, current.tool)?;
         Some(agent_target(tool, model.task_id(&tool.tool_use_id)))
     }
 
@@ -209,7 +209,7 @@ impl ClaudeChat {
         let session = self.session().clone();
         let task = {
             let model = session.read(cx).model();
-            claude_transcript::find_tool(&model.entries, tool)
+            transcript::find_tool(&model.entries, tool)
                 .and_then(|call| model.task_id(&call.tool_use_id))
                 .map(str::to_string)
         };
@@ -228,8 +228,8 @@ pub fn render_header(chat: &ClaudeChat, cx: &mut Context<ClaudeChat>) -> Option<
     let session = chat.session().read(cx);
     let title: SharedString = session.title();
     let model = session.model();
-    let tool = claude_transcript::find_tool(&model.entries, current.tool)?;
-    let running = claude_transcript::agent_is_running(tool);
+    let tool = transcript::find_tool(&model.entries, current.tool)?;
+    let running = transcript::agent_is_running(tool);
     let mut crumbs: Vec<AnyElement> = vec![
         div()
             .id("claude-agent-crumb-session")
@@ -255,7 +255,7 @@ pub fn render_header(chat: &ClaudeChat, cx: &mut Context<ClaudeChat>) -> Option<
     ];
     // Subagents above the one in sight: crumbs too.
     for (level, agent) in chat.agents.iter().enumerate() {
-        let Some(call) = claude_transcript::find_tool(&model.entries, agent.tool) else {
+        let Some(call) = transcript::find_tool(&model.entries, agent.tool) else {
             continue;
         };
         crumbs.push(chevron(ui));
@@ -339,7 +339,7 @@ pub fn render_footer(chat: &ClaudeChat, cx: &mut Context<ClaudeChat>) -> Option<
     let current = chat.agents.last()?;
     let ui = Theme::ui(cx);
     let model = chat.session().read(cx).model();
-    let tool = claude_transcript::find_tool(&model.entries, current.tool)?;
+    let tool = transcript::find_tool(&model.entries, current.tool)?;
     let background = matches!(
         tool.call,
         ToolCall::Subagent {
@@ -347,8 +347,8 @@ pub fn render_footer(chat: &ClaudeChat, cx: &mut Context<ClaudeChat>) -> Option<
             ..
         }
     );
-    let totals = claude_transcript::agent_totals_label(tool);
-    let (mark, label): (AnyElement, String) = if claude_transcript::agent_is_running(tool) {
+    let totals = transcript::agent_totals_label(tool);
+    let (mark, label): (AnyElement, String) = if transcript::agent_is_running(tool) {
         (
             div()
                 .size(px(7.))
@@ -384,7 +384,7 @@ pub fn render_footer(chat: &ClaudeChat, cx: &mut Context<ClaudeChat>) -> Option<
         }
     };
     Some(
-        claude_transcript::column(
+        transcript::column(
             div()
                 .h(px(44.))
                 .flex()
@@ -486,7 +486,7 @@ fn agent_target(tool: &ToolEntry, task_id: Option<&str>) -> AgentTarget {
     AgentTarget {
         description: agent_description(tool),
         agent_id: from_result.or(task_id).map(str::to_string),
-        waits: !background && claude_transcript::agent_is_running(tool),
+        waits: !background && transcript::agent_is_running(tool),
     }
 }
 

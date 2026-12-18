@@ -29,8 +29,8 @@ use super::ai_builder::{
     AgentModelChoices, AiBuilderMode, build_builder_system_prompt, collect_agent_model_choices,
     collect_available_catalog_summary, extract_flow_block, parse_and_sanitize_ai_flow,
 };
-use crate::claude_chat::ClaudeChat;
-use crate::claude_session::{ClaudeSession, FlowSessionPolicy, HiddenContext, SessionEvent};
+use crate::agents::chat::ClaudeChat;
+use crate::agents::session::{ClaudeSession, FlowSessionPolicy, HiddenContext, SessionEvent};
 use crate::i18n::{tr, trf};
 
 /// How long an idle builder process lives (like a flow's session).
@@ -95,7 +95,7 @@ impl BuilderChat {
 /// model has no effort levels.
 fn builder_effort(agent_id: &str, model: Option<&str>, cx: &App) -> Option<String> {
     let config = crate::settings::agent_config(agent_id, cx);
-    let no_levels = crate::claude::cached_agent_state(agent_id, config.path.as_deref())
+    let no_levels = crate::agents::cached_agent_state(agent_id, config.path.as_deref())
         .and_then(|state| {
             let model = model?;
             state
@@ -574,7 +574,7 @@ fn hidden_context(link: &Rc<RefCell<BuilderLink>>, cx: &App) -> Option<String> {
 /// The first line of a validation error, short enough for a note.
 fn short_reason(err: &str) -> String {
     let first = err.lines().next().unwrap_or(err).trim();
-    crate::claude::shorten(first, 160)
+    crate::agents::shorten(first, 160)
 }
 
 /// An agent step's conversation in the builder's panel («Chat ↗»): read-only.

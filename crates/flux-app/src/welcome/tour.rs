@@ -20,7 +20,7 @@ use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};
 use crate::theme::{Theme, UiColors};
 use crate::{
-    claude,
+    agents,
     editor::{code_actions, navigation},
     git,
     project::file_tree,
@@ -116,7 +116,7 @@ fn task_action(tour: Tour) -> Box<dyn Action> {
         Tour::Search => Box::new(file_finder::Toggle),
         Tour::Code => Box::new(code_actions::ShowContextActions),
         Tour::Git => Box::new(git::Commit),
-        Tour::Claude => Box::new(claude::ToggleClaude),
+        Tour::Claude => Box::new(agents::ToggleClaude),
         Tour::Windows => Box::new(file_tree::ToggleOpen),
     }
 }
@@ -208,9 +208,9 @@ fn copy(tour: Tour, cx: &App) -> Copy {
             )
             .into(),
             keys: vec![
-                (Box::new(claude::ToggleClaude), tr("Open the Chat")),
+                (Box::new(agents::ToggleClaude), tr("Open the Chat")),
                 (
-                    Box::new(claude::AddSelectionToClaude),
+                    Box::new(agents::AddSelectionToClaude),
                     tr("Selection to the Chat"),
                 ),
                 (

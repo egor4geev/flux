@@ -20,8 +20,8 @@ use gpui::{
     Subscription, Window, canvas, div, prelude::*, px,
 };
 
-use crate::claude_chat::ClaudeChat;
-use crate::claude_transcript;
+use crate::agents::chat::ClaudeChat;
+use crate::agents::transcript;
 use crate::find_bar;
 use crate::i18n::tr;
 use crate::icons::IconName;
@@ -179,7 +179,7 @@ impl ClaudeChat {
             let session = self.session().read(cx);
             let model = session.model();
             let scope = self.shown_transcript().scope;
-            let entries = claude_transcript::scope_entries(model, scope);
+            let entries = transcript::scope_entries(model, scope);
             find(entries, &model.info.cwd, &model.tasks, &needle)
         };
         let total: usize = found.iter().map(|(_, count)| count).sum();
@@ -319,7 +319,7 @@ pub(crate) fn find(
 pub(crate) fn entry_texts(entry: &Entry, root: &Path, tasks: &[TaskItem]) -> Vec<String> {
     match &entry.kind {
         EntryKind::User(user) => {
-            let text = claude_transcript::bubble_text(&user.text);
+            let text = transcript::bubble_text(&user.text);
             if text.trim().is_empty() {
                 Vec::new()
             } else {
@@ -337,18 +337,16 @@ fn tool_texts(tool: &ToolEntry, root: &Path, tasks: &[TaskItem]) -> Vec<String> 
     match &tool.call {
         // The card makes its body before its header.
         ToolCall::Command { command, .. } => {
-            let mut texts = claude_transcript::bash_body_texts(tool, command);
-            texts.push(claude_transcript::first_line(command));
+            let mut texts = transcript::bash_body_texts(tool, command);
+            texts.push(transcript::first_line(command));
             texts
         }
-        ToolCall::Subagent { .. } => claude_transcript::agent_card_answer(tool)
-            .into_iter()
-            .collect(),
+        ToolCall::Subagent { .. } => transcript::agent_card_answer(tool).into_iter().collect(),
         ToolCall::Edit { .. } | ToolCall::Write { .. } | ToolCall::NotebookEdit { .. } => {
             Vec::new()
         }
         _ => {
-            let detail = claude_transcript::tool_summary(tool, root, tasks).detail;
+            let detail = transcript::tool_summary(tool, root, tasks).detail;
             if detail.is_empty() {
                 Vec::new()
             } else {
@@ -359,7 +357,7 @@ fn tool_texts(tool: &ToolEntry, root: &Path, tasks: &[TaskItem]) -> Vec<String> 
 }
 
 fn shell_texts(shell: &ShellEntry) -> Vec<String> {
-    let mut texts = vec![claude_transcript::first_line(&shell.command)];
+    let mut texts = vec![transcript::first_line(&shell.command)];
     let output = shell.output.trim_end();
     if !output.is_empty() {
         texts.push(output.to_string());
@@ -453,7 +451,7 @@ pub fn render_bar(
                 ),
         );
     let bar =
-        claude_transcript::column(
+        transcript::column(
             div()
                 .key_context("FindBar")
                 .py(px(8.))

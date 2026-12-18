@@ -33,7 +33,7 @@ use super::{
     CanvasInteraction, FlowsView, NodeTraceBadge, ResolvedTrace, WireDraw, format_duration_ms,
     plugin_short_name, port_label_for_node, trigger_label,
 };
-use crate::claude::{self, LimitLevel};
+use crate::agents::{self, LimitLevel};
 use crate::flows::service::LiveNodeState;
 use crate::flows::templates::TemplateKind;
 use crate::i18n::{tr, trf};
@@ -1392,9 +1392,9 @@ impl FlowsView {
                     .as_ref()
                     .map(|d| icons::agent_brand_color(d, ui))
                     .unwrap_or(ui.accent);
-                let limits = claude::limits_for(&cand.agent_id, cx);
+                let limits = agents::limits_for(&cand.agent_id, cx);
                 let five_h = limits.and_then(|l| l.five_hour.as_ref());
-                let pct = five_h.map(|w| claude::percent(w.utilization));
+                let pct = five_h.map(|w| agents::percent(w.utilization));
                 let cap = 100u8.saturating_sub(cand.reserve_5h_pct);
                 let blocked = matches!(
                     region_guard::verdict_for(&cand.agent_id, cx),
@@ -1405,7 +1405,7 @@ impl FlowsView {
                 let fill_color = if blocked {
                     ui.error
                 } else {
-                    match five_h.map(|w| claude::limit_level(w.utilization)) {
+                    match five_h.map(|w| agents::limit_level(w.utilization)) {
                         Some(LimitLevel::Critical) => ui.error,
                         Some(LimitLevel::Warning) => ui.warning,
                         _ => brand,

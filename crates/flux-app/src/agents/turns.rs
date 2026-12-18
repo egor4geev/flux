@@ -16,7 +16,7 @@ use gpui::{AppContext, ClipboardItem, Context, Image, Window};
 
 use flux_agent::{EntryId, EntryKind, FileRestore};
 
-use crate::claude_chat::{ClaudeChat, ClaudeChatEvent};
+use crate::agents::chat::{ClaudeChat, ClaudeChatEvent};
 use crate::dialog::Dialog;
 use crate::editor::diff_view::DiffSide;
 use crate::i18n::{tr, trf, trn};
@@ -234,7 +234,7 @@ impl ClaudeChat {
     pub fn preview_images(&mut self, id: EntryId, index: usize, cx: &mut Context<Self>) {
         let pictures: Vec<_> = {
             let session = self.session().read(cx);
-            let Some(user) = crate::claude_transcript::find_user(&session.model().entries, id)
+            let Some(user) = crate::agents::transcript::find_user(&session.model().entries, id)
             else {
                 return;
             };
@@ -260,7 +260,7 @@ impl ClaudeChat {
     pub fn open_tool_image(&mut self, id: EntryId, index: usize, cx: &mut Context<Self>) {
         let source = {
             let session = self.session().read(cx);
-            let Some(tool) = crate::claude_transcript::find_tool(&session.model().entries, id)
+            let Some(tool) = crate::agents::transcript::find_tool(&session.model().entries, id)
             else {
                 return;
             };
@@ -281,7 +281,7 @@ impl ClaudeChat {
                     return;
                 };
                 let name =
-                    crate::claude_transcript::tool_image_filename(tool, index, &image.media_type);
+                    crate::agents::transcript::tool_image_filename(tool, index, &image.media_type);
                 crate::media::image_view::ImageSource::Bytes {
                     name,
                     media_type: image.media_type.clone(),
@@ -301,7 +301,7 @@ impl ClaudeChat {
         cx: &mut Context<Self>,
     ) {
         let Some(tool) =
-            crate::claude_transcript::find_tool(&self.session().read(cx).model().entries, id)
+            crate::agents::transcript::find_tool(&self.session().read(cx).model().entries, id)
         else {
             return;
         };
@@ -312,7 +312,11 @@ impl ClaudeChat {
             .filter(|img| !img.data.is_empty())
         {
             crate::media::image_view::ImageSource::Bytes {
-                name: crate::claude_transcript::tool_image_filename(tool, index, &image.media_type),
+                name: crate::agents::transcript::tool_image_filename(
+                    tool,
+                    index,
+                    &image.media_type,
+                ),
                 media_type: image.media_type.clone(),
                 data: Arc::from(&*image.data.load()),
             }
@@ -348,7 +352,7 @@ impl ClaudeChat {
                         .iter()
                         .map(|image| {
                             (
-                                crate::claude_transcript::image_format(&image.media_type),
+                                crate::agents::transcript::image_format(&image.media_type),
                                 image.data.to_vec(),
                             )
                         })

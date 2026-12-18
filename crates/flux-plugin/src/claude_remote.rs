@@ -1,7 +1,7 @@
 //! Claude for remote work (API 0.6): what a plugin with the `claude-remote` permission sees of
 //! Flux's Claude sessions — all of them, in every window, the unloaded ones of the pult too — and
 //! what it may do with them, as plain values between the host (the WIT's `claude-remote`
-//! interface) and the app (`flux-app/src/claude_hub.rs`).
+//! interface) and the app (`flux-app/src/agents/hub.rs`).
 //!
 //! - A plugin's call goes to the app as [`HostCall::Claude`](crate::runtime::HostCall) — from a
 //!   window's instance and from the service alike — and gets one [`RemoteReply`].

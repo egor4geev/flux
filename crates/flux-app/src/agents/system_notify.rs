@@ -15,8 +15,8 @@ use gpui::{App, Entity, EntityId};
 
 use flux_agent::{EntryKind, Session};
 
-use crate::claude_session::ClaudeSession;
-use crate::claude_status::{self, GlanceState};
+use crate::agents::session::ClaudeSession;
+use crate::agents::status::{self, GlanceState};
 use crate::i18n::tr;
 
 /// A notification's text at most (macOS cuts longer ones anyway).
@@ -42,7 +42,7 @@ fn show_session(session: EntityId, cx: &mut App) {
     for window in cx.windows() {
         window
             .update(cx, |_, window, cx| {
-                window.dispatch_action(Box::new(crate::claude::ShowSession(session)), cx)
+                window.dispatch_action(Box::new(crate::agents::ShowSession(session)), cx)
             })
             .ok();
     }
@@ -51,7 +51,7 @@ fn show_session(session: EntityId, cx: &mut App) {
 /// The session asks the user something (a permission, an edit, a question, its plan).
 pub fn session_waits(session: &Entity<ClaudeSession>, cx: &App) {
     let model = session.read(cx).model();
-    let glance = claude_status::glance(model);
+    let glance = status::glance(model);
     if glance.state != GlanceState::Waiting {
         return;
     }

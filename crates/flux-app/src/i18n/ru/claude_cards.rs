@@ -1,5 +1,5 @@
 //! Stage 9: Claude Code — questions to the user: permissions, edits, the plan, Claude's questions,
-//! the task list, the proposed edit's diff tab (`claude_cards.rs`, `claude_diff.rs`).
+//! the task list, the proposed edit's diff tab (`agents/cards.rs`, `agents/diff.rs`).
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Allow", "Разрешить"),

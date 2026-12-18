@@ -288,7 +288,7 @@ impl PluginSettingsPage {
             Some(entry) => entry.translate(lang_code(), text),
             None => text,
         };
-        crate::claude_actions::substitute_agent(translated, cx)
+        crate::agents::actions::substitute_agent(translated, cx)
     }
 
     /// The setting's value: the user's, or the manifest's default.

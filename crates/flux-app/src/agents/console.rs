@@ -5,7 +5,7 @@
 //! days), "All" (every session of this folder; archived ones behind "Show archived") — and the
 //! subscription limits at the
 //! bottom. A session's chat lives only in the editor's tabs; closing its tab doesn't end the session
-//! ([`crate::claude::ClaudeStore::console`]).
+//! ([`crate::agents::ClaudeStore::console`]).
 //!
 //! A waiting session's question stays open under it (digits answer it too); a plan's approval,
 //! a done session's Review and Rollback show on the row under the mouse or selected. ⌘Esc focuses
@@ -32,10 +32,11 @@ use gpui::{
 use flux_agent::session::Question;
 use flux_agent::{Answer, PendingKind, SavedSession};
 
-use crate::claude::{self, ClaudeStore, CliState, ConsoleItem};
-use crate::claude_history;
-use crate::claude_session::ClaudeSession;
-use crate::claude_status::{self, GlanceState, Tone};
+use crate::agents::history;
+use crate::agents::region_status;
+use crate::agents::session::ClaudeSession;
+use crate::agents::status::{self, GlanceState, Tone};
+use crate::agents::{self, ClaudeStore, CliState, ConsoleItem};
 use crate::context_menu::ContextMenu;
 use crate::git::log::local_offset;
 use crate::i18n::{tr, trf};
@@ -43,14 +44,13 @@ use crate::icons::{IconName, icon};
 use crate::input::{InputEvent, TextInput};
 use crate::motion::{self, Appear, Disclosure, Leaving, TransitionExt, unfold_style};
 use crate::region_guard::{self, Verdict};
-use crate::region_status;
 use crate::theme::{self, Theme, UiColors};
 use crate::ui::{self, RADIUS_MD, RADIUS_SM};
 
 const CONTEXT: &str = "ClaudeConsole";
 
 /// A plugin's action at the selected session (API 0.6, its `[[claude-actions]]`): «Продолжить в
-/// Telegram». Only that plugin hears the choice ([`crate::claude_hub::run_action`]).
+/// Telegram». Only that plugin hears the choice ([`crate::agents::hub::run_action`]).
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = claude_console, no_json)]
 pub struct PluginAction {
@@ -503,7 +503,7 @@ impl ClaudeConsole {
             .selected_row(cx)
             .and_then(|row| session_id(&row.item, cx));
         if let Some(id) = id {
-            crate::claude_hub::run_action(&action.plugin, id, action.action.clone());
+            crate::agents::hub::run_action(&action.plugin, id, action.action.clone());
         }
     }
 
@@ -529,7 +529,7 @@ impl ClaudeConsole {
             }
             for action in &plugin.entry.manifest.claude_actions {
                 actions.push((
-                    SharedString::from(crate::claude_actions::substitute_agent(
+                    SharedString::from(crate::agents::actions::substitute_agent(
                         plugin.tr(&action.title),
                         cx,
                     )),
@@ -697,7 +697,7 @@ impl ClaudeConsole {
             cx.notify();
             return;
         }
-        let answers = crate::claude_cards::question_answers(&quick.questions, &picks.chosen, &[]);
+        let answers = crate::agents::cards::question_answers(&quick.questions, &picks.chosen, &[]);
         // The card leaves as it was answered: the last pick checked.
         if let Some((_, Waiting::Question(shown))) = self.waiting.get_mut(&session.entity_id()) {
             shown.step = quick.step;
@@ -747,7 +747,7 @@ impl ClaudeConsole {
             .input
             .get("command")
             .and_then(|v| v.as_str())
-            .map(crate::claude_transcript::first_line)
+            .map(crate::agents::transcript::first_line)
             .or_else(|| {
                 pending
                     .input
@@ -894,7 +894,7 @@ impl ClaudeConsole {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let factories = crate::claude::connected_factories(cx);
+        let factories = crate::agents::connected_factories(cx);
         let default_id = crate::agent_registry::default_factory(cx)
             .descriptor()
             .id
@@ -915,11 +915,11 @@ impl ClaudeConsole {
                     label,
                     crate::icons::agent_icon_name(&desc.icon),
                     crate::icons::agent_brand_color(desc, ui),
-                    claude::NewSessionWithAgent(desc.id.as_str().to_string()),
+                    agents::NewSessionWithAgent(desc.id.as_str().to_string()),
                 );
             }
             menu.separator()
-                .entry(tr("Agents Settings…"), claude::OpenSettings)
+                .entry(tr("Agents Settings…"), agents::OpenSettings)
         });
         self.show_menu(menu, position, window, cx);
     }
@@ -972,7 +972,7 @@ impl ClaudeConsole {
     fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let ui = Theme::ui(cx);
         let ready = self.store.read(cx).is_ready(cx);
-        let new_keys = ui::shortcut_for(&claude::NewSession, cx);
+        let new_keys = ui::shortcut_for(&agents::NewSession, cx);
         let split_new = ready.then(|| {
             div()
                 .flex_none()
@@ -1060,7 +1060,7 @@ impl ClaudeConsole {
                 ui::icon_button("claude-console-history", IconName::History, ui)
                     .tooltip(ui::tooltip(tr("Resume Session…"), None))
                     .on_click(|_, window, cx| {
-                        window.dispatch_action(Box::new(claude::ResumeSession), cx)
+                        window.dispatch_action(Box::new(agents::ResumeSession), cx)
                     }),
             )
     }
@@ -1437,9 +1437,8 @@ impl ClaudeConsole {
                 let last_worked = store.last_worked(session, cx);
                 let desc = session.read(cx).descriptor().clone();
                 let model = session.read(cx).model();
-                let glance = claude_status::glance(model);
-                let mut phrase =
-                    claude_status::phrase_for(model, &desc.name, finished.filter(|_| unseen));
+                let glance = status::glance(model);
+                let mut phrase = status::phrase_for(model, &desc.name, finished.filter(|_| unseen));
                 // A conversation not in memory (not shown since the start, or let go out of
                 // sight) has no turns to tell "Ready" by: when it last worked.
                 if !session.read(cx).has_history()
@@ -1671,9 +1670,9 @@ impl ClaudeConsole {
                             .bg(UiColors::tint(ui.warning, 0.05))
                     })
                     .when(!waiting, |shell| {
-                        shell.tooltip(claude_status::tooltip(session.clone(), finished, false))
+                        shell.tooltip(status::tooltip(session.clone(), finished, false))
                     })
-                    .child(status.child(claude_status::dot(
+                    .child(status.child(status::dot(
                         &glance,
                         done,
                         ("claude-console-dot", id.as_u64()),
@@ -2004,7 +2003,7 @@ impl ClaudeConsole {
                         .flex_none()
                         .text_size(px(theme::TEXT_XS + 0.5))
                         .text_color(ui.dim)
-                        .child(short_when(now, claude_history::seconds(saved.modified))),
+                        .child(short_when(now, history::seconds(saved.modified))),
                 )
             })
             .into_any_element()
@@ -2114,18 +2113,18 @@ impl ClaudeConsole {
             if !factory.capabilities().rate_limits {
                 continue;
             }
-            let Some(limits) = claude::limits_for(id, cx).cloned() else {
+            let Some(limits) = agents::limits_for(id, cx).cloned() else {
                 continue;
             };
             let brand = crate::icons::agent_brand_color(desc, ui);
             let bar_cell = |key: String, label: &'static str, window: flux_agent::LimitWindow| {
-                let color = match claude::limit_level(window.utilization) {
-                    claude::LimitLevel::Normal => brand,
-                    claude::LimitLevel::Warning => ui.warning,
-                    claude::LimitLevel::Critical => ui.error,
+                let color = match agents::limit_level(window.utilization) {
+                    agents::LimitLevel::Normal => brand,
+                    agents::LimitLevel::Warning => ui.warning,
+                    agents::LimitLevel::Critical => ui.error,
                 };
                 let share = window.utilization.clamp(0., 1.);
-                let pct = format!("{}%", claude::percent(window.utilization));
+                let pct = format!("{}%", agents::percent(window.utilization));
                 div()
                     .flex_1()
                     .min_w_0()
@@ -2165,7 +2164,7 @@ impl ClaudeConsole {
                 tip_parts.push(trf(
                     "5 h: {0}% ({1})",
                     &[
-                        &claude::percent(w.utilization),
+                        &agents::percent(w.utilization),
                         &resets_at(seconds(now), seconds(w.resets_at)),
                     ],
                 ));
@@ -2174,7 +2173,7 @@ impl ClaudeConsole {
                 tip_parts.push(trf(
                     "7 days: {0}% ({1})",
                     &[
-                        &claude::percent(w.utilization),
+                        &agents::percent(w.utilization),
                         &resets_at(seconds(now), seconds(w.resets_at)),
                     ],
                 ));
@@ -2328,7 +2327,7 @@ impl ClaudeConsole {
             .read(cx)
             .saved_sessions()
             .map(|saved| saved.len());
-        let now = claude_history::now_seconds();
+        let now = history::now_seconds();
         let mut list = div()
             .id("claude-console-list")
             .flex_1()
@@ -2560,7 +2559,7 @@ impl ClaudeConsole {
                         .flex()
                         .flex_col()
                         .gap_2()
-                        .children(claude::INSTALL_COMMANDS.iter().enumerate().map(
+                        .children(agents::INSTALL_COMMANDS.iter().enumerate().map(
                             |(index, (title, command))| install_option(index, tr(title), command, ui),
                         )),
                 )
@@ -2572,13 +2571,13 @@ impl ClaudeConsole {
                             "claude-open-settings",
                             tr("Agents Settings…"),
                             true,
-                            Box::new(claude::OpenSettings),
+                            Box::new(agents::OpenSettings),
                         ))
                         .child(action_button(
                             "claude-check-again",
                             tr("Check Again"),
                             false,
-                            Box::new(claude::CheckAgain),
+                            Box::new(agents::CheckAgain),
                         )),
                 ),
             CliState::SignedOut { .. } => {
@@ -2604,13 +2603,13 @@ impl ClaudeConsole {
                                 "claude-sign-in",
                                 tr("Sign In"),
                                 true,
-                                Box::new(claude::SignIn),
+                                Box::new(agents::SignIn),
                             ))
                             .child(action_button(
                                 "claude-open-settings",
                                 tr("Agents Settings…"),
                                 false,
-                                Box::new(claude::OpenSettings),
+                                Box::new(agents::OpenSettings),
                             )),
                     )
             }
@@ -2641,26 +2640,26 @@ impl ClaudeConsole {
                                 "claude-check-again",
                                 tr("Check Again"),
                                 true,
-                                Box::new(claude::CheckAgain),
+                                Box::new(agents::CheckAgain),
                             ))
                             .child(action_button(
                                 "claude-open-settings",
                                 tr("Agents Settings…"),
                                 false,
-                                Box::new(claude::OpenSettings),
+                                Box::new(agents::OpenSettings),
                             )),
                     )
             }
             CliState::NoGitBash => column
                 .child(tile(IconName::Warning, ui.warning))
                 .child(heading(tr("Claude Code needs Git for Windows").into()))
-                .child(note(claude::git_bash_note().into()))
+                .child(note(agents::git_bash_note().into()))
                 .child(
                     div().flex().gap_2().child(action_button(
                         "claude-check-again",
                         tr("Check Again"),
                         true,
-                        Box::new(claude::CheckAgain),
+                        Box::new(agents::CheckAgain),
                     )),
                 ),
             // Ready: the list draws instead.
@@ -2833,7 +2832,7 @@ fn short_when(now: i64, time: i64) -> String {
             const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
             tr(WEEKDAYS[(day + 3).rem_euclid(7) as usize]).to_string()
         }
-        _ => claude_history::when(now, time),
+        _ => history::when(now, time),
     }
 }
 
@@ -2932,7 +2931,7 @@ fn install_option(
                     ui::text_button(("claude-install", index), tr("Type in Terminal"), false, ui)
                         .on_click(move |_, window, cx| {
                             window.dispatch_action(
-                                Box::new(claude::TypeInTerminal(command.to_string())),
+                                Box::new(agents::TypeInTerminal(command.to_string())),
                                 cx,
                             )
                         }),

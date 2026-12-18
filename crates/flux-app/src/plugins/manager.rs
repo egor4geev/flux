@@ -1908,7 +1908,7 @@ impl PluginManager {
         };
         let default_agent = crate::agent_registry::default_agent_name(cx);
         let translate = move |text: &str| {
-            crate::claude_actions::substitute_agent_name(
+            crate::agents::actions::substitute_agent_name(
                 translated(&entry, text),
                 default_agent.as_deref(),
             )

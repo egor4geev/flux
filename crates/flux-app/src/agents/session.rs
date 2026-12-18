@@ -747,7 +747,7 @@ impl ClaudeSession {
         session.model.info.session_id = session.options.session_id.clone();
         if let Some(id) = session.options.session_id.as_deref()
             && let Some(title) =
-                crate::claude_history::load_session_title(session.agent_id().as_str(), id)
+                crate::agents::history::load_session_title(session.agent_id().as_str(), id)
         {
             session.titles = TitleState::with_custom(title.clone());
             session.model.info.title = Some(title);
@@ -1952,7 +1952,7 @@ impl ClaudeSession {
             }
             RenameAction::ApplyCustom { title, persist_id } => {
                 if let Some(id) = persist_id {
-                    crate::claude_history::save_session_title(
+                    crate::agents::history::save_session_title(
                         self.agent_id().as_str(),
                         &id,
                         &title,
@@ -1966,7 +1966,7 @@ impl ClaudeSession {
     fn apply_custom_title(&mut self, title: String, cx: &mut Context<Self>) {
         self.titles.set_custom(title.clone());
         if let Some(id) = self.cli_id() {
-            crate::claude_history::save_session_title(self.agent_id().as_str(), id, &title);
+            crate::agents::history::save_session_title(self.agent_id().as_str(), id, &title);
         }
         self.set_local_title(title, cx);
     }
@@ -2046,7 +2046,7 @@ impl ClaudeSession {
             SessionOrigin::User => {
                 options.report_edit_problems = claude_settings.report_problems;
                 if claude_settings.flux_tools && self.factory.capabilities().mcp_tools {
-                    let mut specs = crate::claude_tools::specs();
+                    let mut specs = crate::agents::tools::specs();
                     let taken: Vec<String> = specs.iter().map(|spec| spec.name.clone()).collect();
                     specs.extend(self.plugin_tools.refresh(&taken, cx));
                     options.mcp_tools = specs;
@@ -2266,7 +2266,7 @@ impl ClaudeSession {
                     }
                 }
                 ReadyTitleAction::PersistCustom { id, title } => {
-                    crate::claude_history::save_session_title(
+                    crate::agents::history::save_session_title(
                         self.agent_id().as_str(),
                         &id,
                         &title,

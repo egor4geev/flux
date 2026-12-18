@@ -245,7 +245,7 @@ pub fn init(cx: &mut App) {
     cx.observe_new(move |_: &mut Workspace, _, cx: &mut Context<Workspace>| {
         cx.observe(&guard, |_, _, cx| cx.notify()).detach();
         cx.subscribe(&guard, |workspace, _, event, cx| {
-            crate::region_status::on_event(workspace, event, cx)
+            crate::agents::region_status::on_event(workspace, event, cx)
         })
         .detach();
     })

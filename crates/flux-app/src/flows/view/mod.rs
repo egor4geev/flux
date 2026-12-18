@@ -58,7 +58,7 @@ use self::geometry::{
     auto_layout_flow, connect_nodes, delete_node, disconnect_edge, duplicate_node,
     flow_content_bounds, insert_node_on_edge, primary_output_port, unique_node_id,
 };
-use crate::claude::LatestLimits;
+use crate::agents::LatestLimits;
 use crate::dialog::Dialog;
 use crate::flows::service::{self, FlowsModel, LiveNodeState};
 use crate::flows::templates::{TemplateKind, create_blank_flow, create_template_flow};

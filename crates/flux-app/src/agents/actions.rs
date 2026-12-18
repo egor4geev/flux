@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use flux_agent::UserInput;
 use gpui::{Action, App, Context, Div, Entity, InteractiveElement, Window, actions};
 
-use crate::claude;
+use crate::agents;
 use crate::editor::Editor;
 use crate::editor::diagnostics::{Diagnostic, Severity};
 use crate::i18n::{tr, trf};
@@ -145,7 +145,7 @@ impl Code {
     }
 
     fn mention(&self) -> String {
-        claude::mention(&self.path, self.lines)
+        agents::mention(&self.path, self.lines)
     }
 }
 
@@ -433,7 +433,7 @@ fn send(
 }
 
 fn name_session(
-    session: &Entity<crate::claude_session::ClaudeSession>,
+    session: &Entity<crate::agents::session::ClaudeSession>,
     title: String,
     cx: &mut App,
 ) {
@@ -442,7 +442,7 @@ fn name_session(
 
 /// Whether the Claude items of the menus are offered.
 pub fn offered(cx: &App) -> bool {
-    claude::enabled(cx)
+    agents::enabled(cx)
 }
 
 /// The action of a ready request.

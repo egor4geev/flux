@@ -90,7 +90,7 @@ fn groups() -> Vec<Group> {
                 (Box::new(crate::project::file_tree::ToggleOpen), "Project"),
                 (Box::new(crate::terminal::panel::TogglePanel), "Terminal"),
                 (Box::new(crate::git::ToggleGitWindow), "Git"),
-                (Box::new(crate::claude::ToggleClaude), "Agents"),
+                (Box::new(crate::agents::ToggleClaude), "Agents"),
             ],
         },
     ]

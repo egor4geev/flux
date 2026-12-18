@@ -1138,7 +1138,7 @@ impl PluginCatalog {
                                     manager::contribution_sections(
                                         manifest,
                                         &|text| {
-                                            crate::claude_actions::substitute_agent(
+                                            crate::agents::actions::substitute_agent(
                                                 entry.translate(lang_code(), text),
                                                 cx,
                                             )

@@ -1,6 +1,6 @@
-//! Part 9.2: Claude Code — the session history and sessions after a restart (`claude_history.rs`,
+//! Part 9.2: Claude Code — the session history and sessions after a restart (`agents/history.rs`,
 //! the History button and the recent sessions of `claude_panel.rs`, `/resume` of
-//! `claude_composer.rs`).
+//! `agents/composer.rs`).
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
     // The history popup.

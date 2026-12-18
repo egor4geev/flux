@@ -456,10 +456,10 @@ impl PluginServices {
             HostCall::Claude { call, reply } => {
                 // Defer out of `PluginServices::update` so starting/resuming a session (which
                 // reads `PluginServices` while building MCP plugin tools) never double-borrows it.
-                cx.defer(move |cx| crate::claude_hub::handle(&plugin, call, reply, cx));
+                cx.defer(move |cx| crate::agents::hub::handle(&plugin, call, reply, cx));
             }
             HostCall::Agents { call, reply } => {
-                cx.defer(move |cx| crate::claude_hub::handle_agents(call, reply, cx));
+                cx.defer(move |cx| crate::agents::hub::handle_agents(call, reply, cx));
             }
             HostCall::Automation { call, reply } => {
                 cx.defer(move |cx| {

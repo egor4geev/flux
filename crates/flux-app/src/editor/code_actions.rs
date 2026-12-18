@@ -1,7 +1,7 @@
 //! ⌥↵ — Show Context Actions (part 9.2), as in JetBrains IDEs: a popup at the caret with what the
 //! language servers offer there (`textDocument/codeAction`: quick fixes of the problems first,
 //! then refactorings and source actions) and, at the bottom, Claude (Fix / Explain with Claude,
-//! [`crate::claude_actions`]). A chosen action applies its edit to the open documents and the files
+//! [`crate::agents::actions`]). A chosen action applies its edit to the open documents and the files
 //! on disk (one undo step per document) or runs its command on the server.
 //!
 //! - Every server of the document is asked (Python: pyright and ruff), with the problems under
@@ -37,6 +37,7 @@ use gpui::{
     Window, actions, div, prelude::*, px,
 };
 
+use crate::agents::actions;
 use crate::editor::Editor;
 use crate::editor::diagnostics::{Diagnostic, Severity};
 use crate::editor::navigation::canonical;
@@ -388,20 +389,18 @@ fn show(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspa
             let name = factory.descriptor().name.clone();
             if has_problems {
                 claude_rows.push(Row {
-                    title: crate::claude_actions::label_for(crate::claude_actions::Ask::Fix, &name)
-                        .into(),
+                    title: actions::label_for(actions::Ask::Fix, &name).into(),
                     group: Group::Claude,
                     disabled: None,
-                    action: RowAction::Dispatch(Box::new(crate::claude_actions::FixWithClaude)),
+                    action: RowAction::Dispatch(Box::new(actions::FixWithClaude)),
                     arrived: None,
                 });
             }
             claude_rows.push(Row {
-                title: crate::claude_actions::label_for(crate::claude_actions::Ask::Explain, &name)
-                    .into(),
+                title: actions::label_for(actions::Ask::Explain, &name).into(),
                 group: Group::Claude,
                 disabled: None,
-                action: RowAction::Dispatch(Box::new(crate::claude_actions::ExplainWithClaude)),
+                action: RowAction::Dispatch(Box::new(actions::ExplainWithClaude)),
                 arrived: None,
             });
         }
@@ -410,7 +409,7 @@ fn show(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspa
                 title: tr("Connect an agent…").into(),
                 group: Group::Claude,
                 disabled: None,
-                action: RowAction::Dispatch(Box::new(crate::claude::OpenSettings)),
+                action: RowAction::Dispatch(Box::new(crate::agents::OpenSettings)),
                 arrived: None,
             });
         }

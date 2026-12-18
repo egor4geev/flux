@@ -12,9 +12,9 @@ use gpui::{
 
 use flux_agent::{Entry, EntryId, EntryKind, PendingKind, Session, Status, ToolCall, ToolState};
 
-use crate::claude_chat::ClaudeChat;
-use crate::claude_session::ClaudeSession;
-use crate::claude_transcript::first_line;
+use crate::agents::chat::ClaudeChat;
+use crate::agents::session::ClaudeSession;
+use crate::agents::transcript::first_line;
 use crate::i18n::{tr, trf, trn};
 use crate::icons::{IconName, icon};
 use crate::motion::{Appear, TransitionExt};
@@ -733,11 +733,11 @@ impl ClaudeChat {
         cx.notify();
         cx.spawn(async move |chat, cx| {
             cx.background_executor()
-                .timer(crate::claude_transcript::REVEALED_HOLD)
+                .timer(crate::agents::transcript::REVEALED_HOLD)
                 .await;
             chat.update(cx, |_, cx| cx.notify()).ok();
             cx.background_executor()
-                .timer(crate::claude_transcript::REVEALED_FADE)
+                .timer(crate::agents::transcript::REVEALED_FADE)
                 .await;
             chat.update(cx, |chat, cx| {
                 chat.transcript.end_highlight(at);

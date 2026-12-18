@@ -57,7 +57,7 @@
 //!     the file, and next to it `<path>.regions`: the process's memory regions summed by tag (macOS),
 //!     to check the report against `footprint` and `vmmap` taken at the same moment. A line
 //!     `MEMORY-REPORT <path> <ms>` once it is written.
-//!   - `hub:<call>` — a call of Claude for remote work (API 0.6, [`crate::claude_hub`]) as a plugin
+//!   - `hub:<call>` — a call of Claude for remote work (API 0.6, [`crate::agents::hub`]) as a plugin
 //!     makes it; the reply is printed as `HUB <call> <reply>` (one that takes a while — the limits'
 //!     probe, a rollback, a new session's window — when it comes): `hub:sessions`,
 //!     `hub:transcript:<n>:<count>`, `hub:send:<n>:<text>`, `hub:answer:<n>:allow[:<choice>]`,
@@ -1677,7 +1677,7 @@ fn hub_step(step: &str, cx: &mut AsyncApp) -> Duration {
                    cx: &mut AsyncApp|
      -> Option<(String, Option<flux_plugin::claude_remote::RemoteRequest>)> {
         let replies = cx
-            .update(|cx| crate::claude_hub::scenario_call(RemoteCall::Sessions, cx))
+            .update(|cx| crate::agents::hub::scenario_call(RemoteCall::Sessions, cx))
             .ok()?;
         let Ok(RemoteReply::Sessions(sessions)) = replies.try_recv() else {
             return None;
@@ -1710,7 +1710,7 @@ fn hub_step(step: &str, cx: &mut AsyncApp) -> Duration {
     let rest = arg(2);
     if name == "action" {
         let (plugin, action) = rest.split_once('/').unwrap_or((rest, ""));
-        crate::claude_hub::run_action(plugin, id, action.to_string());
+        crate::agents::hub::run_action(plugin, id, action.to_string());
         println!("HUB {step} -> sent");
         return STEP_PAUSE;
     }
@@ -1821,7 +1821,7 @@ fn hub_step(step: &str, cx: &mut AsyncApp) -> Duration {
             return STEP_PAUSE;
         }
     };
-    let Ok(replies) = cx.update(|cx| crate::claude_hub::scenario_call(call, cx)) else {
+    let Ok(replies) = cx.update(|cx| crate::agents::hub::scenario_call(call, cx)) else {
         return STEP_PAUSE;
     };
     let step = step.to_string();

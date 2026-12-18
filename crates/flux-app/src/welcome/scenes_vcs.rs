@@ -913,7 +913,7 @@ fn chat_island(asked: f32, read: f32, edited: f32, done: f32, cx: &App) -> Div {
                 )),
         );
     // "Done", as the turn's last card: the time, Review and Rollback, the files it changed.
-    let duration = crate::claude_transcript::format_duration(Duration::from_secs(5));
+    let duration = crate::agents::transcript::format_duration(Duration::from_secs(5));
     let done_card = div()
         .ml(px(AVATAR + 7.))
         .pb(px(5.))

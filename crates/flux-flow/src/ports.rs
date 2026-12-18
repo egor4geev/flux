@@ -77,7 +77,7 @@ pub trait AgentDirectory: Send + Sync {
     fn default_agent(&self) -> Option<AgentId>;
 }
 
-/// Subscription quota snapshots (mirrors `LatestLimits` in `flux-app/src/claude.rs`).
+/// Subscription quota snapshots (mirrors `LatestLimits` in `flux-app/src/agents/store.rs`).
 pub trait LimitsProvider: Send + Sync {
     fn limits_for(&self, agent_id: &AgentId) -> Option<RateLimits>;
 
