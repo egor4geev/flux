@@ -48,6 +48,13 @@ const PATH_SAMPLE_COUNT: u32 = 4;
 const PATH_ATLAS_STEP: u32 = 256;
 /// …and shrink to what a batch needs once no batch has used more than half of them for this long.
 const PATH_ATLAS_SHRINK_AFTER: Duration = Duration::from_secs(10);
+/// Flux patch (memory, 2026-12-18): a window that has drawn no frame for this long keeps only the
+/// drawable on screen; one that has drawn only now and then (a blinking cursor) keeps two
+/// ([`MetalRenderer::release_idle_drawables`]).
+const SPARE_DRAWABLES_AFTER: Duration = Duration::from_secs(10);
+/// Flux patch (memory): frames closer than this come back to back (an animation, scrolling) and
+/// may need all of the layer's drawables.
+const BACK_TO_BACK: Duration = Duration::from_millis(100);
 
 pub type Context = Arc<Mutex<InstanceBufferPool>>;
 pub type Renderer = MetalRenderer;
@@ -140,6 +147,12 @@ pub(crate) struct MetalRenderer {
     /// layer keeps up to `maximumDrawableCount` of them —, and the frames presented.
     drawables: Vec<SeenDrawable>,
     frames_presented: u64,
+    /// Flux patch (memory): when the last frame was drawn, when the last one that came right after
+    /// another ([`BACK_TO_BACK`]) was, and the texture of the drawable drawn last — the one on
+    /// screen.
+    last_frame: Option<Instant>,
+    last_back_to_back: Option<Instant>,
+    last_drawable: usize,
 }
 
 /// Flux patch (memory report): a drawable of the layer, told apart by its texture (the layer
@@ -339,6 +352,9 @@ impl MetalRenderer {
             path_sample_count: PATH_SAMPLE_COUNT,
             drawables: Vec::new(),
             frames_presented: 0,
+            last_frame: None,
+            last_back_to_back: None,
+            last_drawable: 0,
         }
     }
 
@@ -402,6 +418,15 @@ impl MetalRenderer {
             return;
         };
         self.note_drawable(drawable.texture());
+        let now = Instant::now();
+        if self
+            .last_frame
+            .is_some_and(|last| now.duration_since(last) < BACK_TO_BACK)
+        {
+            self.last_back_to_back = Some(now);
+        }
+        self.last_frame = Some(now);
+        self.last_drawable = drawable.texture().as_ptr() as usize;
 
         loop {
             let mut instance_buffer = self.instance_buffer_pool.lock().acquire(&self.device);
@@ -496,6 +521,57 @@ impl MetalRenderer {
             frames_presented: self.frames_presented,
             device_allocated: Some(self.device.current_allocated_size()),
         }
+    }
+
+    /// Flux patch (memory, 2026-12-18): lets the drawables go that the window doesn't need now —
+    /// called on every tick of the display link. The layer keeps up to `maximumDrawableCount` (3)
+    /// drawables the size of the window — 33 MB each for a 1800×1130 window at 2× — however
+    /// rarely the window draws: after [`SPARE_DRAWABLES_AFTER`] without frames only the one on
+    /// screen is needed, and with frames only now and then (a blinking cursor) two. The layer makes
+    /// more again as frames come back to back.
+    pub fn release_idle_drawables(&mut self) {
+        let quiet = |at: Option<Instant>| at.is_none_or(|at| at.elapsed() >= SPARE_DRAWABLES_AFTER);
+        let needed = if quiet(self.last_frame) {
+            1
+        } else if quiet(self.last_back_to_back) {
+            2
+        } else {
+            return;
+        };
+        if self.drawables.len() > needed {
+            self.release_spare_drawables();
+        }
+    }
+
+    /// Flux patch (memory, 2026-12-18): lets go of the drawables the layer keeps for the next
+    /// frames — all but the one on screen, which the window server holds, so the window goes on
+    /// showing it. A hidden window (minimized, on another desktop, covered) calls this as it hides.
+    /// A change of `drawableSize` is what makes a layer drop its free drawables, at once — a smaller
+    /// `maximumDrawableCount` doesn't (`perf/memory-2026-12-17/drawables-2026-12-18`) —, so the
+    /// size goes away and straight back; the next frame makes a drawable of the same size.
+    pub fn release_spare_drawables(&mut self) {
+        if self.drawables.len() <= 1 {
+            return;
+        }
+        let size = self.layer.drawable_size();
+        let size = NSSize {
+            width: size.width,
+            height: size.height,
+        };
+        unsafe {
+            let _: () = msg_send![
+                self.layer(),
+                setDrawableSize: NSSize { width: 1., height: 1. }
+            ];
+            let _: () = msg_send![self.layer(), setDrawableSize: size];
+        }
+        let shown = self.last_drawable;
+        let before = self.drawables.len();
+        self.drawables.retain(|seen| seen.texture == shown);
+        log::debug!(
+            "released {} spare drawables",
+            before - self.drawables.len()
+        );
     }
 
     /// Flux patch (memory report): counts a drawable the layer gave, once.

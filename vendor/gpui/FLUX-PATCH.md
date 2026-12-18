@@ -422,6 +422,23 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
     none.
   - Tests: `asset_cache::image_asset_tests` (`cargo test --lib --features
     test-support,runtime_shaders image_asset` from `vendor/gpui`).
+- **Spare drawables** (2026-12-18, release 0.9.0 — memory, `src/platform/mac/metal_renderer.rs`,
+  `src/platform/mac/window.rs`): a window's `CAMetalLayer` keeps up to 3 drawables the size of the
+  window — 33 MB each for a 1800×1130 window at 2×, ~98 MB — for as long as it lives, however
+  rarely it draws.
+  - `MetalRenderer::release_spare_drawables` lets go of all but the drawable on screen (the window
+    server holds that one, and the window goes on showing it): it changes `drawableSize` to 1×1 and
+    straight back, which makes the layer drop its free drawables at once; a smaller
+    `maximumDrawableCount` doesn't (measured: `perf/memory-2026-12-17/drawables-2026-12-18`,
+    `pool-test.swift`, `window-test.swift`). The next frame makes a drawable of the same size.
+  - `release_idle_drawables`, on every tick of the display link (`step`): after 10 s without a
+    frame the window keeps one drawable; with frames only now and then — none closer than 100 ms
+    to the one before, like a blinking cursor's — two. A hidden window (minimized, on another
+    desktop, covered: `windowDidChangeOcclusionState`) lets its spare ones go as it hides.
+  - Flux's memory report counts the drawables the renderer drew into: the released ones leave the
+    list. `FLUX_LOG=gpui::platform::mac::metal_renderer=debug`: a line for each release.
+  - Instead of 2 drawables for good (≈ −33 MB, but a frame waits for the one on screen at 120 Hz,
+    and `nextDrawable` waits without a timeout).
 
 ## Moving to a newer gpui
 

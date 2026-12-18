@@ -2576,7 +2576,7 @@ diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
  
 diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer.rs
 --- a/src/platform/mac/metal_renderer.rs	2026-12-17 23:21:20
-+++ b/src/platform/mac/metal_renderer.rs	2026-12-17 23:30:45
++++ b/src/platform/mac/metal_renderer.rs	2026-12-18 10:15:12
 @@ -1,8 +1,9 @@
  use super::metal_atlas::MetalAtlas;
  use crate::{
@@ -2612,7 +2612,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  
  // Exported to metal
  pub(crate) type PointF = crate::Point<f32>;
-@@ -37,6 +44,10 @@
+@@ -37,6 +44,17 @@
  // Use 4x MSAA, all devices support it.
  // https://developer.apple.com/documentation/metal/mtldevice/1433355-supportstexturesamplecount
  const PATH_SAMPLE_COUNT: u32 = 4;
@@ -2620,10 +2620,17 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +const PATH_ATLAS_STEP: u32 = 256;
 +/// …and shrink to what a batch needs once no batch has used more than half of them for this long.
 +const PATH_ATLAS_SHRINK_AFTER: Duration = Duration::from_secs(10);
++/// Flux patch (memory, 2026-12-18): a window that has drawn no frame for this long keeps only the
++/// drawable on screen; one that has drawn only now and then (a blinking cursor) keeps two
++/// ([`MetalRenderer::release_idle_drawables`]).
++const SPARE_DRAWABLES_AFTER: Duration = Duration::from_secs(10);
++/// Flux patch (memory): frames closer than this come back to back (an animation, scrolling) and
++/// may need all of the layer's drawables.
++const BACK_TO_BACK: Duration = Duration::from_millis(100);
  
  pub type Context = Arc<Mutex<InstanceBufferPool>>;
  pub type Renderer = MetalRenderer;
-@@ -54,6 +65,8 @@
+@@ -54,6 +72,8 @@
  pub(crate) struct InstanceBufferPool {
      buffer_size: usize,
      buffers: Vec<metal::Buffer>,
@@ -2632,7 +2639,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  }
  
  impl Default for InstanceBufferPool {
-@@ -61,6 +74,7 @@
+@@ -61,6 +81,7 @@
          Self {
              buffer_size: 2 * 1024 * 1024,
              buffers: Vec::new(),
@@ -2640,7 +2647,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          }
      }
  }
-@@ -72,12 +86,14 @@
+@@ -72,12 +93,14 @@
  
  impl InstanceBufferPool {
      pub(crate) fn reset(&mut self, buffer_size: usize) {
@@ -2655,7 +2662,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
              device.new_buffer(
                  self.buffer_size as u64,
                  MTLResourceOptions::StorageModeManaged,
-@@ -92,6 +108,8 @@
+@@ -92,6 +115,8 @@
      pub(crate) fn release(&mut self, buffer: InstanceBuffer) {
          if buffer.size == self.buffer_size {
              self.buffers.push(buffer.metal_buffer)
@@ -2664,7 +2671,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          }
      }
  }
-@@ -114,11 +132,50 @@
+@@ -114,11 +139,56 @@
      instance_buffer_pool: Arc<Mutex<InstanceBufferPool>>,
      sprite_atlas: Arc<MetalAtlas>,
      core_video_texture_cache: core_video::metal_texture_cache::CVMetalTextureCache,
@@ -2678,6 +2685,12 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +    /// layer keeps up to `maximumDrawableCount` of them —, and the frames presented.
 +    drawables: Vec<SeenDrawable>,
 +    frames_presented: u64,
++    /// Flux patch (memory): when the last frame was drawn, when the last one that came right after
++    /// another ([`BACK_TO_BACK`]) was, and the texture of the drawable drawn last — the one on
++    /// screen.
++    last_frame: Option<Instant>,
++    last_back_to_back: Option<Instant>,
++    last_drawable: usize,
  }
  
 +/// Flux patch (memory report): a drawable of the layer, told apart by its texture (the layer
@@ -2717,7 +2730,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  #[repr(C)]
  pub struct PathRasterizationVertex {
      pub xy_position: Point<ScaledPixels>,
-@@ -250,6 +307,13 @@
+@@ -250,6 +320,13 @@
          );
  
          let command_queue = device.new_command_queue();
@@ -2731,7 +2744,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          let sprite_atlas = Arc::new(MetalAtlas::new(device.clone()));
          let core_video_texture_cache =
              CVMetalTextureCache::new(None, device.clone(), None).unwrap();
-@@ -271,9 +335,10 @@
+@@ -271,9 +348,13 @@
              instance_buffer_pool,
              sprite_atlas,
              core_video_texture_cache,
@@ -2741,10 +2754,13 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
              path_sample_count: PATH_SAMPLE_COUNT,
 +            drawables: Vec::new(),
 +            frames_presented: 0,
++            last_frame: None,
++            last_back_to_back: None,
++            last_drawable: 0,
          }
      }
  
-@@ -306,42 +371,12 @@
+@@ -306,42 +387,12 @@
                  setDrawableSize: size
              ];
          }
@@ -2791,11 +2807,20 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
      pub fn update_transparency(&self, _transparent: bool) {
          // todo(mac)?
      }
-@@ -366,21 +401,31 @@
+@@ -366,21 +417,40 @@
              );
              return;
          };
 +        self.note_drawable(drawable.texture());
++        let now = Instant::now();
++        if self
++            .last_frame
++            .is_some_and(|last| now.duration_since(last) < BACK_TO_BACK)
++        {
++            self.last_back_to_back = Some(now);
++        }
++        self.last_frame = Some(now);
++        self.last_drawable = drawable.texture().as_ptr() as usize;
  
          loop {
              let mut instance_buffer = self.instance_buffer_pool.lock().acquire(&self.device);
@@ -2825,7 +2850,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                      });
                      let block = block.copy();
                      command_buffer.add_completed_handler(&block);
-@@ -393,6 +438,7 @@
+@@ -393,6 +463,7 @@
                          command_buffer.present_drawable(drawable);
                          command_buffer.commit();
                      }
@@ -2833,7 +2858,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                      return;
                  }
                  Err(err) => {
-@@ -401,6 +447,8 @@
+@@ -401,6 +472,8 @@
                          err
                      );
                      let mut instance_buffer_pool = self.instance_buffer_pool.lock();
@@ -2842,10 +2867,15 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                      let buffer_size = instance_buffer_pool.buffer_size;
                      if buffer_size >= 256 * 1024 * 1024 {
                          log::error!("instance buffer size grew too large: {}", buffer_size);
-@@ -416,11 +464,134 @@
-         }
-     }
- 
+@@ -411,16 +484,190 @@
+                         "increased instance buffer size to {}",
+                         instance_buffer_pool.buffer_size
+                     );
++                }
++            }
++        }
++    }
++
 +    /// Flux patch (memory report): the window's frames, path textures and atlases, the instance
 +    /// buffers every window shares, and what Metal has allocated for the whole process.
 +    pub fn graphics_memory(&self) -> GraphicsMemory {
@@ -2878,6 +2908,57 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +            frames_presented: self.frames_presented,
 +            device_allocated: Some(self.device.current_allocated_size()),
 +        }
++    }
++
++    /// Flux patch (memory, 2026-12-18): lets the drawables go that the window doesn't need now —
++    /// called on every tick of the display link. The layer keeps up to `maximumDrawableCount` (3)
++    /// drawables the size of the window — 33 MB each for a 1800×1130 window at 2× — however
++    /// rarely the window draws: after [`SPARE_DRAWABLES_AFTER`] without frames only the one on
++    /// screen is needed, and with frames only now and then (a blinking cursor) two. The layer makes
++    /// more again as frames come back to back.
++    pub fn release_idle_drawables(&mut self) {
++        let quiet = |at: Option<Instant>| at.is_none_or(|at| at.elapsed() >= SPARE_DRAWABLES_AFTER);
++        let needed = if quiet(self.last_frame) {
++            1
++        } else if quiet(self.last_back_to_back) {
++            2
++        } else {
++            return;
++        };
++        if self.drawables.len() > needed {
++            self.release_spare_drawables();
++        }
++    }
++
++    /// Flux patch (memory, 2026-12-18): lets go of the drawables the layer keeps for the next
++    /// frames — all but the one on screen, which the window server holds, so the window goes on
++    /// showing it. A hidden window (minimized, on another desktop, covered) calls this as it hides.
++    /// A change of `drawableSize` is what makes a layer drop its free drawables, at once — a smaller
++    /// `maximumDrawableCount` doesn't (`perf/memory-2026-12-17/drawables-2026-12-18`) —, so the
++    /// size goes away and straight back; the next frame makes a drawable of the same size.
++    pub fn release_spare_drawables(&mut self) {
++        if self.drawables.len() <= 1 {
++            return;
++        }
++        let size = self.layer.drawable_size();
++        let size = NSSize {
++            width: size.width,
++            height: size.height,
++        };
++        unsafe {
++            let _: () = msg_send![
++                self.layer(),
++                setDrawableSize: NSSize { width: 1., height: 1. }
++            ];
++            let _: () = msg_send![self.layer(), setDrawableSize: size];
++        }
++        let shown = self.last_drawable;
++        let before = self.drawables.len();
++        self.drawables.retain(|seen| seen.texture == shown);
++        log::debug!(
++            "released {} spare drawables",
++            before - self.drawables.len()
++        );
 +    }
 +
 +    /// Flux patch (memory report): counts a drawable the layer gave, once.
@@ -2940,7 +3021,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +                    command_buffer.wait_until_completed();
 +                    self.instance_buffer_pool.lock().release(instance_buffer);
 +                    break;
-+                }
+                 }
 +                Err(err) => {
 +                    log::error!("failed to render offscreen: {err}");
 +                    let mut instance_buffer_pool = self.instance_buffer_pool.lock();
@@ -2951,8 +3032,8 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +                    }
 +                    instance_buffer_pool.reset(buffer_size * 2);
 +                }
-+            }
-+        }
+             }
+         }
 +        let mut bytes = vec![0u8; (width * height * 4) as usize];
 +        texture.get_bytes(
 +            bytes.as_mut_ptr() as *mut c_void,
@@ -2965,8 +3046,8 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +            pixel.swap(0, 2);
 +        }
 +        image::RgbaImage::from_raw(width as u32, height as u32, bytes)
-+    }
-+
+     }
+ 
 +    /// Flux patch: draws into `target` — the layer's drawable, or an offscreen texture
 +    /// ([`Self::render_to_image`]).
      fn draw_primitives(
@@ -2978,7 +3059,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          viewport_size: Size<DevicePixels>,
      ) -> Result<metal::CommandBuffer> {
          let command_queue = self.command_queue.clone();
-@@ -430,7 +601,7 @@
+@@ -430,7 +677,7 @@
  
          let mut command_encoder = new_command_encoder(
              command_buffer,
@@ -2987,7 +3068,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
              viewport_size,
              |color_attachment| {
                  color_attachment.set_load_action(metal::MTLLoadAction::Clear);
-@@ -457,7 +628,7 @@
+@@ -457,7 +704,7 @@
                  PrimitiveBatch::Paths(paths) => {
                      command_encoder.end_encoding();
  
@@ -2996,7 +3077,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                          paths,
                          instance_buffer,
                          &mut instance_offset,
-@@ -467,23 +638,24 @@
+@@ -467,23 +714,24 @@
  
                      command_encoder = new_command_encoder(
                          command_buffer,
@@ -3027,7 +3108,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                      }
                  }
                  PrimitiveBatch::Underlines(underlines) => self.draw_underlines(
-@@ -548,19 +720,27 @@
+@@ -548,19 +796,27 @@
      }
  
      fn draw_paths_to_intermediate(
@@ -3062,7 +3143,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  
          let render_pass_descriptor = metal::RenderPassDescriptor::new();
          let color_attachment = render_pass_descriptor
-@@ -570,7 +750,7 @@
+@@ -570,7 +826,7 @@
          color_attachment.set_load_action(metal::MTLLoadAction::Clear);
          color_attachment.set_clear_color(metal::MTLClearColor::new(0., 0., 0., 0.));
  
@@ -3071,7 +3152,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
              color_attachment.set_texture(Some(msaa_texture));
              color_attachment.set_resolve_texture(Some(intermediate_texture));
              color_attachment.set_store_action(metal::MTLStoreAction::MultisampleResolve);
-@@ -596,7 +776,7 @@
+@@ -596,7 +852,7 @@
          let next_offset = *instance_offset + vertices_bytes_len;
          if next_offset > instance_buffer.size {
              command_encoder.end_encoding();
@@ -3080,7 +3161,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          }
          command_encoder.set_vertex_buffer(
              PathRasterizationInputIndex::Vertices as u64,
-@@ -604,10 +784,20 @@
+@@ -604,10 +860,20 @@
              *instance_offset as u64,
          );
          command_encoder.set_vertex_bytes(
@@ -3104,7 +3185,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          command_encoder.set_fragment_buffer(
              PathRasterizationInputIndex::Vertices as u64,
              Some(&instance_buffer.metal_buffer),
-@@ -630,7 +820,7 @@
+@@ -630,7 +896,7 @@
          *instance_offset = next_offset;
  
          command_encoder.end_encoding();
@@ -3113,7 +3194,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
      }
  
      fn draw_shadows(
-@@ -758,6 +948,7 @@
+@@ -758,6 +1024,7 @@
      fn draw_paths_from_intermediate(
          &self,
          paths: &[Path<ScaledPixels>],
@@ -3121,7 +3202,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          instance_buffer: &mut InstanceBuffer,
          instance_offset: &mut usize,
          viewport_size: Size<DevicePixels>,
-@@ -767,9 +958,11 @@
+@@ -767,9 +1034,11 @@
              return true;
          };
  
@@ -3134,10 +3215,12 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  
          command_encoder.set_render_pipeline_state(&self.path_sprites_pipeline_state);
          command_encoder.set_vertex_buffer(
-@@ -783,6 +976,17 @@
+@@ -781,6 +1050,17 @@
+             SpriteInputIndex::ViewportSize as u64,
+             mem::size_of_val(&viewport_size) as u64,
              &viewport_size as *const Size<DevicePixels> as *const _,
-         );
- 
++        );
++
 +        command_encoder.set_vertex_bytes(
 +            SpriteInputIndex::AtlasTextureSize as u64,
 +            mem::size_of_val(&atlas_size) as u64,
@@ -3147,12 +3230,10 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +            SpriteInputIndex::AtlasOrigin as u64,
 +            mem::size_of_val(&atlas_origin) as u64,
 +            &atlas_origin as *const PointF as *const _,
-+        );
-+
+         );
+ 
          command_encoder.set_fragment_texture(
-             SpriteInputIndex::AtlasTexture as u64,
-             Some(intermediate_texture),
-@@ -1111,7 +1315,7 @@
+@@ -1111,7 +1391,7 @@
                  .unwrap();
  
              align_offset(instance_offset);
@@ -3161,7 +3242,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
              if next_offset > instance_buffer.size {
                  return false;
              }
-@@ -1121,6 +1325,12 @@
+@@ -1121,6 +1401,12 @@
                  Some(&instance_buffer.metal_buffer),
                  *instance_offset as u64,
              );
@@ -3174,7 +3255,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
              command_encoder.set_vertex_bytes(
                  SurfaceInputIndex::TextureSize as u64,
                  mem::size_of_val(&texture_size) as u64,
-@@ -1145,6 +1355,8 @@
+@@ -1145,6 +1431,8 @@
                      SurfaceBounds {
                          bounds: surface.bounds,
                          content_mask: surface.content_mask.clone(),
@@ -3183,10 +3264,13 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                      },
                  );
              }
-@@ -1156,9 +1368,149 @@
-     }
- }
- 
+@@ -1153,12 +1441,152 @@
+             *instance_offset = next_offset;
+         }
+         true
++    }
++}
++
 +/// Flux patch (memory report): a texture's size and what Metal allocated for it.
 +fn texture_memory(purpose: GraphicsPurpose, texture: &metal::TextureRef) -> GraphicsTexture {
 +    GraphicsTexture {
@@ -3248,9 +3332,9 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +            viewport_size.height.0,
 +            self.memoryless_msaa
 +        );
-+    }
-+}
-+
+     }
+ }
+ 
 +/// Flux patch (memory): the size to remake the [`PathAtlas`] at for a batch covering `needed`
 +/// device pixels, or `None` to keep the `current` textures. They grow to fit the batch — and what
 +/// they fit already, so that alternately wide and tall batches don't remake them every frame — and
@@ -3334,7 +3418,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
      viewport_size: Size<DevicePixels>,
      configure_color_attachment: impl Fn(&RenderPassColorAttachmentDescriptorRef),
  ) -> &'a metal::RenderCommandEncoderRef {
-@@ -1167,7 +1519,7 @@
+@@ -1167,7 +1595,7 @@
          .color_attachments()
          .object_at(0)
          .unwrap();
@@ -3343,7 +3427,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
      color_attachment.set_store_action(metal::MTLStoreAction::Store);
      configure_color_attachment(color_attachment);
  
-@@ -1323,6 +1675,8 @@
+@@ -1323,6 +1751,8 @@
      ViewportSize = 2,
      AtlasTextureSize = 3,
      AtlasTexture = 4,
@@ -3352,7 +3436,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  }
  
  #[repr(C)]
-@@ -1338,7 +1692,10 @@
+@@ -1338,7 +1768,10 @@
  #[repr(C)]
  enum PathRasterizationInputIndex {
      Vertices = 0,
@@ -3364,7 +3448,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  }
  
  #[derive(Clone, Debug, Eq, PartialEq)]
-@@ -1347,9 +1704,202 @@
+@@ -1347,9 +1780,202 @@
      pub bounds: Bounds<ScaledPixels>,
  }
  
@@ -3377,7 +3461,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +    /// Flux patch (FluxGram part 4): rounded corners and opacity.
 +    pub corner_radii: Corners<ScaledPixels>,
 +    pub opacity: f32,
-+}
+ }
 +
 +/// Flux patch (memory): run from `vendor/gpui` with `cargo test --lib --features
 +/// test-support,runtime_shaders path_atlas` — gpui isn't a member of Flux's workspace.
@@ -3567,7 +3651,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +        assert_eq!(memory.bytes(Some(GraphicsPurpose::Frame)), 20);
 +        assert_eq!(memory.bytes(Some(GraphicsPurpose::PathAtlas)), 0);
 +    }
- }
++}
 diff -ruN a/src/platform/mac/platform.rs b/src/platform/mac/platform.rs
 --- a/src/platform/mac/platform.rs	2026-10-30 13:10:46
 +++ b/src/platform/mac/platform.rs	2026-10-30 13:10:46
@@ -4120,7 +4204,7 @@ diff -ruN a/src/platform/mac/shaders.metal b/src/platform/mac/shaders.metal
  float4 hsla_to_rgba(Hsla hsla) {
 diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
 --- a/src/platform/mac/window.rs	2026-12-17 23:21:20
-+++ b/src/platform/mac/window.rs	2026-12-17 23:21:20
++++ b/src/platform/mac/window.rs	2026-12-18 10:15:12
 @@ -169,7 +169,12 @@
                      sel!(swipeWithEvent:),
                      handle_view_event as extern "C" fn(&Object, Sel, id),
@@ -4232,12 +4316,21 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
                  drop(lock);
                  unsafe {
                      let input_context: id = msg_send![this, inputContext];
-@@ -1955,6 +2006,15 @@
- 
- pub(crate) fn is_macos_version_at_least(version: NSOperatingSystemVersion) -> bool {
+@@ -1917,6 +1968,10 @@
+             lock.start_display_link();
+         } else {
+             lock.stop_display_link();
++            // Flux patch (memory): a hidden window draws nothing; the drawables for its next
++            // frames go (`MetalRenderer::release_spare_drawables`).
++            #[cfg(not(feature = "macos-blade"))]
++            lock.renderer.release_spare_drawables();
+         }
+     }
+ }
+@@ -1957,6 +2012,15 @@
      unsafe { NSProcessInfo::processInfo(nil).isOperatingSystemAtLeastVersion(version) }
-+}
-+
+ }
+ 
 +/// Flux patch (title bar double click): since macOS 27 the window frame's click recognizers act on
 +/// a double click in the system title bar strip by the system setting — zoom, fill, minimize or
 +/// nothing — even over the content view, which still gets both clicks, the release after AppKit
@@ -4245,9 +4338,25 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
 +/// the view gets the click.
 +fn appkit_handles_titlebar_double_click() -> bool {
 +    is_macos_version_at_least(NSOperatingSystemVersion::new(27, 0, 0))
++}
++
+ extern "C" fn window_did_move(this: &Object, _: Sel, _: id) {
+     let window_state = unsafe { get_window_state(this) };
+     let mut lock = window_state.as_ref().lock();
+@@ -2159,7 +2223,12 @@
+     if let Some(mut callback) = lock.request_frame_callback.take() {
+         drop(lock);
+         callback(Default::default());
+-        window_state.lock().request_frame_callback = Some(callback);
++        let mut lock = window_state.lock();
++        lock.request_frame_callback = Some(callback);
++        // Flux patch (memory): a window drawing no frames, or only now and then, lets the
++        // drawables it doesn't need go (`MetalRenderer::release_idle_drawables`).
++        #[cfg(not(feature = "macos-blade"))]
++        lock.renderer.release_idle_drawables();
+     }
  }
  
- extern "C" fn window_did_move(this: &Object, _: Sel, _: id) {
 diff -ruN a/src/platform/windows/clipboard.rs b/src/platform/windows/clipboard.rs
 --- a/src/platform/windows/clipboard.rs	2026-10-30 13:10:46
 +++ b/src/platform/windows/clipboard.rs	2026-10-30 13:10:46
