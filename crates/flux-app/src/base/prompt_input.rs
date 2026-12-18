@@ -1,7 +1,7 @@
 //! A multi-line text field that wraps long lines and grows with its text up to a number of rows,
 //! then scrolls: the Claude message. Text, selection and undo come from `flux_core::Document`;
 //! movements and edits are the core's, as in the editor and the single-line field
-//! ([`crate::input::TextInput`]); IME through `EntityInputHandler`.
+//! ([`crate::base::input::TextInput`]); IME through `EntityInputHandler`.
 //!
 //! The field doesn't handle ↵: it bubbles up to the parent (the composer sends). ⇧↵ and ⌥↵ start a
 //! new line. ↑ and ↓ move between the rows as they are drawn (a wrapped line has several). While
@@ -38,8 +38,8 @@ use gpui::{
 
 use std::rc::Rc;
 
-use crate::motion;
-use crate::theme::{self, Theme, UiColors};
+use crate::base::motion;
+use crate::base::theme::{self, Theme, UiColors};
 
 mod conceal;
 
@@ -102,7 +102,7 @@ const CONTEXT: &str = "PromptInput";
 
 pub fn init(cx: &mut App) {
     let context = Some(CONTEXT);
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("left", MoveLeft, context),
@@ -146,7 +146,7 @@ pub fn init(cx: &mut App) {
     );
     // After the field's own keys: with a list open, these win over ↑ ↓ above.
     let menu = Some("PromptInput && showing_menu");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("down", MenuNext, menu),

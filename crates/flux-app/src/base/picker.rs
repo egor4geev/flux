@@ -8,7 +8,7 @@
 //! group's heading), drop the query field (a short menu: ↑↓ ↵ Esc), say it is still looking (a
 //! pulsing dot), set its width and row height, hide the footer, wait unseen for its place.
 //!
-//! Motion (`crate::motion`): the list's height glides when its items change on their own — a
+//! Motion (`crate::base::motion`): the list's height glides when its items change on their own — a
 //! project still being walked, a plugin's new items, loading → loaded; what the typing changes
 //! comes at once.
 
@@ -22,12 +22,12 @@ use gpui::{
     prelude::*, px, uniform_list,
 };
 
+use crate::base::icons::{IconName, icon};
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::motion::{self, TransitionExt as _};
+use crate::base::theme::{self, Theme};
+use crate::base::ui::{self, RADIUS_MD};
 use crate::i18n::tr;
-use crate::icons::{IconName, icon};
-use crate::input::{InputEvent, TextInput};
-use crate::motion::{self, TransitionExt as _};
-use crate::theme::{self, Theme};
-use crate::ui::{self, RADIUS_MD};
 
 /// Height of a list row.
 pub const ROW_HEIGHT: f32 = 34.;
@@ -62,7 +62,7 @@ actions!(
 
 pub fn init(cx: &mut App) {
     let context = Some("Picker");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("down", SelectNext, context),
@@ -488,7 +488,7 @@ impl<D: PickerDelegate> Render for Picker<D> {
             .then(|| self.delegate.render_footer(window, cx))
             .flatten();
         let delete_label = self.delegate.delete_label();
-        let delete_keys = crate::keymap::shortcut("picker::DeleteSelected", "cmd-backspace");
+        let delete_keys = crate::base::keymap::shortcut("picker::DeleteSelected", "cmd-backspace");
         let header = searchable.then(|| {
             div()
                 .flex_none()

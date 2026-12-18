@@ -51,13 +51,13 @@ use gpui::{
     uniform_list,
 };
 
+use crate::base::markdown::{self, Block};
+use crate::base::motion::{self, Appear, Leaving};
+use crate::base::picker::byte_ranges;
+use crate::base::popup::{self, Anchor, POPUP_GAP, Side, WINDOW_MARGIN};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, RADIUS_SM, RADIUS_XS};
 use crate::editor::Editor;
-use crate::markdown::{self, Block};
-use crate::motion::{self, Appear, Leaving};
-use crate::picker::byte_ranges;
-use crate::popup::{self, Anchor, POPUP_GAP, Side, WINDOW_MARGIN};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, RADIUS_SM, RADIUS_XS};
 
 /// Height of a menu row.
 const ROW_HEIGHT: f32 = 26.;
@@ -96,7 +96,7 @@ actions!(
 const MENU_CONTEXT: &str = "Editor && showing_completions";
 
 pub fn init(cx: &mut App) {
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("ctrl-space", ShowCompletions, Some("Editor")),

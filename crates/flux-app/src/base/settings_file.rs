@@ -15,10 +15,10 @@ use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui::{App, Context, Global, Task, Window, actions};
 
+use crate::base::notification_center::NotificationGroup;
+use crate::base::notifications::Notification;
+use crate::base::settings::{self, FileError, Reload, Settings};
 use crate::i18n::{tr, trf};
-use crate::notification_center::NotificationGroup;
-use crate::notifications::Notification;
-use crate::settings::{self, FileError, Reload, Settings};
 use crate::workspace::{Location, Workspace};
 
 actions!(
@@ -152,28 +152,28 @@ fn apply(old: &Settings, cx: &mut App) {
         || before.dark_theme != now.dark_theme
         || before.ui_style != now.ui_style
     {
-        crate::theme::apply(cx);
+        crate::base::theme::apply(cx);
     }
     if before.ui_style != now.ui_style {
         for window in cx.windows() {
             window
                 .update(cx, |_, window, cx| {
-                    crate::ui::apply_window_style(window, cx)
+                    crate::base::ui::apply_window_style(window, cx)
                 })
                 .ok();
         }
     }
     if before.icon_theme != now.icon_theme {
-        crate::icon_themes::apply(cx);
+        crate::base::icon_themes::apply(cx);
     }
     if (before.ui_scale - now.ui_scale).abs() > f32::EPSILON {
-        crate::ui_scale::set(now.ui_scale, cx);
+        crate::base::ui_scale::set(now.ui_scale, cx);
     }
     if before.language != now.language {
         crate::frame::appearance_settings::apply_language(cx);
     }
     if before.animations != now.animations {
-        crate::motion::apply(cx);
+        crate::base::motion::apply(cx);
     }
     cx.refresh_windows();
 }

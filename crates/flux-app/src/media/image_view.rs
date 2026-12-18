@@ -26,11 +26,11 @@ use gpui::{
 };
 use resvg::{tiny_skia, usvg};
 
+use crate::base::icons::IconName;
+use crate::base::motion;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::i18n::{tr, trf};
-use crate::icons::IconName;
-use crate::motion;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 
 pub const CONTEXT: &str = "ImageView";
 
@@ -85,7 +85,7 @@ pub mod scenario {
 }
 
 pub fn init(cx: &mut App) {
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("cmd-=", ZoomIn, Some(CONTEXT)),

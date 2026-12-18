@@ -21,12 +21,12 @@ use gpui::{
 
 use super::WelcomeGuide;
 use super::claude::front_workspace;
+use crate::base::icons::{self, IconName, icon};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, RADIUS_MD};
 use crate::frame::start_screen::{display_name, shorten_path};
 use crate::i18n::{tr, trf};
-use crate::icons::{self, IconName, icon};
 use crate::project::popup::{branch_label, head_branch, project_tile};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, RADIUS_MD};
 use crate::workspace::{self, tilde};
 use crate::{project::recent, search::command_palette};
 

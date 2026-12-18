@@ -14,7 +14,7 @@
 //! is drawn by the same view, so the focus (and the owner's focus-out handling) stays with the
 //! menu.
 //!
-//! Motion (`crate::motion`): the menu grows out of its click — the point itself, wherever the
+//! Motion (`crate::base::motion`): the menu grows out of its click — the point itself, wherever the
 //! window's edges pushed the menu — and a submenu out of its item's edge. A submenu is laid out
 //! unseen the frame it opens, so its side is chosen by its real width and it grows right where it
 //! stays; when it closes, it fades out toward that edge, taking no input. An owner that draws
@@ -34,11 +34,11 @@ use gpui::{
     canvas, deferred, div, point, prelude::*, px,
 };
 
-use crate::icons::{IconName, icon};
-use crate::motion::{self, Appear, Leaving};
-use crate::popup;
-use crate::theme::Theme;
-use crate::ui::{self, RADIUS_SM};
+use crate::base::icons::{IconName, icon};
+use crate::base::motion::{self, Appear, Leaving};
+use crate::base::popup;
+use crate::base::theme::Theme;
+use crate::base::ui::{self, RADIUS_SM};
 
 pub const MENU_MIN_WIDTH: f32 = 240.;
 const ITEM_HEIGHT: f32 = 28.;
@@ -68,7 +68,7 @@ actions!(
 
 pub fn init(cx: &mut App) {
     let context = Some("ContextMenu");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("down", SelectNext, context),
@@ -638,7 +638,7 @@ impl ContextMenu {
                         })
                         .when(checked.is_none() && glyph.is_some(), |slot| {
                             let (name, color) = glyph.unwrap();
-                            slot.child(crate::icons::glyph(name, color, 13.))
+                            slot.child(crate::base::icons::glyph(name, color, 13.))
                         }),
                 )
                 .child(label.clone())
@@ -648,7 +648,7 @@ impl ContextMenu {
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(crate::icons::glyph(name, color, 13.))
+                .child(crate::base::icons::glyph(name, color, 13.))
                 .child(label.clone())
                 .into_any_element()
         } else {
@@ -1118,7 +1118,7 @@ impl Render for ContextMenu {
                                     div()
                                         .flex_none()
                                         .w(px(14.))
-                                        .child(crate::icons::glyph(name, color, 13.)),
+                                        .child(crate::base::icons::glyph(name, color, 13.)),
                                 )
                                 .child(label.clone())
                                 .into_any_element(),
@@ -1133,7 +1133,7 @@ impl Render for ContextMenu {
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .child(crate::icons::glyph(name, color, 13.))
+                                .child(crate::base::icons::glyph(name, color, 13.))
                                 .child(label.clone())
                                 .into_any_element(),
                             (false, None) => label.clone().into_any_element(),

@@ -76,7 +76,7 @@ impl BuilderChat {
             let s = session.read(cx);
             (
                 Arc::clone(s.factory()),
-                crate::agent_registry::agent_settings(s.agent_id().as_str(), cx),
+                crate::base::agent_registry::agent_settings(s.agent_id().as_str(), cx),
                 s.model().info.cwd.clone(),
                 s.cli_id().map(str::to_string),
             )
@@ -94,7 +94,7 @@ impl BuilderChat {
 /// The builder's effort: «High» — enough for a workflow, minutes faster than «Max» — unless the
 /// model has no effort levels.
 fn builder_effort(agent_id: &str, model: Option<&str>, cx: &App) -> Option<String> {
-    let config = crate::settings::agent_config(agent_id, cx);
+    let config = crate::base::settings::agent_config(agent_id, cx);
     let no_levels = crate::agents::cached_agent_state(agent_id, config.path.as_deref())
         .and_then(|state| {
             let model = model?;
@@ -183,7 +183,7 @@ impl FlowsView {
         };
 
         let private = base_flow.as_ref().is_some_and(|flow| flow.private);
-        let enabled_agents: Vec<String> = crate::agent_registry::enabled_factories(cx)
+        let enabled_agents: Vec<String> = crate::base::agent_registry::enabled_factories(cx)
             .into_iter()
             .filter(|f| !private || f.supports_private_sessions())
             .map(|f| f.descriptor().id.as_str().to_string())
@@ -211,7 +211,7 @@ impl FlowsView {
             allow_git_push: false,
             protected_branches: Vec::new(),
         };
-        let mut settings = crate::agent_registry::agent_settings(&agent_id, cx);
+        let mut settings = crate::base::agent_registry::agent_settings(&agent_id, cx);
         settings.extra_args.clear();
         let (builtin_tools, disallowed_tools) = policy.cli_tool_restrictions();
         let mode_id =
@@ -606,7 +606,7 @@ impl FlowsView {
                 Some(node.title.clone())
             })
             .unwrap_or_default();
-        let agent = crate::agent_registry::display_name(step.agent_id.as_str(), cx);
+        let agent = crate::base::agent_registry::display_name(step.agent_id.as_str(), cx);
         let chat = crate::flows::service::step_session(&step, cx)
             .map(|session| cx.new(|cx| ClaudeChat::new(session, window, cx)));
         if self.inspector_open {

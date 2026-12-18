@@ -21,11 +21,11 @@ use flux_plugin::api::review::{Proposal, ProposalOutcome};
 use flux_plugin::manifest::{FolderAccess, FolderPermission};
 use gpui::{App, AppContext as _, Context, Entity, SharedString, Window};
 
+use crate::base::notification_center::NotificationGroup;
+use crate::base::notifications::Notification;
 use crate::editor::Editor;
 use crate::editor::diff_view::{DiffView, PluginProposal, PluginProposalAnswer};
 use crate::i18n::trf;
-use crate::notification_center::NotificationGroup;
-use crate::notifications::Notification;
 use crate::workspace::Workspace;
 
 /// Larger files aren't proposed (as the diff's limit).

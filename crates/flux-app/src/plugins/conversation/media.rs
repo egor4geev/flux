@@ -58,12 +58,12 @@ use gpui::{
 };
 
 use super::{Conversation, render_picture, window_active};
+use crate::base::icons::{IconName, icon};
+use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::tr;
-use crate::icons::{IconName, icon};
 use crate::media::image_memory::Tally;
 use crate::media::image_popup::{ImagePopup, MediaItem, VideoItem};
 use crate::media::{image_view::ImageSource, now_playing};
-use crate::theme::{self, Theme, UiColors};
 
 /// A round video message's side in the feed…
 pub(super) const ROUND_SIDE: f32 = 240.;
@@ -2028,7 +2028,7 @@ impl Conversation {
                 .id(id)
                 .flex_none()
                 .size(px(BAR_BUTTON))
-                .rounded(px(crate::ui::RADIUS_SM))
+                .rounded(px(crate::base::ui::RADIUS_SM))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -2038,7 +2038,7 @@ impl Conversation {
                     button
                         .cursor_pointer()
                         .hover(|style| style.bg(ui.hover))
-                        .tooltip(crate::ui::tooltip(tip, None))
+                        .tooltip(crate::base::ui::tooltip(tip, None))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             cx.stop_propagation();
                             this.skip_sound(forward, cx)
@@ -2049,7 +2049,7 @@ impl Conversation {
             .id("fg-playing-toggle")
             .flex_none()
             .size(px(BAR_BUTTON))
-            .rounded(px(crate::ui::RADIUS_SM))
+            .rounded(px(crate::base::ui::RADIUS_SM))
             .flex()
             .items_center()
             .justify_center()
@@ -2059,7 +2059,7 @@ impl Conversation {
                 true => pause_glyph(12., ui.accent_text).into_any_element(),
                 false => play_glyph(26., ui.accent_text),
             })
-            .tooltip(crate::ui::tooltip(
+            .tooltip(crate::base::ui::tooltip(
                 if now.playing { tr("Pause") } else { tr("Play") },
                 None,
             ))
@@ -2114,7 +2114,7 @@ impl Conversation {
             .relative()
             .flex_none()
             .child(
-                crate::ui::icon_button(
+                crate::base::ui::icon_button(
                     "fg-playing-volume",
                     match volume <= 0. {
                         true => IconName::VolumeOff,
@@ -2123,7 +2123,7 @@ impl Conversation {
                     ui,
                 )
                 .when(!self.media.volume_open, |button| {
-                    button.tooltip(crate::ui::tooltip(tr("Volume"), None))
+                    button.tooltip(crate::base::ui::tooltip(tr("Volume"), None))
                 })
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
@@ -2175,7 +2175,7 @@ impl Conversation {
                 )
                 .child(
                     speed_pill("fg-playing-speed", speed, ui)
-                        .tooltip(crate::ui::tooltip(tr("Speed"), None))
+                        .tooltip(crate::base::ui::tooltip(tr("Speed"), None))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                             cx.stop_propagation();
                             this.cycle_speed(cx)
@@ -2183,8 +2183,8 @@ impl Conversation {
                 )
                 .child(volume_button)
                 .child(
-                    crate::ui::icon_button("fg-playing-stop", IconName::Close, ui)
-                        .tooltip(crate::ui::tooltip(tr("Stop"), None))
+                    crate::base::ui::icon_button("fg-playing-stop", IconName::Close, ui)
+                        .tooltip(crate::base::ui::tooltip(tr("Stop"), None))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                             cx.stop_propagation();
                             this.stop_sound(cx)
@@ -2257,7 +2257,7 @@ impl Conversation {
                     this.set_volume(at, cx);
                 }
             }));
-        let panel = crate::popup::panel(ui)
+        let panel = crate::base::popup::panel(ui)
             .px(px(10.))
             .py(px(6.))
             .flex()
@@ -2284,9 +2284,9 @@ impl Conversation {
                     .anchor(gpui::Corner::TopRight)
                     .position(point(
                         anchor.right(),
-                        anchor.bottom() + px(crate::popup::POPUP_GAP),
+                        anchor.bottom() + px(crate::base::popup::POPUP_GAP),
                     ))
-                    .snap_to_window_with_margin(px(crate::popup::WINDOW_MARGIN))
+                    .snap_to_window_with_margin(px(crate::base::popup::WINDOW_MARGIN))
                     .child(div().occlude().child(panel)),
             )
             .with_priority(1)

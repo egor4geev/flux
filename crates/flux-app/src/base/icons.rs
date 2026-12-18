@@ -9,7 +9,7 @@
 //! under `plugins/<id>/…` once the plugin's files are registered ([`register_plugin_files`]).
 //!
 //! Stage 8.3: a file's icon comes from the chosen set of file icons — a plugin's
-//! ([`crate::icon_themes`]), then from the language plugin of the file's type; an icon of a plugin
+//! ([`crate::base::icon_themes`]), then from the language plugin of the file's type; an icon of a plugin
 //! is one of its SVGs ([`IconSource::Asset`]), drawn as a mask in the set's color or, for a
 //! full-color set, in its own colors ([`FileIcon::multicolor`]).
 
@@ -20,7 +20,7 @@ use std::sync::{LazyLock, Mutex};
 use flux_plugin::registry::PluginFiles;
 use gpui::{AssetSource, Div, Hsla, SharedString, Svg, div, img, prelude::*, px, svg};
 
-use crate::theme::UiColors;
+use crate::base::theme::UiColors;
 
 /// List of icons: variant name → file `assets/icons/<file>.svg`.
 macro_rules! icons {
@@ -50,7 +50,7 @@ macro_rules! icons {
 
             fn source(self) -> &'static [u8] {
                 match self {
-                    $(IconName::$name => include_bytes!(concat!("../assets/icons/", $file, ".svg"))),*
+                    $(IconName::$name => include_bytes!(concat!("../../assets/icons/", $file, ".svg"))),*
                 }
             }
         }
@@ -351,9 +351,9 @@ pub fn source_icon(source: &IconSource, color: Hsla) -> Div {
 }
 
 /// A file's icon by name: the chosen set of file icons first, then the icon of the file's
-/// language (both from plugins, [`crate::icon_themes`]), then Flux's plain one.
+/// language (both from plugins, [`crate::base::icon_themes`]), then Flux's plain one.
 pub fn file_icon(file_name: &str, ui: &UiColors) -> FileIcon {
-    crate::icon_themes::resolve_file(file_name, ui)
+    crate::base::icon_themes::resolve_file(file_name, ui)
         .unwrap_or_else(|| builtin_file_icon(file_name, ui))
 }
 
@@ -378,7 +378,7 @@ pub fn builtin_folder_icon(expanded: bool, ui: &UiColors) -> FileIcon {
 
 /// Directory icon: open or closed — the chosen set's, otherwise Flux's plain one.
 pub fn folder_icon(expanded: bool, ui: &UiColors) -> FileIcon {
-    crate::icon_themes::resolve_folder(expanded, ui)
+    crate::base::icon_themes::resolve_folder(expanded, ui)
         .unwrap_or_else(|| builtin_folder_icon(expanded, ui))
 }
 
@@ -390,8 +390,8 @@ pub const GEMINI_LOGO: &str = "brand/gemini.svg";
 
 /// Color brand assets: path → contents.
 const BRAND: &[(&str, &[u8])] = &[
-    (LOGO, include_bytes!("../assets/brand/logo.svg")),
-    (GEMINI_LOGO, include_bytes!("../assets/brand/gemini.svg")),
+    (LOGO, include_bytes!("../../assets/brand/logo.svg")),
+    (GEMINI_LOGO, include_bytes!("../../assets/brand/gemini.svg")),
 ];
 
 /// App assets for gpui: icons `icons/<name>.svg` and branding `brand/…`.
@@ -530,7 +530,7 @@ impl AssetSource for Assets {
 }
 
 /// A tree's disclosure chevron, `openness` of the way from closed (pointing right, 0) to open
-/// (down, 1): in between, it is turning ([`crate::motion::Disclosure::chevron`]).
+/// (down, 1): in between, it is turning ([`crate::base::motion::Disclosure::chevron`]).
 pub fn chevron(openness: f32, color: Hsla) -> Svg {
     if openness <= 0. {
         return icon(IconName::ChevronRight, color);
@@ -546,7 +546,7 @@ pub fn chevron(openness: f32, color: Hsla) -> Svg {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::Theme;
+    use crate::base::theme::Theme;
 
     #[test]
     fn every_icon_is_a_valid_svg() {

@@ -33,11 +33,11 @@ use gpui::{
     SharedString, Window, WindowId, actions, div, prelude::*, px,
 };
 
+use crate::base::icons::{IconName, icon};
+use crate::base::motion;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, CheckState, RADIUS_MD};
 use crate::i18n::tr;
-use crate::icons::{IconName, icon};
-use crate::motion;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, CheckState, RADIUS_MD};
 
 actions!(
     dialog,
@@ -323,7 +323,7 @@ enum Reattach {
 /// Installs the Flux dialog as the window prompt builder: every `window.prompt` is drawn by it.
 pub fn init(cx: &mut App) {
     let context = Some("Dialog");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("enter", Confirm, context),

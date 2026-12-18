@@ -5,9 +5,9 @@
 use flux_core::text::line_start;
 use gpui::{App, Div, Pixels, Point, Window, div, point, prelude::*, px};
 
+use crate::base::theme::{self, UiColors};
+use crate::base::ui::{self, RADIUS_LG};
 use crate::editor::Editor;
-use crate::theme::{self, UiColors};
-use crate::ui::{self, RADIUS_LG};
 use crate::workspace::Workspace;
 
 /// Distance between a popup and its line, and between neighboring popups.

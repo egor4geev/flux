@@ -1140,7 +1140,7 @@ pub fn after_edit(
     path: &Path,
     cx: &mut Context<Workspace>,
 ) -> Task<Option<String>> {
-    if !crate::settings::claude(cx).report_problems {
+    if !crate::base::settings::claude(cx).report_problems {
         return Task::ready(None);
     }
     let lsp = workspace.lsp.clone();

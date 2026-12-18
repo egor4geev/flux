@@ -25,13 +25,13 @@ use gpui::{
     Render, SharedString, Subscription, Task, WeakEntity, Window, actions, div, prelude::*, px,
 };
 
+use crate::base::icons::{IconName, icon};
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::motion;
+use crate::base::theme::{self, Theme};
+use crate::base::ui::{self, GAP, ICON_BUTTON_SIZE};
 use crate::editor::{Editor, EditorEvent};
 use crate::i18n::{tr, trf, trn};
-use crate::icons::{IconName, icon};
-use crate::input::{InputEvent, TextInput};
-use crate::motion;
-use crate::theme::{self, Theme};
-use crate::ui::{self, GAP, ICON_BUTTON_SIZE};
 
 /// Width of the query and replace fields.
 const INPUT_WIDTH: f32 = 380.;
@@ -60,7 +60,7 @@ actions!(
 
 pub fn init(cx: &mut App) {
     let workspace = Some("Workspace");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("cmd-f", Deploy, workspace),
@@ -72,7 +72,7 @@ pub fn init(cx: &mut App) {
         ],
     );
     let bar = Some("FindBar");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("enter", SelectNextMatch, bar),
@@ -89,7 +89,7 @@ pub fn init(cx: &mut App) {
     // The replace field is nested inside the bar: its context is deeper, and Enter here means
     // "replace".
     let replace = Some("ReplaceField");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("enter", ReplaceNext, replace),
@@ -471,7 +471,7 @@ impl FindBar {
             if let Some(range) = range {
                 editor.select_range(range, cx);
                 // The first match while typing follows the keys: the view goes there at once
-                // (Enter / ⌘G and the match after a replace glide, `crate::motion`).
+                // (Enter / ⌘G and the match after a replace glide, `crate::base::motion`).
                 if matches!(mode, SearchMode::Incremental) {
                     editor.scroll_instantly();
                 }
@@ -939,7 +939,7 @@ fn chevron_button(
         .active(move |style| motion::press(style.bg(colors.pressed)))
         .hover(move |style| style.bg(colors.hover))
         .child(
-            crate::icons::chevron(openness, colors.text_muted)
+            crate::base::icons::chevron(openness, colors.text_muted)
                 .size(px(15.))
                 .id("icon")
                 .group_hover(GROUP, move |style| style.text_color(colors.foreground)),

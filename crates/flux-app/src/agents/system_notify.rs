@@ -81,7 +81,7 @@ pub fn withdraw(session: EntityId) {
 }
 
 fn post(session: &Entity<ClaudeSession>, subtitle: &str, body: &str, cx: &App) {
-    if !crate::settings::agents(cx).system_notifications || platform::app_is_active() {
+    if !crate::base::settings::agents(cx).system_notifications || platform::app_is_active() {
         return;
     }
     let (agent_name, session_title) = {

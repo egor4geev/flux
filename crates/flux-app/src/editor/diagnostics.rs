@@ -22,12 +22,12 @@ use gpui::{
     px,
 };
 
+use crate::base::icons::{IconName, icon};
+use crate::base::theme::UiColors;
+use crate::base::ui;
 use crate::editor::Editor;
 use crate::editor::element::LayoutCache;
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::theme::UiColors;
-use crate::ui;
 use crate::workspace::Workspace;
 
 actions!(diagnostics, [NextProblem, PreviousProblem]);
@@ -56,7 +56,7 @@ const UNDERLINE_THICKNESS: f32 = 1.;
 
 pub fn init(cx: &mut App) {
     let context = Some("Editor");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             // As in JetBrains: Next / Previous Highlighted Error.
@@ -490,9 +490,9 @@ pub fn status_item(editor: &Editor, ui: UiColors) -> Option<impl IntoElement + u
             .child(count.to_string())
     };
     let tooltip = trf("Errors: {0} · Warnings: {1}", &[&errors, &warnings]);
-    // It fades in as the first problem comes (`crate::motion`).
+    // It fades in as the first problem comes (`crate::base::motion`).
     Some(
-        crate::motion::Appear::fade().apply(
+        crate::base::motion::Appear::fade().apply(
             "diagnostics-status-appear",
             div()
                 .id("diagnostics-status")

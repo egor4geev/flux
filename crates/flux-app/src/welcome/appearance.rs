@@ -19,13 +19,13 @@ use gpui::{
 };
 
 use super::{WelcomeGuide, heading};
+use crate::base::icons::{IconName, icon};
+use crate::base::notifications::{Progress, progress_bar};
+use crate::base::settings::{self, UiStyle};
+use crate::base::theme::{self, Appearance, FLUX_DAY, FLUX_NIGHT, Theme, UiColors};
 use crate::frame::appearance_settings::{STYLES, style_name, style_preview, theme_preview};
 use crate::i18n::{lang_code, tr, trf};
-use crate::icons::{IconName, icon};
-use crate::notifications::{Progress, progress_bar};
-use crate::settings::{self, UiStyle};
-use crate::theme::{self, Appearance, FLUX_DAY, FLUX_NIGHT, Theme, UiColors};
-use crate::{plugins::catalog, search::quick_switch, ui, ui_scale};
+use crate::{base::ui, base::ui_scale, plugins::catalog, search::quick_switch};
 
 /// A theme card: as wide as six fit in a row of the slide.
 const CARD_WIDTH: f32 = 140.;

@@ -18,10 +18,10 @@ use gpui::{
 use crate::agents::chat::ClaudeChat;
 use crate::agents::composer::{AgentTarget, Composer};
 use crate::agents::transcript::{self, TranscriptState};
+use crate::base::icons::{IconName, icon};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 
 /// The key context of the chat while a subagent is in sight.
 pub const CONTEXT: &str = "ClaudeAgentView";
@@ -38,7 +38,7 @@ actions!(
 );
 
 pub fn init(cx: &mut App) {
-    crate::keymap::bind_keys(cx, [KeyBinding::new("escape", Back, Some(CONTEXT))]);
+    crate::base::keymap::bind_keys(cx, [KeyBinding::new("escape", Back, Some(CONTEXT))]);
 }
 
 /// One level of subagents in sight: the Agent call and its own list.

@@ -12,7 +12,7 @@
 //! with the login shell's environment; when one ends and the agent is idle, its output is handed
 //! to the agent (as quiet context when `Capabilities::shell_context_without_turn` is true).
 //!
-//! Country guard ([`crate::region_guard`]): nothing starts or sends unless the country check
+//! Country guard ([`crate::base::region_guard`]): nothing starts or sends unless the country check
 //! allows it; a block kills the backend process at once and returns unsent messages via
 //! [`SessionEvent::Unsent`].
 
@@ -35,10 +35,10 @@ use gpui::{
 };
 use serde_json::Value;
 
+use crate::base::region_guard::{self, Gate, Refusal, RegionEvent};
 use crate::i18n::tr;
 use crate::plugins::tools::{CallEnd, FlowToolFilter, SessionTools};
 use crate::plugins::{PluginStore, PluginStoreEvent};
-use crate::region_guard::{self, Gate, Refusal, RegionEvent};
 
 /// How long an edit hook waits for the window's language servers before answering without
 /// diagnostics (the agent blocks on the hook until answered).
@@ -2038,10 +2038,10 @@ impl ClaudeSession {
             cx.emit(SessionEvent::Status);
             cx.notify();
         }
-        let claude_settings = crate::settings::claude(cx);
+        let claude_settings = crate::base::settings::claude(cx);
         let mut options = self.options.clone();
         options.settings =
-            crate::agent_registry::agent_settings(self.factory.descriptor().id.as_str(), cx);
+            crate::base::agent_registry::agent_settings(self.factory.descriptor().id.as_str(), cx);
         match &self.origin {
             SessionOrigin::User => {
                 options.report_edit_problems = claude_settings.report_problems;

@@ -63,19 +63,19 @@ use gpui::{
 };
 use serde_json::{Map, Value};
 
-use crate::dialog::{ButtonRole, Dialog};
-use crate::editor::{Editor, EditorEvent};
-use crate::i18n::{tr, trf};
-use crate::input_dialog::InputDialog;
-use crate::notification_center::{
+use crate::base::dialog::{ButtonRole, Dialog};
+use crate::base::input_dialog::InputDialog;
+use crate::base::notification_center::{
     Display, GroupInfo, NotificationCenter, NotificationGroup, NotificationId,
 };
-use crate::notifications::{Notification, NotificationKind, Progress};
+use crate::base::notifications::{Notification, NotificationKind, Progress};
+use crate::base::theme::Theme;
+use crate::base::ui::{self, RADIUS_SM};
+use crate::editor::{Editor, EditorEvent};
+use crate::i18n::{tr, trf};
 use crate::plugins::view::{Chrome, PluginView, PluginViewEvent};
-use crate::theme::Theme;
-use crate::ui::{self, RADIUS_SM};
 use crate::workspace::Workspace;
-use crate::{icons, settings};
+use crate::{base::icons, base::settings};
 
 /// Runs a plugin's command: the palette, its keys, the context menus, notification actions,
 /// status bar items.
@@ -196,7 +196,7 @@ pub fn changed_everywhere(cx: &mut App) {
         .filter(|entry| entry.problem.is_none() && settings::plugin_enabled(entry.id(), cx))
         .map(Arc::new)
         .collect();
-    for (id, problem) in crate::contributions::refresh(&turned_on, cx) {
+    for (id, problem) in crate::base::contributions::refresh(&turned_on, cx) {
         log::warn!("plugin {id}: {problem}");
     }
 }
@@ -290,7 +290,7 @@ pub struct ToolWindow {
     pub id: SharedString,
     /// In the interface language.
     pub title: SharedString,
-    /// The icon's asset path ([`crate::icons::plugin_asset`]); none — the default icon.
+    /// The icon's asset path ([`crate::base::icons::plugin_asset`]); none — the default icon.
     pub icon: Option<SharedString>,
     /// The island on the right (a launchpad icon), a tab among the editor's (API 0.3), or the
     /// island on the left (API 0.5).
@@ -1230,7 +1230,7 @@ impl PluginStore {
     /// 8.3); what couldn't be read goes into the plugin's log.
     fn refresh_contributions(&mut self, cx: &mut Context<Self>) {
         let plugins = self.contributing();
-        for (id, problem) in crate::contributions::refresh(&plugins, cx) {
+        for (id, problem) in crate::base::contributions::refresh(&plugins, cx) {
             if let Some(plugin) = self.plugins.iter().find(|plugin| plugin.id() == id) {
                 plugin.log.write(Level::Warn, &problem);
             }
@@ -1694,7 +1694,7 @@ impl PluginStore {
             NotificationDisplay::Log => Display::LogOnly,
             NotificationDisplay::Hidden => Display::Hidden,
         };
-        crate::notification_center::register_group(
+        crate::base::notification_center::register_group(
             GroupInfo {
                 group: NotificationGroup::Plugin(state.id().to_string().into()),
                 title: state.name().to_string().into(),
@@ -2868,7 +2868,7 @@ fn bind_plugin_keys<A: Action + std::fmt::Debug>(
         return;
     }
     // A manifest's keys are macOS keys, as Flux's own; the check and the binding use the system's.
-    let system_keys = crate::keymap::system_keys(keys);
+    let system_keys = crate::base::keymap::system_keys(keys);
     let Some(strokes) = parse_keystrokes(&system_keys) else {
         return log.write(
             Level::Warn,
@@ -3468,7 +3468,7 @@ pub(crate) fn status_bar_items(workspace: &Workspace, cx: &App) -> Option<AnyEle
     let items = items.iter().map(|item| {
         let command = item.command.clone();
         // Keyed by the plugin and the item: an item coming fades in, its neighbours stay as they
-        // are (`crate::motion`).
+        // are (`crate::base::motion`).
         let key = gpui::ElementId::NamedChild(
             Box::new(gpui::ElementId::Name(item.plugin.clone())),
             item.id.clone(),
@@ -3494,7 +3494,7 @@ pub(crate) fn status_bar_items(workspace: &Workspace, cx: &App) -> Option<AnyEle
                     })
             })
             .child(item.text.clone());
-        crate::motion::Appear::fade().apply(
+        crate::base::motion::Appear::fade().apply(
             gpui::ElementId::NamedChild(Box::new(key), "appear".into()),
             element,
         )
@@ -3506,7 +3506,7 @@ pub(crate) fn status_bar_items(workspace: &Workspace, cx: &App) -> Option<AnyEle
             .flex()
             .items_center()
             .gap_1()
-            .text_size(px(crate::theme::TEXT_SM))
+            .text_size(px(crate::base::theme::TEXT_SM))
             .on_children_prepainted(move |bounds, window, cx| {
                 crate::plugins::picker::record_status_items(&keys, &bounds, window, cx)
             })

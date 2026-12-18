@@ -46,17 +46,17 @@ use gpui::{App, AppContext as _, Context, Entity, Global, Subscription, Task, We
 
 use crate::agents::session::{ClaudeSession, FlowSessionPolicy, SessionEvent};
 use crate::agents::{LatestLimits, ReadyAgents};
+use crate::base::notification_center::NotificationGroup;
+use crate::base::notifications::Notification;
+use crate::base::region_guard::{self, Verdict};
+use crate::base::settings::{self, Settings};
 use crate::flows::host::{
     AgentMirror, FlowHostMirrors, HostUiCommand, build_agent_prompt, build_host_services,
     parse_agent_output,
 };
 use crate::flows::templates::synthetic_event_for_flow;
 use crate::i18n::{tr, trf, trn};
-use crate::notification_center::NotificationGroup;
-use crate::notifications::Notification;
 use crate::plugins::{PluginStore, PluginStoreEvent};
-use crate::region_guard::{self, Verdict};
-use crate::settings::Settings;
 use crate::workspace::Workspace;
 
 /// Maximum number of recent sanitized run-log entries cached for the Pulse "Runs" tab.
@@ -993,10 +993,10 @@ impl FlowsModel {
     fn sync_agent_mirror(&self, cx: &App) -> bool {
         let ready_set = cx.try_global::<ReadyAgents>();
         let mut agents = HashMap::new();
-        for factory in crate::agent_registry::all_factories(cx) {
+        for factory in crate::base::agent_registry::all_factories(cx) {
             let desc = factory.descriptor();
             let id = desc.id.as_str().to_string();
-            let config = crate::settings::agent_config(&id, cx);
+            let config = crate::base::settings::agent_config(&id, cx);
             let ready = ready_set.is_some_and(|r| r.contains(&id))
                 || crate::agents::cached_agent_state(&id, config.path.as_deref())
                     .is_some_and(|s| matches!(s.cli, crate::agents::CliState::Ready { .. }));
@@ -1011,7 +1011,7 @@ impl FlowsModel {
             );
         }
         #[cfg_attr(not(feature = "scenario"), allow(unused_mut))]
-        let mut default_agent = crate::agent_registry::default_enabled_factory(cx)
+        let mut default_agent = crate::base::agent_registry::default_enabled_factory(cx)
             .map(|f| f.descriptor().id.clone())
             .filter(|id| {
                 agents
@@ -1041,7 +1041,7 @@ impl FlowsModel {
 
     fn sync_limits_mirror(&self, cx: &App) -> bool {
         let mut map = HashMap::new();
-        for factory in crate::agent_registry::all_factories(cx) {
+        for factory in crate::base::agent_registry::all_factories(cx) {
             let id = factory.descriptor().id.as_str();
             if let Some((at, limits)) = crate::agents::latest_limits_for(id, cx) {
                 map.insert(id.to_string(), (at, limits.clone()));
@@ -1052,7 +1052,7 @@ impl FlowsModel {
 
     fn sync_region_mirror(&self, cx: &App) -> bool {
         let mut map = HashMap::new();
-        for factory in crate::agent_registry::all_factories(cx) {
+        for factory in crate::base::agent_registry::all_factories(cx) {
             let id = factory.descriptor().id.as_str();
             let verdict = match region_guard::verdict_for(id, cx) {
                 Verdict::Off | Verdict::Allowed(_) => RegionVerdict::Allowed,
@@ -1085,7 +1085,7 @@ impl FlowsModel {
             if let Some(store) = weak.upgrade() {
                 for plugin in store.read(cx).plugins() {
                     let id = plugin.entry.id();
-                    if crate::settings::plugin_enabled(id, cx) && seen.insert(id.to_string()) {
+                    if settings::plugin_enabled(id, cx) && seen.insert(id.to_string()) {
                         entries.push(Arc::clone(&plugin.entry));
                     }
                 }
@@ -1187,7 +1187,7 @@ impl FlowsModel {
         cx: &mut Context<Self>,
     ) {
         let agent_id = request.agent_id.as_str().to_string();
-        let Some(factory) = crate::agent_registry::factory(&agent_id, cx) else {
+        let Some(factory) = crate::base::agent_registry::factory(&agent_id, cx) else {
             let _ = reply.send(Err(format!("Unknown agent \"{agent_id}\".")));
             return;
         };
@@ -1282,7 +1282,7 @@ impl FlowsModel {
                 existing
             }
             None => {
-                let mut settings = crate::agent_registry::agent_settings(&agent_id, cx);
+                let mut settings = crate::base::agent_registry::agent_settings(&agent_id, cx);
                 settings.extra_args.clear();
                 let (builtin_tools, disallowed_tools) = policy.cli_tool_restrictions();
                 let mut extra_env = Vec::new();
@@ -1576,7 +1576,7 @@ impl FlowsModel {
             let s = session.read(cx);
             let factory = Arc::clone(s.factory());
             let ephemeral = factory.supports_ephemeral_sessions();
-            let settings = crate::agent_registry::agent_settings(s.agent_id().as_str(), cx);
+            let settings = crate::base::agent_registry::agent_settings(s.agent_id().as_str(), cx);
             let cwd = s.model().info.cwd.clone();
             let id = s.cli_id().map(str::to_string);
             (factory, ephemeral, settings, cwd, id)
@@ -1961,12 +1961,12 @@ pub(crate) fn step_session(
         return Some(session);
     }
     let cwd = step.cwd.clone()?;
-    let factory = crate::agent_registry::factory(&step.agent_id, cx)?;
+    let factory = crate::base::agent_registry::factory(&step.agent_id, cx)?;
     let options = SessionStartOptions {
         cwd,
         session_id: Some(step.session_id.clone()),
         resume: true,
-        settings: crate::agent_registry::agent_settings(&step.agent_id, cx),
+        settings: crate::base::agent_registry::agent_settings(&step.agent_id, cx),
         ..SessionStartOptions::default()
     };
     Some(cx.new(|cx| ClaudeSession::flow_history(factory, options, cx)))

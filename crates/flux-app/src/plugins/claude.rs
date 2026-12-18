@@ -45,11 +45,11 @@ pub(crate) fn new_session(
         .filter(|id| !id.is_empty());
 
     let factory = if let Some(id) = target_id {
-        let Some(factory) = crate::agent_registry::factory(id, cx) else {
+        let Some(factory) = crate::base::agent_registry::factory(id, cx) else {
             let _ = reply.send(WindowReply::Session(Err(format!("Unknown agent \"{id}\""))));
             return;
         };
-        if !crate::agent_registry::agent_settings(id, cx).enabled {
+        if !crate::base::agent_registry::agent_settings(id, cx).enabled {
             let name = &factory.descriptor().name;
             let _ = reply.send(WindowReply::Session(Err(format!(
                 "{name} is turned off in Settings → Agents"
@@ -58,7 +58,7 @@ pub(crate) fn new_session(
         }
         factory
     } else {
-        let Some(factory) = crate::agent_registry::default_enabled_factory(cx) else {
+        let Some(factory) = crate::base::agent_registry::default_enabled_factory(cx) else {
             let _ = reply.send(WindowReply::Session(Err(
                 "No coding agent is turned on in Settings → Agents".into(),
             )));

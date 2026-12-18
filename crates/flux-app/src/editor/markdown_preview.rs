@@ -6,7 +6,7 @@
 //!
 //! The preview lives in the [`Editor`] of the file (its `markdown` state): the tab stays a regular
 //! editor tab (saving, the dirty dot, closing) whatever the layout. The document is parsed by its
-//! own block parser ([`parse_document`], on the helpers of [`crate::markdown`]): every block knows
+//! own block parser ([`parse_document`], on the helpers of [`crate::base::markdown`]): every block knows
 //! its source lines, so the preview follows the editor's scroll — the block at the editor's top
 //! line goes to the top of the preview. What READMEs use renders: headings with anchors, lists and
 //! task lists, quotes and GitHub alerts (`> [!NOTE]`), code blocks with highlighting, tables,
@@ -32,15 +32,15 @@ use gpui::{
     actions, canvas, div, img, list, prelude::*, px,
 };
 
+use crate::base::icons::{IconName, icon};
+use crate::base::links::{self, Link};
+use crate::base::markdown::{self, Align, CodeBlock, Span, Table, Tag};
+use crate::base::motion;
+use crate::base::settings::{self, MarkdownLayout};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, CheckState, RADIUS_MD, RADIUS_SM};
 use crate::editor::Editor;
 use crate::i18n::tr;
-use crate::icons::{IconName, icon};
-use crate::markdown::{self, Align, CodeBlock, Span, Table, Tag};
-use crate::motion;
-use crate::plugin_links::{self, Link};
-use crate::settings::{self, MarkdownLayout};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, CheckState, RADIUS_MD, RADIUS_SM};
 use crate::workspace::Workspace;
 
 actions!(
@@ -87,7 +87,7 @@ const LIST_INDENT: f32 = 22.;
 
 pub fn init(cx: &mut App) {
     let context = Some(CONTEXT);
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("up", ScrollUp, context),
@@ -1459,15 +1459,15 @@ pub(crate) fn render_preview_only(
     // the window goes on with the command.
     let root = root
         .on_action(
-            cx.listener(|editor, _: &crate::find_bar::Deploy, window, cx| {
+            cx.listener(|editor, _: &crate::base::find_bar::Deploy, window, cx| {
                 reveal_text(editor, window, cx)
             }),
         )
-        .on_action(
-            cx.listener(|editor, _: &crate::find_bar::DeployReplace, window, cx| {
+        .on_action(cx.listener(
+            |editor, _: &crate::base::find_bar::DeployReplace, window, cx| {
                 reveal_text(editor, window, cx)
-            }),
-        )
+            },
+        ))
         .on_action(cx.listener(
             |editor, _: &crate::editor::go_to_line::Toggle, window, cx| {
                 reveal_text(editor, window, cx)
@@ -1635,7 +1635,7 @@ impl Ctx {
     /// Follows a link of the document.
     fn follow(&self, destination: &Destination, window: &mut Window, cx: &mut App) {
         match destination {
-            Destination::Web(url) => plugin_links::open_url(url, cx),
+            Destination::Web(url) => links::open_url(url, cx),
             Destination::Anchor(anchor) => {
                 if let Some(&index) = self.anchors.get(anchor) {
                     let target = ListOffset {
@@ -2060,7 +2060,7 @@ fn doc_text(
         } else if span.style.code || span.style.link || span.style.kbd {
             code.push(range);
         } else {
-            for found in plugin_links::web_links(&span.text) {
+            for found in links::web_links(&span.text) {
                 let url = span.text[found.clone()].to_string();
                 targets.push((
                     range.start + found.start..range.start + found.end,
@@ -2074,21 +2074,19 @@ fn doc_text(
         .map(|(range, _)| range.clone())
         .chain(code)
         .collect();
-    targets.extend(
-        plugin_links::plugin_targets(&text, &taken)
-            .into_iter()
-            .filter_map(|(range, target)| match target {
-                plugin_links::Target::Plugin(link) => Some((range, Target::Plugin(link))),
-                plugin_links::Target::Url(_) => None,
-            }),
-    );
+    targets.extend(links::plugin_targets(&text, &taken).into_iter().filter_map(
+        |(range, target)| match target {
+            links::Target::Plugin(link) => Some((range, Target::Plugin(link))),
+            links::Target::Url(_) => None,
+        },
+    ));
     targets.sort_by_key(|(range, _)| range.start);
     let text = SharedString::from(text);
     if targets.is_empty() {
         return StyledText::new(text).with_runs(runs).into_any_element();
     }
     let ranges: Vec<Range<usize>> = targets.iter().map(|(range, _)| range.clone()).collect();
-    let runs = plugin_links::link_runs(runs, &ranges, ui.accent_text);
+    let runs = links::link_runs(runs, &ranges, ui.accent_text);
     let targets = Rc::new(targets);
     let clicked = targets.clone();
     let ctx = ctx.clone();
@@ -2096,22 +2094,22 @@ fn doc_text(
         .on_click(ranges, move |index, window, cx| match clicked.get(index) {
             Some((_, Target::Go(destination))) => ctx.follow(destination, window, cx),
             Some((_, Target::Plugin(link))) => {
-                let store = plugin_links::store_of(window, cx);
-                plugin_links::activate(link, store, cx);
+                let store = links::store_of(window, cx);
+                links::activate(link, store, cx);
             }
             None => {}
         })
         .tooltip(move |index, window, cx| {
             let (_, target) = targets.iter().find(|(range, _)| range.contains(&index))?;
             match target {
-                Target::Go(Destination::Web(url)) => Some(plugin_links::url_tooltip(url, cx)),
+                Target::Go(Destination::Web(url)) => Some(links::url_tooltip(url, cx)),
                 Target::Go(Destination::File(path, _)) => {
-                    Some(plugin_links::url_tooltip(&path.to_string_lossy(), cx))
+                    Some(links::url_tooltip(&path.to_string_lossy(), cx))
                 }
                 Target::Go(Destination::Anchor(_)) => None,
                 Target::Plugin(link) => {
-                    let store = plugin_links::store_of(window, cx);
-                    plugin_links::tooltip_view(link, store, cx)
+                    let store = links::store_of(window, cx);
+                    links::tooltip_view(link, store, cx)
                 }
             }
         })
@@ -2586,7 +2584,7 @@ mod tests {
 
     #[test]
     fn the_layout_default_persists() {
-        let settings = crate::settings::Settings::default();
+        let settings = crate::base::settings::Settings::default();
         assert_eq!(settings.markdown_layout, MarkdownLayout::Split);
     }
 }

@@ -19,12 +19,12 @@ use gpui::{
     prelude::*, px, relative, size,
 };
 
-use crate::display::display_line;
+use crate::base::display::display_line;
+use crate::base::icons::{IconName, icon};
+use crate::base::motion::{self, TransitionExt};
+use crate::base::theme::{self, Theme};
+use crate::base::ui;
 use crate::editor::element::LineLayout;
-use crate::icons::{IconName, icon};
-use crate::motion::{self, TransitionExt};
-use crate::theme::{self, Theme};
-use crate::ui;
 
 /// Font size and line height of the field; the large field is the query in a popover header.
 const INPUT_TEXT_SIZE: f32 = 13.;
@@ -67,7 +67,7 @@ actions!(
 
 pub fn init(cx: &mut App) {
     let context = Some("TextInput");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("left", MoveLeft, context),

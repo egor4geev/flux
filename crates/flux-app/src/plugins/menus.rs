@@ -14,7 +14,7 @@ use flux_plugin::manifest::{MenuLocation, MenuWhen};
 use flux_plugin::registry::PluginEntry;
 use gpui::{App, Entity};
 
-use crate::context_menu::ContextMenu;
+use crate::base::context_menu::ContextMenu;
 use crate::i18n::lang_code;
 use crate::plugins::{CommandOrigin, PluginStore, RunCommand};
 

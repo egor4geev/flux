@@ -7,13 +7,13 @@ use gpui::{
     Window, div, prelude::*, px,
 };
 
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::motion::{self, TransitionExt as _};
+use crate::base::settings::{self, EditorSettings};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::editor::wrap::{self, ToggleSoftWrap};
 use crate::i18n::tr;
-use crate::input::{InputEvent, TextInput};
-use crate::motion::{self, TransitionExt as _};
-use crate::settings::{self, EditorSettings};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 
 pub fn init(_cx: &mut App) {}
 

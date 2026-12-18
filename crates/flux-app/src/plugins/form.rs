@@ -33,16 +33,16 @@ use gpui::{
     prelude::*, px,
 };
 
-use crate::context_menu::ContextMenu;
+use crate::base::context_menu::ContextMenu;
+use crate::base::icons::{IconName, icon};
+use crate::base::input::TextInput;
+use crate::base::motion::{self, TransitionExt as _};
+use crate::base::prompt_input::PromptInput;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, CheckState};
 use crate::editor::{self, Editor};
 use crate::i18n::tr;
-use crate::icons::{IconName, icon};
-use crate::input::TextInput;
-use crate::motion::{self, TransitionExt as _};
 use crate::plugins::PendingQuestion;
-use crate::prompt_input::PromptInput;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, CheckState};
 use crate::workspace::Workspace;
 
 actions!(
@@ -90,7 +90,7 @@ fn bind_keys(cx: &mut App) {
     }
     cx.set_global(FormKeys);
     let form = Some("PluginForm");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("enter", Confirm, form),
@@ -101,9 +101,9 @@ fn bind_keys(cx: &mut App) {
         ],
     );
     let toggle = Some("PluginFormToggle");
-    crate::keymap::bind_keys(cx, [KeyBinding::new("space", ToggleFocused, toggle)]);
+    crate::base::keymap::bind_keys(cx, [KeyBinding::new("space", ToggleFocused, toggle)]);
     let choice = Some("PluginFormChoice");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("space", OpenChoice, choice),
@@ -111,7 +111,7 @@ fn bind_keys(cx: &mut App) {
             KeyBinding::new("up", OpenChoice, choice),
         ],
     );
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [KeyBinding::new("enter", NewLine, Some("PluginFormLines"))],
     );

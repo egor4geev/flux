@@ -9,9 +9,9 @@
 
 use gpui::{App, KeyBinding, Pixels, Point, SharedString, Window, actions, point, px};
 
+use crate::base::settings;
+use crate::base::ui;
 use crate::i18n::trf;
-use crate::settings;
-use crate::ui;
 use crate::workspace::{TRAFFIC_LIGHTS_WIDTH, Workspace};
 
 actions!(
@@ -41,7 +41,7 @@ const TRAFFIC_LIGHTS_LEFT: f32 = 16.;
 pub fn init(cx: &mut App) {
     // No context: the keys work wherever focus is — the editor, a terminal (bindings come before
     // the keys the terminal sends to its program), a dialog.
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("ctrl-alt-=", ZoomIn, None),

@@ -1,7 +1,7 @@
 //! What the turned-on plugins add without code (stage 8.3, ADR-032): languages — their grammars,
 //! highlighting and injections queries and file patterns go to flux-syntax's registry; language servers — the window's language
-//! servers ([`servers`]); color themes — [`crate::theme`]; sets of file icons and the languages'
-//! own file icons — [`crate::icon_themes`].
+//! servers ([`servers`]); color themes — [`crate::base::theme`]; sets of file icons and the languages'
+//! own file icons — [`crate::base::icon_themes`].
 //!
 //! The plugin store calls [`refresh`] with its turned-on plugins whenever they change (a plugin
 //! turned on or off, installed, removed, reloaded); [`init`] does the same before the window opens,
@@ -21,7 +21,7 @@ use flux_plugin::registry::{PluginEntry, PluginSource};
 use flux_syntax::{GrammarSource, LanguageConfig, Precedence, WasmModule};
 use gpui::{App, Global};
 
-use crate::settings;
+use crate::base::settings;
 
 /// The contributions in place.
 #[derive(Default)]
@@ -99,8 +99,8 @@ pub fn refresh(plugins: &[Arc<PluginEntry>], cx: &mut App) -> Vec<(String, Strin
     }
 
     // Themes and icons.
-    problems.extend(crate::theme::load_plugin_themes(plugins, cx));
-    problems.extend(crate::icon_themes::load_plugin_icons(plugins, cx));
+    problems.extend(crate::base::theme::load_plugin_themes(plugins, cx));
+    problems.extend(crate::base::icon_themes::load_plugin_icons(plugins, cx));
 
     let contributions = cx.global_mut::<Contributions>();
     contributions.plugins = plugins.to_vec();

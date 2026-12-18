@@ -48,12 +48,12 @@ pub(crate) enum AiBuilderMode {
 /// The agent the builder chats with: the user's default agent when enabled, otherwise the first
 /// enabled one.
 pub(crate) fn default_builder_factory(cx: &App) -> Option<Arc<dyn AgentFactory>> {
-    let preferred = crate::agent_registry::default_factory(cx);
+    let preferred = crate::base::agent_registry::default_factory(cx);
     let pref_id = preferred.descriptor().id.as_str().to_string();
-    if crate::settings::agent_config(&pref_id, cx).enabled {
+    if crate::base::settings::agent_config(&pref_id, cx).enabled {
         return Some(preferred);
     }
-    crate::agent_registry::enabled_factories(cx)
+    crate::base::agent_registry::enabled_factories(cx)
         .into_iter()
         .next()
 }
@@ -96,7 +96,7 @@ pub(crate) fn collect_agent_model_choices(
     agent_ids
         .iter()
         .filter_map(|agent_id| {
-            let config = crate::settings::agent_config(agent_id, cx);
+            let config = crate::base::settings::agent_config(agent_id, cx);
             let state = crate::agents::cached_agent_state(agent_id, config.path.as_deref())?;
             Some(AgentModelChoices {
                 agent_id: agent_id.clone(),

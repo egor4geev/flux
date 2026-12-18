@@ -44,9 +44,9 @@ use crate::agents::console::SessionRef;
 use crate::agents::session::{Attachment, ClaudeSession, SessionDraft, SessionEvent};
 use crate::agents::transcript::Item;
 use crate::agents::{self, ClaudeStore, ClaudeStoreEvent, CliState, ConsoleItem, LatestLimits};
+use crate::base::region_guard::{self, Verdict};
 use crate::plugins::{PluginStore, PluginStoreEvent};
-use crate::region_guard::{self, Verdict};
-use crate::workspace::Workspace;
+use crate::{base::agent_registry, workspace::Workspace};
 
 /// Claude's text and steps go out at most this often per session while they grow: about four a
 /// second.
@@ -247,7 +247,7 @@ pub(crate) fn agents_list(cx: &App) -> Vec<AgentInfo> {
 /// Tells the plugins' host which agent is the default one before limits or a country check go
 /// out: plugins built for 0.6 hear only its, as Claude's.
 fn tell_default_agent(cx: &App) {
-    let default = crate::agent_registry::default_enabled_factory(cx);
+    let default = crate::base::agent_registry::default_enabled_factory(cx);
     flux_plugin::claude_remote::set_default_agent(
         default
             .as_ref()
@@ -256,14 +256,14 @@ fn tell_default_agent(cx: &App) {
 }
 
 fn agents_list_from_stores(stores: &[Entity<ClaudeStore>], cx: &App) -> Vec<AgentInfo> {
-    let default_id = crate::agent_registry::default_enabled_factory(cx)
+    let default_id = crate::base::agent_registry::default_enabled_factory(cx)
         .map(|f| f.descriptor().id.as_str().to_string());
-    crate::agent_registry::all_factories(cx)
+    crate::base::agent_registry::all_factories(cx)
         .into_iter()
         .map(|factory| {
             let desc = factory.descriptor();
             let id = desc.id.as_str();
-            let config = crate::settings::agent_config(id, cx);
+            let config = crate::base::settings::agent_config(id, cx);
             let enabled = config.enabled;
             let ready = if stores.is_empty() {
                 crate::agents::cached_agent_state(id, config.path.as_deref())
@@ -295,7 +295,7 @@ fn agent_icon_str(icon: &AgentIcon) -> &str {
 }
 
 fn agent_display_name(agent_id: &str, cx: &App) -> String {
-    crate::agent_registry::descriptor(agent_id, cx)
+    crate::base::agent_registry::descriptor(agent_id, cx)
         .map(|d| d.name)
         .unwrap_or_else(|| {
             if agent_id.is_empty() {
@@ -359,7 +359,7 @@ impl ClaudeHub {
             agents_snapshot: agents_list_from_stores(&[], cx),
             _region: region,
             _limits: cx.observe_global::<LatestLimits>(|hub, cx| hub.post_limits(cx)),
-            _settings: cx.observe_global::<crate::settings::Settings>(|hub, cx| {
+            _settings: cx.observe_global::<crate::base::settings::Settings>(|hub, cx| {
                 hub.check_agents_changed(cx);
             }),
         }
@@ -926,7 +926,7 @@ impl ClaudeHub {
 
     fn post_limits(&mut self, cx: &App) {
         tell_default_agent(cx);
-        for factory in crate::agent_registry::all_factories(cx) {
+        for factory in crate::base::agent_registry::all_factories(cx) {
             let desc = factory.descriptor();
             let id = desc.id.as_str();
             let Some(raw) = agents::limits_for(id, cx) else {
@@ -942,7 +942,7 @@ impl ClaudeHub {
 
     fn post_region(&mut self, cx: &mut Context<Self>) {
         tell_default_agent(cx);
-        for factory in crate::agent_registry::enabled_factories(cx) {
+        for factory in crate::base::agent_registry::enabled_factories(cx) {
             let desc = factory.descriptor();
             let id = desc.id.as_str();
             let state = region_state_for(id, cx);
@@ -971,7 +971,7 @@ impl ClaudeHub {
             .filter(|id| !id.is_empty())
             .map(str::to_string)
             .or_else(|| {
-                crate::agent_registry::default_enabled_factory(cx)
+                crate::base::agent_registry::default_enabled_factory(cx)
                     .map(|f| f.descriptor().id.as_str().to_string())
             }) {
             Some(id) => id,
@@ -1000,7 +1000,7 @@ impl ClaudeHub {
 
     /// Fetches limits for every enabled agent that supports subscription rate limits, in parallel.
     fn all_limits(&mut self, reply: Sender<RemoteReply>, cx: &mut Context<Self>) {
-        let targets: Vec<String> = crate::agent_registry::enabled_factories(cx)
+        let targets: Vec<String> = crate::base::agent_registry::enabled_factories(cx)
             .into_iter()
             .filter(|f| f.capabilities().rate_limits)
             .map(|f| f.descriptor().id.as_str().to_string())
@@ -1049,7 +1049,7 @@ impl ClaudeHub {
         reply: Sender<Result<Limits, String>>,
         cx: &mut Context<Self>,
     ) {
-        let Some(factory) = crate::agent_registry::factory(agent_id, cx) else {
+        let Some(factory) = crate::base::agent_registry::factory(agent_id, cx) else {
             let _ = reply.send(Err(format!("Unknown agent \"{agent_id}\"")));
             return;
         };
@@ -1078,7 +1078,7 @@ impl ClaudeHub {
             let _ = reply.send(Err(format!("{agent_name} isn't ready")));
             return;
         }
-        let agent_settings = crate::agent_registry::agent_settings(agent_id, cx);
+        let agent_settings = crate::base::agent_registry::agent_settings(agent_id, cx);
         let id = agent_id.to_string();
         self.probes
             .insert(id.clone(), (Task::ready(()), vec![reply]));
@@ -1213,7 +1213,7 @@ impl ClaudeHub {
                 if again {
                     region_guard::check_again(cx);
                 }
-                let list = crate::agent_registry::enabled_factories(cx)
+                let list = crate::base::agent_registry::enabled_factories(cx)
                     .into_iter()
                     .map(|f| {
                         let desc = f.descriptor();
@@ -1256,18 +1256,18 @@ impl ClaudeHub {
                 }
                 let factory = session.factory().clone();
                 let agent_settings =
-                    crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
+                    agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
                 let cwd = session.model().info.cwd.clone();
                 let saved_id = session.cli_id().unwrap_or_default().to_string();
                 (factory, cwd, agent_settings, saved_id)
             }
             Some(Found::Unloaded(saved, store)) => {
                 let store = store.read(cx);
-                let factory = crate::agent_registry::factory(saved.agent_id.as_str(), cx)
+                let factory = crate::base::agent_registry::factory(saved.agent_id.as_str(), cx)
                     .unwrap_or_else(|| store.factory().clone());
                 let cwd = store.root().map(Path::to_path_buf).unwrap_or_default();
                 let agent_settings =
-                    crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
+                    agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
                 (factory, cwd, agent_settings, saved.id.clone())
             }
             None => {
@@ -1406,7 +1406,7 @@ impl ClaudeHub {
             .filter(|id| !id.is_empty())
             .map(str::to_string)
             .or_else(|| {
-                crate::agent_registry::default_enabled_factory(cx)
+                crate::base::agent_registry::default_enabled_factory(cx)
                     .map(|f| f.descriptor().id.as_str().to_string())
             })
             .unwrap_or_else(|| "claude".into());
@@ -1557,11 +1557,11 @@ fn start_new(
         .filter(|id| !id.is_empty());
     let agent_name = agent_req
         .map(|id| agent_display_name(id, cx))
-        .or_else(|| crate::agent_registry::default_agent_name(cx))
+        .or_else(|| crate::base::agent_registry::default_agent_name(cx))
         .unwrap_or_else(|| "Agent".into());
     let mode = mode_role(new.mode);
     if let Some(id) = agent_req
-        && !crate::agent_registry::agent_settings(id, cx).enabled
+        && !crate::base::agent_registry::agent_settings(id, cx).enabled
     {
         let _ = reply.send(RemoteReply::Failed(format!(
             "{agent_name} is turned off in Settings → Agents"
@@ -2241,7 +2241,7 @@ pub(crate) fn remote_limits(agent: &str, agent_name: &str, limits: &RateLimits) 
 }
 
 fn region_state(cx: &App) -> RegionState {
-    let name = crate::agent_registry::default_factory(cx)
+    let name = crate::base::agent_registry::default_factory(cx)
         .descriptor()
         .name
         .clone();
@@ -2249,7 +2249,7 @@ fn region_state(cx: &App) -> RegionState {
 }
 
 fn region_state_for(agent_id: &str, cx: &App) -> RegionState {
-    let name = crate::agent_registry::descriptor(agent_id, cx)
+    let name = crate::base::agent_registry::descriptor(agent_id, cx)
         .map(|d| d.name)
         .unwrap_or_else(|| agent_id.to_string());
     verdict_to_region(region_guard::verdict_for(agent_id, cx), &name)

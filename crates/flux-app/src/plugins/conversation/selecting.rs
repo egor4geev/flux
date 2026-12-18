@@ -24,10 +24,10 @@ use gpui::{
 };
 
 use super::{COLUMN_PADDING, COLUMN_WIDTH, Conversation, civil_date, local_seconds, message_text};
+use crate::base::icons::{IconName, icon};
+use crate::base::theme::{self, UiColors};
+use crate::base::ui;
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::theme::{self, UiColors};
-use crate::ui;
 
 /// Room for the circle at a row's left edge while selecting: the circle and the gap after it.
 pub(super) const CHECK_SPACE: f32 = 30.;

@@ -97,7 +97,7 @@ pub fn substitute_agent(text: &str, cx: &App) -> String {
     if !text.contains("{agent}") {
         return text.to_string();
     }
-    let name = crate::agent_registry::default_agent_name(cx);
+    let name = crate::base::agent_registry::default_agent_name(cx);
     substitute_agent_name(text, name.as_deref())
 }
 
@@ -383,7 +383,7 @@ fn ask_about_editor(
     let request = {
         let editor = editor.read(cx);
         let Some(path) = editor.document.path() else {
-            let agent_name = crate::agent_registry::default_agent_name(cx)
+            let agent_name = crate::base::agent_registry::default_agent_name(cx)
                 .unwrap_or_else(|| tr("the agent").to_string());
             workspace.show_message(
                 trf(
@@ -481,7 +481,7 @@ pub fn label_for(ask: Ask, agent_name: &str) -> String {
 
 /// Label for sending a file or folder to the default agent (tree & tab context menus).
 pub fn send_to_default_label(cx: &App) -> String {
-    match crate::agent_registry::default_agent_name(cx) {
+    match crate::base::agent_registry::default_agent_name(cx) {
         Some(name) => trf("Send to {0}", &[&name]),
         None => tr("Connect an agent…").to_string(),
     }

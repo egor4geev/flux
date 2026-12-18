@@ -26,16 +26,16 @@ use super::{
     PausePolicyChoice, ResolvedTrace, format_duration_ms, has_invalid_quiet_hours,
     plugin_short_name, port_label, port_label_for_node, run_status_label, trigger_label,
 };
+use crate::base::icons::{IconName, icon};
+use crate::base::input::TextInput;
+use crate::base::settings::UiStyle;
+use crate::base::theme::{self, UiColors};
+use crate::base::ui::{self, RADIUS_MD, RADIUS_SM, RADIUS_XS};
+use crate::base::{agent_registry, motion};
 use crate::flows::models::{MODEL_FAST, MODEL_STRONG, router_upstream};
 use crate::flows::templates::trigger_choices_for_plugin;
 use crate::flows::{service::pause_reason_label, summary::localized_run_summary};
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::input::TextInput;
-use crate::motion;
-use crate::settings::UiStyle;
-use crate::theme::{self, UiColors};
-use crate::ui::{self, RADIUS_MD, RADIUS_SM, RADIUS_XS};
 
 impl FlowsView {
     /// Renders the right slide-in Inspector when open or sliding out.
@@ -1006,7 +1006,7 @@ impl FlowsView {
             .min(95);
         let cap_pct = 100u8.saturating_sub(reserve_val);
 
-        let missing_agents: Vec<(String, String)> = crate::agent_registry::enabled_factories(cx)
+        let missing_agents: Vec<(String, String)> = agent_registry::enabled_factories(cx)
             .into_iter()
             .filter(|f| !private || f.supports_private_sessions())
             .filter_map(|f| {
@@ -1074,7 +1074,7 @@ impl FlowsView {
                                 .child(tr("Agent priority order")),
                         )
                         .children(self.form_agents.iter().enumerate().map(|(index, cand)| {
-                            let factory = crate::agent_registry::factory(&cand.agent_id, cx);
+                            let factory = crate::base::agent_registry::factory(&cand.agent_id, cx);
                             let unavailable = private && factory.as_ref().is_some_and(|f| !f.supports_private_sessions());
                             let label = factory.map(|f| f.descriptor().name.clone()).unwrap_or_else(|| cand.agent_id.clone());
                             div()
@@ -1203,7 +1203,7 @@ impl FlowsView {
         // A saved choice can become unavailable when the flow gains a private binding.
         // Keep it intact, but do not suggest its models or claim the step will run.
         if flow.private
-            && let Some(factory) = crate::agent_registry::factory(agent_id, cx)
+            && let Some(factory) = crate::base::agent_registry::factory(agent_id, cx)
             && !factory.supports_private_sessions()
         {
             return div()
@@ -1221,7 +1221,7 @@ impl FlowsView {
             .as_ref()
             .is_some_and(|node| router_upstream(flow, node))
             .then(|| {
-                let name = crate::agent_registry::display_name(agent_id, cx);
+                let name = crate::base::agent_registry::display_name(agent_id, cx);
                 div()
                     .text_size(px(theme::TEXT_XS))
                     .text_color(ui.warning)
@@ -1383,7 +1383,7 @@ impl FlowsView {
                                 })),
                             )
                             .children(
-                                crate::agent_registry::all_factories(cx)
+                                crate::base::agent_registry::all_factories(cx)
                                     .into_iter()
                                     .filter(|f| !flow.private || f.supports_private_sessions())
                                     .enumerate()
@@ -3150,7 +3150,7 @@ pub(super) struct AgentChoices {
 
 impl AgentChoices {
     fn of(agent_id: &str, cx: &App) -> Self {
-        let path = crate::settings::agent_config(agent_id, cx).path;
+        let path = crate::base::settings::agent_config(agent_id, cx).path;
         let state = crate::agents::cached_agent_state(agent_id, path.as_deref());
         let models = state
             .as_ref()
@@ -3165,7 +3165,7 @@ impl AgentChoices {
             .unwrap_or_default();
         let mut efforts = state.map(|state| state.efforts).unwrap_or_default();
         if efforts.is_empty()
-            && let Some(factory) = crate::agent_registry::factory(agent_id, cx)
+            && let Some(factory) = crate::base::agent_registry::factory(agent_id, cx)
         {
             efforts = factory.default_efforts();
         }

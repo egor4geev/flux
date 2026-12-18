@@ -13,7 +13,7 @@ use flux_agent::{AgentFactory, AgentRegistry, AgentSettings};
 use gpui::{App, Global};
 use serde_json::json;
 
-use crate::settings;
+use crate::base::settings;
 
 /// Environment variable overriding the default agent ID (useful for testing and scenarios, e.g.
 /// `FLUX_DEFAULT_AGENT=gemini`).

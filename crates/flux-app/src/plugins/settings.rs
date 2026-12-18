@@ -42,17 +42,17 @@ use gpui::{
 };
 use serde_json::{Map, Value};
 
-use crate::dialog::Dialog;
+use crate::base::dialog::Dialog;
+use crate::base::icons::{self, IconName};
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::motion::{self, TransitionExt as _};
+use crate::base::prompt_input::{PromptInput, PromptInputEvent};
+use crate::base::settings;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::i18n::{lang_code, tr, trf};
-use crate::icons::IconName;
-use crate::input::{InputEvent, TextInput};
-use crate::motion::TransitionExt as _;
 use crate::plugins::view::PluginView;
 use crate::plugins::{CommandOrigin, PluginStore, ToolKey};
-use crate::prompt_input::{PromptInput, PromptInputEvent};
-use crate::settings;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 
 /// How long typed text waits before the plugin learns it.
 const NOTIFY_DELAY: Duration = Duration::from_millis(400);
@@ -86,7 +86,7 @@ actions!(
 );
 
 pub fn init(cx: &mut App) {
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("tab", NextField, Some(PAGE_CONTEXT)),
@@ -164,7 +164,7 @@ pub struct PluginSettingsPage {
     /// records move.
     next_card: Cell<u64>,
     /// The cards' chevrons turning as the user opens and closes them, by (setting, card).
-    disclosure: crate::motion::Disclosure<(usize, u64)>,
+    disclosure: crate::base::motion::Disclosure<(usize, u64)>,
     /// The page is shown in Settings: its blocks (API 0.5) are in sight.
     in_sight: bool,
 }
@@ -256,7 +256,7 @@ impl PluginSettingsPage {
             generation: Rc::new(Cell::new(0)),
             _subscription: Some(subscription),
             next_card: Cell::new(0),
-            disclosure: crate::motion::Disclosure::default(),
+            disclosure: crate::base::motion::Disclosure::default(),
             in_sight: false,
         };
         let specs = page
@@ -1325,7 +1325,7 @@ impl PluginSettingsPage {
                         Some(ui::badge(self.tr(&option.title, cx), ui.text_muted))
                     }
                     (RecordFieldKind::Agent, RecordInput::Choice(value)) if !value.is_empty() => {
-                        let label = crate::agent_registry::descriptor(value, cx)
+                        let label = crate::base::agent_registry::descriptor(value, cx)
                             .map(|d| d.name)
                             .unwrap_or_else(|| value.clone());
                         Some(ui::badge(label, ui.text_muted))
@@ -1350,7 +1350,7 @@ impl PluginSettingsPage {
             )
             // It turns as the card opens and closes.
             .child(
-                crate::icons::chevron(
+                crate::base::icons::chevron(
                     self.disclosure.chevron(&(index, id), card.expanded, window),
                     ui.text_muted,
                 )
@@ -1537,16 +1537,16 @@ impl PluginSettingsPage {
                     .into_any_element()
             }
             (RecordInput::Choice(value), RecordFieldKind::Agent) => {
-                let default_label = match crate::agent_registry::default_agent_name(cx) {
+                let default_label = match crate::base::agent_registry::default_agent_name(cx) {
                     Some(name) => trf("Default ({0})", &[&name]),
                     None => tr("Default agent").to_string(),
                 };
                 let mut agent_options: Vec<(String, String)> = vec![(String::new(), default_label)];
-                for factory in crate::agent_registry::all_factories(cx) {
+                for factory in crate::base::agent_registry::all_factories(cx) {
                     let desc = factory.descriptor();
                     let id = desc.id.as_str();
                     // A turned-off agent stays choosable, but says so: actions pinned to it fail.
-                    let label = if crate::agent_registry::agent_settings(id, cx).enabled {
+                    let label = if crate::base::agent_registry::agent_settings(id, cx).enabled {
                         desc.name.clone()
                     } else {
                         trf("{0} (turned off)", &[&desc.name])
@@ -1667,11 +1667,11 @@ impl PluginSettingsPage {
             .gap_2()
             .min_w_0()
             .when(status.busy, |line| line.child(busy_dot(index, ui)))
-            .child(crate::motion::Appear::fade().apply(text.clone(), div().min_w_0().child(text)))
+            .child(motion::Appear::fade().apply(text.clone(), div().min_w_0().child(text)))
             .with_transition(
                 ("plugin-setting-tone", index),
                 tone_color(status.tone, ui),
-                crate::motion::FADE,
+                crate::base::motion::FADE,
                 |line, color| line.text_color(color),
             );
         let actions = (!buttons.is_empty()).then(|| self.render_buttons(buttons, false, cx));
@@ -1749,9 +1749,7 @@ impl PluginSettingsPage {
                     .text_size(px(theme::TEXT_SM))
                     .text_color(ui.dim)
                     .when(saved, |line| {
-                        line.child(
-                            crate::icons::icon(IconName::CheckCircle, ui.success).size(px(12.)),
-                        )
+                        line.child(icons::icon(IconName::CheckCircle, ui.success).size(px(12.)))
                     })
                     .child(hint)
             }))
@@ -2174,7 +2172,7 @@ fn busy_dot(index: usize, ui: UiColors) -> AnyElement {
 
 /// A field's validation message: fades in, and again when it says something else.
 fn fading_error(error: SharedString, ui: UiColors) -> AnyElement {
-    crate::motion::Appear::fade().apply(
+    crate::base::motion::Appear::fade().apply(
         error.clone(),
         div()
             .text_size(px(theme::TEXT_SM))

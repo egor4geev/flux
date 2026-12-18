@@ -8,12 +8,12 @@ use gpui::{
     SharedString, Subscription, Window, actions, div, prelude::*, px,
 };
 
+use crate::base::icons::{IconName, icon};
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::theme::{self, Theme};
+use crate::base::ui;
 use crate::editor::Editor;
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::input::{InputEvent, TextInput};
-use crate::theme::{self, Theme};
-use crate::ui;
 use crate::workspace::Workspace;
 
 actions!(go_to_line, [Toggle, Confirm, Dismiss]);
@@ -24,7 +24,7 @@ const HEADER_HEIGHT: f32 = 50.;
 const FOOTER_HEIGHT: f32 = 36.;
 
 pub fn init(cx: &mut App) {
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("cmd-l", Toggle, Some("Workspace")),

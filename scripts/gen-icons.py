@@ -5,7 +5,7 @@ stroke with round caps and joins; file types are recognisable glyphs (filled or 
 Source of the icon set: edit icons here, then
     python3 scripts/gen-icons.py crates/flux-app/assets/icons
 Interface icons go there; a new one also needs a variant in `icons!`
-(`crates/flux-app/src/icons.rs`). File types (`file-…`, but `file-plus`) belong to Flux's own set
+(`crates/flux-app/src/base/icons.rs`). File types (`file-…`, but `file-plus`) belong to Flux's own set
 of file icons, the bundled plugin `plugins/icons` (stage 8.3): they go to `plugins/icons/icons/`
 without the `file-` prefix (or to the folder given second), and `icon-themes/flux.toml` there maps
 files to them. To see the whole set: `swift scripts/icon-sheet.swift crates/flux-app/assets/icons

@@ -1,7 +1,7 @@
 //! User settings that persist between launches: `~/Library/Application Support/flux/settings.json`
 //! (`FLUX_SETTINGS_FILE` — another file; in a scenario without it, nothing is read or written).
 //! Edited in the Settings window ([`crate::frame::settings_view`]) and, since part 10.5, in the file
-//! itself: Flux reads it again when it changes ([`reload`], [`crate::settings_file`]). Keys Flux
+//! itself: Flux reads it again when it changes ([`reload`], [`crate::base::settings_file`]). Keys Flux
 //! doesn't know are kept as written; a file that isn't valid JSON is left alone — Flux keeps the
 //! settings it has and doesn't write the file until it is fixed.
 
@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use gpui::{App, Global};
 use serde_json::{Value, json};
 
-use crate::notification_center::Display;
+use crate::base::notification_center::Display;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
@@ -188,9 +188,9 @@ pub struct AppearanceSettings {
     /// The look of the window (part 10.4): islands on glass, or flat panels edge to edge.
     pub ui_style: UiStyle,
     /// The interface scale (part 10.4), 1.0 — 100 %: the whole window, the code included, as Zoom
-    /// IDE of JetBrains IDEs (`crate::ui_scale`).
+    /// IDE of JetBrains IDEs (`crate::base::ui_scale`).
     pub ui_scale: f32,
-    /// Animations (2026-10-28, `crate::motion`): off, things simply appear. macOS's "Reduce
+    /// Animations (2026-10-28, `crate::base::motion`): off, things simply appear. macOS's "Reduce
     /// motion" turns them off too.
     pub animations: bool,
 }
@@ -339,7 +339,7 @@ pub struct ClaudeSettings {
     /// A macOS notification when a session finishes or waits for an answer while Flux isn't the
     /// active app (part 10.2).
     pub system_notifications: bool,
-    /// The country check (part «Флаг страны», [`crate::region_guard`]): Claude is blocked while
+    /// The country check (part «Флаг страны», [`crate::base::region_guard`]): Claude is blocked while
     /// the IP address is in one of `blocked_countries` or its country can't be told.
     pub country_check: bool,
     /// ISO 3166-1 alpha-2 codes, upper case; Russia by default.
@@ -908,7 +908,7 @@ pub fn ui_scale(cx: &App) -> f32 {
         .map_or(1., |settings| settings.appearance.ui_scale)
 }
 
-/// Animations are on in the settings (`crate::motion::enabled` also asks macOS).
+/// Animations are on in the settings (`crate::base::motion::enabled` also asks macOS).
 pub fn animations(cx: &App) -> bool {
     cx.try_global::<Settings>()
         .is_none_or(|settings| settings.appearance.animations)
@@ -1418,7 +1418,7 @@ fn parse_appearance(value: &Value) -> AppearanceSettings {
             .as_f64()
             .map(|scale| scale as f32)
             .filter(|scale| scale.is_finite())
-            .map_or(1., crate::ui_scale::clamp),
+            .map_or(1., crate::base::ui_scale::clamp),
         animations: value["animations"].as_bool().unwrap_or(true),
     }
 }
@@ -1952,7 +1952,7 @@ mod tests {
         let home = Some(OsString::from("/Users/me"));
         assert_eq!(
             store_path_for(None, false, home.clone()),
-            Some(crate::settings::support_file("/Users/me", "settings.json"))
+            Some(support_file("/Users/me", "settings.json"))
         );
         assert_eq!(store_path_for(None, true, home.clone()), None);
         assert_eq!(

@@ -33,7 +33,7 @@
 //! A rollback asks first, then git puts the files back and the open documents follow (one undoable
 //! edit each, saved).
 //!
-//! Motion (`crate::motion`): a node the user opens turns its chevron and unfolds its rows; rows
+//! Motion (`crate::base::motion`): a node the user opens turns its chevron and unfolds its rows; rows
 //! that arrive with a new status (a file entering a changelist, a new file) unfold one after
 //! another, and the empty state fades in. The rows are recycled, so their arrivals are kept here, by
 //! key and time. The tab's underline glides to the tab chosen and its content fades in; the
@@ -66,19 +66,19 @@ use gpui::{
 };
 
 use crate::agents::{self, ClaudeStore, ClaudeStoreEvent};
-use crate::context_menu::ContextMenu;
-use crate::dialog::Dialog;
+use crate::base::context_menu::ContextMenu;
+use crate::base::icons::{self, IconName, file_icon, folder_icon, icon};
+use crate::base::motion::{self, Appear, Disclosure, TransitionExt, unfold_style};
+use crate::base::notification_center::NotificationGroup;
+use crate::base::notifications::Notification;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, RADIUS_MD, RADIUS_SM};
+use crate::base::{dialog::Dialog, region_guard};
 use crate::editor::rename::difference;
 use crate::editor::{self, Editor};
 use crate::git::stash_panel::{StashPanel, StashPanelEvent, StashSelected};
 use crate::git::{self, Change, CheckState, GitEvent, GitStore};
 use crate::i18n::{tr, trf, trn};
-use crate::icons::{self, IconName, file_icon, folder_icon, icon};
-use crate::motion::{self, Appear, Disclosure, TransitionExt, unfold_style};
-use crate::notification_center::NotificationGroup;
-use crate::notifications::Notification;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, RADIUS_MD, RADIUS_SM};
 
 const HEADER_HEIGHT: f32 = 40.;
 /// The toolbar of the active tab, under the tabs.
@@ -179,7 +179,7 @@ pub struct UseMessage(pub usize);
 
 pub fn init(cx: &mut App) {
     let list = Some("CommitChanges");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("down", SelectNext, list),
@@ -203,7 +203,7 @@ pub fn init(cx: &mut App) {
         ],
     );
     let panel = Some("CommitPanel");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("cmd-enter", CommitChanges, panel),
@@ -2274,12 +2274,12 @@ impl CommitPanel {
         let agent_id = factory.descriptor().id.to_string();
         let agent_name = factory.descriptor().name.clone();
         // Country check: only where the policy allows this agent.
-        match crate::region_guard::gate_for(&agent_id, true, cx) {
-            crate::region_guard::Gate::Go => {}
-            crate::region_guard::Gate::Wait => {
+        match crate::base::region_guard::gate_for(&agent_id, true, cx) {
+            crate::base::region_guard::Gate::Go => {}
+            crate::base::region_guard::Gate::Wait => {
                 let this = cx.weak_entity();
                 let name = agent_name.clone();
-                return crate::region_guard::wait_for(&agent_id, cx, move |outcome, cx| {
+                return crate::base::region_guard::wait_for(&agent_id, cx, move |outcome, cx| {
                     this.update(cx, |this, cx| match outcome {
                         Ok(()) => this.generate_message(cx),
                         Err(refusal) => this.message_refused(&name, &refusal, cx),
@@ -2287,7 +2287,7 @@ impl CommitPanel {
                     .ok();
                 });
             }
-            crate::region_guard::Gate::Refuse(refusal) => {
+            crate::base::region_guard::Gate::Refuse(refusal) => {
                 return self.message_refused(&agent_name, &refusal, cx);
             }
         }
@@ -2295,7 +2295,7 @@ impl CommitPanel {
             let message = trf("{0} isn't ready", &[&agent_name]);
             return self.report(GitEvent::Message(message.into()), cx);
         }
-        let agent_settings = crate::agent_registry::agent_settings(&agent_id, cx);
+        let agent_settings = crate::base::agent_registry::agent_settings(&agent_id, cx);
         let items: Vec<(Change, bool)> = {
             let git = self.git.read(cx);
             self.changes
@@ -2335,7 +2335,7 @@ impl CommitPanel {
                 }
             })
             .collect();
-        let stop = crate::region_guard::stop_flag_for(factory.descriptor().id.as_str(), cx);
+        let stop = crate::base::region_guard::stop_flag_for(factory.descriptor().id.as_str(), cx);
         self.generating_stop = Some(stop.clone());
         self.generating_since = Some(Instant::now());
         self.generating = Some(cx.spawn(async move |this, cx| {
@@ -2383,7 +2383,7 @@ impl CommitPanel {
                 this.generating = None;
                 this.generating_stop = None;
                 // Stopped by the country check: it tells why itself.
-                if let Some(refusal) = crate::region_guard::verdict_for(&agent_id, cx).refusal()
+                if let Some(refusal) = region_guard::verdict_for(&agent_id, cx).refusal()
                     && matches!(answer, Err(flux_agent::AgentError::Stopped))
                 {
                     return this.message_refused(&agent_name, &refusal, cx);
@@ -2416,13 +2416,13 @@ impl CommitPanel {
     fn message_refused(
         &mut self,
         agent_name: &str,
-        refusal: &crate::region_guard::Refusal,
+        refusal: &crate::base::region_guard::Refusal,
         cx: &mut Context<Self>,
     ) {
         let notification =
             Notification::error(trf("{0} couldn't write the commit message", &[&agent_name]))
                 .body(refusal.message_for(agent_name))
-                .action(tr("Check Again"), crate::region_guard::CheckCountry);
+                .action(tr("Check Again"), crate::base::region_guard::CheckCountry);
         self.git.update(cx, |git, cx| git.notify(notification, cx));
         cx.notify();
     }
@@ -2873,8 +2873,8 @@ impl CommitPanel {
                     .claude_groups
                     .agent(*session)
                     .unwrap_or(("claude", "Claude"));
-                let glyph = match crate::agent_registry::descriptor(agent_id, cx) {
-                    Some(desc) => crate::icons::agent_brand_icon(&desc, 13., ui).into_any_element(),
+                let glyph = match crate::base::agent_registry::descriptor(agent_id, cx) {
+                    Some(desc) => icons::agent_brand_icon(&desc, 13., ui).into_any_element(),
                     None => icon(IconName::Agents, ui.accent_text)
                         .size(px(13.))
                         .into_any_element(),
@@ -3027,7 +3027,7 @@ impl CommitPanel {
                 tr("No Git repository"),
                 Some(SharedString::from(trf(
                     "Open a folder with a repository: {0}",
-                    &[&crate::keymap::shortcut("workspace::Open", "cmd-o")],
+                    &[&crate::base::keymap::shortcut("workspace::Open", "cmd-o")],
                 ))),
             )
         } else {
@@ -3065,7 +3065,7 @@ impl CommitPanel {
         let ui = Theme::ui(cx);
         let focused = self.message.focus_handle(cx).is_focused(window);
         let generate = self.can_generate(cx);
-        let no_agent = crate::agent_registry::default_enabled_factory(cx).is_none();
+        let no_agent = crate::base::agent_registry::default_enabled_factory(cx).is_none();
         let shown = self
             .message_replaced
             .map_or(1., |since| motion::animate(since, motion::FADE, window));
@@ -3156,7 +3156,7 @@ impl CommitPanel {
         let ui = Theme::ui(cx);
         let generating = self.generating.is_some();
         let desc = self.claude.read(cx).factory().descriptor().clone();
-        let brand = crate::icons::agent_brand_color(&desc, ui);
+        let brand = crate::base::icons::agent_brand_color(&desc, ui);
         let label = if generating {
             tr("Stop Generating").to_string()
         } else {
@@ -3186,7 +3186,7 @@ impl CommitPanel {
             .text_color(ui.foreground)
             .cursor_pointer()
             .hover(move |s| s.bg(UiColors::tint(brand, 0.22)))
-            .child(crate::icons::agent_brand_icon(&desc, 12., ui))
+            .child(crate::base::icons::agent_brand_icon(&desc, 12., ui))
             .child(label)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {

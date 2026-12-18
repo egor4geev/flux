@@ -17,13 +17,13 @@ use gpui::{
     Modifiers, SharedString, Window, actions, div, prelude::*, px,
 };
 
+use crate::base::keymap::KeyOs;
+use crate::base::picker::{Picker, PickerDelegate, highlighted_text};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, RADIUS_SM};
 use crate::i18n::{tr, trf, trn};
-use crate::keymap::KeyOs;
-use crate::picker::{Picker, PickerDelegate, highlighted_text};
 use crate::plugins::{PaletteCommand, PaletteToolWindow};
 use crate::search::command_usage;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, RADIUS_SM};
 use crate::workspace::Workspace;
 
 /// Namespace chip column: command names line up in an even column.
@@ -32,7 +32,7 @@ const NAMESPACE_WIDTH: f32 = 108.;
 actions!(command_palette, [Toggle]);
 
 pub fn init(cx: &mut App) {
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [KeyBinding::new("cmd-shift-p", Toggle, Some("Workspace"))],
     );
@@ -478,7 +478,7 @@ fn namespace_color(namespace: &str, ui: &UiColors) -> Hsla {
 
 /// Dynamic palette titles that follow the active default agent (part 3 — Multi-Agent UI).
 fn own_title_for(action: &str, cx: &App) -> Option<String> {
-    let default_name = crate::agent_registry::default_agent_name(cx);
+    let default_name = crate::base::agent_registry::default_agent_name(cx);
     match action {
         "claude::ToggleClaude" => Some(tr("Open Agents").to_string()),
         "flows::Toggle" => Some(tr("Automations").to_string()),

@@ -34,15 +34,15 @@ use super::{
     plugin_short_name, port_label_for_node, trigger_label,
 };
 use crate::agents::{self, LimitLevel};
+use crate::base::icons::{self, IconName, icon};
+use crate::base::region_guard::{self, Verdict};
+use crate::base::settings::UiStyle;
+use crate::base::theme::{self, UiColors};
+use crate::base::ui::{self, RADIUS_MD, RADIUS_SM, RADIUS_XL};
+use crate::base::{agent_registry, motion};
 use crate::flows::service::LiveNodeState;
 use crate::flows::templates::TemplateKind;
 use crate::i18n::{tr, trf};
-use crate::icons::{self, IconName, icon};
-use crate::motion;
-use crate::region_guard::{self, Verdict};
-use crate::settings::UiStyle;
-use crate::theme::{self, UiColors};
-use crate::ui::{self, RADIUS_MD, RADIUS_SM, RADIUS_XL};
 
 /// Below this zoom a node card shows its compact face: the icon, the category and a large title
 /// over the same footprint (the full card is still laid out, invisibly, so the card keeps its
@@ -295,7 +295,7 @@ impl FlowsView {
         let measured = self.measured_heights.borrow();
 
         // Count enabled agents once for accurate quota height fallback.
-        let enabled_agent_count = crate::agent_registry::enabled_factories(cx).len().max(1);
+        let enabled_agent_count = agent_registry::enabled_factories(cx).len().max(1);
 
         let mut zones_paint = Vec::new();
         let mut wires_paint = Vec::new();
@@ -1299,7 +1299,7 @@ impl FlowsView {
                 AgentSelection::FromRouter => trace.and_then(|t| t.selected_agent.as_deref()),
             };
             if let Some(agent_id) = chosen_id
-                && let Some(desc) = crate::agent_registry::descriptor(agent_id, cx)
+                && let Some(desc) = crate::base::agent_registry::descriptor(agent_id, cx)
             {
                 return icons::agent_avatar_tile(&desc, tile, glyph, tile / 2., ui)
                     .into_any_element();
@@ -1383,7 +1383,7 @@ impl FlowsView {
             .flex_col()
             .gap(px(5.0 * z))
             .children(cfg.agents.iter().map(|cand| {
-                let desc = crate::agent_registry::descriptor(&cand.agent_id, cx);
+                let desc = crate::base::agent_registry::descriptor(&cand.agent_id, cx);
                 let name = desc
                     .as_ref()
                     .map(|d| d.name.clone())
@@ -1506,7 +1506,7 @@ impl FlowsView {
         let mut checking_any = false;
 
         for cand in &cfg.agents {
-            let enabled = crate::settings::agent_config(&cand.agent_id, cx).enabled;
+            let enabled = crate::base::settings::agent_config(&cand.agent_id, cx).enabled;
             if !enabled {
                 continue;
             }
@@ -1535,7 +1535,7 @@ impl FlowsView {
         } else {
             let first = blocked_agents
                 .first()
-                .map(|(id, _)| crate::agent_registry::display_name(id, cx))
+                .map(|(id, _)| crate::base::agent_registry::display_name(id, cx))
                 .unwrap_or_default();
             let msg = match country {
                 Some(code) => trf("{0} paused ({1}) · failover ready", &[&first, &code]),
@@ -1804,7 +1804,7 @@ impl FlowsView {
                     AgentSelection::Specific { agent_id }
                         if crate::flows::models::router_upstream(flow, &node.id) =>
                     {
-                        let name = crate::agent_registry::display_name(agent_id, cx);
+                        let name = crate::base::agent_registry::display_name(agent_id, cx);
                         chips.push(node_chip(
                             None,
                             trf("Always {0}", &[&name]),

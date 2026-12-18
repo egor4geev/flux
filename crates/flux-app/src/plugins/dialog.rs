@@ -18,13 +18,13 @@ use gpui::{
     FontWeight, KeyBinding, Render, WeakEntity, Window, actions, div, prelude::*, px, relative,
 };
 
+use crate::base::icons::IconName;
+use crate::base::theme::{self, Theme};
+use crate::base::ui;
 use crate::frame::notifications_panel::{FocusEditor, Hide};
 use crate::i18n::tr;
-use crate::icons::IconName;
 use crate::plugins::view::{FocusNextField, FocusPreviousField, PluginView};
 use crate::plugins::{PendingQuestion, PluginStore, ToolKey};
-use crate::theme::{self, Theme};
-use crate::ui;
 use crate::workspace::Workspace;
 
 actions!(
@@ -43,7 +43,7 @@ const MAX_SHARE: f32 = 0.85;
 
 pub fn init(cx: &mut App) {
     let context = Some(CONTEXT);
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("escape", Dismiss, context),

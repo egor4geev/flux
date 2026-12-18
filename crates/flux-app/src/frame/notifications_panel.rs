@@ -27,16 +27,16 @@ use gpui::{
     ScrollHandle, SharedString, Subscription, Window, actions, div, prelude::*, px,
 };
 
-use crate::context_menu::ContextMenu;
-use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::motion::{self, Leaving, TransitionExt};
-use crate::notification_center::{
+use crate::base::context_menu::ContextMenu;
+use crate::base::icons::{IconName, icon};
+use crate::base::motion::{self, Leaving, TransitionExt};
+use crate::base::notification_center::{
     Entry, NotificationCenter, NotificationCenterEvent, NotificationGroup, NotificationId,
 };
-use crate::notifications::kind_icon;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, GAP, RADIUS_MD, RADIUS_SM};
+use crate::base::notifications::kind_icon;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, GAP, RADIUS_MD, RADIUS_SM};
+use crate::i18n::{tr, trf};
 
 actions!(
     notifications_panel,
@@ -75,7 +75,7 @@ const RESIZE_HANDLE_WIDTH: f32 = GAP;
 
 pub fn init(cx: &mut App) {
     let context = Some(CONTEXT);
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("down", SelectNext, context),
@@ -1107,8 +1107,8 @@ mod tests {
 pub mod demo {
     use gpui::{Context, actions};
 
-    use crate::notification_center::{NotificationCenter, NotificationGroup};
-    use crate::notifications::Notification;
+    use crate::base::notification_center::{NotificationCenter, NotificationGroup};
+    use crate::base::notifications::Notification;
 
     actions!(notifications_panel, [FillDemo]);
 

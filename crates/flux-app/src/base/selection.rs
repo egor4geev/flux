@@ -36,7 +36,7 @@ actions!(
 
 pub fn init(cx: &mut App) {
     let context = Some("ClaudeChat");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("cmd-c", CopySelection, context),
@@ -753,7 +753,7 @@ mod tests {
     fn runs_split_around_the_selection() {
         let run = |len| TextRun {
             len,
-            font: gpui::font(crate::theme::UI_FONT),
+            font: gpui::font(crate::base::theme::UI_FONT),
             color: gpui::black(),
             background_color: None,
             underline: None,

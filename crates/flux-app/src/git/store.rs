@@ -41,12 +41,12 @@ use gpui::{
     Styled, Task, WeakEntity, actions, div, px,
 };
 
+use crate::base::icons::{IconName, icon};
+use crate::base::notification_center::NotificationGroup;
+use crate::base::notifications::Notification;
+use crate::base::theme::UiColors;
 use crate::editor::Editor;
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::notification_center::NotificationGroup;
-use crate::notifications::Notification;
-use crate::theme::UiColors;
 use crate::workspace::Workspace;
 
 actions!(
@@ -386,7 +386,7 @@ const MAX_BASE_BYTES: usize = 4 * 1024 * 1024;
 
 pub fn init(cx: &mut App) {
     let workspace = Some("Workspace");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             // As in JetBrains IDEs (macOS keymap).
@@ -436,7 +436,7 @@ pub struct Change {
 }
 
 /// A file's checkbox: in the commit wholly, partly (some of its hunks), or not at all.
-pub use crate::ui::CheckState;
+pub use crate::base::ui::CheckState;
 
 /// What the next commit includes: the user's choices over the defaults (a tracked change is in, an
 /// untracked file is out — the caller passes the default of each file). Hunks are keyed by their
@@ -2386,10 +2386,10 @@ pub fn file_color(git: &Entity<GitStore>, path: &Path, ui: &UiColors, cx: &App) 
 /// state a repository is left in ("Merging · 2 conflicts", "Rebasing 2/5") — a click shows the
 /// conflicts, or the commit window that concludes the operation.
 pub fn status_item(git: &GitStore, ui: UiColors) -> Option<gpui::AnyElement> {
-    // Each fades in as it comes (`crate::motion`); the activity's icon pulses while git works.
+    // Each fades in as it comes (`crate::base::motion`); the activity's icon pulses while git works.
     if let Some(activity) = git.activity() {
         return Some(
-            crate::motion::Appear::fade().apply(
+            crate::base::motion::Appear::fade().apply(
                 "git-activity-appear",
                 div()
                     .flex_none()
@@ -2431,7 +2431,7 @@ pub fn status_item(git: &GitStore, ui: UiColors) -> Option<gpui::AnyElement> {
         ui.warning
     };
     Some(
-        crate::motion::Appear::fade().apply(
+        crate::base::motion::Appear::fade().apply(
             "git-operation-appear",
             div()
                 .id("git-operation")
@@ -2440,7 +2440,7 @@ pub fn status_item(git: &GitStore, ui: UiColors) -> Option<gpui::AnyElement> {
                 .items_center()
                 .gap_1p5()
                 .px_1p5()
-                .rounded(px(crate::ui::RADIUS_SM))
+                .rounded(px(crate::base::ui::RADIUS_SM))
                 .cursor_pointer()
                 .text_color(color)
                 .hover(move |style| style.bg(ui.hover))
@@ -2464,7 +2464,7 @@ const BUSY_PULSE: Duration = Duration::from_millis(1100);
 /// when motion is off).
 fn busy_pulse(element: Div) -> gpui::AnyElement {
     use gpui::AnimationExt as _;
-    if !crate::motion::enabled() {
+    if !crate::base::motion::enabled() {
         return element.into_any_element();
     }
     element
@@ -2501,7 +2501,7 @@ pub fn workspace_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
     .on_action(cx.listener(|_, action: &ShowGitOutput, window, cx| {
         // The answer doesn't matter: the dialog only shows git's output.
         drop(
-            crate::dialog::Dialog::info(action.title.clone())
+            crate::base::dialog::Dialog::info(action.title.clone())
                 .details(action.output.clone())
                 .primary(tr("OK"))
                 .show(window, cx),

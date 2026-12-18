@@ -23,11 +23,11 @@ use super::zones::{
     next_zone_tone, node_world_rects, unique_zone_id, zone_member_ids, zone_rect,
 };
 use super::{CanvasInteraction, FlowsView, NodeDrag};
-use crate::context_menu::ContextMenu;
+use crate::base::icons::{IconName, icon};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, RADIUS_SM};
+use crate::base::{agent_registry, context_menu::ContextMenu};
 use crate::i18n::{tr, trn};
-use crate::icons::{IconName, icon};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, RADIUS_SM};
 
 actions!(
     flows,
@@ -333,7 +333,7 @@ impl FlowsView {
             return drawn.clone();
         }
         drop(drawn);
-        let agents = crate::agent_registry::enabled_factories(cx).len().max(1);
+        let agents = agent_registry::enabled_factories(cx).len().max(1);
         node_world_rects(flow, &self.measured_heights.borrow(), agents)
     }
 

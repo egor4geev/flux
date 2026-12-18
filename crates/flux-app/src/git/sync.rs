@@ -14,14 +14,14 @@ use gpui::{
     Window, actions, div, prelude::*, px,
 };
 
+use crate::base::icons::{IconName, icon};
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::notifications::Notification;
+use crate::base::settings::{self, UpdatePreference};
+use crate::base::theme::{self, Theme};
+use crate::base::ui::{self, CheckState, RADIUS_SM};
 use crate::git::{self, GitEvent, GitStore};
 use crate::i18n::{tr, trf, trn};
-use crate::icons::{IconName, icon};
-use crate::input::{InputEvent, TextInput};
-use crate::notifications::Notification;
-use crate::settings::{self, UpdatePreference};
-use crate::theme::{self, Theme};
-use crate::ui::{self, CheckState, RADIUS_SM};
 use crate::workspace::Workspace;
 
 actions!(git_sync, [Confirm, Dismiss, SelectNext, SelectPrevious]);
@@ -39,7 +39,7 @@ const MAX_SUMMARY_LINES: usize = 6;
 pub fn init(cx: &mut App) {
     let update = Some("UpdateDialog");
     let pull = Some("PullDialog");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("enter", Confirm, update),

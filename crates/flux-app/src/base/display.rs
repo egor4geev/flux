@@ -6,7 +6,7 @@ use flux_core::text::{line_end, line_start};
 use flux_syntax::{Highlight, HighlightSpan};
 use gpui::{FontStyle, FontWeight, TextRun};
 
-use crate::theme::{self, SyntaxStyle};
+use crate::base::theme::{self, SyntaxStyle};
 
 /// The line to draw: no line break, tabs expanded to spaces. The second value is the byte offset
 /// into the displayed line for each column of the source line, plus one last entry: the length of

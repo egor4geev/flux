@@ -1,5 +1,5 @@
 //! Part 10.1: Settings → System Settings (projects), the Window menu, the launchpad's Claude icon
-//! and the shortcut labels (`frame/settings_view.rs`, `app/menu.rs`, `frame/launchpad.rs`, `ui.rs`).
+//! and the shortcut labels (`frame/settings_view.rs`, `app/menu.rs`, `frame/launchpad.rs`, `base/ui.rs`).
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
     // The Window menu, and its actions' titles in the command palette (`window::Minimize`…).

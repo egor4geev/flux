@@ -8,7 +8,7 @@
 //! several commits — from before the oldest one that touched it to the newest; F4 opens the file.
 //! Everything is read in the background; a newer selection drops the answers to an older one.
 //!
-//! Motion (`crate::motion`): a new selection keeps the commit shown on screen until its own details
+//! Motion (`crate::base::motion`): a new selection keeps the commit shown on screen until its own details
 //! are read, then they fade in ("Reading…", late and fading in, only when nothing is shown yet);
 //! commits stepped through quickly follow without the fade. The directories the user opens and
 //! closes turn their chevrons and unfold their rows (a new commit's tree just appears); a selected
@@ -27,15 +27,15 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, actions, div, prelude::*, px,
 };
 
+use crate::base::icons::{self, IconName, file_icon, folder_icon, icon};
+use crate::base::motion::{self, Appear, Disclosure};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, RADIUS_SM};
 use crate::editor::diff_view::DiffSide;
 use crate::git::log::selected_bg;
 use crate::git::log_actions::OpenCommitFile;
 use crate::git::{self, GitStore};
 use crate::i18n::{tr, trf, trn};
-use crate::icons::{self, IconName, file_icon, folder_icon, icon};
-use crate::motion::{self, Appear, Disclosure};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, RADIUS_SM};
 
 actions!(
     commit_details,
@@ -66,7 +66,7 @@ const READING_DELAY: Duration = Duration::from_millis(250);
 
 pub fn init(cx: &mut App) {
     let context = Some("CommitDetails");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("down", SelectNext, context),
@@ -129,7 +129,7 @@ pub struct CommitDetailsView {
     requested: Option<(usize, Vec<String>, Option<String>)>,
     /// `Reading` — nothing read to show yet.
     loaded: Loaded,
-    /// When what is shown came, and whether it fades in (`crate::motion`).
+    /// When what is shown came, and whether it fades in (`crate::base::motion`).
     arrived: Option<(Instant, bool)>,
     /// The branches containing the (single) shown commit, once read.
     branches: Option<Result<Vec<String>, String>>,
@@ -786,7 +786,7 @@ impl CommitDetailsView {
                         .text_size(px(theme::TEXT_SM))
                         .text_color(ui.foreground)
                         // Plugins' links (part 10.3): `TRACK-142` goes to its task.
-                        .child(crate::plugin_links::linked_plain(
+                        .child(crate::base::links::linked_plain(
                             "details-message",
                             details.message.clone().into(),
                             gpui::font(theme::code_font()),

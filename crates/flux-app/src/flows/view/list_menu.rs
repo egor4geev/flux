@@ -10,8 +10,8 @@ use gpui::{
 };
 
 use super::FlowsView;
-use crate::context_menu::ContextMenu;
-use crate::dialog::Dialog;
+use crate::base::context_menu::ContextMenu;
+use crate::base::dialog::Dialog;
 use crate::i18n::{tr, trf};
 
 actions!(

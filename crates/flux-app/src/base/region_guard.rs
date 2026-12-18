@@ -23,11 +23,11 @@ use gpui::{App, AppContext as _, Context, Entity, EntityId, EventEmitter, Global
 use flux_agent::AgentId;
 use flux_agent::region::{self, Location, RouteKey};
 
-use crate::agent_registry;
+use crate::base::agent_registry;
+use crate::base::notification_center::NotificationGroup;
+use crate::base::notifications::Notification;
+use crate::base::settings::Settings;
 use crate::i18n::{tr, trf};
-use crate::notification_center::NotificationGroup;
-use crate::notifications::Notification;
-use crate::settings::Settings;
 use crate::workspace::Workspace;
 
 actions!(

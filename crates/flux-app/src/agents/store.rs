@@ -29,9 +29,9 @@ use gpui::{
 use crate::agents::console::SessionRef;
 use crate::agents::history::{self, ConsoleState, OpenSessions, SessionPlace};
 use crate::agents::session::{ClaudeSession, SessionEvent};
+use crate::base::{agent_registry, region_guard, settings};
 use crate::i18n::{tr, trf};
 use crate::plugins::PluginStore;
-use crate::settings;
 
 actions!(
     claude,
@@ -112,7 +112,7 @@ const SIGN_IN_WAIT: Duration = Duration::from_secs(300);
 
 pub fn init(cx: &mut App) {
     crate::agents::system_notify::init(cx);
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("cmd-shift-1", ToggleClaude, Some("Workspace")),
@@ -132,7 +132,7 @@ pub struct NewSessionWithAgent(pub String);
 /// Whether at least one coding agent is on (Settings → Agents): off hides the launchpad icon and
 /// keys.
 pub fn enabled(cx: &App) -> bool {
-    crate::agent_registry::has_enabled_agent(cx)
+    crate::base::agent_registry::has_enabled_agent(cx)
 }
 
 /// Where the default agent's CLI stands for this window (mapped from [`AgentStatus`]).
@@ -367,8 +367,8 @@ impl EventEmitter<ClaudeStoreEvent> for ClaudeStore {}
 
 impl ClaudeStore {
     pub fn new(root: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
-        let factory = crate::agent_registry::default_factory(cx);
-        let region = crate::region_guard::global(cx).map(|guard| {
+        let factory = crate::base::agent_registry::default_factory(cx);
+        let region = crate::base::region_guard::global(cx).map(|guard| {
             cx.observe(&guard, |this, _, cx| {
                 this.fetch_limits_for_ready_agents(cx);
             })
@@ -445,7 +445,7 @@ impl ClaudeStore {
 
     /// True if any enabled agent is still probing its CLI.
     pub fn any_enabled_agent_checking(&self, cx: &App) -> bool {
-        crate::agent_registry::enabled_factories(cx)
+        crate::base::agent_registry::enabled_factories(cx)
             .into_iter()
             .any(|f| self.is_agent_checking(f.descriptor().id.as_str()))
     }
@@ -453,14 +453,14 @@ impl ClaudeStore {
     /// True if any agent enabled in Settings → Agents probed as ready (a turned-off one starts
     /// nothing, even when its CLI is ready).
     pub fn any_agent_ready(&self, cx: &App) -> bool {
-        crate::agent_registry::enabled_factories(cx)
+        crate::base::agent_registry::enabled_factories(cx)
             .iter()
             .any(|f| self.is_agent_ready(f.descriptor().id.as_str()))
     }
 
     /// Refreshes the cached default factory (e.g. after Settings → Agents changes the default).
     pub fn refresh_default_factory(&mut self, cx: &mut Context<Self>) {
-        self.factory = crate::agent_registry::default_factory(cx);
+        self.factory = crate::base::agent_registry::default_factory(cx);
         let id = self.factory.descriptor().id.as_str().to_string();
         if let Some(state) = self.agent_states.get(&id).cloned() {
             self.cli = state.cli;
@@ -879,7 +879,7 @@ impl ClaudeStore {
     fn hydrate_from_cache(&mut self, cx: &mut Context<Self>) {
         let cache = load_probe_cache();
         let default_id = self.factory.descriptor().id.as_str().to_string();
-        for factory in crate::agent_registry::all_factories(cx) {
+        for factory in crate::base::agent_registry::all_factories(cx) {
             let id = factory.descriptor().id.as_str().to_string();
             let configured_path = settings::agent_config(&id, cx).path;
             let Some(entry) = cache.agents.get(&id) else {
@@ -908,8 +908,8 @@ impl ClaudeStore {
     /// Background probe on startup: keeps cached Ready states visible without flickering to
     /// `Checking…`, while uncached agents show `Checking…`.
     fn check_quiet(&mut self, cx: &mut Context<Self>) {
-        self.factory = crate::agent_registry::default_factory(cx);
-        let factories = crate::agent_registry::all_factories(cx);
+        self.factory = crate::base::agent_registry::default_factory(cx);
+        let factories = crate::base::agent_registry::all_factories(cx);
         for factory in factories {
             let id = factory.descriptor().id.as_str().to_string();
             self.probe_agent_bg(&id, false, cx);
@@ -921,9 +921,9 @@ impl ClaudeStore {
     /// Looks for every registered agent again (after installing, signing in, or changing
     /// settings).
     pub fn check(&mut self, cx: &mut Context<Self>) {
-        self.factory = crate::agent_registry::default_factory(cx);
+        self.factory = crate::base::agent_registry::default_factory(cx);
         self.cli = CliState::Checking;
-        let factories = crate::agent_registry::all_factories(cx);
+        let factories = crate::base::agent_registry::all_factories(cx);
         for factory in factories {
             let id = factory.descriptor().id.as_str().to_string();
             self.probe_agent_bg(&id, true, cx);
@@ -938,7 +938,7 @@ impl ClaudeStore {
     }
 
     fn probe_agent_bg(&mut self, agent_id: &str, show_checking: bool, cx: &mut Context<Self>) {
-        let Some(factory) = crate::agent_registry::factory(agent_id, cx) else {
+        let Some(factory) = crate::base::agent_registry::factory(agent_id, cx) else {
             return;
         };
         let id = agent_id.to_string();
@@ -949,7 +949,7 @@ impl ClaudeStore {
                 self.cli = CliState::Checking;
             }
         }
-        let agent_settings = crate::agent_registry::agent_settings(&id, cx);
+        let agent_settings = crate::base::agent_registry::agent_settings(&id, cx);
         let check = cx.background_spawn(async move { probe_agent(&*factory, &agent_settings) });
         let task = cx.spawn(async move |this, cx| {
             let probed = check.await;
@@ -972,11 +972,11 @@ impl ClaudeStore {
 
     /// Polls sign-in for a specific agent while login runs in a terminal.
     pub fn watch_sign_in_for(&mut self, agent_id: &str, cx: &mut Context<Self>) {
-        let Some(factory) = crate::agent_registry::factory(agent_id, cx) else {
+        let Some(factory) = crate::base::agent_registry::factory(agent_id, cx) else {
             return;
         };
         let id = agent_id.to_string();
-        let agent_settings = crate::agent_registry::agent_settings(&id, cx);
+        let agent_settings = crate::base::agent_registry::agent_settings(&id, cx);
         self._sign_in = Some(cx.spawn(async move |this, cx| {
             let started = SystemTime::now();
             loop {
@@ -1073,13 +1073,13 @@ impl ClaudeStore {
         if !settings::agent_config(agent_id, cx).enabled {
             return;
         }
-        let Some(factory) = crate::agent_registry::factory(agent_id, cx) else {
+        let Some(factory) = crate::base::agent_registry::factory(agent_id, cx) else {
             return;
         };
         if !factory.capabilities().rate_limits {
             return;
         }
-        if !crate::region_guard::verdict_for(agent_id, cx).allows() {
+        if !crate::base::region_guard::verdict_for(agent_id, cx).allows() {
             return;
         }
         let fresh = latest_limits_for(agent_id, cx)
@@ -1090,7 +1090,7 @@ impl ClaudeStore {
         self.limits_in_flight.insert(agent_id.to_string());
         let id = AgentId::from(agent_id);
         let id_done = agent_id.to_string();
-        let agent_settings = crate::agent_registry::agent_settings(agent_id, cx);
+        let agent_settings = crate::base::agent_registry::agent_settings(agent_id, cx);
         let task = cx.spawn(async move |this, cx| {
             let fetched = cx
                 .background_spawn(async move { factory.fetch_limits(&agent_settings) })
@@ -1122,13 +1122,13 @@ impl ClaudeStore {
     ) -> Option<Entity<ClaudeSession>> {
         let factory = if let Some(id) = agent_id {
             // A turned-off agent starts nothing.
-            crate::agent_registry::factory(id, cx)
-                .filter(|_| crate::agent_registry::agent_settings(id, cx).enabled)?
+            crate::base::agent_registry::factory(id, cx)
+                .filter(|_| crate::base::agent_registry::agent_settings(id, cx).enabled)?
         } else {
-            let default = crate::agent_registry::default_factory(cx);
+            let default = crate::base::agent_registry::default_factory(cx);
             if self.is_agent_ready(default.descriptor().id.as_str()) {
                 default
-            } else if let Some(ready) = crate::agent_registry::enabled_factories(cx)
+            } else if let Some(ready) = crate::base::agent_registry::enabled_factories(cx)
                 .into_iter()
                 .find(|f| self.is_agent_ready(f.descriptor().id.as_str()))
             {
@@ -1175,7 +1175,7 @@ impl ClaudeStore {
         agent_id: &str,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(factory) = crate::agent_registry::factory(agent_id, cx) else {
+        let Some(factory) = crate::base::agent_registry::factory(agent_id, cx) else {
             return false;
         };
         let options = self.start_options_for(&factory, cx);
@@ -1220,12 +1220,12 @@ impl ClaudeStore {
                 session.set_catalog(models, commands, default_model, cx)
             });
         }
-        match crate::region_guard::gate_for(&agent_id, false, cx) {
-            crate::region_guard::Gate::Go => self.fetch_catalog(&agent_id, cwd, cx),
-            crate::region_guard::Gate::Wait => {
+        match crate::base::region_guard::gate_for(&agent_id, false, cx) {
+            crate::base::region_guard::Gate::Go => self.fetch_catalog(&agent_id, cwd, cx),
+            crate::base::region_guard::Gate::Wait => {
                 let store = cx.entity().downgrade();
                 let id = agent_id.clone();
-                crate::region_guard::wait_for(&agent_id, cx, move |allowed, cx| {
+                crate::base::region_guard::wait_for(&agent_id, cx, move |allowed, cx| {
                     if allowed.is_ok() {
                         store
                             .update(cx, |store, cx| store.fetch_catalog(&id, cwd, cx))
@@ -1233,17 +1233,17 @@ impl ClaudeStore {
                     }
                 });
             }
-            crate::region_guard::Gate::Refuse(_) => {}
+            crate::base::region_guard::Gate::Refuse(_) => {}
         }
     }
 
     /// Asks `agent_id`'s CLI what a new session in `cwd` offers (a newer request replaces one
     /// still running).
     fn fetch_catalog(&mut self, agent_id: &str, cwd: PathBuf, cx: &mut Context<Self>) {
-        let Some(factory) = crate::agent_registry::factory(agent_id, cx) else {
+        let Some(factory) = crate::base::agent_registry::factory(agent_id, cx) else {
             return;
         };
-        let agent_settings = crate::agent_registry::agent_settings(agent_id, cx);
+        let agent_settings = crate::base::agent_registry::agent_settings(agent_id, cx);
         // A turned-off agent starts nothing, a missing one has nothing to ask.
         if !agent_settings.enabled || !self.is_agent_ready(agent_id) {
             return;
@@ -1311,7 +1311,7 @@ impl ClaudeStore {
     /// without a project), with the defaults of the settings (no effort there — [`DEFAULT_EFFORT`]).
     fn start_options_for(&self, factory: &Arc<dyn AgentFactory>, cx: &App) -> SessionStartOptions {
         let agent_settings =
-            crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
+            crate::base::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
         let cwd = self
             .root
             .clone()
@@ -1353,11 +1353,10 @@ impl ClaudeStore {
             return Task::ready(Vec::new());
         };
         let targets: Vec<(Arc<dyn AgentFactory>, AgentSettings)> =
-            crate::agent_registry::enabled_factories(cx)
+            crate::base::agent_registry::enabled_factories(cx)
                 .into_iter()
                 .map(|factory| {
-                    let s =
-                        crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
+                    let s = agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
                     (factory, s)
                 })
                 .collect();
@@ -1435,20 +1434,20 @@ impl ClaudeStore {
             }
             None => {
                 let factory = if let Some(id) = agent_id {
-                    let f = crate::agent_registry::factory(id, cx)?;
+                    let f = crate::base::agent_registry::factory(id, cx)?;
                     // A turned-off agent starts nothing, even when its CLI is ready.
                     if !self.is_agent_ready(id)
-                        || !crate::agent_registry::agent_settings(id, cx).enabled
+                        || !crate::base::agent_registry::agent_settings(id, cx).enabled
                     {
                         return None;
                     }
                     f
                 } else {
-                    let default = crate::agent_registry::default_enabled_factory(cx)?;
+                    let default = crate::base::agent_registry::default_enabled_factory(cx)?;
                     if self.is_agent_ready(default.descriptor().id.as_str()) {
                         default
                     } else {
-                        crate::agent_registry::enabled_factories(cx)
+                        crate::base::agent_registry::enabled_factories(cx)
                             .into_iter()
                             .find(|f| self.is_agent_ready(f.descriptor().id.as_str()))?
                     }
@@ -1515,7 +1514,7 @@ impl ClaudeStore {
         if !self.is_ready(cx) {
             return None;
         }
-        let factory = crate::agent_registry::factory(saved.agent_id.as_str(), cx)
+        let factory = crate::base::agent_registry::factory(saved.agent_id.as_str(), cx)
             .unwrap_or_else(|| self.factory.clone());
         let mut options = self.start_options_for(&factory, cx);
         options.session_id = Some(saved.id.clone());
@@ -1562,17 +1561,17 @@ impl ClaudeStore {
     fn restore_agent(&mut self, agent_id: &str, root: &Path, cx: &mut Context<Self>) {
         if self._restores.contains_key(agent_id)
             || !self.is_agent_ready(agent_id)
-            || !crate::agent_registry::agent_settings(agent_id, cx).enabled
+            || !crate::base::agent_registry::agent_settings(agent_id, cx).enabled
         {
             return;
         }
-        let Some(factory) = crate::agent_registry::all_factories(cx)
+        let Some(factory) = crate::base::agent_registry::all_factories(cx)
             .into_iter()
             .find(|factory| factory.descriptor().id.as_str() == agent_id)
         else {
             return;
         };
-        let agent_settings = crate::agent_registry::agent_settings(agent_id, cx);
+        let agent_settings = crate::base::agent_registry::agent_settings(agent_id, cx);
         let root = root.to_path_buf();
         let list = cx.background_spawn(async move {
             let mut listed = factory.list_sessions(&agent_settings, &root)?;
@@ -1606,7 +1605,7 @@ impl ClaudeStore {
         };
         // Turned off or signed out meanwhile: they wait for the agent again.
         if !self.is_agent_ready(agent_id)
-            || !crate::agent_registry::agent_settings(agent_id, cx).enabled
+            || !crate::base::agent_registry::agent_settings(agent_id, cx).enabled
         {
             return;
         }
@@ -1661,7 +1660,7 @@ impl ClaudeStore {
             session.shutdown();
         });
         let agent_id = session.read(cx).agent_id().clone();
-        crate::region_guard::note_working_for(agent_id.as_str(), session.entity_id(), false, cx);
+        region_guard::note_working_for(agent_id.as_str(), session.entity_id(), false, cx);
         self.sessions.retain(|known| known != session);
         self.subscriptions.retain(|(known, _)| known != session);
         self.busy.remove(&session.entity_id());
@@ -2010,7 +2009,7 @@ pub(crate) fn connected_factories(cx: &App) -> Vec<Arc<dyn AgentFactory>> {
     let Some(ready) = cx.try_global::<ReadyAgents>() else {
         return Vec::new();
     };
-    crate::agent_registry::enabled_factories(cx)
+    crate::base::agent_registry::enabled_factories(cx)
         .into_iter()
         .filter(|factory| ready.0.contains(factory.descriptor().id.as_str()))
         .collect()

@@ -24,7 +24,7 @@
 //! they land where published ones do.
 //!
 //! Stage 8.3: the servers come from the language plugins (`[[language-servers]]`,
-//! [`crate::contributions::servers`]). When the turned-on plugins change, so do the servers: one
+//! [`crate::base::contributions::servers`]). When the turned-on plugins change, so do the servers: one
 //! whose config is gone stops, one whose config changed starts again, and documents that now have a
 //! server (a language plugin was installed) are opened on it.
 //!
@@ -80,13 +80,13 @@ use gpui::{
     WeakEntity, actions, div, px,
 };
 
+use crate::base::icons::{IconName, icon};
+use crate::base::notification_center::NotificationGroup;
+use crate::base::notifications::Notification;
+use crate::base::theme::UiColors;
+use crate::base::{settings, ui};
 use crate::editor::{Editor, diagnostics, lsp::status};
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::notification_center::NotificationGroup;
-use crate::notifications::Notification;
-use crate::theme::UiColors;
-use crate::ui;
 use crate::workspace::Workspace;
 
 actions!(
@@ -167,7 +167,7 @@ fn servers_dir_for(explicit: Option<OsString>, home: Option<OsString>) -> Option
 pub struct LspStore {
     /// Project root: the workspace root of every server, when there is one.
     root: Option<PathBuf>,
-    /// The servers the language plugins bring ([`crate::contributions::servers`]), with the user's
+    /// The servers the language plugins bring ([`crate::base::contributions::servers`]), with the user's
     /// settings over them ([`crate::editor::lsp::settings::configs`]).
     configs: Vec<ServerConfig>,
     /// The user's settings of servers (`lsp` in `settings.json`) the configs were made with: a
@@ -367,16 +367,16 @@ impl LspStore {
                 }
             }),
             // A language plugin turned on or off, installed, removed: other servers.
-            cx.observe_global::<crate::contributions::Contributions>(|this, cx| {
+            cx.observe_global::<crate::base::contributions::Contributions>(|this, cx| {
                 this.configs_changed(cx)
             }),
             // The user's settings of servers changed (`settings.json`, the switches in Settings).
-            cx.observe_global::<crate::settings::Settings>(|this, cx| this.configs_changed(cx)),
+            cx.observe_global::<settings::Settings>(|this, cx| this.configs_changed(cx)),
         ];
         Self {
             root,
             configs: crate::editor::lsp::settings::configs(cx),
-            user_settings: crate::settings::lsp(cx),
+            user_settings: crate::base::settings::lsp(cx),
             missing_commands: HashSet::new(),
             servers: Vec::new(),
             registered: HashSet::new(),
@@ -530,7 +530,7 @@ impl LspStore {
     /// it now.
     fn configs_changed(&mut self, cx: &mut Context<Self>) {
         let configs = crate::editor::lsp::settings::configs(cx);
-        let user_settings = crate::settings::lsp(cx);
+        let user_settings = crate::base::settings::lsp(cx);
         if configs == self.configs {
             self.user_settings = user_settings;
             return;
@@ -2101,7 +2101,7 @@ async fn install_server(
         return false;
     }
     let automatic = this
-        .update(cx, |_, cx| crate::settings::auto_install_servers(cx))
+        .update(cx, |_, cx| crate::base::settings::auto_install_servers(cx))
         .unwrap_or(false);
     if !automatic {
         this.update(cx, |this, cx| this.set_status(id, Status::NotInstalled, cx))
@@ -2193,7 +2193,7 @@ fn open_document(
         handle.notify::<DidOpenTextDocument>(DidOpenTextDocumentParams {
             text_document: TextDocumentItem {
                 uri: uri.clone(),
-                language_id: crate::contributions::lsp_language_id(&path, cx),
+                language_id: crate::base::contributions::lsp_language_id(&path, cx),
                 version: 0,
                 text: editor.document.text().to_string(),
             },
@@ -2232,7 +2232,7 @@ fn open_background_documents(server: &mut Server, cx: &App) {
         handle.notify::<DidOpenTextDocument>(DidOpenTextDocumentParams {
             text_document: TextDocumentItem {
                 uri: doc.uri.clone(),
-                language_id: crate::contributions::lsp_language_id(&doc.path, cx),
+                language_id: crate::base::contributions::lsp_language_id(&doc.path, cx),
                 version: 0,
                 text,
             },
@@ -2469,9 +2469,9 @@ pub fn status_item(
         Some(tooltip) => item.tooltip(ui::tooltip(tooltip, None)),
         None => item.tooltip(ui::tooltip(tr("Language Servers"), None)),
     };
-    // It fades in as it comes (`crate::motion`).
+    // It fades in as it comes (`crate::base::motion`).
     Some(
-        crate::motion::Appear::fade().apply(
+        crate::base::motion::Appear::fade().apply(
             "lsp-status-appear",
             div()
                 .flex_none()
@@ -2692,7 +2692,7 @@ mod tests {
         let home = Some(OsString::from("/Users/me"));
         assert_eq!(
             servers_dir_for(None, home.clone()),
-            Some(crate::settings::support_file("/Users/me", "servers"))
+            Some(crate::base::settings::support_file("/Users/me", "servers"))
         );
         assert_eq!(
             servers_dir_for(Some("/tmp/servers".into()), home.clone()),
@@ -2700,7 +2700,7 @@ mod tests {
         );
         assert_eq!(
             servers_dir_for(Some("".into()), home),
-            Some(crate::settings::support_file("/Users/me", "servers"))
+            Some(crate::base::settings::support_file("/Users/me", "servers"))
         );
         assert_eq!(servers_dir_for(None, None), None);
     }

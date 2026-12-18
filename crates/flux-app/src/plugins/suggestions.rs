@@ -18,12 +18,12 @@ use gpui::{
     div, prelude::*, px,
 };
 
+use crate::base::icons::IconName;
+use crate::base::theme::{self, Theme, UiColors};
 use crate::editor::Editor;
 use crate::i18n::{tr, trf};
-use crate::icons::IconName;
-use crate::theme::{self, Theme, UiColors};
 use crate::workspace::Workspace;
-use crate::{motion, plugins::catalog as plugin_catalog, settings, ui};
+use crate::{base::motion, base::settings, base::ui, plugins::catalog as plugin_catalog};
 
 /// What the banner offers for a file.
 #[derive(Debug, Clone, PartialEq)]
@@ -170,7 +170,7 @@ thread_local! {
     static SLOTS: RefCell<Vec<Slot>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The banner of a window's editor area as it comes and goes (`crate::motion`): it slides down
+/// The banner of a window's editor area as it comes and goes (`crate::base::motion`): it slides down
 /// from under the tabs when it comes to the editor in sight (the catalog read meanwhile, the
 /// plugin removed), as the find bar does; dismissed — Ignore, the plugin installed — it fades out
 /// taking no input while the room it took closes. Another editor in sight (a tab switch, a file
@@ -387,7 +387,7 @@ fn render(content: &Content, cx: &mut Context<Workspace>) -> Div {
         .border_color(UiColors::tint(ui.accent, 0.22))
         .text_size(px(theme::TEXT_SM))
         .child(
-            crate::icons::icon(IconName::Puzzle, ui.accent_text)
+            crate::base::icons::icon(IconName::Puzzle, ui.accent_text)
                 .size(px(14.))
                 .flex_none(),
         )

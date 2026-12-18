@@ -19,12 +19,12 @@ use gpui::{
 use flux_plugin::manifest::MenuLocation;
 
 use crate::agents::actions::{self, Ask};
-use crate::context_menu::ContextMenu;
+use crate::base::context_menu::ContextMenu;
+use crate::base::icons::{self, IconName};
+use crate::base::theme::{Theme, UiColors};
 use crate::editor::{self, Editor};
 use crate::i18n::{tr, trf};
-use crate::icons::{self, IconName};
 use crate::plugins::menus::MenuTarget;
-use crate::theme::{Theme, UiColors};
 use crate::workspace::Workspace;
 
 actions!(
@@ -48,7 +48,7 @@ actions!(
 );
 
 pub fn init(cx: &mut App) {
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [KeyBinding::new(
             "shift-f10",
@@ -140,11 +140,11 @@ fn facts(editor: &Editor, cx: &App) -> Facts {
         .min(text.len_chars());
     let line = text.char_to_line(head) as u32;
     let file = editor.document.path().is_some();
-    let default_factory = crate::agent_registry::default_enabled_factory(cx);
+    let default_factory = crate::base::agent_registry::default_enabled_factory(cx);
     let default_agent = default_factory.as_ref().map(|f| f.descriptor().clone());
     let default_id = default_agent.as_ref().map(|d| d.id.as_str());
     let other_agents: Vec<flux_agent::AgentDescriptor> =
-        crate::agent_registry::enabled_factories(cx)
+        crate::base::agent_registry::enabled_factories(cx)
             .into_iter()
             .filter(|f| Some(f.descriptor().id.as_str()) != default_id)
             .map(|f| f.descriptor().clone())
@@ -337,7 +337,7 @@ pub fn secondary_click(
 /// ⇧F10: the menu under the caret.
 fn show_at_caret(editor: &mut Editor, window: &mut Window, cx: &mut Context<Editor>) {
     let head = editor.document.selection().primary().head;
-    let position = match crate::popup::anchor(editor, head) {
+    let position = match crate::base::popup::anchor(editor, head) {
         Some(anchor) => point(anchor.x, anchor.line_bottom),
         None => match editor.layout.as_ref() {
             Some(layout) => layout.text_bounds.origin,

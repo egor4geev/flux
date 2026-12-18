@@ -10,7 +10,7 @@
 //! With ⌘ held, the word under the mouse is drawn as a link (underline, pointing hand): ⌘-click
 //! goes to its definition (`navigation::cmd_click`). A plugin's link (part 10.3, `TRACK-142`) comes
 //! before the word: ⌘-click goes to its plugin, and the popup over it starts with the plugin's
-//! tooltip ([`crate::plugin_links`]).
+//! tooltip ([`crate::base::links`]).
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -31,16 +31,16 @@ use gpui::{
     anchored, canvas, deferred, div, point, prelude::*, px,
 };
 
+use crate::base::icons::{IconName, icon};
+use crate::base::links;
+use crate::base::markdown::{self, Block, CodeBlock};
+use crate::base::motion;
+use crate::base::popup::{self, POPUP_GAP, Side, WINDOW_MARGIN};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::editor::diagnostics::{Diagnostic, Severity};
 use crate::editor::{Editor, code_actions, lsp};
 use crate::i18n::tr;
-use crate::icons::{IconName, icon};
-use crate::markdown::{self, Block, CodeBlock};
-use crate::motion;
-use crate::plugin_links;
-use crate::popup::{self, POPUP_GAP, Side, WINDOW_MARGIN};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 
 /// How long the mouse rests over a symbol before the popup shows.
 const HOVER_DELAY: Duration = Duration::from_millis(500);
@@ -58,7 +58,7 @@ actions!(editor, [ShowHover, OpenLinkAtCaret]);
 actions!(hover, [HideHover]);
 
 pub fn init(cx: &mut App) {
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("f1", ShowHover, Some("Editor")),
@@ -83,7 +83,7 @@ pub struct HoverState {
     /// ⌘ is held over this word: it is drawn as a link.
     link: Option<Range<usize>>,
     /// The plugin's link `link` is (part 10.3).
-    plugin_link: Option<plugin_links::Link>,
+    plugin_link: Option<links::Link>,
     /// What the popup drawn last showed, while it shows the same.
     content: Option<Rc<Content>>,
     /// The popup closing, and moving to another place (F2 / ⇧F2).
@@ -498,7 +498,7 @@ fn request_link_tooltip(
     };
     let store = editor.plugins.as_ref().map(|store| store.entity_id());
     let entity = cx.entity().downgrade();
-    plugin_links::request_tooltip(&link, store, cx, move |markdown, cx| {
+    links::request_tooltip(&link, store, cx, move |markdown, cx| {
         entity
             .update(cx, |editor, cx| link_received(editor, id, markdown, cx))
             .ok();
@@ -580,10 +580,7 @@ fn hover_range(editor: &Editor, pos: usize) -> Option<Range<usize>> {
 
 /// The plugins' link at character `pos` of the document (part 10.3): its characters, and the
 /// link. A very long line (a minified file) isn't searched.
-pub(crate) fn plugin_link_at(
-    editor: &Editor,
-    pos: usize,
-) -> Option<(Range<usize>, plugin_links::Link)> {
+pub(crate) fn plugin_link_at(editor: &Editor, pos: usize) -> Option<(Range<usize>, links::Link)> {
     const MAX_LINE: usize = 2000;
     let text = editor.document.text();
     if pos >= text.len_chars() {
@@ -601,7 +598,7 @@ pub(crate) fn plugin_link_at(
         .nth(pos - start)
         .map_or(line_text.len(), |(byte, _)| byte);
     let store = editor.plugins.as_ref().map(|store| store.entity_id());
-    let link = plugin_links::find(store, &line_text)
+    let link = links::find(store, &line_text)
         .into_iter()
         .find(|link| link.range.contains(&byte))?;
     let from = start + line_text[..link.range.start].chars().count();
@@ -625,8 +622,8 @@ fn open_link_at_caret(editor: &mut Editor, window: &mut Window, cx: &mut Context
                 .plugins
                 .as_ref()
                 .map(|store| store.entity_id())
-                .or_else(|| plugin_links::store_of(window, cx));
-            plugin_links::activate(&link, store, cx);
+                .or_else(|| links::store_of(window, cx));
+            links::activate(&link, store, cx);
         }
         None => cx.propagate(),
     }
@@ -649,7 +646,8 @@ fn word_at(editor: &Editor, pos: usize) -> Option<Range<usize>> {
 /// ⌘ alone (as for ⌘-click) over a plugin's link, or over a word of a document with a language
 /// server: that is the link.
 fn update_link(editor: &mut Editor, modifiers: Modifiers, cx: &mut Context<Editor>) {
-    let command = crate::keymap::secondary_alone(crate::keymap::KeyOs::current(), &modifiers);
+    let command =
+        crate::base::keymap::secondary_alone(crate::base::keymap::KeyOs::current(), &modifiers);
     let mut plugin_link = None;
     let link = editor.hover.mouse_over.filter(|_| command).and_then(|pos| {
         match plugin_link_at(editor, pos) {
@@ -1010,11 +1008,11 @@ fn problem_actions(
         .path()
         .map(|path| path.to_path_buf())
         .map(
-            |path| match crate::agent_registry::default_enabled_factory(cx) {
+            |path| match crate::base::agent_registry::default_enabled_factory(cx) {
                 Some(factory) => {
                     let desc = factory.descriptor();
-                    let glyph = crate::icons::agent_icon_name(&desc.icon);
-                    let brand = crate::icons::agent_brand_color(desc, ui);
+                    let glyph = crate::base::icons::agent_icon_name(&desc.icon);
+                    let brand = crate::base::icons::agent_brand_color(desc, ui);
                     let label = crate::agents::actions::label_for(
                         crate::agents::actions::Ask::Fix,
                         &desc.name,
@@ -1027,7 +1025,7 @@ fn problem_actions(
                             .collect(),
                     };
                     link("hover-fix-with-claude")
-                        .child(crate::icons::glyph(glyph, brand, 13.))
+                        .child(crate::base::icons::glyph(glyph, brand, 13.))
                         .child(label)
                         .on_click(move |_, window, cx| {
                             window.dispatch_action(Box::new(action.clone()), cx)

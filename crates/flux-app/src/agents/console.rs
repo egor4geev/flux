@@ -14,7 +14,7 @@
 //! (out of the history too), ⇧F10 opens the menu, ⌘F filters "All". While `claude` isn't ready, the console says what to do about it: install (the command
 //! typed into a terminal), sign in, try again.
 //!
-//! The country check (part «Флаг страны», [`crate::region_guard`]): the flag next to the title, and
+//! The country check (part «Флаг страны», [`crate::base::region_guard`]): the flag next to the title, and
 //! while Claude is blocked a banner over the list says why, with Check Again; asked again after a
 //! block, it says Flux is checking.
 
@@ -37,15 +37,15 @@ use crate::agents::region_status;
 use crate::agents::session::ClaudeSession;
 use crate::agents::status::{self, GlanceState, Tone};
 use crate::agents::{self, ClaudeStore, CliState, ConsoleItem};
-use crate::context_menu::ContextMenu;
+use crate::base::icons::{IconName, icon};
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::motion::{self, Appear, Disclosure, Leaving, TransitionExt, unfold_style};
+use crate::base::region_guard::{self, Verdict};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, RADIUS_MD, RADIUS_SM};
+use crate::base::{agent_registry, context_menu::ContextMenu};
 use crate::git::log::local_offset;
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::input::{InputEvent, TextInput};
-use crate::motion::{self, Appear, Disclosure, Leaving, TransitionExt, unfold_style};
-use crate::region_guard::{self, Verdict};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, RADIUS_MD, RADIUS_SM};
 
 const CONTEXT: &str = "ClaudeConsole";
 
@@ -144,7 +144,7 @@ pub fn init(cx: &mut App) {
             Some("ClaudeConsole > TextInput"),
         ));
     }
-    crate::keymap::bind_keys(cx, bindings);
+    crate::base::keymap::bind_keys(cx, bindings);
 }
 
 /// A session the console acts on: a live one (its process may be running or not yet started) or
@@ -273,19 +273,18 @@ impl ClaudeConsole {
         // The console may be drawn from its cache: it follows the country check itself.
         if let Some(guard) = region_guard::global(cx) {
             subscriptions.push(cx.observe(&guard, |this, _, cx| {
-                let any_checking = crate::agent_registry::enabled_factories(cx)
+                let any_checking = crate::base::agent_registry::enabled_factories(cx)
                     .iter()
                     .any(|f| {
                         region_guard::verdict_for(f.descriptor().id.as_str(), cx)
                             == Verdict::Checking
                     });
                 if !any_checking {
-                    this.region_blocked =
-                        crate::agent_registry::enabled_factories(cx)
-                            .iter()
-                            .any(|f| {
-                                region_guard::verdict_for(f.descriptor().id.as_str(), cx).blocks()
-                            });
+                    this.region_blocked = crate::base::agent_registry::enabled_factories(cx)
+                        .iter()
+                        .any(|f| {
+                            region_guard::verdict_for(f.descriptor().id.as_str(), cx).blocks()
+                        });
                 }
                 cx.notify()
             }));
@@ -305,7 +304,7 @@ impl ClaudeConsole {
             picks: HashMap::new(),
             menu: None,
             scroll: ScrollHandle::new(),
-            region_blocked: crate::agent_registry::enabled_factories(cx)
+            region_blocked: crate::base::agent_registry::enabled_factories(cx)
                 .iter()
                 .any(|f| region_guard::verdict_for(f.descriptor().id.as_str(), cx).blocks()),
             disclosure: Disclosure::default(),
@@ -895,7 +894,7 @@ impl ClaudeConsole {
         cx: &mut Context<Self>,
     ) {
         let factories = crate::agents::connected_factories(cx);
-        let default_id = crate::agent_registry::default_factory(cx)
+        let default_id = crate::base::agent_registry::default_factory(cx)
             .descriptor()
             .id
             .clone();
@@ -913,8 +912,8 @@ impl ClaudeConsole {
                 };
                 menu = menu.entry_with_icon(
                     label,
-                    crate::icons::agent_icon_name(&desc.icon),
-                    crate::icons::agent_brand_color(desc, ui),
+                    crate::base::icons::agent_icon_name(&desc.icon),
+                    crate::base::icons::agent_brand_color(desc, ui),
                     agents::NewSessionWithAgent(desc.id.as_str().to_string()),
                 );
             }
@@ -1067,7 +1066,7 @@ impl ClaudeConsole {
 
     /// One filter below the header, with the current agent and session count.
     fn render_agent_filters(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let factories = crate::agent_registry::all_factories(cx);
+        let factories = crate::base::agent_registry::all_factories(cx);
         if factories.len() <= 1 {
             return None;
         }
@@ -1122,7 +1121,7 @@ impl ClaudeConsole {
             |factory| {
                 let desc = factory.descriptor();
                 (
-                    crate::icons::agent_brand_icon(desc, 13., ui).into_any_element(),
+                    crate::base::icons::agent_brand_icon(desc, 13., ui).into_any_element(),
                     desc.name.clone(),
                     counts.get(desc.id.as_str()).copied().unwrap_or(0),
                 )
@@ -1159,8 +1158,8 @@ impl ClaudeConsole {
                                         let count = counts.get(id).copied().unwrap_or(0);
                                         menu = menu.entry_with_icon(
                                             format!("{} · {count}", desc.name),
-                                            crate::icons::agent_icon_name(&desc.icon),
-                                            crate::icons::agent_brand_color(desc, ui),
+                                            crate::base::icons::agent_icon_name(&desc.icon),
+                                            crate::base::icons::agent_brand_color(desc, ui),
                                             FilterAgent(Some(id.to_string())),
                                         );
                                     }
@@ -1178,7 +1177,7 @@ impl ClaudeConsole {
     /// Again; asked again after a block — that Flux is checking.
     fn render_region_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let ui = Theme::ui(cx);
-        let factories: Vec<_> = crate::agent_registry::enabled_factories(cx)
+        let factories: Vec<_> = crate::base::agent_registry::enabled_factories(cx)
             .into_iter()
             .filter(|f| {
                 self.agent_filter
@@ -1397,8 +1396,8 @@ impl ClaudeConsole {
         };
         match &row.item {
             SessionRef::Saved(saved) => {
-                let agent_badge = crate::agent_registry::descriptor(saved.agent_id.as_str(), cx)
-                    .map(|desc| crate::icons::agent_brand_icon(&desc, 13., ui));
+                let agent_badge = agent_registry::descriptor(saved.agent_id.as_str(), cx)
+                    .map(|desc| crate::base::icons::agent_brand_icon(&desc, 13., ui));
                 shell
                     .child(status.child(hollow_dot(ui)))
                     .child(
@@ -1498,7 +1497,7 @@ impl ClaudeConsole {
                             .items_center()
                             .gap_2()
                             .child(title(title_text, ui.foreground).flex_1().min_w_0())
-                            .child(crate::icons::agent_brand_icon(&desc, 13., ui)),
+                            .child(crate::base::icons::agent_brand_icon(&desc, 13., ui)),
                     );
                 // A question reads whole (up to three lines); working activity renders as a pill;
                 // other phrases are one line.
@@ -1962,8 +1961,8 @@ impl ClaudeConsole {
                 }),
             )
         });
-        let agent_glyph = crate::agent_registry::descriptor(saved.agent_id.as_str(), cx)
-            .map(|desc| crate::icons::agent_brand_icon(&desc, 12., ui))
+        let agent_glyph = crate::base::agent_registry::descriptor(saved.agent_id.as_str(), cx)
+            .map(|desc| crate::base::icons::agent_brand_icon(&desc, 12., ui))
             .unwrap_or_else(|| {
                 icon(IconName::Agents, ui.dim)
                     .size(px(12.))
@@ -2052,7 +2051,7 @@ impl ClaudeConsole {
             .hover(move |style| style.bg(ui.hover))
             .text_size(px(theme::TEXT_SM))
             .text_color(ui.dim)
-            .child(crate::icons::chevron(openness, ui.dim).size(px(12.)))
+            .child(crate::base::icons::chevron(openness, ui.dim).size(px(12.)))
             .child(label)
             .children(
                 count.map(|count| div().text_color(ui.text_disabled).child(count.to_string())),
@@ -2104,10 +2103,10 @@ impl ClaudeConsole {
         let ui = Theme::ui(cx);
         let now = SystemTime::now();
         let mut rows: Vec<AnyElement> = Vec::new();
-        for factory in crate::agent_registry::enabled_factories(cx) {
+        for factory in crate::base::agent_registry::enabled_factories(cx) {
             let desc = factory.descriptor();
             let id = desc.id.as_str();
-            if id == "claude" && !crate::settings::claude(cx).show_limits {
+            if id == "claude" && !crate::base::settings::claude(cx).show_limits {
                 continue;
             }
             if !factory.capabilities().rate_limits {
@@ -2116,7 +2115,7 @@ impl ClaudeConsole {
             let Some(limits) = agents::limits_for(id, cx).cloned() else {
                 continue;
             };
-            let brand = crate::icons::agent_brand_color(desc, ui);
+            let brand = crate::base::icons::agent_brand_color(desc, ui);
             let bar_cell = |key: String, label: &'static str, window: flux_agent::LimitWindow| {
                 let color = match agents::limit_level(window.utilization) {
                     agents::LimitLevel::Normal => brand,
@@ -2192,7 +2191,7 @@ impl ClaudeConsole {
                         .flex()
                         .items_center()
                         .gap_1p5()
-                        .child(crate::icons::agent_brand_icon(desc, 12., ui))
+                        .child(crate::base::icons::agent_brand_icon(desc, 12., ui))
                         .child(
                             div()
                                 .truncate()
@@ -2584,8 +2583,8 @@ impl ClaudeConsole {
                 let desc = store.factory().descriptor();
                 column
                     .child(tile(
-                        crate::icons::agent_icon_name(&desc.icon),
-                        crate::icons::agent_brand_color(desc, ui),
+                        crate::base::icons::agent_icon_name(&desc.icon),
+                        crate::base::icons::agent_brand_color(desc, ui),
                     ))
                     .child(heading(trf("Sign in to {0}", &[&desc.name]).into()))
                     .child(note(

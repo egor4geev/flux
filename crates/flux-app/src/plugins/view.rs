@@ -45,18 +45,18 @@ use gpui::{
     px, relative, uniform_list,
 };
 
+use crate::base::icons::{self, IconName, icon, plugin_icon};
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::markdown::{self, Block};
+use crate::base::motion::{self, Appear, Disclosure, TransitionExt, unfold_style};
+use crate::base::notifications::{Progress, progress_bar};
+use crate::base::prompt_input::{PromptInput, PromptInputEvent};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, CheckState, GAP, RADIUS_SM};
 use crate::frame::notifications_panel::{FocusEditor, Hide};
 use crate::i18n::tr;
-use crate::icons::{self, IconName, icon, plugin_icon};
-use crate::input::{InputEvent, TextInput};
-use crate::markdown::{self, Block};
-use crate::motion::{self, Appear, Disclosure, TransitionExt, unfold_style};
-use crate::notifications::{Progress, progress_bar};
 use crate::plugins::conversation::{Conversation, ConversationEvent};
 use crate::plugins::gallery::{Gallery, GalleryEvent};
-use crate::prompt_input::{PromptInput, PromptInputEvent};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, CheckState, GAP, RADIUS_SM};
 
 actions!(
     plugin_view,
@@ -227,7 +227,7 @@ const ARRIVAL_CAP: usize = 12;
 pub fn init(cx: &mut App) {
     crate::plugins::conversation::init(cx);
     let context = Some(CONTEXT);
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("down", SelectNext, context),
@@ -251,7 +251,7 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("shift-escape", Hide, context),
         ],
     );
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("enter", SubmitField, Some(FIELD_CONTEXT)),
@@ -1593,8 +1593,8 @@ impl PluginView {
         };
         let label_icons = row.label_icons.iter().filter_map(|name| {
             plugin_icon(&self.plugin, name, &ui).map(|glyph| {
-                let color = if let Some(desc) = crate::agent_registry::descriptor(name, cx) {
-                    crate::icons::agent_brand_color(&desc, ui)
+                let color = if let Some(desc) = crate::base::agent_registry::descriptor(name, cx) {
+                    crate::base::icons::agent_brand_color(&desc, ui)
                 } else {
                     match name.as_str() {
                         "claude" => ui.claude,

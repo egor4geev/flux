@@ -8,7 +8,7 @@
 use flux_git::RepoState;
 use gpui::{Context, Div, InteractiveElement, Window, actions};
 
-use crate::context_menu::{self, ContextMenu};
+use crate::base::context_menu::{self, ContextMenu};
 use crate::editor::blame;
 use crate::git::commit_panel::confirm_rollback;
 use crate::git::{self, GitEvent};
@@ -22,7 +22,7 @@ actions!(git, [RollbackFile]);
 /// is: under the caret when an editor has focus, otherwise in the middle of the window.
 pub fn open(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
     let anchor =
-        crate::popup::where_the_work_is(workspace, context_menu::MENU_MIN_WIDTH, window, cx);
+        crate::base::popup::where_the_work_is(workspace, context_menu::MENU_MIN_WIDTH, window, cx);
     let git = workspace.git().read(cx);
     let has_repo = !git.repos().is_empty();
     let has_changes = !git.changes().is_empty();

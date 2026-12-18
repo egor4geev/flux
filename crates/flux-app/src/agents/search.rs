@@ -22,14 +22,14 @@ use gpui::{
 
 use crate::agents::chat::ClaudeChat;
 use crate::agents::transcript;
-use crate::find_bar;
+use crate::base::find_bar;
+use crate::base::icons::IconName;
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::markdown;
+use crate::base::motion;
+use crate::base::theme::{self, Theme};
+use crate::base::ui;
 use crate::i18n::tr;
-use crate::icons::IconName;
-use crate::input::{InputEvent, TextInput};
-use crate::markdown;
-use crate::motion;
-use crate::theme::{self, Theme};
-use crate::ui;
 
 /// The search of one chat while its bar is open.
 pub struct ChatSearch {

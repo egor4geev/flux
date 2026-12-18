@@ -30,9 +30,9 @@ use gpui::{
 };
 use regex::Regex;
 
-use crate::markdown::{self, Block};
+use crate::base::markdown::{self, Block};
+use crate::base::theme::{self, Theme};
 use crate::plugins::PluginStore;
-use crate::theme::{self, Theme};
 use crate::workspace::Workspace;
 
 /// How long a hovered link waits for its plugin's tooltip.
@@ -327,11 +327,11 @@ impl Render for LinkTooltip {
             .pl(px(10.))
             .pt(px(18.))
             .child(
-                crate::motion::Appear::pop((0., 0.))
+                crate::base::motion::Appear::pop((0., 0.))
                     .scale(TOOLTIP_SCALE)
                     .apply(
                         "link-tooltip",
-                        crate::popup::panel(ui)
+                        crate::base::popup::panel(ui)
                             .max_w(px(TOOLTIP_WIDTH))
                             .px_3()
                             .py_2()

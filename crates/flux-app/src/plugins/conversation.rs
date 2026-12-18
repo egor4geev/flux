@@ -81,16 +81,16 @@ use gpui::{
     relative,
 };
 
-use crate::claude_select::{self, Collect, Joint, Selection};
-use crate::context_menu::ContextMenu;
+use crate::base::context_menu::ContextMenu;
+use crate::base::icons::{IconName, icon, plugin_icon};
+use crate::base::markdown::{self, Block, CodeBlock};
+use crate::base::prompt_input::{self, PromptInput, PromptInputEvent};
+use crate::base::selection::{self, Collect, Joint, Selection};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon, plugin_icon};
-use crate::markdown::{self, Block, CodeBlock};
 use crate::media::image_popup::{self, ImagePopup, MediaItem, VideoItem};
 use crate::media::image_view::ImageSource;
-use crate::prompt_input::{self, PromptInput, PromptInputEvent};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 
 actions!(
     plugin_conversation,
@@ -177,7 +177,7 @@ const FIELD_CONTEXT: &str = "PluginConversationField";
 
 pub fn init(cx: &mut App) {
     let field = Some(FIELD_CONTEXT);
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("enter", Send, field),
@@ -346,11 +346,11 @@ pub struct Conversation {
     open_spoilers: HashSet<(String, usize)>,
     code: HashMap<(String, usize), Code>,
     /// The selected part of a message's text: the message, and the selection in the texts it
-    /// draws ([`claude_select`], by the message's [`select_key`]).
+    /// draws ([`selection`], by the message's [`select_key`]).
     selection: Option<(String, Selection)>,
     /// The texts of the messages drawn lately and where they were laid out: the mouse finds its
     /// place in them.
-    drawn: claude_select::Drawn,
+    drawn: selection::Drawn,
     /// Frames drawn: the texts of a frame replace those of the frame before.
     frame: u64,
     viewer: Option<Viewer>,
@@ -1146,7 +1146,7 @@ impl Conversation {
     /// plugin opens every link (`own-links`) —, any other goes to the plugin.
     fn click_link(&mut self, message: &str, link: &str, cx: &mut Context<Self>) {
         if is_web_link(link) && !self.spec.own_links {
-            crate::plugin_links::open_url(link, cx);
+            crate::base::links::open_url(link, cx);
         } else {
             self.emit(
                 UiEvent::LinkClicked((message.to_string(), link.to_string())),
@@ -1583,15 +1583,15 @@ impl Conversation {
         cx: &mut Context<Self>,
     ) {
         let key = select_key(message);
-        if !claude_select::in_text_rows(&self.drawn, key, event.position) {
+        if !selection::in_text_rows(&self.drawn, key, event.position) {
             return;
         }
-        let Some(point) = claude_select::point_at(&self.drawn, key, event.position) else {
+        let Some(point) = selection::point_at(&self.drawn, key, event.position) else {
             return;
         };
         let (anchor, head) = match event.click_count {
-            2 => claude_select::word_at(&self.drawn, key, point),
-            count if count >= 3 => claude_select::text_at(&self.drawn, key, point),
+            2 => selection::word_at(&self.drawn, key, point),
+            count if count >= 3 => selection::text_at(&self.drawn, key, point),
             _ => match self
                 .selection
                 .as_ref()
@@ -1624,7 +1624,7 @@ impl Conversation {
         if !selection.dragging {
             return;
         }
-        if let Some(point) = claude_select::point_at(&self.drawn, selection.entry, position)
+        if let Some(point) = selection::point_at(&self.drawn, selection.entry, position)
             && point != selection.head
         {
             selection.head = point;
@@ -1709,7 +1709,7 @@ impl Conversation {
         let input = self.input.downgrade();
         workspace.update(cx, |workspace, cx| {
             workspace.toggle_modal(window, cx, move |window, cx| {
-                crate::input_dialog::InputDialog::new(tr("Link"), "https://", window, cx)
+                crate::base::input_dialog::InputDialog::new(tr("Link"), "https://", window, cx)
                     .confirm_label(tr("Insert"))
                     .validate(
                         |text, _, _| {
@@ -1756,10 +1756,10 @@ impl Conversation {
         let formatting = self.formatting();
         let menu = cx.new(|cx| {
             let menu = ContextMenu::new(window, cx)
-                .entry_if(selected, tr("Cut"), crate::prompt_input::Cut)
-                .entry_if(selected, tr("Copy"), crate::prompt_input::Copy)
-                .entry(tr("Paste"), crate::prompt_input::Paste)
-                .entry(tr("Select All"), crate::prompt_input::SelectAll);
+                .entry_if(selected, tr("Cut"), crate::base::prompt_input::Cut)
+                .entry_if(selected, tr("Copy"), crate::base::prompt_input::Copy)
+                .entry(tr("Paste"), crate::base::prompt_input::Paste)
+                .entry(tr("Select All"), crate::base::prompt_input::SelectAll);
             if !formatting {
                 return menu;
             }
@@ -1809,8 +1809,8 @@ impl Conversation {
         // before the button is drawn.
         let position = self.send_bounds.get().map_or(position, |send| {
             gpui::point(
-                send.right() - px(crate::context_menu::MENU_MIN_WIDTH),
-                send.top() - px(crate::popup::POPUP_GAP + ContextMenu::height_of(count)),
+                send.right() - px(crate::base::context_menu::MENU_MIN_WIDTH),
+                send.top() - px(crate::base::popup::POPUP_GAP + ContextMenu::height_of(count)),
             )
         });
         self.show_menu(menu, position, window, cx);
@@ -2787,7 +2787,7 @@ impl Conversation {
                 // A text link's address, on hover (part 5): where it really goes.
                 .tooltip(move |index, _, cx| {
                     let (_, url) = addresses.iter().find(|(range, _)| range.contains(&index))?;
-                    Some(crate::plugin_links::url_tooltip(url, cx))
+                    Some(crate::base::links::url_tooltip(url, cx))
                 }),
             )
             .into_any_element();
@@ -2869,7 +2869,7 @@ impl Conversation {
     ) -> AnyElement {
         let downloaded = file.path.is_some();
         let glyph = if downloaded {
-            crate::icons::file_icon(&file.name, &ui)
+            crate::base::icons::file_icon(&file.name, &ui)
                 .render()
                 .into_any_element()
         } else {
@@ -3098,7 +3098,7 @@ impl Conversation {
                                 .rounded(px(ui::RADIUS_XS))
                                 .object_fit(ObjectFit::Cover)
                                 .into_any_element(),
-                            None => crate::icons::file_icon(&name, &ui)
+                            None => crate::base::icons::file_icon(&name, &ui)
                                 .render()
                                 .into_any_element(),
                         };
@@ -3363,7 +3363,7 @@ impl Render for Conversation {
         let ui = Theme::ui(cx);
         self.sight.borrow_mut().drawn.clear();
         self.frame += 1;
-        claude_select::prune(
+        selection::prune(
             &self.drawn,
             self.frame,
             self.selection.as_ref().map(|(_, selection)| selection),
@@ -4364,7 +4364,7 @@ fn rich_runs(
     (text, runs, links, spoilers)
 }
 
-/// A message's key in the selection's store ([`claude_select`] numbers its messages).
+/// A message's key in the selection's store ([`selection`] numbers its messages).
 fn select_key(id: &str) -> u64 {
     use std::hash::{Hash as _, Hasher as _};
     let mut hasher = std::hash::DefaultHasher::new();
@@ -4392,8 +4392,8 @@ fn selectable_texts(message: &Message) -> Vec<String> {
 /// two — and the bytes of it a selection from `start` to `end` (points in `texts`) covers.
 fn stretch(
     texts: &[String],
-    start: claude_select::Point,
-    end: claude_select::Point,
+    start: selection::Point,
+    end: selection::Point,
 ) -> (String, std::ops::Range<usize>) {
     let mut joined = String::new();
     // Where each text starts in the joined text (an empty one: where the next one would).
@@ -4405,7 +4405,7 @@ fn stretch(
         starts.push(joined.len());
         joined.push_str(text);
     }
-    let place = |point: claude_select::Point| match texts.get(point.text) {
+    let place = |point: selection::Point| match texts.get(point.text) {
         Some(text) => {
             let mut byte = starts[point.text] + point.byte.min(text.len());
             while !joined.is_char_boundary(byte) {
@@ -4980,8 +4980,8 @@ mod tests {
         assert!(!is_web_link("fluxgram:user/101"));
     }
 
-    fn point(text: usize, byte: usize) -> claude_select::Point {
-        claude_select::Point { text, byte }
+    fn point(text: usize, byte: usize) -> selection::Point {
+        selection::Point { text, byte }
     }
 
     #[test]

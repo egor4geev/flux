@@ -11,12 +11,12 @@ use gpui::{
     px,
 };
 
+use crate::base::icons::{IconName, icon};
+use crate::base::settings;
+use crate::base::theme::{self, Theme};
+use crate::base::ui;
 use crate::frame::settings_view::{self, Section};
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::settings;
-use crate::theme::{self, Theme};
-use crate::ui;
 use crate::workspace::Workspace;
 
 /// How often the value is read while the item shows.

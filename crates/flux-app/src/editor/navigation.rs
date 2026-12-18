@@ -27,13 +27,13 @@ use gpui::{
     Window, actions, prelude::*,
 };
 
+use crate::base::notification_center::NotificationGroup;
+use crate::base::notifications::Notification;
+use crate::base::theme;
 use crate::editor::Editor;
 use crate::editor::locations::{self, ListKind, NavTarget};
 use crate::editor::rename;
 use crate::i18n::{tr, trf};
-use crate::notification_center::NotificationGroup;
-use crate::notifications::Notification;
-use crate::theme;
 use crate::workspace::Workspace;
 
 actions!(
@@ -57,7 +57,7 @@ const METHOD_NOT_FOUND: i64 = -32601;
 pub fn init(cx: &mut App) {
     let editor = Some("Editor");
     let workspace = Some("Workspace");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("cmd-b", GoToDefinition, editor),
@@ -102,7 +102,7 @@ pub fn cmd_click(
     cx: &mut Context<Editor>,
 ) -> bool {
     let modifiers = event.modifiers;
-    if !crate::keymap::secondary_alone(crate::keymap::KeyOs::current(), &modifiers)
+    if !crate::base::keymap::secondary_alone(crate::base::keymap::KeyOs::current(), &modifiers)
         || event.click_count != 1
     {
         return false;
@@ -121,8 +121,8 @@ pub fn cmd_click(
             .plugins
             .as_ref()
             .map(|store| store.entity_id())
-            .or_else(|| crate::plugin_links::store_of(window, cx));
-        crate::plugin_links::activate(&link, store, cx);
+            .or_else(|| crate::base::links::store_of(window, cx));
+        crate::base::links::activate(&link, store, cx);
         return true;
     }
     // Away from words (spaces, punctuation, past the end of a line) it is an ordinary click.

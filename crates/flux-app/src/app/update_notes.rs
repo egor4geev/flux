@@ -1,5 +1,5 @@
 //! What's New of a version found by the update check (part 10.8): a dialog with the release's
-//! notes (Markdown of the release, drawn by [`crate::markdown`]), its date and channel, a link to
+//! notes (Markdown of the release, drawn by [`crate::base::markdown`]), its date and channel, a link to
 //! its page on GitHub, and Update and Restart (↵), Skip This Version, Later (Esc). While the update
 //! downloads, the dialog shows its progress instead of the buttons.
 
@@ -11,12 +11,12 @@ use gpui::{
 
 use crate::app::update_settings::{channel_color, channel_label};
 use crate::app::updates::{self, Phase};
+use crate::base::icons::{IconName, icon};
+use crate::base::markdown::{self, Block};
+use crate::base::motion::TransitionExt;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::markdown::{self, Block};
-use crate::motion::TransitionExt;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 use crate::workspace::Workspace;
 
 actions!(release_notes, [Confirm, Dismiss]);
@@ -28,7 +28,7 @@ const TILE: f32 = 44.;
 
 pub fn init(cx: &mut App) {
     let context = Some("ReleaseNotes");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("enter", Confirm, context),
@@ -152,7 +152,7 @@ impl ReleaseNotes {
                                     )),
                             )
                             // The download comes in steps: the bar glides from one to the next
-                            // (`crate::motion`).
+                            // (`crate::base::motion`).
                             .child(
                                 div().h(px(4.)).rounded(px(2.)).bg(ui.input_border).child(
                                     div()
@@ -162,7 +162,7 @@ impl ReleaseNotes {
                                         .with_transition(
                                             "release-notes-download-fill",
                                             fraction,
-                                            crate::motion::SMOOTH,
+                                            crate::base::motion::SMOOTH,
                                             |fill, fraction| fill.w(relative(fraction)),
                                         ),
                                 ),

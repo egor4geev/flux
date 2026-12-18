@@ -20,14 +20,14 @@ use gpui::{
     Task, WeakEntity, Window, actions, div, prelude::*, px,
 };
 
-use crate::dialog::Dialog;
+use crate::base::dialog::Dialog;
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::input_dialog::InputDialog;
+use crate::base::notifications::Notification;
+use crate::base::theme::{self, Theme};
+use crate::base::ui::{self, CheckState};
 use crate::git::{self, CheckoutDone, CheckoutMode, CheckoutTarget, GitStore};
 use crate::i18n::{tr, trf};
-use crate::input::{InputEvent, TextInput};
-use crate::input_dialog::InputDialog;
-use crate::notifications::Notification;
-use crate::theme::{self, Theme};
-use crate::ui::{self, CheckState};
 use crate::workspace::Workspace;
 
 actions!(new_branch_dialog, [Confirm, Dismiss]);
@@ -51,7 +51,7 @@ const DIALOG_WIDTH: f32 = 460.;
 
 pub fn init(cx: &mut App) {
     let context = Some("NewBranchDialog");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("enter", Confirm, context),
@@ -1267,11 +1267,11 @@ impl Render for NewBranchDialog {
                     )
                     // The dialog grows to a message, which fades in (another one too), and shrinks
                     // back when it goes.
-                    .child(crate::motion::glide_height(
+                    .child(crate::base::motion::glide_height(
                         "new-branch-error",
                         div().children(error.map(|error| {
                             let key = SharedString::from(error.to_string());
-                            crate::motion::Appear::fade().apply(
+                            crate::base::motion::Appear::fade().apply(
                                 key,
                                 div()
                                     .pt_1p5()

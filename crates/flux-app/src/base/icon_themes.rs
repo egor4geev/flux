@@ -6,10 +6,10 @@
 //!
 //! A file's icon, in order: the set's exact file name, its name prefix, its extension (compound ones
 //! like `d.ts` first), the language plugins' icon, the set's default; none of them — Flux's plain
-//! icon ([`crate::icons::file_icon`]). A color is a shade of the theme's palette, so a monochrome
+//! icon ([`crate::base::icons::file_icon`]). A color is a shade of the theme's palette, so a monochrome
 //! set follows the light and dark themes; an entry without a color is a full-color SVG.
 //!
-//! The chosen set is kept for the whole process, not per window: [`crate::icons::file_icon`] asks
+//! The chosen set is kept for the whole process, not per window: [`crate::base::icons::file_icon`] asks
 //! [`resolve_file`] without a context, on every row of every list, so everything is looked up in
 //! maps made when the set is read.
 
@@ -19,9 +19,9 @@ use std::sync::{Arc, LazyLock, RwLock};
 use flux_plugin::registry::PluginEntry;
 use gpui::{App, Hsla, SharedString, rgba};
 
-use crate::icons::{self, FileIcon, IconSource};
-use crate::settings;
-use crate::theme::UiColors;
+use crate::base::icons::{self, FileIcon, IconSource};
+use crate::base::settings;
+use crate::base::theme::UiColors;
 
 /// The name of Flux's own set (the bundled plugin `flux.icons`): the default.
 pub const FLUX_ICONS: &str = "Flux Icons";
@@ -691,14 +691,14 @@ pub(crate) mod tests {
     use flux_plugin::registry::load_bundled;
 
     use super::*;
-    use crate::icons::IconName;
-    use crate::theme::Theme;
+    use crate::base::icons::IconName;
+    use crate::base::theme::Theme;
 
     /// Flux's own set, as the bundled plugin ships it.
     pub(crate) fn flux_set() -> IconTheme {
         parse_icon_theme(
             "flux.icons",
-            include_str!("../../../plugins/icons/icon-themes/flux.toml"),
+            include_str!("../../../../plugins/icons/icon-themes/flux.toml"),
         )
         .unwrap()
     }

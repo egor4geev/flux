@@ -1,6 +1,6 @@
 //! The country check in sight (part «Флаг страны», wiki ADR-041): the flag in the status bar and
 //! its popover, the notifications of a block and of its end. The guard itself —
-//! [`crate::region_guard`]; the console's banner ([`crate::agents::console`]) and Settings → Claude
+//! [`crate::base::region_guard`]; the console's banner ([`crate::agents::console`]) and Settings → Claude
 //! Code → Country Check ([`crate::frame::settings_view`]) use the marks and words of this module.
 //!
 //! The status bar's item is a pill at its right end: the flag and the country's code, muted while
@@ -10,7 +10,7 @@
 //! flag and the country's name, the address, what it means for Claude, when it was checked, Check
 //! Again (↵) and Settings… (⌘,); Esc closes. A new answer (Check Again) fades its words in, the
 //! state's color glides to its new tone and the popover's height to its new text
-//! (`crate::motion`).
+//! (`crate::base::motion`).
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -23,13 +23,13 @@ use gpui::{
 };
 
 use crate::agents as claude;
+use crate::base::icons::{IconName, icon};
+use crate::base::notification_center::NotificationGroup;
+use crate::base::notifications::Notification;
+use crate::base::region_guard::{self, CheckCountry, Refusal, RegionEvent, Verdict};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::notification_center::NotificationGroup;
-use crate::notifications::Notification;
-use crate::region_guard::{self, CheckCountry, Refusal, RegionEvent, Verdict};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 use crate::workspace::Workspace;
 
 actions!(region_popover, [Dismiss]);
@@ -48,7 +48,7 @@ const PULSE: Duration = Duration::from_millis(1100);
 
 pub fn init(cx: &mut App) {
     let popover = Some(CONTEXT);
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("escape", Dismiss, popover),
@@ -207,7 +207,7 @@ pub(crate) fn flag_chip(verdict: &Verdict, ui: UiColors) -> Option<AnyElement> {
 /// Representative verdict for the status bar pill and its hover tooltip: first blocked agent,
 /// otherwise first active agent, falling back to the default agent.
 fn status_bar_verdict(cx: &App) -> Verdict {
-    let verdicts: Vec<Verdict> = crate::agent_registry::enabled_factories(cx)
+    let verdicts: Vec<Verdict> = crate::base::agent_registry::enabled_factories(cx)
         .into_iter()
         .map(|f| region_guard::verdict_for(f.descriptor().id.as_str(), cx))
         .collect();
@@ -221,7 +221,7 @@ fn status_bar_verdict(cx: &App) -> Verdict {
 
 /// A slow pulse of `element` while it is drawn (still when motion is off).
 pub(crate) fn pulse<E: IntoElement + Styled + 'static>(id: &'static str, element: E) -> AnyElement {
-    if !crate::motion::enabled() {
+    if !crate::base::motion::enabled() {
         return element.into_any_element();
     }
     element
@@ -236,7 +236,7 @@ pub(crate) fn pulse<E: IntoElement + Styled + 'static>(id: &'static str, element
 /// The status bar's item: the flag, country code, and how many agents are available (mockup `01`);
 /// `None` when the check is off for all enabled agents.
 pub fn status_item(cx: &App) -> Option<AnyElement> {
-    let factories = crate::agent_registry::enabled_factories(cx);
+    let factories = crate::base::agent_registry::enabled_factories(cx);
     let verdicts: Vec<(String, Verdict)> = factories
         .iter()
         .map(|f| {
@@ -349,7 +349,7 @@ fn open_popover(item: Option<Bounds<Pixels>>, window: &mut Window, cx: &mut App)
                 point(item.right(), item.top() - px(ANCHOR_GAP)),
                 Corner::BottomRight,
             ),
-            None => workspace.anchor_modal(crate::popup::window_middle(window, WIDTH)),
+            None => workspace.anchor_modal(crate::base::popup::window_middle(window, WIDTH)),
         }
     });
 }
@@ -400,7 +400,7 @@ impl Render for RegionPopover {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
         let asking = region_guard::global(cx).is_some_and(|guard| guard.read(cx).is_checking());
-        let factories = crate::agent_registry::all_factories(cx);
+        let factories = crate::base::agent_registry::all_factories(cx);
         let any_blocked = factories
             .iter()
             .any(|f| region_guard::verdict_for(f.descriptor().id.as_str(), cx).blocks());
@@ -466,7 +466,7 @@ impl Render for RegionPopover {
         for factory in &factories {
             let desc = factory.descriptor();
             let id = desc.id.as_str();
-            let cfg = crate::agent_registry::agent_settings(id, cx);
+            let cfg = crate::base::agent_registry::agent_settings(id, cx);
             let v = region_guard::verdict_for(id, cx);
             if latest_checked.is_none() {
                 latest_checked = checked(&v);
@@ -529,7 +529,7 @@ impl Render for RegionPopover {
                     .flex()
                     .items_center()
                     .gap_2p5()
-                    .child(crate::icons::agent_brand_icon(desc, 16., ui))
+                    .child(crate::base::icons::agent_brand_icon(desc, 16., ui))
                     .child(
                         div()
                             .flex_1()
@@ -596,7 +596,7 @@ impl Render for RegionPopover {
                     }),
             );
 
-        crate::popup::panel(ui)
+        crate::base::popup::panel(ui)
             .id("region-popover")
             .key_context(CONTEXT)
             .track_focus(&self.focus_handle)
@@ -651,7 +651,7 @@ pub fn on_event(workspace: &mut Workspace, event: &RegionEvent, cx: &mut Context
     match event {
         RegionEvent::Changed => {}
         RegionEvent::Blocked { agent_id, refusal } => {
-            let name = crate::agent_registry::descriptor(agent_id.as_str(), cx)
+            let name = crate::base::agent_registry::descriptor(agent_id.as_str(), cx)
                 .map(|d| d.name)
                 .unwrap_or_else(|| agent_id.as_str().to_string());
             // Only this agent's earlier notice goes: another blocked agent's stays.
@@ -659,7 +659,7 @@ pub fn on_event(workspace: &mut Workspace, event: &RegionEvent, cx: &mut Context
             workspace.notify(stopped(&name, refusal), cx);
         }
         RegionEvent::Unblocked { agent_id } => {
-            let name = crate::agent_registry::descriptor(agent_id.as_str(), cx)
+            let name = crate::base::agent_registry::descriptor(agent_id.as_str(), cx)
                 .map(|d| d.name)
                 .unwrap_or_else(|| agent_id.as_str().to_string());
             workspace.dismiss_notifications_where(|card| is_stop_notice_of(card, &name), cx);

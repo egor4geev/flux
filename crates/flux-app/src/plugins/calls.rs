@@ -1,7 +1,7 @@
 //! The calls of the plugin API that the window does the work of (part 8.2): Git, the problems,
 //! closing a tab, the browser and the clipboard here; terminals ([`crate::plugins::terminals`]) and
 //! proposals ([`crate::plugins::review`]) in their own modules; API 0.3 (part 10.3) — branches and
-//! the commit template ([`crate::plugins::git`]), links ([`crate::plugin_links`]), Claude sessions
+//! the commit template ([`crate::plugins::git`]), links ([`crate::base::links`]), Claude sessions
 //! ([`crate::plugins::claude`]), contexts ([`crate::project::task_contexts`]), the settings page
 //! ([`crate::plugins::settings`]). The plugin's thread waits for the
 //! reply to the calls that return something ([`WindowReply`]) — up to 10 s, so slow work (a diff,
@@ -159,10 +159,10 @@ pub(crate) fn window_call(
             crate::plugins::git::set_commit_template(workspace, plugin, template.clone(), cx)
         }
         WindowCall::SetLinkPatterns(patterns) => send(WindowReply::Done(
-            crate::plugin_links::set_patterns(workspace, plugin, patterns, cx),
+            crate::base::links::set_patterns(workspace, plugin, patterns, cx),
         )),
         WindowCall::DescribeLink { request, markdown } => {
-            crate::plugin_links::describe(plugin, *request, markdown.clone(), cx)
+            crate::base::links::describe(plugin, *request, markdown.clone(), cx)
         }
         WindowCall::NewClaudeSession(spec) => {
             crate::plugins::claude::new_session(workspace, plugin, spec, reply.clone(), window, cx)

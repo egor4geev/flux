@@ -17,15 +17,15 @@ use gpui::{
     px,
 };
 
-use crate::context_menu::ContextMenu;
-use crate::dialog::Dialog;
+use crate::base::context_menu::ContextMenu;
+use crate::base::dialog::Dialog;
+use crate::base::input_dialog::InputDialog;
+use crate::base::notifications::Notification;
+use crate::base::theme::{self, Theme};
+use crate::base::ui;
 use crate::git::log::LogSelection;
 use crate::git::{self, GitStore};
 use crate::i18n::{tr, trf, trn};
-use crate::input_dialog::InputDialog;
-use crate::notifications::Notification;
-use crate::theme::{self, Theme};
-use crate::ui;
 use crate::workspace::Workspace;
 
 actions!(reset_dialog, [Confirm, Dismiss, SelectNext, SelectPrevious]);
@@ -48,7 +48,7 @@ const RESET_WIDTH: f32 = 480.;
 
 pub fn init(cx: &mut App) {
     let context = Some("ResetDialog");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("enter", Confirm, context),
@@ -868,8 +868,8 @@ impl Render for ResetDialog {
                                 .child(mode_label(mode))
                                 .when(mode == ResetMode::Hard, |label| {
                                     label.child(
-                                        crate::icons::icon(
-                                            crate::icons::IconName::Warning,
+                                        crate::base::icons::icon(
+                                            crate::base::icons::IconName::Warning,
                                             ui.warning,
                                         )
                                         .size(px(13.)),

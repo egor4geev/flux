@@ -28,16 +28,16 @@ use gpui::{
 };
 
 use crate::app::feedback;
-use crate::dialog::Dialog;
+use crate::base::dialog::Dialog;
+use crate::base::icons::{self, IconName, icon};
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::notification_center::NotificationGroup;
+use crate::base::notifications::{self, Notification};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::i18n::{lang_code, tr, trf};
-use crate::icons::{self, IconName, icon};
-use crate::input::{InputEvent, TextInput};
-use crate::notification_center::NotificationGroup;
-use crate::notifications::Notification;
 use crate::plugins::PluginStore;
 use crate::plugins::manager::{self, INSTALL};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 use crate::workspace::Workspace;
 
 /// The list of plugins; the details take the rest of the page (as on the Installed tab).
@@ -477,7 +477,7 @@ async fn run_quiet_install(
     cx.background_spawn(async move { flux_plugin::install::install(candidate) })
         .await?;
     cx.update(|cx| {
-        crate::settings::set_plugin_enabled(&id, true, cx);
+        crate::base::settings::set_plugin_enabled(&id, true, cx);
         crate::plugins::changed_everywhere(cx);
     })
     .map_err(|err| err.to_string())?;
@@ -1164,12 +1164,12 @@ impl PluginCatalog {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().w(px(140.)).child(crate::notifications::progress_bar(
+                    .child(div().w(px(140.)).child(notifications::progress_bar(
                         match progress.fraction() {
                             Some(fraction) if !progress.installing() => {
-                                crate::notifications::Progress::Fraction(fraction)
+                                notifications::Progress::Fraction(fraction)
                             }
-                            _ => crate::notifications::Progress::Indeterminate,
+                            _ => notifications::Progress::Indeterminate,
                         },
                         ui,
                     )))
@@ -1317,8 +1317,8 @@ impl PluginCatalog {
             .map(|readme| readme_body(readme, &entry.name, &entry.description))
             .filter(|readme| !readme.trim().is_empty())
         {
-            column = column.child(crate::markdown::render(
-                &crate::markdown::parse(&readme),
+            column = column.child(crate::base::markdown::render(
+                &crate::base::markdown::parse(&readme),
                 ui.foreground,
                 theme,
             ));

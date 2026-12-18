@@ -9,11 +9,11 @@ use gpui::{
 };
 
 use crate::app::updates::{self, Outcome, Phase, Updates};
+use crate::base::icons::{IconName, icon};
+use crate::base::settings;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::settings;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 
 /// The page, made when Settings first show it.
 pub struct UpdatesSettingsPage {

@@ -16,7 +16,7 @@
 //! Finder and Explorer paste it; ⌘V pastes the files they copied or cut, and files dragged from
 //! them drop into the folder under the pointer ([`paste_source`]).
 //!
-//! Motion (`crate::motion`): a directory the user opens turns its chevron, crossfades its icon and
+//! Motion (`crate::base::motion`): a directory the user opens turns its chevron, crossfades its icon and
 //! unfolds its rows, one closed turns it back; whenever the rows change under the eye (a directory
 //! opened or closed, files that came, went or were renamed on disk) the rows that stay glide to
 //! their new places, the new ones unfold as the rows below make way, the ones gone fade as the rows
@@ -47,14 +47,14 @@ use gpui::{
     prelude::*, px, relative, uniform_list,
 };
 
-use crate::context_menu::ContextMenu;
-use crate::dialog::Dialog;
+use crate::base::context_menu::ContextMenu;
+use crate::base::dialog::Dialog;
+use crate::base::icons::{self, ICON_SIZE, IconName, file_icon, folder_icon, icon};
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::motion::{self, TransitionExt};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::i18n::{tr, trf};
-use crate::icons::{ICON_SIZE, IconName, file_icon, folder_icon, icon};
-use crate::input::{InputEvent, TextInput};
-use crate::motion::{self, TransitionExt};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, RADIUS_MD, RADIUS_SM};
 
 const ROW_HEIGHT: f32 = 26.;
 /// Title bar: the project label and icon buttons.
@@ -128,7 +128,7 @@ actions!(
 );
 
 pub fn init(cx: &mut App) {
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             // As the Project tool window in JetBrains IDEs; cmd-b goes to a definition.
@@ -139,7 +139,7 @@ pub fn init(cx: &mut App) {
     // While a name is being edited, the tree's keys are inactive: arrow keys, Space, ⌫ and ⌘C/⌘V
     // belong to the field.
     let tree = Some("FileTree && !editing");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("down", SelectNext, tree),
@@ -175,7 +175,7 @@ pub fn init(cx: &mut App) {
     );
     // The name edit field hands Enter and Esc over to the row.
     let edit = Some("FileTreeEdit");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("enter", ConfirmEdit, edit),
@@ -1629,13 +1629,13 @@ impl FileTreePanel {
             let menu = match path {
                 Some(path) => {
                     let ui = Theme::ui(cx);
-                    match crate::agent_registry::default_enabled_factory(cx) {
+                    match crate::base::agent_registry::default_enabled_factory(cx) {
                         Some(factory) => {
                             let desc = factory.descriptor();
                             menu.separator().entry_with_icon(
                                 crate::agents::actions::send_to_default_label(cx),
-                                crate::icons::agent_icon_name(&desc.icon),
-                                crate::icons::agent_brand_color(desc, ui),
+                                crate::base::icons::agent_icon_name(&desc.icon),
+                                crate::base::icons::agent_brand_color(desc, ui),
                                 crate::agents::actions::SendPathsToClaude(vec![path]),
                             )
                         }
@@ -2633,9 +2633,7 @@ fn chevron_column(openness: Option<f32>, ui: UiColors) -> impl IntoElement {
         .flex()
         .items_center()
         .justify_center()
-        .children(
-            openness.map(|openness| crate::icons::chevron(openness, ui.dim).size(px(CHEVRON_SIZE))),
-        )
+        .children(openness.map(|openness| icons::chevron(openness, ui.dim).size(px(CHEVRON_SIZE))))
 }
 
 /// The rows under the expanded directory `dir`: right after its row, as deep as they go (empty

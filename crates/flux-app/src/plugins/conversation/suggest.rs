@@ -9,7 +9,7 @@
 //! space, a line break or the caret leaving the word closes it too; an answer for another text
 //! than the one at the caret now is dropped.
 //!
-//! [`PromptInput::set_menu_open`]: crate::prompt_input::PromptInput::set_menu_open
+//! [`PromptInput::set_menu_open`]: crate::base::prompt_input::PromptInput::set_menu_open
 
 use std::ops::Range;
 use std::time::Duration;
@@ -22,9 +22,9 @@ use gpui::{
 };
 
 use super::{Conversation, render_avatar};
-use crate::popup;
-use crate::theme::Theme;
-use crate::ui;
+use crate::base::popup;
+use crate::base::theme::Theme;
+use crate::base::ui;
 
 /// The plugin is asked again this long after the typing stops.
 const ASK_DELAY: Duration = Duration::from_millis(120);

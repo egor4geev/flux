@@ -24,15 +24,15 @@ use gpui::{
     WeakEntity, Window, actions, anchored, deferred, div, fill, point, prelude::*, px, size,
 };
 
+use crate::base::icons::IconName;
+use crate::base::motion::{self, Leaving};
+use crate::base::popup::{self, Anchor, POPUP_GAP, Side, WINDOW_MARGIN};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::editor::Editor;
 use crate::editor::element::LayoutCache;
 use crate::git::GitStore;
 use crate::i18n::{tr, trf};
-use crate::icons::IconName;
-use crate::motion::{self, Leaving};
-use crate::popup::{self, Anchor, POPUP_GAP, Side, WINDOW_MARGIN};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 
 actions!(
     git,
@@ -73,7 +73,7 @@ const POPUP_TOOLBAR_HEIGHT: f32 = 34.;
 
 pub fn init(cx: &mut App) {
     let editor = Some("Editor");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             // As in JetBrains IDEs (macOS keymap): Rollback, Next / Previous Change.

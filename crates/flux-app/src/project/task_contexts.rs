@@ -32,12 +32,12 @@ use gpui::{
 };
 use serde_json::{Value, json};
 
+use crate::base::icons::{IconName, icon};
+use crate::base::input_dialog::InputDialog;
+use crate::base::picker::{self, Picker, PickerDelegate, highlighted_text};
+use crate::base::theme::{self, Theme};
 use crate::i18n::{tr, trf, trn};
-use crate::icons::{IconName, icon};
-use crate::input_dialog::InputDialog;
-use crate::picker::{self, Picker, PickerDelegate, highlighted_text};
 use crate::project::state::SavedTab;
-use crate::theme::{self, Theme};
 use crate::workspace::Workspace;
 
 actions!(contexts, [SaveContext, LoadContext, ClearContext]);
@@ -48,7 +48,7 @@ const MAX_CONTEXTS: usize = 50;
 const CONTEXT: &str = "Picker Contexts";
 
 pub fn init(cx: &mut App) {
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             // Clear Context, as in JetBrains.
@@ -393,11 +393,13 @@ impl PickerDelegate for ContextList {
         };
         // The trash shows on the row under the mouse and on the selected one: it fades in and out
         // with the row's hover (the button's id keeps the fade).
-        let delete = crate::ui::icon_button(("context-delete", index), IconName::Trash, ui)
+        let delete = crate::base::ui::icon_button(("context-delete", index), IconName::Trash, ui)
             .flex_none()
-            .tooltip(crate::ui::tooltip(
+            .tooltip(crate::base::ui::tooltip(
                 tr("Delete Context"),
-                Some(crate::keymap::shortcut("picker::DeleteSelected", "cmd-backspace").into()),
+                Some(
+                    crate::base::keymap::shortcut("picker::DeleteSelected", "cmd-backspace").into(),
+                ),
             ))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(
@@ -772,7 +774,10 @@ mod tests {
         assert_eq!(store_path_for(None, true, home.clone()), None);
         assert_eq!(
             store_path_for(None, false, home),
-            Some(crate::settings::support_file("/Users/u", "contexts.json"))
+            Some(crate::base::settings::support_file(
+                "/Users/u",
+                "contexts.json"
+            ))
         );
     }
 

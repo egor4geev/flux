@@ -12,15 +12,15 @@ use gpui::{
     div, prelude::*, px,
 };
 
-use crate::context_menu::ContextMenu;
+use crate::base::context_menu::ContextMenu;
+use crate::base::icons::{IconName, icon};
+use crate::base::motion;
+use crate::base::tab_strip::{self, Room, TabStrip};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, GAP, RADIUS_LG, RADIUS_MD};
 use crate::git::GitStore;
 use crate::git::log::{GitLogView, LogScope, relative_in_repo};
 use crate::i18n::tr;
-use crate::icons::{IconName, icon};
-use crate::motion;
-use crate::tab_strip::{self, Room, TabStrip};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, GAP, RADIUS_LG, RADIUS_MD};
 use crate::workspace::{NextTab, PrevTab};
 
 actions!(
@@ -29,7 +29,7 @@ actions!(
 );
 
 pub fn init(cx: &mut App) {
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [KeyBinding::new(
             "shift-escape",
@@ -114,7 +114,7 @@ pub struct GitWindow {
     resizing: bool,
     focus_handle: FocusHandle,
     tab_scroll: ScrollHandle,
-    /// The strip's motion (`crate::tab_strip`): the highlight gliding to the active tab, tabs
+    /// The strip's motion (`crate::base::tab_strip`): the highlight gliding to the active tab, tabs
     /// gliding into place, closed ones fading out.
     tab_strip: TabStrip,
     drop_index: Option<usize>,
@@ -608,7 +608,7 @@ impl GitWindow {
     }
 }
 
-/// How a tab looks as a ghost when it closes (`crate::tab_strip::Face`): its icon and title, in
+/// How a tab looks as a ghost when it closes (`crate::base::tab_strip::Face`): its icon and title, in
 /// the place of the tab's own.
 fn tab_face(title: SharedString, is_log: bool, active: bool, ui: UiColors) -> tab_strip::Face {
     std::rc::Rc::new(move || {

@@ -17,11 +17,11 @@ use gpui::{AppContext, ClipboardItem, Context, Image, Window};
 use flux_agent::{EntryId, EntryKind, FileRestore};
 
 use crate::agents::chat::{ClaudeChat, ClaudeChatEvent};
-use crate::dialog::Dialog;
+use crate::base::dialog::Dialog;
+use crate::base::icons::IconName;
+use crate::base::notifications::Notification;
 use crate::editor::diff_view::DiffSide;
 use crate::i18n::{tr, trf, trn};
-use crate::icons::IconName;
-use crate::notifications::Notification;
 
 /// The question lists this many files; the rest are "and N more".
 const LISTED_FILES: usize = 12;

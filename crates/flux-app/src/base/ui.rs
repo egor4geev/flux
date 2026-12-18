@@ -13,12 +13,12 @@ use gpui::{
     linear_color_stop, linear_gradient, point, prelude::*, px,
 };
 
-use crate::icons::{IconName, icon};
-use crate::keymap::{self, KeyOs};
-use crate::motion::{self, TransitionExt};
+use crate::base::icons::{self, IconName, icon};
+use crate::base::keymap::{self, KeyOs};
+use crate::base::motion::{self, TransitionExt};
+use crate::base::settings::{self, UiStyle};
+use crate::base::theme::{self, Theme, UiColors};
 use crate::search::command_palette::keystroke_label;
-use crate::settings::{self, UiStyle};
-use crate::theme::{self, Theme, UiColors};
 
 /// Corner radii: keys and badges · buttons, fields, rows · cards · islands · overlay windows. A
 /// nested radius = the outer radius − the inset (island 12, a row with a 6 inset → 6).
@@ -459,16 +459,16 @@ pub fn icon_button_at(
 ) -> Stateful<Div> {
     button_base(id, ui)
         .hover(move |style| style.bg(ui.hover))
-        .child(button_icon(crate::icons::icon_at(path, ui.text_muted), ui))
+        .child(button_icon(icons::icon_at(path, ui.text_muted), ui))
 }
 
 /// [`icon_button`] with a resolved [`PluginIcon`] (preserves full-color brand icons).
 pub fn icon_button_plugin(
     id: impl Into<ElementId>,
-    glyph: &crate::icons::PluginIcon,
+    glyph: &crate::base::icons::PluginIcon,
     ui: UiColors,
 ) -> Stateful<Div> {
-    if matches!(glyph, crate::icons::PluginIcon::Brand(_)) {
+    if matches!(glyph, crate::base::icons::PluginIcon::Brand(_)) {
         return button_base(id, ui)
             .hover(move |style| style.bg(ui.hover))
             .child(glyph.render(ui.text_muted));
@@ -484,7 +484,7 @@ pub fn toggle_button_at(
     ui: UiColors,
 ) -> Stateful<Div> {
     toggle_base(id, on, ui).child(toggle_icon(
-        crate::icons::icon_at(path, ui.text_muted),
+        crate::base::icons::icon_at(path, ui.text_muted),
         on,
         ui,
     ))
@@ -1341,9 +1341,9 @@ mod tests {
             label_binding(&keymap, action).map(|binding| shortcut_label(&binding).to_string())
         };
         // The keys as they are bound, in the system's labels.
-        let on = |mac, windows| match crate::keymap::KeyOs::current() {
-            crate::keymap::KeyOs::Mac => Some(mac),
-            crate::keymap::KeyOs::Windows => Some(windows),
+        let on = |mac, windows| match crate::base::keymap::KeyOs::current() {
+            crate::base::keymap::KeyOs::Mac => Some(mac),
+            crate::base::keymap::KeyOs::Windows => Some(windows),
         };
         assert_eq!(label(&Commit).as_deref(), on("⌘K", "Win+K"));
         assert_eq!(label(&ClearTerminal).as_deref(), on("⌘K", "Win+K"));

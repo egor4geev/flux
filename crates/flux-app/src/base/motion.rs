@@ -124,7 +124,7 @@ fn system_reduce_motion() -> bool {
 /// Applies the setting (at startup and when it changes): the hover and press fades of every
 /// element follow it.
 pub fn apply(cx: &App) {
-    SETTING.with(|cell| cell.set(crate::settings::animations(cx)));
+    SETTING.with(|cell| cell.set(crate::base::settings::animations(cx)));
     push_interactions();
 }
 

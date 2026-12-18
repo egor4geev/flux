@@ -120,7 +120,7 @@ pub fn allowed(plugin: &str, path: &Path, cx: &mut App) -> bool {
             .any(|component| matches!(component, Component::ParentDir))
         && (granted
             || inside(&flux_plugin::paths::data_dir(plugin))
-            || crate::icons::plugin_folder(plugin).is_some_and(|folder| inside(&folder)));
+            || crate::base::icons::plugin_folder(plugin).is_some_and(|folder| inside(&folder)));
     if !ok {
         let pictures = cx.default_global::<Pictures>();
         if pictures.refused.insert(path.to_path_buf()) {

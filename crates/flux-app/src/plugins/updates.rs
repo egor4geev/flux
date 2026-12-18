@@ -7,11 +7,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{App, Context, SharedString, Window, actions};
 
+use crate::base::notification_center::NotificationGroup;
+use crate::base::notifications::Notification;
 use crate::i18n::{tr, trn};
-use crate::notification_center::NotificationGroup;
-use crate::notifications::Notification;
 use crate::workspace::Workspace;
-use crate::{frame::settings_view, plugins::catalog, settings};
+use crate::{base::settings, frame::settings_view, plugins::catalog};
 
 actions!(
     plugin_updates,

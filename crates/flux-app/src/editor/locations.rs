@@ -16,11 +16,11 @@ use gpui::{
     AnyElement, Context, DismissEvent, SharedString, WeakEntity, Window, div, prelude::*, px,
 };
 
+use crate::base::icons::file_icon;
+use crate::base::picker::{Picker, PickerDelegate, highlighted_text};
+use crate::base::theme::{self, Theme};
 use crate::editor::navigation::{self, Place, canonical};
 use crate::i18n::{tr, trf, trn};
-use crate::icons::file_icon;
-use crate::picker::{Picker, PickerDelegate, highlighted_text};
-use crate::theme::{self, Theme};
 use crate::workspace::{Workspace, tilde};
 
 /// A row shows at most this many characters of its line; a long line is cut around the symbol.
@@ -250,7 +250,7 @@ pub(crate) fn open(
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) {
-    let anchor = crate::popup::caret_point(workspace, window, cx);
+    let anchor = crate::base::popup::caret_point(workspace, window, cx);
     let weak = cx.entity().downgrade();
     workspace.toggle_modal(window, cx, move |window, cx| {
         Picker::new(LocationList::new(kind, rows, weak, origin), window, cx)

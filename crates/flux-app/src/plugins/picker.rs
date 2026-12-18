@@ -25,13 +25,13 @@ use gpui::{
     prelude::*, px, relative,
 };
 
+use crate::base::icons::plugin_icon;
+use crate::base::picker::{PICKER_WIDTH, Picker, PickerDelegate, ROW_HEIGHT};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::i18n::tr;
-use crate::icons::plugin_icon;
-use crate::picker::{PICKER_WIDTH, Picker, PickerDelegate, ROW_HEIGHT};
 use crate::plugins::PluginStore;
 use crate::plugins::view::{single_line, tone_color};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 use crate::workspace::Workspace;
 
 /// How long the query rests before a live picker's plugin hears it.
@@ -39,7 +39,7 @@ const QUERY_DELAY: Duration = Duration::from_millis(150);
 /// A menu (no search field) is as wide as its rows, within these bounds, and its rows lower — as
 /// JetBrains' list popups.
 /// A menu (no search field) is sized as Flux's context menus: their least width, their rows.
-const MENU_MIN_WIDTH: f32 = crate::context_menu::MENU_MIN_WIDTH;
+const MENU_MIN_WIDTH: f32 = crate::base::context_menu::MENU_MIN_WIDTH;
 const MENU_MAX_WIDTH: f32 = 440.;
 const MENU_ROW_HEIGHT: f32 = 30.;
 /// An item's avatar (API 0.5) in a searchable picker's row and in a menu's.
@@ -257,12 +257,13 @@ fn needed_height(spec: &PickerSpec) -> f32 {
     let rows = (spec.items.len() + groups).max(1);
     match spec.searchable {
         true => {
-            crate::picker::HEADER_HEIGHT
-                + rows.min(crate::picker::MAX_VISIBLE_ROWS) as f32 * crate::picker::ROW_HEIGHT
-                + 2. * crate::picker::LIST_INSET
-                + crate::picker::FOOTER_HEIGHT
+            crate::base::picker::HEADER_HEIGHT
+                + rows.min(crate::base::picker::MAX_VISIBLE_ROWS) as f32
+                    * crate::base::picker::ROW_HEIGHT
+                + 2. * crate::base::picker::LIST_INSET
+                + crate::base::picker::FOOTER_HEIGHT
         }
-        false => rows as f32 * MENU_ROW_HEIGHT + 2. * crate::picker::LIST_INSET,
+        false => rows as f32 * MENU_ROW_HEIGHT + 2. * crate::base::picker::LIST_INSET,
     }
 }
 

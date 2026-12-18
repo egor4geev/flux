@@ -30,16 +30,16 @@ use gpui::{
     TextRun, Window, actions, anchored, deferred, div, fill, font, point, prelude::*, px, size,
 };
 
-use crate::context_menu::ContextMenu;
+use crate::base::context_menu::ContextMenu;
+use crate::base::motion;
+use crate::base::popup::{POPUP_GAP, WINDOW_MARGIN};
+use crate::base::theme::{self, Theme, UiColors};
 use crate::editor::Editor;
 use crate::editor::diff_view::DiffSide;
 use crate::editor::element::LayoutCache;
 use crate::editor::git_gutter::PopupMotion;
 use crate::git;
 use crate::i18n::{tr, trf};
-use crate::motion;
-use crate::popup::{POPUP_GAP, WINDOW_MARGIN};
-use crate::theme::{self, Theme, UiColors};
 use crate::workspace::Workspace;
 
 actions!(
@@ -1062,7 +1062,7 @@ fn panel(
         .child(div().h(px(1.)).bg(ui.divider))
         .child(body)
         .child(footer);
-    let panel = crate::popup::panel(ui)
+    let panel = crate::base::popup::panel(ui)
         .id("blame-popup")
         .occlude()
         .w(px(POPUP_WIDTH))

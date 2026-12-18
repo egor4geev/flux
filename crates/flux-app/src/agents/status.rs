@@ -15,11 +15,11 @@ use flux_agent::{Entry, EntryId, EntryKind, PendingKind, Session, Status, ToolCa
 use crate::agents::chat::ClaudeChat;
 use crate::agents::session::ClaudeSession;
 use crate::agents::transcript::first_line;
+use crate::base::icons::{IconName, icon};
+use crate::base::motion::{Appear, TransitionExt};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, RADIUS_SM};
 use crate::i18n::{tr, trf, trn};
-use crate::icons::{IconName, icon};
-use crate::motion::{Appear, TransitionExt};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, RADIUS_SM};
 
 /// A command's line in the tooltip, at most.
 const COMMAND_MAX_CHARS: usize = 60;
@@ -231,7 +231,7 @@ pub fn dot(glance: &Glance, unseen: bool, id: impl Into<ElementId>, ui: UiColors
     let id = id.into();
     // Animations off (the setting, Reduce Motion): a steady dot, no repeating frames.
     let pulsing = matches!(glance.state, GlanceState::Working | GlanceState::Starting)
-        && crate::motion::enabled();
+        && crate::base::motion::enabled();
     let fill = match glance.state {
         GlanceState::Working | GlanceState::Starting => ui.accent,
         GlanceState::Waiting => ui.warning,
@@ -265,7 +265,7 @@ pub fn dot(glance: &Glance, unseen: bool, id: impl Into<ElementId>, ui: UiColors
         .with_transition(
             ElementId::NamedChild(Box::new(id), "fill".into()),
             fill,
-            crate::motion::FADE,
+            crate::base::motion::FADE,
             move |dot, fill| dot.map_element(|dot| dot.bg(fill).border_color(ring.unwrap_or(fill))),
         )
         .into_any_element()

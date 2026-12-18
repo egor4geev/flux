@@ -40,15 +40,15 @@ use gpui::{
     prelude::*, px, relative, uniform_list,
 };
 
+use crate::base::icons::{IconName, file_icon, icon};
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::keymap;
+use crate::base::motion;
+use crate::base::picker::highlighted_text;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::editor::Editor;
 use crate::i18n::{tr, trf, trn};
-use crate::icons::{IconName, file_icon, icon};
-use crate::input::{InputEvent, TextInput};
-use crate::keymap;
-use crate::motion;
-use crate::picker::highlighted_text;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 use crate::workspace::Location;
 
 /// Pause after the query changes: a word typed in one go triggers a single search.
@@ -93,14 +93,14 @@ actions!(
 );
 
 pub fn init(cx: &mut App) {
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [KeyBinding::new("cmd-shift-f", Toggle, Some("Workspace"))],
     );
     // The window context encloses the query field, so the arrow keys and Enter work right while
     // typing.
     let context = Some("ProjectSearch");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("down", SelectNextMatch, context),
@@ -1071,7 +1071,7 @@ impl ProjectSearch {
                 tr("No project folder").into(),
                 trf(
                     "Open a folder with {0} to search across its files.",
-                    &[&crate::keymap::shortcut("workspace::Open", "cmd-o")],
+                    &[&crate::base::keymap::shortcut("workspace::Open", "cmd-o")],
                 ),
                 ui.folder,
             ),
@@ -1257,7 +1257,7 @@ impl ProjectSearch {
                             .rounded(px(ui::RADIUS_SM))
                             .whitespace_nowrap()
                             .hover(move |style| style.bg(ui.hover))
-                            .child(crate::icons::chevron(chevron, ui.dim).size(px(12.)))
+                            .child(crate::base::icons::chevron(chevron, ui.dim).size(px(12.)))
                             .child(file_icon(&name, &ui).render().size(px(14.)))
                             .child(
                                 div()
@@ -1855,7 +1855,7 @@ fn status_text(status: &Status, found: (usize, usize)) -> (SharedString, bool) {
         Status::Idle => String::new(),
         Status::NoRoot => trf(
             "No project folder — open one with {0}",
-            &[&crate::keymap::shortcut("workspace::Open", "cmd-o")],
+            &[&crate::base::keymap::shortcut("workspace::Open", "cmd-o")],
         ),
         Status::Searching if found.0 == 0 => tr("Searching…").into(),
         Status::Searching => trf("Searching… {0}", &[&results_label(found.0, found.1)]),

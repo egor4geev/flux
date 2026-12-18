@@ -39,15 +39,15 @@ use flux_agent::{
 use crate::agents::chat::{ClaudeChat, ClaudeChatEvent};
 use crate::agents::search::SearchMarks;
 use crate::agents::session::ClaudeSession;
-use crate::claude_select::{self, Collect};
+use crate::base::icons::{self, IconName, IconSource, file_icon, icon, source_icon};
+use crate::base::markdown::{self, Block, Marks};
+use crate::base::motion::{self, Appear, Curve, TransitionExt};
+use crate::base::region_guard::{self, Verdict};
+use crate::base::selection::{self, Collect};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::i18n::{tr, trf, trn};
-use crate::icons::{IconName, IconSource, file_icon, icon, source_icon};
-use crate::markdown::{self, Block, Marks};
-use crate::motion::{self, Appear, Curve, TransitionExt};
 use crate::plugins::tools::SessionTools;
-use crate::region_guard::{self, Verdict};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::workspace::Location;
 
 /// The conversation's column: centered, at most this wide (the chat as an editor tab); the field
@@ -89,7 +89,7 @@ const MAX_ARRIVALS: usize = 6;
 pub fn init(cx: &mut App) {
     crate::agents::agent_view::init(cx);
     // After the subagent view's keys: Esc clears a selection before it goes back.
-    claude_select::init(cx);
+    selection::init(cx);
 }
 
 /// The transcript's state in its chat: the list, what the user expanded, parsed Markdown.
@@ -128,11 +128,11 @@ pub struct TranscriptState {
     /// The check asked the chat to draw (a chat in sight but still isn't drawn again): not
     /// drawn by the next check — out of sight.
     thumb_probe: Cell<bool>,
-    // Text selection with the mouse (`claude_select`).
+    // Text selection with the mouse (`selection`).
     /// The text selected in one message.
-    pub(crate) selection: Option<claude_select::Selection>,
+    pub(crate) selection: Option<selection::Selection>,
     /// The messages' texts as last drawn: where the mouse is in them.
-    pub(crate) drawn: claude_select::Drawn,
+    pub(crate) drawn: selection::Drawn,
     /// The transcript's draws, counted: a message's texts are numbered anew in each.
     frame: Cell<u64>,
     /// The copy button that shows a check mark, and since when.
@@ -1652,7 +1652,7 @@ pub fn render(chat: &ClaudeChat, window: &mut Window, cx: &mut Context<ClaudeCha
     state.frame.set(state.frame.get() + 1);
     state.last_drawn.set(Instant::now());
     state.thumb_probe.set(false);
-    claude_select::prune(&state.drawn, state.frame.get(), state.selection.as_ref());
+    selection::prune(&state.drawn, state.frame.get(), state.selection.as_ref());
     let session = chat.session().read(cx);
     let model = session.model();
     let descriptor = session.descriptor();
@@ -1756,7 +1756,7 @@ pub fn render(chat: &ClaudeChat, window: &mut Window, cx: &mut Context<ClaudeCha
                 .min_h_0()
                 .child(items)
                 .children(jump)
-                .child(claude_select::drag_listener(weak.clone())),
+                .child(selection::drag_listener(weak.clone())),
         )
         .children(activity)
         .into_any_element()
@@ -2091,7 +2091,7 @@ impl Renderer<'_> {
         Some(marks.clone())
     }
 
-    /// What makes the texts of the entry `id` selectable with the mouse (`claude_select`).
+    /// What makes the texts of the entry `id` selectable with the mouse (`selection`).
     fn select(&self, id: EntryId) -> Collect {
         Collect::new(
             id,
@@ -2279,7 +2279,7 @@ impl Renderer<'_> {
                 .cursor_text()
                 .on_mouse_down(
                     gpui::MouseButton::Left,
-                    claude_select::mouse_down(self.chat.clone(), id),
+                    selection::mouse_down(self.chat.clone(), id),
                 )
                 .child(self.user_text(id, text, user.cancelled))
         });
@@ -2506,7 +2506,7 @@ impl Renderer<'_> {
         };
         // Web addresses and plugins' links (part 10.3): `TRACK-142` goes to its task, with its
         // tooltip.
-        let mut links: Vec<_> = crate::plugin_links::web_links(&display)
+        let mut links: Vec<_> = crate::base::links::web_links(&display)
             .into_iter()
             .filter(|url| {
                 !ranges
@@ -2514,7 +2514,7 @@ impl Renderer<'_> {
                     .any(|r| r.start < url.end && url.start < r.end)
             })
             .map(|url| {
-                let target = crate::plugin_links::Target::Url(display[url.clone()].to_string());
+                let target = crate::base::links::Target::Url(display[url.clone()].to_string());
                 (url, target)
             })
             .collect();
@@ -2523,12 +2523,12 @@ impl Renderer<'_> {
             .cloned()
             .chain(links.iter().map(|(range, _)| range.clone()))
             .collect();
-        links.extend(crate::plugin_links::plugin_targets(&display, &taken));
+        links.extend(crate::base::links::plugin_targets(&display, &taken));
         links.sort_by_key(|(range, _)| range.start);
         let link_ranges: Vec<_> = links.iter().map(|(range, _)| range.clone()).collect();
-        let runs = crate::plugin_links::link_runs(runs, &link_ranges, ui.accent_text);
+        let runs = crate::base::links::link_runs(runs, &link_ranges, ui.accent_text);
         let select = self.select(id);
-        let (index, runs) = select.text(&display, runs, claude_select::Joint::Block, None);
+        let (index, runs) = select.text(&display, runs, selection::Joint::Block, None);
         let styled = StyledText::new(display).with_runs(runs);
         let layout = styled.layout().clone();
         // The bubble takes the mouse (`user`).
@@ -2549,12 +2549,12 @@ impl Renderer<'_> {
                             .ok();
                     } else {
                         match clicked.get(index - mentions) {
-                            Some((_, crate::plugin_links::Target::Plugin(link))) => {
-                                let store = crate::plugin_links::store_of(window, cx);
-                                crate::plugin_links::activate(link, store, cx);
+                            Some((_, crate::base::links::Target::Plugin(link))) => {
+                                let store = crate::base::links::store_of(window, cx);
+                                crate::base::links::activate(link, store, cx);
                             }
-                            Some((_, crate::plugin_links::Target::Url(url))) => {
-                                crate::plugin_links::open_url(url, cx)
+                            Some((_, crate::base::links::Target::Url(url))) => {
+                                crate::base::links::open_url(url, cx)
                             }
                             None => {}
                         }
@@ -2564,12 +2564,12 @@ impl Renderer<'_> {
             .tooltip(move |index, window, cx| {
                 let (_, target) = links.iter().find(|(range, _)| range.contains(&index))?;
                 match target {
-                    crate::plugin_links::Target::Plugin(link) => {
-                        let store = crate::plugin_links::store_of(window, cx);
-                        crate::plugin_links::tooltip_view(link, store, cx)
+                    crate::base::links::Target::Plugin(link) => {
+                        let store = crate::base::links::store_of(window, cx);
+                        crate::base::links::tooltip_view(link, store, cx)
                     }
-                    crate::plugin_links::Target::Url(url) => {
-                        Some(crate::plugin_links::url_tooltip(url, cx))
+                    crate::base::links::Target::Url(url) => {
+                        Some(crate::base::links::url_tooltip(url, cx))
                     }
                 }
             })
@@ -2725,7 +2725,7 @@ impl Renderer<'_> {
             .cursor_text()
             .on_mouse_down(
                 gpui::MouseButton::Left,
-                claude_select::mouse_down(self.chat.clone(), id),
+                selection::mouse_down(self.chat.clone(), id),
             )
             .child(markdown::render_selectable(
                 &parsed.blocks,
@@ -4195,7 +4195,7 @@ impl Renderer<'_> {
                             .cursor_pointer()
                             .hover(move |style| style.text_color(ui.foreground))
                             .child(
-                                crate::icons::chevron(
+                                crate::base::icons::chevron(
                                     if expanded { 1. } else { 0. },
                                     ui.text_muted,
                                 )
@@ -5586,10 +5586,10 @@ fn avatar(descriptor: &flux_agent::AgentDescriptor, ui: UiColors) -> AnyElement 
         descriptor.icon,
         flux_agent::AgentIcon::Gemini | flux_agent::AgentIcon::ChatGpt
     ) {
-        return crate::icons::agent_avatar_tile(descriptor, AVATAR, 15., AVATAR / 2., ui)
+        return crate::base::icons::agent_avatar_tile(descriptor, AVATAR, 15., AVATAR / 2., ui)
             .into_any_element();
     }
-    let brand = crate::icons::agent_brand_color(descriptor, ui);
+    let brand = crate::base::icons::agent_brand_color(descriptor, ui);
     let deeper = gpui::Hsla {
         l: (brand.l - 0.08).max(0.),
         ..brand
@@ -5611,7 +5611,7 @@ fn avatar(descriptor: &flux_agent::AgentDescriptor, ui: UiColors) -> AnyElement 
             blur_radius: px(8.),
             spread_radius: px(0.),
         }])
-        .child(crate::icons::agent_icon(descriptor, ui.on_accent, 14.))
+        .child(icons::agent_icon(descriptor, ui.on_accent, 14.))
         .into_any_element()
 }
 
@@ -6152,10 +6152,10 @@ fn empty_state(
             .child(if starting {
                 div()
                     .opacity(0.55)
-                    .child(crate::icons::agent_brand_icon(descriptor, 28., ui))
+                    .child(crate::base::icons::agent_brand_icon(descriptor, 28., ui))
                     .into_any_element()
             } else {
-                crate::icons::agent_brand_icon(descriptor, 28., ui)
+                crate::base::icons::agent_brand_icon(descriptor, 28., ui)
             })
             .child(
                 div()

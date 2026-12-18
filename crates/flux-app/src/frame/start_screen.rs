@@ -17,11 +17,11 @@ use gpui::{
     linear_color_stop, linear_gradient, point, prelude::*, px,
 };
 
+use crate::base::icons::{IconName, icon};
+use crate::base::motion::{self, Appear};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, RADIUS_LG, RADIUS_MD};
 use crate::i18n::tr;
-use crate::icons::{IconName, icon};
-use crate::motion::{self, Appear};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, RADIUS_LG, RADIUS_MD};
 use crate::workspace::{self, OpenProject, Workspace, tilde};
 use crate::{
     project::file_tree,

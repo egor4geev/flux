@@ -22,12 +22,12 @@ use gpui::{
     Window, WindowId, actions, div, point, prelude::*, px,
 };
 
+use crate::base::icons::{IconName, icon};
+use crate::base::notifications::Notification;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::frame::start_screen::{display_name, shorten_path};
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::notifications::Notification;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::workspace::{self, Workspace, tilde};
 
 actions!(
@@ -74,7 +74,7 @@ thread_local! {
 
 pub fn init(cx: &mut App) {
     let popup = Some("ProjectPopup");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("down", SelectNext, popup),
@@ -102,7 +102,7 @@ pub fn open(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Wor
     let anchor = CHIPS
         .with_borrow(|chips| chips.get(&window.window_handle().window_id()).copied())
         .map(|chip| point(chip.left(), chip.bottom() + px(CHIP_GAP)))
-        .unwrap_or_else(|| crate::popup::window_middle(window, WIDTH));
+        .unwrap_or_else(|| crate::base::popup::window_middle(window, WIDTH));
     workspace.toggle_modal(window, cx, move |_, cx| {
         ProjectPopup::new(this, projects, cx)
     });
@@ -141,7 +141,7 @@ pub fn project_chip(workspace: &Workspace, cx: &Context<Workspace>) -> AnyElemen
             chip.text_color(ui.text_muted)
                 .hover(move |style| style.bg(ui.hover).text_color(ui.foreground))
         })
-        .active(crate::motion::press)
+        .active(crate::base::motion::press)
         .tooltip(ui::tooltip(tooltip, None))
         // A press while the popup is open only closes it (the popup's own "click outside"): the
         // capture phase sees the popup before it goes.
@@ -749,7 +749,7 @@ impl Render for ProjectPopup {
         } else {
             &[("↵", tr("open")), ("esc", tr("close"))]
         };
-        crate::popup::panel(ui)
+        crate::base::popup::panel(ui)
             .id("project-popup")
             .key_context("ProjectPopup")
             .track_focus(&self.focus_handle)

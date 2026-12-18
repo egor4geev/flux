@@ -31,12 +31,12 @@ use gpui::{
 use serde_json::{Value, json};
 
 use crate::agents::{self, ClaudeStore};
-use crate::dialog::Dialog;
+use crate::base::icons::{IconName, icon};
+use crate::base::picker::{self, Picker, PickerDelegate, highlighted_text};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::{agent_registry, dialog::Dialog, keymap};
 use crate::git::log::local_offset;
 use crate::i18n::{tr, trf, trn};
-use crate::icons::{IconName, icon};
-use crate::picker::{self, Picker, PickerDelegate, highlighted_text};
-use crate::theme::{self, Theme, UiColors};
 use crate::workspace::Workspace;
 
 /// How many sessions of one project come back after a restart at most.
@@ -47,7 +47,7 @@ const MAX_OPEN: usize = 20;
 const CONTEXT: &str = "Picker ClaudeHistory";
 
 pub fn init(cx: &mut App) {
-    crate::keymap::bind_keys(
+    keymap::bind_keys(
         cx,
         [
             KeyBinding::new(
@@ -230,11 +230,11 @@ impl PickerDelegate for HistoryDelegate {
         let alone = prompt.is_none();
         // The trash shows on the row under the mouse and on the selected one; under the mouse it
         // fades in (the button's id keeps the fade), moved to with the arrows it is there at once.
-        let delete = crate::ui::icon_button(("history-delete", index), IconName::Trash, ui)
+        let delete = crate::base::ui::icon_button(("history-delete", index), IconName::Trash, ui)
             .flex_none()
-            .tooltip(crate::ui::tooltip(
+            .tooltip(crate::base::ui::tooltip(
                 tr("Delete Session"),
-                Some(crate::keymap::shortcut("picker::DeleteSelected", "cmd-backspace").into()),
+                Some(keymap::shortcut("picker::DeleteSelected", "cmd-backspace").into()),
             ))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(
@@ -245,12 +245,12 @@ impl PickerDelegate for HistoryDelegate {
                     .opacity(0.)
                     .group_hover("history-row", |style| style.opacity(1.))
             });
-        let agent_glyph = crate::agent_registry::descriptor(session.agent_id.as_str(), cx)
+        let agent_glyph = agent_registry::descriptor(session.agent_id.as_str(), cx)
             .map(|desc| {
                 div()
                     .flex_none()
                     .when(!(open || selected), |d| d.opacity(0.65))
-                    .child(crate::icons::agent_brand_icon(&desc, 14., ui))
+                    .child(crate::base::icons::agent_brand_icon(&desc, 14., ui))
                     .into_any_element()
             })
             .unwrap_or_else(|| {
@@ -281,7 +281,7 @@ impl PickerDelegate for HistoryDelegate {
                     )),
             )
             .children(prompt)
-            .children(open.then(|| crate::ui::badge(tr("already open"), ui.accent_text)))
+            .children(open.then(|| crate::base::ui::badge(tr("already open"), ui.accent_text)))
             .children(
                 session
                     .branch
@@ -342,7 +342,7 @@ impl PickerDelegate for HistoryDelegate {
         };
         // The session's own agent deletes it: the history lists every enabled agent's sessions,
         // and the store's factory is the default agent's.
-        let Some(factory) = crate::agent_registry::factory(saved.agent_id.as_str(), cx) else {
+        let Some(factory) = agent_registry::factory(saved.agent_id.as_str(), cx) else {
             return;
         };
         let session = self
@@ -369,7 +369,7 @@ impl PickerDelegate for HistoryDelegate {
             .root()
             .map(Path::to_path_buf)
             .unwrap_or_default();
-        let agent_settings = crate::agent_registry::agent_settings(saved.agent_id.as_str(), cx);
+        let agent_settings = agent_registry::agent_settings(saved.agent_id.as_str(), cx);
         cx.spawn_in(window, async move |picker, cx| {
             let confirmed = answer.await == Some(0);
             if confirmed {
@@ -1200,7 +1200,7 @@ mod tests {
         );
         assert_eq!(
             file_path_for("agent-console.json", None, false, Some("/Users/me".into())),
-            Some(crate::settings::support_file(
+            Some(crate::base::settings::support_file(
                 "/Users/me",
                 "agent-console.json"
             ))
@@ -1218,7 +1218,7 @@ mod tests {
         assert_eq!(store_path_for(None, true, home.clone()), None);
         assert_eq!(
             store_path_for(None, false, home.clone()),
-            Some(crate::settings::support_file(
+            Some(crate::base::settings::support_file(
                 "/Users/me",
                 "agent-sessions.json"
             ))
@@ -1249,7 +1249,7 @@ mod tests {
         assert_eq!(titles_path_for(None, None, false, true, home.clone()), None);
         assert_eq!(
             titles_path_for(None, None, false, false, home),
-            Some(crate::settings::support_file(
+            Some(crate::base::settings::support_file(
                 "/Users/me",
                 "agent-titles.json"
             ))

@@ -22,8 +22,8 @@ use gpui::{
     Window, fill, font, outline, point, px, relative, rgb, size,
 };
 
+use crate::base::theme::{self, Theme, UiColors};
 use crate::terminal::view::TerminalView;
-use crate::theme::{self, Theme, UiColors};
 
 /// The grid's geometry in the last frame: the mouse and the IME map window points to cells with it.
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -24,13 +24,13 @@ use gpui::{
     Window, actions, div, prelude::*, px,
 };
 
-use crate::dialog::Dialog;
+use crate::base::dialog::Dialog;
+use crate::base::icons::{IconName, file_icon, icon};
+use crate::base::notifications::Notification;
+use crate::base::theme::{self, Theme};
+use crate::base::ui::{self, RADIUS_SM};
 use crate::git::{self, Change, GitStore};
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, file_icon, icon};
-use crate::notifications::Notification;
-use crate::theme::{self, Theme};
-use crate::ui::{self, RADIUS_SM};
 use crate::workspace::Workspace;
 
 actions!(
@@ -56,7 +56,7 @@ const BUTTONS_WIDTH: f32 = 168.;
 
 pub fn init(cx: &mut App) {
     let context = Some("ConflictsDialog");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("down", SelectNext, context),

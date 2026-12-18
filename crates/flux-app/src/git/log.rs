@@ -12,7 +12,7 @@
 //! is scrolled near its end; the log is read again when the repository's refs change (a commit, a
 //! checkout, a fetch), keeping the selection.
 //!
-//! Motion (`crate::motion`): a reading after a change of refs, a Refresh or another filter keeps the
+//! Motion (`crate::base::motion`): a reading after a change of refs, a Refresh or another filter keeps the
 //! rows on screen until the new ones come (no "Reading…" in between); then the selection and the
 //! cursor stay on their commits (the scroll too, unless the filter changed) and only the commits
 //! that are new unfold. A selected row's color fades as focus leaves the list and comes back (a
@@ -36,18 +36,18 @@ use gpui::{
     UniformListScrollHandle, Window, actions, div, point, prelude::*, px, uniform_list,
 };
 
-use crate::context_menu::ContextMenu;
+use crate::base::context_menu::ContextMenu;
+use crate::base::icons::{self, IconName, icon};
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::motion::{self, Disclosure, TransitionExt, unfold_style};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, RADIUS_SM};
 use crate::editor::diff_view::DiffSide;
 use crate::git::commit_details::CommitDetailsView;
 use crate::git::graph::{self, GraphLayout};
 use crate::git::push_dialog::now_seconds;
 use crate::git::{self, GitStore};
 use crate::i18n::{tr, trf};
-use crate::icons::{self, IconName, icon};
-use crate::input::{InputEvent, TextInput};
-use crate::motion::{self, Disclosure, TransitionExt, unfold_style};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, RADIUS_SM};
 
 /// The commits selected in a log, for the commit menu and the operations on them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -154,7 +154,7 @@ const ARRIVAL_CAP: usize = 12;
 
 pub fn init(cx: &mut App) {
     let context = Some("GitLog");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("down", SelectNext, context),
@@ -234,7 +234,7 @@ pub struct GitLogView {
     /// Shows "Reading…" when a reading that keeps the rows takes long.
     quiet_task: Option<Task<()>>,
     /// The commits a reading brought that the rows didn't have, and when each starts unfolding
-    /// (`crate::motion`): kept by the model, as the list recycles its rows; forgotten once done.
+    /// (`crate::base::motion`): kept by the model, as the list recycles its rows; forgotten once done.
     arrivals: HashMap<String, Instant>,
     /// The last page was short: there is nothing more to read.
     exhausted: bool,
@@ -1505,16 +1505,16 @@ impl GitLogView {
                 .key_context("GitLogFilter")
                 .flex_none()
                 .w(px(280.))
-                .on_action(
-                    cx.listener(|this, _: &crate::input_dialog::Confirm, window, cx| {
+                .on_action(cx.listener(
+                    |this, _: &crate::base::input_dialog::Confirm, window, cx| {
                         this.apply_editing(window, cx)
-                    }),
-                )
-                .on_action(
-                    cx.listener(|this, _: &crate::input_dialog::Dismiss, window, cx| {
+                    },
+                ))
+                .on_action(cx.listener(
+                    |this, _: &crate::base::input_dialog::Dismiss, window, cx| {
                         this.cancel_editing(window, cx)
-                    }),
-                )
+                    },
+                ))
                 .child(editing.input.clone())
         });
         let _ = window;
@@ -1681,7 +1681,7 @@ impl GitLogView {
                             .text_color(ui.foreground)
                             .when(head, |text| text.font_weight(FontWeight::MEDIUM))
                             // Plugins' links (part 10.3): `TRACK-142` goes to its task.
-                            .child(crate::plugin_links::linked_plain(
+                            .child(crate::base::links::linked_plain(
                                 ("git-log-summary", index),
                                 commit.summary.clone().into(),
                                 summary_font(head),

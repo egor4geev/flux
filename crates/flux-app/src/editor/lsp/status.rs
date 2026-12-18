@@ -25,16 +25,15 @@ use gpui::{
     Stateful, Subscription, WeakEntity, Window, actions, div, point, prelude::*, px,
 };
 
+use crate::base::icons::{IconName, file_icon, icon};
+use crate::base::motion;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, RADIUS_MD, RADIUS_SM};
+use crate::base::{notification_center::NotificationGroup, notifications::Notification};
 use crate::editor::lsp::settings::ConfigureServer;
 use crate::editor::lsp::{LspStore, ServerKey};
 use crate::frame::settings_view::{self, Section};
 use crate::i18n::{tr, trf, trn};
-use crate::icons::{IconName, file_icon, icon};
-use crate::motion;
-use crate::notification_center::NotificationGroup;
-use crate::notifications::Notification;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::workspace::{Workspace, tilde};
 
 // In the language servers' namespace: the palette shows it as "Language Server: Show Servers".
@@ -85,7 +84,7 @@ const ANCHOR_GAP: f32 = 6.;
 
 pub fn init(cx: &mut App) {
     let popup = Some("LspServersPopup");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("down", SelectNext, popup),
@@ -184,7 +183,7 @@ pub fn toggle(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
             point(item.left(), item.top() - px(ANCHOR_GAP)),
             Corner::BottomLeft,
         ),
-        None => workspace.anchor_modal(crate::popup::window_middle(window, WIDTH)),
+        None => workspace.anchor_modal(crate::base::popup::window_middle(window, WIDTH)),
     }
 }
 
@@ -347,7 +346,7 @@ fn log_path(temp: &Path, key: &ServerKey) -> PathBuf {
 /// A part of a popover that crossfades ([`motion::FADE`]) when what it shows changes — a server's
 /// state, the country check's verdict — but not when it first shows: it comes with its popover.
 /// `key` names what it shows (a state's kind, not its every percent). A candidate for
-/// `crate::motion`.
+/// `crate::base::motion`.
 #[derive(Default)]
 pub(crate) struct Crossfade {
     shown: Option<u64>,
@@ -742,7 +741,7 @@ impl ServersPopup {
                     .tooltip(ui::tooltip(
                         tr("Configure…"),
                         Some(
-                            crate::keymap::shortcut(
+                            crate::base::keymap::shortcut(
                                 "lsp_servers_popup::ConfigureSelected",
                                 "cmd-,",
                             )
@@ -928,7 +927,7 @@ impl Render for ServersPopup {
             rows.first()
                 .is_some_and(|first| first.key.root != row.key.root)
         });
-        // A server that comes while the popup is open fades in (`crate::motion`).
+        // A server that comes while the popup is open fades in (`crate::base::motion`).
         self.motion.begin(&rows);
         let items: Vec<AnyElement> = rows
             .iter()
@@ -961,7 +960,7 @@ impl Render for ServersPopup {
                 .child(tr("Language servers start with the files they serve"))
         });
         let settings = self.render_settings(rows.len(), cx);
-        crate::popup::panel(ui)
+        crate::base::popup::panel(ui)
             .id("lsp-servers-popup")
             .key_context("LspServersPopup")
             .track_focus(&self.focus_handle)
@@ -1025,6 +1024,7 @@ impl Render for ServersPopup {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::base::notifications;
 
     fn key(name: &str, root: &str) -> ServerKey {
         ServerKey {
@@ -1068,7 +1068,7 @@ mod tests {
             card.body.as_ref().map(|body| body.as_ref()),
             Some("unclosed table, expected `]` (Cargo.toml:5:14)")
         );
-        assert_eq!(card.kind, crate::notifications::NotificationKind::Error);
+        assert_eq!(card.kind, notifications::NotificationKind::Error);
         assert!(card.offers(&["language_server::RestartServer"]));
         assert!(card.offers(&["language_server::ConfigureServer"]));
         assert!(is_problem_of(&card, "rust-analyzer"));
@@ -1085,7 +1085,7 @@ mod tests {
             message: Some("Failed to discover workspace.\nConsider it.".into()),
         };
         let card = problem_notification(&server, &warning, None);
-        assert_eq!(card.kind, crate::notifications::NotificationKind::Warning);
+        assert_eq!(card.kind, notifications::NotificationKind::Warning);
         assert_eq!(
             card.body.as_ref().map(|body| body.as_ref()),
             Some("Consider it.")

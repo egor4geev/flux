@@ -32,14 +32,14 @@ use serde_json::Value;
 
 use crate::agents::chat::{ClaudeChat, ClaudeChatEvent};
 use crate::agents::session::ClaudeSession;
+use crate::base::icons::{IconName, IconSource, icon, source_icon};
+use crate::base::input::TextInput;
+use crate::base::markdown::{self, Block};
+use crate::base::motion::{Disclosure, unfold_style};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, IconSource, icon, source_icon};
-use crate::input::TextInput;
-use crate::markdown::{self, Block};
-use crate::motion::{Disclosure, unfold_style};
 use crate::plugins::tools::PluginTool;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 use flux_plugin::api::tools::{ConfirmChoice, Confirmation};
 
 actions!(
@@ -106,7 +106,7 @@ pub fn init(cx: &mut App) {
     for n in 1..=9 {
         bindings.push(KeyBinding::new(&n.to_string(), PickRow(n - 1), rows));
     }
-    crate::keymap::bind_keys(cx, bindings);
+    crate::base::keymap::bind_keys(cx, bindings);
 }
 
 /// The cards' state in their chat: which card has the keyboard, the highlighted rows, the open
@@ -2189,7 +2189,7 @@ fn render_tasks(
                 .rows_changed(|_| open.then_some(0..count));
             cx.notify();
         }))
-        .child(crate::icons::chevron(openness, ui.dim).size(px(12.)))
+        .child(crate::base::icons::chevron(openness, ui.dim).size(px(12.)))
         .child(icon(IconName::Checklist, ui.text_muted).size(px(14.)))
         .child(
             div()

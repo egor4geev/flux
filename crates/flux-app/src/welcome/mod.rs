@@ -34,13 +34,13 @@ use gpui::{
     WindowBounds, WindowHandle, WindowOptions, actions, div, point, prelude::*, px, size,
 };
 
+use crate::base::icons::{IconName, icon};
+use crate::base::motion::{self, TransitionExt as _};
+use crate::base::notifications::Notification;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::frame::title_bar;
 use crate::i18n::tr;
-use crate::icons::{IconName, icon};
-use crate::motion::{self, TransitionExt as _};
-use crate::notifications::Notification;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 use crate::workspace::{self, Workspace};
 
 // The Help menu's actions: in its namespace, so the palette shows them as "Help: …" with the
@@ -247,7 +247,7 @@ pub enum Start {
 }
 
 pub fn init(cx: &mut App) {
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("right", Next, Some(CONTEXT)),
@@ -296,7 +296,7 @@ pub fn startup(
     files: Vec<PathBuf>,
     cx: &mut App,
 ) -> Option<AnyWindowHandle> {
-    let first_launch = crate::settings::first_run();
+    let first_launch = crate::base::settings::first_run();
     // The version running now is written down every time: What's New compares with it.
     let updated = whats_new::after_update(cx);
     #[cfg(feature = "scenario")]
@@ -366,9 +366,9 @@ fn open_window(
         return Some(handle);
     }
     if first_launch {
-        crate::settings::save_file(cx);
+        crate::base::settings::save_file(cx);
     }
-    let scale = crate::settings::ui_scale(cx);
+    let scale = crate::base::settings::ui_scale(cx);
     // On the screen of the window in front (the one Help was chosen in), in the middle of its free
     // part.
     let display = front_display(cx).or_else(|| cx.primary_display().map(|display| display.id()));
@@ -387,7 +387,7 @@ fn open_window(
         titlebar: Some(TitlebarOptions {
             title: Some(window_title(start).into()),
             appears_transparent: true,
-            traffic_light_position: Some(crate::ui_scale::traffic_lights(scale)),
+            traffic_light_position: Some(crate::base::ui_scale::traffic_lights(scale)),
         }),
         display_id: display,
         is_resizable: false,
@@ -398,7 +398,7 @@ fn open_window(
     let handle = cx
         .open_window(options, |window, cx| {
             ui::apply_window_style(window, cx);
-            crate::ui_scale::apply(window, cx);
+            crate::base::ui_scale::apply(window, cx);
             cx.new(|cx| WelcomeGuide::new(start, first_launch, window, cx))
         })
         .map_err(|error| eprintln!("flux: can't open the welcome guide: {error}"))
@@ -464,10 +464,10 @@ fn window_size(scale: f32, room: Size<Pixels>) -> Size<Pixels> {
     )
 }
 
-/// Animations are off — the system's "Reduce motion" or Flux's own setting (`crate::motion`): the
+/// Animations are off — the system's "Reduce motion" or Flux's own setting (`crate::base::motion`): the
 /// guide's transitions and the pictures' shows jump to their end instead of moving.
 pub fn reduce_motion() -> bool {
-    !crate::motion::enabled()
+    !crate::base::motion::enabled()
 }
 
 pub struct WelcomeGuide {
@@ -515,7 +515,7 @@ impl WelcomeGuide {
         // The theme, the look and the language change from this window and others: it redraws.
         let subscriptions = vec![
             cx.observe_global::<Theme>(|_, cx| cx.notify()),
-            cx.observe_global::<crate::settings::Settings>(|_, cx| cx.notify()),
+            cx.observe_global::<crate::base::settings::Settings>(|_, cx| cx.notify()),
         ];
         // The red button closes the guide as Esc does: the start screen if nothing else is open.
         let this = cx.weak_entity();
@@ -939,7 +939,7 @@ impl Render for WelcomeGuide {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
         let style = ui::style(cx);
-        let flat = style == crate::settings::UiStyle::Flat;
+        let flat = style == crate::base::settings::UiStyle::Flat;
         self.follow_scale(window, cx);
         self.follow_title(window);
         if self.tasks.animating() {

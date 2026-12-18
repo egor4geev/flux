@@ -13,11 +13,11 @@ use gpui::{
     TextRun, Window, fill, font, point, px, relative, size,
 };
 
-use crate::display::{display_line, display_range, row_spans, text_runs};
+use crate::base::display::{display_line, display_range, row_spans, text_runs};
+use crate::base::motion;
+use crate::base::theme::{self, Theme};
 use crate::editor::wrap::WrapParams;
 use crate::editor::{Autoscroll, Editor, Glide};
-use crate::motion;
-use crate::theme::{self, Theme};
 
 /// Layout of the visible part from the previous frame: the mouse and IME use it to convert pixels
 /// to text positions and back.
@@ -48,7 +48,7 @@ struct LineRows {
     shown: usize,
 }
 
-/// A shaped single line with its column mapping: the text field ([`crate::input`]) lays its one
+/// A shaped single line with its column mapping: the text field ([`crate::base::input`]) lays its one
 /// line out with it.
 pub struct LineLayout {
     pub shaped: ShapedLine,
@@ -468,7 +468,7 @@ impl Element for EditorElement {
 
         // Soft wraps: the rows at this width, before anything is placed on them. The text ends a
         // character before the edge: room for the caret and the wrap sign.
-        let settings = crate::settings::editor(cx);
+        let settings = crate::base::settings::editor(cx);
         let params = WrapParams {
             width: f32::from(text_bounds.size.width) - theme::TEXT_PADDING - f32::from(em) * 1.5,
             space: f32::from(em),

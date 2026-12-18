@@ -17,11 +17,11 @@ use gpui::{
 };
 
 use super::heading;
+use crate::base::icons::{self, IconName, icon};
+use crate::base::notifications::{Progress, progress_bar};
+use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::{lang_code, tr, trn};
-use crate::icons::{self, IconName, icon};
-use crate::notifications::{Progress, progress_bar};
-use crate::theme::{self, Theme, UiColors};
-use crate::{plugins::catalog, settings, ui};
+use crate::{base::settings, base::ui, plugins::catalog};
 
 /// A tile: three fit in a row of the slide, their lines unclipped in Russian too.
 const TILE_WIDTH: f32 = 294.;

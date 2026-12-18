@@ -15,7 +15,7 @@ use gpui::{
     LayoutId, Pixels, Styled, Window,
 };
 
-use crate::motion::{self, Curve};
+use crate::base::motion::{self, Curve};
 
 /// A count that grew starts this much larger (`1 + BUMP`) and springs back.
 pub const BUMP: f32 = 0.45;

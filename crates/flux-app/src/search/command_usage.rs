@@ -468,7 +468,7 @@ mod tests {
         let home = Some(OsString::from("/Users/me"));
         assert_eq!(
             store_path_for(None, false, home.clone()),
-            Some(crate::settings::support_file(
+            Some(crate::base::settings::support_file(
                 "/Users/me",
                 "command-usage.json"
             ))

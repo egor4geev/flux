@@ -12,13 +12,13 @@
 
 use gpui::{Action, Context, ElementId, IntoElement, actions, div, prelude::*, px};
 
+use crate::base::icons::IconName;
+use crate::base::motion::{self, TransitionExt};
+use crate::base::settings::UiStyle;
+use crate::base::theme::{Theme, UiColors};
+use crate::base::ui;
 use crate::i18n::tr;
-use crate::icons::IconName;
-use crate::motion::{self, TransitionExt};
 use crate::plugins::{ToggleToolWindow, ToolWindow};
-use crate::settings::UiStyle;
-use crate::theme::{Theme, UiColors};
-use crate::ui;
 use crate::workspace::Workspace;
 use crate::{
     flows::view, frame::notifications_panel, git, project::file_tree, search::project_search,
@@ -251,7 +251,7 @@ fn tool_button(
         ))
 }
 
-/// A count in a tool button's corner. It bumps as it comes and grows (`crate::badge`): drawn
+/// A count in a tool button's corner. It bumps as it comes and grows (`crate::base::badge`): drawn
 /// empty while there is none, it keeps its count.
 fn count_badge(
     id: impl Into<ElementId>,
@@ -260,7 +260,7 @@ fn count_badge(
     ui: UiColors,
 ) -> impl IntoElement {
     let count = badge.as_ref().map_or(0, |(count, _)| *count);
-    crate::badge::bump(
+    crate::base::badge::bump(
         id,
         count,
         match badge {
@@ -276,7 +276,7 @@ fn count_badge(
                 .justify_center()
                 .rounded(px(8.))
                 .bg(if alarm { ui.error } else { ui.accent })
-                .text_size(px(crate::theme::TEXT_XS - 2.))
+                .text_size(px(crate::base::theme::TEXT_XS - 2.))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(ui.frame)
                 .child(text),

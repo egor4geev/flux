@@ -74,7 +74,7 @@ mod tests {
             entry.translate("ru", "JavaScript and TypeScript"),
             "JavaScript и TypeScript"
         );
-        let resolved = crate::contributions::resolve(&[entry]);
+        let resolved = crate::base::contributions::resolve(&[entry]);
         assert!(resolved.problems.is_empty(), "{:?}", resolved.problems);
         let (owner, configs) = &resolved.languages[0];
         assert_eq!(owner, "flux.javascript");
@@ -123,7 +123,7 @@ mod tests {
     /// Flux's theme.
     #[test]
     fn javascript_queries_compile_against_their_grammars() {
-        let resolved = crate::contributions::resolve(&[javascript()]);
+        let resolved = crate::base::contributions::resolve(&[javascript()]);
         // Its own owner: the real one is the window's (other tests may run meanwhile).
         let owner = "test.bundled-javascript";
         let configs: Vec<_> = resolved.languages[0]
@@ -139,7 +139,7 @@ mod tests {
             })
             .collect();
         flux_syntax::register(owner, configs);
-        let theme = crate::theme::Theme::flux_night();
+        let theme = crate::base::theme::Theme::flux_night();
         let scopes = theme.syntax_scopes();
         for name in ["javascript", "jsx", "typescript", "tsx"] {
             let language = flux_syntax::language_by_name(&format!("zz-{name}")).unwrap();

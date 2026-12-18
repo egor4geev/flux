@@ -1,5 +1,5 @@
 //! The motion of a tab strip (2026-10-29), shared by the tabs of the editor area, of the terminal
-//! panel and of the Git window (`crate::motion`):
+//! panel and of the Git window (`crate::base::motion`):
 //!
 //! - the highlight under the active tab glides to the next active one, and to its new width;
 //! - tabs whose place changed — a tab before them closed, moved or opened, a title grew or shrank
@@ -26,8 +26,8 @@ use gpui::{
     prelude::*, px, size,
 };
 
-use crate::motion::{self, Animatable, TransitionExt};
-use crate::theme::UiColors;
+use crate::base::motion::{self, Animatable, TransitionExt};
+use crate::base::theme::UiColors;
 
 /// How far the tabs part where a dragged tab would land.
 const ROOM: f32 = 22.;

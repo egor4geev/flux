@@ -21,15 +21,15 @@ use gpui::{
     div, prelude::*, px,
 };
 
-use crate::dialog::Dialog;
+use crate::base::dialog::Dialog;
+use crate::base::icons::{IconName, file_icon, icon};
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::notifications::Notification;
+use crate::base::settings::{self, UpdatePreference};
+use crate::base::theme::{self, Theme};
+use crate::base::ui::{self, RADIUS_SM};
 use crate::git::{self, CheckState, GitEvent, GitStore};
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, file_icon, icon};
-use crate::input::{InputEvent, TextInput};
-use crate::notifications::Notification;
-use crate::settings::{self, UpdatePreference};
-use crate::theme::{self, Theme};
-use crate::ui::{self, RADIUS_SM};
 use crate::workspace::Workspace;
 
 actions!(
@@ -46,7 +46,7 @@ const TARGET_DELAY: Duration = Duration::from_millis(300);
 
 pub fn init(cx: &mut App) {
     let dialog = Some("PushDialog");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("enter", Confirm, dialog),
@@ -692,7 +692,7 @@ impl PushDialog {
                 .into_any_element()
         };
         // Read, the commits fade in and the dialog grows to them instead of jumping.
-        let body = crate::motion::Appear::fade().apply(
+        let body = crate::base::motion::Appear::fade().apply(
             ("push-body-state", state),
             div().flex().flex_col().child(body),
         );
@@ -701,7 +701,7 @@ impl PushDialog {
             .flex_col()
             .pb_2()
             .child(head)
-            .child(crate::motion::glide_height(("push-body", slot), body))
+            .child(crate::base::motion::glide_height(("push-body", slot), body))
     }
 
     fn render_files(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -762,7 +762,7 @@ impl PushDialog {
 }
 
 /// A quiet line of text in place of a list.
-pub(crate) fn note(text: impl Into<SharedString>, ui: crate::theme::UiColors) -> gpui::Div {
+pub(crate) fn note(text: impl Into<SharedString>, ui: crate::base::theme::UiColors) -> gpui::Div {
     div()
         .px_3()
         .py_1p5()

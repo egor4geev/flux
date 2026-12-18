@@ -3,7 +3,7 @@
 //! links ("Restore", "Resolve…", "Details"): an action is a gpui action dispatched on the window,
 //! so whoever handles it (the workspace, mostly) needs no reference to the card.
 //!
-//! The cards show what the window's [`NotificationCenter`](crate::notification_center) decides:
+//! The cards show what the window's [`NotificationCenter`](crate::base::notification_center) decides:
 //! every card is a journal entry with the same id. How long a card stays is its [`CardLife`] — a
 //! few seconds (longer with actions), or until closed (errors, a task in progress, sticky groups).
 //! At most [`MAX_SHOWN`] are shown: a new card pushes the oldest out. Closing a card with × or
@@ -27,11 +27,11 @@ use gpui::{
     relative,
 };
 
-use crate::icons::{IconName, icon};
-use crate::motion::{self, Leaving, TransitionExt};
-use crate::notification_center::{NotificationGroup, NotificationId};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, GAP, RADIUS_LG, RADIUS_SM, STATUS_BAR_HEIGHT};
+use crate::base::icons::{IconName, icon};
+use crate::base::motion::{self, Leaving, TransitionExt};
+use crate::base::notification_center::{NotificationGroup, NotificationId};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, GAP, RADIUS_LG, RADIUS_SM, STATUS_BAR_HEIGHT};
 
 /// Width of a card.
 pub const WIDTH: f32 = 360.;

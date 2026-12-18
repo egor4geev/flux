@@ -40,15 +40,15 @@ use gpui::{
     Subscription, Task, Window, actions, canvas, div, point, prelude::*, px,
 };
 
-use crate::dialog::Dialog;
+use crate::base::dialog::Dialog;
+use crate::base::icons::{IconName, icon};
+use crate::base::motion;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::editor::diff_view::Decorations;
 use crate::editor::{self, Editor, EditorEvent};
 use crate::git::{GitStore, conflicts_dialog};
 use crate::i18n::{tr, trf, trn};
-use crate::icons::{IconName, icon};
-use crate::motion;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 use crate::workspace::Location;
 
 actions!(
@@ -73,7 +73,7 @@ actions!(
 
 pub fn init(cx: &mut App) {
     let context = Some("MergeView");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             // As in the merge window of JetBrains IDEs.
@@ -1949,7 +1949,7 @@ impl MergeView {
                             &[
                                 ("F7", tr("next conflict")),
                                 (
-                                    &crate::keymap::shortcut(
+                                    &crate::base::keymap::shortcut(
                                         "merge_tool::AcceptLeftChange",
                                         "cmd-ctrl-right",
                                     ),

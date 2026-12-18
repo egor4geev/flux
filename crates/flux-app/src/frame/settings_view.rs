@@ -16,7 +16,7 @@
 //! - Plugins: the plugin manager ([`crate::plugins::manager`]); under it, a page of every plugin that
 //!   is on and has settings ([`crate::plugins::settings`]).
 //! - Claude Code: on or off, the country check (part «Флаг страны»: the switch, the blocked
-//!   countries, where the network sees this Mac now — [`crate::region_guard`]), the `claude`
+//!   countries, where the network sees this Mac now — [`crate::base::region_guard`]), the `claude`
 //!   executable (found or chosen), its version and account, the defaults of new sessions, the
 //!   chat's switches, more arguments for the CLI.
 //! - About: the version with the commit it is built from, macOS and the computer, the license, the
@@ -48,21 +48,21 @@ use crate::agents::{self, ClaudeStore, CliState};
 use crate::app::feedback;
 use crate::app::memory_settings::{MemorySettingsPage, ShowMemoryReport};
 use crate::app::update_settings::UpdatesSettingsPage;
+use crate::base::icons::{self, IconName, file_icon, icon};
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::motion::{self, TransitionExt};
+use crate::base::notification_center::{self, Display};
+use crate::base::region_guard::{self, Verdict};
+use crate::base::settings::{self, OpenProjectIn, UpdatePreference};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::editor::lsp::{self, LspStore};
 use crate::editor::settings::EditorSettingsPage;
 use crate::frame::appearance_settings::{AppearancePage, Page};
 use crate::i18n::{tr, trf};
-use crate::icons::{self, IconName, file_icon, icon};
-use crate::input::{InputEvent, TextInput};
-use crate::motion::{self, TransitionExt};
-use crate::notification_center::{self, Display};
 use crate::plugins::manager::{PluginManager, PluginManagerEvent};
 use crate::plugins::settings::PluginSettingsPage;
 use crate::plugins::{PluginStatus, PluginStore};
-use crate::region_guard::{self, Verdict};
-use crate::settings::{self, OpenProjectIn, UpdatePreference};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 use crate::workspace::{Workspace, tilde};
 
 actions!(settings, [Toggle, Dismiss, About]);
@@ -95,7 +95,7 @@ const DEVELOPER: &str = "Egor Ageev";
 const REPOSITORY: &str = "github.com/egor4geev/flux";
 
 pub fn init(cx: &mut App) {
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("cmd-,", Toggle, Some("Workspace")),
@@ -466,7 +466,7 @@ impl SettingsView {
             }),
             cx.observe(&handles.claude, |_, _, cx| cx.notify()),
             // Language plugins turned on or off, installed, removed: other servers.
-            cx.observe_global::<crate::contributions::Contributions>(|this, cx| {
+            cx.observe_global::<crate::base::contributions::Contributions>(|this, cx| {
                 this.servers_changed(cx)
             }),
             // A server turned off or given its own command (`settings.json`, the switches).
@@ -900,7 +900,7 @@ impl SettingsView {
         cx.emit(DismissEvent);
         window.defer(cx, move |window, cx| {
             workspace.update(cx, |workspace, cx| {
-                crate::settings_file::open(workspace, None, window, cx)
+                crate::base::settings_file::open(workspace, None, window, cx)
             });
         });
     }
@@ -1439,7 +1439,7 @@ impl SettingsView {
                 tr("Version Control"),
                 trf(
                     "Git: how Update Project ({0}) brings the commits of the upstream into the current branch. Local changes are stashed for the update and come back after it.",
-                    &[&crate::keymap::shortcut("git::UpdateProject", "cmd-t")],
+                    &[&crate::base::keymap::shortcut("git::UpdateProject", "cmd-t")],
                 ),
                 ui,
             ))
@@ -1792,9 +1792,9 @@ impl SettingsView {
         }
         let ui = Theme::ui(cx);
         let agents_cfg = settings::agents(cx);
-        let factories = crate::agent_registry::all_factories(cx);
-        let enabled_factories = crate::agent_registry::enabled_factories(cx);
-        let default_factory = crate::agent_registry::default_factory(cx);
+        let factories = crate::base::agent_registry::all_factories(cx);
+        let enabled_factories = crate::base::agent_registry::enabled_factories(cx);
+        let default_factory = crate::base::agent_registry::default_factory(cx);
         let default_id = default_factory.descriptor().id.as_str().to_string();
         let default_name = default_factory.descriptor().name.clone();
         let store = self.claude.read(cx);
@@ -1894,7 +1894,7 @@ impl SettingsView {
                     .when(!chosen, |p| {
                         p.text_color(ui.text_muted).hover(move |s| s.bg(ui.hover))
                     })
-                    .child(crate::icons::agent_brand_icon(desc, 12., ui))
+                    .child(crate::base::icons::agent_brand_icon(desc, 12., ui))
                     .child(desc.name.clone())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let id = id_click.clone();
@@ -1945,7 +1945,7 @@ impl SettingsView {
         for factory in &factories {
             let desc = factory.descriptor().clone();
             let id = desc.id.as_str().to_string();
-            let cfg = crate::agent_registry::agent_settings(&id, cx);
+            let cfg = crate::base::agent_registry::agent_settings(&id, cx);
             let runtime = store.agent_state(&id);
             let is_default = id == default_id && cfg.enabled;
             let verdict = region_guard::verdict_for(&id, cx);
@@ -2015,7 +2015,7 @@ impl SettingsView {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.open_agent_detail(&id_for_open, cx);
                     }))
-                    .child(crate::icons::agent_avatar_tile(&desc, 34., 16., 8., ui))
+                    .child(icons::agent_avatar_tile(&desc, 34., 16., 8., ui))
                     .child(
                         div()
                             .flex_1()
@@ -2153,15 +2153,15 @@ impl SettingsView {
     /// capabilities checklist (`03b-settings-gemini.png`).
     fn render_agent_detail(&self, agent_id: &str, cx: &mut Context<Self>) -> Div {
         let ui = Theme::ui(cx);
-        let Some(factory) = crate::agent_registry::factory(agent_id, cx) else {
+        let Some(factory) = crate::base::agent_registry::factory(agent_id, cx) else {
             return div().child(tr("Agent not found"));
         };
         let desc = factory.descriptor().clone();
         let caps = *factory.capabilities();
-        let cfg = crate::agent_registry::agent_settings(agent_id, cx);
+        let cfg = crate::base::agent_registry::agent_settings(agent_id, cx);
         let store = self.claude.read(cx);
         let runtime = store.agent_state(agent_id).cloned().unwrap_or_default();
-        let default_id = crate::agent_registry::default_factory(cx)
+        let default_id = crate::base::agent_registry::default_factory(cx)
             .descriptor()
             .id
             .as_str()
@@ -2301,7 +2301,7 @@ impl SettingsView {
                             .gap_3()
                             .min_w(px(200.))
                             .flex_1()
-                            .child(crate::icons::agent_avatar_tile(&desc, 40., 18., 10., ui))
+                            .child(icons::agent_avatar_tile(&desc, 40., 18., 10., ui))
                             .child(
                                 div()
                                     .flex_1()
@@ -3126,7 +3126,7 @@ impl SettingsView {
     fn render_region_now_for(&self, agent_id: &str, cx: &mut Context<Self>) -> Div {
         let ui = Theme::ui(cx);
         let verdict = region_guard::verdict_for(agent_id, cx);
-        let agent_name = crate::agent_registry::descriptor(agent_id, cx)
+        let agent_name = crate::base::agent_registry::descriptor(agent_id, cx)
             .map(|desc| desc.name)
             .unwrap_or_else(|| agent_id.to_string());
         let asking = region_guard::global(cx).is_some_and(|guard| guard.read(cx).is_checking());
@@ -3385,10 +3385,10 @@ fn logo_tile(size: f32, ui: UiColors) -> Div {
 /// with its plugin's name.
 fn server_rows(plugins: &Entity<PluginStore>, cx: &App) -> Vec<ServerRow> {
     let store = plugins.read(cx);
-    crate::contributions::servers(cx)
+    crate::base::contributions::servers(cx)
         .into_iter()
         .map(|config| {
-            let plugin = crate::contributions::server_plugin(&config.name, cx)
+            let plugin = crate::base::contributions::server_plugin(&config.name, cx)
                 .map(|id| match store.plugin(&id) {
                     Some(plugin) => plugin.name().to_string(),
                     None => id,

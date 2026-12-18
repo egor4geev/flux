@@ -38,18 +38,18 @@ use gpui::{
 };
 
 use crate::app::feedback;
-use crate::context_menu::ContextMenu;
-use crate::dialog::Dialog;
+use crate::base::context_menu::ContextMenu;
+use crate::base::dialog::Dialog;
+use crate::base::icons::{self, IconName, icon};
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::settings;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::frame::settings_view::{self, Section};
 use crate::i18n::{lang_code, tr, trf, trn};
-use crate::icons::{self, IconName, icon};
-use crate::input::{InputEvent, TextInput};
 use crate::plugins::catalog::{self, PluginCatalog};
 use crate::plugins::{self, PluginStatus, PluginStore};
 use crate::search::command_palette::keystroke_label;
-use crate::settings;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 use crate::workspace::{Workspace, tilde};
 
 actions!(plugin_manager, [SelectNext, SelectPrevious]);
@@ -67,7 +67,7 @@ const LOG_LINE_HEIGHT: f32 = 18.;
 pub fn init(cx: &mut App) {
     // ↑ / ↓ go through the list from its search field.
     let context = Some("PluginManager");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("down", SelectNext, context),
@@ -1780,8 +1780,8 @@ impl PluginManager {
                 .child(tr("The plugin has no description."))
                 .into_any_element()
         } else {
-            crate::markdown::render(
-                &crate::markdown::parse(description),
+            crate::base::markdown::render(
+                &crate::base::markdown::parse(description),
                 ui.foreground,
                 Theme::get(cx),
             )
@@ -1883,7 +1883,7 @@ impl PluginManager {
         let manifest = plugin.manifest();
         let entry = plugin.entry.clone();
         let names = ContributionNames {
-            themes: crate::theme::available(cx)
+            themes: crate::base::theme::available(cx)
                 .into_iter()
                 .filter(|theme| {
                     theme
@@ -1893,20 +1893,20 @@ impl PluginManager {
                 })
                 .map(|theme| {
                     let appearance = match theme.appearance {
-                        crate::theme::Appearance::Light => "light",
-                        crate::theme::Appearance::Dark => "dark",
+                        crate::base::theme::Appearance::Light => "light",
+                        crate::base::theme::Appearance::Dark => "dark",
                     };
                     (theme.name.to_string(), appearance.to_string())
                 })
                 .collect(),
-            icon_themes: crate::icon_themes::available()
+            icon_themes: crate::base::icon_themes::available()
                 .into_iter()
                 .filter(|icons| icons.plugin == plugin.id)
                 .map(|icons| icons.name.to_string())
                 .collect(),
-            problems: crate::contributions::problems(&plugin.id, cx),
+            problems: crate::base::contributions::problems(&plugin.id, cx),
         };
-        let default_agent = crate::agent_registry::default_agent_name(cx);
+        let default_agent = crate::base::agent_registry::default_agent_name(cx);
         let translate = move |text: &str| {
             crate::agents::actions::substitute_agent_name(
                 translated(&entry, text),
@@ -2464,7 +2464,7 @@ fn contribution_row(
 /// palette shows it ("⌥⇧⌘T", "⌘K ⌘S"; in the system's keys, `keymap::system_keys`); none when it
 /// doesn't parse.
 fn keys_label(keys: &str) -> Option<String> {
-    crate::keymap::system_keys(keys)
+    crate::base::keymap::system_keys(keys)
         .split_whitespace()
         .map(|part| {
             Keystroke::parse(part)
@@ -2684,9 +2684,9 @@ authors = ["Someone", "Another"]
     #[test]
     fn shortcuts_read_as_the_palette_shows_them() {
         // The system's keys: a manifest names macOS keys.
-        let on = |mac, windows| match crate::keymap::KeyOs::current() {
-            crate::keymap::KeyOs::Mac => Some(mac),
-            crate::keymap::KeyOs::Windows => Some(windows),
+        let on = |mac, windows| match crate::base::keymap::KeyOs::current() {
+            crate::base::keymap::KeyOs::Mac => Some(mac),
+            crate::base::keymap::KeyOs::Windows => Some(windows),
         };
         assert_eq!(
             keys_label("alt-cmd-shift-t").as_deref(),

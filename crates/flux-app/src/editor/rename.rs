@@ -22,15 +22,15 @@ use gpui::{
     point, prelude::*, px,
 };
 
+use crate::base::icons::{IconName, icon};
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::notification_center::NotificationGroup;
+use crate::base::notifications::Notification;
+use crate::base::theme::{self, Theme};
+use crate::base::ui;
 use crate::editor::Editor;
 use crate::editor::navigation::{Request, canonical, error_message, server_edits, word_at};
 use crate::i18n::{tr, trf, trn};
-use crate::icons::{IconName, icon};
-use crate::input::{InputEvent, TextInput};
-use crate::notification_center::NotificationGroup;
-use crate::notifications::Notification;
-use crate::theme::{self, Theme};
-use crate::ui;
 use crate::workspace::Workspace;
 
 actions!(rename, [Confirm, Dismiss]);
@@ -43,7 +43,7 @@ const TEXT_INSET: f32 = 1. + 8. + 1. + 10.;
 const OFFSET_Y: f32 = 4.;
 
 pub fn init(cx: &mut App) {
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("enter", Confirm, Some("RenameField")),

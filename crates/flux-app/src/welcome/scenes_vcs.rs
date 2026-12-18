@@ -14,11 +14,11 @@ use gpui::{
 };
 
 use super::scenes::{self, CodeLine, SCENE_CODE, SCENE_LINE_HEIGHT, SCENE_TEXT, opaque, phase};
+use crate::base::icons::{self, IconName, icon};
+use crate::base::settings::UiStyle;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::i18n::{tr, trf, trn};
-use crate::icons::{self, IconName, icon};
-use crate::settings::UiStyle;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 
 /// The commit window's island, open: wide enough for a file, its folder and its counts.
 const COMMIT_WIDTH: f32 = 214.;

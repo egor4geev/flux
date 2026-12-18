@@ -8,12 +8,12 @@ use gpui::{
 };
 
 use super::WelcomeGuide;
+use crate::base::icons::{self, IconName, icon};
+use crate::base::settings::{self, LanguageChoice};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::frame::appearance_settings;
 use crate::i18n::{self, Lang, tr, trf};
-use crate::icons::{self, IconName, icon};
-use crate::settings::{self, LanguageChoice};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 
 const LOGO_SIZE: f32 = 96.;
 /// The sentence about Flux wraps at this width.

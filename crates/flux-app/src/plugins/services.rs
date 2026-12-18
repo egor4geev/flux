@@ -36,9 +36,9 @@ use gpui::{
 };
 use serde_json::{Map, Value};
 
+use crate::base::notification_center::{NotificationGroup, NotificationId};
+use crate::base::notifications::{Notification, Progress};
 use crate::i18n::{tr, trf};
-use crate::notification_center::{NotificationGroup, NotificationId};
-use crate::notifications::{Notification, Progress};
 use crate::plugins::{DisablePlugin, PluginStore, RestartPlugin, ShowStopDetails};
 use crate::workspace::Workspace;
 
@@ -153,10 +153,10 @@ pub(crate) fn ensure_started(plugin_id: &str, cx: &mut App) -> bool {
     {
         return true;
     }
-    if !crate::settings::plugin_enabled(plugin_id, cx) {
+    if !crate::base::settings::plugin_enabled(plugin_id, cx) {
         return false;
     }
-    let dev = crate::settings::dev_plugins(cx);
+    let dev = crate::base::settings::dev_plugins(cx);
     let scan = flux_plugin::registry::scan(crate::plugins::bundled::plugins(), &dev);
     let Some(entry) = scan.plugins.into_iter().find(|entry| {
         entry.id() == plugin_id
@@ -441,7 +441,7 @@ impl PluginServices {
                 }
             }
             HostCall::SetSetting { key, value } => {
-                crate::settings::set_plugin_value(&plugin, &key, value, cx);
+                crate::base::settings::set_plugin_value(&plugin, &key, value, cx);
             }
             HostCall::ToolRespond {
                 call,

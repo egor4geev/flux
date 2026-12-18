@@ -20,10 +20,10 @@ use gpui::{
     prelude::*, px, relative,
 };
 
+use crate::base::icons::{IconName, icon};
+use crate::base::theme::{self, Theme};
+use crate::base::ui;
 use crate::i18n::tr;
-use crate::icons::{IconName, icon};
-use crate::theme::{self, Theme};
-use crate::ui;
 
 /// The speeds the viewer's speed button goes round.
 const SPEEDS: [f32; 4] = [1.0, 1.5, 2.0, 0.5];

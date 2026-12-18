@@ -16,15 +16,15 @@ use gpui::{
 use super::{CONTEXT, WelcomeGuide, heading};
 use crate::agents::region_status;
 use crate::agents::{self, AgentRuntimeState, CliState};
+use crate::base::icons::{self, IconName, icon};
+use crate::base::region_guard::{self, Verdict};
+use crate::base::settings;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::frame::start_screen::shorten_path;
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::region_guard::{self, Verdict};
-use crate::settings;
 use crate::terminal::group::ClosePane;
 use crate::terminal::view::{SpawnSpec, TerminalLink, TerminalView, TerminalViewEvent};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::workspace::{Workspace, tilde};
 
 /// Height of the inline sign-in / install terminal drawn full-width below the agent cards.
@@ -50,7 +50,7 @@ pub struct ClaudeStep {
     _sign_in: Option<Task<()>>,
     _terminal_events: Option<Subscription>,
     /// Per-agent region refusal shown when Sign In is blocked by Country Check.
-    region_refusal: Option<(String, crate::region_guard::Refusal)>,
+    region_refusal: Option<(String, crate::base::region_guard::Refusal)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -83,7 +83,7 @@ impl ClaudeStep {
             region_refusal: None,
             _subscriptions: subscriptions,
         };
-        for factory in crate::agent_registry::all_factories(cx) {
+        for factory in crate::base::agent_registry::all_factories(cx) {
             let id = factory.descriptor().id.as_str().to_string();
             let configured_path = settings::agent_config(&id, cx).path;
             if let Some(cached) = agents::cached_agent_state(&id, configured_path.as_deref()) {
@@ -95,7 +95,7 @@ impl ClaudeStep {
     }
 
     fn check_all(&mut self, cx: &mut Context<Self>) {
-        let factories = crate::agent_registry::all_factories(cx);
+        let factories = crate::base::agent_registry::all_factories(cx);
         for factory in factories {
             let id = factory.descriptor().id.as_str().to_string();
             self.check_agent(&id, cx);
@@ -103,11 +103,11 @@ impl ClaudeStep {
     }
 
     fn check_agent(&mut self, agent_id: &str, cx: &mut Context<Self>) {
-        let Some(factory) = crate::agent_registry::factory(agent_id, cx) else {
+        let Some(factory) = crate::base::agent_registry::factory(agent_id, cx) else {
             return;
         };
         let id = agent_id.to_string();
-        let agent_settings = crate::agent_registry::agent_settings(&id, cx);
+        let agent_settings = crate::base::agent_registry::agent_settings(&id, cx);
         let check =
             cx.background_spawn(async move { agents::probe_agent(&*factory, &agent_settings) });
         let id_update = id.clone();
@@ -173,10 +173,10 @@ impl ClaudeStep {
                 return cx.notify();
             }
         }
-        let Some(factory) = crate::agent_registry::factory(&agent_id, cx) else {
+        let Some(factory) = crate::base::agent_registry::factory(&agent_id, cx) else {
             return;
         };
-        let agent_settings = crate::agent_registry::agent_settings(&agent_id, cx);
+        let agent_settings = crate::base::agent_registry::agent_settings(&agent_id, cx);
         let Some(cmd) = factory.login_command(&agent_settings) else {
             return self.check_agent(&agent_id, cx);
         };
@@ -197,7 +197,7 @@ impl ClaudeStep {
     }
 
     fn run_install(&mut self, agent_id: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(factory) = crate::agent_registry::factory(&agent_id, cx) else {
+        let Some(factory) = crate::base::agent_registry::factory(&agent_id, cx) else {
             return;
         };
         let Some(opt) = factory.descriptor().install_commands.first() else {
@@ -299,10 +299,10 @@ impl ClaudeStep {
     }
 
     fn watch_sign_in(&mut self, agent_id: String, cx: &mut Context<Self>) {
-        let Some(factory) = crate::agent_registry::factory(&agent_id, cx) else {
+        let Some(factory) = crate::base::agent_registry::factory(&agent_id, cx) else {
             return;
         };
-        let agent_settings = crate::agent_registry::agent_settings(&agent_id, cx);
+        let agent_settings = crate::base::agent_registry::agent_settings(&agent_id, cx);
         self._sign_in = Some(cx.spawn(async move |this, cx| {
             let started = SystemTime::now();
             loop {
@@ -553,7 +553,7 @@ impl ClaudeStep {
                     .flex()
                     .items_center()
                     .gap_3()
-                    .child(crate::icons::agent_avatar_tile(desc, 38., 18., 9., ui))
+                    .child(icons::agent_avatar_tile(desc, 38., 18., 9., ui))
                     .child(
                         div()
                             .flex_1()
@@ -725,8 +725,8 @@ impl Render for ClaudeStep {
             cx.defer_in(window, |this, window, cx| this.close_terminal(window, cx));
         }
         let ui = Theme::ui(cx);
-        let factories = crate::agent_registry::all_factories(cx);
-        let default_factory = crate::agent_registry::default_factory(cx);
+        let factories = crate::base::agent_registry::all_factories(cx);
+        let default_factory = crate::base::agent_registry::default_factory(cx);
         let default_desc = default_factory.descriptor().clone();
         let default_id = default_desc.id.as_str().to_string();
         let any_ready = self
@@ -774,7 +774,7 @@ impl Render for ClaudeStep {
                 .gap_1p5()
                 .text_size(px(theme::TEXT_XS + 0.5))
                 .text_color(ui.foreground)
-                .child(crate::icons::agent_brand_icon(&default_desc, 12., ui))
+                .child(crate::base::icons::agent_brand_icon(&default_desc, 12., ui))
                 .child(label)
         };
         let preview_bar = div()
@@ -852,7 +852,7 @@ fn bind_keys(cx: &mut App) {
     static BOUND: Once = Once::new();
     BOUND.call_once(|| {
         let terminal = format!("{CONTEXT} > Terminal");
-        crate::keymap::bind_keys(
+        crate::base::keymap::bind_keys(
             cx,
             ["enter", "left", "right", "escape"]
                 .map(|key| KeyBinding::new(key, NoAction, Some(terminal.as_str()))),
@@ -863,7 +863,7 @@ fn bind_keys(cx: &mut App) {
 /// A pulsing dot while waiting for sign-in.
 fn busy_dot(id: &'static str, ui: UiColors) -> AnyElement {
     let dot = div().flex_none().size(px(8.)).rounded(px(4.)).bg(ui.accent);
-    if !crate::motion::enabled() {
+    if !crate::base::motion::enabled() {
         return dot.into_any_element();
     }
     dot.with_animation(

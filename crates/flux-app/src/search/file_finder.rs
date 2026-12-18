@@ -19,10 +19,10 @@ use gpui::{
     Window, actions, div, prelude::*, px,
 };
 
+use crate::base::icons::file_icon;
+use crate::base::picker::{Picker, PickerDelegate, highlighted_text};
+use crate::base::theme::{self, Theme};
 use crate::i18n::{tr, trf, trn};
-use crate::icons::file_icon;
-use crate::picker::{Picker, PickerDelegate, highlighted_text};
-use crate::theme::{self, Theme};
 use crate::workspace::Workspace;
 
 actions!(file_finder, [Toggle]);
@@ -31,7 +31,7 @@ actions!(file_finder, [Toggle]);
 const REFRESH_INTERVAL: Duration = Duration::from_millis(16);
 
 pub fn init(cx: &mut App) {
-    crate::keymap::bind_keys(cx, [KeyBinding::new("cmd-p", Toggle, Some("Workspace"))]);
+    crate::base::keymap::bind_keys(cx, [KeyBinding::new("cmd-p", Toggle, Some("Workspace"))]);
 }
 
 pub fn toggle(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
@@ -39,7 +39,7 @@ pub fn toggle(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
         workspace.show_message(
             trf(
                 "No project folder — open one with {0}",
-                &[&crate::keymap::shortcut("workspace::Open", "cmd-o")],
+                &[&crate::base::keymap::shortcut("workspace::Open", "cmd-o")],
             )
             .into(),
             cx,

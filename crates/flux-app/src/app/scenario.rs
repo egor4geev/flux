@@ -116,6 +116,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use crate::base::{region_guard, theme};
 use gpui::{
     AnyWindowHandle, App, AsyncApp, Keystroke, Modifiers, PromptButton, PromptHandle, PromptLevel,
     RenderablePromptHandle, Window, WindowKind, WindowOptions,
@@ -479,8 +480,7 @@ fn capture_later(name: String, cx: &AsyncApp) {
         for window in windows {
             let image = window
                 .update(cx, |_, window, cx| {
-                    let dark =
-                        crate::theme::Theme::get(cx).appearance == crate::theme::Appearance::Dark;
+                    let dark = theme::Theme::get(cx).appearance == theme::Appearance::Dark;
                     let width = f32::from(window.bounds().size.width);
                     let ui_scale = window.ui_scale();
                     window.render_to_image(cx).map(|image| {
@@ -529,7 +529,7 @@ fn over_backdrop(mut image: image::RgbaImage, dark: bool) -> image::RgbaImage {
 }
 
 /// macOS draws the traffic lights itself, so the offscreen render hasn't got them: they are painted
-/// where Flux puts them ([`crate::ui_scale::traffic_lights`], kept inside the system's title bar as
+/// where Flux puts them ([`crate::base::ui_scale::traffic_lights`], kept inside the system's title bar as
 /// gpui keeps them), in the system's colors — a shot looks like the window (README screenshots).
 fn paint_traffic_lights(image: &mut image::RgbaImage, device: f32, ui_scale: f32) {
     /// The button's frame, the circle in it and the step between buttons, in points (macOS 26).
@@ -538,7 +538,7 @@ fn paint_traffic_lights(image: &mut image::RgbaImage, device: f32, ui_scale: f32
     const STEP: f32 = 23.;
     const SYSTEM_TITLE_BAR: f32 = 28.;
     const COLORS: [[f32; 3]; 3] = [[255., 95., 87.], [254., 188., 46.], [40., 200., 64.]];
-    let origin = crate::ui_scale::traffic_lights(ui_scale);
+    let origin = crate::base::ui_scale::traffic_lights(ui_scale);
     let left = f32::from(origin.x);
     let top = f32::from(origin.y).min(SYSTEM_TITLE_BAR - FRAME);
     let radius = DIAMETER / 2. * device;
@@ -596,7 +596,7 @@ fn run_step(step: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration 
         return STEP_PAUSE;
     }
     if let Some(code) = step.strip_prefix("region:") {
-        cx.update(|cx| crate::region_guard::simulate(code, cx)).ok();
+        cx.update(|cx| region_guard::simulate(code, cx)).ok();
         println!("REGION {code}");
         // The answer comes from a background thread.
         return STEP_PAUSE * 2;
@@ -1112,7 +1112,7 @@ fn auto_prompt(
     cx: &mut App,
 ) -> RenderablePromptHandle {
     let mut shot = None;
-    let mut choose = |dialog: &crate::dialog::Dialog| {
+    let mut choose = |dialog: &crate::base::dialog::Dialog| {
         let last = dialog.buttons.len().saturating_sub(1);
         let answer = ANSWERS
             .lock()
@@ -1130,7 +1130,7 @@ fn auto_prompt(
         shot = Some(format!("prompt-{number}"));
         (answer, SHOT_PAUSE)
     };
-    let prompt = crate::dialog::build_with(
+    let prompt = crate::base::dialog::build_with(
         level,
         message,
         detail,

@@ -25,15 +25,15 @@ use super::{
     format_duration_ms, plugin_short_name, run_status_label,
 };
 use crate::agents::{self, LimitLevel};
+use crate::base::icons::{IconName, icon};
+use crate::base::settings::UiStyle;
+use crate::base::theme::{self, UiColors};
+use crate::base::ui::{self, RADIUS_MD, RADIUS_SM, RADIUS_XL, RADIUS_XS};
+use crate::base::{keymap, motion};
 use crate::flows::service::{self, digest_reason_label};
 use crate::flows::summary::{localized_run_summary, pause_reason_until};
 use crate::flows::templates::TemplateKind;
 use crate::i18n::{tr, trf, trn};
-use crate::icons::{IconName, icon};
-use crate::motion;
-use crate::settings::UiStyle;
-use crate::theme::{self, UiColors};
-use crate::ui::{self, RADIUS_MD, RADIUS_SM, RADIUS_XL, RADIUS_XS};
 
 /// Wraps a panel with Islands floating glass styling OR Flat flush opaque styling, blocking canvas
 /// pan/scroll events from leaking through the overlay.
@@ -88,7 +88,7 @@ impl FlowsView {
             .map(|chat| chat.session.read(cx).factory().clone())
             .or_else(|| super::ai_builder::default_builder_factory(cx));
         match factory {
-            Some(factory) => crate::icons::agent_brand_icon(factory.descriptor(), 12., ui),
+            Some(factory) => crate::base::icons::agent_brand_icon(factory.descriptor(), 12., ui),
             None => icon(IconName::Sparkle, ui.accent_text)
                 .size(px(12.))
                 .into_any_element(),
@@ -427,7 +427,7 @@ impl FlowsView {
                 .flex_none()
                 .tooltip(ui::tooltip(
                     tr("Delete flow"),
-                    Some(crate::keymap::shortcut("flows::DeleteFlow", "cmd-backspace").into()),
+                    Some(keymap::shortcut("flows::DeleteFlow", "cmd-backspace").into()),
                 ))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -782,7 +782,7 @@ impl FlowsView {
         ui: UiColors,
         cx: &App,
     ) -> impl IntoElement {
-        let factories = crate::agent_registry::enabled_factories(cx);
+        let factories = crate::base::agent_registry::enabled_factories(cx);
         let now = SystemTime::now();
         let reserves = selected_flow_reserves(selected_flow);
 
@@ -813,7 +813,7 @@ impl FlowsView {
                 let pct = five_h.map(|w| agents::percent(w.utilization));
                 let reserve = reserves.get(id).copied().unwrap_or(20);
                 let cap = 100u8.saturating_sub(reserve);
-                let brand = crate::icons::agent_brand_color(desc, ui);
+                let brand = crate::base::icons::agent_brand_color(desc, ui);
                 let fill_color = match five_h.map(|w| agents::limit_level(w.utilization)) {
                     Some(LimitLevel::Critical) => ui.error,
                     Some(LimitLevel::Warning) => ui.warning,
@@ -941,7 +941,7 @@ impl FlowsView {
             .flex()
             .items_center()
             .when(show_compact_quotas, |bar| {
-                let factories = crate::agent_registry::enabled_factories(cx);
+                let factories = crate::base::agent_registry::enabled_factories(cx);
                 let max_quotas = if metrics.viewport_w >= 1060.0 { 3 } else { 2 };
                 bar.children(factories.into_iter().take(max_quotas).map(|f| {
                     let desc = f.descriptor();
@@ -951,7 +951,7 @@ impl FlowsView {
                         .map(|w| agents::percent(w.utilization));
                     let cap = 100u8.saturating_sub(reserves.get(id).copied().unwrap_or(20));
                     let name = desc.name.as_str();
-                    let color = crate::icons::agent_brand_color(desc, ui);
+                    let color = crate::base::icons::agent_brand_color(desc, ui);
                     let txt = match pct {
                         Some(p) => format!("{name} {p}% / {cap}%"),
                         None => format!("{name} — / {cap}%"),

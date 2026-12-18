@@ -11,7 +11,7 @@
 //!
 //! Links click (part 10.3): a web link (`[text](https://…)`, `<https://…>`, a bare `https://…`)
 //! opens in the browser, with its address on hover; a plugin's link (`TRACK-142`) goes to its
-//! plugin, with its tooltip ([`crate::plugin_links`]).
+//! plugin, with its tooltip ([`crate::base::links`]).
 //!
 //! The Markdown preview (part 10.4, [`crate::editor::markdown_preview`]) parses whole documents with its own
 //! block parser on the helpers here, and their inline text with [`parse_inline_document`]: the
@@ -33,12 +33,12 @@ use gpui::{
     TextRun, div, font, prelude::*, px,
 };
 
-use crate::claude_select::{Collect, Joint};
-use crate::display::{display_line, text_runs};
-use crate::motion::{self, TransitionExt};
-use crate::plugin_links::Target;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, RADIUS_MD, RADIUS_SM};
+use crate::base::display::{display_line, text_runs};
+use crate::base::motion::{self, TransitionExt};
+use crate::base::selection::{Collect, Joint};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, RADIUS_MD, RADIUS_SM};
+use crate::base::{icons, links::Target};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Block {
@@ -1205,7 +1205,7 @@ pub fn render(blocks: &[Block], color: Hsla, theme: &Theme) -> AnyElement {
 /// of other blocks in the window. `marks` — the matches of a search to mark (the chat's ⌘F, part
 /// 10.2), in the texts [`block_texts`] lists, in that order. The texts are selectable with the
 /// mouse: `select` numbers them in drawing order, marks the selection and records where they were
-/// laid out ([`crate::claude_select`]).
+/// laid out ([`crate::base::selection`]).
 pub fn render_selectable(
     blocks: &[Block],
     color: Hsla,
@@ -1473,7 +1473,7 @@ fn flow_block_chip(code: &CodeBlock, ui: UiColors) -> AnyElement {
         .bg(ui.input_background)
         .text_size(px(theme::TEXT_XS))
         .text_color(ui.text_muted)
-        .child(crate::icons::icon(crate::icons::IconName::Flows, ui.accent_text).size(px(12.)))
+        .child(icons::icon(icons::IconName::Flows, ui.accent_text).size(px(12.)))
         .child(crate::i18n::trn(
             lines,
             "Workflow · {n} line of JSON",
@@ -1516,7 +1516,7 @@ fn clickable(
         } else if span.style.code || span.style.link {
             code.push(range);
         } else {
-            for found in crate::plugin_links::web_links(&span.text) {
+            for found in crate::base::links::web_links(&span.text) {
                 let url = span.text[found.clone()].to_string();
                 targets.push((
                     range.start + found.start..range.start + found.end,
@@ -1530,14 +1530,14 @@ fn clickable(
         .map(|(range, _)| range.clone())
         .chain(code)
         .collect();
-    targets.extend(crate::plugin_links::plugin_targets(&text, &taken));
+    targets.extend(crate::base::links::plugin_targets(&text, &taken));
     targets.sort_by_key(|(range, _)| range.start);
     let Some((select, joint, marker)) = select else {
-        return crate::plugin_links::clickable_text(id, text.into(), runs, targets, ui.accent_text);
+        return crate::base::links::clickable_text(id, text.into(), runs, targets, ui.accent_text);
     };
     let (index, runs) = select.text(&text, runs, joint, marker);
     let (element, layout) =
-        crate::plugin_links::clickable_text_laid(id, text.into(), runs, targets, ui.accent_text);
+        crate::base::links::clickable_text_laid(id, text.into(), runs, targets, ui.accent_text);
     select.wrap(index, &layout, element)
 }
 
@@ -1759,8 +1759,8 @@ thread_local! {
 /// check ([`motion::FADE`]), back after [`ui::COPIED_FOR`] as the other Copy buttons — one redraw
 /// then, no frames in between. The block is drawn by a function, not a view: no [`ui::Copied`] to
 /// keep, the last click is the thread's.
-fn copy_button(id: ElementId, text: String, ui: crate::theme::UiColors) -> impl IntoElement {
-    use crate::icons::{IconName, icon};
+fn copy_button(id: ElementId, text: String, ui: crate::base::theme::UiColors) -> impl IntoElement {
+    use crate::base::icons::{IconName, icon};
     let copied = COPIED.with_borrow(|copied| {
         copied
             .as_ref()

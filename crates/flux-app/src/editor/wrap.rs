@@ -20,8 +20,8 @@ use flux_core::transaction::Operation;
 use flux_core::{Range, Rope, RopeSlice, TextChange};
 use gpui::{App, Font, KeyBinding, Pixels, TextRun, WindowTextSystem, actions};
 
+use crate::base::theme;
 use crate::editor::Editor;
-use crate::theme;
 
 actions!(
     editor,
@@ -32,7 +32,7 @@ actions!(
 );
 
 pub fn init(cx: &mut App) {
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [KeyBinding::new(
             "ctrl-alt-w",

@@ -186,7 +186,7 @@ fn workspace_owners(workspace: &Workspace, cx: &App) -> Vec<Owner> {
     for session in workspace.claude.read(cx).sessions() {
         let session = session.read(cx);
         if let Some(pid) = session.pid() {
-            let agent = crate::agent_registry::display_name(session.agent_id().as_str(), cx);
+            let agent = crate::base::agent_registry::display_name(session.agent_id().as_str(), cx);
             owners.push(Owner {
                 kind: OwnerKind::Agent,
                 label: format!("{agent} · {}", session.title()),

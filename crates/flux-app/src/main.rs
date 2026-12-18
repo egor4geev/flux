@@ -2,46 +2,19 @@
 // echoes there.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod agent_registry;
 mod agents;
 mod app;
-mod badge;
-mod claude_select;
-mod context_menu;
-mod contributions;
-mod dialog;
-mod display;
+mod base;
 mod editor;
-mod find_bar;
 mod flows;
 mod frame;
 mod git;
 mod i18n;
-mod icon_themes;
-mod icons;
-mod input;
-mod input_dialog;
-mod keymap;
-mod markdown;
 mod media;
-mod motion;
-mod notification_center;
-mod notifications;
-mod picker;
-mod plugin_links;
 mod plugins;
-mod popup;
 mod project;
-mod prompt_input;
-mod region_guard;
 mod search;
-mod settings;
-mod settings_file;
-mod tab_strip;
 mod terminal;
-mod theme;
-mod ui;
-mod ui_scale;
 mod welcome;
 mod workspace;
 
@@ -65,6 +38,24 @@ pub(crate) use crate::app::menu as app_menu;
 pub(crate) use crate::app::scenario;
 pub(crate) use crate::app::system_shortcuts;
 pub(crate) use crate::app::updates;
+pub(crate) use crate::base::agent_registry;
+pub(crate) use crate::base::badge;
+pub(crate) use crate::base::context_menu;
+pub(crate) use crate::base::dialog;
+pub(crate) use crate::base::find_bar;
+pub(crate) use crate::base::icons;
+pub(crate) use crate::base::input_dialog;
+pub(crate) use crate::base::keymap;
+pub(crate) use crate::base::links as plugin_links;
+pub(crate) use crate::base::motion;
+pub(crate) use crate::base::notification_center;
+pub(crate) use crate::base::notifications;
+pub(crate) use crate::base::region_guard;
+pub(crate) use crate::base::settings;
+pub(crate) use crate::base::tab_strip;
+pub(crate) use crate::base::theme;
+pub(crate) use crate::base::ui;
+pub(crate) use crate::base::ui_scale;
 pub(crate) use crate::editor::blame;
 pub(crate) use crate::editor::code_actions;
 pub(crate) use crate::editor::diagnostics;
@@ -125,7 +116,7 @@ use flux_search::find_vcs_root;
 
 use gpui::{App, Application};
 
-use theme::Theme;
+use base::theme::Theme;
 
 fn main() {
     // What syntax trees hold, for the memory report: before anything touches tree-sitter.
@@ -216,34 +207,34 @@ fn main() {
         flux_plugin::paths::cache_dir().with_file_name("transcript-pictures"),
     );
 
-    let app = Application::new().with_assets(icons::Assets);
+    let app = Application::new().with_assets(base::icons::Assets);
     // Folders and files macOS asks to open (the Dock menu's recent folders, a folder dropped on the
     // Dock icon): they may come right after the launch, before the windows have opened.
     let urls = app::open_urls::listen(&app);
     app.run(move |cx: &mut App| {
         cx.set_global(Theme::flux_night());
-        theme::init_fonts(cx);
+        base::theme::init_fonts(cx);
         editor::bind_keys(cx);
         workspace::init(cx);
-        input::init(cx);
-        input_dialog::init(cx);
-        picker::init(cx);
+        base::input::init(cx);
+        base::input_dialog::init(cx);
+        base::picker::init(cx);
         search::command_palette::init(cx);
-        context_menu::init(cx);
+        base::context_menu::init(cx);
         search::file_finder::init(cx);
         project::file_tree::init(cx);
-        find_bar::init(cx);
+        base::find_bar::init(cx);
         editor::go_to_line::init(cx);
         search::project_search::init(cx);
-        settings::init(cx);
+        base::settings::init(cx);
         // Animations on or off, the hover and press fades with them (2026-10-28).
-        motion::apply(cx);
+        base::motion::apply(cx);
         // The interface language, the theme and the icons as the settings choose them, from
         // the plugins that bring them (stage 8.3): before any window opens.
-        i18n::apply_choice(settings::appearance(cx).language);
-        contributions::init(cx);
+        i18n::apply_choice(base::settings::appearance(cx).language);
+        base::contributions::init(cx);
         search::quick_switch::init(cx);
-        dialog::init(cx);
+        base::dialog::init(cx);
         frame::settings_view::init(cx);
         app::menu::init(cx);
         editor::lsp::init(cx);
@@ -277,9 +268,9 @@ fn main() {
         plugins::services::init(cx);
         plugins::view::init(cx);
         plugins::dialog::init(cx);
-        agent_registry::init(cx);
+        base::agent_registry::init(cx);
         agents::init(cx);
-        region_guard::init(cx);
+        base::region_guard::init(cx);
         agents::hub::init(cx);
         flows::service::init(cx);
         flows::view::init(cx);
@@ -295,11 +286,11 @@ fn main() {
         agents::actions::init(cx);
         frame::editor_menu::init(cx);
         editor::code_actions::init(cx);
-        prompt_input::init(cx);
+        base::prompt_input::init(cx);
         plugins::manager::init(cx);
         plugins::settings::init(cx);
         project::task_contexts::init(cx);
-        ui_scale::init(cx);
+        base::ui_scale::init(cx);
         project::popup::init(cx);
         search::command_usage::init(cx);
         editor::markdown_preview::init(cx);
@@ -308,7 +299,7 @@ fn main() {
         editor::scrollbar::init(cx);
         editor::lsp::status::init(cx);
         editor::lsp::settings::init(cx);
-        settings_file::init(cx);
+        base::settings_file::init(cx);
         app::feedback::init(cx);
         app::log::init(cx);
         welcome::init(cx);

@@ -13,10 +13,10 @@ use gpui::{
     px,
 };
 
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::theme::{self, Theme};
+use crate::base::ui::{self, CheckState};
 use crate::i18n::tr;
-use crate::input::{InputEvent, TextInput};
-use crate::theme::{self, Theme};
-use crate::ui::{self, CheckState};
 
 actions!(input_dialog, [Confirm, Dismiss]);
 
@@ -24,7 +24,7 @@ const WIDTH: f32 = 440.;
 
 pub fn init(cx: &mut App) {
     let context = Some("InputDialog");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("enter", Confirm, context),
@@ -236,11 +236,11 @@ impl Render for InputDialog {
                     .child(self.input.clone())
                     // The dialog grows to a message, which fades in (another one too), and shrinks
                     // back when it goes.
-                    .child(crate::motion::glide_height(
+                    .child(crate::base::motion::glide_height(
                         "input-dialog-error",
                         div().children(error.map(|error| {
                             let key = SharedString::from(error.to_string());
-                            crate::motion::Appear::fade().apply(
+                            crate::base::motion::Appear::fade().apply(
                                 key,
                                 div()
                                     .pt_1()

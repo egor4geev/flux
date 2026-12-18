@@ -11,11 +11,11 @@ use gpui::{
     prelude::*, px,
 };
 
+use crate::base::icons::{IconName, icon};
+use crate::base::theme::{self, Theme};
+use crate::base::ui;
 use crate::i18n::tr;
-use crate::icons::{IconName, icon};
 use crate::plugins::conversation::Conversation;
-use crate::theme::{self, Theme};
-use crate::ui;
 use crate::workspace::Workspace;
 
 #[derive(Default)]

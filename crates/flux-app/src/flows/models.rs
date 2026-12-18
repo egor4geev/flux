@@ -89,7 +89,7 @@ pub(crate) fn resolve_step_model(
     effort: Option<&str>,
     cx: &App,
 ) -> StepModel {
-    let config = crate::settings::agent_config(agent_id, cx);
+    let config = crate::base::settings::agent_config(agent_id, cx);
     let models = crate::agents::cached_agent_state(agent_id, config.path.as_deref())
         .map(|state| state.models)
         .unwrap_or_default();

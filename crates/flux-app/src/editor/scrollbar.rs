@@ -29,14 +29,14 @@ use gpui::{
     size,
 };
 
+use crate::base::icons::{IconName, icon};
+use crate::base::popup::{self, POPUP_GAP, WINDOW_MARGIN};
+use crate::base::settings::MarkdownLayout;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::editor::Editor;
 use crate::editor::diagnostics::{NextProblem, PreviousProblem, Severity};
 use crate::i18n::{tr, trf, trn};
-use crate::icons::{IconName, icon};
-use crate::popup::{self, POPUP_GAP, WINDOW_MARGIN};
-use crate::settings::MarkdownLayout;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 
 pub fn init(_cx: &mut App) {}
 
@@ -1544,7 +1544,7 @@ fn marks_tooltip(
     if let Some((hover, progress)) = leaving {
         let position = tooltip_position(&hover);
         let panel = tooltip_panel(&hover, 1., cx);
-        let panel = crate::motion::inert(crate::motion::leaving_from(
+        let panel = crate::base::motion::inert(crate::base::motion::leaving_from(
             panel,
             progress,
             point(position.x, hover.y),
@@ -1560,7 +1560,7 @@ fn marks_tooltip(
         let offset = px(editor.scrollbar.tooltip_motion.offset(window));
         let position = tooltip_position(&hover);
         let position = point(position.x, position.y + offset);
-        let panel = crate::motion::Appear::pop((1., 0.)).apply_from(
+        let panel = crate::base::motion::Appear::pop((1., 0.)).apply_from(
             "scrollbar-marks-pop",
             point(position.x, hover.y + offset),
             tooltip_panel(&hover, fade, cx),
@@ -1753,18 +1753,18 @@ fn problems_widget(
     let mut elements = Vec::new();
     if let Some(look) = look {
         let curve = match look {
-            Look::Clean => crate::motion::BOUNCE,
-            Look::Counts { .. } => crate::motion::FADE,
+            Look::Clean => crate::base::motion::BOUNCE,
+            Look::Counts { .. } => crate::base::motion::FADE,
         };
-        let value = crate::motion::animate(since, curve, window);
+        let value = crate::base::motion::animate(since, curve, window);
         elements.push(widget(editor, look, value, cx).into_any_element());
     }
     if let Some((look, progress)) = leaving {
         // Over the new look, shrinking toward the edge it stands at; its own ids.
         let widget =
-            crate::motion::leaving_style(widget(editor, look, 1., cx), progress, (1., 0.5));
+            crate::base::motion::leaving_style(widget(editor, look, 1., cx), progress, (1., 0.5));
         elements.push(
-            crate::motion::inert(
+            crate::base::motion::inert(
                 div()
                     .id("problems-widget-leaving")
                     .absolute()
@@ -1799,7 +1799,7 @@ struct WidgetState {
     /// What the widget shows, and since when.
     shown: Option<(Look, Instant)>,
     /// What it showed before, fading out.
-    leaving: Option<crate::motion::Leaving<Look>>,
+    leaving: Option<crate::base::motion::Leaving<Look>>,
 }
 
 impl WidgetState {
@@ -1810,14 +1810,14 @@ impl WidgetState {
         if self
             .leaving
             .as_ref()
-            .is_some_and(crate::motion::Leaving::done)
+            .is_some_and(crate::base::motion::Leaving::done)
         {
             self.leaving = None;
         }
         match self.shown {
             Some((shown, since)) if Some(shown) == look => return since,
-            Some((shown, _)) if crate::motion::enabled() => {
-                self.leaving = Some(crate::motion::Leaving::new(shown));
+            Some((shown, _)) if crate::base::motion::enabled() => {
+                self.leaving = Some(crate::base::motion::Leaving::new(shown));
             }
             _ => {}
         }
@@ -1870,8 +1870,8 @@ fn widget(
     };
     let (summary, problems, fade): (AnyElement, bool, f32) = match look {
         Look::Clean => {
-            let check = crate::motion::Appear::pop((0.5, 0.5))
-                .curve(crate::motion::BOUNCE)
+            let check = crate::base::motion::Appear::pop((0.5, 0.5))
+                .curve(crate::base::motion::BOUNCE)
                 .scale(CHECK_SCALE)
                 .style(
                     div()

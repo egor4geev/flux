@@ -16,17 +16,17 @@ use gpui::{
 };
 
 use super::{CONTEXT, Tour, TryTask, WelcomeGuide, heading, reduce_motion, scenes};
+use crate::base::icons::{IconName, icon};
+use crate::base::theme::{Theme, UiColors};
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::theme::{Theme, UiColors};
 use crate::{
     agents,
+    base::ui,
     editor::{code_actions, navigation},
     git,
     project::file_tree,
     search::{command_palette, file_finder, project_search, quick_switch},
     terminal::panel,
-    ui,
 };
 
 /// How long after a tour slide shows its picture plays by itself.

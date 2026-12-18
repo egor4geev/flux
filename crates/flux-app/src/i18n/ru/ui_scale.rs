@@ -1,4 +1,4 @@
-//! Part 10.4: the interface scale (`ui_scale.rs`) — Zoom In / Zoom Out / Reset Zoom.
+//! Part 10.4: the interface scale (`base/ui_scale.rs`) — Zoom In / Zoom Out / Reset Zoom.
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
     // The scale: "110%" in English, "110 %" in Russian.

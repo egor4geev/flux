@@ -22,7 +22,7 @@
 //!   background agent and resumes a finished one. While a foreground agent runs, Claude waits for
 //!   it: the message waits too. No `!`, no ⌘↵ and no Stop there — they would stop Claude's turn and
 //!   the agent with it; Esc goes back to the session.
-//! - Part «Флаг страны»: while the country check blocks Claude ([`crate::region_guard`]) a banner on
+//! - Part «Флаг страны»: while the country check blocks Claude ([`crate::base::region_guard`]) a banner on
 //!   top of the card says why, with "Check Again"; Send is off and ↵ keeps the text in the field.
 //!   A message that waits for the check's answer shows "Checking the country…" by Send; one the
 //!   check sends back comes back into the field as it was written ([`Composer::put_back`]).
@@ -50,17 +50,17 @@ use gpui::{
 };
 
 use super::session::{Attachment, ClaudeSession, EditPoint, SessionEvent, with_attachments};
-use crate::context_menu::ContextMenu;
+use crate::base::context_menu::ContextMenu;
+use crate::base::icons::{IconName, file_icon, icon};
+use crate::base::motion::{self, Appear, TransitionExt};
+use crate::base::picker::highlighted_text;
+use crate::base::popup;
+use crate::base::prompt_input::{self, PromptInput, PromptInputEvent};
+use crate::base::region_guard::{self, Refusal, Verdict};
+use crate::base::settings;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, RADIUS_LG, RADIUS_SM};
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, file_icon, icon};
-use crate::motion::{self, Appear, TransitionExt};
-use crate::picker::highlighted_text;
-use crate::popup;
-use crate::prompt_input::{self, PromptInput, PromptInputEvent};
-use crate::region_guard::{self, Refusal, Verdict};
-use crate::settings;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, RADIUS_LG, RADIUS_SM};
 use gpui::PathBuilder;
 
 actions!(
@@ -131,7 +131,7 @@ const SENT_KEPT: usize = 16;
 
 pub fn init(cx: &mut App) {
     let context = Some(CONTEXT);
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("enter", Send, context),
@@ -1801,8 +1801,8 @@ impl Composer {
                         let desc = factory.descriptor();
                         menu = menu.entry_with_icon(
                             mark(current_id == desc.id.as_str(), &desc.name),
-                            crate::icons::agent_icon_name(&desc.icon),
-                            crate::icons::agent_brand_color(desc, ui),
+                            crate::base::icons::agent_icon_name(&desc.icon),
+                            crate::base::icons::agent_brand_color(desc, ui),
                             ChooseAgent {
                                 agent_id: desc.id.as_str().to_string().into(),
                             },
@@ -2174,7 +2174,7 @@ impl Composer {
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.open_menu(picker, window, cx)
             }))
-            .children(glyph.map(|(name, c)| crate::icons::glyph(name, c, 12.)))
+            .children(glyph.map(|(name, c)| crate::base::icons::glyph(name, c, 12.)))
             .child(div().min_w_0().truncate().child(label))
             .child(
                 icon(IconName::ChevronDown, ui.dim)
@@ -2275,8 +2275,8 @@ impl Composer {
             )
         };
         let agent_glyph = (
-            crate::icons::agent_icon_name(&desc.icon),
-            crate::icons::agent_brand_color(&desc, ui),
+            crate::base::icons::agent_icon_name(&desc.icon),
+            crate::base::icons::agent_brand_color(&desc, ui),
         );
         // Only connected agents are offered: with one there is nothing to switch to.
         let agent_picker = (is_draft
@@ -2393,7 +2393,7 @@ impl Composer {
                         mode_color(role, &ui),
                         trf(
                             "Permission mode ({0})",
-                            &[&crate::keymap::shortcut(
+                            &[&crate::base::keymap::shortcut(
                                 "claude_composer::CycleMode",
                                 "shift-tab",
                             )],

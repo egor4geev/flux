@@ -22,10 +22,10 @@ use gpui::{
 };
 
 use super::{Conversation, LINE_HEIGHT, TEXT_SIZE, rich_runs};
+use crate::base::icons::{IconName, icon};
+use crate::base::theme::{self, UiColors};
+use crate::base::ui;
 use crate::i18n::tr;
-use crate::icons::{IconName, icon};
-use crate::theme::{self, UiColors};
-use crate::ui;
 
 /// A poll's width in its bubble (up to the bubble's own): its rows and bars read best not too
 /// wide, as in the messengers.
@@ -426,7 +426,7 @@ mod tests {
         assert_eq!(verdict(&option(false, true), true), Verdict::Right);
         assert_eq!(verdict(&option(true, false), true), Verdict::Wrong);
         assert_eq!(verdict(&option(false, false), true), Verdict::Plain);
-        let ui = crate::theme::Theme::flux_night().ui;
+        let ui = crate::base::theme::Theme::flux_night().ui;
         assert_eq!(Verdict::Right.color(ui), ui.success);
         assert_eq!(Verdict::Wrong.color(ui), ui.error);
         assert_eq!(Verdict::Chosen.color(ui), ui.accent);

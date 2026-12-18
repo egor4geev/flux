@@ -12,11 +12,11 @@
 //! lines stay, empty, above and below the block's code (where the caret types before or after
 //! the block).
 //!
-//! [`PromptInput::set_styling`]: crate::prompt_input::PromptInput::set_styling
+//! [`PromptInput::set_styling`]: crate::base::prompt_input::PromptInput::set_styling
 
 use std::ops::Range;
 
-use crate::prompt_input::{Look, Markup, Span};
+use crate::base::prompt_input::{Look, Markup, Span};
 
 /// The double marks, in the order they are tried: bold, italic, strikethrough, spoiler.
 const MARKS: [char; 4] = ['*', '_', '~', '|'];
@@ -56,7 +56,7 @@ pub struct Parsed {
 /// The field's markup of `text` ([`PromptInput::set_styling`]): the stretches of equal looks
 /// (character ranges in order, not overlapping) and the spans, whose marks the field hides.
 ///
-/// [`PromptInput::set_styling`]: crate::prompt_input::PromptInput::set_styling
+/// [`PromptInput::set_styling`]: crate::base::prompt_input::PromptInput::set_styling
 pub fn markup(text: &str) -> Markup {
     let Parsed { each, spans } = parse(text);
     let mut looks: Vec<(Range<usize>, Look)> = Vec::new();

@@ -35,8 +35,8 @@ use gpui::{App, Context, EntityId, Global, SharedString, WeakEntity};
 use serde_json::{Value, json};
 
 use crate::agents::session::ClaudeSession;
+use crate::base::markdown::{self, Block};
 use crate::i18n::trn;
-use crate::markdown::{self, Block};
 use crate::plugins::{PluginStatus, PluginStore, services};
 use crate::workspace::Workspace;
 
@@ -963,7 +963,7 @@ fn decide_confirm(
                     "blocked in flow session",
                 );
             }
-            if !crate::settings::confirm_plugin_tool(plugin, &route.tool, cx) {
+            if !crate::base::settings::confirm_plugin_tool(plugin, &route.tool, cx) {
                 ConfirmDecision::ReplyNow(ConfirmChoice::Confirmed, "auto-confirmed")
             } else {
                 ConfirmDecision::ShowCard(session.clone())
@@ -1087,7 +1087,7 @@ fn list(
         let icon = manifest
             .icon
             .as_deref()
-            .map(|file| crate::icons::plugin_asset(entry.id(), file));
+            .map(|file| crate::base::icons::plugin_asset(entry.id(), file));
         let plugin_name = entry.translate(lang, &manifest.name).to_string();
         for spec in &manifest.tools {
             if let Some(filter) = flow_filter {

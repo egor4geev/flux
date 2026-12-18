@@ -26,14 +26,14 @@ use gpui::{
     actions, div, point, prelude::*, px, uniform_list,
 };
 
+use crate::base::icons::{IconName, folder_icon, icon};
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::motion;
+use crate::base::picker::highlighted_text;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, RADIUS_SM};
 use crate::git::{self, GitStore};
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, folder_icon, icon};
-use crate::input::{InputEvent, TextInput};
-use crate::motion;
-use crate::picker::highlighted_text;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, RADIUS_SM};
 use crate::workspace::Workspace;
 
 actions!(
@@ -77,7 +77,7 @@ const CHIP_GAP: f32 = 4.;
 
 pub fn init(cx: &mut App) {
     let popup = Some("BranchesPopup");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("down", SelectNext, popup),
@@ -108,8 +108,8 @@ pub fn open(
     cx: &mut Context<Workspace>,
 ) {
     let git = workspace.git().clone();
-    let anchor =
-        anchor.unwrap_or_else(|| crate::popup::where_the_work_is(workspace, WIDTH, window, cx));
+    let anchor = anchor
+        .unwrap_or_else(|| crate::base::popup::where_the_work_is(workspace, WIDTH, window, cx));
     let active = workspace.active_path(cx);
     let current_repo = git.read(cx).current_repo(active.as_deref());
     workspace.toggle_modal(window, cx, move |window, cx| {
@@ -178,7 +178,7 @@ pub fn branch_chip(workspace: &Workspace, cx: &Context<Workspace>) -> Option<Any
         .text_color(ui.violet)
         .cursor_pointer()
         .hover(move |style| style.bg(UiColors::tint(ui.violet, 0.2)))
-        .active(crate::motion::press)
+        .active(crate::base::motion::press)
         .tooltip(ui::tooltip(tr("Branches"), keys))
         // A press while the popup is open only closes it (the popup's own "click outside"): the
         // capture phase sees the popup before it goes.
@@ -208,14 +208,14 @@ pub fn branch_chip(workspace: &Workspace, cx: &Context<Workspace>) -> Option<Any
             }
         })
         .child(icon(IconName::Branch, ui.violet).size(px(12.)))
-        // Another branch checked out: its name fades in (`crate::motion`).
-        .child(crate::motion::Appear::fade().apply(
+        // Another branch checked out: its name fades in (`crate::base::motion`).
+        .child(crate::base::motion::Appear::fade().apply(
             gpui::ElementId::NamedChild(Box::new("name".into()), label.clone()),
             div().child(label),
         ))
-        // A commit, a push, a fetch: a count that grew bumps (`crate::badge`); out of the flow
+        // A commit, a push, a fetch: a count that grew bumps (`crate::base::badge`); out of the flow
         // while it is zero, it keeps its count to bump when it comes.
-        .child(crate::badge::bump(
+        .child(crate::base::badge::bump(
             "behind",
             behind as usize,
             match behind {
@@ -223,7 +223,7 @@ pub fn branch_chip(workspace: &Workspace, cx: &Context<Workspace>) -> Option<Any
                 _ => counter(IconName::ArrowDown, behind, ui.vcs_modified),
             },
         ))
-        .child(crate::badge::bump(
+        .child(crate::base::badge::bump(
             "ahead",
             ahead as usize,
             match ahead {
@@ -991,7 +991,7 @@ pub struct BranchesPopup {
     selected: usize,
     /// Nodes opened or closed against their default.
     toggled: HashSet<NodeKey>,
-    /// The nodes the user opens and closes: chevrons turn, rows unfold (`crate::motion`).
+    /// The nodes the user opens and closes: chevrons turn, rows unfold (`crate::base::motion`).
     disclosure: motion::Disclosure<NodeKey>,
     submenu: Option<Submenu>,
     /// Where the popup and its submenu were drawn: the submenu's side.
@@ -1542,7 +1542,7 @@ impl BranchesPopup {
             .submenu
             .as_ref()
             .is_some_and(|submenu| submenu.row == index);
-        // A node the user opened or closed: its chevron turns (`crate::motion`).
+        // A node the user opened or closed: its chevron turns (`crate::base::motion`).
         let openness = row.node().map_or(0., |key| {
             self.disclosure.chevron(&key, row.expanded, window)
         });
@@ -1552,7 +1552,7 @@ impl BranchesPopup {
                 .w(px(CHEVRON_WIDTH))
                 .flex()
                 .justify_center()
-                .child(crate::icons::chevron(openness, ui.dim).size(px(12.)))
+                .child(crate::base::icons::chevron(openness, ui.dim).size(px(12.)))
         };
         let spacer = || div().flex_none().w(px(CHEVRON_WIDTH));
         let label = |row: &Row, color| {
@@ -1686,7 +1686,7 @@ impl BranchesPopup {
                 .child(text.clone())
                 .into_any_element(),
         };
-        // The rows of a node the user opened unfold (`crate::motion`).
+        // The rows of a node the user opened unfold (`crate::base::motion`).
         let unfold = self.disclosure.unfold(index, window);
         div()
             .w_full()
@@ -1827,7 +1827,7 @@ impl BranchesPopup {
                 }
             })
             .collect();
-        let panel = crate::popup::panel(ui)
+        let panel = crate::base::popup::panel(ui)
             .id("branch-submenu")
             .on_hover(cx.listener(|this, hovered: &bool, _, _| this.hover_submenu(*hovered)))
             .min_w(px(SUBMENU_MIN_WIDTH))
@@ -1897,7 +1897,7 @@ impl BranchesPopup {
                 tr("No Git repository"),
                 Some(SharedString::from(trf(
                     "Open a folder with a repository: {0}",
-                    &[&crate::keymap::shortcut("workspace::Open", "cmd-o")],
+                    &[&crate::base::keymap::shortcut("workspace::Open", "cmd-o")],
                 ))),
             )
         } else {

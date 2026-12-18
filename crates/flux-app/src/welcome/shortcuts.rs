@@ -8,11 +8,11 @@
 use gpui::{Action, AnyElement, App, Context, Div, FontWeight, Window, div, prelude::*, px};
 
 use super::{WelcomeGuide, heading};
+use crate::base::icons::{IconName, icon};
+use crate::base::picker::highlighted_text;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::picker::highlighted_text;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 
 /// The column of a row's keys: the widest (⇧⌘F, ⌘Esc) fit, the labels start on one line.
 const KEYS_WIDTH: f32 = 62.;

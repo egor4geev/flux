@@ -58,14 +58,14 @@ use gpui::{
 };
 
 use crate::agents::session::{ClaudeSession, SessionEvent};
+use crate::base::icons::{IconName, icon};
+use crate::base::motion;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::editor::element::LayoutCache;
 use crate::editor::{self, Editor, EditorEvent};
 use crate::git::GitStore;
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::motion;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 use crate::workspace::Location;
 
 actions!(
@@ -90,7 +90,7 @@ actions!(
 
 pub fn init(cx: &mut App) {
     let context = Some("DiffView");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             // As in the diff of JetBrains IDEs.
@@ -836,7 +836,7 @@ impl DiffView {
         cx: &mut Context<Self>,
     ) -> Self {
         let agent_id = session.read(cx).agent_id().as_str().to_string();
-        let descriptor = crate::agent_registry::descriptor(&agent_id, cx);
+        let descriptor = crate::base::agent_registry::descriptor(&agent_id, cx);
         let owner = ProposalOwner::Claude {
             session: session.clone(),
             request: request.clone(),
@@ -844,9 +844,9 @@ impl DiffView {
                 .as_ref()
                 .map_or_else(|| agent_id.clone(), |d| d.name.clone())
                 .into(),
-            glyph: descriptor
-                .as_ref()
-                .map_or(IconName::Claude, |d| crate::icons::agent_icon_name(&d.icon)),
+            glyph: descriptor.as_ref().map_or(IconName::Claude, |d| {
+                crate::base::icons::agent_icon_name(&d.icon)
+            }),
         };
         let mut view = Self::proposal_view(path, original, proposed, owner, git, window, cx);
         let subscription = cx.subscribe(&session, {

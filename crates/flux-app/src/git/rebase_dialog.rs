@@ -23,15 +23,15 @@ use gpui::{
     WeakEntity, Window, actions, div, prelude::*, px,
 };
 
-use crate::dialog::Dialog;
+use crate::base::dialog::Dialog;
+use crate::base::notifications::Notification;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::editor::rename::difference;
 use crate::editor::{Editor, EditorEvent};
 use crate::git;
 use crate::git::push_dialog::{age, now_seconds};
 use crate::i18n::{tr, trf, trn};
-use crate::notifications::Notification;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::workspace::Workspace;
 
 actions!(
@@ -70,7 +70,7 @@ const LISTED_COMMITS: usize = 5;
 
 pub fn init(cx: &mut App) {
     let list = Some("RebaseList");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("down", SelectNext, list),
@@ -91,7 +91,7 @@ pub fn init(cx: &mut App) {
         ],
     );
     let dialog = Some("RebaseDialog");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("cmd-enter", Start, dialog),
@@ -99,7 +99,7 @@ pub fn init(cx: &mut App) {
         ],
     );
     let message = Some("CommitMessageDialog");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("cmd-enter", ConfirmMessage, message),
@@ -924,7 +924,7 @@ impl Render for DraggedRow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
         // Lifted, it pops out of the row under the pointer (its top left corner).
-        crate::motion::Appear::pop((0., 0.)).apply(
+        crate::base::motion::Appear::pop((0., 0.)).apply(
             ("rebase-drag", self.index),
             ui::popover(ui)
                 .px_2()
@@ -1173,7 +1173,7 @@ impl RebaseDialog {
                 )
         };
         let mover = |id: &'static str,
-                     icon: crate::icons::IconName,
+                     icon: crate::base::icons::IconName,
                      label: &'static str,
                      up: bool,
                      key: Box<dyn gpui::Action>,
@@ -1234,7 +1234,7 @@ impl RebaseDialog {
             .child(div().flex_1())
             .child(mover(
                 "rebase-up",
-                crate::icons::IconName::ArrowUp,
+                crate::base::icons::IconName::ArrowUp,
                 "Move Up",
                 true,
                 Box::new(MoveUp),
@@ -1242,7 +1242,7 @@ impl RebaseDialog {
             ))
             .child(mover(
                 "rebase-down",
-                crate::icons::IconName::ArrowDown,
+                crate::base::icons::IconName::ArrowDown,
                 "Move Down",
                 false,
                 Box::new(MoveDown),

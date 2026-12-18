@@ -12,7 +12,7 @@
 //! - The flows that need the window (the dialogs) go through actions the workspace handles
 //!   ([`workspace_actions`]); questions and git operations run right here.
 //!
-//! Motion (`crate::motion`), as in the Commit tab: a node the user opens turns its chevron and
+//! Motion (`crate::base::motion`), as in the Commit tab: a node the user opens turns its chevron and
 //! unfolds its rows; a stash that arrives (a new one) unfolds, the empty state fades in, the
 //! selection's color fades when the list gains or loses focus. The rows are recycled, so the
 //! arrivals are kept here, by key and time.
@@ -31,19 +31,19 @@ use gpui::{
     Window, actions, div, prelude::*, px, uniform_list,
 };
 
-use crate::context_menu::ContextMenu;
-use crate::dialog::Dialog;
+use crate::base::context_menu::ContextMenu;
+use crate::base::dialog::Dialog;
+use crate::base::icons::{self, IconName, file_icon, icon};
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::input_dialog::InputDialog;
+use crate::base::motion::{self, Appear, Disclosure, unfold_style};
+use crate::base::notifications::Notification;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, CheckState, RADIUS_SM};
 use crate::editor::diff_view::DiffSide;
 use crate::git::commit_panel::{row_id, selection};
 use crate::git::{self, GitStore};
 use crate::i18n::{tr, trf, trn};
-use crate::icons::{self, IconName, file_icon, icon};
-use crate::input::{InputEvent, TextInput};
-use crate::input_dialog::InputDialog;
-use crate::motion::{self, Appear, Disclosure, unfold_style};
-use crate::notifications::Notification;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, CheckState, RADIUS_SM};
 use crate::workspace::Workspace;
 
 const ROW_HEIGHT: f32 = 26.;
@@ -114,7 +114,7 @@ pub struct UnstashToBranch {
 
 pub fn init(cx: &mut App) {
     let list = Some("StashList");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("down", SelectNext, list),
@@ -133,7 +133,7 @@ pub fn init(cx: &mut App) {
         ],
     );
     let dialog = Some("StashDialog");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("enter", Confirm, dialog),
@@ -1205,7 +1205,7 @@ impl StashPanel {
                     tr("No Git repository"),
                     Some(SharedString::from(trf(
                         "Open a folder with a repository: {0}",
-                        &[&crate::keymap::shortcut("workspace::Open", "cmd-o")],
+                        &[&crate::base::keymap::shortcut("workspace::Open", "cmd-o")],
                     ))),
                     false,
                 )

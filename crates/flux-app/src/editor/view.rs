@@ -16,13 +16,13 @@ use gpui::{
     div, point, prelude::*, px,
 };
 
+use crate::base::settings::{self, MarkdownLayout};
+use crate::base::theme::{self, Theme};
 use crate::editor::element::{EditorElement, LayoutCache};
 use crate::editor::highlighter::{self, Highlighter, ParseMode};
 use crate::editor::wrap::ToggleSoftWrap;
 use crate::i18n::{tr, trf};
-use crate::settings::MarkdownLayout;
-use crate::theme::{self, Theme};
-use crate::{frame::editor_menu, motion};
+use crate::{base::motion, frame::editor_menu};
 
 actions!(
     editor,
@@ -70,7 +70,7 @@ actions!(
 
 pub fn bind_keys(cx: &mut App) {
     let context = Some("Editor");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("left", MoveLeft, context),
@@ -381,7 +381,7 @@ impl Editor {
                 cx.notify();
             }),
             // Plugins added or took away languages: the document's may have changed.
-            cx.observe_global::<crate::contributions::Contributions>(Self::languages_changed),
+            cx.observe_global::<crate::base::contributions::Contributions>(Self::languages_changed),
         ];
         Self::build(document, focus_handle, false, subscriptions)
     }
@@ -407,7 +407,7 @@ impl Editor {
                 this.highlighter.refresh_map(Theme::get(cx));
                 cx.notify();
             }),
-            cx.observe_global::<crate::contributions::Contributions>(Self::languages_changed),
+            cx.observe_global::<crate::base::contributions::Contributions>(Self::languages_changed),
         ];
         Self::build(document, focus_handle, true, subscriptions)
     }
@@ -599,9 +599,9 @@ impl Editor {
         else {
             return false;
         };
-        cx.try_global::<crate::settings::Settings>().map_or_else(
+        cx.try_global::<settings::Settings>().map_or_else(
             || {
-                let masks = crate::settings::EditorSettings::default().soft_wrap_files;
+                let masks = settings::EditorSettings::default().soft_wrap_files;
                 crate::editor::wrap::matches_masks(&masks, name)
             },
             |settings| crate::editor::wrap::matches_masks(&settings.editor.soft_wrap_files, name),

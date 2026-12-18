@@ -59,17 +59,17 @@ use self::geometry::{
     flow_content_bounds, insert_node_on_edge, primary_output_port, unique_node_id,
 };
 use crate::agents::LatestLimits;
-use crate::dialog::Dialog;
+use crate::base::dialog::Dialog;
+use crate::base::icons::{IconName, icon};
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::prompt_input::{PromptInput, PromptInputEvent};
+use crate::base::settings::UiStyle;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
+use crate::base::{agent_registry, motion};
 use crate::flows::service::{self, FlowsModel, LiveNodeState};
 use crate::flows::templates::{TemplateKind, create_blank_flow, create_template_flow};
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::input::{InputEvent, TextInput};
-use crate::motion;
-use crate::prompt_input::{PromptInput, PromptInputEvent};
-use crate::settings::UiStyle;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 use flux_plugin::automation::AutomationTarget;
 
 const MAX_UNDO_STEPS: usize = 50;
@@ -100,9 +100,9 @@ actions!(
     ]
 );
 
-/// Registers the Automations keyboard shortcuts (macOS & Windows via `keymap.rs`).
+/// Registers the Automations keyboard shortcuts (macOS & Windows via `base/keymap.rs`).
 pub fn init(cx: &mut App) {
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("cmd-shift-2", Toggle, Some("Workspace")),
@@ -809,7 +809,7 @@ impl FlowsView {
             }),
         );
         subs.push(cx.observe_global::<LatestLimits>(|_, cx| cx.notify()));
-        if let Some(region) = crate::region_guard::global(cx) {
+        if let Some(region) = crate::base::region_guard::global(cx) {
             subs.push(cx.observe(&region, |_, _, cx| cx.notify()));
         }
         if let Some(model) = service::global(cx) {
@@ -1046,7 +1046,7 @@ impl FlowsView {
             .iter()
             .map(|f| f.id.clone())
             .collect();
-        let agent_ids: Vec<String> = crate::agent_registry::enabled_factories(cx)
+        let agent_ids: Vec<String> = crate::base::agent_registry::enabled_factories(cx)
             .into_iter()
             .map(|f| f.descriptor().id.as_str().to_string())
             .collect();
@@ -1084,7 +1084,7 @@ impl FlowsView {
             .iter()
             .map(|f| f.id.clone())
             .collect();
-        let agent_ids: Vec<String> = crate::agent_registry::enabled_factories(cx)
+        let agent_ids: Vec<String> = crate::base::agent_registry::enabled_factories(cx)
             .into_iter()
             .map(|f| f.descriptor().id.as_str().to_string())
             .collect();
@@ -1687,7 +1687,7 @@ impl FlowsView {
     }
 
     pub(super) fn auto_layout_current(&mut self, cx: &mut Context<Self>) {
-        let agent_count = crate::agent_registry::enabled_factories(cx).len().max(1);
+        let agent_count = agent_registry::enabled_factories(cx).len().max(1);
         let measured = self.measured_heights.borrow().clone();
         let changed = self.mutate_current_flow(cx, |flow| {
             if flow.nodes.is_empty() {
@@ -1849,7 +1849,7 @@ impl FlowsView {
             self.create_blank(cx);
         }
         let private = self.current_flow(cx).is_some_and(|flow| flow.private);
-        let agent_ids: Vec<String> = crate::agent_registry::enabled_factories(cx)
+        let agent_ids: Vec<String> = crate::base::agent_registry::enabled_factories(cx)
             .into_iter()
             .filter(|f| !private || f.supports_private_sessions())
             .map(|f| f.descriptor().id.as_str().to_string())
@@ -2182,7 +2182,7 @@ impl FlowsView {
         }
         let style = ui::style(cx);
         let metrics = self.settled_metrics(vw, vh, style);
-        let agent_count = crate::agent_registry::enabled_factories(cx).len().max(1);
+        let agent_count = agent_registry::enabled_factories(cx).len().max(1);
         let bounds = flow_content_bounds(&flow, &self.measured_heights.borrow(), agent_count);
         self.camera
             .fit_bounds(bounds, vw, vh, metrics.canvas_fit_insets());
@@ -3285,7 +3285,7 @@ impl FlowsView {
             .iter()
             .map(|f| f.id.clone())
             .collect();
-        let agent_ids: Vec<String> = crate::agent_registry::enabled_factories(cx)
+        let agent_ids: Vec<String> = crate::base::agent_registry::enabled_factories(cx)
             .into_iter()
             .map(|f| f.descriptor().id.as_str().to_string())
             .collect();
@@ -3669,7 +3669,7 @@ impl Render for FlowsView {
         if self.needs_fit
             && let Some(flow_ref) = flow.as_ref()
         {
-            let agent_count = crate::agent_registry::enabled_factories(cx).len().max(1);
+            let agent_count = agent_registry::enabled_factories(cx).len().max(1);
             let content =
                 flow_content_bounds(flow_ref, &self.measured_heights.borrow(), agent_count);
             self.camera
@@ -3684,7 +3684,7 @@ impl Render for FlowsView {
             .as_ref()
             .is_some_and(|t| !t.nodes.is_empty() || !t.edges.is_empty());
 
-        let want_pulse = trace.as_ref().is_some_and(|t| t.running) && crate::motion::enabled();
+        let want_pulse = trace.as_ref().is_some_and(|t| t.running) && motion::enabled();
         if want_pulse {
             if self.pulse_ticker.is_none() {
                 self.pulse_ticker = Some(cx.spawn(async move |this, cx| {

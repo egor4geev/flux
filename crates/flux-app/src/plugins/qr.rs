@@ -32,14 +32,14 @@ pub fn render(text: &str) -> impl IntoElement + use<> {
     let square = div()
         .flex_none()
         .size(px(SIZE))
-        .rounded(px(crate::ui::RADIUS_MD))
+        .rounded(px(crate::base::ui::RADIUS_MD))
         .bg(rgb(0xffffff));
     if text.is_empty() {
         return square
             .flex()
             .items_center()
             .justify_center()
-            .child(crate::ui::pulse_dot(
+            .child(crate::base::ui::pulse_dot(
                 "plugin-qr-waiting",
                 10.,
                 rgb(0x8a8a8a).into(),

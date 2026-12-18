@@ -15,7 +15,7 @@ use gpui::{
     point, px, quad, size,
 };
 
-use crate::theme::UiColors;
+use crate::base::theme::UiColors;
 
 /// Width of a lane.
 pub const LANE_WIDTH: f32 = 14.;

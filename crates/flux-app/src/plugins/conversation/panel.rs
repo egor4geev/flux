@@ -37,13 +37,13 @@ use gpui::{
 };
 
 use super::{CancelEdit, ClearSelection, Conversation, fit, render_picture};
+use crate::base::icons::{IconName, icon};
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::motion;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::i18n::tr;
-use crate::icons::{IconName, icon};
-use crate::input::{InputEvent, TextInput};
-use crate::motion;
 use crate::plugins::emoji::{self, Emoji, Recent, Tone};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 
 /// The panel's size.
 const WIDTH: f32 = 360.;
@@ -780,7 +780,7 @@ impl Conversation {
                 anchored()
                     .anchor(Corner::BottomRight)
                     .position(corner)
-                    .snap_to_window_with_margin(px(crate::popup::WINDOW_MARGIN))
+                    .snap_to_window_with_margin(px(crate::base::popup::WINDOW_MARGIN))
                     .child(panel),
             )
             .with_priority(1)

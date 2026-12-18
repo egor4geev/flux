@@ -38,14 +38,14 @@ use gpui::{
     prelude::*, px,
 };
 
-use crate::context_menu::ContextMenu;
-use crate::find_bar;
+use crate::base::context_menu::ContextMenu;
+use crate::base::find_bar;
+use crate::base::icons::{IconName, icon};
+use crate::base::keymap::KeyOs;
+use crate::base::theme::{self, Theme};
+use crate::base::ui;
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::keymap::KeyOs;
 use crate::terminal::element::{TerminalElement, TerminalLayout};
-use crate::theme::{self, Theme};
-use crate::ui;
 
 actions!(
     terminal,
@@ -63,7 +63,7 @@ actions!(
 
 pub fn init(cx: &mut App) {
     let context = Some("Terminal");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("cmd-c", Copy, context),
@@ -161,7 +161,7 @@ struct Menu {
     _subscriptions: [Subscription; 2],
 }
 
-/// A jump through the scrollback gliding there (`crate::motion::SCROLL`): ⇧PgUp/PgDn, ⌘Home/End,
+/// A jump through the scrollback gliding there (`crate::base::motion::SCROLL`): ⇧PgUp/PgDn, ⌘Home/End,
 /// the next match. The view steps through the lines on the way, the grid drawn the rest of a line
 /// off in between. Output and typing never glide: new output keeps the view on its lines (the
 /// glide goes on to the same lines), typing (the live screen) and the wheel end it.
@@ -177,11 +177,11 @@ struct ScrollGlide {
 impl ScrollGlide {
     /// Where the screen is now, in lines back.
     fn position(&self) -> f32 {
-        let (t, done) = crate::motion::SCROLL.at(self.since.elapsed());
+        let (t, done) = crate::base::motion::SCROLL.at(self.since.elapsed());
         if done {
             self.to as f32
         } else {
-            crate::motion::lerp(self.from, self.to as f32, t)
+            crate::base::motion::lerp(self.from, self.to as f32, t)
         }
     }
 }
@@ -525,7 +525,7 @@ impl TerminalView {
         };
         jump(&self.terminal);
         let to = self.terminal.content().display_offset;
-        if crate::motion::enabled() && to != offset && (to as f32 - from).abs() >= 1. {
+        if crate::base::motion::enabled() && to != offset && (to as f32 - from).abs() >= 1. {
             // Back to where the screen is; the frames take it on line by line.
             let start = from.round().max(0.) as usize;
             self.terminal
@@ -563,7 +563,7 @@ impl TerminalView {
             glide.to = (glide.to as f32 + shift).max(0.) as usize;
             glide.last = actual;
         }
-        let done = !crate::motion::running(glide.since, crate::motion::SCROLL);
+        let done = !crate::base::motion::running(glide.since, crate::base::motion::SCROLL);
         let position = glide.position();
         let line = position.round().max(0.) as usize;
         if line != glide.last {
@@ -1208,10 +1208,10 @@ mod tests {
         assert!(!keys.contains(&"ctrl-v".to_string()));
         assert_eq!(keys.len(), 25);
         assert!(program_keys(KeyOs::Mac).is_empty());
-        let paste = crate::keymap::windows_keys("terminal::Paste", "cmd-v");
+        let paste = crate::base::keymap::windows_keys("terminal::Paste", "cmd-v");
         assert_eq!(paste, ["ctrl-v", "ctrl-shift-v"]);
         assert_eq!(
-            crate::keymap::windows_keys("terminal::Copy", "cmd-c"),
+            crate::base::keymap::windows_keys("terminal::Copy", "cmd-c"),
             ["ctrl-shift-c"]
         );
     }

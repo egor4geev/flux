@@ -43,9 +43,9 @@ use flux_syntax::{
 use futures::channel::oneshot;
 use gpui::{App, AppContext, Context, Entity, Task};
 
+use crate::base::theme::Theme;
 use crate::editor::Editor;
 use crate::i18n::{tr, trf};
-use crate::theme::Theme;
 use crate::workspace::Workspace;
 
 /// Files larger than this get no highlighting: parse time and tree memory grow with the file size.

@@ -12,9 +12,9 @@
 
 use gpui::{AnyWindowHandle, App, KeyBinding, Menu, MenuItem, SystemMenuType, actions};
 
-use crate::context_menu::ContextMenu;
+use crate::base::context_menu::ContextMenu;
+use crate::base::keymap::KeyOs;
 use crate::i18n::tr;
-use crate::keymap::KeyOs;
 use crate::workspace::Workspace;
 use crate::{
     app::{feedback, log, memory_settings, updates},
@@ -48,7 +48,7 @@ const WINDOW_MENU: usize = 1;
 const HELP_MENU: usize = 2;
 
 pub fn init(cx: &mut App) {
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("cmd-h", Hide, None),

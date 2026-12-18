@@ -24,12 +24,12 @@ use crate::agents::composer::{ChooseAgent, Composer, Returned, follow_block};
 use crate::agents::search::{self, ChatSearch, SearchSlide};
 use crate::agents::session::{ClaudeSession, SessionEvent};
 use crate::agents::transcript::{self, TranscriptState};
+use crate::base::motion::Appear;
+use crate::base::region_guard::{self, Refusal, Verdict};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::i18n::{tr, trf};
-use crate::motion::Appear;
 use crate::project::file_tree;
-use crate::region_guard::{self, Refusal, Verdict};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, RADIUS_MD, RADIUS_SM};
 
 /// Long session titles are shortened in the middle in a dragged tab's label.
 const DRAG_LABEL_MAX_CHARS: usize = 24;
@@ -61,7 +61,7 @@ impl Render for DraggedClaudeChat {
             .font_family(theme::UI_FONT)
             .text_size(px(theme::TEXT_MD))
             .text_color(ui.foreground)
-            .child(crate::icons::agent_brand_icon(&desc, 13., ui))
+            .child(crate::base::icons::agent_brand_icon(&desc, 13., ui))
             .child(crate::agents::shorten(&self.title, DRAG_LABEL_MAX_CHARS));
         // Lifted off the tabs: it grows out of its middle as the drag starts (each drag is a new
         // view). Dropped, it is simply gone — the tab is already in its place.
@@ -97,7 +97,7 @@ pub enum ClaudeChatEvent {
     },
     /// What came of an action on the conversation (a rollback): the notification center, Agents
     /// group.
-    Notify(crate::notifications::Notification),
+    Notify(crate::base::notifications::Notification),
     /// User picked a different agent on a pre-start draft session.
     SwitchAgent(String),
 }
@@ -364,7 +364,7 @@ impl ClaudeChat {
         let session = self.session.read(cx);
         let current_id = session.agent_id().as_str().to_string();
         let caps = *session.capabilities();
-        let default_id = crate::agent_registry::default_factory(cx)
+        let default_id = crate::base::agent_registry::default_factory(cx)
             .descriptor()
             .id
             .as_str()
@@ -425,7 +425,7 @@ impl ClaudeChat {
                                 this.focus_composer(window, cx);
                             }))
                     })
-                    .child(crate::icons::agent_brand_icon(&desc, 14., ui))
+                    .child(crate::base::icons::agent_brand_icon(&desc, 14., ui))
                     .child(desc.name.clone())
                     .when(is_default, |btn| {
                         btn.child(
@@ -467,7 +467,7 @@ impl ClaudeChat {
         };
         let neutral_bg = UiColors::tint(ui.foreground, 0.05);
         let mut info_chips: Vec<gpui::AnyElement> = Vec::new();
-        if crate::settings::agents(cx).flux_tools && caps.mcp_tools {
+        if crate::base::settings::agents(cx).flux_tools && caps.mcp_tools {
             info_chips.push(
                 chip(
                     tr("Flux tools").to_string(),
@@ -841,7 +841,7 @@ impl Render for ClaudeChat {
             .on_action(cx.listener(|_, action: &ChooseAgent, _, cx| {
                 cx.emit(ClaudeChatEvent::SwitchAgent(action.agent_id.to_string()));
             }));
-        let root = crate::claude_select::actions(root, cx);
+        let root = crate::base::selection::actions(root, cx);
         search::actions(root, cx)
             .children(agent_header)
             .children(search_bar)

@@ -21,10 +21,10 @@ use serde_json::{Map, Value};
 
 use super::catalog::{TriggerTarget, plugin_display_name, tool_target_arg, trigger_target};
 use super::{FlowsView, OverlayMetrics, collect_params_json, format_param_value};
+use crate::base::icons::{IconName, icon};
+use crate::base::theme::{self, UiColors};
+use crate::base::ui::{self, RADIUS_MD, RADIUS_SM, RADIUS_XL, RADIUS_XS};
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::theme::{self, UiColors};
-use crate::ui::{self, RADIUS_MD, RADIUS_SM, RADIUS_XL, RADIUS_XS};
 
 /// What the open picker fills.
 #[derive(Debug, Clone, PartialEq, Eq)]

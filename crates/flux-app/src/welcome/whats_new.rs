@@ -15,11 +15,11 @@ use gpui::{
 };
 
 use super::{BAR_HEIGHT, Slide, Start, WelcomeGuide};
+use crate::base::icons::{self, IconName, icon};
+use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::{self, Lang, tr, trf};
-use crate::icons::{self, IconName, icon};
-use crate::theme::{self, Theme, UiColors};
 use crate::workspace::Workspace;
-use crate::{settings, ui};
+use crate::{base::settings, base::ui};
 
 /// The notes of every version that has them: `assets/whats-new/<version>.toml`.
 const NOTES: &[&str] = &[
@@ -445,7 +445,7 @@ fn bar(notes: Option<&Notes>, ui: UiColors, cx: &mut Context<WelcomeGuide>) -> i
                 .child(icon(IconName::Globe, ui.text_muted).size(px(13.)))
                 .child(tr("Release Notes"))
                 .on_click(move |_, _, cx| {
-                    crate::plugin_links::open_url(&format!("{RELEASES}{version}"), cx)
+                    crate::base::links::open_url(&format!("{RELEASES}{version}"), cx)
                 })
         }))
         .child(div().flex_1())
@@ -585,7 +585,7 @@ mod tests {
         let home = Some("/Users/someone".into());
         assert_eq!(
             last_version_path(None, false, home.clone()),
-            Some(crate::settings::support_file(
+            Some(crate::base::settings::support_file(
                 "/Users/someone",
                 "last-version"
             ))

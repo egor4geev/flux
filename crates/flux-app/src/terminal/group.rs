@@ -16,13 +16,13 @@ use gpui::{
     Task, Window, actions, div, prelude::*, px, relative,
 };
 
-use crate::dialog::Dialog;
+use crate::base::dialog::Dialog;
+use crate::base::icons::{IconName, icon};
+use crate::base::motion::{self, TransitionExt};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::motion::{self, TransitionExt};
 use crate::terminal::view::{SpawnSpec, TerminalLink, TerminalView, TerminalViewEvent};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 
 actions!(
     terminal,
@@ -37,7 +37,7 @@ actions!(
 
 pub fn init(cx: &mut App) {
     let context = Some("Terminal");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("cmd-d", SplitRight, context),
@@ -790,10 +790,10 @@ impl Render for DraggedTerminal {
 /// Asks whether to terminate what runs in a terminal being closed (`dialog` — the question): Terminate
 /// or Cancel, with "Don't ask again" (Settings: `terminal.confirm_terminate`). `true` — terminate.
 pub(crate) fn confirm_terminate(dialog: Dialog, window: &mut Window, cx: &mut App) -> Task<bool> {
-    if !crate::settings::confirm_terminate(cx) {
+    if !crate::base::settings::confirm_terminate(cx) {
         return Task::ready(true);
     }
-    let answer = crate::dialog::ask(
+    let answer = crate::base::dialog::ask(
         dialog
             .danger(tr("Terminate"))
             .cancel(tr("Cancel"))
@@ -806,7 +806,7 @@ pub(crate) fn confirm_terminate(dialog: Dialog, window: &mut Window, cx: &mut Ap
             return false;
         };
         if answer.dont_ask_again {
-            cx.update(|cx| crate::settings::set_confirm_terminate(false, cx))
+            cx.update(|cx| crate::base::settings::set_confirm_terminate(false, cx))
                 .ok();
         }
         true

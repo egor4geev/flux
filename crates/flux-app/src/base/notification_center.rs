@@ -9,7 +9,7 @@
 //! `NotificationGroup::Plugin(id)`: it registers its group ([`register_group`]) with a title and a
 //! default display, which then shows in Settings → Notifications; it can update its notifications
 //! by id (a task's [`Progress`]), expire and remove them. Its actions are gpui actions (the plugin's
-//! commands); questions go through [`crate::dialog`].
+//! commands); questions go through [`crate::base::dialog`].
 //!
 //! Display (as in JetBrains): per group, a card that goes away by itself, a sticky card, the
 //! journal only, or nothing; Do Not Disturb turns the cards off. Whether and how long a card shows
@@ -19,11 +19,11 @@ use std::time::SystemTime;
 
 use gpui::{App, AppContext as _, Context, Entity, EventEmitter, Global, SharedString};
 
-use crate::i18n::tr;
-use crate::notifications::{
+use crate::base::notifications::{
     CardEvent, CardLife, LONG, Notification, NotificationKind, Notifications, Progress, SHORT,
 };
-use crate::settings::{self, Settings};
+use crate::base::settings::{self, Settings};
+use crate::i18n::tr;
 
 /// Who tells: the display of notifications is set per group (Settings → Notifications).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]

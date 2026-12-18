@@ -28,15 +28,15 @@ use gpui::{
     prelude::*, px,
 };
 
+use crate::base::icons::{IconName, icon};
+use crate::base::motion::{self, Appear};
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
 use crate::i18n::tr;
-use crate::icons::{IconName, icon};
 use crate::media::image_view::{
     ActualSize, FitToWindow, ImageSource, ImageView, ImageViewEvent, ZoomIn, ZoomOut,
 };
 use crate::media::video_view::VideoView;
-use crate::motion::{self, Appear};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
 use crate::workspace::Workspace;
 
 pub const CONTEXT: &str = "ImagePopup";
@@ -109,7 +109,7 @@ pub mod scenario {
 
 pub fn init(cx: &mut App) {
     let context = Some(CONTEXT);
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("escape", Dismiss, context),
@@ -395,7 +395,7 @@ impl ImagePopup {
         let details = format!("{}:{:02}", length / 60, length % 60);
         let counter = (self.pictures.len() > 1)
             .then(|| format!("{} / {}", self.index + 1, self.pictures.len()));
-        let toolbar = crate::popup::panel(ui)
+        let toolbar = crate::base::popup::panel(ui)
             .id("image-popup-toolbar")
             .occlude()
             .min_w_0()
@@ -640,7 +640,7 @@ impl ImagePopup {
         let zoom = image.zoom_controls(view, image.target_scale(), ui, cx);
         let counter = (self.pictures.len() > 1)
             .then(|| format!("{} / {}", self.index + 1, self.pictures.len()));
-        let toolbar = crate::popup::panel(ui)
+        let toolbar = crate::base::popup::panel(ui)
             .id("image-popup-toolbar")
             .occlude()
             .min_w_0()

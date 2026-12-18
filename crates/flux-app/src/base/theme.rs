@@ -4,7 +4,7 @@
 //!
 //! UI colors are the design system's tokens (wiki: "Design System"): glass surfaces (window frame,
 //! islands, popovers), text at three levels, accent, states, and a palette of shades that carry
-//! meaning (file types, categories, counters). Components are in `ui.rs`.
+//! meaning (file types, categories, counters). Components are in `base/ui.rs`.
 //!
 //! Stage 8.3: themes are data in files (`docs/themes.md`), brought by plugins (`[[themes]]`): the
 //! bundled `flux.themes` has Flux Night and Flux Day. [`load_plugin_themes`] reads the themes of the
@@ -19,7 +19,7 @@ use flux_plugin::registry::PluginEntry;
 use flux_syntax::Highlight;
 use gpui::{App, Global, Hsla, SharedString, rgb, rgba};
 
-use crate::settings;
+use crate::base::settings;
 
 /// The UI font is the system font (SF Pro on macOS; gpui gives Segoe UI on Windows).
 pub const UI_FONT: &str = ".SystemUIFont";
@@ -371,8 +371,8 @@ pub const FLUX_NIGHT: &str = "Flux Night";
 pub const FLUX_DAY: &str = "Flux Day";
 
 /// The files of the bundled themes (the plugin `flux.themes`): the bases of dark and light themes.
-const FLUX_NIGHT_FILE: &str = include_str!("../../../plugins/themes/themes/flux-night.toml");
-const FLUX_DAY_FILE: &str = include_str!("../../../plugins/themes/themes/flux-day.toml");
+const FLUX_NIGHT_FILE: &str = include_str!("../../../../plugins/themes/themes/flux-night.toml");
+const FLUX_DAY_FILE: &str = include_str!("../../../../plugins/themes/themes/flux-day.toml");
 
 /// A theme file read, not yet applied to a base.
 struct ThemeFile {

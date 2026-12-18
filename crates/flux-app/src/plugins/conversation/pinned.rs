@@ -15,9 +15,9 @@ use gpui::{
 };
 
 use super::{Conversation, render_picture};
-use crate::icons::plugin_icon;
-use crate::theme::{self, Theme};
-use crate::ui;
+use crate::base::icons::plugin_icon;
+use crate::base::theme::{self, Theme};
+use crate::base::ui;
 
 /// The bar's height: the title over the line.
 const HEIGHT: f32 = 44.;

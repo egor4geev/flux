@@ -36,16 +36,16 @@ use gpui::{
 };
 use serde_json::{Value, json};
 
-use crate::dialog::Dialog;
+use crate::base::dialog::Dialog;
+use crate::base::icons::{IconName, icon};
+use crate::base::motion::TransitionExt;
+use crate::base::notification_center::NotificationGroup;
+use crate::base::notifications::Notification;
+use crate::base::theme::{self, Theme};
+use crate::base::ui::{self, RADIUS_SM};
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::motion::TransitionExt;
-use crate::notification_center::NotificationGroup;
-use crate::notifications::Notification;
-use crate::theme::{self, Theme};
-use crate::ui::{self, RADIUS_SM};
 use crate::workspace::Workspace;
-use crate::{app::update_notes, settings};
+use crate::{app::update_notes, base::settings};
 
 actions!(
     updates,
@@ -896,7 +896,7 @@ pub fn status_item(cx: &Context<Workspace>) -> Option<AnyElement> {
             .h(px(2.))
             .rounded(px(1.))
             .bg(ui.input_border)
-            // The download comes in steps: the bar glides from one to the next (`crate::motion`).
+            // The download comes in steps: the bar glides from one to the next (`crate::base::motion`).
             .child(
                 div()
                     .h_full()
@@ -905,7 +905,7 @@ pub fn status_item(cx: &Context<Workspace>) -> Option<AnyElement> {
                     .with_transition(
                         "download-fill",
                         fraction,
-                        crate::motion::SMOOTH,
+                        crate::base::motion::SMOOTH,
                         |fill, fraction| fill.w(relative(fraction)),
                     ),
             )
@@ -952,7 +952,7 @@ fn open_status_menu(
     };
     let phase = updates.read(cx).phase().clone();
     let menu = cx.new(|cx| {
-        let menu = crate::context_menu::ContextMenu::new(window, cx);
+        let menu = crate::base::context_menu::ContextMenu::new(window, cx);
         match phase {
             Phase::Downloading { .. } | Phase::Preparing { .. } => {
                 menu.entry(tr("Cancel Update"), CancelUpdate)
@@ -1133,7 +1133,7 @@ mod tests {
     fn the_state_file_lives_next_to_the_settings() {
         assert_eq!(
             state_path_for(None, false, Some("/Users/me".into())),
-            Some(crate::settings::support_file("/Users/me", "updates.json"))
+            Some(settings::support_file("/Users/me", "updates.json"))
         );
         assert_eq!(
             state_path_for(Some("/tmp/u.json".into()), true, None),

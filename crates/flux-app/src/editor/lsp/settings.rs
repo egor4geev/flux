@@ -5,7 +5,7 @@
 //! ([`configs`]): a change of `settings` reaches a running server without a restart
 //! (`workspace/didChangeConfiguration`), anything else starts it again. "Configure…" in Settings →
 //! Language Servers and in the servers' popup opens `settings.json` in a tab at the server's key
-//! ([`configure`]); saving the file applies it ([`crate::settings_file`]).
+//! ([`configure`]); saving the file applies it ([`crate::base::settings_file`]).
 
 use std::path::Path;
 
@@ -13,7 +13,7 @@ use flux_lsp::config::{self, ServerConfig};
 use gpui::{Action, App, Context, Window};
 use serde_json::{Map, Value};
 
-use crate::settings;
+use crate::base::settings;
 use crate::workspace::Workspace;
 
 /// "Configure…" of a server from a notification about it: `settings.json` at its key.
@@ -25,7 +25,7 @@ pub struct ConfigureServer {
 
 pub fn init(cx: &mut App) {
     cx.on_action(|action: &ConfigureServer, cx| {
-        let Some(window) = crate::settings_file::workspace_window(cx) else {
+        let Some(window) = crate::base::settings_file::workspace_window(cx) else {
             return;
         };
         let name = action.name.clone();
@@ -57,7 +57,7 @@ pub fn init(cx: &mut App) {
 /// plugins' order; those the user turned off are left out.
 pub fn configs(cx: &App) -> Vec<ServerConfig> {
     let user = settings::lsp(cx);
-    crate::contributions::servers(cx)
+    crate::base::contributions::servers(cx)
         .into_iter()
         .filter_map(|config| match user.get(&config.name) {
             Some(own) => config::with_user_settings(config, own),
@@ -156,7 +156,7 @@ pub fn configure(
     cx: &mut Context<Workspace>,
 ) {
     let Some(path) = settings::file_path(cx) else {
-        return crate::settings_file::open(workspace, None, window, cx);
+        return crate::base::settings_file::open(workspace, None, window, cx);
     };
     let tab = workspace.editors(cx).into_iter().find(|editor| {
         editor
@@ -182,7 +182,7 @@ pub fn configure(
         None => std::fs::read_to_string(&path).unwrap_or_default(),
     };
     let place = find_key(&text, &["lsp", server]).or_else(|| find_key(&text, &["lsp"]));
-    crate::settings_file::open(workspace, place, window, cx);
+    crate::base::settings_file::open(workspace, place, window, cx);
 }
 
 /// Whether two paths name the same file (one may come through a symbolic link, `/tmp`).

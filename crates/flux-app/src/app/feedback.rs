@@ -15,10 +15,10 @@ use flux_plugin::registry::PluginSource;
 use gpui::{AnyElement, App, Entity, actions, div, prelude::*};
 
 use crate::app::log::Crash;
+use crate::base::links::open_url;
+use crate::base::theme::UiColors;
 use crate::i18n::{self, tr, trf};
-use crate::plugin_links::open_url;
 use crate::plugins::{PluginStatus, PluginStore};
-use crate::theme::UiColors;
 
 actions!(
     help,
@@ -195,7 +195,7 @@ fn mac_facts() -> &'static MacFacts {
 /// store. A window that is being updated can't be read: from inside one (a click in it) take
 /// [`system_info_with`], or defer.
 pub fn system_info(cx: &App) -> SystemInfo {
-    let plugins = crate::settings_file::workspace_window(cx)
+    let plugins = crate::base::settings_file::workspace_window(cx)
         .and_then(|window| window.read(cx).ok())
         .map(|workspace| workspace.plugins.clone());
     with_plugins(plugins.as_ref(), cx)

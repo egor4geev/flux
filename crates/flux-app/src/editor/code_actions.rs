@@ -38,17 +38,17 @@ use gpui::{
 };
 
 use crate::agents::actions;
+use crate::base::icons::{IconName, icon};
+use crate::base::motion;
+use crate::base::notification_center::NotificationGroup;
+use crate::base::notifications::Notification;
+use crate::base::popup;
+use crate::base::theme::{self, Theme};
+use crate::base::ui::{self, RADIUS_SM};
 use crate::editor::Editor;
 use crate::editor::diagnostics::{Diagnostic, Severity};
 use crate::editor::navigation::canonical;
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
-use crate::motion;
-use crate::notification_center::NotificationGroup;
-use crate::notifications::Notification;
-use crate::popup;
-use crate::theme::{self, Theme};
-use crate::ui::{self, RADIUS_SM};
 use crate::workspace::Workspace;
 
 actions!(
@@ -75,7 +75,7 @@ const PADDING: f32 = 5.;
 const DIVIDER_HEIGHT: f32 = 9.;
 
 pub fn init(cx: &mut App) {
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [KeyBinding::new(
             "alt-enter",
@@ -84,7 +84,7 @@ pub fn init(cx: &mut App) {
         )],
     );
     let popup = Some("ContextActions");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("down", SelectNext, popup),
@@ -384,7 +384,7 @@ fn show(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspa
         None
     };
     let mut claude_rows = Vec::new();
-    match crate::agent_registry::default_enabled_factory(cx) {
+    match crate::base::agent_registry::default_enabled_factory(cx) {
         Some(factory) => {
             let name = factory.descriptor().name.clone();
             if has_problems {
@@ -692,12 +692,12 @@ impl Render for ContextActions {
             let fade = fade(row.arrived);
             let (glyph, color) = match row.group {
                 Group::PreferredFix | Group::QuickFix => (IconName::Bulb, ui.error),
-                Group::Claude => match crate::agent_registry::default_enabled_factory(cx) {
+                Group::Claude => match crate::base::agent_registry::default_enabled_factory(cx) {
                     Some(factory) => {
                         let desc = factory.descriptor();
                         (
-                            crate::icons::agent_icon_name(&desc.icon),
-                            crate::icons::agent_brand_color(desc, ui),
+                            crate::base::icons::agent_icon_name(&desc.icon),
+                            crate::base::icons::agent_brand_color(desc, ui),
                         )
                     }
                     None => (IconName::Agents, ui.text_muted),
@@ -728,7 +728,7 @@ impl Render for ContextActions {
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.run(index, window, cx)
                     }))
-                    .child(crate::icons::glyph(
+                    .child(crate::base::icons::glyph(
                         glyph,
                         if enabled { color } else { ui.text_disabled },
                         14.,

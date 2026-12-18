@@ -21,14 +21,14 @@ use gpui::{
     SharedString, Subscription, Task, Window, div, prelude::*, px,
 };
 
-use crate::find_bar;
+use crate::base::find_bar;
+use crate::base::icons::{IconName, icon};
+use crate::base::input::{InputEvent, TextInput};
+use crate::base::motion;
+use crate::base::theme::{self, Theme};
+use crate::base::ui::{self, GAP};
 use crate::i18n::tr;
-use crate::icons::{IconName, icon};
-use crate::input::{InputEvent, TextInput};
-use crate::motion;
 use crate::terminal::view::TerminalView;
-use crate::theme::{self, Theme};
-use crate::ui::{self, GAP};
 
 /// Width limits of the query field: in a narrow split pane the buttons still fit.
 const INPUT_MIN_WIDTH: f32 = 120.;

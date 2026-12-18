@@ -47,8 +47,8 @@ use gpui::{Action, App, Context, Window, actions};
 use log::{Level, LevelFilter, Log, Metadata, Record};
 
 use crate::app::feedback::{self, SystemInfo};
+use crate::base::notifications::Notification;
 use crate::i18n::tr;
-use crate::notifications::Notification;
 use crate::workspace::Workspace;
 
 actions!(

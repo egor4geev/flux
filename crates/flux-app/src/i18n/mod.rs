@@ -22,8 +22,8 @@ use std::fmt::Display;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use crate::keymap::KeyOs;
-use crate::settings::LanguageChoice;
+use crate::base::keymap::KeyOs;
+use crate::base::settings::LanguageChoice;
 
 /// A language of the interface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
