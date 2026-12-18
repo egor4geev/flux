@@ -394,17 +394,14 @@ fn	102	flux-app/src/terminal/ui/group/implementations/terminal_group.rs	Terminal
 fn	168	flux-app/src/terminal/ui/panel/implementations/terminal_panel.rs	TerminalPanel::render_header
 fn	116	flux-app/src/terminal/ui/panel/implementations/terminal_panel.rs	TerminalPanel::render_tab
 fn	170	flux-app/src/terminal/ui/search/implementations/search_bar.rs	render_bar
-fn	118	flux-app/src/welcome/ui/appearance.rs	theme_card
-fn	125	flux-app/src/welcome/ui/claude.rs	<ClaudeStep as Render>::render
-fn	341	flux-app/src/welcome/ui/claude.rs	ClaudeStep::render_agent_card
-fn	105	flux-app/src/welcome/ui/finish.rs	render
-file	1289	flux-app/src/welcome/ui/guide.rs
-fn	140	flux-app/src/welcome/ui/guide.rs	<WelcomeGuide as Render>::render
-fn	127	flux-app/src/welcome/ui/languages.rs	LanguagesStep::render_tile
-file	1168	flux-app/src/welcome/ui/scenes.rs
-file	1088	flux-app/src/welcome/ui/scenes_vcs.rs
-fn	239	flux-app/src/welcome/ui/scenes_vcs.rs	chat_island
-fn	134	flux-app/src/welcome/ui/scenes_vcs.rs	commit_window
+fn	118	flux-app/src/welcome/ui/appearance/implementations/theme_cards.rs	theme_card
+fn	125	flux-app/src/welcome/ui/claude/implementations/claude_step.rs	<ClaudeStep as Render>::render
+fn	341	flux-app/src/welcome/ui/claude/implementations/claude_step.rs	ClaudeStep::render_agent_card
+fn	105	flux-app/src/welcome/ui/finish/implementations/slide.rs	render
+fn	140	flux-app/src/welcome/ui/guide/implementations/welcome_guide.rs	<WelcomeGuide as Render>::render
+fn	127	flux-app/src/welcome/ui/languages/implementations/languages_step.rs	LanguagesStep::render_tile
+fn	239	flux-app/src/welcome/ui/scenes_vcs/implementations/claude_show.rs	chat_island
+fn	134	flux-app/src/welcome/ui/scenes_vcs/implementations/commit_window.rs	commit_window
 fn	163	flux-app/src/workspace.rs	Workspace::new
 fn	116	flux-app/src/workspace/chat_tabs.rs	Workspace::render_claude_tab
 fn	156	flux-app/src/workspace/chrome.rs	Workspace::render_status_bar

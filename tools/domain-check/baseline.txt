@@ -16,16 +16,6 @@ layout	flux-app/src/app/services/updates.rs
 layout	flux-app/src/app/ui/memory_settings.rs
 layout	flux-app/src/app/ui/update_notes.rs
 layout	flux-app/src/app/ui/update_settings.rs
-layout	flux-app/src/welcome/ui/appearance.rs
-layout	flux-app/src/welcome/ui/claude.rs
-layout	flux-app/src/welcome/ui/finish.rs
-layout	flux-app/src/welcome/ui/guide.rs
-layout	flux-app/src/welcome/ui/languages.rs
-layout	flux-app/src/welcome/ui/scenes.rs
-layout	flux-app/src/welcome/ui/scenes_vcs.rs
-layout	flux-app/src/welcome/ui/shortcuts.rs
-layout	flux-app/src/welcome/ui/tour.rs
-layout	flux-app/src/welcome/ui/whats_new.rs
 layout	flux-app/src/workspace.rs
 layout	flux-app/src/workspace/actions.rs
 layout	flux-app/src/workspace/bottom_island.rs
