@@ -20,81 +20,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use gpui::{Bounds, Pixels, WindowBounds, point, px, size};
 use serde_json::{Map, Value, json};
 
+pub(crate) use crate::project::api::{
+    LeftIsland, OpenProjects, ProjectState, RightIsland, SavedPluginTab, SavedTab, SavedWindow,
+};
+
 /// How many projects are remembered: those saved longest ago are forgotten first (the open ones
 /// never).
 const MAX_PROJECTS: usize = 50;
-
-/// A project's window as it was left.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct ProjectState {
-    /// The documents open in tabs, in order (files only: diffs, terminals and chats aren't here).
-    pub tabs: Vec<SavedTab>,
-    /// The active one among `tabs`.
-    pub active: Option<usize>,
-    pub left: LeftIsland,
-    /// The plugin's window of [`LeftIsland::Plugin`].
-    pub left_plugin: Option<SavedWindow>,
-    /// The tabs of plugins' windows with tabs (API 0.5): the plugin fills them again as they come
-    /// into sight.
-    pub plugin_tabs: Vec<SavedPluginTab>,
-    /// The terminal panel was shown.
-    pub terminal: bool,
-    /// The tool window in the island on the right.
-    pub right: Option<RightIsland>,
-    /// The window's frame.
-    pub bounds: Option<SavedBounds>,
-}
-
-/// A document's tab.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SavedTab {
-    pub path: PathBuf,
-    /// The caret: a zero-based line and a column in characters.
-    pub line: usize,
-    pub column: usize,
-    /// The first visible line (fractional: a line scrolled partly off the top).
-    pub scroll: f32,
-}
-
-/// A tab of a plugin's window with tabs (API 0.5).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SavedPluginTab {
-    /// The plugin's id and the tab's window, `<window>/<key>`.
-    pub window: SavedWindow,
-    /// As the plugin last titled it: the tab shows it until the plugin fills it.
-    pub title: String,
-    /// Its place among the saved tabs (the documents' and these).
-    pub index: usize,
-    /// It was the active tab.
-    pub active: bool,
-}
-
-/// A plugin's window: the plugin's id and the window's.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SavedWindow {
-    pub plugin: String,
-    pub window: String,
-}
-
-/// What the left island shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum LeftIsland {
-    #[default]
-    Tree,
-    Commit,
-    /// The Claude console (part «Пульт Claude»).
-    Claude,
-    /// A plugin's window (`location = "left"`, API 0.5): [`ProjectState::left_plugin`].
-    Plugin,
-    Hidden,
-}
-
-/// The tool window of the island on the right (plugins' windows aren't remembered). Claude's
-/// window was here until the console took the left island: an old `"claude"` loads as none.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RightIsland {
-    Notifications,
-}
 
 /// A window's frame: in screen coordinates, and how it is shown.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -147,16 +79,6 @@ impl SavedBounds {
             WindowMode::Fullscreen => WindowBounds::Fullscreen(frame),
         }
     }
-}
-
-/// The project windows that are open (while Flux runs) or were open when it quit: a launch without
-/// a project opens them again.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct OpenProjects {
-    /// Front to back.
-    pub roots: Vec<PathBuf>,
-    /// The window in front, which takes the keyboard.
-    pub active: Option<PathBuf>,
 }
 
 /// How the project's window was left; `None` — never saved (or forgotten).

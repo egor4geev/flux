@@ -38,6 +38,7 @@ use crate::base::input_dialog::InputDialog;
 use crate::base::picker::{self, Picker, PickerDelegate, highlighted_text};
 use crate::base::theme::{self, Theme};
 use crate::i18n::{tr, trf, trn};
+pub(crate) use crate::project::api::{SavedChat, Tabs};
 use crate::project::state::SavedTab;
 use crate::workspace::Workspace;
 
@@ -75,26 +76,6 @@ pub fn workspace_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
     .on_action(cx.listener(|workspace, _: &ClearContext, window, cx| {
         workspace.close_context_tabs(window, cx)
     }))
-}
-
-/// The tabs a context keeps.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Tabs {
-    /// Documents and pictures, in order.
-    pub files: Vec<SavedTab>,
-    /// The active one among `files`.
-    pub active: Option<usize>,
-    /// Claude's chats in the editor's tabs.
-    pub chats: Vec<SavedChat>,
-    /// The session of the chat that was the active tab.
-    pub active_chat: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct SavedChat {
-    /// The session's id: its transcript resumes it.
-    pub session: String,
-    pub title: String,
 }
 
 /// A saved context of a project.
