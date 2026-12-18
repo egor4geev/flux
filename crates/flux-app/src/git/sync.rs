@@ -254,7 +254,7 @@ fn report_update(
 /// The Conflicts dialog, after an operation stopped on conflicts.
 fn show_conflicts(this: &WeakEntity<Workspace>, cx: &mut AsyncWindowContext) {
     this.update_in(cx, |workspace, window, cx| {
-        crate::conflicts_dialog::show_conflicts(workspace, window, cx)
+        crate::git::conflicts_dialog::show_conflicts(workspace, window, cx)
     })
     .ok();
 }
@@ -1148,7 +1148,7 @@ pub fn workspace_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
         update_branch(this, action, window, cx)
     }))
     .on_action(cx.listener(|this, action: &git::PushBranch, window, cx| {
-        crate::push_dialog::open_for_branch(this, action.repo, action.name.clone(), window, cx)
+        crate::git::push_dialog::open_for_branch(this, action.repo, action.name.clone(), window, cx)
     }))
 }
 

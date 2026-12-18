@@ -187,7 +187,7 @@ fn palette_picture(ui: UiColors, cx: &App) -> Div {
     let commands: [(Box<dyn Action>, &str); 3] = [
         (Box::new(crate::git::Commit), "Commit"),
         (
-            Box::new(crate::commit_panel::CommitAndPush),
+            Box::new(crate::git::commit_panel::CommitAndPush),
             "Commit And Push",
         ),
         (

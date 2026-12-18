@@ -19,8 +19,8 @@ use gpui::{
 
 use crate::context_menu::ContextMenu;
 use crate::dialog::Dialog;
+use crate::git::log::LogSelection;
 use crate::git::{self, GitStore};
-use crate::git_log::LogSelection;
 use crate::i18n::{tr, trf, trn};
 use crate::input_dialog::InputDialog;
 use crate::notifications::Notification;
@@ -247,7 +247,7 @@ pub fn workspace_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
     let root = root
         .on_action(
             cx.listener(|this, action: &git::CheckoutCommit, window, cx| {
-                crate::branch_dialogs::checkout_detached(
+                crate::git::branch_dialogs::checkout_detached(
                     this,
                     action.repo,
                     action.oid.clone(),
@@ -487,7 +487,7 @@ fn report_applied(
         }
     };
     if applied.outcome == Outcome::Conflicts {
-        crate::conflicts_dialog::show_conflicts(workspace, window, cx);
+        crate::git::conflicts_dialog::show_conflicts(workspace, window, cx);
         let title = if revert {
             tr("Revert stopped on conflicts")
         } else {

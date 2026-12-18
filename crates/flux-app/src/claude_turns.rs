@@ -414,7 +414,7 @@ impl ClaudeChat {
             }
             let jobs = restore_jobs(&files);
             let errors = cx
-                .background_spawn(async move { crate::commit_panel::restore_originals(&jobs) })
+                .background_spawn(async move { crate::git::commit_panel::restore_originals(&jobs) })
                 .await;
             chat.update(cx, |chat, cx| {
                 let paths: Vec<PathBuf> = files.iter().map(|file| file.path.clone()).collect();
@@ -463,7 +463,7 @@ pub(crate) fn changed_since(file: &FileRestore) -> bool {
     }
 }
 
-/// What [`crate::commit_panel::restore_originals`] writes back: each file's text before Claude;
+/// What [`crate::git::commit_panel::restore_originals`] writes back: each file's text before Claude;
 /// `None` — Claude created it (to the Trash).
 pub(crate) fn restore_jobs(files: &[FileRestore]) -> Vec<(PathBuf, Option<Arc<str>>)> {
     files

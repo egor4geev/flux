@@ -1450,7 +1450,7 @@ impl ClaudeHub {
                 .clone()
                 .or_else(|| std::fs::read_to_string(&file.path).ok())
                 .unwrap_or_default();
-            diff.push_str(&crate::commit_panel::unified_diff(
+            diff.push_str(&crate::git::commit_panel::unified_diff(
                 &relative(&file.path, cwd),
                 file.before.as_deref().unwrap_or(""),
                 &after,
@@ -1516,7 +1516,7 @@ impl ClaudeHub {
         let paths: Vec<PathBuf> = files.into_iter().map(|file| file.path).collect();
         cx.spawn(async move |_, cx| {
             let errors = cx
-                .background_spawn(async move { crate::commit_panel::restore_originals(&jobs) })
+                .background_spawn(async move { crate::git::commit_panel::restore_originals(&jobs) })
                 .await;
             session
                 .update(cx, |session, cx| session.files_restored(paths, cx))
@@ -1775,7 +1775,7 @@ pub(crate) fn remote_request(pending: &Pending, cwd: &Path, agent_name: &str) ->
                     Some(relative(&proposal.path, cwd)),
                     proposal.proposed.as_ref().ok().map(|proposed| {
                         short_diff(
-                            &crate::commit_panel::unified_diff(
+                            &crate::git::commit_panel::unified_diff(
                                 &relative(&proposal.path, cwd),
                                 proposal.original.as_deref().unwrap_or(""),
                                 proposed,

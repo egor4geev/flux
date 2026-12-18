@@ -43,7 +43,7 @@ use gpui::{
 use crate::dialog::Dialog;
 use crate::diff_view::Decorations;
 use crate::editor::{self, Editor, EditorEvent};
-use crate::git::GitStore;
+use crate::git::{GitStore, conflicts_dialog};
 use crate::i18n::{tr, trf, trn};
 use crate::icons::{IconName, icon};
 use crate::motion;
@@ -1389,7 +1389,7 @@ impl MergeView {
             return;
         }
         let repo = self.repo;
-        let last = crate::conflicts_dialog::remaining_after(&self.git, repo, &[relative], cx) == 0;
+        let last = conflicts_dialog::remaining_after(&self.git, repo, &[relative], cx) == 0;
         self.finishing = true;
         let task = self.git.update(cx, |git, cx| resolve(git, repo, cx));
         let git = self.git.clone();
@@ -1400,9 +1400,9 @@ impl MergeView {
                 match result {
                     Ok(()) => {
                         this.modified = false;
-                        let back = crate::conflicts_dialog::opened_from_dialog(&this.key, cx);
+                        let back = conflicts_dialog::opened_from_dialog(&this.key, cx);
                         if last {
-                            crate::conflicts_dialog::notify_resolved(&git, repo, cx);
+                            conflicts_dialog::notify_resolved(&git, repo, cx);
                         } else if back {
                             // Opened from the Conflicts dialog: back to it, for the next file.
                             window.dispatch_action(Box::new(crate::git::ResolveConflicts), cx);

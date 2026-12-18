@@ -28,11 +28,11 @@ use gpui::{
 };
 
 use crate::diff_view::DiffSide;
+use crate::git::log::selected_bg;
+use crate::git::log_actions::OpenCommitFile;
 use crate::git::{self, GitStore};
-use crate::git_log::selected_bg;
 use crate::i18n::{tr, trf, trn};
 use crate::icons::{self, IconName, file_icon, folder_icon, icon};
-use crate::log_actions::OpenCommitFile;
 use crate::motion::{self, Appear, Disclosure};
 use crate::theme::{self, Theme, UiColors};
 use crate::ui::{self, RADIUS_SM};
@@ -605,7 +605,7 @@ fn file_name(path: &str) -> &str {
 
 /// "2026-10-09 14:32" in the local time zone.
 pub(crate) fn format_time(seconds: i64) -> String {
-    let local = seconds + crate::git_log::local_offset(seconds);
+    let local = seconds + crate::git::log::local_offset(seconds);
     let days = local.div_euclid(86_400);
     let secs = local.rem_euclid(86_400);
     let (year, month, day) = civil_from_days(days);

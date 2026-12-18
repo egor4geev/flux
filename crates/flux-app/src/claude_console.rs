@@ -37,7 +37,7 @@ use crate::claude_history;
 use crate::claude_session::ClaudeSession;
 use crate::claude_status::{self, GlanceState, Tone};
 use crate::context_menu::ContextMenu;
-use crate::git_log::local_offset;
+use crate::git::log::local_offset;
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};
 use crate::input::{InputEvent, TextInput};

@@ -36,16 +36,16 @@ use gpui::{
     UniformListScrollHandle, Window, actions, div, point, prelude::*, px, uniform_list,
 };
 
-use crate::commit_details::CommitDetailsView;
 use crate::context_menu::ContextMenu;
 use crate::diff_view::DiffSide;
+use crate::git::commit_details::CommitDetailsView;
+use crate::git::graph::{self, GraphLayout};
+use crate::git::push_dialog::now_seconds;
 use crate::git::{self, GitStore};
-use crate::git_graph::{self, GraphLayout};
 use crate::i18n::{tr, trf};
 use crate::icons::{self, IconName, icon};
 use crate::input::{InputEvent, TextInput};
 use crate::motion::{self, Disclosure, TransitionExt, unfold_style};
-use crate::push_dialog::now_seconds;
 use crate::theme::{self, Theme, UiColors};
 use crate::ui::{self, RADIUS_SM};
 
@@ -1146,7 +1146,7 @@ impl GitLogView {
         let git = self.git.clone();
         let menu = cx.new(|cx| {
             let menu = ContextMenu::new(window, cx);
-            crate::log_actions::commit_menu(menu, &selection, git.read(cx))
+            crate::git::log_actions::commit_menu(menu, &selection, git.read(cx))
         });
         self.show_menu(menu, position, window, cx);
     }
@@ -1611,7 +1611,7 @@ impl GitLogView {
         let graph_cell = graph
             .then(|| self.graph.row(index))
             .flatten()
-            .map(|row| git_graph::render_cell(row, ROW_HEIGHT, head, &ui));
+            .map(|row| graph::render_cell(row, ROW_HEIGHT, head, &ui));
         let revision = self.revisions.get(index);
         let renamed = revision
             .filter(|revision| {

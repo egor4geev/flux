@@ -13,7 +13,7 @@
 //! - The message (the code font, history of recent messages), Amend (the last commit's message comes
 //!   into an empty field), "Commit" (⌘↵) and "Commit and Push…" (⌥⇧⌘K: the push dialog after).
 //!
-//! - Two tabs, as in JetBrains IDEs: "Commit" and "Stash" (the stashes — [`crate::stash_panel`]);
+//! - Two tabs, as in JetBrains IDEs: "Commit" and "Stash" (the stashes — [`crate::git::stash_panel`]);
 //!   each has its toolbar under the tabs.
 //! - "Merge Conflicts" first in a repository with conflicted files: no checkboxes (they can't be
 //!   committed until resolved), "Resolve" opens the Conflicts dialog, ↵ the merge tool; a banner
@@ -69,6 +69,7 @@ use crate::claude::{self, ClaudeStore, ClaudeStoreEvent};
 use crate::context_menu::ContextMenu;
 use crate::dialog::Dialog;
 use crate::editor::{self, Editor};
+use crate::git::stash_panel::{StashPanel, StashPanelEvent, StashSelected};
 use crate::git::{self, Change, CheckState, GitEvent, GitStore};
 use crate::i18n::{tr, trf, trn};
 use crate::icons::{self, IconName, file_icon, folder_icon, icon};
@@ -76,7 +77,6 @@ use crate::motion::{self, Appear, Disclosure, TransitionExt, unfold_style};
 use crate::notification_center::NotificationGroup;
 use crate::notifications::Notification;
 use crate::rename::difference;
-use crate::stash_panel::{StashPanel, StashPanelEvent, StashSelected};
 use crate::theme::{self, Theme, UiColors};
 use crate::ui::{self, RADIUS_MD, RADIUS_SM};
 

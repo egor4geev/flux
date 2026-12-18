@@ -1,6 +1,6 @@
 //! The Git window: an island under the editor in place of the terminals (⌘9 shows and hides it, as
 //! the Git tool window of JetBrains IDEs), with tabs — the Log and the histories of files and lines
-//! (`git_log`). A tab can be dragged onto the editor's tab strip (or moved there from its menu) and
+//! (`git::log`). A tab can be dragged onto the editor's tab strip (or moved there from its menu) and
 //! back. The island's height is shared with the terminal panel (`ui::BottomIslandHeight`).
 
 use std::path::Path;
@@ -14,7 +14,7 @@ use gpui::{
 
 use crate::context_menu::ContextMenu;
 use crate::git::GitStore;
-use crate::git_log::{GitLogView, LogScope, relative_in_repo};
+use crate::git::log::{GitLogView, LogScope, relative_in_repo};
 use crate::i18n::tr;
 use crate::icons::{IconName, icon};
 use crate::motion;

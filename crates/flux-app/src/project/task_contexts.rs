@@ -343,7 +343,10 @@ impl ContextList {
                     .unwrap_or_else(|| plugin.clone()),
             );
         }
-        parts.push(crate::git_log::format_time(self.now, saved.saved_at as i64));
+        parts.push(crate::git::log::format_time(
+            self.now,
+            saved.saved_at as i64,
+        ));
         parts.join(" · ")
     }
 }

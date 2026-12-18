@@ -609,7 +609,7 @@ fn checked_out(
         }
     }
     if let Some((Outcome::Conflicts, oid)) = unstash {
-        crate::conflicts_dialog::show_conflicts(workspace, window, cx);
+        crate::git::conflicts_dialog::show_conflicts(workspace, window, cx);
         let title = titled(
             workspace.git().read(cx),
             repo,
@@ -797,7 +797,7 @@ fn report_integration(
         }
     };
     if outcome == Outcome::Conflicts {
-        crate::conflicts_dialog::show_conflicts(workspace, window, cx);
+        crate::git::conflicts_dialog::show_conflicts(workspace, window, cx);
         let (title, body, abort) = match &kind {
             Integration::Rebase { branch, onto } => (
                 trf(

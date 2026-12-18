@@ -8,7 +8,7 @@
 //!
 //! The popup only shows and dispatches: a submenu item or an action row closes the popup, gives
 //! focus back to where it was and dispatches its action there; the flows (`branch_dialogs`,
-//! `git_sync`, `compare_dialog`) do the work. Typing filters everything (fuzzy, as the palette);
+//! `git::sync`, `compare_dialog`) do the work. Typing filters everything (fuzzy, as the palette);
 //! Space stars the selected branch (branch names have no spaces); a double click checks it out.
 
 use std::cell::Cell;
@@ -1323,7 +1323,7 @@ impl BranchesPopup {
             .current_branch(repo)
             .unwrap_or_else(|| "HEAD".to_string());
         self.run(
-            Box::new(crate::branch_dialogs::NewBranchNamed { repo, start, name }),
+            Box::new(crate::git::branch_dialogs::NewBranchNamed { repo, start, name }),
             window,
             cx,
         );

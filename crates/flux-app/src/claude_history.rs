@@ -32,7 +32,7 @@ use serde_json::{Value, json};
 
 use crate::claude::{self, ClaudeStore};
 use crate::dialog::Dialog;
-use crate::git_log::local_offset;
+use crate::git::log::local_offset;
 use crate::i18n::{tr, trf, trn};
 use crate::icons::{IconName, icon};
 use crate::picker::{self, Picker, PickerDelegate, highlighted_text};

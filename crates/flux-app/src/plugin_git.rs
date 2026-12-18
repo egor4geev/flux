@@ -5,7 +5,7 @@
 //! withdrawn when unedited, as `MERGE_MSG`), and a message generated with Claude starts with its
 //! prefix. Permissions are checked by `flux-plugin`. The quiet new branch and checkout (API 0.6,
 //! the bot's part 3 — a task's action run from the phone) are the same flows asking nothing:
-//! changes in the way end them with why ([`crate::branch_dialogs::Done`]), and nothing changes.
+//! changes in the way end them with why ([`crate::git::branch_dialogs::Done`]), and nothing changes.
 //!
 //! The repository is the one whose work tree holds `root` (a path of `git.repositories`); the
 //! branches are read anew for every call (the store reads its own lazily, for the popup).
@@ -20,7 +20,7 @@ use flux_plugin::runtime::WindowReply;
 use futures::channel::oneshot;
 use gpui::{AppContext as _, Context, Window};
 
-use crate::branch_dialogs::{self, Done};
+use crate::git::branch_dialogs::{self, Done};
 use crate::plugins::resolve;
 use crate::workspace::Workspace;
 

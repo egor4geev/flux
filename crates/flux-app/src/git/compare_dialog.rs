@@ -18,10 +18,10 @@ use gpui::{
 };
 
 use crate::diff_view::DiffSide;
+use crate::git::push_dialog::{age, note, now_seconds};
 use crate::git::{self, GitStore};
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, file_icon, icon};
-use crate::push_dialog::{age, note, now_seconds};
 use crate::theme::{self, Theme, UiColors};
 use crate::ui::{self, RADIUS_SM};
 use crate::workspace::Workspace;

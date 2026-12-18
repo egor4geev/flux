@@ -5406,7 +5406,7 @@ fn time_label(at: SystemTime) -> String {
         time.duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_secs() as i64)
     };
-    let local = |seconds: i64| seconds + crate::git_log::local_offset(seconds);
+    let local = |seconds: i64| seconds + crate::git::log::local_offset(seconds);
     clock_label(local(seconds(at)), local(seconds(SystemTime::now())))
 }
 

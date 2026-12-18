@@ -31,10 +31,10 @@ use gpui::{
     Window, actions, div, prelude::*, px, uniform_list,
 };
 
-use crate::commit_panel::{row_id, selection};
 use crate::context_menu::ContextMenu;
 use crate::dialog::Dialog;
 use crate::diff_view::DiffSide;
+use crate::git::commit_panel::{row_id, selection};
 use crate::git::{self, GitStore};
 use crate::i18n::{tr, trf, trn};
 use crate::icons::{self, IconName, file_icon, icon};

@@ -58,13 +58,13 @@ impl UpdatesSettingsPage {
         let (line, color, buttons) = self.status_line(updates, ui, cx);
         let checked = match updates.last_check() {
             Some(time) => {
-                let now = crate::push_dialog::now_seconds();
+                let now = crate::git::push_dialog::now_seconds();
                 if now - (time as i64) < 60 {
                     tr("Last checked just now").to_string()
                 } else {
                     trf(
                         "Last checked {0} ago",
-                        &[&crate::push_dialog::age(now, time as i64)],
+                        &[&crate::git::push_dialog::age(now, time as i64)],
                     )
                 }
             }

@@ -31,13 +31,6 @@ fn	122	crates/flux-app/src/app/update_settings.rs	<UpdatesSettingsPage as Render
 file	1168	crates/flux-app/src/app/updates.rs
 file	1242	crates/flux-app/src/blame.rs
 fn	129	crates/flux-app/src/blame.rs	panel
-file	1936	crates/flux-app/src/branch_dialogs.rs
-fn	154	crates/flux-app/src/branch_dialogs.rs	<NewBranchDialog as Render>::render
-file	2329	crates/flux-app/src/branches_popup.rs
-fn	101	crates/flux-app/src/branches_popup.rs	<BranchesPopup as Render>::render
-fn	191	crates/flux-app/src/branches_popup.rs	BranchesPopup::render_row
-fn	121	crates/flux-app/src/branches_popup.rs	branch_chip
-fn	157	crates/flux-app/src/branches_popup.rs	submenu_items
 file	2577	crates/flux-app/src/claude.rs
 fn	130	crates/flux-app/src/claude.rs	ClaudeStore::on_session_event
 fn	111	crates/flux-app/src/claude_agent_view.rs	render_header
@@ -98,20 +91,8 @@ fn	200	crates/flux-app/src/claude_transcript.rs	tool_summary
 file	1318	crates/flux-app/src/code_actions.rs
 fn	154	crates/flux-app/src/code_actions.rs	<ContextActions as Render>::render
 fn	123	crates/flux-app/src/code_actions.rs	show
-file	1182	crates/flux-app/src/commit_details.rs
-fn	153	crates/flux-app/src/commit_details.rs	CommitDetailsView::render_info
-file	4680	crates/flux-app/src/commit_panel.rs
-fn	117	crates/flux-app/src/commit_panel.rs	CommitPanel::commit
-fn	148	crates/flux-app/src/commit_panel.rs	CommitPanel::generate_message
-fn	142	crates/flux-app/src/commit_panel.rs	CommitPanel::render_banners
-fn	129	crates/flux-app/src/commit_panel.rs	CommitPanel::render_commit_tab
-fn	167	crates/flux-app/src/commit_panel.rs	CommitPanel::render_row
-fn	104	crates/flux-app/src/commit_panel.rs	CommitPanel::rollback_claude
-file	1049	crates/flux-app/src/compare_dialog.rs
 file	2281	crates/flux-app/src/completion.rs
 fn	111	crates/flux-app/src/completion.rs	accept
-file	1296	crates/flux-app/src/conflicts_dialog.rs
-fn	162	crates/flux-app/src/conflicts_dialog.rs	<ConflictsDialog as Render>::render
 file	1254	crates/flux-app/src/context_menu.rs
 fn	155	crates/flux-app/src/context_menu.rs	<ContextMenu as Render>::render
 file	1129	crates/flux-app/src/dialog.rs
@@ -213,25 +194,55 @@ fn	149	crates/flux-app/src/frame/settings_view.rs	SettingsView::render_notificat
 fn	176	crates/flux-app/src/frame/settings_view.rs	SettingsView::render_server
 fn	151	crates/flux-app/src/frame/settings_view.rs	SettingsView::render_sidebar
 fn	124	crates/flux-app/src/frame/settings_view.rs	SettingsView::render_system
-file	2708	crates/flux-app/src/git.rs
+file	1936	crates/flux-app/src/git/branch_dialogs.rs
+fn	154	crates/flux-app/src/git/branch_dialogs.rs	<NewBranchDialog as Render>::render
+file	2329	crates/flux-app/src/git/branches_popup.rs
+fn	101	crates/flux-app/src/git/branches_popup.rs	<BranchesPopup as Render>::render
+fn	191	crates/flux-app/src/git/branches_popup.rs	BranchesPopup::render_row
+fn	121	crates/flux-app/src/git/branches_popup.rs	branch_chip
+fn	157	crates/flux-app/src/git/branches_popup.rs	submenu_items
+file	1182	crates/flux-app/src/git/commit_details.rs
+fn	153	crates/flux-app/src/git/commit_details.rs	CommitDetailsView::render_info
+file	4680	crates/flux-app/src/git/commit_panel.rs
+fn	117	crates/flux-app/src/git/commit_panel.rs	CommitPanel::commit
+fn	148	crates/flux-app/src/git/commit_panel.rs	CommitPanel::generate_message
+fn	142	crates/flux-app/src/git/commit_panel.rs	CommitPanel::render_banners
+fn	129	crates/flux-app/src/git/commit_panel.rs	CommitPanel::render_commit_tab
+fn	167	crates/flux-app/src/git/commit_panel.rs	CommitPanel::render_row
+fn	104	crates/flux-app/src/git/commit_panel.rs	CommitPanel::rollback_claude
+file	1049	crates/flux-app/src/git/compare_dialog.rs
+file	1296	crates/flux-app/src/git/conflicts_dialog.rs
+fn	162	crates/flux-app/src/git/conflicts_dialog.rs	<ConflictsDialog as Render>::render
+file	2134	crates/flux-app/src/git/log.rs
+fn	105	crates/flux-app/src/git/log.rs	<GitLogView as Render>::render
+fn	135	crates/flux-app/src/git/log.rs	GitLogView::render_branches
+fn	178	crates/flux-app/src/git/log.rs	GitLogView::render_filter_bar
+fn	126	crates/flux-app/src/git/log.rs	GitLogView::render_row
+fn	108	crates/flux-app/src/git/log_actions.rs	<ResetDialog as Render>::render
+fn	149	crates/flux-app/src/git/log_actions.rs	commit_menu
+file	1245	crates/flux-app/src/git/push_dialog.rs
+fn	123	crates/flux-app/src/git/push_dialog.rs	<PushDialog as Render>::render
+fn	170	crates/flux-app/src/git/push_dialog.rs	PushDialog::render_repo
+file	1923	crates/flux-app/src/git/rebase_dialog.rs
+fn	142	crates/flux-app/src/git/rebase_dialog.rs	<RebaseDialog as Render>::render
+fn	121	crates/flux-app/src/git/rebase_dialog.rs	RebaseDialog::render_row
+file	2228	crates/flux-app/src/git/stash_panel.rs
+fn	133	crates/flux-app/src/git/stash_panel.rs	<StashDialog as Render>::render
+fn	111	crates/flux-app/src/git/stash_panel.rs	<StashPanel as Render>::render
+fn	130	crates/flux-app/src/git/stash_panel.rs	StashPanel::render_row
+file	2708	crates/flux-app/src/git/store.rs
+file	1259	crates/flux-app/src/git/sync.rs
+fn	103	crates/flux-app/src/git/sync.rs	<PullDialog as Render>::render
+fn	106	crates/flux-app/src/git/sync.rs	<UpdateDialog as Render>::render
+fn	117	crates/flux-app/src/git/vcs_menu.rs	open
+fn	102	crates/flux-app/src/git/window.rs	GitWindow::render_tab
 file	1065	crates/flux-app/src/git_gutter.rs
 fn	130	crates/flux-app/src/git_gutter.rs	panel
-file	2134	crates/flux-app/src/git_log.rs
-fn	105	crates/flux-app/src/git_log.rs	<GitLogView as Render>::render
-fn	135	crates/flux-app/src/git_log.rs	GitLogView::render_branches
-fn	178	crates/flux-app/src/git_log.rs	GitLogView::render_filter_bar
-fn	126	crates/flux-app/src/git_log.rs	GitLogView::render_row
-file	1259	crates/flux-app/src/git_sync.rs
-fn	103	crates/flux-app/src/git_sync.rs	<PullDialog as Render>::render
-fn	106	crates/flux-app/src/git_sync.rs	<UpdateDialog as Render>::render
-fn	102	crates/flux-app/src/git_window.rs	GitWindow::render_tab
 file	1148	crates/flux-app/src/hover.rs
 file	1263	crates/flux-app/src/icon_themes.rs
 fn	110	crates/flux-app/src/input.rs	<InputElement as Element>::prepaint
 fn	133	crates/flux-app/src/input.rs	<TextInput as Render>::render
 fn	104	crates/flux-app/src/input_dialog.rs	<InputDialog as Render>::render
-fn	108	crates/flux-app/src/log_actions.rs	<ResetDialog as Render>::render
-fn	149	crates/flux-app/src/log_actions.rs	commit_menu
 file	2716	crates/flux-app/src/lsp.rs
 fn	112	crates/flux-app/src/lsp.rs	LspStore::server_event
 fn	148	crates/flux-app/src/lsp.rs	status_line
@@ -310,12 +321,6 @@ fn	107	crates/flux-app/src/project/file_tree.rs	FileTreePanel::secondary_click
 file	2014	crates/flux-app/src/prompt_input.rs
 fn	108	crates/flux-app/src/prompt_input.rs	<PromptElement as Element>::prepaint
 fn	117	crates/flux-app/src/prompt_input.rs	<PromptInput as Render>::render
-file	1245	crates/flux-app/src/push_dialog.rs
-fn	123	crates/flux-app/src/push_dialog.rs	<PushDialog as Render>::render
-fn	170	crates/flux-app/src/push_dialog.rs	PushDialog::render_repo
-file	1923	crates/flux-app/src/rebase_dialog.rs
-fn	142	crates/flux-app/src/rebase_dialog.rs	<RebaseDialog as Render>::render
-fn	121	crates/flux-app/src/rebase_dialog.rs	RebaseDialog::render_row
 file	1394	crates/flux-app/src/region_guard.rs
 fn	245	crates/flux-app/src/region_status.rs	<RegionPopover as Render>::render
 file	2332	crates/flux-app/src/scrollbar.rs
@@ -328,10 +333,6 @@ fn	154	crates/flux-app/src/search/quick_switch.rs	<QuickSwitch as Render>::rende
 file	2129	crates/flux-app/src/settings.rs
 fn	120	crates/flux-app/src/settings.rs	parse_value
 fn	104	crates/flux-app/src/settings.rs	tests::settings_round_trip_through_the_file
-file	2228	crates/flux-app/src/stash_panel.rs
-fn	133	crates/flux-app/src/stash_panel.rs	<StashDialog as Render>::render
-fn	111	crates/flux-app/src/stash_panel.rs	<StashPanel as Render>::render
-fn	130	crates/flux-app/src/stash_panel.rs	StashPanel::render_row
 fn	155	crates/flux-app/src/terminal/element.rs	<TerminalElement as Element>::prepaint
 fn	102	crates/flux-app/src/terminal/group.rs	TerminalGroup::render_pane
 file	1078	crates/flux-app/src/terminal/panel.rs
@@ -341,7 +342,6 @@ fn	170	crates/flux-app/src/terminal/search.rs	render_bar
 file	1218	crates/flux-app/src/terminal/view.rs
 file	1144	crates/flux-app/src/theme.rs
 file	1369	crates/flux-app/src/ui.rs
-fn	117	crates/flux-app/src/vcs_menu.rs	open
 fn	118	crates/flux-app/src/welcome/appearance.rs	theme_card
 fn	125	crates/flux-app/src/welcome/claude.rs	<ClaudeStep as Render>::render
 fn	341	crates/flux-app/src/welcome/claude.rs	ClaudeStep::render_agent_card

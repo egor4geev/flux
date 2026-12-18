@@ -8,8 +8,8 @@
 use flux_git::RepoState;
 use gpui::{Context, Div, InteractiveElement, Window, actions};
 
-use crate::commit_panel::confirm_rollback;
 use crate::context_menu::{self, ContextMenu};
+use crate::git::commit_panel::confirm_rollback;
 use crate::git::{self, GitEvent};
 use crate::i18n::tr;
 use crate::workspace::Workspace;

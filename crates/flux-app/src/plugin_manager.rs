@@ -2517,7 +2517,7 @@ fn clock(time: SystemTime) -> String {
     let seconds = time
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs() as i64);
-    let local = (seconds + crate::git_log::local_offset(seconds)).rem_euclid(86_400);
+    let local = (seconds + crate::git::log::local_offset(seconds)).rem_euclid(86_400);
     format!(
         "{:02}:{:02}:{:02}",
         local / 3600,

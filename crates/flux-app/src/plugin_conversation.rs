@@ -4780,7 +4780,7 @@ fn unix_now() -> i64 {
 
 /// Seconds since the epoch in the local time zone.
 fn local_seconds(utc: i64) -> i64 {
-    utc + crate::git_log::local_offset(utc)
+    utc + crate::git::log::local_offset(utc)
 }
 
 /// Year, month, day of a day number since 1970-01-01 (Howard Hinnant's `civil_from_days`).

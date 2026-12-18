@@ -26,9 +26,9 @@ use gpui::{
 use crate::dialog::Dialog;
 use crate::editor::{Editor, EditorEvent};
 use crate::git;
+use crate::git::push_dialog::{age, now_seconds};
 use crate::i18n::{tr, trf, trn};
 use crate::notifications::Notification;
-use crate::push_dialog::{age, now_seconds};
 use crate::rename::difference;
 use crate::theme::{self, Theme, UiColors};
 use crate::ui::{self, RADIUS_MD, RADIUS_SM};
@@ -552,7 +552,7 @@ fn report(
     if ended.outcome == Outcome::Conflicts {
         let rebasing = ended.operation.state == RepoState::Rebasing;
         if ended.conflicts {
-            crate::conflicts_dialog::show_conflicts(workspace, window, cx);
+            crate::git::conflicts_dialog::show_conflicts(workspace, window, cx);
             let mut notification = Notification::warning(if rebasing {
                 tr("Rebase stopped on conflicts")
             } else {

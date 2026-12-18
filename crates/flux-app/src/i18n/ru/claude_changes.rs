@@ -1,4 +1,4 @@
-//! Part 9.2: Claude Code — the "Claude" changelist of the commit window, the diff against the text before Claude, the commit message Claude writes (`commit_panel.rs`, `diff_view.rs`).
+//! Part 9.2: Claude Code — the "Claude" changelist of the commit window, the diff against the text before Claude, the commit message Claude writes (`git/commit_panel.rs`, `diff_view.rs`).
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
     // The changelists of the commit window.
