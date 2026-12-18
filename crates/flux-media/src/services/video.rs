@@ -37,16 +37,8 @@ use unsupported as backend;
 #[cfg(target_os = "windows")]
 use windows as backend;
 
+pub use crate::api::VideoOptions;
 use crate::{MediaError, Playback};
-
-/// How a video starts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct VideoOptions {
-    /// Without sound: a GIF, a round message in the feed.
-    pub muted: bool,
-    /// From the start again at the end.
-    pub looped: bool,
-}
 
 /// A frame to draw.
 #[derive(Clone)]

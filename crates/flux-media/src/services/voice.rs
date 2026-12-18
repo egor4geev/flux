@@ -9,20 +9,21 @@
 //! time — never the whole file), stretches the sound to the speed, resamples it to the device's
 //! rate if that isn't 48 kHz, and wakes ~25 times a second to top the queue up; paused, there is
 //! no thread and no device.
+//!
+//! [`stretch`]: crate::model::stretch
 
 mod output;
 pub(crate) mod source;
-mod stretch;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::model::stretch::Stretch;
 use crate::sound::{self, Sound};
 use crate::{MediaError, Playback};
 use output::{Output, Resampler};
 use source::{Info, RATE, Source};
-use stretch::Stretch;
 
 /// The speeds the speed button goes round.
 pub const SPEEDS: [f32; 3] = [1.0, 1.5, 2.0];

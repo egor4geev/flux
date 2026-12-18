@@ -423,9 +423,9 @@ fn	151	crates/flux-lsp/tests/client.rs	lifecycle_requests_and_notifications
 fn	108	crates/flux-lsp/tests/fixtures/servers.rs	default_servers
 fn	107	crates/flux-lsp/tests/live.rs	exercise
 fn	110	crates/flux-media/examples/video.rs	main
-fn	136	crates/flux-media/src/extract/macos.rs	decode_audio_16k
-fn	128	crates/flux-media/src/extract/windows.rs	extract_video_frames
-fn	112	crates/flux-media/src/video/macos.rs	Player::open
+fn	136	crates/flux-media/src/services/extract/macos.rs	decode_audio_16k
+fn	128	crates/flux-media/src/services/extract/windows.rs	extract_video_frames
+fn	112	crates/flux-media/src/services/video/macos.rs	Player::open
 fn	223	crates/flux-media/tests/video.rs	main
 fn	120	crates/flux-plugin/src/host/automation.rs	HostState::emit
 fn	102	crates/flux-plugin/src/host/server.rs	Connection::serve

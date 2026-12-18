@@ -5,11 +5,7 @@
 
 use std::sync::{Arc, Mutex, Weak};
 
-/// A player that can be paused by another sound.
-pub trait Sound: Send + Sync {
-    /// Another sound took over: pause (and tell the app through `on_change`).
-    fn pause_for_another(&self);
-}
+pub use crate::api::Sound;
 
 static CURRENT: Mutex<Option<Weak<dyn Sound>>> = Mutex::new(None);
 

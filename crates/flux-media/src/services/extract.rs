@@ -23,6 +23,7 @@ use image::imageops::FilterType;
 use image::{ImageReader, Limits, Rgb, RgbImage};
 
 use crate::MediaError;
+pub use crate::api::{PreparedImage, Storyboard};
 use crate::voice::source::{self, Source};
 
 #[cfg(target_os = "macos")]
@@ -100,26 +101,6 @@ impl StoryboardOptions {
             jpeg_quality: self.jpeg_quality.clamp(40, 95),
         }
     }
-}
-
-/// A compiled JPEG storyboard collage of frames extracted from a video.
-#[derive(Debug, Clone)]
-pub struct Storyboard {
-    pub jpeg: Vec<u8>,
-    pub width: u32,
-    pub height: u32,
-    pub frame_count: u32,
-    pub duration_ms: u32,
-    pub timestamps_ms: Vec<u32>,
-}
-
-/// A photo prepared (decoded, resized, re-encoded) for vision models.
-#[derive(Debug, Clone)]
-pub struct PreparedImage {
-    pub data: Vec<u8>,
-    pub media_type: String,
-    pub width: u32,
-    pub height: u32,
 }
 
 /// One decoded RGB video frame returned by the platform backend.
