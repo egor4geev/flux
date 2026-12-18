@@ -33,6 +33,7 @@ use crate::base::icons::{IconName, icon};
 use crate::base::motion::{self, Appear};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::tr;
+pub(crate) use crate::media::api::{MediaItem, MediaShown, VideoItem};
 use crate::media::image_view::{
     ActualSize, FitToWindow, ImageSource, ImageView, ImageViewEvent, ZoomIn, ZoomOut,
 };
@@ -65,25 +66,6 @@ actions!(
         TogglePlay,
     ]
 );
-
-/// An item of the media viewer: a picture, or a video.
-#[derive(Clone, PartialEq)]
-pub enum MediaItem {
-    Picture(ImageSource),
-    Video(VideoItem),
-}
-
-/// A video of the media viewer.
-#[derive(Clone, PartialEq)]
-pub struct VideoItem {
-    /// Its file; none — on the way (the poster and a spinner until then).
-    pub path: Option<PathBuf>,
-    pub poster: Option<ImageSource>,
-    /// In seconds.
-    pub duration: u32,
-    /// A GIF: plays looped.
-    pub gif: bool,
-}
 
 /// UI scenarios: the popup with the pictures of `FLUX_SCENARIO_POPUP_IMAGES` (paths joined as in
 /// `PATH`), from the one `FLUX_SCENARIO_POPUP_INDEX` says (the first by default), as a chat's
@@ -208,9 +190,6 @@ pub struct ImagePopup {
 }
 
 impl EventEmitter<DismissEvent> for ImagePopup {}
-
-/// The item at this place came into sight: ← / →, the strip.
-pub struct MediaShown(pub usize);
 
 impl EventEmitter<MediaShown> for ImagePopup {}
 

@@ -359,9 +359,9 @@ fn	106	flux-app/src/git/sync.rs	<UpdateDialog as Render>::render
 fn	117	flux-app/src/git/vcs_menu.rs	open
 fn	102	flux-app/src/git/window.rs	GitWindow::render_tab
 fn	223	flux-app/src/main.rs	main
-file	1859	flux-app/src/media/image_view.rs
-fn	177	flux-app/src/media/image_view.rs	<ImageView as Render>::render
-fn	181	flux-app/src/media/video_view.rs	VideoView::render_bar
+file	1852	flux-app/src/media/ui/image_view.rs
+fn	177	flux-app/src/media/ui/image_view.rs	<ImageView as Render>::render
+fn	181	flux-app/src/media/ui/video_view.rs	VideoView::render_bar
 fn	135	flux-app/src/plugins/calls.rs	window_call
 file	1585	flux-app/src/plugins/catalog.rs
 fn	154	flux-app/src/plugins/catalog.rs	PluginCatalog::render_details

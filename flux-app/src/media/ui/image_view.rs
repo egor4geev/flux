@@ -31,6 +31,7 @@ use crate::base::icons::IconName;
 use crate::base::motion;
 use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::{tr, trf};
+pub(crate) use crate::media::api::ImageViewEvent;
 
 pub const CONTEXT: &str = "ImageView";
 
@@ -171,14 +172,6 @@ pub fn is_svg(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"))
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum ImageViewEvent {
-    /// Text in the toolbar of an SVG file: the file in its editor tab.
-    EditAsText(PathBuf),
-    /// A click beside the picture in the popup ([`Place::Popup`]): it closes.
-    Dismiss,
 }
 
 /// Where the picture is shown.

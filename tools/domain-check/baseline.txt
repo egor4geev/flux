@@ -104,11 +104,11 @@ layout	flux-app/src/git/store.rs
 layout	flux-app/src/git/sync.rs
 layout	flux-app/src/git/vcs_menu.rs
 layout	flux-app/src/git/window.rs
-layout	flux-app/src/media/image_memory.rs
-layout	flux-app/src/media/image_popup.rs
-layout	flux-app/src/media/image_view.rs
-layout	flux-app/src/media/now_playing.rs
-layout	flux-app/src/media/video_view.rs
+layout	flux-app/src/media/model/image_memory.rs
+layout	flux-app/src/media/ui/image_popup.rs
+layout	flux-app/src/media/ui/image_view.rs
+layout	flux-app/src/media/ui/now_playing.rs
+layout	flux-app/src/media/ui/video_view.rs
 layout	flux-app/src/plugins/bundled.rs
 layout	flux-app/src/plugins/calls.rs
 layout	flux-app/src/plugins/catalog.rs
