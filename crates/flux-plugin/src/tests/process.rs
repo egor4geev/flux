@@ -6,6 +6,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use flux_platform::process::test_wait;
 use futures::channel::mpsc::TryRecvError;
 use serde_json::{Map, json};
 
@@ -170,7 +171,8 @@ fn started_programs_report_their_output_and_their_end() {
         probe.run("proc:spawn-kill"),
         format!("killed: out= err= code={KILLED}")
     );
-    assert!(started.elapsed() < Duration::from_secs(2));
+    // Well under the 30 s the program sleeps, even on Windows.
+    assert!(started.elapsed() < test_wait(Duration::from_secs(2)));
     let denied = probe.run("proc:spawn-denied");
     assert!(denied.contains("may not run ls"), "{denied}");
 }
@@ -184,7 +186,8 @@ fn programs_end_when_the_plugin_stops() {
     assert_eq!(probe.run("proc:spawn-long"), "spawned");
     assert!(running("sleep 31.517"));
     drop(probe);
-    let until = Instant::now() + Duration::from_secs(5);
+    // `running` starts a program too: PowerShell on Windows, seconds a call on a runner.
+    let until = Instant::now() + test_wait(Duration::from_secs(5));
     while running("sleep 31.517") {
         assert!(Instant::now() < until, "the program outlived its plugin");
         std::thread::sleep(Duration::from_millis(50));

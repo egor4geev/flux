@@ -1,7 +1,7 @@
-# The checks of every change (part 10.8): the format, clippy and the tests. They run on pushes to
-# the long-lived branches and on pull requests into them; "Format" and "Clippy and tests (macOS)"
-# are required checks of main's ruleset (.github/rulesets/main.json), so a release or a hotfix
-# merges only green.
+# The checks of every change (part 10.8): the format and the size ratchet, clippy and the tests.
+# They run on pushes to the long-lived branches and on pull requests into them; "Format" and
+# "Clippy and tests (macOS)" are required checks of main's ruleset (.github/rulesets/main.json), so
+# a release or a hotfix merges only green.
 #
 # The jobs' names are the checks' names: renaming one means changing the ruleset too. The matrix
 # gets Windows (10.9) and Linux (10.10) as they come — each a new required check once its build
@@ -52,6 +52,15 @@ jobs:
             echo "::error title=Not formatted::Run cargo fmt --all and commit the result."
             exit 1
           fi
+
+      # The size ratchet (0.9.0 step 0): files over 1000 lines and functions over 100 lines may only
+      # shrink, new ones fail (tools/size-ratchet/baseline.txt). Its own workspace and lock file: it
+      # builds syn alone, in seconds, without the app.
+      - name: Size ratchet
+        run: |
+          cargo fmt --manifest-path tools/size-ratchet/Cargo.toml --check
+          cargo test --manifest-path tools/size-ratchet/Cargo.toml --locked --quiet
+          cargo run --manifest-path tools/size-ratchet/Cargo.toml --locked --quiet
 
   check:
     name: Clippy and tests (${{ matrix.name }})

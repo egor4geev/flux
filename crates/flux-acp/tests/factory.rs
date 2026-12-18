@@ -10,6 +10,7 @@ use flux_agent::{
     ImageAttachment, PendingKind, ProxyConfig, Session, SessionStartOptions, Status, TaskStatus,
     ToolOutput, ToolSpec, UserInput,
 };
+use flux_platform::process::test_wait;
 use futures::channel::mpsc::UnboundedReceiver;
 use serde_json::json;
 
@@ -48,7 +49,8 @@ fn drain_until(
     timeout: Duration,
     mut stop: impl FnMut(&Session, &AgentEvent) -> bool,
 ) {
-    let deadline = Instant::now() + timeout;
+    // The fake agent is a Python script: Windows starts it several times slower.
+    let deadline = Instant::now() + test_wait(timeout);
     loop {
         match rx.try_recv() {
             Ok(ev) => {
@@ -372,7 +374,7 @@ fn mcp_bridge_roundtrip_auto_approves_read_only_and_prompts_write() {
 
     // Drive events: read-only `get_diagnostics` must arrive as `McpToolCall` WITHOUT a Pending card,
     // while `write_note` arrives as a `PendingRequest` first and then `McpToolCall` after approval.
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + test_wait(Duration::from_secs(10));
     let mut saw_ro_call = false;
     let mut saw_wr_pending = false;
     let mut saw_wr_call = false;
@@ -477,7 +479,7 @@ fn mcp_bridge_auto_approves_self_confirm_write_tool() {
     })
     .unwrap();
 
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + test_wait(Duration::from_secs(10));
     let mut saw_ro_call = false;
     let mut saw_wr_call = false;
 
@@ -552,7 +554,7 @@ fn bypass_mode_doesnt_make_the_process_skip_permissions() {
                 ..SessionStartOptions::default()
             })
             .expect("start session");
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + test_wait(Duration::from_secs(10));
         let line = loop {
             let text = std::fs::read_to_string(&log).unwrap_or_default();
             if let Some(line) = text.lines().find(|line| line.contains("\"acp\"")) {

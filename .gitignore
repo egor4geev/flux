@@ -9,3 +9,5 @@
 /templates/*/Cargo.lock
 /examples/*/target
 /crates/*/tests/fixtures/*/target
+# The size ratchet (tools/size-ratchet) is its own workspace, built into its own folder.
+/tools/*/target

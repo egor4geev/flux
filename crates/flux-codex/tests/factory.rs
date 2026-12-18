@@ -73,7 +73,7 @@ fn drain_until(
     timeout: Duration,
     mut stop: impl FnMut(&Session, &AgentEvent) -> bool,
 ) {
-    let deadline = Instant::now() + timeout;
+    let deadline = Instant::now() + flux_platform::process::test_wait(timeout);
     loop {
         match rx.try_recv() {
             Ok(ev) => {
