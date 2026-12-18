@@ -4,8 +4,8 @@ use flux_core::Document;
 use gpui::{App, Context, Entity, PathPromptOptions, Subscription, Window, div, prelude::*, px};
 
 use super::{
-    Location, Open, OpenError, Source, Tab, TabItem, Workspace, canonical, file_name, is_modified,
-    owned_editor, read_document, restore_focus,
+    Location, Open, Tab, TabItem, Workspace, canonical, file_name, is_modified, owned_editor,
+    read_document, restore_focus,
 };
 use crate::editor::Editor;
 use crate::i18n::{tr, trf};
@@ -13,6 +13,19 @@ use crate::image_view::{self, ImageSource, ImageView, ImageViewEvent};
 use crate::notification_center::NotificationGroup;
 use crate::notifications::Notification;
 use crate::theme::Theme;
+
+/// Where the paths came from: this determines where errors are reported.
+#[derive(Clone, Copy)]
+pub(super) enum Source {
+    CommandLine,
+    Dialog,
+}
+
+/// A file that could not be opened.
+pub(super) struct OpenError {
+    pub(super) path: PathBuf,
+    pub(super) reason: String,
+}
 
 impl Workspace {
     // --- Opening ---
