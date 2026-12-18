@@ -385,10 +385,10 @@ file	1996	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs
 fn	176	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	<FileTreePanel as Render>::render
 fn	148	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::render_row
 fn	107	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::secondary_click
-file	2255	flux-app/src/search/project_search.rs
-fn	115	flux-app/src/search/project_search.rs	ProjectSearch::render_preview
-fn	216	flux-app/src/search/project_search.rs	ProjectSearch::render_row_content
-fn	154	flux-app/src/search/quick_switch.rs	<QuickSwitch as Render>::render
+file	2245	flux-app/src/search/ui/project_search.rs
+fn	115	flux-app/src/search/ui/project_search.rs	ProjectSearch::render_preview
+fn	216	flux-app/src/search/ui/project_search.rs	ProjectSearch::render_row_content
+fn	154	flux-app/src/search/ui/quick_switch.rs	<QuickSwitch as Render>::render
 fn	155	flux-app/src/terminal/ui/element/implementations/terminal_element.rs	<TerminalElement as Element>::prepaint
 fn	102	flux-app/src/terminal/ui/group/implementations/terminal_group.rs	TerminalGroup::render_pane
 fn	168	flux-app/src/terminal/ui/panel/implementations/terminal_panel.rs	TerminalPanel::render_header
