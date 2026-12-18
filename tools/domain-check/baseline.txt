@@ -364,14 +364,6 @@ layout	crates/flux-plugin/src/tests/net.rs
 layout	crates/flux-plugin/src/tests/process.rs
 layout	crates/flux-plugin/src/tests/remote.rs
 layout	crates/flux-plugin/src/tests/service.rs
-layout	crates/flux-syntax/src/model/edit.rs
-layout	crates/flux-syntax/src/model/highlight.rs
-layout	crates/flux-syntax/src/model/injection.rs
-layout	crates/flux-syntax/src/model/language.rs
-layout	crates/flux-syntax/src/model/syntax.rs
-layout	crates/flux-syntax/src/model/text.rs
-layout	crates/flux-syntax/src/services/stores.rs
-layout	crates/flux-syntax/src/services/wasm.rs
 layout	crates/flux-update/src/check.rs
 layout	crates/flux-update/src/download.rs
 layout	crates/flux-update/src/http.rs
