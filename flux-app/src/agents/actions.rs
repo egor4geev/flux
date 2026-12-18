@@ -12,13 +12,17 @@
 use std::path::{Path, PathBuf};
 
 use flux_agent::UserInput;
-use gpui::{Action, App, Context, Div, Entity, InteractiveElement, Window, actions};
+use gpui::{
+    Action, App, Context, Div, Entity, EntityId, InteractiveElement, SharedString, Window, actions,
+};
 
 use crate::agents;
 use crate::editor::Editor;
-use crate::editor::diagnostics::{Diagnostic, Severity};
+use crate::editor::diagnostics::Severity;
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;
+
+pub(crate) use crate::agents::model::fix_request::{Ask, Code, Problem, Request, request};
 
 actions!(
     claude,
@@ -58,37 +62,73 @@ pub struct FixProblemsWithClaude {
     pub problems: Vec<Problem>,
 }
 
-/// A problem as a request names it: where (1-based), how bad, what.
-#[derive(Clone, PartialEq, Debug)]
-pub struct Problem {
-    pub line: usize,
-    pub column: usize,
-    pub severity: Severity,
-    pub message: String,
-    /// "rustc E0308".
-    pub origin: Option<String>,
+/// Shows a session's chat: the "Show" of its notification.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = claude, no_json)]
+pub struct ShowSession(pub EntityId);
+
+/// Types a command into a new terminal without running it (installing Claude Code).
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = claude, no_json)]
+pub struct TypeInTerminal(pub String);
+
+/// Why a session's process stopped: its last output in a dialog (an error card's "Details").
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = claude, no_json)]
+pub struct ShowExitDetails {
+    pub title: String,
+    pub output: String,
 }
 
-impl Problem {
-    /// A diagnostic of `editor`'s document.
-    pub fn of(diagnostic: &Diagnostic, editor: &Editor) -> Problem {
-        let text = editor.document.text();
-        let start = diagnostic.range.start.min(text.len_chars());
-        let line = text.char_to_line(start);
-        let origin = [diagnostic.source.as_deref(), diagnostic.code.as_deref()]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" ");
-        Problem {
-            line: line + 1,
-            column: start - text.line_to_char(line) + 1,
-            severity: diagnostic.severity,
-            message: diagnostic.message.trim().to_string(),
-            origin: (!origin.is_empty()).then_some(origin),
-        }
-    }
+/// Opens a new draft session for a specific registered agent ID (`"claude"`, `"gemini"`, …).
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = claude, no_json)]
+pub struct NewSessionWithAgent(pub String);
+
+/// The model picker's choice; `None` — the account's default.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = claude_composer, no_json)]
+pub struct ChooseModel {
+    pub value: Option<SharedString>,
 }
+
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = claude_composer, no_json)]
+pub struct ChooseEffort {
+    pub effort: SharedString,
+}
+
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = claude_composer, no_json)]
+pub struct ChooseMode {
+    pub mode: SharedString,
+}
+
+/// Switches a pre-start draft session to another registered agent (`"claude"`, `"gemini"`, …).
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = claude_composer, no_json)]
+pub struct ChooseAgent {
+    pub agent_id: SharedString,
+}
+
+/// A plugin's action at the selected session (API 0.6, its `[[claude-actions]]`): «Продолжить в
+/// Telegram». Only that plugin hears the choice ([`crate::agents::hub::run_action`]).
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = claude_console, no_json)]
+pub struct PluginAction {
+    pub plugin: String,
+    pub action: String,
+}
+
+/// 1–9: the selected session's question gets that option.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = claude_console, no_json)]
+pub struct AnswerOption(pub usize);
+
+/// The number keys: the n-th row (zero-based), as in the CLI.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = claude_cards, no_json)]
+pub struct PickRow(pub usize);
 
 /// Substitutes `{agent}` in a plugin manifest title or description with the active default
 /// agent's short name (`"Gemini"`, `"Claude"`), or a localized generic fallback (`"an agent"` /
@@ -110,129 +150,6 @@ pub fn substitute_agent_name(text: &str, agent: Option<&str>) -> String {
         Some(name) => text.replace("{agent}", name),
         None => text.replace("{agent}", tr("an agent")),
     }
-}
-
-/// The ready requests of the menus.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ask {
-    Explain,
-    Fix,
-    FindProblems,
-    WriteTests,
-    Document,
-}
-
-/// The code a request is about: the file as the CLI reads it (relative to the project root,
-/// absolute outside it) and its lines (1-based, inclusive); `None` — the whole file.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Code {
-    pub path: String,
-    pub lines: Option<(usize, usize)>,
-}
-
-impl Code {
-    /// "main.rs:12–20": the file's name and lines, for the session's title.
-    fn short(&self) -> String {
-        let name = Path::new(&self.path)
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| self.path.clone());
-        match self.lines {
-            None => name,
-            Some((first, last)) if first == last => format!("{name}:{first}"),
-            Some((first, last)) => format!("{name}:{first}–{last}"),
-        }
-    }
-
-    fn mention(&self) -> String {
-        agents::mention(&self.path, self.lines)
-    }
-}
-
-/// A request for Claude and the title of its session.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Request {
-    pub title: String,
-    pub text: String,
-}
-
-/// The request of `ask` about `code`; Fix lists `problems` (none — no request).
-pub fn request(ask: Ask, code: &Code, problems: &[Problem]) -> Option<Request> {
-    let mention = code.mention();
-    let short = code.short();
-    let request = match ask {
-        Ask::Explain => Request {
-            title: trf("Explain {0}", &[&short]),
-            text: trf(
-                "Explain what the code in {0} does and how it works.",
-                &[&mention],
-            ),
-        },
-        Ask::Fix => {
-            let first = problems.first()?;
-            let first_line = first.message.lines().next().unwrap_or_default();
-            Request {
-                title: trf("Fix: {0}", &[&shorten(first_line, 48)]),
-                text: trf(
-                    "Fix the problems in {0} the language server reports:\n{1}",
-                    &[&mention, &problem_list(problems)],
-                ),
-            }
-        }
-        Ask::FindProblems => Request {
-            title: trf("Find problems in {0}", &[&short]),
-            text: trf(
-                "Review the code in {0} for bugs and problems. List what you find with the lines; don't change the code yet.",
-                &[&mention],
-            ),
-        },
-        Ask::WriteTests => Request {
-            title: trf("Tests for {0}", &[&short]),
-            text: trf(
-                "Write tests for the code in {0} in the style of the project's existing tests and run them.",
-                &[&mention],
-            ),
-        },
-        Ask::Document => Request {
-            title: trf("Document {0}", &[&short]),
-            text: trf(
-                "Write documentation comments for the code in {0} in the style of the project.",
-                &[&mention],
-            ),
-        },
-    };
-    Some(request)
-}
-
-/// "- 12:5 Error: mismatched types (rustc E0308)", one problem a line; a message of several lines
-/// keeps them, indented.
-fn problem_list(problems: &[Problem]) -> String {
-    problems
-        .iter()
-        .map(|problem| {
-            let message = problem.message.replace('\n', "\n  ");
-            let origin = problem
-                .origin
-                .as_ref()
-                .map(|origin| format!(" ({origin})"))
-                .unwrap_or_default();
-            format!(
-                "- {}:{} {}: {message}{origin}",
-                problem.line,
-                problem.column,
-                problem.severity.label()
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-fn shorten(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        return text.to_string();
-    }
-    let cut: String = text.chars().take(max - 1).collect();
-    format!("{}…", cut.trim_end())
 }
 
 /// The file of `editor` as the CLI reads it: relative to `root`, absolute outside it.
@@ -484,118 +401,5 @@ pub fn send_to_default_label(cx: &App) -> String {
     match crate::base::agent_registry::default_agent_name(cx) {
         Some(name) => trf("Send to {0}", &[&name]),
         None => tr("Connect an agent…").to_string(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn problem(line: usize, message: &str) -> Problem {
-        Problem {
-            line,
-            column: 5,
-            severity: Severity::Error,
-            message: message.into(),
-            origin: Some("rustc E0308".into()),
-        }
-    }
-
-    #[test]
-    fn requests_name_the_code_as_the_cli_reads_it() {
-        let lines = Code {
-            path: "src/main.rs".into(),
-            lines: Some((12, 20)),
-        };
-        let explain = request(Ask::Explain, &lines, &[]).unwrap();
-        assert_eq!(explain.title, "Explain main.rs:12–20");
-        assert!(
-            explain.text.contains("@src/main.rs#L12-20"),
-            "{}",
-            explain.text
-        );
-
-        let file = Code {
-            path: "src/main.rs".into(),
-            lines: None,
-        };
-        let tests = request(Ask::WriteTests, &file, &[]).unwrap();
-        assert_eq!(tests.title, "Tests for main.rs");
-        assert!(tests.text.contains("@src/main.rs "), "{}", tests.text);
-    }
-
-    #[test]
-    fn fix_lists_the_problems_and_needs_one() {
-        let code = Code {
-            path: "src/lib.rs".into(),
-            lines: Some((7, 7)),
-        };
-        assert_eq!(request(Ask::Fix, &code, &[]), None);
-        let fix = request(
-            Ask::Fix,
-            &code,
-            &[problem(7, "mismatched types\nexpected `u32`, found `&str`")],
-        )
-        .unwrap();
-        assert_eq!(fix.title, "Fix: mismatched types");
-        assert!(
-            fix.text.ends_with(
-                "- 7:5 Error: mismatched types\n  expected `u32`, found `&str` (rustc E0308)"
-            ),
-            "{}",
-            fix.text
-        );
-        assert!(fix.text.contains("@src/lib.rs#L7 "), "{}", fix.text);
-    }
-
-    #[test]
-    fn a_mention_is_never_glued_to_punctuation() {
-        // The CLI reads `@path` up to a space: `@src/a.rs,` would name another file.
-        let code = Code {
-            path: "src/a.rs".into(),
-            lines: Some((3, 4)),
-        };
-        for ask in [
-            Ask::Explain,
-            Ask::Fix,
-            Ask::FindProblems,
-            Ask::WriteTests,
-            Ask::Document,
-        ] {
-            let text = request(ask, &code, &[problem(3, "x")]).unwrap().text;
-            let after = text.split("@src/a.rs#L3-4").nth(1).unwrap();
-            assert!(after.starts_with(char::is_whitespace), "{ask:?}: {text}");
-        }
-    }
-
-    #[test]
-    fn paths_are_relative_inside_the_project() {
-        let root = Path::new("/p");
-        assert_eq!(cli_path(Path::new("/p/src/a.rs"), Some(root)), "src/a.rs");
-        assert_eq!(
-            cli_path(Path::new("/other/b.rs"), Some(root)),
-            "/other/b.rs"
-        );
-        assert_eq!(
-            path_mention(Path::new("/p/My Notes.md"), Some(root)),
-            "@\"My Notes.md\""
-        );
-        assert_eq!(shorten("abcdef", 4), "abc…");
-    }
-
-    #[test]
-    fn substitutes_agent_placeholder_or_falls_back() {
-        assert_eq!(
-            substitute_agent_name("Discuss Task with {agent}", Some("Gemini")),
-            "Discuss Task with Gemini"
-        );
-        assert_eq!(
-            substitute_agent_name("Discuss Task with {agent}", None),
-            "Discuss Task with an agent"
-        );
-        assert_eq!(
-            substitute_agent_name("Plain title", Some("Claude")),
-            "Plain title"
-        );
     }
 }

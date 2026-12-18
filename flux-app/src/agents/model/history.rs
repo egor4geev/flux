@@ -39,6 +39,8 @@ use crate::git::log::local_offset;
 use crate::i18n::{tr, trf, trn};
 use crate::workspace::Workspace;
 
+pub(crate) use crate::agents::api::OpenSessions;
+
 /// How many sessions of one project come back after a restart at most.
 const MAX_OPEN: usize = 20;
 
@@ -561,17 +563,6 @@ impl SessionPlace {
             _ => None,
         }
     }
-}
-
-/// The open sessions of a project, as they come back.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct OpenSessions {
-    /// The chats in the editor's tabs, in their order.
-    pub sessions: Vec<(String, SessionPlace)>,
-    /// The active one (a context coming back, part 10.3).
-    pub active: Option<String>,
-    /// Agent ID for each open session (missing entries default to `"claude"`).
-    pub agents: BTreeMap<String, String>,
 }
 
 /// The sessions open when the project last closed.

@@ -113,64 +113,64 @@ fn	139	examples/chat-playground/src/lib.rs	Playground::history_message
 file	1353	examples/remote-playground/src/lib.rs
 fn	110	examples/remote-playground/src/lib.rs	RemotePlayground::clicked
 fn	113	examples/remote-playground/src/lib.rs	RemotePlayground::status
-fn	111	flux-app/src/agents/agent_view.rs	render_header
-file	2844	flux-app/src/agents/cards.rs
-fn	107	flux-app/src/agents/cards.rs	render_background
-fn	138	flux-app/src/agents/cards.rs	render_card
-fn	114	flux-app/src/agents/cards.rs	render_header
-fn	199	flux-app/src/agents/cards.rs	render_plugin_card
-fn	139	flux-app/src/agents/cards.rs	render_question_options
-fn	133	flux-app/src/agents/cards.rs	render_tasks
-fn	138	flux-app/src/agents/chat.rs	<ClaudeChat as Render>::render
-fn	217	flux-app/src/agents/chat.rs	ClaudeChat::render_draft
-file	3509	flux-app/src/agents/composer.rs
-fn	337	flux-app/src/agents/composer.rs	<Composer as Render>::render
-fn	124	flux-app/src/agents/composer.rs	Composer::new
-fn	127	flux-app/src/agents/composer.rs	Composer::open_menu
-fn	171	flux-app/src/agents/composer.rs	Composer::render_chips
-fn	209	flux-app/src/agents/composer.rs	Composer::render_footer
-fn	106	flux-app/src/agents/composer.rs	Composer::render_list
-fn	135	flux-app/src/agents/composer.rs	Composer::render_send
-fn	156	flux-app/src/agents/composer.rs	Composer::send
-file	3128	flux-app/src/agents/console.rs
-fn	107	flux-app/src/agents/console.rs	ClaudeConsole::render_agent_filters
-fn	130	flux-app/src/agents/console.rs	ClaudeConsole::render_limits
-fn	175	flux-app/src/agents/console.rs	ClaudeConsole::render_list
-fn	183	flux-app/src/agents/console.rs	ClaudeConsole::render_onboarding
-fn	317	flux-app/src/agents/console.rs	ClaudeConsole::render_session
-file	1396	flux-app/src/agents/history.rs
-file	2708	flux-app/src/agents/hub.rs
-fn	119	flux-app/src/agents/hub.rs	ClaudeHub::flush
-fn	120	flux-app/src/agents/hub.rs	start_new
-fn	120	flux-app/src/agents/hub.rs	tests::collect_generated_images_only_forwards_completed_non_private_generations
-fn	238	flux-app/src/agents/hub_fake.rs	handle
-fn	245	flux-app/src/agents/region_status.rs	<RegionPopover as Render>::render
-fn	123	flux-app/src/agents/search.rs	render_bar
-file	3371	flux-app/src/agents/session.rs
-fn	195	flux-app/src/agents/session.rs	ClaudeSession::handle
-fn	102	flux-app/src/agents/session.rs	check_worktree_shell_command
-fn	277	flux-app/src/agents/session.rs	tests::flow_permission_decision_enforces_read_only_and_taint_isolation
-file	1006	flux-app/src/agents/status.rs
-fn	118	flux-app/src/agents/status.rs	<StatusTooltip as Render>::render
-file	2576	flux-app/src/agents/store.rs
-fn	130	flux-app/src/agents/store.rs	ClaudeStore::on_session_event
-file	1429	flux-app/src/agents/tools.rs
-fn	106	flux-app/src/agents/tools.rs	search_symbols
-file	7399	flux-app/src/agents/transcript.rs
-fn	161	flux-app/src/agents/transcript.rs	Renderer<'_>::agent_card
-fn	224	flux-app/src/agents/transcript.rs	Renderer<'_>::details_body
-fn	142	flux-app/src/agents/transcript.rs	Renderer<'_>::done_card
-fn	149	flux-app/src/agents/transcript.rs	Renderer<'_>::edit_card
-fn	135	flux-app/src/agents/transcript.rs	Renderer<'_>::group
-fn	183	flux-app/src/agents/transcript.rs	Renderer<'_>::image_generation_card
-fn	127	flux-app/src/agents/transcript.rs	Renderer<'_>::shell
-fn	146	flux-app/src/agents/transcript.rs	Renderer<'_>::tool
-fn	155	flux-app/src/agents/transcript.rs	Renderer<'_>::tool_images_strip
-fn	181	flux-app/src/agents/transcript.rs	Renderer<'_>::user
-fn	123	flux-app/src/agents/transcript.rs	Renderer<'_>::user_text
-fn	120	flux-app/src/agents/transcript.rs	render
-fn	160	flux-app/src/agents/transcript.rs	sync
-fn	200	flux-app/src/agents/transcript.rs	tool_summary
+file	1387	flux-app/src/agents/model/history.rs
+file	3313	flux-app/src/agents/model/session.rs
+fn	195	flux-app/src/agents/model/session.rs	ClaudeSession::handle
+fn	102	flux-app/src/agents/model/session.rs	check_worktree_shell_command
+fn	277	flux-app/src/agents/model/session.rs	tests::flow_permission_decision_enforces_read_only_and_taint_isolation
+file	1006	flux-app/src/agents/model/status.rs
+fn	118	flux-app/src/agents/model/status.rs	<StatusTooltip as Render>::render
+file	2493	flux-app/src/agents/model/store.rs
+fn	130	flux-app/src/agents/model/store.rs	ClaudeStore::on_session_event
+file	2708	flux-app/src/agents/services/hub.rs
+fn	119	flux-app/src/agents/services/hub.rs	ClaudeHub::flush
+fn	120	flux-app/src/agents/services/hub.rs	start_new
+fn	120	flux-app/src/agents/services/hub.rs	tests::collect_generated_images_only_forwards_completed_non_private_generations
+fn	238	flux-app/src/agents/services/hub_fake.rs	handle
+file	1429	flux-app/src/agents/services/tools.rs
+fn	106	flux-app/src/agents/services/tools.rs	search_symbols
+fn	111	flux-app/src/agents/ui/agent_view.rs	render_header
+file	2841	flux-app/src/agents/ui/cards.rs
+fn	107	flux-app/src/agents/ui/cards.rs	render_background
+fn	138	flux-app/src/agents/ui/cards.rs	render_card
+fn	114	flux-app/src/agents/ui/cards.rs	render_header
+fn	199	flux-app/src/agents/ui/cards.rs	render_plugin_card
+fn	139	flux-app/src/agents/ui/cards.rs	render_question_options
+fn	133	flux-app/src/agents/ui/cards.rs	render_tasks
+fn	138	flux-app/src/agents/ui/chat.rs	<ClaudeChat as Render>::render
+fn	217	flux-app/src/agents/ui/chat.rs	ClaudeChat::render_draft
+file	3487	flux-app/src/agents/ui/composer.rs
+fn	337	flux-app/src/agents/ui/composer.rs	<Composer as Render>::render
+fn	124	flux-app/src/agents/ui/composer.rs	Composer::new
+fn	127	flux-app/src/agents/ui/composer.rs	Composer::open_menu
+fn	171	flux-app/src/agents/ui/composer.rs	Composer::render_chips
+fn	209	flux-app/src/agents/ui/composer.rs	Composer::render_footer
+fn	106	flux-app/src/agents/ui/composer.rs	Composer::render_list
+fn	135	flux-app/src/agents/ui/composer.rs	Composer::render_send
+fn	156	flux-app/src/agents/ui/composer.rs	Composer::send
+file	3078	flux-app/src/agents/ui/console.rs
+fn	107	flux-app/src/agents/ui/console.rs	ClaudeConsole::render_agent_filters
+fn	130	flux-app/src/agents/ui/console.rs	ClaudeConsole::render_limits
+fn	175	flux-app/src/agents/ui/console.rs	ClaudeConsole::render_list
+fn	183	flux-app/src/agents/ui/console.rs	ClaudeConsole::render_onboarding
+fn	317	flux-app/src/agents/ui/console.rs	ClaudeConsole::render_session
+fn	245	flux-app/src/agents/ui/region_status.rs	<RegionPopover as Render>::render
+fn	123	flux-app/src/agents/ui/search.rs	render_bar
+file	7399	flux-app/src/agents/ui/transcript.rs
+fn	161	flux-app/src/agents/ui/transcript.rs	Renderer<'_>::agent_card
+fn	224	flux-app/src/agents/ui/transcript.rs	Renderer<'_>::details_body
+fn	142	flux-app/src/agents/ui/transcript.rs	Renderer<'_>::done_card
+fn	149	flux-app/src/agents/ui/transcript.rs	Renderer<'_>::edit_card
+fn	135	flux-app/src/agents/ui/transcript.rs	Renderer<'_>::group
+fn	183	flux-app/src/agents/ui/transcript.rs	Renderer<'_>::image_generation_card
+fn	127	flux-app/src/agents/ui/transcript.rs	Renderer<'_>::shell
+fn	146	flux-app/src/agents/ui/transcript.rs	Renderer<'_>::tool
+fn	155	flux-app/src/agents/ui/transcript.rs	Renderer<'_>::tool_images_strip
+fn	181	flux-app/src/agents/ui/transcript.rs	Renderer<'_>::user
+fn	123	flux-app/src/agents/ui/transcript.rs	Renderer<'_>::user_text
+fn	120	flux-app/src/agents/ui/transcript.rs	render
+fn	160	flux-app/src/agents/ui/transcript.rs	sync
+fn	200	flux-app/src/agents/ui/transcript.rs	tool_summary
 file	1153	flux-app/src/app/feedback.rs
 file	1589	flux-app/src/app/log.rs
 file	1085	flux-app/src/app/memory_report.rs

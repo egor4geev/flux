@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use flux_agent::session::{Pending, PendingKind, Question, TaskStatus};
 use flux_agent::{Answer, Session};
 use gpui::{
-    Action, AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Focusable, FontWeight,
+    AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Focusable, FontWeight,
     HighlightStyle, KeyBinding, KeyDownEvent, Keystroke, SharedString, StyledText, Window, actions,
     div, prelude::*, px,
 };
@@ -41,6 +41,8 @@ use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::{tr, trf};
 use crate::plugins::tools::PluginTool;
 use flux_plugin::api::tools::{ConfirmChoice, Confirmation};
+
+pub(crate) use crate::agents::actions::PickRow;
 
 actions!(
     claude_cards,
@@ -61,11 +63,6 @@ actions!(
         CloseField,
     ]
 );
-
-/// The number keys: the n-th row (zero-based), as in the CLI.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = claude_cards, no_json)]
-pub struct PickRow(pub usize);
 
 /// The rows of the card with the keyboard.
 const ROWS_CONTEXT: &str = "ClaudeCardRows";

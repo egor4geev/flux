@@ -47,16 +47,10 @@ use crate::base::{agent_registry, context_menu::ContextMenu};
 use crate::git::log::local_offset;
 use crate::i18n::{tr, trf};
 
-const CONTEXT: &str = "ClaudeConsole";
+pub(crate) use crate::agents::actions::{AnswerOption, PluginAction};
+pub(crate) use crate::agents::api::{ClaudeConsoleEvent, SessionRef};
 
-/// A plugin's action at the selected session (API 0.6, its `[[claude-actions]]`): «Продолжить в
-/// Telegram». Only that plugin hears the choice ([`crate::agents::hub::run_action`]).
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = claude_console, no_json)]
-pub struct PluginAction {
-    pub plugin: String,
-    pub action: String,
-}
+const CONTEXT: &str = "ClaudeConsole";
 
 actions!(
     claude_console,
@@ -87,11 +81,6 @@ actions!(
         Leave,
     ]
 );
-
-/// 1–9: the selected session's question gets that option.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = claude_console, no_json)]
-pub struct AnswerOption(pub usize);
 
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = claude_console, no_json)]
@@ -145,45 +134,6 @@ pub fn init(cx: &mut App) {
         ));
     }
     crate::base::keymap::bind_keys(cx, bindings);
-}
-
-/// A session the console acts on: a live one (its process may be running or not yet started) or
-/// a saved one (unloaded, or from the history).
-#[derive(Clone, Debug, PartialEq)]
-pub enum SessionRef {
-    Live(Entity<ClaudeSession>),
-    Saved(SavedSession),
-}
-
-/// What the console asks the window to do: everything that needs the editor's tabs, a dialog or a
-/// terminal. What only touches the session or the store (answering a question, approving a plan,
-/// archiving an idle saved session) the console does itself.
-#[derive(Clone, Debug, PartialEq)]
-pub enum ClaudeConsoleEvent {
-    /// "+" and the empty state: a new session in a new editor tab (default agent).
-    NewSession,
-    /// Show the session's chat in its editor tab (opening one; a saved session is resumed) and go
-    /// into it: ↵, a double click.
-    Open(SessionRef),
-    /// The same tab, but the keyboard stays in the console: a click.
-    Show(SessionRef),
-    /// Rename (F2).
-    Rename(SessionRef),
-    /// Go on with the session in the terminal CLI.
-    OpenInTerminal(SessionRef),
-    /// Stop the running turn (the process stays).
-    Stop(Entity<ClaudeSession>),
-    /// Close: out of "Now" into the history; a live session ends (asked when Claude works), its
-    /// tab closes.
-    Close(SessionRef),
-    /// Move to the archive: a live session is unloaded first (asked when Claude works).
-    Archive(SessionRef),
-    /// A done session's Review: its changes as the commit window's "Claude · <session>" group.
-    Review(Entity<ClaudeSession>),
-    /// A done session's Rollback: its changes undone (asked first).
-    Rollback(Entity<ClaudeSession>),
-    /// Focus goes back to the editor (Esc).
-    Dismiss,
 }
 
 /// The groups of the list, top to bottom.

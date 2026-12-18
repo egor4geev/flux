@@ -43,13 +43,15 @@ use flux_search::{PathMatcher, match_list, walk_files};
 use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui::{
-    Action, Animation, AnimationExt, AnyElement, App, Bounds, ClickEvent, Context, Corner,
-    DismissEvent, Entity, ExternalPaths, FocusHandle, Focusable, Hsla, Image, ImageFormat,
-    KeyBinding, ObjectFit, Pixels, Point, Render, SharedString, Subscription, Task, Window,
-    actions, anchored, canvas, deferred, div, img, point, prelude::*, px,
+    Animation, AnimationExt, AnyElement, App, Bounds, ClickEvent, Context, Corner, DismissEvent,
+    Entity, ExternalPaths, FocusHandle, Focusable, Hsla, Image, ImageFormat, KeyBinding, ObjectFit,
+    Pixels, Point, Render, SharedString, Subscription, Task, Window, actions, anchored, canvas,
+    deferred, div, img, point, prelude::*, px,
 };
 
-use super::session::{Attachment, ClaudeSession, EditPoint, SessionEvent, with_attachments};
+use crate::agents::session::{
+    Attachment, ClaudeSession, EditPoint, SessionEvent, with_attachments,
+};
 use crate::base::components::{self as ui, RADIUS_LG, RADIUS_SM};
 use crate::base::context_menu::ContextMenu;
 use crate::base::icons::{IconName, file_icon, icon};
@@ -62,6 +64,8 @@ use crate::base::settings;
 use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::{tr, trf};
 use gpui::PathBuilder;
+
+pub(crate) use crate::agents::actions::{ChooseAgent, ChooseEffort, ChooseMode, ChooseModel};
 
 actions!(
     claude_composer,
@@ -76,32 +80,6 @@ actions!(
         CycleMode,
     ]
 );
-
-/// The model picker's choice; `None` — the account's default.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = claude_composer, no_json)]
-pub struct ChooseModel {
-    pub value: Option<SharedString>,
-}
-
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = claude_composer, no_json)]
-pub struct ChooseEffort {
-    pub effort: SharedString,
-}
-
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = claude_composer, no_json)]
-pub struct ChooseMode {
-    pub mode: SharedString,
-}
-
-/// Switches a pre-start draft session to another registered agent (`"claude"`, `"gemini"`, …).
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = claude_composer, no_json)]
-pub struct ChooseAgent {
-    pub agent_id: SharedString,
-}
 
 const CONTEXT: &str = "ClaudeComposer";
 /// The field grows up to this many rows, then scrolls.

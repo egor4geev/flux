@@ -4,25 +4,22 @@
 #   update: cargo run --locked --manifest-path tools/domain-check/Cargo.toml -- update
 # layout<TAB>PATH — a file not yet in the layer structure
 # up<TAB>FROM<TAB>TO<TAB>ITEM — domain FROM uses ITEM of domain TO, which is above it
-layout	flux-app/src/agents/actions.rs
-layout	flux-app/src/agents/agent_view.rs
-layout	flux-app/src/agents/cards.rs
-layout	flux-app/src/agents/chat.rs
-layout	flux-app/src/agents/composer.rs
-layout	flux-app/src/agents/console.rs
-layout	flux-app/src/agents/diff.rs
-layout	flux-app/src/agents/history.rs
-layout	flux-app/src/agents/hub.rs
-layout	flux-app/src/agents/hub_fake.rs
-layout	flux-app/src/agents/region_status.rs
-layout	flux-app/src/agents/search.rs
-layout	flux-app/src/agents/session.rs
-layout	flux-app/src/agents/status.rs
-layout	flux-app/src/agents/store.rs
-layout	flux-app/src/agents/system_notify.rs
-layout	flux-app/src/agents/tools.rs
-layout	flux-app/src/agents/transcript.rs
-layout	flux-app/src/agents/turns.rs
+layout	flux-app/src/agents/model/history.rs
+layout	flux-app/src/agents/model/session.rs
+layout	flux-app/src/agents/model/status.rs
+layout	flux-app/src/agents/model/store.rs
+layout	flux-app/src/agents/services/hub.rs
+layout	flux-app/src/agents/services/hub_fake.rs
+layout	flux-app/src/agents/services/tools.rs
+layout	flux-app/src/agents/ui/agent_view.rs
+layout	flux-app/src/agents/ui/cards.rs
+layout	flux-app/src/agents/ui/chat.rs
+layout	flux-app/src/agents/ui/composer.rs
+layout	flux-app/src/agents/ui/console.rs
+layout	flux-app/src/agents/ui/region_status.rs
+layout	flux-app/src/agents/ui/search.rs
+layout	flux-app/src/agents/ui/transcript.rs
+layout	flux-app/src/agents/ui/turns.rs
 layout	flux-app/src/app/feedback.rs
 layout	flux-app/src/app/leftovers.rs
 layout	flux-app/src/app/log.rs

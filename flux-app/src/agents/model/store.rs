@@ -22,8 +22,8 @@ use flux_agent::{
     SessionStartOptions, SlashCommand, Status, TerminalCommand, find_mode_by_role,
 };
 use gpui::{
-    Action, App, AppContext, Context, Entity, EntityId, EventEmitter, Global, KeyBinding,
-    Subscription, Task, WeakEntity, actions,
+    App, AppContext, Context, Entity, EntityId, EventEmitter, Global, KeyBinding, Subscription,
+    Task, WeakEntity, actions,
 };
 
 use crate::agents::console::SessionRef;
@@ -32,6 +32,11 @@ use crate::agents::session::{ClaudeSession, SessionEvent};
 use crate::base::{agent_registry, region_guard, settings};
 use crate::i18n::{tr, trf};
 use crate::plugins::PluginStore;
+
+pub(crate) use crate::agents::actions::{
+    NewSessionWithAgent, ShowExitDetails, ShowSession, TypeInTerminal,
+};
+pub(crate) use crate::agents::api::{ClaudeStoreEvent, LimitLevel};
 
 actions!(
     claude,
@@ -63,24 +68,6 @@ actions!(
         ResumeSession,
     ]
 );
-
-/// Shows a session's chat: the "Show" of its notification.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = claude, no_json)]
-pub struct ShowSession(pub EntityId);
-
-/// Types a command into a new terminal without running it (installing Claude Code).
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = claude, no_json)]
-pub struct TypeInTerminal(pub String);
-
-/// Why a session's process stopped: its last output in a dialog (an error card's "Details").
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = claude, no_json)]
-pub struct ShowExitDetails {
-    pub title: String,
-    pub output: String,
-}
 
 /// The official installer and Homebrew, as the Claude Code documentation gives them.
 #[cfg(not(windows))]
@@ -123,11 +110,6 @@ pub fn init(cx: &mut App) {
         ],
     );
 }
-
-/// Opens a new draft session for a specific registered agent ID (`"claude"`, `"gemini"`, …).
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = claude, no_json)]
-pub struct NewSessionWithAgent(pub String);
 
 /// Whether at least one coding agent is on (Settings → Agents): off hides the launchpad icon and
 /// keys.
@@ -205,61 +187,6 @@ pub enum Activity {
     Working,
     /// A session waits for the user.
     Waiting,
-}
-
-/// What the hub tells the window.
-#[derive(Debug, Clone, PartialEq)]
-pub enum ClaudeStoreEvent {
-    SessionAdded(Entity<ClaudeSession>),
-    SessionRemoved(Entity<ClaudeSession>),
-    /// A session asks the user something (the CLI's request id).
-    Attention {
-        session: Entity<ClaudeSession>,
-        request: String,
-    },
-    /// The question went (answered, withdrawn).
-    Resolved {
-        session: Entity<ClaudeSession>,
-        request: String,
-    },
-    /// A session finished its work: nothing runs in it any more after a turn.
-    Finished {
-        session: Entity<ClaudeSession>,
-        is_error: bool,
-    },
-    /// A session's process stopped by itself with an error.
-    Failed {
-        session: Entity<ClaudeSession>,
-        code: Option<i32>,
-        stderr: Vec<String>,
-    },
-    /// Claude changed these files.
-    FilesChanged(Vec<PathBuf>),
-    /// The CLI's state, the limits, a session's status or title: redraw.
-    Changed,
-    /// Claude calls a Flux tool: the window runs it ([`crate::agents::tools::call`]) and answers
-    /// the session ([`ClaudeSession::answer_tool`]).
-    ToolCall {
-        session: Entity<ClaudeSession>,
-        request: String,
-        tool: String,
-        input: serde_json::Value,
-    },
-    /// An edit of Claude ran: the window tells Claude what language servers now find wrong in the
-    /// file ([`crate::agents::tools::after_edit`], [`ClaudeSession::answer_edit_hook`]).
-    EditHook {
-        session: Entity<ClaudeSession>,
-        request: String,
-        path: PathBuf,
-    },
-    /// A session open when the project last closed came back (Settings → Claude Code → "Reopen
-    /// sessions with the project"): its chat goes back to an editor tab (`active` — the active one)
-    /// without coming into sight.
-    SessionRestored {
-        session: Entity<ClaudeSession>,
-        place: SessionPlace,
-        active: bool,
-    },
 }
 
 /// A session of the console's "Now".
@@ -2219,16 +2146,6 @@ pub(crate) fn cached_agent_state(
         return None;
     }
     Some(entry.to_runtime_state())
-}
-
-/// How full a limit window is, for its color in the status bar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LimitLevel {
-    Normal,
-    /// 80% and more.
-    Warning,
-    /// 95% and more.
-    Critical,
 }
 
 pub fn limit_level(utilization: f32) -> LimitLevel {

@@ -33,12 +33,13 @@ use futures::StreamExt;
 use gpui::{
     App, AppContext, AsyncApp, Context, EventEmitter, SharedString, Subscription, Task, WeakEntity,
 };
-use serde_json::Value;
 
 use crate::base::region_guard::{self, Gate, Refusal, RegionEvent};
 use crate::i18n::tr;
 use crate::plugins::tools::{CallEnd, FlowToolFilter, SessionTools};
 use crate::plugins::{PluginStore, PluginStoreEvent};
+
+pub(crate) use crate::agents::api::{Attachment, SessionDraft, SessionEvent};
 
 /// How long an edit hook waits for the window's language servers before answering without
 /// diagnostics (the agent blocks on the hook until answered).
@@ -47,51 +48,6 @@ const EDIT_HOOK_WAIT: Duration = Duration::from_secs(4);
 const SHELL_TICK: Duration = Duration::from_secs(1);
 /// Maximum bytes kept per `!` command stream for the agent before middle-truncating.
 const SHELL_KEEP: usize = 1 << 20;
-
-/// What changed in the session.
-#[derive(Debug, Clone, PartialEq)]
-pub enum SessionEvent {
-    /// The conversation or the session's state changed: redraw.
-    Changed,
-    /// Idle, working, waiting for the user: the tab's dot, the launchpad, the status bar.
-    Status,
-    /// A question for the user arrived (by request id): a card; an edit — maybe a diff tab; a
-    /// notification when the chat isn't in sight.
-    PendingAdded(String),
-    /// The question went (answered here or in a diff tab, withdrawn by the agent).
-    PendingRemoved(String),
-    /// A turn ended.
-    TurnFinished {
-        is_error: bool,
-    },
-    /// Nothing runs any more.
-    Idle,
-    /// The agent changed these files on disk: open documents reload.
-    FilesChanged(Vec<PathBuf>),
-    Title,
-    Limits,
-    /// The backend process ended.
-    Exited,
-    /// The agent called a Flux MCP tool: the window runs it and answers with
-    /// [`ClaudeSession::answer_tool`] under `request`.
-    ToolCall {
-        request: String,
-        tool: String,
-        input: Value,
-    },
-    /// An edit ran on this file: the window tells the agent what language servers now find wrong
-    /// in it, or nothing ([`ClaudeSession::answer_edit_hook`] under `request`).
-    EditHook {
-        request: String,
-        path: PathBuf,
-    },
-    /// Messages that didn't go because the country check blocked the agent. The chat puts them
-    /// back into its field.
-    Unsent(Vec<UserInput>),
-    /// The agent listed its models or slash commands (its process started, its commands changed):
-    /// the store keeps them for the agent's next drafts.
-    Catalog,
-}
 
 /// Where an edited message goes back to: the conversation from `from` onward is dropped, and the
 /// backend continues at `resume_at` (the message's parent) or starts fresh when `None`.
@@ -503,21 +459,6 @@ fn may_unload(facts: UnloadFacts) -> bool {
         && !facts.pending
         && !facts.background
         && !facts.busy
-}
-
-/// The start of a session's message field: text, and attachments as chips (part 10.3).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct SessionDraft {
-    pub prompt: Option<String>,
-    pub attachments: Vec<Attachment>,
-}
-
-/// Something that goes along with a message (part 10.3): a chip in the field with its label, its
-/// Markdown in the message ([`attachments_text`]) — a plugin's task, say.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Attachment {
-    pub label: String,
-    pub markdown: String,
 }
 
 /// The attachments as the agent reads them, before the message: each in a tag named by its label.
@@ -2877,6 +2818,7 @@ impl Drop for ClaudeSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
 
     fn input(text: &str) -> UserInput {
         UserInput {
