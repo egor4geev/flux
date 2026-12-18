@@ -263,9 +263,6 @@ layout	crates/flux-flow/src/schedule.rs
 layout	crates/flux-flow/src/security.rs
 layout	crates/flux-flow/src/storage.rs
 layout	crates/flux-flow/src/template.rs
-layout	crates/flux-fs/src/model/tree.rs
-layout	crates/flux-fs/src/services/list.rs
-layout	crates/flux-fs/src/services/watch.rs
 layout	crates/flux-git/src/blame.rs
 layout	crates/flux-git/src/blob.rs
 layout	crates/flux-git/src/branch.rs
