@@ -84,6 +84,9 @@ pub(crate) use windows::*;
 // Flux patch: CF_HDROP's data (files on the clipboard), public for Flux's tests.
 #[cfg(target_os = "windows")]
 pub use windows::{decode_dropfiles, encode_dropfiles};
+// Flux patch (shader check): every Windows shader compiled, for Flux's Windows CI.
+#[cfg(all(target_os = "windows", feature = "runtime_shaders"))]
+pub use windows::compile_all_shaders;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use test::{TestDispatcher, TestScreenCaptureSource, TestScreenCaptureStream};

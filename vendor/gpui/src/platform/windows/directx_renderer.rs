@@ -1477,6 +1477,32 @@ pub(crate) mod shader_resources {
         Fragment,
     }
 
+    /// Flux patch (shader check, 2026-12-18): compiles every shader the renderer and the emoji
+    /// rasterizer use, as they would be at run time. Flux compiles them as it starts, and nothing
+    /// built them before: a mistake in the HLSL would leave a user's windows without frames. Flux's
+    /// Windows CI calls this in a test (`crates/flux-app/src/main.rs`).
+    #[cfg(feature = "runtime_shaders")]
+    pub fn compile_all_shaders() -> Result<()> {
+        use ShaderModule::*;
+        let modules = [
+            Quad,
+            Shadow,
+            Underline,
+            PathRasterization,
+            PathSprite,
+            MonochromeSprite,
+            PolychromeSprite,
+            EmojiRasterization,
+        ];
+        for module in modules {
+            for target in [ShaderTarget::Vertex, ShaderTarget::Fragment] {
+                runtime::compiled(module, target)
+                    .map_err(|error| anyhow::anyhow!("{module:?} {target:?}: {error}"))?;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) struct RawShaderBytes<'t> {
         inner: &'t [u8],
 

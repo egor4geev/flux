@@ -4822,7 +4822,7 @@ diff -ruN a/src/platform/windows/directx_atlas.rs b/src/platform/windows/directx
  
 diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/directx_renderer.rs
 --- a/src/platform/windows/directx_renderer.rs	2026-12-17 23:21:20
-+++ b/src/platform/windows/directx_renderer.rs	2026-12-17 23:21:20
++++ b/src/platform/windows/directx_renderer.rs	2026-12-18 10:36:18
 @@ -45,6 +45,8 @@
      pipelines: DirectXRenderPipelines,
      direct_composition: Option<DirectComposition>,
@@ -4923,7 +4923,36 @@ diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/dire
      use windows::{
          Win32::Graphics::Direct3D::{
              Fxc::{D3DCOMPILE_DEBUG, D3DCOMPILE_SKIP_OPTIMIZATION, D3DCompileFromFile},
-@@ -1421,17 +1480,23 @@
+@@ -1418,20 +1477,52 @@
+         Fragment,
+     }
+ 
++    /// Flux patch (shader check, 2026-12-18): compiles every shader the renderer and the emoji
++    /// rasterizer use, as they would be at run time. Flux compiles them as it starts, and nothing
++    /// built them before: a mistake in the HLSL would leave a user's windows without frames. Flux's
++    /// Windows CI calls this in a test (`crates/flux-app/src/main.rs`).
++    #[cfg(feature = "runtime_shaders")]
++    pub fn compile_all_shaders() -> Result<()> {
++        use ShaderModule::*;
++        let modules = [
++            Quad,
++            Shadow,
++            Underline,
++            PathRasterization,
++            PathSprite,
++            MonochromeSprite,
++            PolychromeSprite,
++            EmojiRasterization,
++        ];
++        for module in modules {
++            for target in [ShaderTarget::Vertex, ShaderTarget::Fragment] {
++                runtime::compiled(module, target)
++                    .map_err(|error| anyhow::anyhow!("{module:?} {target:?}: {error}"))?;
++            }
++        }
++        Ok(())
++    }
++
      pub(crate) struct RawShaderBytes<'t> {
          inner: &'t [u8],
  
@@ -4950,7 +4979,7 @@ diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/dire
              {
                  let blob = build_shader_blob(module, target)?;
                  let inner = unsafe {
-@@ -1448,7 +1513,7 @@
+@@ -1448,7 +1539,7 @@
              self.inner
          }
  
@@ -4959,7 +4988,7 @@ diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/dire
          fn from_bytes(module: ShaderModule, target: ShaderTarget) -> Self {
              let bytes = match module {
                  ShaderModule::Quad => match target {
-@@ -1488,7 +1553,7 @@
+@@ -1488,7 +1579,7 @@
          }
      }
  
@@ -4968,7 +4997,7 @@ diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/dire
      pub(super) fn build_shader_blob(entry: ShaderModule, target: ShaderTarget) -> Result<ID3DBlob> {
          unsafe {
              use windows::Win32::Graphics::{
-@@ -1554,10 +1619,124 @@
+@@ -1554,10 +1645,124 @@
          }
      }
  
@@ -5258,30 +5287,36 @@ diff -ruN a/src/platform/windows/window.rs b/src/platform/windows/window.rs
      }
 diff -ruN a/src/platform/windows.rs b/src/platform/windows.rs
 --- a/src/platform/windows.rs	2026-10-30 13:10:46
-+++ b/src/platform/windows.rs	2026-10-30 13:10:46
-@@ -16,6 +16,8 @@
++++ b/src/platform/windows.rs	2026-12-18 10:36:18
+@@ -16,6 +16,11 @@
  mod wrapper;
  
  pub(crate) use clipboard::*;
 +// Flux patch: CF_HDROP's data, for Flux's tests.
 +pub use clipboard::{decode_dropfiles, encode_dropfiles};
++// Flux patch (shader check): every shader compiled, for Flux's Windows CI.
++#[cfg(feature = "runtime_shaders")]
++pub use directx_renderer::shader_resources::compile_all_shaders;
  pub(crate) use destination_list::*;
  pub(crate) use direct_write::*;
  pub(crate) use directx_atlas::*;
 diff -ruN a/src/platform.rs b/src/platform.rs
 --- a/src/platform.rs	2026-12-17 23:21:20
-+++ b/src/platform.rs	2026-12-17 23:21:20
-@@ -81,6 +81,9 @@
++++ b/src/platform.rs	2026-12-18 10:36:18
+@@ -81,6 +81,12 @@
  pub(crate) use test::*;
  #[cfg(target_os = "windows")]
  pub(crate) use windows::*;
 +// Flux patch: CF_HDROP's data (files on the clipboard), public for Flux's tests.
 +#[cfg(target_os = "windows")]
 +pub use windows::{decode_dropfiles, encode_dropfiles};
++// Flux patch (shader check): every Windows shader compiled, for Flux's Windows CI.
++#[cfg(all(target_os = "windows", feature = "runtime_shaders"))]
++pub use windows::compile_all_shaders;
  
  #[cfg(any(test, feature = "test-support"))]
  pub use test::{TestDispatcher, TestScreenCaptureSource, TestScreenCaptureStream};
-@@ -230,6 +233,15 @@
+@@ -230,6 +236,15 @@
  
      fn on_quit(&self, callback: Box<dyn FnMut()>);
      fn on_reopen(&self, callback: Box<dyn FnMut()>);
@@ -5297,7 +5332,7 @@ diff -ruN a/src/platform.rs b/src/platform.rs
  
      fn set_menus(&self, menus: Vec<Menu>, keymap: &Keymap);
      fn get_menus(&self) -> Option<Vec<OwnedMenu>> {
-@@ -457,6 +469,66 @@
+@@ -457,6 +472,66 @@
      pub(crate) force_render: bool,
  }
  
@@ -5364,7 +5399,7 @@ diff -ruN a/src/platform.rs b/src/platform.rs
  pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
      fn bounds(&self) -> Bounds<Pixels>;
      fn is_maximized(&self) -> bool;
-@@ -499,6 +571,16 @@
+@@ -499,6 +574,16 @@
      fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
      fn draw(&self, scene: &Scene);
      fn completed_frame(&self) {}
@@ -5381,7 +5416,7 @@ diff -ruN a/src/platform.rs b/src/platform.rs
      fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
  
      // macOS specific methods
-@@ -514,6 +596,8 @@
+@@ -514,6 +599,8 @@
      fn set_edited(&mut self, _edited: bool) {}
      fn show_character_palette(&self) {}
      fn titlebar_double_click(&self) {}
@@ -5390,7 +5425,7 @@ diff -ruN a/src/platform.rs b/src/platform.rs
      fn on_move_tab_to_new_window(&self, _callback: Box<dyn FnMut()>) {}
      fn on_merge_all_windows(&self, _callback: Box<dyn FnMut()>) {}
      fn on_select_previous_tab(&self, _callback: Box<dyn FnMut()>) {}
-@@ -940,7 +1024,11 @@
+@@ -940,7 +1027,11 @@
  
      fn bounds_for_range(&mut self, range_utf16: Range<usize>) -> Option<Bounds<Pixels>> {
          self.cx
@@ -5403,7 +5438,7 @@ diff -ruN a/src/platform.rs b/src/platform.rs
              .ok()
              .flatten()
      }
-@@ -970,7 +1058,11 @@
+@@ -970,7 +1061,11 @@
      #[allow(unused)]
      pub fn character_index_for_point(&mut self, point: Point<Pixels>) -> Option<usize> {
          self.cx
@@ -5416,7 +5451,7 @@ diff -ruN a/src/platform.rs b/src/platform.rs
              .ok()
              .flatten()
      }
-@@ -1503,6 +1595,9 @@
+@@ -1503,6 +1598,9 @@
  #[derive(Clone, Debug, Eq, PartialEq)]
  pub struct ClipboardItem {
      entries: Vec<ClipboardEntry>,
@@ -5426,7 +5461,7 @@ diff -ruN a/src/platform.rs b/src/platform.rs
  }
  
  /// Either a ClipboardString or a ClipboardImage
-@@ -1512,6 +1607,9 @@
+@@ -1512,6 +1610,9 @@
      String(ClipboardString),
      /// An image entry
      Image(Image),
@@ -5436,7 +5471,7 @@ diff -ruN a/src/platform.rs b/src/platform.rs
  }
  
  impl ClipboardItem {
-@@ -1519,6 +1617,7 @@
+@@ -1519,6 +1620,7 @@
      pub fn new_string(text: String) -> Self {
          Self {
              entries: vec![ClipboardEntry::String(ClipboardString::new(text))],
@@ -5444,7 +5479,7 @@ diff -ruN a/src/platform.rs b/src/platform.rs
          }
      }
  
-@@ -1529,6 +1628,7 @@
+@@ -1529,6 +1631,7 @@
                  text,
                  metadata: Some(metadata),
              })],
@@ -5452,7 +5487,7 @@ diff -ruN a/src/platform.rs b/src/platform.rs
          }
      }
  
-@@ -1538,6 +1638,7 @@
+@@ -1538,6 +1641,7 @@
              entries: vec![ClipboardEntry::String(
                  ClipboardString::new(text).with_json_metadata(metadata),
              )],
@@ -5460,14 +5495,14 @@ diff -ruN a/src/platform.rs b/src/platform.rs
          }
      }
  
-@@ -1545,9 +1646,58 @@
+@@ -1545,7 +1649,56 @@
      pub fn new_image(image: &Image) -> Self {
          Self {
              entries: vec![ClipboardEntry::Image(image.clone())],
 +            cut: false,
-         }
-     }
- 
++        }
++    }
++
 +    /// Flux patch: files and folders, as Finder's and Explorer's Copy put them on the clipboard —
 +    /// the paths, and for whoever pastes text, the paths one per line.
 +    pub fn new_paths(paths: impl IntoIterator<Item = PathBuf>) -> Self {
@@ -5504,7 +5539,7 @@ diff -ruN a/src/platform.rs b/src/platform.rs
 +        Self {
 +            entries: Vec::new(),
 +            cut: false,
-+        }
+         }
 +    }
 +
 +    /// Flux patch: the files and folders on the clipboard (Finder's and Explorer's Copy and Cut),
@@ -5514,12 +5549,10 @@ diff -ruN a/src/platform.rs b/src/platform.rs
 +            ClipboardEntry::ExternalPaths(paths) => Some(paths.paths()),
 +            _ => None,
 +        })
-+    }
-+
+     }
+ 
      /// Concatenates together all the ClipboardString entries in the item.
-     /// Returns None if there were no ClipboardString entries.
-     pub fn text(&self) -> Option<String> {
-@@ -1608,6 +1758,7 @@
+@@ -1608,6 +1761,7 @@
      fn from(value: ClipboardEntry) -> Self {
          Self {
              entries: vec![value],

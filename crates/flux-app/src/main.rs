@@ -496,3 +496,12 @@ fn project_root(dirs: Vec<PathBuf>) -> Option<PathBuf> {
     }
     Some(flux_platform::path_style::canonicalize(&root).unwrap_or(root))
 }
+
+/// Flux compiles the window shaders as it starts (gpui's `runtime_shaders`), so a mistake in the
+/// HLSL would leave Windows windows without frames; nothing else builds them. Windows CI compiles
+/// all of them here.
+#[cfg(all(test, windows))]
+#[test]
+fn the_windows_shaders_compile() {
+    gpui::compile_all_shaders().unwrap();
+}

@@ -439,6 +439,13 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
     list. `FLUX_LOG=gpui::platform::mac::metal_renderer=debug`: a line for each release.
   - Instead of 2 drawables for good (≈ −33 MB, but a frame waits for the one on screen at 120 Hz,
     and `nextDrawable` waits without a timeout).
+- **Shader check** (2026-12-18, release 0.9.0, `src/platform/windows/directx_renderer.rs`,
+  `src/platform/windows.rs`, `src/platform.rs`): with `runtime_shaders` Flux compiles the Windows
+  shaders as it starts, and nothing built them before — a mistake in the HLSL would leave a user's
+  windows without frames. `gpui::compile_all_shaders()` (Windows, `runtime_shaders`) compiles every
+  shader of the renderer and the emoji rasterizer as at run time; Flux's Windows CI calls it in the
+  test `the_windows_shaders_compile` (`crates/flux-app/src/main.rs`). It guards the path atlas for
+  Windows («Path textures cover the paths»), which is written there blind.
 
 ## Moving to a newer gpui
 
