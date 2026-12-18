@@ -15,7 +15,7 @@ verified, with the numbers from the output.
 The full list with the reasons is in `Agent Development Guide.md` → «Жёсткие правила». Work that
 breaks one of them is not done, however well it runs.
 
-1. Code lives in its domain folder under `crates/flux-app/src/`: `base/`, `terminal/`, `editor/`,
+1. Code lives in its domain folder under `flux-app/src/`: `base/`, `terminal/`, `editor/`,
    `media/`, `git/`, `agents/`, `plugins/`, `flows/`, and on top `workspace/`, `frame/`, `project/`,
    `search/`, `welcome/`, `app/`. A file doesn't repeat its folder's name (`git/log.rs`, not
    `git/git_log.rs`). Each folder becomes a crate.
@@ -30,7 +30,7 @@ breaks one of them is not done, however well it runs.
    the code of that type (its `impl` blocks and trait impls), `implementations/<purpose>.rs` the
    functions without a type. A topic with only functions stays one file; tests stay next to their
    code; the actions with fields (`#[derive(Action)] struct`) live in the domain's `actions.rs`
-   with the others. The reference is the terminal: `crates/flux-app/src/terminal/` and
+   with the others. The reference is the terminal: `flux-app/src/terminal/` and
    `crates/flux-term/`.
 4. Dependencies go one way: base → terminal → editor (with media) → git → agents → plugins → flows →
    the top. A module uses its own folder and the ones before it. To reach the other way, put an
@@ -57,7 +57,7 @@ breaks one of them is not done, however well it runs.
 
 Code, comments and docs in this repository are in English. The UI is localized (English, Russian):
 user-visible strings go through `crate::i18n::tr`/`trf`/`trn`, with Russian translations in
-`crates/flux-app/src/i18n/ru/`.
+`flux-app/src/i18n/ru/`.
 
 Development happens on the `pre-release` branch; `main` holds the released version and takes only
 pull requests from `pre-release` and `hotfix/*` (`CONTRIBUTING.md`, `.github/rulesets/`).

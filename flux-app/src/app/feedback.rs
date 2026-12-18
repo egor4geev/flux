@@ -923,7 +923,7 @@ mod tests {
     fn crash(backtrace: String) -> Crash {
         Crash {
             message: "index out of bounds: the len is 3 but the index is 7".into(),
-            location: "crates/flux-app/src/editor.rs:120:9".into(),
+            location: "flux-app/src/editor.rs:120:9".into(),
             thread: "main".into(),
             backtrace,
             version: "0.1.0 (1234567)".into(),
@@ -949,7 +949,7 @@ mod tests {
         assert_eq!(
             param(&url, "logs").as_deref(),
             Some(
-                "2026-10-15 14:03:12\nthread 'main' panicked at crates/flux-app/src/editor.rs:120:9:\n\
+                "2026-10-15 14:03:12\nthread 'main' panicked at flux-app/src/editor.rs:120:9:\n\
                  index out of bounds: the len is 3 but the index is 7\n\n   0: flux::main\n   1: start"
             )
         );

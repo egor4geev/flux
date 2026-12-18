@@ -11,7 +11,7 @@
 # activates the app: the keyboard stays with the app the user works in. FLUX_SCENARIO_HEADLESS=1 (set
 # by itself when the screen is locked) — flux draws its frames on a timer and saves the shots itself,
 # rendered offscreen, with the same names. Scenario steps and dialog auto-answers are described in
-# crates/flux-app/src/app/scenario.rs.
+# flux-app/src/app/scenario.rs.
 set -euo pipefail
 export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
 

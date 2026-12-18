@@ -150,8 +150,8 @@ mod tests {
         let mut matcher = PathMatcher::new(Arc::new(|| {}));
         let injector = matcher.injector();
         for path in [
-            "crates/flux-app/src/editor.rs",
-            "crates/flux-app/src/element.rs",
+            "flux-app/src/editor.rs",
+            "flux-app/src/element.rs",
             "docs/заметки/редактор.md",
             "README.md",
         ] {
@@ -162,8 +162,8 @@ mod tests {
         assert_eq!(
             paths(&mut matcher),
             [
-                "crates/flux-app/src/editor.rs",
-                "crates/flux-app/src/element.rs",
+                "flux-app/src/editor.rs",
+                "flux-app/src/element.rs",
                 "docs/заметки/редактор.md",
                 "README.md",
             ],
@@ -173,18 +173,18 @@ mod tests {
         matcher.set_query("edrs");
         settle(&mut matcher);
         let first = matcher.get(0).unwrap();
-        assert_eq!(first.path.as_ref(), "crates/flux-app/src/editor.rs");
+        assert_eq!(first.path.as_ref(), "flux-app/src/editor.rs");
         assert_eq!(first.positions.len(), 4);
 
         matcher.set_query("ed");
         settle(&mut matcher);
         let mut found = paths(&mut matcher);
         found.sort();
-        assert_eq!(found, ["README.md", "crates/flux-app/src/editor.rs"]);
+        assert_eq!(found, ["README.md", "flux-app/src/editor.rs"]);
         // The query was appended to: nucleo goes through only the previous matches.
         matcher.set_query("edit");
         settle(&mut matcher);
-        assert_eq!(paths(&mut matcher), ["crates/flux-app/src/editor.rs"]);
+        assert_eq!(paths(&mut matcher), ["flux-app/src/editor.rs"]);
         // The query got shorter: wider again.
         matcher.set_query("e");
         settle(&mut matcher);

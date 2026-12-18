@@ -156,7 +156,7 @@ mod tests {
             "docs/readme-old.txt",
             "README.md",
             "vendor/gpui/README.md",
-            "crates/flux-app/src/editor.rs",
+            "flux-app/src/editor.rs",
         ];
         let (found, total) = match_file_names("radme.md", &paths, 2);
         assert_eq!(total, 3);
@@ -176,7 +176,7 @@ mod tests {
             "crates/flux-term/tests/pty.rs",
             "crates/flux-term/tests/bench.rs",
             "vendor/gpui/src/test.rs",
-            "crates/flux-app/src/ui.rs",
+            "flux-app/src/ui.rs",
         ];
         assert_eq!(names("test", &paths), ["vendor/gpui/src/test.rs"]);
         assert_eq!(
@@ -184,29 +184,23 @@ mod tests {
             ["crates/flux-term/tests/pty.rs"]
         );
         let (found, _) = match_file_names("src/ui", &paths, 1);
-        assert_eq!(paths[found[0].index], "crates/flux-app/src/ui.rs");
+        assert_eq!(paths[found[0].index], "flux-app/src/ui.rs");
         // A path query's positions start in the directories.
-        assert_eq!(found[0].positions[0], "crates/flux-app/".len());
+        assert_eq!(found[0].positions[0], "flux-app/".len());
     }
 
     #[test]
     fn scattered_letters_are_not_a_name() {
         let paths = [
-            "crates/flux-app/src/claude_history.rs",
-            "crates/flux-app/src/editor.rs",
-            "crates/flux-app/src/file_tree.rs",
-            "crates/flux-app/assets/icons/arrow-left.svg",
-            "crates/flux-app/src/project_search.rs",
+            "flux-app/src/claude_history.rs",
+            "flux-app/src/editor.rs",
+            "flux-app/src/file_tree.rs",
+            "flux-app/assets/icons/arrow-left.svg",
+            "flux-app/src/project_search.rs",
         ];
-        assert_eq!(
-            names("editor.rs", &paths),
-            ["crates/flux-app/src/editor.rs"]
-        );
+        assert_eq!(names("editor.rs", &paths), ["flux-app/src/editor.rs"]);
         assert!(names("let", &paths).is_empty());
-        assert_eq!(
-            names("prjsrch", &paths),
-            ["crates/flux-app/src/project_search.rs"]
-        );
+        assert_eq!(names("prjsrch", &paths), ["flux-app/src/project_search.rs"]);
         // Smart case, as in ⌘P: an uppercase letter wants that case.
         assert!(names("Editor", &paths).is_empty());
         // Cyrillic names: the positions are characters.

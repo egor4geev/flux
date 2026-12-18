@@ -1367,7 +1367,7 @@ mod tests {
     fn sample_crash() -> Crash {
         Crash {
             message: "index out of bounds: the len is 3 but the index is 5\nsecond line".into(),
-            location: "crates/flux-app/src/editor.rs:120:9".into(),
+            location: "flux-app/src/editor.rs:120:9".into(),
             thread: "main".into(),
             backtrace: [
                 "   7: flux::editor::Editor::paint",

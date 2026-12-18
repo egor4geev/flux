@@ -115,7 +115,7 @@ pub fn apply(baseline: &BTreeSet<Entry>, moves: &Moves) -> Result<BTreeSet<Entry
 mod tests {
     use super::*;
 
-    const TEXT: &str = "# header\nlayout\tcrates/flux-app/src/flows/run.rs\nlayout\tcrates/flux-app/src/git/log.rs\nup\tbase\teditor\tLineLayout\n";
+    const TEXT: &str = "# header\nlayout\tflux-app/src/flows/run.rs\nlayout\tflux-app/src/git/log.rs\nup\tbase\teditor\tLineLayout\n";
 
     #[test]
     fn reads_and_writes_the_same_text() {
@@ -131,12 +131,12 @@ mod tests {
         let moves = Moves {
             files: vec![
                 (
-                    "crates/flux-app/src/git/log.rs".into(),
-                    "crates/flux-app/src/git/ui/log.rs".into(),
+                    "flux-app/src/git/log.rs".into(),
+                    "flux-app/src/git/ui/log.rs".into(),
                 ),
                 (
-                    "crates/flux-app/src/flows/".into(),
-                    "crates/flux-app/src/flows/model/".into(),
+                    "flux-app/src/flows/".into(),
+                    "flux-app/src/flows/model/".into(),
                 ),
             ],
             items: vec![("LineLayout".into(), "TextLayout".into())],
@@ -148,8 +148,8 @@ mod tests {
         assert_eq!(
             moved,
             [
-                "layout\tcrates/flux-app/src/flows/model/run.rs",
-                "layout\tcrates/flux-app/src/git/ui/log.rs",
+                "layout\tflux-app/src/flows/model/run.rs",
+                "layout\tflux-app/src/git/ui/log.rs",
                 "up\tbase\teditor\tTextLayout",
             ]
         );

@@ -698,7 +698,7 @@ pub(crate) mod tests {
     pub(crate) fn flux_set() -> IconTheme {
         parse_icon_theme(
             "flux.icons",
-            include_str!("../../../../plugins/icons/icon-themes/flux.toml"),
+            include_str!("../../../plugins/icons/icon-themes/flux.toml"),
         )
         .unwrap()
     }

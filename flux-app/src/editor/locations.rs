@@ -567,11 +567,8 @@ mod tests {
     #[test]
     fn long_paths_are_shortened_in_the_middle() {
         assert_eq!(shorten("src/main.rs", 44), "src/main.rs");
-        let short = shorten(
-            "crates/flux-app/src/very/deep/directory/structure/file.rs",
-            30,
-        );
+        let short = shorten("flux-app/src/very/deep/directory/structure/file.rs", 30);
         assert_eq!(short.chars().count(), 30);
-        assert!(short.starts_with("crates/f") && short.ends_with("structure/file.rs"));
+        assert!(short.starts_with("flux-app/") && short.ends_with("structure/file.rs"));
     }
 }

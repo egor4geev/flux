@@ -30,7 +30,8 @@ pub const FILE_LAYERS: &[&str] = &["api.rs", "actions.rs"];
 pub const TYPE_FOLDERS: &[&str] = &["structs", "enums", "traits"];
 pub const CODE_FOLDER: &str = "implementations";
 
-const APP_SRC: &str = "crates/flux-app/src/";
+/// The app sits at the repository's root, next to `crates/` with the libraries.
+const APP_SRC: &str = "flux-app/src/";
 
 /// Crates outside the layout rules: the plugins' SDK, whose modules (`flux_plugin_api::git`,
 /// `::view`…) are the public paths plugins are built against (the author's decision, 2026-12-18).
@@ -66,9 +67,9 @@ pub struct Located {
     pub place: Place,
 }
 
-/// Where `path` (relative to the repository's root) sits; `None` outside `crates/*/src/` (tests,
-/// benches, build scripts). An unknown folder of the app is an error: a new domain takes its place
-/// in [`DOMAINS`] first.
+/// Where `path` (relative to the repository's root) sits; `None` outside `flux-app/src/` and
+/// `crates/*/src/` (tests, benches, build scripts). An unknown folder of the app is an error: a new
+/// domain takes its place in [`DOMAINS`] first.
 pub fn locate(path: &str) -> Result<Option<Located>, String> {
     if let Some(rest) = path.strip_prefix(APP_SRC) {
         return locate_in_app(path, rest).map(Some);
@@ -163,23 +164,20 @@ mod tests {
         let index = Some(Place::Index {
             index_is_mod_rs: false,
         });
-        assert_eq!(place("crates/flux-app/src/git.rs"), index);
+        assert_eq!(place("flux-app/src/git.rs"), index);
         assert_eq!(
-            place("crates/flux-app/src/git/ui/log.rs"),
+            place("flux-app/src/git/ui/log.rs"),
             inside(&["ui", "log.rs"])
         );
         assert_eq!(
-            place("crates/flux-app/src/welcome/mod.rs"),
+            place("flux-app/src/welcome/mod.rs"),
             Some(Place::Index {
                 index_is_mod_rs: true
             })
         );
-        assert_eq!(place("crates/flux-app/src/main.rs"), Some(Place::Outside));
-        assert_eq!(
-            place("crates/flux-app/src/i18n/ru/git.rs"),
-            Some(Place::Outside)
-        );
-        let located = locate("crates/flux-app/src/git/log.rs").unwrap().unwrap();
+        assert_eq!(place("flux-app/src/main.rs"), Some(Place::Outside));
+        assert_eq!(place("flux-app/src/i18n/ru/git.rs"), Some(Place::Outside));
+        let located = locate("flux-app/src/git/log.rs").unwrap().unwrap();
         assert_eq!(located.unit, "flux-app/git");
         assert_eq!(located.domain.as_deref(), Some("git"));
     }
@@ -207,7 +205,7 @@ mod tests {
             place("crates/flux-plugin-api/src/git.rs"),
             Some(Place::Outside)
         );
-        assert_eq!(place("crates/flux-app/build.rs"), None);
+        assert_eq!(place("flux-app/build.rs"), None);
         assert_eq!(place("tools/size-ratchet/src/main.rs"), None);
         let located = locate("crates/flux-term/src/api.rs").unwrap().unwrap();
         assert_eq!((located.unit.as_str(), located.domain), ("flux-term", None));
@@ -215,7 +213,7 @@ mod tests {
 
     #[test]
     fn an_unknown_folder_of_the_app_is_an_error() {
-        assert!(locate("crates/flux-app/src/helpers/x.rs").is_err());
-        assert!(locate("crates/flux-app/src/helpers.rs").is_err());
+        assert!(locate("flux-app/src/helpers/x.rs").is_err());
+        assert!(locate("flux-app/src/helpers.rs").is_err());
     }
 }

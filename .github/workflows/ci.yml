@@ -93,7 +93,7 @@ jobs:
 
       - uses: actions/checkout@v7
 
-      # wasm32-wasip2: the bundled plugins (crates/flux-app/build.rs) and the plugin tests' probe
+      # wasm32-wasip2: the bundled plugins (flux-app/build.rs) and the plugin tests' probe
       # are built for it. cmake (wasmtime's C API) comes with the runner.
       - name: Rust
         run: |

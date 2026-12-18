@@ -72,8 +72,8 @@ The first build takes a while: tree-sitter's grammars are C code.
   wasmtime and their SDK), `flux-claude` (Claude Code), and `flux-app` — the editor itself, on
   [gpui](https://www.gpui.rs). gpui comes with a small patch of Flux's: `vendor/gpui`.
 - Code, comments and docs are in English. Every string the interface shows goes through `tr`,
-  `trf` or `trn` (`crates/flux-app/src/i18n`) and gets its Russian translation in
-  `crates/flux-app/src/i18n/ru/` — a test checks that none is missing.
+  `trf` or `trn` (`flux-app/src/i18n`) and gets its Russian translation in
+  `flux-app/src/i18n/ru/` — a test checks that none is missing.
 - The code is formatted by rustfmt with its defaults: run `cargo fmt --all` before committing (CI
   fails otherwise). The commit that formatted everything at once is in `.git-blame-ignore-revs`:
   `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes `git blame` look past it.
@@ -106,7 +106,7 @@ release for Flux's updater, each archive signed with the update key.
 1. On `pre-release`: the version in `Cargo.toml` (`[workspace.package]`, then `cargo check` to update
    `Cargo.lock`), the release notes in `docs/release-notes/<version>.md` (Markdown, English — the
    release's page and Flux's update notification show them) and, for a new minor version, What's New
-   in `crates/flux-app/assets/whats-new/<version>.toml` with the release date.
+   in `flux-app/assets/whats-new/<version>.toml` with the release date.
 2. **A beta**: the tag must match `Cargo.toml` exactly — set the version to `0.2.0-beta.1` (and its
    notes `docs/release-notes/0.2.0-beta.1.md`), commit, then tag that commit on `pre-release` —
    `git tag v0.2.0-beta.1 && git push origin v0.2.0-beta.1`. Set the version back to `0.2.0` before

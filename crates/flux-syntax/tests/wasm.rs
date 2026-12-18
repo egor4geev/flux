@@ -251,7 +251,11 @@ fn bench_wasm_against_native() {
         return;
     };
     let file = std::env::var("FLUX_SYNTAX_BENCH_FILE").unwrap_or_else(|_| {
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../flux-app/src/workspace.rs").into()
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../flux-app/src/workspace.rs"
+        )
+        .into()
     });
     let text = Rope::from_str(&std::fs::read_to_string(&file).unwrap());
     let bytes = std::fs::read(std::path::Path::new(&dir).join("tree-sitter-rust.wasm")).unwrap();

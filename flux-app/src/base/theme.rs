@@ -371,8 +371,8 @@ pub const FLUX_NIGHT: &str = "Flux Night";
 pub const FLUX_DAY: &str = "Flux Day";
 
 /// The files of the bundled themes (the plugin `flux.themes`): the bases of dark and light themes.
-const FLUX_NIGHT_FILE: &str = include_str!("../../../../plugins/themes/themes/flux-night.toml");
-const FLUX_DAY_FILE: &str = include_str!("../../../../plugins/themes/themes/flux-day.toml");
+const FLUX_NIGHT_FILE: &str = include_str!("../../../plugins/themes/themes/flux-night.toml");
+const FLUX_DAY_FILE: &str = include_str!("../../../plugins/themes/themes/flux-day.toml");
 
 /// A theme file read, not yet applied to a base.
 struct ThemeFile {

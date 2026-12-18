@@ -3,12 +3,12 @@
 stroke with round caps and joins; file types are recognisable glyphs (filled or stroked).
 
 Source of the icon set: edit icons here, then
-    python3 scripts/gen-icons.py crates/flux-app/assets/icons
+    python3 scripts/gen-icons.py flux-app/assets/icons
 Interface icons go there; a new one also needs a variant in `icons!`
-(`crates/flux-app/src/base/icons.rs`). File types (`file-…`, but `file-plus`) belong to Flux's own set
+(`flux-app/src/base/icons.rs`). File types (`file-…`, but `file-plus`) belong to Flux's own set
 of file icons, the bundled plugin `plugins/icons` (stage 8.3): they go to `plugins/icons/icons/`
 without the `file-` prefix (or to the folder given second), and `icon-themes/flux.toml` there maps
-files to them. To see the whole set: `swift scripts/icon-sheet.swift crates/flux-app/assets/icons
+files to them. To see the whole set: `swift scripts/icon-sheet.swift flux-app/assets/icons
 sheet.png [filter]` (64 px plus 16/32 px as in the tree). Rules: the wiki note "Iconography"."""
 import sys, os
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """The flux logo, a "faceted spark": six ribbon rays of different lengths, each with a light and a
 dark facet (folded along its axis), rounded tips and a light dot in the middle. Source of the
-colour logo `crates/flux-app/assets/brand/logo.svg`:
+colour logo `flux-app/assets/brand/logo.svg`:
 
-    python3 scripts/gen-logo.py crates/flux-app/assets/brand/logo.svg
+    python3 scripts/gen-logo.py flux-app/assets/brand/logo.svg
 
 The single-colour silhouette with the same geometry is the `logo` icon in scripts/gen-icons.py
 (change them together: table `RAYS`). The app icon is built from the colour logo

@@ -1,5 +1,5 @@
 # Flux's bug form. Help → Report a Bug… in Flux opens it with the fields filled in through the URL's
-# query, by their ids: keep the ids in step with `field` in crates/flux-app/src/app/feedback.rs.
+# query, by their ids: keep the ids in step with `field` in flux-app/src/app/feedback.rs.
 name: Bug report
 description: Something in Flux doesn't work as it should.
 labels: [bug]
