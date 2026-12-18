@@ -283,6 +283,8 @@ pub struct ShowGitOutput {
     pub output: String,
 }
 
+// The branch dialogs' action.
+
 /// "New Branch 'name'…" of the branches popup: the New Branch dialog with the name filled in.
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = git, no_json)]
@@ -292,10 +294,14 @@ pub struct NewBranchNamed {
     pub name: String,
 }
 
+// The commit window's action.
+
 /// Puts a message from the history into the field (by its index in the list).
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = commit_panel, no_json)]
 pub struct UseMessage(pub usize);
+
+// The log's actions.
 
 /// A filter chosen in a filter menu.
 #[derive(Clone, PartialEq, Debug, Action)]
@@ -330,6 +336,8 @@ pub struct SetRepo {
     pub repo: usize,
 }
 
+// The actions of the log's operations on commits.
+
 /// Copy Revision Number: the hashes of the selected commits, one per line.
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = git, no_json)]
@@ -351,6 +359,8 @@ pub struct SkipApplied {
     pub repo: usize,
     pub revert: bool,
 }
+
+// The stash panel's actions.
 
 /// Stash Selected Files… from the commit window: the dialog for these paths of a repository.
 #[derive(Clone, PartialEq, Debug, Action)]
