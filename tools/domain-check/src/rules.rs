@@ -32,6 +32,10 @@ pub const CODE_FOLDER: &str = "implementations";
 
 const APP_SRC: &str = "crates/flux-app/src/";
 
+/// Crates outside the layout rules: the plugins' SDK, whose modules (`flux_plugin_api::git`,
+/// `::view`…) are the public paths plugins are built against (the author's decision, 2026-12-18).
+pub const FREE_CRATES: &[&str] = &["flux-plugin-api"];
+
 pub fn level(domain: &str) -> Option<u8> {
     DOMAINS
         .iter()
@@ -43,7 +47,7 @@ pub fn level(domain: &str) -> Option<u8> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Place {
     /// Not under the layout rules: the app's `main.rs`, the translations (`i18n/`), a crate's
-    /// binaries (`main.rs`, `bin/`).
+    /// binaries (`main.rs`, `bin/`), the crates of [`FREE_CRATES`].
     Outside,
     /// The index of a domain or a crate: `git.rs`, `lib.rs`. `index_is_mod_rs` — the old form
     /// `welcome/mod.rs`.
@@ -80,6 +84,7 @@ pub fn locate(path: &str) -> Result<Option<Located>, String> {
     };
     let parts: Vec<String> = rest.split('/').map(str::to_string).collect();
     let place = match parts.as_slice() {
+        _ if FREE_CRATES.contains(&krate) => Place::Outside,
         [only] if only == "lib.rs" => Place::Index {
             index_is_mod_rs: false,
         },
@@ -194,6 +199,14 @@ mod tests {
             Some(Place::Outside)
         );
         assert_eq!(place("crates/flux-term/tests/pty.rs"), None);
+        assert_eq!(
+            place("crates/flux-plugin-api/src/lib.rs"),
+            Some(Place::Outside)
+        );
+        assert_eq!(
+            place("crates/flux-plugin-api/src/git.rs"),
+            Some(Place::Outside)
+        );
         assert_eq!(place("crates/flux-app/build.rs"), None);
         assert_eq!(place("tools/size-ratchet/src/main.rs"), None);
         let located = locate("crates/flux-term/src/api.rs").unwrap().unwrap();

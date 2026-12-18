@@ -23,7 +23,8 @@ breaks one of them is not done, however well it runs.
    `lib.rs`) declares inline: `api` (the contracts others use: types, events, traits), `actions.rs`
    (actions and key bindings), `model/` (state and logic, tested without a window), `ui/` (gpui
    views), `services/` (processes, disk, network, OS). A layer appears when it has code; an index
-   holds only `mod` and `use`.
+   holds only `mod` and `use`. The plugins' SDK (`flux-plugin-api`) stays as it is: its modules
+   are the paths plugins are built against.
 3. Types live apart from code. A topic with its own types is a folder: `structs/`, `enums/` and
    `traits/` hold one type per file, named after the type; `implementations/<type>.rs` holds all
    the code of that type (its `impl` blocks and trait impls), `implementations/<purpose>.rs` the

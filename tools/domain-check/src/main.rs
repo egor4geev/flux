@@ -17,7 +17,8 @@
 //! ```
 //!
 //! The tree is every `.rs` file git knows (tracked or new, not ignored) in `crates/*/src/`, except
-//! the app's `main.rs` and the crates' binaries; the translations (`i18n/`) are checked only for
+//! the app's `main.rs`, the crates' binaries and the plugins' SDK (`flux-plugin-api`: its modules
+//! are the public paths plugins are built against); the translations (`i18n/`) are checked only for
 //! the order. Test code (`#[cfg(test)]`) is free of the layout rules, not of the order.
 
 mod baseline;
