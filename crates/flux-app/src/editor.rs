@@ -383,7 +383,7 @@ impl Editor {
             // Plugins added or took away languages: the document's may have changed.
             cx.observe_global::<crate::contributions::Contributions>(Self::languages_changed),
         ];
-        Self::build(document, focus_handle, false, subscriptions, cx)
+        Self::build(document, focus_handle, false, subscriptions)
     }
 
     /// A commit message field: plain text in the code font, no gutter; `placeholder` shows while it
@@ -409,7 +409,7 @@ impl Editor {
             }),
             cx.observe_global::<crate::contributions::Contributions>(Self::languages_changed),
         ];
-        Self::build(document, focus_handle, true, subscriptions, cx)
+        Self::build(document, focus_handle, true, subscriptions)
     }
 
     fn build(
@@ -417,7 +417,6 @@ impl Editor {
         focus_handle: FocusHandle,
         preview: bool,
         subscriptions: Vec<Subscription>,
-        cx: &mut Context<Self>,
     ) -> Self {
         let highlighter = Highlighter::new(document.path(), document.text());
         let mut editor = Self {
@@ -463,9 +462,8 @@ impl Editor {
         };
         editor.wrap.reset(editor.document.text());
         editor.disk_mtime = editor.document.path().and_then(file_mtime);
-        // The first parse goes straight to the background, where the highlight query also gets
-        // compiled.
-        highlighter::parse(&mut editor, ParseMode::Background, cx);
+        // The first parse waits until the editor is drawn (`highlighter::in_sight`): a tab
+        // restored out of sight costs no tree until it is shown.
         editor
     }
 
@@ -1493,6 +1491,8 @@ impl Render for Editor {
         if markdown == Some(MarkdownLayout::Preview) {
             return crate::markdown_preview::render_preview_only(self, window, cx);
         }
+        // The text is on screen: its highlighting is wanted.
+        highlighter::in_sight(self, cx);
         // Popups take over some keys while they are shown: the completion menu (↑↓, ↵, ⇥, esc)
         // and the hover (esc).
         let mut key_context = gpui::KeyContext::default();

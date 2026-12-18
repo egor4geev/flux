@@ -22,6 +22,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 use tree_sitter::Query;
 
 use crate::injection::InjectionQuery;
+use crate::stores::StorePool;
 use flux_platform::glob::glob_matches;
 
 /// Which pattern wins when the same span is captured by several patterns.
@@ -152,6 +153,8 @@ pub struct Language {
     /// A parse of its WebAssembly grammar outlived [`crate::wasm::PARSE_LIMIT`]: the grammar is
     /// not parsed any more.
     hung: AtomicBool,
+    /// The parsers of its WebAssembly grammar waiting between parses, with their stores.
+    stores: StorePool,
 }
 
 /// Why a language stopped being parsed: its grammar's parse never returned.
@@ -373,7 +376,13 @@ impl Language {
             query: OnceLock::new(),
             injections: OnceLock::new(),
             hung: AtomicBool::new(false),
+            stores: StorePool::default(),
         }
+    }
+
+    /// The pool of parsers of its WebAssembly grammar ([`crate::stores`]).
+    pub(crate) fn stores(&self) -> &StorePool {
+        &self.stores
     }
 
     /// The key: "rust", "tsx".

@@ -15,35 +15,54 @@
 //! code that may never return, and then flux-syntax's watchdog marks the grammar failed and only
 //! that thread is stuck.
 //!
+//! Trees cost memory — about 28 bytes per byte of the file (release 0.9.0: 40 tabs held 132 MB) —
+//! so only tabs that were on screen have one ([`in_sight`]): a tab restored out of sight is parsed
+//! when first shown, and a tab out of sight for [`RELEASE_AFTER`] that isn't among the
+//! [`KEEP_RECENT`] drawn last lets its tree go (a sweep, [`ensure_sweep`]). The colors of the lines
+//! around the ones last on screen are kept then, and drawn until the new parse is in: a tab shown
+//! again doesn't flash plain text.
+//!
 //! The highlight query is compiled in the background (`ParseJob::run`), so [`HighlightMap`] is
 //! built only after a background parse, via `try_new` — one for the document's language and one
 //! for each language embedded in it (injections, plugin API 0.4). A language that embeds others
 //! is parsed off the UI thread on a thread of its own, like a WebAssembly grammar: the embedded
 //! languages are plugins' grammars.
 
+use std::cell::Cell;
 use std::future::Future;
 use std::ops::Range;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use flux_core::{Rope, TextChange};
 use flux_syntax::{
     HighlightMap, HighlightSpan, Language, ParseJob, ParseResult, Syntax, language_for_path,
 };
 use futures::channel::oneshot;
-use gpui::{AppContext, Context, Task};
+use gpui::{App, AppContext, Context, Entity, Task};
 
 use crate::editor::Editor;
 use crate::i18n::{tr, trf};
 use crate::theme::Theme;
+use crate::workspace::Workspace;
 
 /// Files larger than this get no highlighting: parse time and tree memory grow with the file size.
 pub const MAX_HIGHLIGHT_BYTES: usize = 10 * 1024 * 1024;
 
 /// How long a parse may take on the UI thread right after an edit.
 pub const SYNC_PARSE_BUDGET: Duration = Duration::from_millis(1);
+
+/// A tab out of sight this long lets its tree go (unless it is among the [`KEEP_RECENT`] drawn
+/// last); it is parsed again when shown.
+pub const RELEASE_AFTER: Duration = Duration::from_secs(10 * 60);
+
+/// This many tabs drawn last keep their trees, however long ago they were on screen.
+pub const KEEP_RECENT: usize = 10;
+
+/// The colors kept for this many lines above and below the ones last on screen, when the tree goes.
+const KEPT_MARGIN: usize = 100;
 
 /// When a parse is started.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +86,22 @@ pub struct Highlighter {
     maps: Vec<HighlightMap>,
     /// The background parse. Dropping it cancels it: the tab was closed or the language changed.
     parse_task: Option<Task<()>>,
+    /// The tab was on screen since its tree last went (or since it opened): parses run. Until
+    /// then edits are only noted, and the parse waits for the tab to be drawn ([`in_sight`]).
+    wanted: bool,
+    /// When the editor was last drawn; `None` — never since its syntax was set up.
+    last_drawn: Option<Instant>,
+    /// The lines the drawing last asked for (those on screen): `(first, end)`.
+    last_lines: Cell<(usize, usize)>,
+    /// The colors of the lines around those last on screen, kept when the tree went: drawn until
+    /// the new parse is in. An edit or a theme change drops them.
+    kept: Option<KeptLines>,
+}
+
+/// The highlighting of lines `first..first + spans.len()`, kept from a tree that went.
+struct KeptLines {
+    first: usize,
+    spans: Vec<Vec<HighlightSpan>>,
 }
 
 impl Highlighter {
@@ -85,6 +120,10 @@ impl Highlighter {
             syntax,
             maps: Vec::new(),
             parse_task: None,
+            wanted: false,
+            last_drawn: None,
+            last_lines: Cell::new((0, 0)),
+            kept: None,
         }
     }
 
@@ -109,6 +148,7 @@ impl Highlighter {
 
     /// A change to the document text: cheap, it only shifts tree nodes.
     pub fn edit(&mut self, change: &TextChange) {
+        self.kept = None;
         if let Some(syntax) = &mut self.syntax {
             syntax.edit(&change.old_text, &change.changes);
         }
@@ -146,9 +186,12 @@ impl Highlighter {
         self.syntax.is_some()
     }
 
-    /// Spans of the visible lines; empty until there is a tree or a mapping to the theme.
+    /// Spans of the visible lines; empty until there is a tree or a mapping to the theme. While a
+    /// tree that went is parsed again, the colors kept from it.
     pub fn highlight_lines(&self, text: &Rope, lines: Range<usize>) -> Vec<Vec<HighlightSpan>> {
+        self.last_lines.set((lines.start, lines.end));
         match &self.syntax {
+            Some(syntax) if syntax.tree().is_none() => self.kept_lines(lines),
             Some(syntax) if !self.maps.is_empty() => {
                 syntax.highlight_lines(text, lines, &self.maps)
             }
@@ -156,9 +199,25 @@ impl Highlighter {
         }
     }
 
+    /// The kept colors of `lines`; none for lines out of the kept piece.
+    fn kept_lines(&self, lines: Range<usize>) -> Vec<Vec<HighlightSpan>> {
+        let Some(kept) = &self.kept else {
+            return Vec::new();
+        };
+        lines
+            .map(|line| {
+                line.checked_sub(kept.first)
+                    .and_then(|index| kept.spans.get(index))
+                    .cloned()
+                    .unwrap_or_default()
+            })
+            .collect()
+    }
+
     /// Rebuilds the mapping of captures to theme scopes (the theme changed). Until a language's
     /// query is compiled in the background, it has no mapping.
     pub fn refresh_map(&mut self, theme: &Theme) {
+        self.kept = None;
         self.maps.clear();
         self.ensure_map(theme);
     }
@@ -191,6 +250,10 @@ impl Highlighter {
 /// parse when the current one finishes.
 pub fn parse(editor: &mut Editor, mode: ParseMode, cx: &mut Context<Editor>) {
     let highlighter = &mut editor.highlighter;
+    // A tab out of sight parses once it is drawn ([`in_sight`]).
+    if !highlighter.wanted {
+        return;
+    }
     let Some(syntax) = &mut highlighter.syntax else {
         return;
     };
@@ -219,6 +282,9 @@ pub fn parse(editor: &mut Editor, mode: ParseMode, cx: &mut Context<Editor>) {
                 let highlighter = &mut editor.highlighter;
                 if let Some(syntax) = &mut highlighter.syntax {
                     syntax.finish(result);
+                    if syntax.tree().is_some() {
+                        highlighter.kept = None;
+                    }
                 }
                 highlighter.ensure_map(Theme::get(cx));
                 // Edits that arrived during the parse go into the next parse.
@@ -227,6 +293,125 @@ pub fn parse(editor: &mut Editor, mode: ParseMode, cx: &mut Context<Editor>) {
             })
             .ok();
     }));
+}
+
+/// The editor is drawn: its tab is on screen. The first parse of a tab restored out of sight, or
+/// the first since its tree went, starts now.
+pub fn in_sight(editor: &mut Editor, cx: &mut Context<Editor>) {
+    let highlighter = &mut editor.highlighter;
+    highlighter.last_drawn = Some(Instant::now());
+    if highlighter.wanted || highlighter.syntax.is_none() {
+        return;
+    }
+    highlighter.wanted = true;
+    ensure_sweep(cx);
+    parse(editor, ParseMode::Background, cx);
+}
+
+/// Lets the tree of a tab long out of sight go, keeping the colors of the lines around those last
+/// on screen. Not while a parse runs (the tab was just shown or edited).
+fn release_tree(editor: &mut Editor, _cx: &mut Context<Editor>) {
+    let text = editor.document.text();
+    let highlighter = &mut editor.highlighter;
+    let Some(syntax) = &mut highlighter.syntax else {
+        return;
+    };
+    if syntax.tree().is_none() || syntax.is_parsing() {
+        return;
+    }
+    let (shown_first, shown_end) = highlighter.last_lines.get();
+    let first = shown_first.saturating_sub(KEPT_MARGIN);
+    let end = (shown_end + KEPT_MARGIN).min(text.len_lines());
+    let spans = if highlighter.maps.is_empty() {
+        Vec::new()
+    } else {
+        syntax.highlight_lines(text, first..end, &highlighter.maps)
+    };
+    highlighter.kept = Some(KeptLines { first, spans });
+    syntax.release();
+    highlighter.parse_task = None;
+    highlighter.wanted = false;
+}
+
+/// How long a tab may stay out of sight with its tree: [`RELEASE_AFTER`]; scenarios may shorten it
+/// (`FLUX_SCENARIO_TREE_RELEASE`, seconds).
+fn release_after() -> Duration {
+    #[cfg(feature = "scenario")]
+    if let Some(secs) = std::env::var("FLUX_SCENARIO_TREE_RELEASE")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+    {
+        return Duration::from_secs(secs);
+    }
+    RELEASE_AFTER
+}
+
+/// The sweep of the tabs' trees: one for the application.
+struct TreeSweep {
+    _task: Task<()>,
+}
+
+impl gpui::Global for TreeSweep {}
+
+/// Starts the sweep once, with the first tab drawn: every tenth of [`release_after`] it looks at
+/// the open tabs ([`sweep`]).
+fn ensure_sweep(cx: &mut App) {
+    if cx.has_global::<TreeSweep>() {
+        return;
+    }
+    let every = release_after() / 10;
+    let task = cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor().timer(every).await;
+            if cx.update(sweep).is_err() {
+                break;
+            }
+        }
+    });
+    cx.set_global(TreeSweep { _task: task });
+}
+
+/// The trees of the tabs out of sight for [`release_after`] go, except for the [`KEEP_RECENT`]
+/// drawn last. A tab counts as on screen while a window drew it in its last frame.
+fn sweep(cx: &mut App) {
+    let now = Instant::now();
+    let mut tabs: Vec<(Entity<Editor>, Instant)> = Vec::new();
+    for handle in cx.windows() {
+        let Some(window) = handle.downcast::<Workspace>() else {
+            continue;
+        };
+        let Ok(workspace) = window.read(cx) else {
+            continue;
+        };
+        for editor in workspace.editors(cx) {
+            let seen = if cx.entity_drawn(editor.entity_id()) {
+                Some(now)
+            } else {
+                editor.read(cx).highlighter.last_drawn
+            };
+            if let Some(seen) = seen {
+                tabs.push((editor, seen));
+            }
+        }
+    }
+    let release_after = release_after();
+    for (editor, _) in release_list(tabs, now, release_after) {
+        editor.update(cx, release_tree);
+    }
+}
+
+/// The tabs whose trees go: out of sight for `release_after` and not among the [`KEEP_RECENT`]
+/// drawn last.
+fn release_list<T>(
+    mut tabs: Vec<(T, Instant)>,
+    now: Instant,
+    release_after: Duration,
+) -> Vec<(T, Instant)> {
+    tabs.sort_by_key(|(_, seen)| std::cmp::Reverse(*seen));
+    tabs.into_iter()
+        .skip(KEEP_RECENT)
+        .filter(|(_, seen)| now.saturating_duration_since(*seen) >= release_after)
+        .collect()
 }
 
 /// Runs a parse off the UI thread: a native grammar on the background executor, a WebAssembly one —
@@ -298,6 +483,54 @@ mod tests {
             "to plain text"
         );
         assert!(h.syntax.is_none());
+    }
+
+    /// Out of sight long enough and not among the ones drawn last: their trees go.
+    #[test]
+    fn trees_go_from_old_tabs_beyond_the_recent_ones() {
+        let now = Instant::now();
+        let ago = |minutes: u64| now - Duration::from_secs(minutes * 60);
+        // 12 tabs: two drawn just now, ten drawn 11–20 minutes ago.
+        let mut tabs: Vec<(usize, Instant)> = vec![(100, now), (101, ago(1))];
+        tabs.extend((0..10).map(|tab| (tab, ago(11 + tab as u64))));
+        let released: Vec<usize> = release_list(tabs, now, RELEASE_AFTER)
+            .into_iter()
+            .map(|(tab, _)| tab)
+            .collect();
+        // The ten drawn last keep theirs (100, 101 and 0..=7); 8 and 9 are older.
+        assert_eq!(released, [8, 9]);
+
+        // Recent enough: kept even beyond the ten.
+        let tabs: Vec<(usize, Instant)> = (0..15).map(|tab| (tab, ago(2))).collect();
+        assert!(release_list(tabs, now, RELEASE_AFTER).is_empty());
+    }
+
+    /// While a tree that went is parsed again, the kept colors are drawn; an edit drops them.
+    #[test]
+    fn kept_colors_stand_in_until_an_edit() {
+        let text = Rope::from_str("fn main() {}\nlet x = 1;\n");
+        let mut h = highlighter(Some("/a/main.rs"), &text.to_string());
+        let span = HighlightSpan {
+            start: 0,
+            end: 2,
+            highlight: flux_syntax::Highlight(3),
+        };
+        h.kept = Some(KeptLines {
+            first: 1,
+            spans: vec![vec![span]],
+        });
+        assert_eq!(h.highlight_lines(&text, 0..3), [vec![], vec![span], vec![]]);
+        assert_eq!(h.last_lines.get(), (0, 3), "the lines on screen are noted");
+
+        let change = TextChange {
+            old_text: text.clone(),
+            changes: flux_core::ChangeSet::from_changes(
+                text.len_chars(),
+                [(0, 0, Some("// \n".into()))],
+            ),
+        };
+        h.edit(&change);
+        assert!(h.highlight_lines(&text, 0..3).iter().all(Vec::is_empty));
     }
 
     #[test]

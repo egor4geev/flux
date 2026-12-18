@@ -14,7 +14,7 @@ use flux_platform::memory::{self, MemoryKind, ProcessMemory};
 use flux_platform::process::ProcessEntry;
 use flux_plugin::memory::PluginMemory;
 use flux_plugin::runtime::InstanceRole;
-use flux_syntax::{StoreKind, grammar_stores};
+use flux_syntax::grammar_stores;
 use gpui::{App, AppContext, GraphicsMemory, GraphicsPurpose, Task};
 
 use crate::i18n::{tr, trf, trn};
@@ -84,10 +84,9 @@ pub struct GrammarLine {
     pub language: String,
     /// Its name for people: "Rust" (the key when the language isn't registered any more).
     pub name: String,
-    /// Stores of tabs' parsers.
-    pub documents: usize,
-    /// Stores of layers' parsers that hold the language (one store may hold several).
-    pub layers: usize,
+    /// The stores of its pool: waiting between parses or parsing now ([`flux_syntax::IDLE_STORES`]
+    /// wait at most).
+    pub stores: usize,
     /// Tabs of the language, and their trees' nodes.
     pub tabs: usize,
     pub nodes: usize,
@@ -380,13 +379,7 @@ fn grammar_lines(
         line.nodes += tree.nodes;
     }
     for store in stores {
-        for language in &store.languages {
-            let line = line(&mut lines, language);
-            match store.kind {
-                StoreKind::Document => line.documents += 1,
-                StoreKind::Layers => line.layers += 1,
-            }
-        }
+        line(&mut lines, &store.language).stores += 1;
     }
     for line in &mut lines {
         line.name = name_of(&line.language);
@@ -816,14 +809,8 @@ impl MemoryReport {
             lines.push(format!(
                 "    {}",
                 trf(
-                    "{0}: tabs {1}, tree nodes {2}, stores of tabs {3}, stores of layers {4}",
-                    &[
-                        &line.name,
-                        &line.tabs,
-                        &line.nodes,
-                        &line.documents,
-                        &line.layers,
-                    ],
+                    "{0}: tabs {1}, tree nodes {2}, stores {3}",
+                    &[&line.name, &line.tabs, &line.nodes, &line.stores],
                 )
             ));
         }
@@ -968,12 +955,16 @@ mod tests {
         ];
         let stores = [
             flux_syntax::GrammarStore {
-                kind: StoreKind::Document,
-                languages: vec!["rust".into()],
+                language: "rust".into(),
+                busy: false,
             },
             flux_syntax::GrammarStore {
-                kind: StoreKind::Layers,
-                languages: vec!["rust".into(), "toml".into()],
+                language: "rust".into(),
+                busy: true,
+            },
+            flux_syntax::GrammarStore {
+                language: "toml".into(),
+                busy: false,
             },
         ];
         let lines = grammar_lines(&trees, &stores, |language| match language {
@@ -982,12 +973,9 @@ mod tests {
             other => other.into(),
         });
         let rust = lines.iter().find(|line| line.language == "rust").unwrap();
-        assert_eq!(
-            (rust.tabs, rust.nodes, rust.documents, rust.layers),
-            (2, 150, 1, 1)
-        );
+        assert_eq!((rust.tabs, rust.nodes, rust.stores), (2, 150, 2));
         let toml = lines.iter().find(|line| line.language == "toml").unwrap();
-        assert_eq!((toml.tabs, toml.layers), (0, 1));
+        assert_eq!((toml.tabs, toml.stores), (0, 1));
         // In the order of the names people read, an unknown language by its key.
         assert_eq!(
             lines
@@ -1080,8 +1068,7 @@ mod tests {
             grammars: vec![GrammarLine {
                 language: "rust".into(),
                 name: "Rust".into(),
-                documents: 2,
-                layers: 0,
+                stores: 2,
                 tabs: 2,
                 nodes: 1234,
             }],
@@ -1123,7 +1110,7 @@ mod tests {
             "    Decoded pictures: 5.0 MB",
             "    The rest: 175.0 MB",
             "Grammar stores: 2, about 2.2 MB (estimate)",
-            "    Rust: tabs 2, tree nodes 1234, stores of tabs 2, stores of layers 0",
+            "    Rust: tabs 2, tree nodes 1234, stores 2",
             "Collected in 12 ms",
         ] {
             assert!(text.contains(expected), "{expected:?} not in:\n{text}");

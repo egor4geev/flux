@@ -34,7 +34,7 @@ use tree_sitter::{
 };
 
 use crate::language::{Language, injected_language};
-use crate::stores::{GrammarParser, StoreKind};
+use crate::stores::GrammarParser;
 use crate::text::{byte_chunks, chunk_from};
 
 /// How deep injections nest: a document's own are depth 1, those inside them 2, and so on.
@@ -274,10 +274,9 @@ pub(crate) struct Injector {
     queue: VecDeque<usize>,
     /// The document's own injections are found.
     started: bool,
-    /// The parser of the layers, kept between jobs.
+    /// The parser of the layers of grammars built into Flux, kept between jobs. A WebAssembly
+    /// grammar's layer takes a parser from its language's pool for its parse ([`crate::stores`]).
     parser: Option<GrammarParser>,
-    /// It has a store for WebAssembly grammars.
-    wasm_store: bool,
 }
 
 struct NewState {
@@ -319,9 +318,6 @@ impl Injector {
             state: Vec::new(),
             queue: VecDeque::new(),
             started: false,
-            // The layers' parser comes back from the last job with its store: a new store for
-            // every job took ≈ 1.15 MB and instantiated each grammar again, at every keystroke.
-            wasm_store: parser.as_ref().is_some_and(GrammarParser::has_store),
             parser,
         }
     }
@@ -395,23 +391,25 @@ impl Injector {
         let old_tree = self.state[index]
             .origin
             .and_then(|origin| self.old[origin].tree.as_ref());
-        let parser = self.parser.get_or_insert_with(GrammarParser::default);
+        // A WebAssembly grammar parses with a parser of its language's pool: its store has loaded
+        // only that grammar, and other tabs parse in it too. The grammars built into Flux share
+        // the layers' parser.
+        let mut pooled = None;
+        let parser = if language.is_wasm() {
+            pooled = language.stores().take(&language);
+            pooled.as_mut()
+        } else {
+            Some(self.parser.get_or_insert_with(GrammarParser::default))
+        };
         let mut tree = None;
         let mut timed_out = false;
-        let ready = !ranges.is_empty()
-            && (!language.is_wasm()
-                || self.wasm_store
-                || crate::wasm::new_store()
-                    .is_ok_and(|store| parser.set_store(store, StoreKind::Layers)))
+        if let Some(parser) = parser
+            && !ranges.is_empty()
             && language
                 .grammar()
                 .is_some_and(|grammar| parser.set_language(grammar).is_ok())
-            && parser.set_included_ranges(&ranges).is_ok();
-        if language.is_wasm() && ready {
-            self.wasm_store = true;
-            parser.loaded(language.name());
-        }
-        if ready {
+            && parser.set_included_ranges(&ranges).is_ok()
+        {
             // Compiled here, off the UI thread, for the highlighting and the layers inside.
             language.query();
             language.injections();
@@ -434,10 +432,15 @@ impl Injector {
                     parser.parse_with_options(&mut read, old_tree, Some(options))
                 }
             };
+            if timed_out {
+                // The next run parses it again from the start.
+                parser.reset();
+            }
+        }
+        if let Some(parser) = pooled {
+            language.stores().give_back(parser);
         }
         if timed_out {
-            // The next run parses it again from the start.
-            parser.reset();
             return ControlFlow::Break(Interrupted);
         }
         let layer = &mut self.new[index];

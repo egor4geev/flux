@@ -66,8 +66,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Хранилища грамматик: {0}, около {1} (оценка)",
     ),
     (
-        "{0}: tabs {1}, tree nodes {2}, stores of tabs {3}, stores of layers {4}",
-        "{0}: вкладок {1}, узлов дерева {2}, хранилищ вкладок {3}, хранилищ слоёв {4}",
+        "{0}: tabs {1}, tree nodes {2}, stores {3}",
+        "{0}: вкладок {1}, узлов дерева {2}, хранилищ {3}",
     ),
     ("Collected in {0}", "Собран за {0}"),
     // The windows' graphics (part B).

@@ -706,11 +706,7 @@ fn grammars_card(stores: usize, grammars: &[GrammarLine], ui: UiColors) -> Div {
         row(line.name.clone())
             .child(value(line.tabs.to_string(), VALUE_WIDTH, ui.foreground))
             .child(value(line.nodes.to_string(), COUNT_WIDTH, ui.foreground))
-            .child(value(
-                (line.documents + line.layers).to_string(),
-                VALUE_WIDTH,
-                ui.foreground,
-            ))
+            .child(value(line.stores.to_string(), VALUE_WIDTH, ui.foreground))
     });
     card(ui)
         .child(heading(tr("Grammars"), Some(summary), ui))
