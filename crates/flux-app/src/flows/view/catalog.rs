@@ -19,7 +19,7 @@ use serde_json::{Map, Value, json};
 
 use super::canvas_view::{node_accent_color, node_icon_name};
 use super::geometry::{Pt, unique_node_id};
-use crate::flow_templates::default_candidates;
+use crate::flows::templates::default_candidates;
 use crate::i18n::{self, tr, trf};
 use crate::icons::IconName;
 use crate::theme::UiColors;
@@ -377,7 +377,7 @@ fn default_protected() -> Vec<String> {
 pub(crate) fn installed_plugin_entries(cx: &App) -> Vec<Arc<PluginEntry>> {
     let mut seen = HashSet::new();
     let mut entries = Vec::new();
-    if let Some(model) = crate::flow_service::global(cx) {
+    if let Some(model) = crate::flows::service::global(cx) {
         for entry in model.read(cx).plugin_entries() {
             if seen.insert(entry.id().to_string()) {
                 entries.push(Arc::clone(entry));
@@ -977,7 +977,7 @@ mod tests {
 
     #[test]
     fn fast_ai_router_quiet_hours_and_notify_instantiate_valid_nodes() {
-        let flow = crate::flow_templates::create_blank_flow(&[], None);
+        let flow = crate::flows::templates::create_blank_flow(&[], None);
         let agents = vec!["claude".into(), "gemini".into()];
 
         let router =

@@ -21,7 +21,7 @@ use crate::theme::{Theme, UiColors};
 use crate::ui;
 use crate::workspace::Workspace;
 use crate::{
-    flows_view, frame::notifications_panel, git, project::file_tree, search::project_search,
+    flows::view, frame::notifications_panel, git, project::file_tree, search::project_search,
     terminal::panel,
 };
 
@@ -117,7 +117,7 @@ impl Tool {
             Tool::Terminal => Box::new(ToggleTerminal),
             Tool::Git => Box::new(git::ToggleGitWindow),
             Tool::Claude => Box::new(ToggleClaude),
-            Tool::Flows => Box::new(flows_view::Toggle),
+            Tool::Flows => Box::new(view::Toggle),
             Tool::Notifications => Box::new(notifications_panel::Toggle),
         }
     }

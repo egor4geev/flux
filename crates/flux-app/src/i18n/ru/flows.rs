@@ -296,7 +296,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     ("Cooldown active", "Активна пауза между ответами"),
     ("Quiet hours", "Тихие часы"),
-    // Run journal lines (`flow_summary.rs`) and «Выполнить сейчас» (0.8.0-beta.3)
+    // Run journal lines (`flows/summary.rs`) and «Выполнить сейчас» (0.8.0-beta.3)
     ("Recent runs", "Последние прогоны"),
     ("Run now", "Выполнить сейчас"),
     ("{0} tomorrow", "{0} завтра"),

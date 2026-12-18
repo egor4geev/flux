@@ -1152,9 +1152,9 @@ fn flows_step(cmd: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration
     match cmd {
         "create-telegram" | "create-tracker" => {
             let kind = if cmd == "create-telegram" {
-                crate::flow_templates::TemplateKind::TelegramResponder
+                crate::flows::templates::TemplateKind::TelegramResponder
             } else {
-                crate::flow_templates::TemplateKind::TrackerSummon
+                crate::flows::templates::TemplateKind::TrackerSummon
             };
             let created = window
                 .downcast::<crate::workspace::Workspace>()
@@ -1187,13 +1187,13 @@ fn flows_step(cmd: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration
         }
         "trigger-private-telegram" => {
             let _ = cx.update(|cx| {
-                if let Some(model) = crate::flow_service::global(cx) {
+                if let Some(model) = crate::flows::service::global(cx) {
                     let event = flux_flow::TriggerEvent {
                         scope: flux_flow::EventScope::Private,
-                        event_id: format!("scen-priv:{}", crate::flows_view::now_unix_secs()),
+                        event_id: format!("scen-priv:{}", crate::flows::view::now_unix_secs()),
                         plugin_id: "flux.fluxgram".into(),
                         trigger_id: "mention".into(),
-                        created_at_unix: crate::flows_view::now_unix_secs(),
+                        created_at_unix: crate::flows::view::now_unix_secs(),
                         source: flux_flow::EventSource::OtherPerson,
                         is_self_echo: false,
                         origin_target: Some("hidden:demo".into()),
@@ -1218,13 +1218,13 @@ fn flows_step(cmd: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration
         }
         "trigger-telegram" => {
             let _ = cx.update(|cx| {
-                if let Some(model) = crate::flow_service::global(cx) {
+                if let Some(model) = crate::flows::service::global(cx) {
                     let event = flux_flow::TriggerEvent {
                         scope: Default::default(),
-                        event_id: format!("scen:{}", crate::flows_view::now_unix_secs()),
+                        event_id: format!("scen:{}", crate::flows::view::now_unix_secs()),
                         plugin_id: "flux.fluxgram".into(),
                         trigger_id: "mention".into(),
-                        created_at_unix: crate::flows_view::now_unix_secs(),
+                        created_at_unix: crate::flows::view::now_unix_secs(),
                         source: flux_flow::EventSource::OtherPerson,
                         is_self_echo: false,
                         origin_target: Some("demo:1001".into()),
@@ -1250,7 +1250,7 @@ fn flows_step(cmd: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration
         "approve-first" => {
             let approved = cx
                 .update(|cx| {
-                    let model = crate::flow_service::global(cx)?;
+                    let model = crate::flows::service::global(cx)?;
                     let id = model
                         .read(cx)
                         .snapshot()
@@ -1271,7 +1271,7 @@ fn flows_step(cmd: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration
         "stop-all" | "resume-all" => {
             let active = cmd == "stop-all";
             let _ = cx.update(|cx| {
-                if let Some(model) = crate::flow_service::global(cx) {
+                if let Some(model) = crate::flows::service::global(cx) {
                     model.update(cx, |m, cx| m.set_kill_switch(active, cx));
                 }
             });
@@ -1281,7 +1281,7 @@ fn flows_step(cmd: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration
         "status" => {
             let line = cx
                 .update(|cx| {
-                    let Some(model) = crate::flow_service::global(cx) else {
+                    let Some(model) = crate::flows::service::global(cx) else {
                         return "uninitialized".to_string();
                     };
                     let m = model.read(cx);

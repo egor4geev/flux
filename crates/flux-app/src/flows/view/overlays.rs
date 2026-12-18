@@ -25,9 +25,9 @@ use super::{
     format_duration_ms, plugin_short_name, run_status_label,
 };
 use crate::claude::{self, LimitLevel};
-use crate::flow_service::{self, digest_reason_label};
-use crate::flow_summary::{localized_run_summary, pause_reason_until};
-use crate::flow_templates::TemplateKind;
+use crate::flows::service::{self, digest_reason_label};
+use crate::flows::summary::{localized_run_summary, pause_reason_until};
+use crate::flows::templates::TemplateKind;
 use crate::i18n::{tr, trf, trn};
 use crate::icons::{IconName, icon};
 use crate::motion;
@@ -2143,7 +2143,7 @@ impl FlowsView {
                 .on_click(cx.listener(move |_, _, _, cx| {
                     let session = session.clone();
                     // After the click: the window is busy dispatching it.
-                    cx.defer(move |cx| flow_service::open_session_tab(session, cx));
+                    cx.defer(move |cx| service::open_session_tab(session, cx));
                 }))
         });
         let header = div()
@@ -2511,7 +2511,7 @@ impl FlowsView {
                                     .text_size(px(theme::TEXT_SM))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(ui.foreground)
-                                    .child(flow_service::private_approval_title(private_count)),
+                                    .child(service::private_approval_title(private_count)),
                             ),
                     )
                     .child(
@@ -2744,7 +2744,7 @@ impl FlowsView {
                                         .text_size(px(theme::TEXT_SM))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(ui.foreground)
-                                        .child(flow_service::private_approval_title(private_count)),
+                                        .child(service::private_approval_title(private_count)),
                                 ),
                         )
                         .child(

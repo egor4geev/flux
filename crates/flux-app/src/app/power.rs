@@ -78,7 +78,7 @@ pub(crate) fn init(cx: &mut App) {
                     platform::allow_sleep(notification);
                 }
                 Signal::ThermalChanged => {
-                    cx.update(crate::flow_service::on_power_or_thermal_changed)
+                    cx.update(crate::flows::service::on_power_or_thermal_changed)
                         .ok();
                 }
             }
@@ -102,7 +102,7 @@ fn on_event(event: SystemEvent, cx: &mut App) {
     if changed {
         crate::claude_hub::post(RemoteEvent::System(event));
         if matches!(event, SystemEvent::Power(_)) {
-            crate::flow_service::on_power_or_thermal_changed(cx);
+            crate::flows::service::on_power_or_thermal_changed(cx);
         }
     }
 }

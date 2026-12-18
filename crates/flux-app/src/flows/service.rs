@@ -46,11 +46,11 @@ use gpui::{App, AppContext as _, Context, Entity, Global, Subscription, Task, We
 
 use crate::claude::{LatestLimits, ReadyAgents};
 use crate::claude_session::{ClaudeSession, FlowSessionPolicy, SessionEvent};
-use crate::flow_host::{
+use crate::flows::host::{
     AgentMirror, FlowHostMirrors, HostUiCommand, build_agent_prompt, build_host_services,
     parse_agent_output,
 };
-use crate::flow_templates::synthetic_event_for_flow;
+use crate::flows::templates::synthetic_event_for_flow;
 use crate::i18n::{tr, trf, trn};
 use crate::notification_center::NotificationGroup;
 use crate::notifications::Notification;
@@ -1294,7 +1294,7 @@ impl FlowsModel {
                 }
                 // An automation doesn't keep memories or reach the account's connectors.
                 extra_env.extend(FLOW_SESSION_ENV.map(|(k, v)| (k.to_string(), v.to_string())));
-                let step = crate::flow_models::resolve_step_model(
+                let step = crate::flows::models::resolve_step_model(
                     &agent_id,
                     request.model.as_deref(),
                     request.effort.as_deref(),
@@ -1602,7 +1602,7 @@ impl FlowsModel {
         }
         .body(body.clone())
         .group(NotificationGroup::Flows)
-        .action(tr("Open"), crate::flows_view::Open);
+        .action(tr("Open"), crate::flows::view::Open);
 
         if let Some(window) = cx
             .active_window()

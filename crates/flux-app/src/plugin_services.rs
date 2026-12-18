@@ -379,7 +379,7 @@ impl PluginServices {
                 }
                 // Private approvals that wait for the plugin reach its new instance (API 0.9).
                 let started = plugin.clone();
-                cx.defer(move |cx| crate::flow_service::service_started(&started, cx));
+                cx.defer(move |cx| crate::flows::service::service_started(&started, cx));
             }
             MessageKind::Logged => {}
             MessageKind::Stopped { error, details } => {
@@ -461,7 +461,7 @@ impl PluginServices {
             }
             HostCall::Automation { call, reply } => {
                 cx.defer(move |cx| {
-                    crate::flow_service::handle_plugin_call(&plugin, call, reply, cx)
+                    crate::flows::service::handle_plugin_call(&plugin, call, reply, cx)
                 });
             }
             HostCall::ProjectWindow { project, reply } => {

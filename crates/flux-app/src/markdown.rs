@@ -1431,7 +1431,7 @@ fn render_blocks(
                     .border_color(ui.divider)
                     .child(text(spans, ui.text_muted, FontWeight::NORMAL))
                     .into_any_element(),
-                // A workflow the builder chat proposed (`flows_view::builder_chat`): a line in
+                // A workflow the builder chat proposed (`flows::view::builder_chat`): a line in
                 // place of the JSON; Flux's note under the message says what came of it.
                 Block::Code(code) if chat && code.language.as_deref() == Some(FLOW_BLOCK_LANG) => {
                     flow_block_chip(code, ui)

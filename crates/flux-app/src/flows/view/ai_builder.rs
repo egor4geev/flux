@@ -1,7 +1,7 @@
 //! AI workflow builder & editor ("Build with Claude / Gemini", ADR-045 Part 4).
 //!
 //! Serializes only the user's currently installed & enabled plugin catalog + built-in core blocks
-//! into the builder chat's system prompt (`flows_view::builder_chat`), parses the proposed JSON strictly, and
+//! into the builder chat's system prompt (`flows::view::builder_chat`), parses the proposed JSON strictly, and
 //! enforces Flux security invariants in Rust before applying the workflow (never trusting LLM output
 //! to enable `FullAutonomy`, `enabled = true`, or autonomous `git push`).
 
@@ -34,8 +34,8 @@ use super::catalog::{
 use super::geometry::unique_node_id;
 use super::geometry::{NODE_WIDTH, auto_layout_flow};
 use super::zones::{clean_zone_title, fit_zone_around, node_world_rects, parse_zone_tone};
-use crate::flow_models::is_model_class;
-use crate::flow_templates::unique_flow_id;
+use crate::flows::models::is_model_class;
+use crate::flows::templates::unique_flow_id;
 use crate::i18n::{self, tr};
 
 /// Whether the AI builder edits the currently open workflow or creates a brand-new one.
@@ -232,7 +232,7 @@ pub(crate) fn collect_available_catalog_summary(cx: &App) -> Value {
             .iter()
             .any(|t| t.target_field.is_some())
         {
-            let offered = crate::flow_service::global(cx)
+            let offered = crate::flows::service::global(cx)
                 .map(|m| m.read(cx).plugin_targets(&pid))
                 .unwrap_or_default();
             plugin["targets"] = json!(builder_targets(&offered));
@@ -1179,7 +1179,7 @@ Sure, here is your workflow:
             "cyclic AI workflow must be rejected"
         );
 
-        let mut base = crate::flow_templates::create_blank_flow(&[], None);
+        let mut base = crate::flows::templates::create_blank_flow(&[], None);
         base.id = FlowId::from("keep-my-id");
         base.enabled = true;
         let valid_edit = r#"```json
@@ -1252,7 +1252,7 @@ Sure, here is your workflow:
 
     #[test]
     fn an_edit_keeps_hidden_chat_ids_and_privacy() {
-        let mut base = crate::flow_templates::create_blank_flow(&[], None);
+        let mut base = crate::flows::templates::create_blank_flow(&[], None);
         base.id = FlowId::from("hidden-flow");
         base.private_targets = vec!["hidden:abc".into()];
         base.private = true;
@@ -1564,7 +1564,7 @@ Sure, here is your workflow:
 
     #[test]
     fn sanitizer_keeps_existing_groups_on_edit() {
-        let mut base = crate::flow_templates::create_blank_flow(&[], None);
+        let mut base = crate::flows::templates::create_blank_flow(&[], None);
         base.zones.push(Zone {
             id: "z-old".into(),
             title: "Old".into(),

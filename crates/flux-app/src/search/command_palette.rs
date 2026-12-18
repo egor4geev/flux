@@ -102,7 +102,7 @@ impl CommandPalette {
             .filter(|action| {
                 action.name() != Toggle.name()
                     && action.name() != crate::frame::launchpad::ToggleClaude.name()
-                    && action.name() != crate::flows_view::Open.name()
+                    && action.name() != crate::flows::view::Open.name()
             })
             .map(|action| {
                 let keys = keys_label(action.as_ref(), previous_focus.as_ref(), window, cx);

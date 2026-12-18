@@ -60,8 +60,8 @@ use self::geometry::{
 };
 use crate::claude::LatestLimits;
 use crate::dialog::Dialog;
-use crate::flow_service::{self, FlowsModel, LiveNodeState};
-use crate::flow_templates::{TemplateKind, create_blank_flow, create_template_flow};
+use crate::flows::service::{self, FlowsModel, LiveNodeState};
+use crate::flows::templates::{TemplateKind, create_blank_flow, create_template_flow};
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};
 use crate::input::{InputEvent, TextInput};
@@ -812,7 +812,7 @@ impl FlowsView {
         if let Some(region) = crate::region_guard::global(cx) {
             subs.push(cx.observe(&region, |_, _, cx| cx.notify()));
         }
-        if let Some(model) = flow_service::global(cx) {
+        if let Some(model) = service::global(cx) {
             subs.push(cx.observe(&model, |this, _, cx| {
                 this.sync_from_model(cx);
                 cx.notify();
@@ -1038,7 +1038,7 @@ impl FlowsView {
         enable: bool,
         cx: &mut Context<Self>,
     ) -> Option<FlowId> {
-        let model = flow_service::global(cx)?;
+        let model = service::global(cx)?;
         let existing: Vec<FlowId> = model
             .read(cx)
             .snapshot()
@@ -1076,7 +1076,7 @@ impl FlowsView {
         enable: bool,
         cx: &mut Context<Self>,
     ) -> Option<FlowId> {
-        let model = flow_service::global(cx)?;
+        let model = service::global(cx)?;
         let existing: Vec<FlowId> = model
             .read(cx)
             .snapshot()
@@ -1321,7 +1321,7 @@ impl FlowsView {
     // --- State synchronization, Undo/Redo, and Graph Editing Actions ---
 
     pub(super) fn model(&self, cx: &App) -> Option<Entity<FlowsModel>> {
-        flow_service::global(cx)
+        service::global(cx)
     }
 
     pub(super) fn current_flow(&self, cx: &App) -> Option<Flow> {
@@ -3094,7 +3094,7 @@ impl FlowsView {
                     cfg.model = self
                         .form_model
                         .clone()
-                        .filter(|model| specific || crate::flow_models::is_model_class(model));
+                        .filter(|model| specific || crate::flows::models::is_model_class(model));
                     cfg.effort = self.form_effort.clone();
                     cfg.sandbox = self.form_sandbox;
                     cfg.allow_git_push =
@@ -4328,7 +4328,7 @@ mod tests {
 
     #[test]
     fn unchanged_reserve_preserves_distinct_per_agent_reserves() {
-        let mut agents = crate::flow_templates::default_candidates(&[]);
+        let mut agents = crate::flows::templates::default_candidates(&[]);
         assert_eq!(agents[0].reserve_5h_pct, 25);
         assert_eq!(agents[1].reserve_5h_pct, 20);
 
@@ -4414,7 +4414,7 @@ mod tests {
 
     #[test]
     fn undo_preserves_enabled_and_never_resurrects_autonomy() {
-        let mut current = crate::flow_templates::create_template_flow(
+        let mut current = crate::flows::templates::create_template_flow(
             TemplateKind::TelegramResponder,
             &[],
             None,
@@ -4446,7 +4446,7 @@ mod tests {
 
     #[test]
     fn reconcile_agent_branch_edges_remaps_and_prunes_dead_wires() {
-        let mut flow = crate::flow_templates::create_template_flow(
+        let mut flow = crate::flows::templates::create_template_flow(
             TemplateKind::TelegramResponder,
             &[],
             None,
@@ -4494,7 +4494,7 @@ mod tests {
 
     #[test]
     fn non_overlapping_spawn_position_nudges_away_from_existing_sibling() {
-        let flow = crate::flow_templates::create_template_flow(
+        let flow = crate::flows::templates::create_template_flow(
             TemplateKind::TelegramResponder,
             &[],
             None,

@@ -2410,7 +2410,7 @@ impl PluginStore {
             HostCall::Claude { call, reply } => crate::claude_hub::handle(&plugin, call, reply, cx),
             HostCall::Agents { call, reply } => crate::claude_hub::handle_agents(call, reply, cx),
             HostCall::Automation { call, reply } => {
-                crate::flow_service::handle_plugin_call(&plugin, call, reply, cx)
+                crate::flows::service::handle_plugin_call(&plugin, call, reply, cx)
             }
             HostCall::ProjectWindow { project, reply } => {
                 crate::plugin_tasks::project_window(&project, reply, cx)

@@ -26,9 +26,9 @@ use super::{
     PausePolicyChoice, ResolvedTrace, format_duration_ms, has_invalid_quiet_hours,
     plugin_short_name, port_label, port_label_for_node, run_status_label, trigger_label,
 };
-use crate::flow_models::{MODEL_FAST, MODEL_STRONG, router_upstream};
-use crate::flow_service::pause_reason_label;
-use crate::flow_templates::trigger_choices_for_plugin;
+use crate::flows::models::{MODEL_FAST, MODEL_STRONG, router_upstream};
+use crate::flows::templates::trigger_choices_for_plugin;
+use crate::flows::{service::pause_reason_label, summary::localized_run_summary};
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};
 use crate::input::TextInput;
@@ -2247,7 +2247,7 @@ impl FlowsView {
         let step_io = self.step_io_for_node(flow, node, trace, cx);
         let node_failed = trace
             .and_then(|t| t.nodes.get(&node.id))
-            .is_some_and(|b| b.state == crate::flow_service::LiveNodeState::Failed);
+            .is_some_and(|b| b.state == crate::flows::service::LiveNodeState::Failed);
 
         if self.run_is_private(flow, trace, cx) {
             let step_error = step_io.as_ref().and_then(|r| r.error.as_deref());
@@ -2281,7 +2281,7 @@ impl FlowsView {
                             .recent_runs()
                             .iter()
                             .find(|r| &r.run_id == run_id)
-                            .map(|r| crate::flow_summary::localized_run_summary(&r.summary))
+                            .map(|r| localized_run_summary(&r.summary))
                     })
                     .filter(|s| !s.is_empty());
                 return body.child(
@@ -3056,7 +3056,7 @@ impl FlowsView {
                         div()
                             .text_size(px(theme::TEXT_XS))
                             .text_color(ui.foreground)
-                            .child(crate::flow_summary::localized_run_summary(&report.summary)),
+                            .child(localized_run_summary(&report.summary)),
                     )
                     .children(report.pause_reason.as_ref().map(|reason| {
                         div()

@@ -224,7 +224,7 @@ impl FlowsView {
             model: settings.model.clone(),
             effort,
             // No memories of its own, no claude.ai connectors: only the catalog's plugins.
-            extra_env: crate::flow_service::FLOW_SESSION_ENV
+            extra_env: crate::flows::service::FLOW_SESSION_ENV
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .to_vec(),
             mode: mode_id,
@@ -244,7 +244,7 @@ impl FlowsView {
             let link = Rc::clone(&link);
             Rc::new(move |cx: &App| hidden_context(&link, cx))
         };
-        let plugins = crate::flow_service::find_plugin_store_for_cwd(
+        let plugins = crate::flows::service::find_plugin_store_for_cwd(
             self.project_root.as_deref().unwrap_or(&builder_dir()),
             cx,
         );
@@ -553,7 +553,7 @@ fn flow_json(flow: &Flow) -> Option<String> {
 fn hidden_context(link: &Rc<RefCell<BuilderLink>>, cx: &App) -> Option<String> {
     let mut link = link.borrow_mut();
     let id = link.flow_id.clone()?;
-    let model = crate::flow_service::global(cx)?;
+    let model = crate::flows::service::global(cx)?;
     let json = model
         .read(cx)
         .snapshot()
@@ -607,7 +607,7 @@ impl FlowsView {
             })
             .unwrap_or_default();
         let agent = crate::agent_registry::display_name(step.agent_id.as_str(), cx);
-        let chat = crate::flow_service::step_session(&step, cx)
+        let chat = crate::flows::service::step_session(&step, cx)
             .map(|session| cx.new(|cx| ClaudeChat::new(session, window, cx)));
         if self.inspector_open {
             self.close_inspector_commit(cx);

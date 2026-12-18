@@ -362,7 +362,7 @@ pub struct ClaudeSession {
     /// Flux-side title ownership (custom titles for agents without native rename, pending renames
     /// queued before handshake).
     titles: TitleState,
-    /// A workflow builder chat (`flows_view::builder_chat`): sandboxed like a flow session, but
+    /// A workflow builder chat (`flows::view::builder_chat`): sandboxed like a flow session, but
     /// the user writes into it.
     builder: bool,
     /// Context the agent reads in front of the user's next message, never shown in the chat

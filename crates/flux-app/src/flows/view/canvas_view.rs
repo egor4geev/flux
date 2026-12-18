@@ -34,8 +34,8 @@ use super::{
     plugin_short_name, port_label_for_node, trigger_label,
 };
 use crate::claude::{self, LimitLevel};
-use crate::flow_service::LiveNodeState;
-use crate::flow_templates::TemplateKind;
+use crate::flows::service::LiveNodeState;
+use crate::flows::templates::TemplateKind;
 use crate::i18n::{tr, trf};
 use crate::icons::{self, IconName, icon};
 use crate::motion;
@@ -1802,7 +1802,7 @@ impl FlowsView {
                 match &cfg.agent {
                     // Pinned after a router: the router's choice doesn't reach it.
                     AgentSelection::Specific { agent_id }
-                        if crate::flow_models::router_upstream(flow, &node.id) =>
+                        if crate::flows::models::router_upstream(flow, &node.id) =>
                     {
                         let name = crate::agent_registry::display_name(agent_id, cx);
                         chips.push(node_chip(
@@ -1817,7 +1817,7 @@ impl FlowsView {
                         if let Some(class) = cfg
                             .model
                             .as_deref()
-                            .and_then(crate::flow_models::class_label)
+                            .and_then(crate::flows::models::class_label)
                         {
                             chips.push(node_chip(None, class, Some(ui.info), z, ui));
                         }
