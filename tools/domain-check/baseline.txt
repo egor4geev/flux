@@ -263,17 +263,6 @@ layout	crates/flux-flow/src/schedule.rs
 layout	crates/flux-flow/src/security.rs
 layout	crates/flux-flow/src/storage.rs
 layout	crates/flux-flow/src/template.rs
-layout	crates/flux-lsp/src/model/edit.rs
-layout	crates/flux-lsp/src/model/output.rs
-layout	crates/flux-lsp/src/model/position.rs
-layout	crates/flux-lsp/src/model/snippet.rs
-layout	crates/flux-lsp/src/services/client.rs
-layout	crates/flux-lsp/src/services/config.rs
-layout	crates/flux-lsp/src/services/install.rs
-layout	crates/flux-lsp/src/services/pull.rs
-layout	crates/flux-lsp/src/services/sync.rs
-layout	crates/flux-lsp/src/services/transport.rs
-layout	crates/flux-lsp/src/services/watch.rs
 layout	crates/flux-media/src/extract.rs
 layout	crates/flux-media/src/extract/macos.rs
 layout	crates/flux-media/src/extract/windows.rs
