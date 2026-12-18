@@ -1,11 +1,11 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gpui::{App, Context, Entity, SharedString, Subscription, Window, prelude::*};
 
 use super::{Location, TabItem, Workspace, contains_focus};
 use crate::git_log::GitLogView;
 use crate::git_window::{GitWindow, GitWindowEvent};
-use crate::i18n::tr;
+use crate::i18n::{tr, trf};
 use crate::launchpad::Tool;
 use crate::notification_center::NotificationGroup;
 use crate::notifications::Notification;
@@ -550,6 +550,26 @@ impl Workspace {
                 }
             }
             TerminalLink::Url(url) => cx.open_url(url),
+        }
+    }
+
+    /// A new terminal in `dir` (Open In ▸ Terminal of the editor's menu).
+    pub(crate) fn open_terminal_in(
+        &mut self,
+        dir: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let root = self.root.clone();
+        match crate::terminal_group::TerminalGroup::spawn(Some(dir), root, window, cx) {
+            Ok(group) => {
+                self.terminal_open = true;
+                self.git_open = false;
+                self.terminal_panel
+                    .update(cx, |panel, cx| panel.add_group(group, None, window, cx));
+                cx.notify();
+            }
+            Err(err) => self.show_message(trf("Couldn't start the shell: {0}", &[&err]).into(), cx),
         }
     }
 }

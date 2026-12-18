@@ -354,15 +354,15 @@ file	1168	crates/flux-app/src/welcome/scenes.rs
 file	1088	crates/flux-app/src/welcome/scenes_vcs.rs
 fn	239	crates/flux-app/src/welcome/scenes_vcs.rs	chat_island
 fn	134	crates/flux-app/src/welcome/scenes_vcs.rs	commit_window
-file	3858	crates/flux-app/src/workspace.rs
+file	2374	crates/flux-app/src/workspace.rs
 fn	674	crates/flux-app/src/workspace.rs	<Workspace as Render>::render
 fn	190	crates/flux-app/src/workspace.rs	Workspace::new
-fn	239	crates/flux-app/src/workspace.rs	Workspace::on_claude_event
 fn	165	crates/flux-app/src/workspace.rs	Workspace::render_claude_status
-fn	116	crates/flux-app/src/workspace.rs	Workspace::render_claude_tab
 fn	114	crates/flux-app/src/workspace.rs	Workspace::render_modal
 fn	156	crates/flux-app/src/workspace.rs	Workspace::render_status_bar
 fn	112	crates/flux-app/src/workspace.rs	Workspace::render_title_bar
+fn	116	crates/flux-app/src/workspace/chat_tabs.rs	Workspace::render_claude_tab
+fn	239	crates/flux-app/src/workspace/chats.rs	Workspace::on_claude_event
 fn	103	crates/flux-app/src/workspace/plugin_islands.rs	Workspace::on_plugin_store_event
 fn	120	crates/flux-app/src/workspace/tab_bar.rs	Workspace::render_tab_bar
 fn	164	crates/flux-claude/src/factory.rs	<ClaudeFactory as AgentFactory>::start_session
