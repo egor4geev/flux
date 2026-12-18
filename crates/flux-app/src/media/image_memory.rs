@@ -19,10 +19,10 @@ use crate::workspace::Workspace;
 /// A cache of decoded pictures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ImageCache {
-    /// Plugins' pictures (`plugin_images`): FluxGram's avatars, photos, stickers' still
+    /// Plugins' pictures (`plugins::images`): FluxGram's avatars, photos, stickers' still
     /// pictures, link previews — within their budget.
     PluginPictures,
-    /// FluxGram's media playing (`plugin_conversation::media`): the frames of videos, GIFs and
+    /// FluxGram's media playing (`plugins::conversation::media`): the frames of videos, GIFs and
     /// round messages, the frames of animated stickers.
     PluginMedia,
     /// The picture viewer's tabs (`image_view`).
@@ -94,7 +94,7 @@ pub fn collect(cx: &App) -> Vec<ImageCacheFacts> {
     let mut image_viewer = Tally::default();
     let mut video_viewer = Tally::default();
     let mut transcripts = Tally::default();
-    crate::plugin_images::count_images(cx, &mut plugin_pictures);
+    crate::plugins::images::count_images(cx, &mut plugin_pictures);
     let mut conversations: HashSet<EntityId> = HashSet::new();
     for handle in cx.windows() {
         let Some(window) = handle.downcast::<Workspace>() else {

@@ -1,7 +1,7 @@
 //! Bot part 1: API 0.6 for plugins — `claude-remote`, tasks, the install question's warnings (agent B).
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
-    // The install question (plugin_manager.rs).
+    // The install question (plugins/manager.rs).
     (
         "Read and write in every Claude session and answer Claude's requests for you",
         "Читать и писать во все сессии Claude и отвечать на его запросы за вас",

@@ -374,7 +374,7 @@ impl ClaudeHub {
         tell_default_agent(cx);
         self.agents_snapshot = now;
         cx.defer(|cx| {
-            crate::plugin_services::broadcast_agents_changed(cx);
+            crate::plugins::services::broadcast_agents_changed(cx);
             for window in cx.windows() {
                 if let Some(window) = window.downcast::<Workspace>()
                     && let Ok(workspace) = window.read(cx)

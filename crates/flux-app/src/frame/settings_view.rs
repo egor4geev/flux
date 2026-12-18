@@ -13,8 +13,8 @@
 //!   merge, rebase, or ask every time (the question's "Don't show again" sets it).
 //! - Notifications: Do Not Disturb, and for every group (plugins' too) how its notifications show —
 //!   a card, a sticky card, the journal only, or nothing (JetBrains: Settings → Notifications).
-//! - Plugins: the plugin manager ([`crate::plugin_manager`]); under it, a page of every plugin that
-//!   is on and has settings ([`crate::plugin_settings`]).
+//! - Plugins: the plugin manager ([`crate::plugins::manager`]); under it, a page of every plugin that
+//!   is on and has settings ([`crate::plugins::settings`]).
 //! - Claude Code: on or off, the country check (part «Флаг страны»: the switch, the blocked
 //!   countries, where the network sees this Mac now — [`crate::region_guard`]), the `claude`
 //!   executable (found or chosen), its version and account, the defaults of new sessions, the
@@ -55,8 +55,8 @@ use crate::icons::{self, IconName, file_icon, icon};
 use crate::input::{InputEvent, TextInput};
 use crate::motion::{self, TransitionExt};
 use crate::notification_center::{self, Display};
-use crate::plugin_manager::{PluginManager, PluginManagerEvent};
-use crate::plugin_settings::PluginSettingsPage;
+use crate::plugins::manager::{PluginManager, PluginManagerEvent};
+use crate::plugins::settings::PluginSettingsPage;
 use crate::plugins::{PluginStatus, PluginStore};
 use crate::region_guard::{self, Verdict};
 use crate::region_status;

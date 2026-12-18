@@ -6,7 +6,7 @@
 //!
 //! Only the rows on screen (and a little around them) are drawn: the grid is laid out as rows of
 //! known heights, and the scroll offset picks the ones in sight. Each square is drawn as the
-//! conversation's pictures are (`plugin_conversation::render_picture`: the preview, the progress,
+//! conversation's pictures are (`plugins::conversation::render_picture`: the preview, the progress,
 //! the label, the ▶). A click on a picture (not a video's, `play`) opens it at once in Flux's
 //! media viewer with the gallery's pictures and videos around it (FluxGram part 5, as the feed's
 //! pictures): its full size (`full`) when it is there; else the square's own picture (`path`, or
@@ -236,7 +236,7 @@ impl Gallery {
         let plugin = self.plugin.clone();
         let allowed = |path: Option<&String>, cx: &mut App| {
             let path = PathBuf::from(path?);
-            (crate::plugin_images::allowed(&plugin, &path, cx) && path.exists()).then_some(path)
+            (crate::plugins::images::allowed(&plugin, &path, cx) && path.exists()).then_some(path)
         };
         for (index, (key, shows)) in viewer.items.iter_mut().enumerate() {
             if *shows == Shows::Full {
@@ -360,7 +360,7 @@ impl Gallery {
     fn click(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let allowed = |path: Option<&String>, cx: &mut App| {
             let path = PathBuf::from(path?);
-            (crate::plugin_images::allowed(&self.plugin, &path, cx) && path.exists())
+            (crate::plugins::images::allowed(&self.plugin, &path, cx) && path.exists())
                 .then_some(path)
         };
         let mut items = Vec::new();
@@ -439,7 +439,7 @@ impl Gallery {
         };
         // Only the preview: made large and blurred off the window's thread, then the viewer opens.
         let blurred = cx.background_executor().spawn(async move {
-            crate::plugin_conversation::blurred_preview(&bytes, width, height)
+            crate::plugins::conversation::blurred_preview(&bytes, width, height)
         });
         cx.spawn_in(window, async move |this, cx| {
             let blurred = blurred.await;
@@ -514,7 +514,7 @@ impl Gallery {
             }
             None => item.image.clone(),
         };
-        let picture = crate::plugin_conversation::render_picture(
+        let picture = crate::plugins::conversation::render_picture(
             &image,
             (side, side),
             &self.plugin,

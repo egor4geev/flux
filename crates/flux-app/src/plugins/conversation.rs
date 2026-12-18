@@ -3,7 +3,7 @@
 //! (`ui.update-conversation`): put (add or replace, kept sorted by `order`), remove, the state of
 //! the history above and below, the "New messages" line, a reveal, the field's quote and text.
 //! A new view of the window keeps them (by the element's id): [`Conversation`] is an entity of its
-//! own, [`crate::plugin_view::PluginView`] holds one per element and passes its events on.
+//! own, [`crate::plugins::view::PluginView`] holds one per element and passes its events on.
 //!
 //! The feed is a gpui `list` of messages of any height, aligned to the bottom: only what is on
 //! screen (and a screen around it) is laid out and drawn. Each change is spliced into the list by
@@ -26,7 +26,7 @@
 //! picture or file. The field: ↵ sends, ⇧↵ starts a line; the quote being answered with ×; files
 //! by the paperclip, by dropping, by pasting (a pasted picture is saved to a file first), a picture
 //! file's chip with its thumbnail; a file handed to the conversation is a picture the plugin may
-//! show (`plugin_images::grant`). Editing a message (`editing`): a bar over the field with the
+//! show (`plugins::images::grant`). Editing a message (`editing`): a bar over the field with the
 //! original text, the field takes the text; ↵ sends `edited`, Esc or × `edit-cancelled`; ↑ in the
 //! empty field asks for the last message to edit (`edit-last`). A quote or an edit the plugin puts
 //! over the field gives it the keyboard, when the window is the active one.
@@ -1027,7 +1027,7 @@ impl Conversation {
     fn attach(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         for path in paths {
             if path.is_file() && !self.attachments.contains(&path) {
-                crate::plugin_images::grant(&self.plugin, &path, cx);
+                crate::plugins::images::grant(&self.plugin, &path, cx);
                 self.attachments.push(path);
             }
         }
@@ -1286,7 +1286,7 @@ impl Conversation {
     /// A picture's file the plugin may show.
     fn allowed_path(&self, path: Option<&String>, cx: &mut App) -> Option<PathBuf> {
         let path = PathBuf::from(path?);
-        crate::plugin_images::allowed(&self.plugin, &path, cx).then_some(path)
+        crate::plugins::images::allowed(&self.plugin, &path, cx).then_some(path)
     }
 
     /// Messages were put: the viewer waiting for a picture's full size swaps to it (to its file
@@ -3081,7 +3081,7 @@ impl Conversation {
                             .unwrap_or_default();
                         let thumbnail = is_picture(path)
                             .then(|| {
-                                crate::plugin_images::file(
+                                crate::plugins::images::file(
                                     path,
                                     thumbnail_side,
                                     thumbnail_side,
@@ -3831,14 +3831,14 @@ pub fn render_picture(
         .path
         .as_ref()
         .map(PathBuf::from)
-        .filter(|path| crate::plugin_images::allowed(plugin, path, cx))
+        .filter(|path| crate::plugins::images::allowed(plugin, path, cx))
         .and_then(|path| {
-            crate::plugin_images::file(&path, device(size.0), device(size.1), view, cx)
+            crate::plugins::images::file(&path, device(size.0), device(size.1), view, cx)
         });
     let shown = file.or_else(|| {
         spec.preview
             .as_ref()
-            .and_then(|bytes| crate::plugin_images::preview(bytes, size.0, size.1, view, cx))
+            .and_then(|bytes| crate::plugins::images::preview(bytes, size.0, size.1, view, cx))
     });
     // Over the picture, white on a dark glass in both themes, as a player's controls.
     let shade = |alpha: f32| gpui::black().opacity(alpha);
@@ -3948,8 +3948,8 @@ pub fn render_avatar(
         .image
         .as_ref()
         .map(PathBuf::from)
-        .filter(|path| crate::plugin_images::allowed(plugin, path, cx))
-        .and_then(|path| crate::plugin_images::file(&path, device, device, view, cx));
+        .filter(|path| crate::plugins::images::allowed(plugin, path, cx))
+        .and_then(|path| crate::plugins::images::file(&path, device, device, view, cx));
     let initials: String = spec.initials.chars().take(2).collect();
     div()
         .flex_none()

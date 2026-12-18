@@ -47,7 +47,7 @@ impl Global for Contributions {}
 pub fn init(cx: &mut App) {
     cx.set_global(Contributions::default());
     let dev = settings::dev_plugins(cx);
-    let scan = flux_plugin::registry::scan(crate::bundled::plugins(), &dev);
+    let scan = flux_plugin::registry::scan(crate::plugins::bundled::plugins(), &dev);
     let entries: Vec<Arc<PluginEntry>> = scan
         .plugins
         .into_iter()

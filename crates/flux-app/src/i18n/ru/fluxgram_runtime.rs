@@ -1,7 +1,7 @@
 //! FluxGram part 1 (plugin API 0.5): agent A — the service, helpers, the 0.3 compatibility, the install question's new lines.
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
-    // The install question and the Permissions tab (`plugin_manager::manifest_lines`).
+    // The install question and the Permissions tab (`plugins::manager::manifest_lines`).
     (
         "Download and run its own program {0}",
         "Скачивать и запускать свою программу {0}",
@@ -19,7 +19,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Give Claude tools that ask you before acting: {0}",
         "Дать Claude инструменты, которые спрашивают вас перед действием: {0}",
     ),
-    // A helper's download (`plugin_services::helper_progress`).
+    // A helper's download (`plugins::services::helper_progress`).
     ("Downloading {0}…", "Скачивается {0}…"),
     ("Downloading {0}… {1} %", "Скачивается {0}… {1} %"),
 ];

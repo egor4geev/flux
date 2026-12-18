@@ -4,7 +4,7 @@
 //! goes by itself. It slides down from under the tabs as it comes and fades away as it goes
 //! ([`Slot`]).
 //!
-//! The banner looks at the catalog the process already has ([`crate::plugin_catalog`]: the disk
+//! The banner looks at the catalog the process already has ([`crate::plugins::catalog`]: the disk
 //! cache, then what was read); without any, the catalog is read once in the background.
 
 use std::cell::{Cell, RefCell};
@@ -23,7 +23,7 @@ use crate::i18n::{tr, trf};
 use crate::icons::IconName;
 use crate::theme::{self, Theme, UiColors};
 use crate::workspace::Workspace;
-use crate::{motion, plugin_catalog, settings, ui};
+use crate::{motion, plugins::catalog as plugin_catalog, settings, ui};
 
 /// What the banner offers for a file.
 #[derive(Debug, Clone, PartialEq)]

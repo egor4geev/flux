@@ -28,8 +28,8 @@ use gpui::{
 use crate::i18n::tr;
 use crate::icons::plugin_icon;
 use crate::picker::{PICKER_WIDTH, Picker, PickerDelegate, ROW_HEIGHT};
-use crate::plugin_view::{single_line, tone_color};
 use crate::plugins::PluginStore;
+use crate::plugins::view::{single_line, tone_color};
 use crate::theme::{self, Theme, UiColors};
 use crate::ui;
 use crate::workspace::Workspace;
@@ -414,7 +414,7 @@ impl PluginPicker {
             } else {
                 MENU_AVATAR_SIZE
             };
-            crate::plugin_conversation::render_avatar(
+            crate::plugins::conversation::render_avatar(
                 avatar,
                 size,
                 &self.plugin,

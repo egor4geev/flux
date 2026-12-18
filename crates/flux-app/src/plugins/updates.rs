@@ -11,7 +11,7 @@ use crate::i18n::{tr, trn};
 use crate::notification_center::NotificationGroup;
 use crate::notifications::Notification;
 use crate::workspace::Workspace;
-use crate::{frame::settings_view, plugin_catalog, settings};
+use crate::{frame::settings_view, plugins::catalog, settings};
 
 actions!(
     plugin_updates,
@@ -31,7 +31,7 @@ actions!(
 /// read anyway (suggestions work offline).
 pub fn check_on_start(workspace: &mut Workspace, cx: &mut Context<Workspace>) {
     register_actions(cx);
-    plugin_catalog::index(cx);
+    catalog::index(cx);
     if settings::check_plugin_updates(cx) {
         check(workspace, false, cx);
     }
@@ -41,13 +41,13 @@ pub fn check_on_start(workspace: &mut Workspace, cx: &mut Context<Workspace>) {
 /// plugin is up to date, or why the catalog couldn't be read (asked by the user).
 pub fn check(workspace: &mut Workspace, tell_none: bool, cx: &mut Context<Workspace>) {
     let _ = workspace;
-    let fetch = plugin_catalog::fetch(cx);
+    let fetch = catalog::fetch(cx);
     cx.spawn(async move |workspace, cx| {
         let result = fetch.await;
         workspace
             .update(cx, |workspace, cx| match result {
                 Ok(index) => {
-                    let updates = plugin_catalog::updates(workspace.plugins.read(cx), &index);
+                    let updates = catalog::updates(workspace.plugins.read(cx), &index);
                     if updates.is_empty() {
                         if tell_none {
                             workspace.notify(
@@ -93,20 +93,20 @@ pub fn check(workspace: &mut Workspace, tell_none: bool, cx: &mut Context<Worksp
 
 /// Updates every installed plugin the catalog has a newer version of.
 pub fn update_all(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
-    let Some(index) = plugin_catalog::peek(cx) else {
+    let Some(index) = catalog::peek(cx) else {
         return;
     };
-    let updates = plugin_catalog::updates(workspace.plugins.read(cx), &index);
+    let updates = catalog::updates(workspace.plugins.read(cx), &index);
     let this = cx.weak_entity();
     for entry in updates {
-        plugin_catalog::install(entry, this.clone(), window, cx);
+        catalog::install(entry, this.clone(), window, cx);
     }
 }
 
 /// Settings → Plugins on the Installed tab, at the first plugin to update.
 fn show_updates(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
-    let first = plugin_catalog::peek(cx).and_then(|index| {
-        plugin_catalog::updates(workspace.plugins.read(cx), &index)
+    let first = catalog::peek(cx).and_then(|index| {
+        catalog::updates(workspace.plugins.read(cx), &index)
             .into_iter()
             .next()
     });
@@ -114,7 +114,7 @@ fn show_updates(workspace: &mut Workspace, window: &mut Window, cx: &mut Context
         Some(entry) => {
             settings_view::open_plugin(workspace, SharedString::from(entry.id), window, cx)
         }
-        None => crate::plugin_manager::open(workspace, window, cx),
+        None => crate::plugins::manager::open(workspace, window, cx),
     }
 }
 

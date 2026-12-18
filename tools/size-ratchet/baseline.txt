@@ -268,56 +268,56 @@ fn	181	crates/flux-app/src/media/video_view.rs	VideoView::render_bar
 file	1363	crates/flux-app/src/motion.rs
 fn	136	crates/flux-app/src/notifications.rs	Notifications::render_card
 fn	114	crates/flux-app/src/picker.rs	<Picker<D> as Render>::render
-fn	135	crates/flux-app/src/plugin_calls.rs	window_call
-file	1594	crates/flux-app/src/plugin_catalog.rs
-fn	154	crates/flux-app/src/plugin_catalog.rs	PluginCatalog::render_details
-fn	118	crates/flux-app/src/plugin_catalog.rs	PluginCatalog::render_row
-fn	132	crates/flux-app/src/plugin_claude.rs	new_session
-file	5196	crates/flux-app/src/plugin_conversation.rs
-fn	167	crates/flux-app/src/plugin_conversation.rs	<Conversation as Render>::render
-fn	129	crates/flux-app/src/plugin_conversation.rs	Conversation::apply
-fn	343	crates/flux-app/src/plugin_conversation.rs	Conversation::render_composer
-fn	124	crates/flux-app/src/plugin_conversation.rs	Conversation::render_item
-fn	359	crates/flux-app/src/plugin_conversation.rs	Conversation::render_message
-fn	154	crates/flux-app/src/plugin_conversation.rs	Conversation::render_transcript_button
-fn	186	crates/flux-app/src/plugin_conversation.rs	format_marks
-fn	114	crates/flux-app/src/plugin_conversation.rs	natural_width
-fn	126	crates/flux-app/src/plugin_conversation.rs	render_picture
-fn	129	crates/flux-app/src/plugin_conversation/markup.rs	parse
-file	2671	crates/flux-app/src/plugin_conversation/media.rs
-fn	190	crates/flux-app/src/plugin_conversation/media.rs	Conversation::render_playing_bar
-fn	114	crates/flux-app/src/plugin_conversation/media.rs	Media::begin_frame
-fn	206	crates/flux-app/src/plugin_conversation/media.rs	Media::render_video
-fn	183	crates/flux-app/src/plugin_conversation/media.rs	Media::render_voice
-file	1268	crates/flux-app/src/plugin_conversation/panel.rs
-fn	104	crates/flux-app/src/plugin_conversation/pinned.rs	Conversation::render_pinned_bar
-fn	133	crates/flux-app/src/plugin_conversation/poll.rs	Conversation::render_poll
-fn	126	crates/flux-app/src/plugin_form.rs	<FormDialog as Render>::render
-fn	125	crates/flux-app/src/plugin_form.rs	FormDialog::render_field
-file	2723	crates/flux-app/src/plugin_manager.rs
-fn	110	crates/flux-app/src/plugin_manager.rs	PluginManager::render_buttons
-fn	121	crates/flux-app/src/plugin_manager.rs	PluginManager::render_details
-fn	161	crates/flux-app/src/plugin_manager.rs	PluginManager::render_list
-fn	168	crates/flux-app/src/plugin_manager.rs	contribution_sections
-file	2244	crates/flux-app/src/plugin_settings.rs
-fn	112	crates/flux-app/src/plugin_settings.rs	<PluginSettingsPage as Render>::render
-fn	129	crates/flux-app/src/plugin_settings.rs	PluginSettingsPage::render_field
-fn	144	crates/flux-app/src/plugin_settings.rs	PluginSettingsPage::render_record
-fn	168	crates/flux-app/src/plugin_settings.rs	PluginSettingsPage::render_record_field
-fn	105	crates/flux-app/src/plugin_settings.rs	PluginSettingsPage::render_tool_confirmations
-file	1382	crates/flux-app/src/plugin_tools.rs
-fn	121	crates/flux-app/src/plugin_tools.rs	list
-file	4522	crates/flux-app/src/plugin_view.rs
-fn	174	crates/flux-app/src/plugin_view.rs	<PluginView as Render>::render
-fn	104	crates/flux-app/src/plugin_view.rs	PluginView::render_content
-fn	306	crates/flux-app/src/plugin_view.rs	PluginView::render_element
-fn	108	crates/flux-app/src/plugin_view.rs	PluginView::render_properties
-fn	158	crates/flux-app/src/plugin_view.rs	PluginView::render_tree_card
-fn	186	crates/flux-app/src/plugin_view.rs	PluginView::render_tree_row
-fn	215	crates/flux-app/src/plugin_view.rs	PluginView::render_two_line_row
-fn	111	crates/flux-app/src/plugin_view.rs	PluginView::set_view
-file	3670	crates/flux-app/src/plugins.rs
-fn	252	crates/flux-app/src/plugins.rs	PluginStore::handle_store_call
+fn	135	crates/flux-app/src/plugins/calls.rs	window_call
+file	1585	crates/flux-app/src/plugins/catalog.rs
+fn	154	crates/flux-app/src/plugins/catalog.rs	PluginCatalog::render_details
+fn	118	crates/flux-app/src/plugins/catalog.rs	PluginCatalog::render_row
+fn	132	crates/flux-app/src/plugins/claude.rs	new_session
+file	5196	crates/flux-app/src/plugins/conversation.rs
+fn	167	crates/flux-app/src/plugins/conversation.rs	<Conversation as Render>::render
+fn	129	crates/flux-app/src/plugins/conversation.rs	Conversation::apply
+fn	343	crates/flux-app/src/plugins/conversation.rs	Conversation::render_composer
+fn	124	crates/flux-app/src/plugins/conversation.rs	Conversation::render_item
+fn	359	crates/flux-app/src/plugins/conversation.rs	Conversation::render_message
+fn	154	crates/flux-app/src/plugins/conversation.rs	Conversation::render_transcript_button
+fn	186	crates/flux-app/src/plugins/conversation.rs	format_marks
+fn	114	crates/flux-app/src/plugins/conversation.rs	natural_width
+fn	126	crates/flux-app/src/plugins/conversation.rs	render_picture
+fn	129	crates/flux-app/src/plugins/conversation/markup.rs	parse
+file	2671	crates/flux-app/src/plugins/conversation/media.rs
+fn	190	crates/flux-app/src/plugins/conversation/media.rs	Conversation::render_playing_bar
+fn	114	crates/flux-app/src/plugins/conversation/media.rs	Media::begin_frame
+fn	206	crates/flux-app/src/plugins/conversation/media.rs	Media::render_video
+fn	183	crates/flux-app/src/plugins/conversation/media.rs	Media::render_voice
+file	1268	crates/flux-app/src/plugins/conversation/panel.rs
+fn	104	crates/flux-app/src/plugins/conversation/pinned.rs	Conversation::render_pinned_bar
+fn	133	crates/flux-app/src/plugins/conversation/poll.rs	Conversation::render_poll
+fn	126	crates/flux-app/src/plugins/form.rs	<FormDialog as Render>::render
+fn	125	crates/flux-app/src/plugins/form.rs	FormDialog::render_field
+file	2718	crates/flux-app/src/plugins/manager.rs
+fn	105	crates/flux-app/src/plugins/manager.rs	PluginManager::render_buttons
+fn	121	crates/flux-app/src/plugins/manager.rs	PluginManager::render_details
+fn	161	crates/flux-app/src/plugins/manager.rs	PluginManager::render_list
+fn	168	crates/flux-app/src/plugins/manager.rs	contribution_sections
+file	2244	crates/flux-app/src/plugins/settings.rs
+fn	112	crates/flux-app/src/plugins/settings.rs	<PluginSettingsPage as Render>::render
+fn	129	crates/flux-app/src/plugins/settings.rs	PluginSettingsPage::render_field
+fn	144	crates/flux-app/src/plugins/settings.rs	PluginSettingsPage::render_record
+fn	168	crates/flux-app/src/plugins/settings.rs	PluginSettingsPage::render_record_field
+fn	105	crates/flux-app/src/plugins/settings.rs	PluginSettingsPage::render_tool_confirmations
+file	3670	crates/flux-app/src/plugins/store.rs
+fn	252	crates/flux-app/src/plugins/store.rs	PluginStore::handle_store_call
+file	1382	crates/flux-app/src/plugins/tools.rs
+fn	121	crates/flux-app/src/plugins/tools.rs	list
+file	4522	crates/flux-app/src/plugins/view.rs
+fn	174	crates/flux-app/src/plugins/view.rs	<PluginView as Render>::render
+fn	104	crates/flux-app/src/plugins/view.rs	PluginView::render_content
+fn	306	crates/flux-app/src/plugins/view.rs	PluginView::render_element
+fn	108	crates/flux-app/src/plugins/view.rs	PluginView::render_properties
+fn	158	crates/flux-app/src/plugins/view.rs	PluginView::render_tree_card
+fn	186	crates/flux-app/src/plugins/view.rs	PluginView::render_tree_row
+fn	215	crates/flux-app/src/plugins/view.rs	PluginView::render_two_line_row
+fn	111	crates/flux-app/src/plugins/view.rs	PluginView::set_view
 file	3123	crates/flux-app/src/project/file_tree.rs
 fn	176	crates/flux-app/src/project/file_tree.rs	<FileTreePanel as Render>::render
 fn	148	crates/flux-app/src/project/file_tree.rs	FileTreePanel::render_row

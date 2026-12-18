@@ -37,7 +37,7 @@ use crate::icons::{IconName, IconSource, icon, source_icon};
 use crate::input::TextInput;
 use crate::markdown::{self, Block};
 use crate::motion::{Disclosure, unfold_style};
-use crate::plugin_tools::PluginTool;
+use crate::plugins::tools::PluginTool;
 use crate::theme::{self, Theme, UiColors};
 use crate::ui;
 use flux_plugin::api::tools::{ConfirmChoice, Confirmation};

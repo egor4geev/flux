@@ -243,7 +243,7 @@ pub enum PluginToolOutcome {
     Error(String),
 }
 
-/// Invokes plugin `[[tools]]` (`PluginServices` / `plugin_tools` in `flux-app`).
+/// Invokes plugin `[[tools]]` (`PluginServices` / `plugins::tools` in `flux-app`).
 pub trait PluginToolCaller: Send + Sync {
     /// Authoritative manifest lookup: whether `(plugin_id, tool_name)` is declared `write = true`.
     /// Returns `None` if unknown — the engine fails closed and treats unknown tools as `write = true`

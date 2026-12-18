@@ -44,7 +44,7 @@ use crate::i18n::{tr, trf, trn};
 use crate::icons::{IconName, IconSource, file_icon, icon, source_icon};
 use crate::markdown::{self, Block, Marks};
 use crate::motion::{self, Appear, Curve, TransitionExt};
-use crate::plugin_tools::SessionTools;
+use crate::plugins::tools::SessionTools;
 use crate::region_guard::{self, Verdict};
 use crate::theme::{self, Theme, UiColors};
 use crate::ui::{self, RADIUS_MD, RADIUS_SM};
@@ -2900,7 +2900,7 @@ impl Renderer<'_> {
                     .iter()
                     .filter(|entry| matches!(entry.kind, EntryKind::Tool(_)))
                     .count();
-                crate::plugin_tools::group_title(&plugin.plugin_name, steps)
+                crate::plugins::tools::group_title(&plugin.plugin_name, steps)
             }
             None if shown
                 .iter()
@@ -4140,7 +4140,7 @@ impl Renderer<'_> {
                     row.child(
                         ui::text_button(("claude-img-reveal", id), reveal_label, false, ui)
                             .on_click(move |_, _, cx| {
-                                crate::plugin_conversation::reveal_path(&reveal_path, cx)
+                                crate::plugins::conversation::reveal_path(&reveal_path, cx)
                             }),
                     )
                     .child(
@@ -4151,7 +4151,7 @@ impl Renderer<'_> {
                             ui,
                         )
                         .on_click(move |_, _, cx| {
-                            crate::plugin_conversation::open_with_system(&path, cx)
+                            crate::plugins::conversation::open_with_system(&path, cx)
                         }),
                     )
                 })
@@ -6485,8 +6485,8 @@ fn edited_paths(tool: &ToolEntry) -> Option<Vec<&str>> {
 /// A plugin's step (API 0.5): the plugin's line once it answered (its tool's title until then),
 /// its detail dim on the right.
 fn plugin_summary(
-    plugin: &crate::plugin_tools::PluginTool,
-    output: Option<&crate::plugin_tools::StepOutput>,
+    plugin: &crate::plugins::tools::PluginTool,
+    output: Option<&crate::plugins::tools::StepOutput>,
 ) -> ToolSummary {
     ToolSummary {
         icon: IconName::Plug,
@@ -6501,7 +6501,7 @@ fn plugin_summary(
 }
 
 /// A plugin's icon for its steps; none — the plug.
-fn plugin_icon(plugin: Option<&crate::plugin_tools::PluginTool>) -> IconSource {
+fn plugin_icon(plugin: Option<&crate::plugins::tools::PluginTool>) -> IconSource {
     match plugin.and_then(|plugin| plugin.icon.clone()) {
         Some(path) => IconSource::Asset(path),
         None => IconSource::Builtin(IconName::Plug),

@@ -60,7 +60,7 @@ tree-sitter-bash.workspace = true
 toml = "1"
 # Flux's log (`app/log.rs`, part 10.6): gpui's records and Flux's own; already in the tree through gpui.
 log = "0.4"
-# QR codes of plugins (`plugin_qr.rs`, API 0.5): a sign-in link for a phone's camera. MIT, no
+# QR codes of plugins (`plugins/qr.rs`, API 0.5): a sign-in link for a phone's camera. MIT, no
 # dependencies.
 qrcodegen = "1.8"
 

@@ -1089,14 +1089,14 @@ impl ImageView {
                     ui::icon_button("image-tab-reveal", IconName::FolderOpen, ui)
                         .tooltip(ui::tooltip(reveal_label, None))
                         .on_click(move |_, _, cx| {
-                            crate::plugin_conversation::reveal_path(&reveal_path, cx);
+                            crate::plugins::conversation::reveal_path(&reveal_path, cx);
                         }),
                 )
                 .child(
                     ui::icon_button("image-tab-open", IconName::LayoutEditor, ui)
                         .tooltip(ui::tooltip(tr("Open"), None))
                         .on_click(move |_, _, cx| {
-                            crate::plugin_conversation::open_with_system(&path, cx);
+                            crate::plugins::conversation::open_with_system(&path, cx);
                         }),
                 )
             })

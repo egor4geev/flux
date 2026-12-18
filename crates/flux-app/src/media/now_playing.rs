@@ -13,7 +13,7 @@ use gpui::{
 
 use crate::i18n::tr;
 use crate::icons::{IconName, icon};
-use crate::plugin_conversation::Conversation;
+use crate::plugins::conversation::Conversation;
 use crate::theme::{self, Theme};
 use crate::ui;
 use crate::workspace::Workspace;

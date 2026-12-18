@@ -38,7 +38,7 @@
 //! the question is answered here, in the chat, or withdrawn.
 //!
 //! **Plugins' proposals** ([`DiffView::plugin_proposal`], part 8.2): the same view for a plugin's
-//! `review.propose`; the answer goes out as [`PluginProposalAnswer`] (`crate::plugin_review` writes
+//! `review.propose`; the answer goes out as [`PluginProposalAnswer`] (`crate::plugins::review` writes
 //! an accepted text when the plugin asked it to, and tells the plugin).
 
 use std::ops::Range;
@@ -631,7 +631,7 @@ pub struct PluginProposal {
 }
 
 /// The user answered a plugin's proposal: the accepted text (the right side as the user left it),
-/// or none — rejected. A proposal closed without an answer sends nothing: `crate::plugin_review`
+/// or none — rejected. A proposal closed without an answer sends nothing: `crate::plugins::review`
 /// tells the plugin when the view goes ([`DiffView::unanswered_plugin_proposal`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginProposalAnswer {

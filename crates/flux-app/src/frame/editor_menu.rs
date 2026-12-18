@@ -1,7 +1,7 @@
 //! The editor's context menu (part 9.2): the right button over the text, ⇧F10 — the items of
 //! JetBrains IDEs in their order (Show Context Actions, the clipboard, Copy Path/Reference ▸, Find
 //! Usages, Refactor ▸, Go To ▸, Reformat Code, Claude ▸, Git ▸, Open In ▸), each with its
-//! shortcut, then the plugins' items ([`crate::plugin_menus`], part 8.2). Over the gutter the right
+//! shortcut, then the plugins' items ([`crate::plugins::menus`], part 8.2). Over the gutter the right
 //! button keeps its own menu (Annotate, [`crate::editor::blame`]).
 //!
 //! The right button moves the caret to the click unless it lands in the selection (the menu acts
@@ -23,7 +23,7 @@ use crate::context_menu::ContextMenu;
 use crate::editor::{self, Editor};
 use crate::i18n::{tr, trf};
 use crate::icons::{self, IconName};
-use crate::plugin_menus::MenuTarget;
+use crate::plugins::menus::MenuTarget;
 use crate::theme::{Theme, UiColors};
 use crate::workspace::Workspace;
 
@@ -374,7 +374,7 @@ fn open(
     let menu = cx.new(|cx| {
         let menu = build(ContextMenu::new(window, cx), &facts, ui);
         match &plugins {
-            Some(plugins) => crate::plugin_menus::append(menu, plugins, &target, cx),
+            Some(plugins) => crate::plugins::menus::append(menu, plugins, &target, cx),
             None => menu,
         }
     });

@@ -29,7 +29,7 @@ use flux_platform::process::{Background as _, kill_process_group, spawn_process_
 use futures::channel::mpsc::UnboundedSender;
 use serde_json::{Value, json};
 
-use crate::plugin_tools::FlowToolReply;
+use crate::plugins::tools::FlowToolReply;
 
 /// Polling granularity for cooperative cancellation & timeout checks on worker threads.
 const CANCEL_POLL: Duration = Duration::from_millis(100);

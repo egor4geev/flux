@@ -52,8 +52,8 @@ use crate::input::{InputEvent, TextInput};
 use crate::markdown::{self, Block};
 use crate::motion::{self, Appear, Disclosure, TransitionExt, unfold_style};
 use crate::notifications::{Progress, progress_bar};
-use crate::plugin_conversation::{Conversation, ConversationEvent};
-use crate::plugin_gallery::{Gallery, GalleryEvent};
+use crate::plugins::conversation::{Conversation, ConversationEvent};
+use crate::plugins::gallery::{Gallery, GalleryEvent};
 use crate::prompt_input::{PromptInput, PromptInputEvent};
 use crate::theme::{self, Theme, UiColors};
 use crate::ui::{self, CheckState, GAP, RADIUS_SM};
@@ -225,7 +225,7 @@ const ARRIVAL_STEP: Duration = Duration::from_millis(16);
 const ARRIVAL_CAP: usize = 12;
 
 pub fn init(cx: &mut App) {
-    crate::plugin_conversation::init(cx);
+    crate::plugins::conversation::init(cx);
     let context = Some(CONTEXT);
     crate::keymap::bind_keys(
         cx,
@@ -281,7 +281,7 @@ pub enum Chrome {
     /// the window gives it the left island's width.
     Left,
     /// A dialog in the middle of the window, over everything (API 0.5, `location = "dialog"`):
-    /// the dialog's frame (`crate::plugin_dialog`) has the title and ×; the view is as tall as its
+    /// the dialog's frame (`crate::plugins::dialog`) has the title and ×; the view is as tall as its
     /// content, scrolling when the frame stops growing. A tree in it is as tall as its rows.
     Dialog,
     /// A block of the plugin's Settings page (API 0.5, `location = "settings"`): no header (the
@@ -1384,7 +1384,7 @@ impl PluginView {
             .as_deref()
             .and_then(|name| plugin_icon(&self.plugin, name, &ui));
         let avatar = row.avatar.as_ref().map(|avatar| {
-            crate::plugin_conversation::render_avatar(
+            crate::plugins::conversation::render_avatar(
                 avatar,
                 ROW_AVATAR,
                 &self.plugin,
@@ -1570,7 +1570,7 @@ impl PluginView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let picture = match &row.avatar {
-            Some(avatar) => crate::plugin_conversation::render_avatar(
+            Some(avatar) => crate::plugins::conversation::render_avatar(
                 avatar,
                 TWO_LINE_AVATAR,
                 &self.plugin,
@@ -2270,7 +2270,7 @@ impl PluginView {
             ElementKind::Image(spec) => self.render_image(id, spec, window, cx),
             ElementKind::Avatar(spec) => div()
                 .flex()
-                .child(crate::plugin_conversation::render_avatar(
+                .child(crate::plugins::conversation::render_avatar(
                     spec,
                     HEADER_AVATAR,
                     &self.plugin,
@@ -2283,7 +2283,7 @@ impl PluginView {
                 .w_full()
                 .flex()
                 .justify_center()
-                .child(crate::plugin_qr::render(text))
+                .child(crate::plugins::qr::render(text))
                 .into_any_element(),
             ElementKind::Header(spec) => self.render_header_element(id, spec, window, cx),
             ElementKind::Gallery(_) => match self.galleries.get(id) {
@@ -2415,7 +2415,7 @@ impl PluginView {
                 (width as f32 * scale, height as f32 * scale)
             }
         };
-        let picture = crate::plugin_conversation::render_picture(
+        let picture = crate::plugins::conversation::render_picture(
             spec,
             (width.max(1.), height.max(1.)),
             &self.plugin,
@@ -2447,7 +2447,7 @@ impl PluginView {
     ) -> AnyElement {
         let ui = Theme::ui(cx);
         let avatar = spec.avatar.as_ref().map(|avatar| {
-            crate::plugin_conversation::render_avatar(
+            crate::plugins::conversation::render_avatar(
                 avatar,
                 if spec.large {
                     PROFILE_AVATAR

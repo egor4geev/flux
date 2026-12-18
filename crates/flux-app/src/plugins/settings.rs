@@ -47,7 +47,7 @@ use crate::i18n::{lang_code, tr, trf};
 use crate::icons::IconName;
 use crate::input::{InputEvent, TextInput};
 use crate::motion::TransitionExt as _;
-use crate::plugin_view::PluginView;
+use crate::plugins::view::PluginView;
 use crate::plugins::{CommandOrigin, PluginStore, ToolKey};
 use crate::prompt_input::{PromptInput, PromptInputEvent};
 use crate::settings;

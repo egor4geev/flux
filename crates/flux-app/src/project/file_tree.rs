@@ -1578,7 +1578,7 @@ impl FileTreePanel {
         let can_paste = self.can_paste(cx);
         // The plugins' items: for the row, or for the root on empty space (part 8.2).
         let plugins = self.plugins.clone();
-        let target = crate::plugin_menus::MenuTarget {
+        let target = crate::plugins::menus::MenuTarget {
             location: flux_plugin::manifest::MenuLocation::Tree,
             selection: false,
             paths: vec![path.clone().unwrap_or_else(|| self.root.clone())],
@@ -1650,7 +1650,7 @@ impl FileTreePanel {
                 None => menu,
             };
             match &plugins {
-                Some(plugins) => crate::plugin_menus::append(menu, plugins, &target, cx),
+                Some(plugins) => crate::plugins::menus::append(menu, plugins, &target, cx),
                 None => menu,
             }
         });

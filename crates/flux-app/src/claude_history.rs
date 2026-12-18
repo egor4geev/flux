@@ -612,7 +612,7 @@ fn store_path() -> Option<PathBuf> {
     )
 }
 
-/// Where the looks of the plugins' answered steps are kept (`crate::plugin_tools`): next to the
+/// Where the looks of the plugins' answered steps are kept (`crate::plugins::tools`): next to the
 /// open sessions' file.
 pub(crate) fn plugin_steps_path() -> Option<PathBuf> {
     // Tests never touch the user's files.

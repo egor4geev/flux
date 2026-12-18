@@ -21,7 +21,7 @@ use crate::i18n::{lang_code, tr, trn};
 use crate::icons::{self, IconName, icon};
 use crate::notifications::{Progress, progress_bar};
 use crate::theme::{self, Theme, UiColors};
-use crate::{plugin_catalog, settings, ui};
+use crate::{plugins::catalog, settings, ui};
 
 /// A tile: three fit in a row of the slide, their lines unclipped in Russian too.
 const TILE_WIDTH: f32 = 294.;
@@ -124,8 +124,8 @@ pub struct LanguagesStep {
 impl LanguagesStep {
     pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
         // The catalog is read once per run; its disk cache is drawn meanwhile.
-        plugin_catalog::index(cx);
-        plugin_catalog::ensure_fresh(cx);
+        catalog::index(cx);
+        catalog::ensure_fresh(cx);
         let find = cx.background_spawn(async move {
             let home = flux_platform::paths::home().unwrap_or_default();
             let path = flux_plugin::login_env()
@@ -183,7 +183,7 @@ impl LanguagesStep {
         let entries: Vec<IndexEntry> = self
             .chosen
             .iter()
-            .filter(|id| !installed.contains(*id) && plugin_catalog::progress(id, cx).is_none())
+            .filter(|id| !installed.contains(*id) && catalog::progress(id, cx).is_none())
             .filter_map(|id| self.language(id).map(|language| (*language.entry).clone()))
             .collect();
         for entry in entries {
@@ -195,7 +195,7 @@ impl LanguagesStep {
     fn install(&mut self, entry: IndexEntry, window: AnyWindowHandle, cx: &mut Context<Self>) {
         let id = entry.id.clone();
         self.failed.remove(&id);
-        let install = plugin_catalog::install_quietly(entry, Some(window), cx);
+        let install = catalog::install_quietly(entry, Some(window), cx);
         // Detached: the install goes on even if the guide closes meanwhile.
         cx.spawn(async move |this, cx| {
             let result = install.await;
@@ -221,7 +221,7 @@ impl LanguagesStep {
     fn read_installed(&mut self, cx: &mut Context<Self>) {
         let dev = settings::dev_plugins(cx);
         let scan = cx.background_spawn(async move {
-            flux_plugin::registry::scan(crate::bundled::plugins(), &dev)
+            flux_plugin::registry::scan(crate::plugins::bundled::plugins(), &dev)
                 .plugins
                 .into_iter()
                 .map(|entry| entry.id().to_string())
@@ -258,7 +258,7 @@ impl LanguagesStep {
             .iter()
             .filter(|id| {
                 !installed.contains(*id)
-                    && plugin_catalog::progress(id, cx).is_none()
+                    && catalog::progress(id, cx).is_none()
                     && self.language(id).is_some()
             })
             .count();
@@ -274,7 +274,7 @@ impl LanguagesStep {
 
     /// The catalog's language plugins, read again when the index changed.
     fn refresh_catalog(&mut self, cx: &App) {
-        let Some(index) = plugin_catalog::peek(cx) else {
+        let Some(index) = catalog::peek(cx) else {
             return;
         };
         if self
@@ -344,7 +344,7 @@ impl LanguagesStep {
             .installed
             .as_ref()
             .is_some_and(|installed| installed.contains(&id));
-        let progress = plugin_catalog::progress(&id, cx);
+        let progress = catalog::progress(&id, cx);
         let failed = self.failed.get(&id).cloned();
         let chosen = self.chosen.contains(&id);
         let shade = shade(language.color.as_deref(), ui);
@@ -423,7 +423,7 @@ impl LanguagesStep {
                 }))
             })
             .child(icon_tile(
-                plugin_catalog::entry_icon(&language.entry, 17., shade),
+                catalog::entry_icon(&language.entry, 17., shade),
                 shade,
             ))
             .child(
@@ -511,7 +511,7 @@ impl LanguagesStep {
     /// The catalog isn't there: being read, or it can't be reached.
     fn render_no_catalog(&self, cx: &mut Context<Self>) -> Div {
         let ui = Theme::ui(cx);
-        let failed = plugin_catalog::error(cx).is_some() && !plugin_catalog::is_loading(cx);
+        let failed = catalog::error(cx).is_some() && !catalog::is_loading(cx);
         div()
             .flex()
             .items_center()
@@ -530,7 +530,7 @@ impl LanguagesStep {
             .when(failed, |row| {
                 row.child(ui::text_button("welcome-catalog-retry", tr("Retry"), false, ui).on_click(
                     cx.listener(|_, _: &ClickEvent, _, cx| {
-                        plugin_catalog::fetch(cx).detach();
+                        catalog::fetch(cx).detach();
                         cx.notify();
                     }),
                 ))

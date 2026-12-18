@@ -10,7 +10,7 @@
 //! under development.
 //!
 //! Stage 8.3: two tabs at the top, as in JetBrains IDEs — Marketplace (the catalog,
-//! [`crate::plugin_catalog`]) and Installed (the list above). An installed plugin the catalog has a
+//! [`crate::plugins::catalog`]) and Installed (the list above). An installed plugin the catalog has a
 //! newer version of offers «Update to …», and the list says how many updates there are, with
 //! «Update All»; the Contributions tab lists the languages, language servers, themes and icon sets
 //! a plugin brings, and what of them couldn't be read. Flux Themes is part of Flux: it can't be
@@ -44,7 +44,7 @@ use crate::frame::settings_view::{self, Section};
 use crate::i18n::{lang_code, tr, trf, trn};
 use crate::icons::{self, IconName, icon};
 use crate::input::{InputEvent, TextInput};
-use crate::plugin_catalog::{self, PluginCatalog};
+use crate::plugins::catalog::{self, PluginCatalog};
 use crate::plugins::{self, PluginStatus, PluginStore};
 use crate::search::command_palette::keystroke_label;
 use crate::settings;
@@ -683,7 +683,7 @@ impl PluginManager {
                 cx.notify()
             }),
             // Updates offered on the Installed tab follow the catalog.
-            cx.observe_global::<plugin_catalog::Catalog>(|_, cx| cx.notify()),
+            cx.observe_global::<catalog::Catalog>(|_, cx| cx.notify()),
         ];
         let mut manager = Self {
             plugins,
@@ -701,8 +701,8 @@ impl PluginManager {
         };
         manager.plugins_changed(cx);
         // The catalog is read for the updates of the Installed tab too.
-        plugin_catalog::index(cx);
-        plugin_catalog::ensure_fresh(cx);
+        catalog::index(cx);
+        catalog::ensure_fresh(cx);
         #[cfg(feature = "scenario")]
         manager.scenario_start(window, cx);
         #[cfg(not(feature = "scenario"))]
@@ -766,10 +766,10 @@ impl PluginManager {
 
     /// The catalog's newer versions of the installed plugins, by id.
     fn updates(&self, cx: &App) -> Vec<IndexEntry> {
-        let Some(index) = plugin_catalog::peek(cx) else {
+        let Some(index) = catalog::peek(cx) else {
             return Vec::new();
         };
-        plugin_catalog::updates(self.plugins.read(cx), &index)
+        catalog::updates(self.plugins.read(cx), &index)
     }
 
     /// The catalog's newer version of a plugin, if any.
@@ -780,7 +780,7 @@ impl PluginManager {
     /// Updates every plugin the catalog has a newer version of.
     fn update_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for entry in self.updates(cx) {
-            plugin_catalog::install(entry, self.workspace.clone(), window, cx);
+            catalog::install(entry, self.workspace.clone(), window, cx);
         }
     }
 
@@ -975,7 +975,7 @@ impl PluginManager {
                 .entry(tr("Install Plugin from Disk…"), plugins::InstallFromDisk)
                 .entry(
                     tr("Check for Updates"),
-                    crate::plugin_updates::CheckForUpdates,
+                    crate::plugins::updates::CheckForUpdates,
                 )
                 .separator()
                 .entry_if(
@@ -1326,12 +1326,12 @@ impl PluginManager {
         let available = plugin.available();
         let (mut status, mut status_color) = status_line(plugin, ui);
         if let Some(update) = self.update_of(&plugin.id, cx)
-            && plugin_catalog::progress(&plugin.id, cx).is_none()
+            && catalog::progress(&plugin.id, cx).is_none()
         {
             status = trf("Update available: {0}", &[&update.version]).into();
             status_color = ui.accent_text;
         }
-        if let Some(progress) = plugin_catalog::progress(&plugin.id, cx) {
+        if let Some(progress) = catalog::progress(&plugin.id, cx) {
             status = progress.label().into();
             status_color = ui.accent_text;
         }
@@ -1541,7 +1541,7 @@ impl PluginManager {
         let mut buttons: Vec<AnyElement> = Vec::new();
         // The catalog's newer version: Update first, as JetBrains IDEs put it.
         match (
-            plugin_catalog::progress(&plugin.id, cx),
+            catalog::progress(&plugin.id, cx),
             self.update_of(&plugin.id, cx),
         ) {
             (Some(progress), _) => {
@@ -1556,7 +1556,7 @@ impl PluginManager {
                     let id = plugin.id.clone();
                     buttons.push(
                         ui::text_button("plugin-update-cancel", tr("Cancel"), false, ui)
-                            .on_click(move |_, _, cx| plugin_catalog::cancel(&id, cx))
+                            .on_click(move |_, _, cx| catalog::cancel(&id, cx))
                             .into_any_element(),
                     );
                 }
@@ -1566,12 +1566,7 @@ impl PluginManager {
                 buttons.push(
                     ui::primary_button("plugin-update", label, true, ui)
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            plugin_catalog::install(
-                                update.clone(),
-                                this.workspace.clone(),
-                                window,
-                                cx,
-                            )
+                            catalog::install(update.clone(), this.workspace.clone(), window, cx)
                         }))
                         .into_any_element(),
                 );

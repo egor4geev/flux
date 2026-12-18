@@ -1,9 +1,9 @@
 //! The calls of the plugin API that the window does the work of (part 8.2): Git, the problems,
-//! closing a tab, the browser and the clipboard here; terminals ([`crate::plugin_terminals`]) and
-//! proposals ([`crate::plugin_review`]) in their own modules; API 0.3 (part 10.3) — branches and
-//! the commit template ([`crate::plugin_git`]), links ([`crate::plugin_links`]), Claude sessions
-//! ([`crate::plugin_claude`]), contexts ([`crate::project::task_contexts`]), the settings page
-//! ([`crate::plugin_settings`]). The plugin's thread waits for the
+//! closing a tab, the browser and the clipboard here; terminals ([`crate::plugins::terminals`]) and
+//! proposals ([`crate::plugins::review`]) in their own modules; API 0.3 (part 10.3) — branches and
+//! the commit template ([`crate::plugins::git`]), links ([`crate::plugin_links`]), Claude sessions
+//! ([`crate::plugins::claude`]), contexts ([`crate::project::task_contexts`]), the settings page
+//! ([`crate::plugins::settings`]). The plugin's thread waits for the
 //! reply to the calls that return something ([`WindowReply`]) — up to 10 s, so slow work (a diff,
 //! reading files) runs in the background and replies from there; the window checks that a
 //! terminal or a proposal is the plugin's own. Permissions are checked by `flux-plugin` before a
@@ -59,21 +59,21 @@ pub(crate) fn window_call(
     };
     match call {
         WindowCall::OpenTerminal(options) => send(WindowReply::Opened(
-            crate::plugin_terminals::open(workspace, plugin, options, window, cx),
+            crate::plugins::terminals::open(workspace, plugin, options, window, cx),
         )),
         WindowCall::SendText { terminal, text } => send(WindowReply::Done(
-            crate::plugin_terminals::send_text(workspace, plugin, *terminal, text, cx),
+            crate::plugins::terminals::send_text(workspace, plugin, *terminal, text, cx),
         )),
         WindowCall::ShowTerminal { terminal, focus } => send(WindowReply::Done(
-            crate::plugin_terminals::show(workspace, plugin, *terminal, *focus, window, cx),
+            crate::plugins::terminals::show(workspace, plugin, *terminal, *focus, window, cx),
         )),
         WindowCall::CloseTerminal(terminal) => {
-            crate::plugin_terminals::close(workspace, plugin, *terminal, window, cx)
+            crate::plugins::terminals::close(workspace, plugin, *terminal, window, cx)
         }
         WindowCall::Propose { id, proposal } => send(WindowReply::Done(
-            crate::plugin_review::propose(workspace, plugin, *id, proposal, window, cx),
+            crate::plugins::review::propose(workspace, plugin, *id, proposal, window, cx),
         )),
-        WindowCall::Withdraw(id) => crate::plugin_review::withdraw(workspace, plugin, *id, cx),
+        WindowCall::Withdraw(id) => crate::plugins::review::withdraw(workspace, plugin, *id, cx),
         WindowCall::CloseEditor(id) => {
             send(WindowReply::Done(close_editor(workspace, *id, window, cx)))
         }
@@ -99,10 +99,10 @@ pub(crate) fn window_call(
         // API 0.5: a file of the plugin's data folder, or one the user gave it.
         WindowCall::OpenFile { path, reveal } => {
             let path = std::path::Path::new(path);
-            if crate::plugin_images::allowed(plugin, path, cx) {
+            if crate::plugins::images::allowed(plugin, path, cx) {
                 match reveal {
-                    true => crate::plugin_conversation::reveal_path(path, cx),
-                    false => crate::plugin_conversation::open_with_system(path, cx),
+                    true => crate::plugins::conversation::reveal_path(path, cx),
+                    false => crate::plugins::conversation::open_with_system(path, cx),
                 }
             } else {
                 log::warn!(
@@ -115,9 +115,9 @@ pub(crate) fn window_call(
             cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
         }
         // API 0.3 (part 10.3).
-        WindowCall::OpenSettings => crate::plugin_settings::open(workspace, plugin, window, cx),
+        WindowCall::OpenSettings => crate::plugins::settings::open(workspace, plugin, window, cx),
         WindowCall::GitBranches(root) => {
-            crate::plugin_git::branches(workspace, root, reply.clone(), cx)
+            crate::plugins::git::branches(workspace, root, reply.clone(), cx)
         }
         WindowCall::GitNewBranch {
             id,
@@ -125,10 +125,10 @@ pub(crate) fn window_call(
             name,
             start,
             quiet,
-        } => crate::plugin_git::new_branch(
+        } => crate::plugins::git::new_branch(
             workspace,
             plugin,
-            crate::plugin_git::Operation {
+            crate::plugins::git::Operation {
                 id: *id,
                 quiet: *quiet,
             },
@@ -143,10 +143,10 @@ pub(crate) fn window_call(
             root,
             branch,
             quiet,
-        } => crate::plugin_git::checkout(
+        } => crate::plugins::git::checkout(
             workspace,
             plugin,
-            crate::plugin_git::Operation {
+            crate::plugins::git::Operation {
                 id: *id,
                 quiet: *quiet,
             },
@@ -156,7 +156,7 @@ pub(crate) fn window_call(
             cx,
         ),
         WindowCall::SetCommitTemplate(template) => {
-            crate::plugin_git::set_commit_template(workspace, plugin, template.clone(), cx)
+            crate::plugins::git::set_commit_template(workspace, plugin, template.clone(), cx)
         }
         WindowCall::SetLinkPatterns(patterns) => send(WindowReply::Done(
             crate::plugin_links::set_patterns(workspace, plugin, patterns, cx),
@@ -165,7 +165,7 @@ pub(crate) fn window_call(
             crate::plugin_links::describe(plugin, *request, markdown.clone(), cx)
         }
         WindowCall::NewClaudeSession(spec) => {
-            crate::plugin_claude::new_session(workspace, plugin, spec, reply.clone(), window, cx)
+            crate::plugins::claude::new_session(workspace, plugin, spec, reply.clone(), window, cx)
         }
         WindowCall::SwitchContext { save, load } => task_contexts::switch_for_plugin(
             workspace,

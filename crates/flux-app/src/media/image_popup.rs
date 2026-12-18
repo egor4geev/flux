@@ -358,7 +358,7 @@ impl ImagePopup {
                     .tooltip(ui::tooltip(reveal, None))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         if let Some(path) = this.item_path() {
-                            crate::plugin_conversation::reveal_path(&path, cx);
+                            crate::plugins::conversation::reveal_path(&path, cx);
                         }
                     }))
                     .into_any_element(),
@@ -368,7 +368,7 @@ impl ImagePopup {
                     .tooltip(ui::tooltip(tr("Open"), None))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         if let Some(path) = this.item_path() {
-                            crate::plugin_conversation::open_with_system(&path, cx);
+                            crate::plugins::conversation::open_with_system(&path, cx);
                         }
                     }))
                     .into_any_element(),
@@ -461,7 +461,7 @@ impl ImagePopup {
         let thumbs: Vec<gpui::AnyElement> = (first..last)
             .map(|at| {
                 let picture = match &self.pictures[at] {
-                    ImageSource::File(path) => crate::plugin_images::file(
+                    ImageSource::File(path) => crate::plugins::images::file(
                         path,
                         device(THUMB_WIDTH),
                         device(THUMB_HEIGHT),

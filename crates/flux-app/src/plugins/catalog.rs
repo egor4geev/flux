@@ -3,7 +3,7 @@
 //!
 //! The catalog's index lives in [`Catalog`] for the whole process: read from the disk cache on first
 //! use, then from the catalog ([`fetch`]) — the Marketplace, the updates at start
-//! ([`crate::plugin_updates`]) and the suggestions above the editor ([`crate::plugin_suggestions`])
+//! ([`crate::plugins::updates`]) and the suggestions above the editor ([`crate::plugins::suggestions`])
 //! all look at it. Installing from the catalog ([`install`]) downloads the package, checks its
 //! SHA-256, asks the question about the plugin's permissions (an update only when it asks for
 //! more than the installed version) and installs it as a plugin from disk is installed; the
@@ -34,8 +34,8 @@ use crate::icons::{self, IconName, icon};
 use crate::input::{InputEvent, TextInput};
 use crate::notification_center::NotificationGroup;
 use crate::notifications::Notification;
-use crate::plugin_manager::{self, INSTALL};
 use crate::plugins::PluginStore;
+use crate::plugins::manager::{self, INSTALL};
 use crate::theme::{self, Theme, UiColors};
 use crate::ui;
 use crate::workspace::Workspace;
@@ -343,10 +343,7 @@ async fn run_install(
         })
         .map_err(|_| tr("The window is closed").to_string())?;
     if permissions.as_ref() != Some(&candidate.entry.manifest.permissions)
-        && plugin_manager::install_question(&candidate)
-            .show_async(cx)
-            .await
-            != Some(INSTALL)
+        && manager::install_question(&candidate).show_async(cx).await != Some(INSTALL)
     {
         return Ok(false);
     }
@@ -467,7 +464,7 @@ async fn run_quiet_install(
         let window = window.ok_or_else(|| tr("The window is closed").to_string())?;
         let answer = window
             .update(cx, |_, window, cx| {
-                plugin_manager::install_question(&candidate).show(window, cx)
+                manager::install_question(&candidate).show(window, cx)
             })
             .map_err(|_| tr("The window is closed").to_string())?
             .await;
@@ -1088,7 +1085,7 @@ impl PluginCatalog {
                                 .gap_1p5()
                                 .text_size(px(theme::TEXT_SM))
                                 .text_color(ui.text_muted)
-                                .children(plugin_manager::dot_separated(meta, ui)),
+                                .children(manager::dot_separated(meta, ui)),
                         )
                     }),
             );
@@ -1123,12 +1120,12 @@ impl PluginCatalog {
                     .child(match self.tab {
                         Tab::Overview => self.render_overview(entry, cx),
                         Tab::Permissions => match &manifest {
-                            Some(manifest) => plugin_manager::permissions_view(manifest, ui),
+                            Some(manifest) => manager::permissions_view(manifest, ui),
                             None => broken_manifest(ui),
                         },
                         Tab::Contributions => match &manifest {
                             Some(manifest) => {
-                                let names = plugin_manager::ContributionNames {
+                                let names = manager::ContributionNames {
                                     themes: entry
                                         .themes
                                         .iter()
@@ -1137,8 +1134,8 @@ impl PluginCatalog {
                                     icon_themes: entry.icon_themes.clone(),
                                     problems: Vec::new(),
                                 };
-                                plugin_manager::contributions_list(
-                                    plugin_manager::contribution_sections(
+                                manager::contributions_list(
+                                    manager::contribution_sections(
                                         manifest,
                                         &|text| {
                                             crate::claude_actions::substitute_agent(
@@ -1327,14 +1324,8 @@ impl PluginCatalog {
             ));
         }
         let mut facts: Vec<(&'static str, AnyElement)> = vec![
-            (
-                tr("Identifier"),
-                plugin_manager::code_text(entry.id.clone(), ui),
-            ),
-            (
-                tr("Plugin API"),
-                plugin_manager::code_text(entry.api.clone(), ui),
-            ),
+            (tr("Identifier"), manager::code_text(entry.id.clone(), ui)),
+            (tr("Plugin API"), manager::code_text(entry.api.clone(), ui)),
             (
                 tr("Download"),
                 div()
@@ -1383,7 +1374,7 @@ impl PluginCatalog {
         }
         column
             .child(ui::divider(ui))
-            .child(plugin_manager::facts_view(facts, ui))
+            .child(manager::facts_view(facts, ui))
     }
 }
 

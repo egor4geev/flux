@@ -157,7 +157,7 @@ pub(crate) fn ensure_started(plugin_id: &str, cx: &mut App) -> bool {
         return false;
     }
     let dev = crate::settings::dev_plugins(cx);
-    let scan = flux_plugin::registry::scan(crate::bundled::plugins(), &dev);
+    let scan = flux_plugin::registry::scan(crate::plugins::bundled::plugins(), &dev);
     let Some(entry) = scan.plugins.into_iter().find(|entry| {
         entry.id() == plugin_id
             && entry.problem.is_none()
@@ -242,7 +242,7 @@ pub(crate) fn stop(plugin: &str, cx: &mut App) {
         }
     });
     if stopped {
-        crate::plugin_tools::service_stopped(plugin, cx);
+        crate::plugins::tools::service_stopped(plugin, cx);
     }
 }
 
@@ -400,7 +400,7 @@ impl PluginServices {
                     store.update(cx, |store, cx| store.notify_for_service(notification, cx));
                 }
                 let stopped_plugin = plugin.clone();
-                cx.defer(move |cx| crate::plugin_tools::service_stopped(&stopped_plugin, cx));
+                cx.defer(move |cx| crate::plugins::tools::service_stopped(&stopped_plugin, cx));
             }
             MessageKind::Call(call) => self.handle_call(plugin, call, cx),
         }
@@ -447,9 +447,11 @@ impl PluginServices {
                 call,
                 output,
                 images,
-            } => crate::plugin_tools::respond_from_service(self, &plugin, call, output, images, cx),
+            } => {
+                crate::plugins::tools::respond_from_service(self, &plugin, call, output, images, cx)
+            }
             HostCall::ToolConfirm { call, card } => {
-                crate::plugin_tools::confirm_from_service(self, &plugin, call, card, cx)
+                crate::plugins::tools::confirm_from_service(self, &plugin, call, card, cx)
             }
             HostCall::Claude { call, reply } => {
                 // Defer out of `PluginServices::update` so starting/resuming a session (which
@@ -465,7 +467,7 @@ impl PluginServices {
                 });
             }
             HostCall::ProjectWindow { project, reply } => {
-                cx.defer(move |cx| crate::plugin_tasks::project_window(&project, reply, cx));
+                cx.defer(move |cx| crate::plugins::tasks::project_window(&project, reply, cx));
             }
             call @ (HostCall::HelperProgress { .. } | HostCall::Window { .. }) => {
                 if let Some(store) = active_store(cx) {

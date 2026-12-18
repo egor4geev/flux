@@ -1075,7 +1075,7 @@ impl FlowsModel {
     fn sync_tool_writes_mirror(&mut self, cx: &mut Context<Self>) {
         let mut seen = HashSet::new();
         let mut entries: Vec<Arc<PluginEntry>> = Vec::new();
-        for entry in crate::plugin_services::running_tool_services(cx) {
+        for entry in crate::plugins::services::running_tool_services(cx) {
             if seen.insert(entry.id().to_string()) {
                 entries.push(entry);
             }
@@ -1157,7 +1157,7 @@ impl FlowsModel {
                 outcome,
             } => {
                 let grants = self.flow_grants_for(&flow_id, &plugin_id, cx);
-                let res = crate::plugin_tools::start_flow_call(
+                let res = crate::plugins::tools::start_flow_call(
                     &plugin_id,
                     &tool_name,
                     arguments,
@@ -1169,7 +1169,7 @@ impl FlowsModel {
                 let _ = started.send(res);
             }
             HostUiCommand::CancelPluginTool(call_id) => {
-                crate::plugin_tools::cancel_flow_call(call_id, cx);
+                crate::plugins::tools::cancel_flow_call(call_id, cx);
             }
             HostUiCommand::Notify(notification) => {
                 self.deliver_notification(notification, cx);
@@ -2003,7 +2003,7 @@ fn sync_plugin_subscriptions(subs: &[flux_flow::TriggerSubscription], cx: &mut A
     // Ensure every service-role trigger source (e.g. `flux.fluxgram`) is started even if Flux
     // currently has only the Start Screen open.
     for plugin_id in trigger_plugins {
-        let _ = crate::plugin_services::ensure_started(&plugin_id, cx);
+        let _ = crate::plugins::services::ensure_started(&plugin_id, cx);
     }
 }
 
@@ -2155,7 +2155,7 @@ fn count_turn_rounds(model: &flux_agent::Session) -> u32 {
 
 /// Defense-in-depth check that `plugin` declares `permissions.automations = true`.
 fn plugin_has_automations_permission(plugin: &str, cx: &App) -> bool {
-    if let Some(entry) = crate::plugin_services::service_entry(plugin, cx) {
+    if let Some(entry) = crate::plugins::services::service_entry(plugin, cx) {
         return entry.manifest.permissions.automations;
     }
     for window in cx.windows() {
@@ -2281,8 +2281,8 @@ fn merge_private_targets(existing: Option<&Flow>, flow: &mut Flow, offered_priva
 
 /// A plugin's entry: its running service's, else a window's.
 fn plugin_entry(plugin: &str, cx: &App) -> Option<Arc<PluginEntry>> {
-    crate::plugin_services::service_entry(plugin, cx).or_else(|| {
-        crate::plugin_tools::window_running(plugin, cx)
+    crate::plugins::services::service_entry(plugin, cx).or_else(|| {
+        crate::plugins::tools::window_running(plugin, cx)
             .and_then(|store| store.upgrade())
             .and_then(|store| store.read(cx).plugin(plugin).map(|p| p.entry.clone()))
     })
@@ -2296,10 +2296,10 @@ fn plugin_takes_private_approvals(plugin: &str, cx: &App) -> bool {
 
 /// Sends an event to the plugin's service, or to a window's instance when it has none.
 fn send_to_plugin(plugin: &str, event: PluginEvent, cx: &App) -> bool {
-    if crate::plugin_services::send_to(plugin, event.clone(), cx) {
+    if crate::plugins::services::send_to(plugin, event.clone(), cx) {
         return true;
     }
-    let Some(store) = crate::plugin_tools::window_running(plugin, cx).and_then(|s| s.upgrade())
+    let Some(store) = crate::plugins::tools::window_running(plugin, cx).and_then(|s| s.upgrade())
     else {
         return false;
     };

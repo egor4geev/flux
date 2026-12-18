@@ -25,7 +25,7 @@ use crate::icons::{IconName, icon};
 use crate::notifications::{Progress, progress_bar};
 use crate::settings::{self, UiStyle};
 use crate::theme::{self, Appearance, FLUX_DAY, FLUX_NIGHT, Theme, UiColors};
-use crate::{plugin_catalog, search::quick_switch, ui, ui_scale};
+use crate::{plugins::catalog, search::quick_switch, ui, ui_scale};
 
 /// A theme card: as wide as six fit in a row of the slide.
 const CARD_WIDTH: f32 = 140.;
@@ -265,7 +265,7 @@ fn cards(cx: &mut Context<WelcomeGuide>) -> Vec<Card> {
 
 /// The catalog's plugins with themes this Flux runs (the index in memory).
 fn catalog_theme_plugins(cx: &App) -> Vec<IndexEntry> {
-    let Some(index) = plugin_catalog::peek(cx) else {
+    let Some(index) = catalog::peek(cx) else {
         return Vec::new();
     };
     index
@@ -289,8 +289,8 @@ fn read_catalog_themes(cx: &mut App) {
     {
         cx.default_global::<CatalogThemes>().asked = true;
         // The disk cache at once, the catalog itself in the background.
-        plugin_catalog::index(cx);
-        plugin_catalog::ensure_fresh(cx);
+        catalog::index(cx);
+        catalog::ensure_fresh(cx);
     }
     let installed: HashSet<SharedString> = theme::available(cx)
         .into_iter()
@@ -363,7 +363,7 @@ fn theme_card(
         .clone()
         .unwrap_or_else(|| Theme::base(card.appearance));
     let progress = match &card.source {
-        Source::Catalog(entry) => plugin_catalog::progress(&entry.id, cx),
+        Source::Catalog(entry) => catalog::progress(&entry.id, cx),
         Source::Installed(_) => None,
     };
     let failed = match &card.source {
@@ -503,7 +503,7 @@ fn origin_name(plugin: Option<&SharedString>, cx: &App) -> SharedString {
     let Some(plugin) = plugin.filter(|plugin| !bundled_ids().contains(plugin.as_ref())) else {
         return tr("Built into Flux").into();
     };
-    plugin_catalog::peek(cx)
+    catalog::peek(cx)
         .and_then(|index| {
             let entry = index.plugin(plugin)?;
             Some(entry.translate(lang_code(), &entry.name).to_string())
@@ -516,7 +516,7 @@ fn origin_name(plugin: Option<&SharedString>, cx: &App) -> SharedString {
 fn bundled_ids() -> &'static HashSet<String> {
     static IDS: std::sync::OnceLock<HashSet<String>> = std::sync::OnceLock::new();
     IDS.get_or_init(|| {
-        crate::bundled::plugins()
+        crate::plugins::bundled::plugins()
             .iter()
             .filter_map(|plugin| flux_plugin::registry::load_bundled(plugin).ok())
             .map(|entry| entry.id().to_string())
@@ -550,7 +550,7 @@ fn install_and_choose(
             .remove(&entry.id);
     }
     let id = entry.id.clone();
-    let install = plugin_catalog::install_quietly(entry.clone(), Some(window), cx);
+    let install = catalog::install_quietly(entry.clone(), Some(window), cx);
     cx.spawn(async move |_, cx| {
         let result = install.await;
         cx.update(|cx| match result {

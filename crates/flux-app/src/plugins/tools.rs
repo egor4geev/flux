@@ -37,7 +37,7 @@ use serde_json::{Value, json};
 use crate::claude_session::ClaudeSession;
 use crate::i18n::trn;
 use crate::markdown::{self, Block};
-use crate::plugins::{PluginStatus, PluginStore};
+use crate::plugins::{PluginStatus, PluginStore, services};
 use crate::workspace::Workspace;
 
 /// A plugin's tool as a session's server lists it.
@@ -228,7 +228,7 @@ impl SessionTools {
             check_filter(&tool, &input, filter)?;
         }
         let target = if tool.use_service
-            && crate::plugin_services::service_entry(&tool.plugin, cx)
+            && services::service_entry(&tool.plugin, cx)
                 .is_some_and(|entry| entry.manifest.supports_service_tools())
         {
             RouteTarget::Service
@@ -593,7 +593,7 @@ fn send_target(target: &RouteTarget, plugin: &str, event: Event, cx: &App) {
             }
         }
         RouteTarget::Service => {
-            let _ = crate::plugin_services::send_to(plugin, event, cx);
+            let _ = services::send_to(plugin, event, cx);
         }
     }
 }
@@ -678,7 +678,7 @@ pub(crate) fn start_flow_call(
     reply: Sender<FlowToolReply>,
     cx: &mut App,
 ) -> Result<u64, String> {
-    let (target, entry) = if let Some(entry) = crate::plugin_services::service_entry(plugin_id, cx)
+    let (target, entry) = if let Some(entry) = services::service_entry(plugin_id, cx)
         && entry.manifest.supports_service_tools()
     {
         (RouteTarget::Service, entry)
@@ -875,12 +875,12 @@ pub(crate) fn respond(
 
 /// `tools.respond` / `tools.respond-with-images` from a service instance (API ≥ 0.8).
 pub(crate) fn respond_from_service(
-    services: &crate::plugin_services::PluginServices,
+    services: &services::PluginServices,
     plugin: &str,
     call: u64,
     output: PluginOutput,
     images: Vec<ToolImage>,
-    cx: &mut Context<crate::plugin_services::PluginServices>,
+    cx: &mut Context<services::PluginServices>,
 ) {
     let Some(route) = take_matching_route(call, plugin, None, cx) else {
         return services.log_service_line(
@@ -1004,11 +1004,11 @@ pub(crate) fn confirm(
 
 /// `tools.confirm` from a service instance (API ≥ 0.8).
 pub(crate) fn confirm_from_service(
-    services: &crate::plugin_services::PluginServices,
+    services: &services::PluginServices,
     plugin: &str,
     call: u64,
     card: Box<Confirmation>,
-    cx: &mut Context<crate::plugin_services::PluginServices>,
+    cx: &mut Context<services::PluginServices>,
 ) {
     match decide_confirm(call, plugin, None, cx) {
         ConfirmDecision::Missing => services.log_service_line(
@@ -1059,7 +1059,7 @@ fn list(
                 && !plugin.entry.manifest.tools.is_empty()
             {
                 let use_service = plugin.entry.manifest.supports_service_tools()
-                    && crate::plugin_services::service_entry(plugin.id(), cx).is_some();
+                    && services::service_entry(plugin.id(), cx).is_some();
                 seen.insert(plugin.id().to_string());
                 sources.push(ToolSource {
                     entry: plugin.entry.clone(),
@@ -1068,7 +1068,7 @@ fn list(
             }
         }
     }
-    for entry in crate::plugin_services::running_tool_services(cx) {
+    for entry in services::running_tool_services(cx) {
         if seen.insert(entry.id().to_string()) {
             sources.push(ToolSource {
                 entry,
@@ -1111,7 +1111,7 @@ fn list(
                 {
                     store.log_line(entry.id(), Level::Warn, &message);
                 } else {
-                    crate::plugin_services::log_line(entry.id(), Level::Warn, &message, cx);
+                    services::log_line(entry.id(), Level::Warn, &message, cx);
                 }
                 continue;
             }
@@ -1129,7 +1129,7 @@ fn list(
                     {
                         store.log_line(entry.id(), Level::Warn, &message);
                     } else {
-                        crate::plugin_services::log_line(entry.id(), Level::Warn, &message, cx);
+                        services::log_line(entry.id(), Level::Warn, &message, cx);
                     }
                     json!({ "type": "object" })
                 }

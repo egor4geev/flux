@@ -359,7 +359,7 @@ pub struct ClaudeStore {
     /// The console as last written for the root: `None` until it was read.
     saved_console: Option<ConsoleState>,
     /// The window's plugins: the tools of those running join each new session's MCP server
-    /// (API 0.5, [`crate::plugin_tools`]).
+    /// (API 0.5, [`crate::plugins::tools`]).
     plugins: Option<WeakEntity<PluginStore>>,
 }
 

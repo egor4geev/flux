@@ -1,9 +1,9 @@
 //! The field's panel (API 0.5, FluxGram part 4): a ☺ button by the field opens a panel over the
 //! feed, by the field's right edge, with the tabs the composer names (`composer-spec.panel`):
 //!
-//! - Emoji — Flux's own ([`crate::emoji`]): the recent ones first, then by category; a search by
+//! - Emoji — Flux's own ([`crate::plugins::emoji`]): the recent ones first, then by category; a search by
 //!   the Russian and English names and keywords; a skin tone for all (six circles by the search,
-//!   kept with the recent ones in their own file, [`crate::emoji::Recent`]). A click puts one into
+//!   kept with the recent ones in their own file, [`crate::plugins::emoji::Recent`]). A click puts one into
 //!   the field at the caret and gives the field the keyboard; the recent ones change the next time
 //!   the panel opens, so nothing moves under the pointer.
 //! - Stickers and GIFs — the plugin's: opening a tab (each time) comes as `panel-opened`, its
@@ -37,11 +37,11 @@ use gpui::{
 };
 
 use super::{CancelEdit, ClearSelection, Conversation, fit, render_picture};
-use crate::emoji::{self, Emoji, Recent, Tone};
 use crate::i18n::tr;
 use crate::icons::{IconName, icon};
 use crate::input::{InputEvent, TextInput};
 use crate::motion;
+use crate::plugins::emoji::{self, Emoji, Recent, Tone};
 use crate::theme::{self, Theme, UiColors};
 use crate::ui;
 

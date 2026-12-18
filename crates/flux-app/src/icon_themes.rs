@@ -949,7 +949,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_bundled_set_has_every_icon_it_names() {
-        let bundled = crate::bundled::plugins()
+        let bundled = crate::plugins::bundled::plugins()
             .iter()
             .map(|plugin| load_bundled(plugin).unwrap())
             .find(|entry| entry.id() == "flux.icons")

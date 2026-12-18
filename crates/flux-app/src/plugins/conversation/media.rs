@@ -456,7 +456,7 @@ impl Media {
     /// A media file the plugin may play: in its folders, as its pictures.
     fn allowed(&self, path: Option<&str>, cx: &mut App) -> Option<PathBuf> {
         let path = PathBuf::from(path?);
-        crate::plugin_images::allowed(&self.plugin, &path, cx).then_some(path)
+        crate::plugins::images::allowed(&self.plugin, &path, cx).then_some(path)
     }
 
     fn is_loud(&self, message: &str, part: usize) -> bool {

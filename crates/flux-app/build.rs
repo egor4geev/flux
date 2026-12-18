@@ -3,7 +3,7 @@
 //! `wasm32-wasip2` into `target/plugins`, and its component is embedded under the path the
 //! manifest's `wasm` names — the path it has when the same folder runs as a plugin under
 //! development. The other files of the folder (the manifest, translations, icons) are embedded as
-//! they are; sources and build files are not. `src/bundled.rs` includes the generated table.
+//! they are; sources and build files are not. `src/plugins/bundled.rs` includes the generated table.
 //!
 //! Without the target (`rustup target add wasm32-wasip2`), or when a plugin doesn't build, Flux is
 //! built without that plugin, with a warning.
@@ -94,7 +94,7 @@ fn main() {
     }
     table.push_str("]\n");
     fs::write(out_dir.join("bundled.rs"), table).expect("OUT_DIR is writable");
-    // The tests of `bundled.rs` expect every plugin, unless one was left out.
+    // The tests of `plugins/bundled.rs` expect every plugin, unless one was left out.
     println!(
         "cargo:rustc-env=FLUX_BUNDLED_SKIPPED={}",
         skipped.join("; ")

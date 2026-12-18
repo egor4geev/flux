@@ -36,7 +36,7 @@ use gpui::{
 use serde_json::Value;
 
 use crate::i18n::tr;
-use crate::plugin_tools::{CallEnd, FlowToolFilter, SessionTools};
+use crate::plugins::tools::{CallEnd, FlowToolFilter, SessionTools};
 use crate::plugins::{PluginStore, PluginStoreEvent};
 use crate::region_guard::{self, Gate, Refusal, RegionEvent};
 
