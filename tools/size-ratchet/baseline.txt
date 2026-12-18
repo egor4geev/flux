@@ -276,27 +276,25 @@ fn	187	flux-app/src/flows/ui/overlays/implementations/flows_view.rs	FlowsView::r
 fn	157	flux-app/src/flows/ui/overlays/implementations/flows_view.rs	FlowsView::render_runs_list
 fn	189	flux-app/src/flows/ui/overlays/implementations/flows_view.rs	FlowsView::render_top_right_hud
 fn	202	flux-app/src/flows/ui/targets/implementations/flows_view.rs	FlowsView::render_target_picker
-fn	135	flux-app/src/frame/model/editor_menu.rs	build
-file	1319	flux-app/src/frame/ui/appearance_settings.rs
-fn	175	flux-app/src/frame/ui/appearance_settings.rs	AppearancePage::render_interface
-fn	101	flux-app/src/frame/ui/appearance_settings.rs	AppearancePage::render_language
-fn	124	flux-app/src/frame/ui/appearance_settings.rs	AppearancePage::render_theme
-fn	196	flux-app/src/frame/ui/appearance_settings.rs	style_preview
-file	1136	flux-app/src/frame/ui/notifications_panel.rs
-fn	169	flux-app/src/frame/ui/notifications_panel.rs	<NotificationsPanel as Render>::render
-fn	229	flux-app/src/frame/ui/notifications_panel.rs	NotificationsPanel::render_entry
-file	3571	flux-app/src/frame/ui/settings_view.rs
-fn	124	flux-app/src/frame/ui/settings_view.rs	<SettingsView as Render>::render
-fn	128	flux-app/src/frame/ui/settings_view.rs	SettingsView::new
-fn	110	flux-app/src/frame/ui/settings_view.rs	SettingsView::render_about
-fn	832	flux-app/src/frame/ui/settings_view.rs	SettingsView::render_agent_detail
-fn	361	flux-app/src/frame/ui/settings_view.rs	SettingsView::render_claude
-fn	103	flux-app/src/frame/ui/settings_view.rs	SettingsView::render_countries_for
-fn	133	flux-app/src/frame/ui/settings_view.rs	SettingsView::render_language_servers
-fn	149	flux-app/src/frame/ui/settings_view.rs	SettingsView::render_notifications
-fn	176	flux-app/src/frame/ui/settings_view.rs	SettingsView::render_server
-fn	151	flux-app/src/frame/ui/settings_view.rs	SettingsView::render_sidebar
-fn	124	flux-app/src/frame/ui/settings_view.rs	SettingsView::render_system
+fn	135	flux-app/src/frame/model/editor_menu/implementations/menu_items.rs	build
+fn	175	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page.rs	AppearancePage::render_interface
+fn	101	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page.rs	AppearancePage::render_language
+fn	124	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page.rs	AppearancePage::render_theme
+fn	196	flux-app/src/frame/ui/appearance_settings/implementations/previews.rs	style_preview
+fn	169	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	<NotificationsPanel as Render>::render
+fn	229	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	NotificationsPanel::render_entry
+file	3124	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs
+fn	124	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	<SettingsView as Render>::render
+fn	128	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::new
+fn	110	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_about
+fn	832	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_agent_detail
+fn	361	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_claude
+fn	103	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_countries_for
+fn	133	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_language_servers
+fn	149	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_notifications
+fn	176	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_server
+fn	151	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_sidebar
+fn	124	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_system
 file	1579	flux-app/src/git/model/store/implementations/git_store.rs
 fn	154	flux-app/src/git/ui/branches/dialogs/implementations/new_branch_dialog.rs	<NewBranchDialog as Render>::render
 fn	157	flux-app/src/git/ui/branches/popup/implementations/branch_submenu.rs	submenu_items
