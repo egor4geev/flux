@@ -105,24 +105,20 @@ impl Workspace {
             LeftIsland::Tree => {}
             LeftIsland::Commit if self.file_tree.is_some() => {
                 self.commit_panel(window, cx);
-                self.tree_before_commit = true;
-                self.tree_open = false;
-                self.commit_open = true;
+                self.left.restore_commit();
             }
-            LeftIsland::Claude if claude::enabled(cx) => {
-                self.left_before_console = (self.tree_open, false);
-                self.tree_open = false;
-                self.console_open = true;
-            }
+            LeftIsland::Claude if claude::enabled(cx) => self.left.restore_console(),
             // A plugin's window comes once the plugins are found; the island waits empty.
             LeftIsland::Plugin => {
-                if let Some(saved) = &state.left_plugin {
-                    let saved = (saved.plugin.clone().into(), saved.window.clone().into());
-                    self.pending_left = Some(saved);
-                }
-                self.tree_open = false;
+                let saved = state
+                    .left_plugin
+                    .as_ref()
+                    .map(|saved| (saved.plugin.clone().into(), saved.window.clone().into()));
+                self.left.restore_plugin(saved);
             }
-            LeftIsland::Commit | LeftIsland::Claude | LeftIsland::Hidden => self.tree_open = false,
+            LeftIsland::Commit | LeftIsland::Claude | LeftIsland::Hidden => {
+                self.left.set_tree(false)
+            }
         }
         if state.terminal && !self.terminal_open {
             self.terminal_open = true;
@@ -328,24 +324,14 @@ impl Workspace {
                 scroll: (editor.scroll.y / theme::LINE_HEIGHT).max(0.),
             });
         }
-        let left_plugin = self.left_plugin.and_then(|key| {
+        let left_plugin = self.left.plugin().and_then(|key| {
             let tool = self.plugins.read(cx).tool_window(key)?;
             Some(SavedWindow {
                 plugin: tool.plugin.to_string(),
                 window: tool.id.to_string(),
             })
         });
-        let left = if self.console_open {
-            LeftIsland::Claude
-        } else if left_plugin.is_some() {
-            LeftIsland::Plugin
-        } else if self.commit_open {
-            LeftIsland::Commit
-        } else if self.tree_open {
-            LeftIsland::Tree
-        } else {
-            LeftIsland::Hidden
-        };
+        let left = self.left.saved(left_plugin.is_some());
         let right = self.journal_open.then_some(RightIsland::Notifications);
         ProjectState {
             tabs,
@@ -476,13 +462,13 @@ impl Workspace {
             tabs: self.tabs.iter().map(|tab| tab.item.entity_id()).collect(),
             active: self.active,
             islands: [
-                self.tree_open,
-                self.commit_open,
-                self.console_open,
+                self.left.tree_open(),
+                self.left.commit_open(),
+                self.left.console_open(),
                 self.terminal_open,
                 self.git_open,
             ],
-            left: self.left_plugin,
+            left: self.left.plugin(),
             right: self.right_tool,
         }
     }

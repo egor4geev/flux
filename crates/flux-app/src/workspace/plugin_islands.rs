@@ -115,7 +115,7 @@ impl Workspace {
         if left {
             return if self.left_tool() == Some(LeftTool::Plugin(key)) {
                 if !restore_previous {
-                    self.left_before_plugin = (false, false);
+                    self.left.forget_before_plugin();
                 }
                 self.hide_left_plugin(window, cx)
             } else {
@@ -199,7 +199,7 @@ impl Workspace {
                     self.right_tool = None;
                     self.focus_active(window, cx);
                 }
-                if let Some(key) = self.left_plugin
+                if let Some(key) = self.left.plugin()
                     && self.plugin_tool_view(key, cx).is_none()
                 {
                     self.hide_left_plugin(window, cx);
@@ -212,7 +212,7 @@ impl Workspace {
                 }
                 // The window the project's state had on the left, once the plugins are found.
                 if self.plugins.read(cx).scanned()
-                    && let Some((plugin, id)) = self.pending_left.take()
+                    && let Some((plugin, id)) = self.left.take_pending_plugin()
                     && self.left_tool().is_none()
                 {
                     let key = self
@@ -223,7 +223,7 @@ impl Workspace {
                         .find(|tool| tool.plugin == plugin && tool.id == id && tool.on_left())
                         .map(|tool| tool.key);
                     // Hiding it brings the tree; a window that is gone leaves the tree.
-                    self.tree_open = self.file_tree.is_some();
+                    self.left.set_tree(self.file_tree.is_some());
                     if let Some(key) = key {
                         self.show_left_plugin(key, false, window, cx);
                     }
@@ -254,7 +254,7 @@ impl Workspace {
                 }
             }
             PluginStoreEvent::HideToolWindow(key) if self.plugin_tool_on_left(*key, cx) => {
-                if self.left_plugin == Some(*key) {
+                if self.left.plugin() == Some(*key) {
                     self.hide_left_plugin(window, cx);
                 }
             }

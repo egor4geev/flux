@@ -69,7 +69,7 @@ use bottom_island::GitWindowHandle;
 use close::Processes;
 use git_tabs::CommitPanelHandle;
 use islands::{BottomTool, IslandGlide, LeftTool, RightTool, Side, island_slot};
-use left_island::TreePanel;
+use left_island::{LeftIsland, TreePanel};
 use state::LayoutKey;
 pub(crate) use tab_bar::DraggedEditorTab;
 use tab_face::{
@@ -256,8 +256,9 @@ pub struct Workspace {
     project_search: Entity<ProjectSearch>,
     /// The file tree on the left; present only when there is a project root.
     file_tree: Option<TreePanel>,
-    /// The tree is shown (cmd-1).
-    tree_open: bool,
+    /// What the left island shows — the tree, the commit window, the Claude console, a plugin's
+    /// window — and what comes back when the one on top goes.
+    left: LeftIsland,
     /// The file last shown in the tree: the tree follows the active tab.
     revealed: Option<PathBuf>,
     /// Git of the project: repositories, changes, the branch in the title bar; recreated with the
@@ -269,25 +270,6 @@ pub struct Workspace {
     left_resizing: bool,
     /// The commit window: in the left island instead of the tree (⌘0, ⌘K); made when first shown.
     commit_panel: Option<CommitPanelHandle>,
-    commit_open: bool,
-    /// The tree was shown when the commit window took its place: hiding the commit window brings it
-    /// back.
-    tree_before_commit: bool,
-    /// The Claude console in the left island instead of the tree or the commit window (⌘Esc, part
-    /// «Пульт Claude»).
-    console_open: bool,
-    /// What the left island showed before the console took it (the tree, the commit window):
-    /// hiding the console brings it back.
-    left_before_console: (bool, bool),
-    /// A plugin's window of the left island (`location = "left"`, API 0.5) in place of the tree or
-    /// the commit window; the console comes over it and goes back to it.
-    left_plugin: Option<ToolKey>,
-    /// What the left island showed before the plugin's window took it (the tree, the commit
-    /// window): hiding the window brings it back.
-    left_before_plugin: (bool, bool),
-    /// The plugin's window the project's state had on the left (plugin, window): shown once the
-    /// plugins are found.
-    pending_left: Option<(SharedString, SharedString)>,
     /// The plugin's window of the left island its plugin was last told is shown.
     left_in_sight: Option<ToolKey>,
     /// Recent projects for the start screen, most recent first.
@@ -558,20 +540,13 @@ impl Workspace {
             find_bar,
             project_search,
             file_tree,
-            tree_open: true,
+            left: LeftIsland::new(),
             revealed: None,
             git,
             _git_subscription: git_subscription,
             left_width,
             left_resizing: false,
             commit_panel: None,
-            commit_open: false,
-            tree_before_commit: false,
-            console_open: false,
-            left_before_console: (true, false),
-            left_plugin: None,
-            left_before_plugin: (true, false),
-            pending_left: None,
             left_in_sight: None,
             recent,
             lsp,
@@ -654,10 +629,7 @@ impl Workspace {
         self.git = git;
         self._git_subscription = git_subscription;
         self.commit_panel = None;
-        self.commit_open = false;
-        self.console_open = false;
-        self.left_plugin = None;
-        self.pending_left = None;
+        self.left.forget_project();
         // The Git window and its tabs in the editor area belong to the old hub.
         self.git_window = None;
         self.git_open = false;
@@ -670,7 +642,7 @@ impl Workspace {
             panel.set_plugins(self.plugins.clone());
         });
         self.file_tree = Some(tree);
-        self.tree_open = true;
+        self.left.set_tree(true);
         self.revealed = None;
         self.recent = record_recent(&root, cx);
         self.show_message(trf("Project: {0}", &[&tilde(&root)]).into(), cx);
@@ -2845,7 +2817,7 @@ impl Workspace {
     /// from anywhere else the console comes with the focus.
     fn toggle_claude(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.leave_flows(window, cx);
-        if self.console_open && self.claude_console.read(cx).contains_focus(window, cx) {
+        if self.left.console_open() && self.claude_console.read(cx).contains_focus(window, cx) {
             return self.back_from_console(window, cx);
         }
         self.show_console(window, cx);
@@ -2854,11 +2826,11 @@ impl Workspace {
     /// The launchpad's Claude icon: the console shows, or goes when shown.
     fn toggle_claude_icon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Behind Automations: the console comes into sight as it was.
-        if self.leave_flows(window, cx) && self.console_open {
+        if self.leave_flows(window, cx) && self.left.console_open() {
             return self.show_console(window, cx);
         }
-        if self.console_open {
-            self.left_before_console = (false, false);
+        if self.left.console_open() {
+            self.left.forget_before_console();
             self.hide_console(window, cx);
         } else {
             self.show_console(window, cx);
@@ -2868,12 +2840,7 @@ impl Workspace {
     /// The console in the left island, in place of the tree or the commit window, with the focus.
     fn show_console(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.leave_flows(window, cx);
-        if !self.console_open {
-            self.left_before_console = (self.tree_open, self.commit_open);
-            self.tree_open = false;
-            self.commit_open = false;
-            self.left_plugin = None;
-            self.console_open = true;
+        if self.left.show_console() {
             self.claude.update(cx, |store, cx| store.refresh_saved(cx));
         }
         let active_chat_session = match self.active_item() {
@@ -2892,10 +2859,8 @@ impl Workspace {
     /// The console goes; the tree or the commit window it replaced comes back.
     fn hide_console(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let focused = self.claude_console.read(cx).contains_focus(window, cx);
-        self.console_open = false;
-        let (tree, commit) = self.left_before_console;
-        self.tree_open = tree && self.file_tree.is_some();
-        self.commit_open = commit && self.commit_panel.is_some();
+        self.left
+            .hide_console(self.file_tree.is_some(), self.commit_panel.is_some());
         if focused {
             self.focus_active(window, cx);
         }
@@ -3635,7 +3600,7 @@ impl Workspace {
 
     /// The keyboard back to the console (a click there showed a session's tab).
     fn refocus_console(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.console_open {
+        if self.left.console_open() {
             self.claude_console
                 .update(cx, |console, cx| console.focus(window, cx));
         }

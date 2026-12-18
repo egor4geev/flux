@@ -543,10 +543,7 @@ impl Workspace {
             TerminalLink::Directory(path) => {
                 if let Some(panel) = self.tree_panel() {
                     // The commit window gives its place to the tree, which shows the directory.
-                    self.commit_open = false;
-                    self.console_open = false;
-                    self.left_plugin = None;
-                    self.tree_open = true;
+                    self.left.show_tree();
                     self.revealed = None;
                     panel.update(cx, |panel, cx| panel.reveal(path, cx));
                     cx.notify();

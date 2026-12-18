@@ -377,18 +377,7 @@ impl Workspace {
     ) {
         self.leave_flows(window, cx);
         let panel = self.commit_panel(window, cx);
-        if self.console_open {
-            self.console_open = false;
-            self.tree_open = self.left_before_console.0;
-        }
-        if self.left_plugin.take().is_some() {
-            self.tree_open = self.left_before_plugin.0 && self.file_tree.is_some();
-        }
-        if !self.commit_open {
-            self.tree_before_commit = self.tree_open;
-            self.tree_open = false;
-            self.commit_open = true;
-        }
+        self.left.show_commit(self.file_tree.is_some());
         panel.update(cx, |panel, cx| {
             if focus_message {
                 panel.focus_message(window, cx)
@@ -406,7 +395,7 @@ impl Workspace {
             .commit_panel
             .as_ref()
             .is_some_and(|handle| handle.panel.read(cx).contains_focus(window, cx));
-        if self.commit_open && focused {
+        if self.left.commit_open() && focused {
             return self.hide_commit_window(window, cx);
         }
         self.show_commit_window(false, window, cx)
@@ -414,7 +403,7 @@ impl Workspace {
 
     pub(super) fn toggle_launchpad_commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.tool_open(Tool::Commit, cx) {
-            self.tree_before_commit = false;
+            self.left.forget_tree_before_commit();
             return self.hide_commit_window(window, cx);
         }
         self.show_commit_window(false, window, cx);
@@ -425,8 +414,7 @@ impl Workspace {
             .commit_panel
             .as_ref()
             .is_some_and(|handle| handle.panel.read(cx).contains_focus(window, cx));
-        self.commit_open = false;
-        self.tree_open = self.tree_before_commit;
+        self.left.hide_commit();
         if focused {
             self.focus_active(window, cx);
         }

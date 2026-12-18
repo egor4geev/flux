@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use gpui::{App, Context, Entity, Focusable, Subscription, Window, prelude::*};
+use gpui::{App, Context, Entity, Focusable, SharedString, Subscription, Window, prelude::*};
 
 use super::{LeftTool, RightTool, TabItem, Workspace};
 use crate::claude;
@@ -11,6 +11,7 @@ use crate::launchpad::Tool;
 use crate::notification_center::NotificationGroup;
 use crate::notifications::Notification;
 use crate::plugins::ToolKey;
+use crate::project_state;
 use crate::theme::Theme;
 use crate::ui;
 
@@ -18,6 +19,235 @@ use crate::ui;
 pub(super) struct TreePanel {
     pub(super) panel: Entity<FileTreePanel>,
     _subscription: Subscription,
+}
+
+/// What the left island shows: the tree (cmd-1), the commit window in its place (⌘0, ⌘K), the
+/// Claude console (⌘Esc, part «Пульт Claude») or a plugin's window (`location = "left"`, API 0.5)
+/// over them — and what comes back when the one on top goes. Whether the tree and the commit
+/// window exist is the workspace's: the transitions that depend on it are told.
+pub(super) struct LeftIsland {
+    /// The tree is shown (cmd-1).
+    tree: bool,
+    /// The commit window: in the left island instead of the tree.
+    commit: bool,
+    /// The tree was shown when the commit window took its place: hiding the commit window brings it
+    /// back.
+    tree_before_commit: bool,
+    /// The Claude console in the left island instead of the tree or the commit window.
+    console: bool,
+    /// What the left island showed before the console took it (the tree, the commit window):
+    /// hiding the console brings it back.
+    before_console: (bool, bool),
+    /// A plugin's window of the left island in place of the tree or the commit window; the console
+    /// comes over it and goes back to it.
+    plugin: Option<ToolKey>,
+    /// What the left island showed before the plugin's window took it (the tree, the commit
+    /// window): hiding the window brings it back.
+    before_plugin: (bool, bool),
+    /// The plugin's window the project's state had on the left (plugin, window): shown once the
+    /// plugins are found.
+    pending_plugin: Option<(SharedString, SharedString)>,
+}
+
+impl LeftIsland {
+    /// A new window: the tree.
+    pub(super) fn new() -> Self {
+        Self {
+            tree: true,
+            commit: false,
+            tree_before_commit: false,
+            console: false,
+            before_console: (true, false),
+            plugin: None,
+            before_plugin: (true, false),
+            pending_plugin: None,
+        }
+    }
+
+    pub(super) fn tree_open(&self) -> bool {
+        self.tree
+    }
+
+    pub(super) fn commit_open(&self) -> bool {
+        self.commit
+    }
+
+    pub(super) fn console_open(&self) -> bool {
+        self.console
+    }
+
+    /// The plugin's window shown on the left, if any.
+    pub(super) fn plugin(&self) -> Option<ToolKey> {
+        self.plugin
+    }
+
+    /// What is shown: the console over a plugin's window over the commit window over the tree.
+    pub(super) fn tool(&self, has_tree: bool, has_commit: bool) -> Option<LeftTool> {
+        if self.console {
+            Some(LeftTool::Console)
+        } else if let Some(key) = self.plugin {
+            Some(LeftTool::Plugin(key))
+        } else if self.commit && has_commit {
+            Some(LeftTool::Commit)
+        } else {
+            (self.tree && has_tree).then_some(LeftTool::Tree)
+        }
+    }
+
+    /// The tree is shown or hidden; what is over it stays.
+    pub(super) fn set_tree(&mut self, open: bool) {
+        self.tree = open;
+    }
+
+    /// Something over the tree's place: the commit window, the console, a plugin's window.
+    pub(super) fn tree_covered(&self) -> bool {
+        self.commit || self.console || self.plugin.is_some()
+    }
+
+    /// The commit window, the console and a plugin's window go; the tree is as it was.
+    pub(super) fn uncover_tree(&mut self) {
+        self.commit = false;
+        self.console = false;
+        self.plugin = None;
+    }
+
+    /// The tree alone: whatever was over it goes.
+    pub(super) fn show_tree(&mut self) {
+        self.uncover_tree();
+        self.tree = true;
+    }
+
+    /// Another project in the window: what belonged to the old one goes (the tree comes with the
+    /// new root).
+    pub(super) fn forget_project(&mut self) {
+        self.uncover_tree();
+        self.pending_plugin = None;
+    }
+
+    /// The commit window in place of the tree; the console and a plugin's window give it back
+    /// the tree they replaced first, so that hiding the commit window brings it.
+    pub(super) fn show_commit(&mut self, has_tree: bool) {
+        if self.console {
+            self.console = false;
+            self.tree = self.before_console.0;
+        }
+        if self.plugin.take().is_some() {
+            self.tree = self.before_plugin.0 && has_tree;
+        }
+        if !self.commit {
+            self.tree_before_commit = self.tree;
+            self.tree = false;
+            self.commit = true;
+        }
+    }
+
+    /// The commit window goes; the tree comes back if it was there.
+    pub(super) fn hide_commit(&mut self) {
+        self.commit = false;
+        self.tree = self.tree_before_commit;
+    }
+
+    /// Hiding the commit window leaves the island empty (its launchpad icon).
+    pub(super) fn forget_tree_before_commit(&mut self) {
+        self.tree_before_commit = false;
+    }
+
+    /// The console in place of whatever is shown. `true` — it was not shown before.
+    pub(super) fn show_console(&mut self) -> bool {
+        if self.console {
+            return false;
+        }
+        self.before_console = (self.tree, self.commit);
+        self.tree = false;
+        self.commit = false;
+        self.plugin = None;
+        self.console = true;
+        true
+    }
+
+    /// The console goes; the tree or the commit window it replaced comes back, if it exists.
+    pub(super) fn hide_console(&mut self, has_tree: bool, has_commit: bool) {
+        self.console = false;
+        let (tree, commit) = self.before_console;
+        self.tree = tree && has_tree;
+        self.commit = commit && has_commit;
+    }
+
+    /// Hiding the console leaves the island empty (its launchpad icon).
+    pub(super) fn forget_before_console(&mut self) {
+        self.before_console = (false, false);
+    }
+
+    /// A plugin's window in place of whatever is shown; the console over it goes first.
+    pub(super) fn show_plugin(&mut self, key: ToolKey, has_tree: bool, has_commit: bool) {
+        self.pending_plugin = None;
+        if self.console {
+            self.hide_console(has_tree, has_commit);
+        }
+        if self.plugin.is_none() {
+            self.before_plugin = (self.tree, self.commit);
+        }
+        self.tree = false;
+        self.commit = false;
+        self.plugin = Some(key);
+    }
+
+    /// The plugin's window goes; the tree or the commit window it replaced comes back, if it
+    /// exists.
+    pub(super) fn hide_plugin(&mut self, has_tree: bool, has_commit: bool) {
+        self.plugin = None;
+        let (tree, commit) = self.before_plugin;
+        self.tree = tree && has_tree;
+        self.commit = commit && has_commit;
+    }
+
+    /// Hiding the plugin's window leaves the island empty (its icon, not a restoring hide).
+    pub(super) fn forget_before_plugin(&mut self) {
+        self.before_plugin = (false, false);
+    }
+
+    /// The plugin's window the saved state had on the left, once: the plugins are found.
+    pub(super) fn take_pending_plugin(&mut self) -> Option<(SharedString, SharedString)> {
+        self.pending_plugin.take()
+    }
+
+    /// The saved state had the commit window (the tree under it).
+    pub(super) fn restore_commit(&mut self) {
+        self.tree_before_commit = true;
+        self.tree = false;
+        self.commit = true;
+    }
+
+    /// The saved state had the console.
+    pub(super) fn restore_console(&mut self) {
+        self.before_console = (self.tree, false);
+        self.tree = false;
+        self.console = true;
+    }
+
+    /// The saved state had a plugin's window: the island waits empty until the plugins are found.
+    pub(super) fn restore_plugin(&mut self, saved: Option<(SharedString, SharedString)>) {
+        if let Some(saved) = saved {
+            self.pending_plugin = Some(saved);
+        }
+        self.tree = false;
+    }
+
+    /// How the project's state saves the island; `plugin_saved` — the plugin's window is known to
+    /// its plugin's manifest and goes with the state.
+    pub(super) fn saved(&self, plugin_saved: bool) -> project_state::LeftIsland {
+        if self.console {
+            project_state::LeftIsland::Claude
+        } else if plugin_saved {
+            project_state::LeftIsland::Plugin
+        } else if self.commit {
+            project_state::LeftIsland::Commit
+        } else if self.tree {
+            project_state::LeftIsland::Tree
+        } else {
+            project_state::LeftIsland::Hidden
+        }
+    }
 }
 
 impl Workspace {
@@ -67,12 +297,12 @@ impl Workspace {
     /// Whether a launchpad tool window is open: its button is highlighted.
     pub(crate) fn tool_open(&self, tool: Tool, cx: &App) -> bool {
         match tool {
-            Tool::Project => !self.flows_open && self.tree_open && self.file_tree.is_some(),
-            Tool::Commit => !self.flows_open && self.commit_open,
+            Tool::Project => !self.flows_open && self.left.tree_open() && self.file_tree.is_some(),
+            Tool::Commit => !self.flows_open && self.left.commit_open(),
             Tool::FindInFiles => self.project_search.read(cx).is_open(),
             Tool::Terminal => !self.flows_open && self.terminal_open && !self.git_open,
             Tool::Git => !self.flows_open && self.git_open,
-            Tool::Claude => !self.flows_open && self.console_open,
+            Tool::Claude => !self.flows_open && self.left.console_open(),
             Tool::Flows => self.flows_open,
             Tool::Notifications => self.journal_open,
         }
@@ -292,19 +522,8 @@ impl Workspace {
         if focus {
             self.leave_flows(window, cx);
         }
-        self.pending_left = None;
-        if self.console_open {
-            let (tree, commit) = self.left_before_console;
-            self.console_open = false;
-            self.tree_open = tree && self.file_tree.is_some();
-            self.commit_open = commit && self.commit_panel.is_some();
-        }
-        if self.left_plugin.is_none() {
-            self.left_before_plugin = (self.tree_open, self.commit_open);
-        }
-        self.tree_open = false;
-        self.commit_open = false;
-        self.left_plugin = Some(key);
+        self.left
+            .show_plugin(key, self.file_tree.is_some(), self.commit_panel.is_some());
         if focus {
             window.focus(&view.focus_handle(cx));
         }
@@ -314,14 +533,12 @@ impl Workspace {
     /// The plugin's window of the left island goes; the tree or the commit window it replaced
     /// comes back, and the keyboard, if it was there, goes to the editor.
     pub(super) fn hide_left_plugin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.left_plugin.is_none() {
+        if self.left.plugin().is_none() {
             return;
         }
         let focused = self.left_plugin_focused(window, cx);
-        self.left_plugin = None;
-        let (tree, commit) = self.left_before_plugin;
-        self.tree_open = tree && self.file_tree.is_some();
-        self.commit_open = commit && self.commit_panel.is_some();
+        self.left
+            .hide_plugin(self.file_tree.is_some(), self.commit_panel.is_some());
         if focused || window.focused(cx).is_none() {
             self.focus_active(window, cx);
         }
@@ -332,7 +549,8 @@ impl Workspace {
 
     /// The keyboard is in the plugin's window of the left island.
     fn left_plugin_focused(&self, window: &Window, cx: &App) -> bool {
-        self.left_plugin
+        self.left
+            .plugin()
             .and_then(|key| self.plugin_tool_view(key, cx))
             .is_some_and(|view| view.read(cx).contains_focus(window, cx))
     }
@@ -368,21 +586,14 @@ impl Workspace {
     /// What the left island shows: the console over a plugin's window over the commit window over
     /// the tree.
     pub(super) fn left_tool(&self) -> Option<LeftTool> {
-        if self.console_open {
-            Some(LeftTool::Console)
-        } else if let Some(key) = self.left_plugin {
-            Some(LeftTool::Plugin(key))
-        } else if self.commit_open && self.commit_panel.is_some() {
-            Some(LeftTool::Commit)
-        } else {
-            (self.tree_open && self.file_tree.is_some()).then_some(LeftTool::Tree)
-        }
+        self.left
+            .tool(self.file_tree.is_some(), self.commit_panel.is_some())
     }
 
     /// The tree follows the active tab: its file is revealed and selected. Called when the tab
     /// changes and on any editor change; the tree is touched only when the file has changed.
     pub(super) fn reveal_active(&mut self, cx: &mut Context<Self>) {
-        let Some(panel) = self.tree_panel().filter(|_| self.tree_open) else {
+        let Some(panel) = self.tree_panel().filter(|_| self.left.tree_open()) else {
             return;
         };
         let path = self
@@ -417,17 +628,14 @@ impl Workspace {
         // The commit window gives its place back to the tree, and its focus with it: a hidden panel
         // that keeps focus would take the keys away — gpui finds no path from it to the window, and
         // ⌘0, ⌘K and the rest go nowhere.
-        if self.commit_open || self.console_open || self.left_plugin.is_some() {
+        if self.left.tree_covered() {
             let commit_focused = self
                 .commit_panel
                 .as_ref()
                 .is_some_and(|handle| handle.panel.read(cx).contains_focus(window, cx))
                 || self.claude_console.read(cx).contains_focus(window, cx)
                 || self.left_plugin_focused(window, cx);
-            self.commit_open = false;
-            self.console_open = false;
-            self.left_plugin = None;
-            self.tree_open = true;
+            self.left.show_tree();
             if commit_focused {
                 window.focus(&panel.focus_handle(cx));
             }
@@ -435,8 +643,8 @@ impl Workspace {
             self.reveal_active(cx);
             return cx.notify();
         }
-        self.tree_open = !self.tree_open;
-        if !self.tree_open && focused {
+        self.left.set_tree(!self.left.tree_open());
+        if !self.left.tree_open() && focused {
             self.focus_active(window, cx);
         }
         self.revealed = None;
@@ -459,18 +667,135 @@ impl Workspace {
         };
         self.leave_flows(window, cx);
         let handle = panel.focus_handle(cx);
-        if self.tree_open && handle.contains_focused(window, cx) {
+        if self.left.tree_open() && handle.contains_focused(window, cx) {
             return self.focus_active(window, cx);
         }
-        self.commit_open = false;
-        self.console_open = false;
-        self.left_plugin = None;
-        if !self.tree_open {
-            self.tree_open = true;
+        self.left.uncover_tree();
+        if !self.left.tree_open() {
+            self.left.set_tree(true);
             self.revealed = None;
             self.reveal_active(cx);
         }
         window.focus(&handle);
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_window_shows_the_tree() {
+        let left = LeftIsland::new();
+        assert_eq!(left.tool(true, false), Some(LeftTool::Tree));
+        assert_eq!(left.tool(false, false), None);
+        assert_eq!(left.saved(false), project_state::LeftIsland::Tree);
+    }
+
+    #[test]
+    fn the_console_gives_back_what_it_covered() {
+        let mut left = LeftIsland::new();
+        left.show_commit(true);
+        assert_eq!(left.tool(true, true), Some(LeftTool::Commit));
+        assert!(left.show_console());
+        assert!(!left.show_console());
+        assert_eq!(left.tool(true, true), Some(LeftTool::Console));
+        assert_eq!(left.saved(false), project_state::LeftIsland::Claude);
+        left.hide_console(true, true);
+        assert_eq!(left.tool(true, true), Some(LeftTool::Commit));
+        // The commit window gone meanwhile: nothing comes back in its place.
+        left.show_console();
+        left.hide_console(true, false);
+        assert!(!left.commit_open());
+        assert!(!left.tree_open());
+    }
+
+    #[test]
+    fn the_commit_window_brings_the_tree_back_only_if_it_was_there() {
+        let mut left = LeftIsland::new();
+        left.show_commit(true);
+        left.hide_commit();
+        assert_eq!(left.tool(true, true), Some(LeftTool::Tree));
+        left.show_commit(true);
+        left.forget_tree_before_commit();
+        left.hide_commit();
+        assert_eq!(left.tool(true, true), None);
+        assert_eq!(left.saved(false), project_state::LeftIsland::Hidden);
+    }
+
+    #[test]
+    fn a_plugin_window_goes_under_the_console_and_back() {
+        let key = ToolKey(7);
+        let mut left = LeftIsland::new();
+        left.show_plugin(key, true, false);
+        assert_eq!(left.tool(true, false), Some(LeftTool::Plugin(key)));
+        assert_eq!(left.saved(true), project_state::LeftIsland::Plugin);
+        // Unknown to its plugin's manifest: saved as whatever is under it.
+        assert_eq!(left.saved(false), project_state::LeftIsland::Hidden);
+        // The console over the plugin's window: it takes its place; hiding it, the tree is under.
+        left.show_console();
+        assert_eq!(left.plugin(), None);
+        left.hide_console(true, false);
+        assert_eq!(left.tool(true, false), None);
+        // Over the tree and hidden: the tree comes back; forgotten, nothing does.
+        let mut left = LeftIsland::new();
+        left.show_plugin(key, true, false);
+        left.hide_plugin(true, false);
+        assert_eq!(left.tool(true, false), Some(LeftTool::Tree));
+        left.show_plugin(key, true, false);
+        left.forget_before_plugin();
+        left.hide_plugin(true, false);
+        assert_eq!(left.tool(true, false), None);
+    }
+
+    #[test]
+    fn the_commit_window_over_a_plugin_window_remembers_the_tree() {
+        let key = ToolKey(3);
+        let mut left = LeftIsland::new();
+        left.show_plugin(key, true, false);
+        left.show_commit(true);
+        assert_eq!(left.plugin(), None);
+        assert_eq!(left.tool(true, true), Some(LeftTool::Commit));
+        left.hide_commit();
+        assert_eq!(left.tool(true, true), Some(LeftTool::Tree));
+    }
+
+    #[test]
+    fn the_saved_island_comes_back() {
+        let mut left = LeftIsland::new();
+        left.restore_commit();
+        assert_eq!(left.tool(true, true), Some(LeftTool::Commit));
+        left.hide_commit();
+        assert!(left.tree_open());
+
+        let mut left = LeftIsland::new();
+        left.restore_console();
+        assert_eq!(left.saved(false), project_state::LeftIsland::Claude);
+        left.hide_console(true, false);
+        assert!(left.tree_open());
+
+        let mut left = LeftIsland::new();
+        left.restore_plugin(Some(("todo".into(), "board".into())));
+        assert_eq!(left.tool(true, false), None);
+        assert_eq!(
+            left.take_pending_plugin(),
+            Some(("todo".into(), "board".into()))
+        );
+        assert_eq!(left.take_pending_plugin(), None);
+        // Showing a plugin's window, another project: the pending one is forgotten.
+        left.restore_plugin(Some(("todo".into(), "board".into())));
+        left.forget_project();
+        assert_eq!(left.take_pending_plugin(), None);
+    }
+
+    #[test]
+    fn the_tree_alone_uncovers_it() {
+        let mut left = LeftIsland::new();
+        left.show_console();
+        assert!(left.tree_covered());
+        left.show_tree();
+        assert!(!left.tree_covered());
+        assert_eq!(left.tool(true, true), Some(LeftTool::Tree));
     }
 }
