@@ -14,7 +14,7 @@
 //! so a long parse doesn't build up a queue.
 //!
 //! A language with an injections query (plugin API 0.4) embeds others: after the document's tree,
-//! the job finds and parses the embedded documents ([`crate::injection`]) — within the same budget
+//! the job finds and parses the embedded documents ([`crate::model::injection`]) — within the same budget
 //! on the UI thread, and whatever doesn't fit (or is a WebAssembly grammar) goes on in the
 //! background like the document's own parse.
 
@@ -25,13 +25,14 @@ use std::time::{Duration, Instant};
 use flux_core::{ChangeSet, Rope};
 use tree_sitter::{InputEdit, ParseOptions, ParseState, Point, Tree};
 
-use crate::stores::GrammarParser;
+use crate::services::stores::GrammarParser;
 
-use crate::edit::input_edits;
-use crate::highlight::{self, HighlightMaps, HighlightSpan};
-use crate::injection::{Injector, Layer, edit_bytes, edit_layers, merge_ranges};
-use crate::language::Language;
-use crate::text::{chunk_from, count_newlines};
+use crate::HighlightSpan;
+use crate::model::edit::input_edits;
+use crate::model::highlight::{self, HighlightMaps};
+use crate::model::injection::{Injector, Layer, edit_bytes, edit_layers, merge_ranges};
+use crate::model::language::Language;
+use crate::model::text::{chunk_from, count_newlines};
 
 /// More edited ranges than this are remembered as one, from the first to the last.
 const MAX_EDITED: usize = 32;
@@ -69,7 +70,7 @@ pub struct Syntax {
     job: Option<InFlight>,
     /// The parser kept between jobs, so memory isn't reallocated for each one. A WebAssembly
     /// grammar's parser isn't kept here: a job takes it from the language's pool and gives it back
-    /// ([`crate::stores`]).
+    /// ([`crate::services::stores`]).
     parser: Option<GrammarParser>,
     /// The same for the embedded documents of grammars built into Flux.
     layer_parser: Option<GrammarParser>,
@@ -475,13 +476,13 @@ impl ParseJob {
 
     /// Parses to completion. Also loads the grammar and compiles the language's queries, so the
     /// first highlighting on the UI thread doesn't pay milliseconds for them. A WebAssembly grammar
-    /// is parsed under the watchdog ([`crate::wasm::PARSE_LIMIT`]), the embedded ones too.
+    /// is parsed under the watchdog ([`crate::services::wasm::PARSE_LIMIT`]), the embedded ones too.
     pub fn run(mut self) -> ParseResult {
         if self.tree.is_none() {
             let _watch = self
                 .language
                 .is_wasm()
-                .then(|| crate::wasm::Watch::start(&self.language));
+                .then(|| crate::services::wasm::Watch::start(&self.language));
             self.language.query();
             self.language.injections();
             self.tree = self.parse(None);
@@ -507,7 +508,7 @@ impl ParseJob {
     /// place. The budget is checked once every hundred parser steps, so a small text finishes even
     /// with a zero budget. A grammar that isn't loaded yet is not loaded here (it may take a while),
     /// and a WebAssembly grammar is never parsed here — this is for the UI thread, and its scanner
-    /// may never return ([`crate::wasm`]): the job comes back for [`ParseJob::run`]. The same goes
+    /// may never return ([`crate::services::wasm`]): the job comes back for [`ParseJob::run`]. The same goes
     /// for the embedded documents: the job comes back at the first one it can't parse here.
     pub fn run_with_budget(mut self, budget: Duration) -> Result<ParseResult, ParseJob> {
         let not_loaded = self.parser.is_none() && self.language.loaded_grammar().is_none();
@@ -611,7 +612,7 @@ fn new_parser(language: &Language) -> Option<GrammarParser> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::language::language_by_name;
+    use crate::model::language::language_by_name;
 
     fn assert_send_static<T: Send + 'static>() {}
 
@@ -639,7 +640,7 @@ mod tests {
     /// A WebAssembly language from the JSON fixture, under a name of its own: the registry of
     /// stores is shared by the tests running at the same time.
     fn wasm_json(name: &str) -> Arc<Language> {
-        use crate::language::{GrammarSource, WasmModule};
+        use crate::model::language::{GrammarSource, WasmModule};
         crate::standard::register();
         let mut config = language_by_name("json").unwrap().config().clone();
         config.name = name.into();
@@ -648,7 +649,9 @@ mod tests {
         config.aliases.clear();
         config.grammar = GrammarSource::Wasm {
             name: "json".into(),
-            module: WasmModule::Static(include_bytes!("../tests/fixtures/tree-sitter-json.wasm")),
+            module: WasmModule::Static(include_bytes!(
+                "../../tests/fixtures/tree-sitter-json.wasm"
+            )),
         };
         Arc::new(Language::new("test.stores", config))
     }
@@ -734,7 +737,7 @@ mod tests {
     /// store for every job took ≈ 1.15 MB and loaded each grammar again, at every keystroke.
     #[test]
     fn the_layers_parse_in_their_languages_pool() {
-        use crate::language::{GrammarSource, WasmModule, register, unregister};
+        use crate::model::language::{GrammarSource, WasmModule, register, unregister};
         crate::standard::register();
         let mut wasm = language_by_name("json").unwrap().config().clone();
         wasm.name = "layers-store-json".into();
@@ -743,7 +746,9 @@ mod tests {
         wasm.aliases.clear();
         wasm.grammar = GrammarSource::Wasm {
             name: "json".into(),
-            module: WasmModule::Static(include_bytes!("../tests/fixtures/tree-sitter-json.wasm")),
+            module: WasmModule::Static(include_bytes!(
+                "../../tests/fixtures/tree-sitter-json.wasm"
+            )),
         };
         let mut host = language_by_name("markdown").unwrap().config().clone();
         host.name = "layers-store-md".into();

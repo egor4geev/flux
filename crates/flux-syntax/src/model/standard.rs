@@ -5,13 +5,14 @@
 //! Only with the feature `standard-languages`, which only dev-dependencies turn on (this crate's
 //! tests and flux-app's): a product build has none of these grammars.
 
-use crate::language::{self, GrammarSource, LanguageConfig, Precedence};
+use crate::model::language::{self, GrammarSource};
+use crate::{LanguageConfig, Precedence};
 
 /// The owner the standard languages are registered under.
 pub const OWNER: &str = "flux.standard";
 
 /// JavaScript function parameters: the file is in the grammar but not in its Rust binding.
-pub const JAVASCRIPT_PARAMS_QUERY: &str = include_str!("../queries/javascript-params.scm");
+pub const JAVASCRIPT_PARAMS_QUERY: &str = include_str!("../../queries/javascript-params.scm");
 
 /// Registers the standard languages (again: the same configs keep their compiled queries).
 pub fn register() {

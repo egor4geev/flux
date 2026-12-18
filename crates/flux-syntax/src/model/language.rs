@@ -9,7 +9,7 @@
 //!
 //! The grammar and query are created lazily and only once (`OnceLock`): compiling a query costs
 //! from a fraction of a millisecond up to ~20 ms (Rust in release), loading a WebAssembly grammar
-//! compiles its module (1–50 ms, [`crate::wasm`]), and most languages won't need either during a
+//! compiles its module (1–50 ms, [`crate::services::wasm`]), and most languages won't need either during a
 //! session. A [`Language`] is shared as an `Arc` and is `Sync`, so it can be handed to a background
 //! thread; [`ParseJob::run`](crate::ParseJob::run) loads the grammar and compiles the query there,
 //! so the UI thread doesn't pay for it.
@@ -21,22 +21,11 @@ use std::sync::{Arc, OnceLock, RwLock};
 
 use tree_sitter::Query;
 
-use crate::injection::InjectionQuery;
-use crate::stores::StorePool;
+use crate::model::injection::InjectionQuery;
+use crate::services::stores::StorePool;
+use crate::services::wasm;
+use crate::{LanguageConfig, Precedence};
 use flux_platform::glob::glob_matches;
-
-/// Which pattern wins when the same span is captured by several patterns.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Precedence {
-    /// The later pattern in the query. This is how tree-sitter-highlight has worked since 0.21, and
-    /// most queries are written for it (the generic `(identifier) @variable` comes first, special
-    /// cases after).
-    #[default]
-    LastPattern,
-    /// The earlier pattern: queries left over from the days of the old tree-sitter-highlight
-    /// (special cases come before generic ones).
-    FirstPattern,
-}
 
 /// Where a language's grammar comes from.
 #[derive(Clone, PartialEq)]
@@ -119,30 +108,6 @@ impl fmt::Debug for WasmModule {
     }
 }
 
-/// A language as a plugin describes it, resolved: the highlighting query is its text.
-#[derive(Debug, Clone, PartialEq)]
-pub struct LanguageConfig {
-    /// The key: "rust", "typescript", "tsx". Also a name for code fences.
-    pub name: String,
-    /// Human-readable name: "Rust", "TypeScript".
-    pub display_name: String,
-    /// Extensions without the dot; matched in any case.
-    pub extensions: Vec<String>,
-    /// Exact file names: `Cargo.lock`, `.bashrc`.
-    pub file_names: Vec<String>,
-    /// Patterns of file names (plugin API 0.4): `.env.*`, `*.component.html` ([`crate::glob_matches`]).
-    pub file_patterns: Vec<String>,
-    /// More names for code fences and lookups by name: "rs", "py", "sh".
-    pub aliases: Vec<String>,
-    pub grammar: GrammarSource,
-    /// The highlighting query (the plugin's query files, concatenated).
-    pub highlights: String,
-    /// The injections query (plugin API 0.4): which nodes hold text of another language — a
-    /// `<script>`, a Markdown code block. Empty: the language embeds none.
-    pub injections: String,
-    pub precedence: Precedence,
-}
-
 pub struct Language {
     config: LanguageConfig,
     /// The plugin that registered it.
@@ -150,7 +115,7 @@ pub struct Language {
     grammar: OnceLock<Result<tree_sitter::Language, String>>,
     query: OnceLock<Option<Query>>,
     injections: OnceLock<Option<InjectionQuery>>,
-    /// A parse of its WebAssembly grammar outlived [`crate::wasm::PARSE_LIMIT`]: the grammar is
+    /// A parse of its WebAssembly grammar outlived [`crate::services::wasm::PARSE_LIMIT`]: the grammar is
     /// not parsed any more.
     hung: AtomicBool,
     /// The parsers of its WebAssembly grammar waiting between parses, with their stores.
@@ -380,7 +345,7 @@ impl Language {
         }
     }
 
-    /// The pool of parsers of its WebAssembly grammar ([`crate::stores`]).
+    /// The pool of parsers of its WebAssembly grammar ([`crate::services::stores`]).
     pub(crate) fn stores(&self) -> &StorePool {
         &self.stores
     }
@@ -405,7 +370,7 @@ impl Language {
     }
 
     /// The grammar is a plugin's WebAssembly module (not compiled into Flux): it is never parsed
-    /// on the UI thread, and each parse runs on a thread of its own ([`crate::wasm`]).
+    /// on the UI thread, and each parse runs on a thread of its own ([`crate::services::wasm`]).
     pub fn is_wasm(&self) -> bool {
         matches!(self.config.grammar, GrammarSource::Wasm { .. })
     }
@@ -509,7 +474,7 @@ fn load_grammar(source: &GrammarSource) -> Result<tree_sitter::Language, String>
         GrammarSource::Builtin(name) => {
             builtin_grammar(name).ok_or_else(|| format!("no grammar \"{name}\" in Flux"))?
         }
-        GrammarSource::Wasm { name, module } => crate::wasm::load(name, &module.bytes()?)?,
+        GrammarSource::Wasm { name, module } => wasm::load(name, &module.bytes()?)?,
     };
     let abi = grammar.abi_version();
     let supported = tree_sitter::MIN_COMPATIBLE_LANGUAGE_VERSION..=tree_sitter::LANGUAGE_VERSION;
@@ -527,7 +492,7 @@ fn load_grammar(source: &GrammarSource) -> Result<tree_sitter::Language, String>
 /// their `not-`/`any-` variants. It skips the others, and so do we:
 /// - `#is-not? local` (and any `#is-not?`): we don't track local variables, so no node is "local":
 ///   the condition is satisfied and the pattern applies;
-/// - `#set!`: pattern properties are needed by injections ([`crate::injection`]) and locals, not by
+/// - `#set!`: pattern properties are needed by injections ([`crate::model::injection`]) and locals, not by
 ///   highlighting;
 /// - unknown general predicates (`#lua-match?`…): like tree-sitter-highlight, we don't filter the
 ///   match.

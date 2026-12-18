@@ -13,7 +13,7 @@ use flux_syntax::Syntax;
 fn the_count_is_what_the_heap_holds_for_trees() {
     flux_syntax::count_tree_sitter_memory();
     let rust = language_by_name("rust").unwrap();
-    let source = include_str!("../src/syntax.rs").repeat(12);
+    let source = include_str!("../src/model/syntax.rs").repeat(12);
     let text = Rope::from_str(&source);
     // The query and the grammar's first parse out of the way: only the tree is measured.
     let mut warm = Syntax::new(rust.clone());

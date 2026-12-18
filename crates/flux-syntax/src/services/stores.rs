@@ -19,7 +19,8 @@ use std::sync::{Mutex, OnceLock};
 
 use tree_sitter::{Parser, WasmStore};
 
-use crate::language::Language;
+use crate::GrammarStore;
+use crate::model::language::Language;
 
 /// About what a store takes: measured 2026-12-17 (a tab with the Rust grammar of a plugin costs
 /// ≈ 1.35 MB, with a grammar built into Flux ≈ 0.2 MB). An estimate, not a count.
@@ -29,15 +30,6 @@ pub const STORE_ESTIMATE: u64 = 1_150_000;
 /// for typing in a tab (its parses go one after another); a second parse at the same time makes a
 /// store for itself, microseconds, and it goes when that parse ends.
 pub const IDLE_STORES: usize = 1;
-
-/// A live store.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GrammarStore {
-    /// The WebAssembly language it has loaded (a pooled store loads only its own).
-    pub language: String,
-    /// It is parsing now; otherwise it waits in its language's pool.
-    pub busy: bool,
-}
 
 /// The stores alive now.
 pub fn grammar_stores() -> Vec<GrammarStore> {
@@ -145,7 +137,7 @@ impl StorePool {
         }
         let grammar = language.grammar()?;
         let mut parser = GrammarParser::default();
-        let store = crate::wasm::new_store().ok()?;
+        let store = crate::services::wasm::new_store().ok()?;
         if !parser.set_store(store, language.name()) {
             return None;
         }

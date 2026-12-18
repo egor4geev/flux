@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use tree_sitter::WasmStore;
 use tree_sitter::wasmtime as wt;
 
-use crate::language::Language;
+use crate::model::language::Language;
 
 /// How long a parse of a WebAssembly grammar may run before the grammar counts as stuck. Far above
 /// any honest parse: a 10 MB file (the largest Flux highlights) parses in about a second.
@@ -225,7 +225,8 @@ fn watch() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::language::{GrammarSource, LanguageConfig, Precedence};
+    use crate::model::language::GrammarSource;
+    use crate::{LanguageConfig, Precedence};
 
     fn language(name: &str) -> Arc<Language> {
         Arc::new(Language::new(

@@ -449,8 +449,8 @@ fn	153	crates/flux-plugin/src/tests/remote.rs	a_watching_instance_hears_the_sess
 fn	131	crates/flux-plugin/tests/fixtures/probe/src/auto.rs	run
 fn	109	crates/flux-plugin/tests/fixtures/probe/src/lib.rs	<Probe as Plugin>::run_command
 fn	129	crates/flux-plugin/tests/fixtures/probe/src/processes.rs	run
-fn	198	crates/flux-syntax/src/injection.rs	Injector::inject
-fn	153	crates/flux-syntax/src/standard.rs	configs
+fn	198	crates/flux-syntax/src/model/injection.rs	Injector::inject
+fn	153	crates/flux-syntax/src/model/standard.rs	configs
 fn	125	crates/flux-syntax/tests/bench.rs	bench
 fn	106	examples/api-playground/src/api03.rs	Playground::sections_03
 file	1362	examples/api-playground/src/lib.rs

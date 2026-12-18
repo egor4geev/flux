@@ -33,9 +33,9 @@ use tree_sitter::{
     InputEdit, Node, ParseOptions, ParseState, Point, Query, QueryCursor, StreamingIterator, Tree,
 };
 
-use crate::language::{Language, injected_language};
-use crate::stores::GrammarParser;
-use crate::text::{byte_chunks, chunk_from};
+use crate::model::language::{Language, injected_language};
+use crate::model::text::{byte_chunks, chunk_from};
+use crate::services::stores::GrammarParser;
 
 /// How deep injections nest: a document's own are depth 1, those inside them 2, and so on.
 pub(crate) const MAX_DEPTH: usize = 4;
@@ -275,7 +275,7 @@ pub(crate) struct Injector {
     /// The document's own injections are found.
     started: bool,
     /// The parser of the layers of grammars built into Flux, kept between jobs. A WebAssembly
-    /// grammar's layer takes a parser from its language's pool for its parse ([`crate::stores`]).
+    /// grammar's layer takes a parser from its language's pool for its parse ([`crate::services::stores`]).
     parser: Option<GrammarParser>,
 }
 
@@ -415,7 +415,7 @@ impl Injector {
             language.injections();
             let _watch = language
                 .is_wasm()
-                .then(|| crate::wasm::Watch::start(&language));
+                .then(|| crate::services::wasm::Watch::start(&language));
             let mut read = |byte: usize, _: Point| chunk_from(text, byte);
             tree = match deadline {
                 None => parser.parse_with_options(&mut read, old_tree, None),

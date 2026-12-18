@@ -14,7 +14,7 @@ use flux_core::Rope;
 use flux_core::transaction::{ChangeSet, Operation};
 use tree_sitter::{InputEdit, Point};
 
-use crate::text::count_byte;
+use crate::model::text::count_byte;
 
 /// Tree edits for a single [`ChangeSet`].
 pub(crate) struct EditBatch {
@@ -155,7 +155,7 @@ impl<'a> Points<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::text::count_newlines;
+    use crate::model::text::count_newlines;
 
     /// A point by tree-sitter's definition, computed by direct counting.
     fn naive_point(text: &str, byte: usize) -> Point {

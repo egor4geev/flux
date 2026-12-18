@@ -22,26 +22,14 @@ use flux_core::Rope;
 use flux_core::text::line_ending_len;
 use tree_sitter::{Node, Query, QueryCursor, StreamingIterator, Tree};
 
-use crate::injection::Layer;
-use crate::language::{Language, Precedence};
-use crate::text::{CharCounter, byte_chunks};
+use crate::model::injection::Layer;
+use crate::model::language::Language;
+use crate::model::text::{CharCounter, byte_chunks};
+use crate::{Highlight, HighlightSpan, Precedence};
 
 /// How many unfinished matches the query cursor holds. A guard against pathological files, as in
 /// Helix: excess matches are dropped.
 const MATCH_LIMIT: u32 = 256;
-
-/// A theme scope index: the position of the name in the list passed to [`HighlightMap::new`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Highlight(pub usize);
-
-/// A highlighted span of a line: the character columns `start..end` (end exclusive) within the
-/// line, excluding its line break.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HighlightSpan {
-    pub start: usize,
-    pub end: usize,
-    pub highlight: Highlight,
-}
 
 /// The mapping "capture index → theme scope" for one language and one theme.
 #[derive(Debug, Clone)]
@@ -460,7 +448,7 @@ fn content_end_byte(text: &Rope, line: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::language::language_by_name;
+    use crate::model::language::language_by_name;
 
     const KEYWORD: Highlight = Highlight(0);
     const STRING: Highlight = Highlight(1);
