@@ -1,7 +1,13 @@
-use gpui::{App, Context, Entity, Focusable, Window};
+use gpui::{
+    App, Context, Div, Entity, Focusable, MouseButton, Stateful, Subscription, Window, div,
+    prelude::*, px,
+};
 
-use super::{LeftTool, RightTool, TabItem, Workspace};
+use super::{IslandLook, LeftTool, RightTool, TabItem, Workspace};
+use crate::notification_center::NotificationCenter;
+use crate::notifications_panel::NotificationsPanel;
 use crate::plugins::{self, PluginStore, PluginStoreEvent, ToolKey};
+use crate::{notifications_panel, ui};
 
 impl Workspace {
     /// The tab of a plugin's window in the editor.
@@ -333,5 +339,74 @@ impl Workspace {
             self.focus_active(window, cx);
         }
         cx.notify();
+    }
+
+    /// The journal over everything on the right; a click beside it hides it.
+    pub(super) fn render_journal(
+        &self,
+        look: IslandLook,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let IslandLook { ui, style, gap, .. } = look;
+        self.journal_open.then(|| {
+            div()
+                .id("journal-backdrop")
+                .absolute()
+                .inset_0()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| this.close_journal(window, cx)),
+                )
+                .child(
+                    ui::island(ui, style)
+                        .id("journal")
+                        .absolute()
+                        .top(px(ui::TITLE_BAR_HEIGHT + gap))
+                        .right(px(gap))
+                        .bottom(px(ui::STATUS_BAR_HEIGHT + gap))
+                        .w(px(self.right_width.get()))
+                        .shadow_lg()
+                        .overflow_hidden()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_action(cx.listener(
+                            |this, _: &notifications_panel::Hide, window, cx| {
+                                this.close_journal(window, cx)
+                            },
+                        ))
+                        .on_action(cx.listener(
+                            |this, _: &notifications_panel::FocusEditor, window, cx| {
+                                this.focus_active(window, cx)
+                            },
+                        ))
+                        .on_action(cx.listener(
+                            |this, _: &notifications_panel::OpenSettings, window, cx| {
+                                crate::settings_view::open(
+                                    this,
+                                    crate::settings_view::Section::Notifications,
+                                    window,
+                                    cx,
+                                )
+                            },
+                        ))
+                        .child(self.notifications_panel.clone()),
+                )
+        })
+    }
+
+    /// The notification center and the journal redraw the window; the plugins also report their
+    /// events.
+    pub(super) fn right_island_subscriptions(
+        notification_center: &Entity<NotificationCenter>,
+        notifications_panel: &Entity<NotificationsPanel>,
+        plugins: &Entity<PluginStore>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Subscription> {
+        vec![
+            cx.observe(notification_center, |_, _, cx| cx.notify()),
+            cx.observe(notifications_panel, |_, _, cx| cx.notify()),
+            cx.observe(plugins, |_, _, cx| cx.notify()),
+            cx.subscribe_in(plugins, window, Self::on_plugin_store_event),
+        ]
     }
 }

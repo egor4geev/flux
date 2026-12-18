@@ -1,0 +1,288 @@
+#[cfg(feature = "scenario")]
+use std::fs;
+use std::path::Path;
+
+use flux_core::Document;
+use gpui::{Context, Div, prelude::*};
+
+use super::{
+    ActivateTab, LastTab, NewFile, NextTab, OpenProject, PrevTab, ShowMainMenu, Workspace,
+};
+use crate::image_view::{self, ImageSource};
+use crate::keymap::KeyOs;
+use crate::{
+    command_palette, editor, file_finder, file_tree, find_bar, git_window, go_to_line,
+    notifications_panel, plugins, project_search, terminal_panel, title_bar,
+};
+
+impl Workspace {
+    /// The actions of the window, registered on its root as it draws. The order is the order the
+    /// listeners were registered in when `render` held them: listeners of the same action run in it.
+    pub(super) fn register_actions(
+        &self,
+        root: Div,
+        claude_chat: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let root = Self::window_actions(root, claude_chat, cx);
+        let root = Self::editing_actions(root, cx);
+        let root = Self::tool_window_actions(root, cx);
+        self.preview_actions(root, cx)
+    }
+
+    /// Opening, the menus, the actions of the other parts of Flux (language servers, Git, plugins,
+    /// Claude), Automations, projects and new files. `claude_chat` — a chat is current: its
+    /// session actions are offered.
+    fn window_actions(root: Div, claude_chat: bool, cx: &mut Context<Self>) -> Div {
+        root.on_action(cx.listener(Self::open))
+            // Windows' title bar has the menu; on macOS the menu bar is the system's.
+            .when(title_bar::os() == KeyOs::Windows, |root| {
+                root.on_action(
+                    cx.listener(|this, _: &ShowMainMenu, window, cx| {
+                        this.open_main_menu(window, cx)
+                    }),
+                )
+            })
+            // Language server navigation and refactoring.
+            .map(|root| crate::navigation::actions(root, cx))
+            .on_action(
+                cx.listener(|this, _: &crate::settings_view::Toggle, window, cx| {
+                    crate::settings_view::toggle(this, window, cx)
+                }),
+            )
+            .map(|root| crate::lsp::workspace_actions(root, cx))
+            .map(|root| crate::code_actions::workspace_actions(root, cx))
+            .map(|root| crate::git::workspace_actions(root, cx))
+            .map(|root| crate::vcs_menu::workspace_actions(root, cx))
+            .map(|root| crate::branches_popup::workspace_actions(root, cx))
+            .map(|root| crate::project_popup::workspace_actions(root, cx))
+            .map(|root| crate::branch_dialogs::workspace_actions(root, cx))
+            .map(|root| crate::git_sync::workspace_actions(root, cx))
+            .map(|root| crate::compare_dialog::workspace_actions(root, cx))
+            .map(|root| crate::stash_panel::workspace_actions(root, cx))
+            .map(|root| crate::conflicts_dialog::workspace_actions(root, cx))
+            .map(|root| crate::log_actions::workspace_actions(root, cx))
+            .map(|root| crate::rebase_dialog::workspace_actions(root, cx))
+            .map(|root| crate::blame::workspace_actions(root, cx))
+            .map(|root| crate::plugins::workspace_actions(root, cx))
+            .map(|root| crate::quick_switch::workspace_actions(root, cx))
+            .map(|root| crate::editor_menu::workspace_actions(root, cx))
+            .map(|root| crate::task_contexts::workspace_actions(root, cx))
+            .map(|root| Self::claude_actions(root, claude_chat, cx))
+            .on_action(
+                cx.listener(|this, _: &crate::flows_view::Toggle, window, cx| {
+                    this.toggle_flows(window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &crate::flows_view::Open, window, cx| {
+                    this.open_flows(window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, action: &OpenProject, window, cx| {
+                this.open_project(action.0.clone(), Vec::new(), window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &NewFile, window, cx| {
+                this.add_document(Document::from_text(""), window, cx)
+            }))
+    }
+
+    /// Esc, saving, closing, the tabs, the palette and the searches, the find bar.
+    fn editing_actions(root: Div, cx: &mut Context<Self>) -> Div {
+        root
+            // Esc in the editor: an open find bar is closed before the editor clears its selection;
+            // when there is nothing to clear (the editor passes Esc on), project search is closed.
+            .capture_action(cx.listener(|this, _: &editor::Cancel, window, cx| {
+                if this.find_bar.read(cx).is_open() {
+                    this.find_bar.update(cx, |bar, cx| bar.close(window, cx));
+                    cx.stop_propagation();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &editor::Cancel, _, cx| {
+                if this.project_search.read(cx).is_open() {
+                    this.project_search
+                        .update(cx, |search, cx| search.close(cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &editor::Save, _, cx| {
+                if let Some(editor) = this.active_editor() {
+                    editor.update(cx, |editor, cx| editor.save(cx).detach());
+                }
+            }))
+            .on_action(cx.listener(Self::close_active_tab))
+            .on_action(cx.listener(Self::close_window))
+            .on_action(cx.listener(|this, _: &NextTab, window, cx| this.cycle(1, window, cx)))
+            .on_action(cx.listener(|this, _: &PrevTab, window, cx| this.cycle(-1, window, cx)))
+            .on_action(cx.listener(|this, action: &ActivateTab, window, cx| {
+                this.activate(action.0, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &LastTab, window, cx| {
+                this.activate(this.tabs.len().saturating_sub(1), window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &command_palette::Toggle, window, cx| {
+                    command_palette::toggle(this, window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &file_finder::Toggle, window, cx| {
+                file_finder::toggle(this, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &go_to_line::Toggle, window, cx| {
+                go_to_line::toggle(this, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &find_bar::Deploy, window, cx| {
+                this.deploy_find(false, window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &find_bar::DeployReplace, window, cx| {
+                    this.deploy_find(true, window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &find_bar::FindNext, window, cx| {
+                this.find_bar
+                    .update(cx, |bar, cx| bar.select_next(false, window, cx))
+            }))
+            .on_action(cx.listener(|this, _: &find_bar::FindPrevious, window, cx| {
+                this.find_bar
+                    .update(cx, |bar, cx| bar.select_next(true, window, cx))
+            }))
+    }
+
+    /// The tool windows: the tree, Git, the terminals, notifications, plugins, the commit window,
+    /// project search.
+    fn tool_window_actions(root: Div, cx: &mut Context<Self>) -> Div {
+        root.on_action(
+            cx.listener(|this, _: &file_tree::ToggleOpen, window, cx| this.toggle_tree(window, cx)),
+        )
+        .on_action(
+            cx.listener(|this, _: &crate::git::ToggleGitWindow, window, cx| {
+                this.toggle_git_window(window, cx)
+            }),
+        )
+        .on_action(
+            cx.listener(|this, action: &crate::git::ShowCommitInLog, window, cx| {
+                this.show_commit_in_log(action.repo, &action.oid, window, cx)
+            }),
+        )
+        .on_action(
+            cx.listener(|this, action: &crate::git::ShowHistory, window, cx| {
+                this.show_history(&action.path, action.lines, window, cx)
+            }),
+        )
+        .on_action(cx.listener(|this, _: &git_window::HideWindow, window, cx| {
+            this.hide_git_window(window, cx)
+        }))
+        .on_action(
+            cx.listener(|this, _: &terminal_panel::TogglePanel, window, cx| {
+                this.toggle_terminal(window, cx)
+            }),
+        )
+        .on_action(
+            cx.listener(|this, _: &crate::launchpad::ToggleTerminal, window, cx| {
+                this.toggle_launchpad_terminal(window, cx)
+            }),
+        )
+        .on_action(
+            cx.listener(|this, _: &terminal_panel::NewTerminal, window, cx| {
+                this.new_terminal(window, cx)
+            }),
+        )
+        // ⇧Esc hides the panel only from one of its terminals.
+        .on_action(
+            cx.listener(|this, _: &terminal_panel::HidePanel, window, cx| {
+                if this.terminal_panel.read(cx).contains_focus(window, cx) {
+                    this.hide_terminal(window, cx)
+                }
+            }),
+        )
+        .on_action(
+            cx.listener(|this, _: &notifications_panel::Toggle, window, cx| {
+                this.toggle_notifications(window, cx)
+            }),
+        )
+        .on_action(
+            cx.listener(|this, action: &plugins::ToggleToolWindow, window, cx| {
+                let key = this
+                    .plugins
+                    .read(cx)
+                    .tool_windows()
+                    .iter()
+                    .find(|tool| tool.plugin == action.plugin && tool.id == action.window)
+                    .map(|tool| tool.key);
+                if let Some(key) = key {
+                    this.toggle_plugin_tool(key, true, window, cx)
+                }
+            }),
+        )
+        .on_action(cx.listener(|this, _: &file_tree::ToggleFocus, window, cx| {
+            this.toggle_tree_focus(window, cx)
+        }))
+        .on_action(
+            cx.listener(|this, _: &crate::launchpad::ToggleCommit, window, cx| {
+                this.toggle_launchpad_commit(window, cx)
+            }),
+        )
+        .on_action(cx.listener(|this, _: &project_search::Toggle, window, cx| {
+            // Project search and other overlay windows are never open at the same time; behind
+            // a dialog, it doesn't open.
+            if this.dialog_open() {
+                return;
+            }
+            this.dismiss_modal(window, cx);
+            let seed = this
+                .active_editor()
+                .and_then(|editor| editor.read(cx).search_seed());
+            this.project_search
+                .update(cx, |search, cx| search.toggle(seed, window, cx))
+        }))
+    }
+
+    /// The picture of an SVG whose text is in front; scenario previews.
+    fn preview_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
+        // An SVG's text in front: its picture is a command away (Text | Preview's Preview).
+        let svg_text = self
+            .active_editor()
+            .and_then(|editor| editor.read(cx).document.path().map(Path::to_path_buf))
+            .filter(|path| image_view::is_svg(path));
+        let root = root.when_some(svg_text, |root, path| {
+            root.on_action(
+                cx.listener(move |this, _: &image_view::ShowPreview, window, cx| {
+                    this.open_image(ImageSource::File(path.clone()), true, window, cx)
+                }),
+            )
+        });
+        #[cfg(feature = "scenario")]
+        let root = root.on_action(cx.listener(
+            |this, _: &image_view::scenario::PreviewScenarioImage, window, cx| {
+                let Some(path) = std::env::var_os("FLUX_SCENARIO_PREVIEW_IMAGE") else {
+                    return;
+                };
+                let Ok(data) = fs::read(&path) else {
+                    return;
+                };
+                let source = ImageSource::Bytes {
+                    name: "image-1.png".to_string(),
+                    media_type: "image/png".to_string(),
+                    data: data.into(),
+                };
+                this.open_image(source, true, window, cx)
+            },
+        ));
+        #[cfg(feature = "scenario")]
+        let root = root.on_action(cx.listener(
+            |this, _: &crate::image_popup::scenario::PreviewScenarioImages, window, cx| {
+                if let Some((pictures, index)) = crate::image_popup::scenario::pictures() {
+                    crate::image_popup::open(this, pictures, index, window, cx)
+                }
+            },
+        ));
+        #[cfg(feature = "scenario")]
+        let root = root.on_action(cx.listener(
+            |this, _: &notifications_panel::demo::FillDemo, _, cx| {
+                this.notification_center
+                    .update(cx, notifications_panel::demo::fill)
+            },
+        ));
+        root
+    }
+}

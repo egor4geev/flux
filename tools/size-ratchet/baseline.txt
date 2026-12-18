@@ -354,12 +354,8 @@ file	1168	crates/flux-app/src/welcome/scenes.rs
 file	1088	crates/flux-app/src/welcome/scenes_vcs.rs
 fn	239	crates/flux-app/src/welcome/scenes_vcs.rs	chat_island
 fn	134	crates/flux-app/src/welcome/scenes_vcs.rs	commit_window
-file	1982	crates/flux-app/src/workspace.rs
-fn	674	crates/flux-app/src/workspace.rs	<Workspace as Render>::render
-fn	190	crates/flux-app/src/workspace.rs	Workspace::new
-fn	165	crates/flux-app/src/workspace.rs	Workspace::render_claude_status
-fn	114	crates/flux-app/src/workspace.rs	Workspace::render_modal
-fn	112	crates/flux-app/src/workspace.rs	Workspace::render_title_bar
+file	1408	crates/flux-app/src/workspace.rs
+fn	163	crates/flux-app/src/workspace.rs	Workspace::new
 fn	116	crates/flux-app/src/workspace/chat_tabs.rs	Workspace::render_claude_tab
 fn	156	crates/flux-app/src/workspace/chrome.rs	Workspace::render_status_bar
 fn	103	crates/flux-app/src/workspace/plugin_islands.rs	Workspace::on_plugin_store_event

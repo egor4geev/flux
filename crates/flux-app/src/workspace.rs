@@ -2,6 +2,7 @@
 //! opening files, closing tabs and the window, and quitting, with prompts about unsaved changes and
 //! running commands.
 
+mod actions;
 mod bottom_island;
 mod chat_console;
 mod chat_mentions;
@@ -24,16 +25,14 @@ mod tabs;
 mod windows;
 
 use std::collections::HashMap;
-#[cfg(feature = "scenario")]
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use flux_core::Document;
 use gpui::{
-    Action, AnyElement, AnyView, App, Context, DragMoveEvent, Entity, EntityId, FocusHandle,
-    Focusable, KeyBinding, MouseButton, Render, ScrollHandle, SharedString, StyleRefinement,
-    Subscription, Task, WeakEntity, Window, WindowBounds, actions, div, prelude::*, px,
+    Action, AnyElement, App, Context, Div, Entity, EntityId, FocusHandle, Focusable, KeyBinding,
+    Render, ScrollHandle, SharedString, Subscription, Task, WeakEntity, Window, WindowBounds,
+    actions, div, prelude::*, px,
 };
 
 use crate::claude::{self, ClaudeStore};
@@ -41,34 +40,31 @@ use crate::claude_chat::ClaudeChat;
 use crate::claude_console::ClaudeConsole;
 use crate::diff_view::DiffView;
 use crate::editor::{self, Editor};
-use crate::file_tree;
 use crate::find_bar::{self, FindBar};
 use crate::git::{GitEvent, GitStore};
-use crate::git_window::{self, DraggedLogTab};
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};
-use crate::image_view::{self, ImageSource};
 use crate::keymap::KeyOs;
 use crate::launchpad;
 use crate::lsp::LspStore;
 use crate::motion::TransitionExt;
 use crate::notification_center::NotificationCenter;
 use crate::notifications;
-use crate::notifications_panel::{self, NotificationsPanel};
-use crate::plugins::{self, PluginStore, ToolKey};
-use crate::project_search::{self, ProjectSearch, ProjectSearchEvent};
+use crate::notifications_panel::NotificationsPanel;
+use crate::plugins::{PluginStore, ToolKey};
+use crate::project_search::{self, ProjectSearch};
 use crate::project_state::{self, ProjectState};
-use crate::terminal_group::{DraggedTerminal, TerminalGroup};
-use crate::terminal_panel::{self, TerminalPanel};
-use crate::theme::{self, Theme};
+use crate::terminal_group::TerminalGroup;
+use crate::terminal_panel::TerminalPanel;
+use crate::theme::{self, Theme, UiColors};
 use crate::title_bar;
 use crate::ui::{self, RADIUS_MD, RADIUS_SM, TITLE_BAR_HEIGHT};
-use crate::{command_palette, file_finder, go_to_line, recent};
+use crate::{command_palette, file_finder, recent};
 
 use bottom_island::GitWindowHandle;
 use close::Processes;
 use git_tabs::CommitPanelHandle;
-use islands::{BottomTool, IslandGlide, LeftTool, RightTool, Side, island_slot};
+use islands::{BottomTool, IslandGlide, IslandLook, LeftTool, RightTool};
 use left_island::{LeftIsland, TreePanel};
 use modals::Modal;
 pub(crate) use modals::ModalKind;
@@ -400,54 +396,27 @@ impl Workspace {
         cx.defer(move |cx| {
             this.update(cx, crate::plugin_updates::check_on_start).ok();
         });
-        let mut subscriptions = vec![
-            cx.observe_window_appearance(window, |_, _, cx| {
-                crate::theme::system_appearance_changed(cx)
-            }),
-            // Files may have changed while the window was inactive (git in a terminal, another
-            // editor): the watcher reports them, and a refresh on return makes sure.
-            cx.observe_window_activation(window, |this, window, cx| {
-                if window.is_window_active() {
-                    // Another Flux that quit may have given ⌘Esc back to macOS.
-                    crate::system_shortcuts::claim();
-                    this.git.update(cx, |git, cx| git.refresh(cx));
-                    this.sync_documents(None, cx);
-                    // The window in front is the one to come back in front after a restart.
-                    cx.defer(|cx| remember_open_projects(None, cx));
-                } else {
-                    // The carets and the scroll aren't watched: leaving the window saves them.
-                    this.save_state(cx);
-                }
-            }),
-            cx.observe_window_bounds(window, |this, window, cx| {
-                this.window_bounds = Some(window.window_bounds());
-                this.schedule_state_save(cx);
-            }),
-            cx.observe(&find_bar, |_, _, cx| cx.notify()),
-            cx.observe(&project_search, |_, _, cx| cx.notify()),
-            cx.observe(&terminal_panel, |_, _, cx| cx.notify()),
-            cx.observe(&notification_center, |_, _, cx| cx.notify()),
-            cx.observe(&notifications_panel, |_, _, cx| cx.notify()),
-            cx.observe(&plugins, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&plugins, window, Self::on_plugin_store_event),
-            cx.observe(&claude_console, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&claude, window, Self::on_claude_event),
-            cx.subscribe_in(&claude_console, window, Self::on_claude_console_event),
-            cx.subscribe_in(&terminal_panel, window, Self::on_terminal_panel_event),
-            cx.subscribe_in(
-                &project_search,
-                window,
-                |this, _, event, window, cx| match event {
-                    ProjectSearchEvent::Open { location, focus } => {
-                        this.open_location(location.clone(), *focus, window, cx)
-                    }
-                    ProjectSearchEvent::OpenFile(path) => {
-                        this.open_file(path.clone(), true, window, cx)
-                    }
-                    ProjectSearchEvent::FocusEditor => this.focus_active(window, cx),
-                },
-            ),
-        ];
+        let mut subscriptions = Self::window_subscriptions(window, cx);
+        subscriptions.extend(Self::search_subscriptions(
+            &find_bar,
+            &project_search,
+            window,
+            cx,
+        ));
+        subscriptions.extend(Self::terminal_subscriptions(&terminal_panel, window, cx));
+        subscriptions.extend(Self::right_island_subscriptions(
+            &notification_center,
+            &notifications_panel,
+            &plugins,
+            window,
+            cx,
+        ));
+        subscriptions.extend(Self::claude_subscriptions(
+            &claude,
+            &claude_console,
+            window,
+            cx,
+        ));
         if let Some(flows) = crate::flow_service::global(cx) {
             subscriptions.push(cx.observe(&flows, |_, _, cx| cx.notify()));
         }
@@ -789,6 +758,53 @@ impl Workspace {
         {
             self.leaving_modal = None;
         }
+        let mut layers = self.render_modal_backdrops(ui);
+        if let Some(leaving) = &self.leaving_modal {
+            let progress = leaving.progress(window);
+            let modal = &leaving.value;
+            let view = div()
+                .id(("modal-leaving", modal.view.entity_id().as_u64()))
+                .when(modal.kind == ModalKind::Viewer, |view| view.size_full())
+                .child(modal.view.clone());
+            // It shrinks toward where it came from. Inert inside the placement: an anchored
+            // popup is deferred, prepainted after (and outside) whatever is around it.
+            let view = match modal.anchor {
+                Some(anchor) => crate::motion::leaving_from(view, progress, anchor),
+                None => crate::motion::leaving_style(view, progress, Self::modal_origin(modal))
+                    .into_any_element(),
+            };
+            layers.push(Self::place_modal(modal, crate::motion::inert(view)));
+        }
+        if let Some(modal) = &self.modal {
+            // The popup takes the mouse: a click on its row must not reach what lies under it (a
+            // plugin's board tab, a tree) — that would take the focus and close the popup before
+            // the click's mouse-up chose the row.
+            let view = div()
+                .occlude()
+                .when(modal.kind == ModalKind::Viewer, |view| view.size_full())
+                .when(modal.kind == ModalKind::Popup, |view| {
+                    view.on_mouse_down_out(
+                        cx.listener(|this, _, window, cx| this.dismiss_modal(window, cx)),
+                    )
+                })
+                .child(modal.view.clone());
+            // It grows out of where it was called: its anchor point (wherever the window's edges
+            // moved it), or the top middle of the window.
+            let id = ("modal", modal.view.entity_id().as_u64());
+            let view = match modal.anchor {
+                Some(anchor) => crate::motion::Appear::pop(Self::modal_origin(modal))
+                    .apply_from(id, anchor, view),
+                None => crate::motion::Appear::dialog().apply(id, view),
+            };
+            layers.push(Self::place_modal(modal, view));
+        }
+        layers.extend(self.render_over(ui, window));
+        layers
+    }
+
+    /// The backdrop under dialogs and the veil under a viewer, each its own layer, fading in and
+    /// out with the overlay windows over them.
+    fn render_modal_backdrops(&self, ui: UiColors) -> Vec<AnyElement> {
         let mut layers = Vec::new();
         // The backdrop under dialogs, its own layer: it fades in under the first dialog, stays
         // while one dialog gives way to the next, and fades out after the last.
@@ -852,46 +868,6 @@ impl Workspace {
                 crate::motion::inert(veil).into_any_element()
             });
         }
-        if let Some(leaving) = &self.leaving_modal {
-            let progress = leaving.progress(window);
-            let modal = &leaving.value;
-            let view = div()
-                .id(("modal-leaving", modal.view.entity_id().as_u64()))
-                .when(modal.kind == ModalKind::Viewer, |view| view.size_full())
-                .child(modal.view.clone());
-            // It shrinks toward where it came from. Inert inside the placement: an anchored
-            // popup is deferred, prepainted after (and outside) whatever is around it.
-            let view = match modal.anchor {
-                Some(anchor) => crate::motion::leaving_from(view, progress, anchor),
-                None => crate::motion::leaving_style(view, progress, Self::modal_origin(modal))
-                    .into_any_element(),
-            };
-            layers.push(Self::place_modal(modal, crate::motion::inert(view)));
-        }
-        if let Some(modal) = &self.modal {
-            // The popup takes the mouse: a click on its row must not reach what lies under it (a
-            // plugin's board tab, a tree) — that would take the focus and close the popup before
-            // the click's mouse-up chose the row.
-            let view = div()
-                .occlude()
-                .when(modal.kind == ModalKind::Viewer, |view| view.size_full())
-                .when(modal.kind == ModalKind::Popup, |view| {
-                    view.on_mouse_down_out(
-                        cx.listener(|this, _, window, cx| this.dismiss_modal(window, cx)),
-                    )
-                })
-                .child(modal.view.clone());
-            // It grows out of where it was called: its anchor point (wherever the window's edges
-            // moved it), or the top middle of the window.
-            let id = ("modal", modal.view.entity_id().as_u64());
-            let view = match modal.anchor {
-                Some(anchor) => crate::motion::Appear::pop(Self::modal_origin(modal))
-                    .apply_from(id, anchor, view),
-                None => crate::motion::Appear::dialog().apply(id, view),
-            };
-            layers.push(Self::place_modal(modal, view));
-        }
-        layers.extend(self.render_over(ui, window));
         layers
     }
 
@@ -908,47 +884,7 @@ impl Workspace {
         let project = title_bar::clickable_any(os, crate::project_popup::project_chip(self, cx));
         let branch = crate::branches_popup::branch_chip(self, cx)
             .map(|branch| title_bar::clickable_any(os, branch));
-        let search =
-            (f32::from(window.viewport_size().width) >= TITLE_SEARCH_MIN_WINDOW).then(|| {
-                div()
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(title_bar::clickable(
-                        os,
-                        div()
-                            .id("title-search")
-                            .w(px(340.))
-                            .h(px(26.))
-                            .px_2()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .rounded(px(RADIUS_MD))
-                            .bg(ui.input_background)
-                            .border_1()
-                            .border_color(ui.input_border)
-                            .cursor_pointer()
-                            .text_color(ui.dim)
-                            .hover(move |style| {
-                                style
-                                    .border_color(ui.elevated_border)
-                                    .text_color(ui.text_muted)
-                            })
-                            .active(crate::motion::press)
-                            .on_click(|_, window, cx| {
-                                window.dispatch_action(file_finder::Toggle.boxed_clone(), cx)
-                            })
-                            .child(icon(IconName::Search, ui.dim).size(px(13.)))
-                            .child(div().flex_1().child(tr("Search files")))
-                            .children(
-                                ui::shortcut_for(&file_finder::Toggle, cx)
-                                    .map(|keys| ui::keys(&keys, ui)),
-                            ),
-                    ))
-            });
+        let search = Self::render_title_search(os, ui, window, cx);
         let button =
             |id: &'static str, name: IconName, label: &'static str, action: Box<dyn Action>| {
                 let keys = ui::shortcut_for(action.as_ref(), cx);
@@ -1011,6 +947,55 @@ impl Workspace {
             ))
             .children(window_buttons)
     }
+
+    /// The file search bar in the middle of the title bar; a narrow window has no room for it.
+    fn render_title_search(
+        os: KeyOs,
+        ui: UiColors,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        (f32::from(window.viewport_size().width) >= TITLE_SEARCH_MIN_WINDOW).then(|| {
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(title_bar::clickable(
+                    os,
+                    div()
+                        .id("title-search")
+                        .w(px(340.))
+                        .h(px(26.))
+                        .px_2()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .rounded(px(RADIUS_MD))
+                        .bg(ui.input_background)
+                        .border_1()
+                        .border_color(ui.input_border)
+                        .cursor_pointer()
+                        .text_color(ui.dim)
+                        .hover(move |style| {
+                            style
+                                .border_color(ui.elevated_border)
+                                .text_color(ui.text_muted)
+                        })
+                        .active(crate::motion::press)
+                        .on_click(|_, window, cx| {
+                            window.dispatch_action(file_finder::Toggle.boxed_clone(), cx)
+                        })
+                        .child(icon(IconName::Search, ui.dim).size(px(13.)))
+                        .child(div().flex_1().child(tr("Search files")))
+                        .children(
+                            ui::shortcut_for(&file_finder::Toggle, cx)
+                                .map(|keys| ui::keys(&keys, ui)),
+                        ),
+                ))
+        })
+    }
 }
 
 impl Render for Workspace {
@@ -1026,467 +1011,34 @@ impl Render for Workspace {
         let ui = Theme::ui(cx);
         // The session actions of Claude are offered while a chat is current.
         let claude_chat = self.current_claude_chat(window, cx).is_some();
-        let root =
-            div()
-                .key_context("Workspace")
-                .track_focus(&self.focus_handle)
-                .relative()
-                .size_full()
-                .flex()
-                .flex_col()
-                .bg(ui.frame)
-                .text_color(ui.foreground)
-                .font_family(theme::UI_FONT)
-                .text_size(px(theme::TEXT_MD))
-                .on_action(cx.listener(Self::open))
-                // Windows' title bar has the menu; on macOS the menu bar is the system's.
-                .when(title_bar::os() == KeyOs::Windows, |root| {
-                    root.on_action(cx.listener(|this, _: &ShowMainMenu, window, cx| {
-                        this.open_main_menu(window, cx)
-                    }))
-                })
-                // Language server navigation and refactoring.
-                .map(|root| crate::navigation::actions(root, cx))
-                .on_action(
-                    cx.listener(|this, _: &crate::settings_view::Toggle, window, cx| {
-                        crate::settings_view::toggle(this, window, cx)
-                    }),
-                )
-                .map(|root| crate::lsp::workspace_actions(root, cx))
-                .map(|root| crate::code_actions::workspace_actions(root, cx))
-                .map(|root| crate::git::workspace_actions(root, cx))
-                .map(|root| crate::vcs_menu::workspace_actions(root, cx))
-                .map(|root| crate::branches_popup::workspace_actions(root, cx))
-                .map(|root| crate::project_popup::workspace_actions(root, cx))
-                .map(|root| crate::branch_dialogs::workspace_actions(root, cx))
-                .map(|root| crate::git_sync::workspace_actions(root, cx))
-                .map(|root| crate::compare_dialog::workspace_actions(root, cx))
-                .map(|root| crate::stash_panel::workspace_actions(root, cx))
-                .map(|root| crate::conflicts_dialog::workspace_actions(root, cx))
-                .map(|root| crate::log_actions::workspace_actions(root, cx))
-                .map(|root| crate::rebase_dialog::workspace_actions(root, cx))
-                .map(|root| crate::blame::workspace_actions(root, cx))
-                .map(|root| crate::plugins::workspace_actions(root, cx))
-                .map(|root| crate::quick_switch::workspace_actions(root, cx))
-                .map(|root| crate::editor_menu::workspace_actions(root, cx))
-                .map(|root| crate::task_contexts::workspace_actions(root, cx))
-                .map(|root| Self::claude_actions(root, claude_chat, cx))
-                .on_action(
-                    cx.listener(|this, _: &crate::flows_view::Toggle, window, cx| {
-                        this.toggle_flows(window, cx)
-                    }),
-                )
-                .on_action(
-                    cx.listener(|this, _: &crate::flows_view::Open, window, cx| {
-                        this.open_flows(window, cx)
-                    }),
-                )
-                .on_action(cx.listener(|this, action: &OpenProject, window, cx| {
-                    this.open_project(action.0.clone(), Vec::new(), window, cx)
-                }))
-                .on_action(cx.listener(|this, _: &NewFile, window, cx| {
-                    this.add_document(Document::from_text(""), window, cx)
-                }))
-                // Esc in the editor: an open find bar is closed before the editor clears its selection;
-                // when there is nothing to clear (the editor passes Esc on), project search is closed.
-                .capture_action(cx.listener(|this, _: &editor::Cancel, window, cx| {
-                    if this.find_bar.read(cx).is_open() {
-                        this.find_bar.update(cx, |bar, cx| bar.close(window, cx));
-                        cx.stop_propagation();
-                    }
-                }))
-                .on_action(cx.listener(|this, _: &editor::Cancel, _, cx| {
-                    if this.project_search.read(cx).is_open() {
-                        this.project_search
-                            .update(cx, |search, cx| search.close(cx));
-                    }
-                }))
-                .on_action(cx.listener(|this, _: &editor::Save, _, cx| {
-                    if let Some(editor) = this.active_editor() {
-                        editor.update(cx, |editor, cx| editor.save(cx).detach());
-                    }
-                }))
-                .on_action(cx.listener(Self::close_active_tab))
-                .on_action(cx.listener(Self::close_window))
-                .on_action(cx.listener(|this, _: &NextTab, window, cx| this.cycle(1, window, cx)))
-                .on_action(cx.listener(|this, _: &PrevTab, window, cx| this.cycle(-1, window, cx)))
-                .on_action(cx.listener(|this, action: &ActivateTab, window, cx| {
-                    this.activate(action.0, window, cx)
-                }))
-                .on_action(cx.listener(|this, _: &LastTab, window, cx| {
-                    this.activate(this.tabs.len().saturating_sub(1), window, cx)
-                }))
-                .on_action(
-                    cx.listener(|this, _: &command_palette::Toggle, window, cx| {
-                        command_palette::toggle(this, window, cx)
-                    }),
-                )
-                .on_action(cx.listener(|this, _: &file_finder::Toggle, window, cx| {
-                    file_finder::toggle(this, window, cx)
-                }))
-                .on_action(cx.listener(|this, _: &go_to_line::Toggle, window, cx| {
-                    go_to_line::toggle(this, window, cx)
-                }))
-                .on_action(cx.listener(|this, _: &find_bar::Deploy, window, cx| {
-                    this.deploy_find(false, window, cx)
-                }))
-                .on_action(
-                    cx.listener(|this, _: &find_bar::DeployReplace, window, cx| {
-                        this.deploy_find(true, window, cx)
-                    }),
-                )
-                .on_action(cx.listener(|this, _: &find_bar::FindNext, window, cx| {
-                    this.find_bar
-                        .update(cx, |bar, cx| bar.select_next(false, window, cx))
-                }))
-                .on_action(cx.listener(|this, _: &find_bar::FindPrevious, window, cx| {
-                    this.find_bar
-                        .update(cx, |bar, cx| bar.select_next(true, window, cx))
-                }))
-                .on_action(cx.listener(|this, _: &file_tree::ToggleOpen, window, cx| {
-                    this.toggle_tree(window, cx)
-                }))
-                .on_action(
-                    cx.listener(|this, _: &crate::git::ToggleGitWindow, window, cx| {
-                        this.toggle_git_window(window, cx)
-                    }),
-                )
-                .on_action(
-                    cx.listener(|this, action: &crate::git::ShowCommitInLog, window, cx| {
-                        this.show_commit_in_log(action.repo, &action.oid, window, cx)
-                    }),
-                )
-                .on_action(
-                    cx.listener(|this, action: &crate::git::ShowHistory, window, cx| {
-                        this.show_history(&action.path, action.lines, window, cx)
-                    }),
-                )
-                .on_action(cx.listener(|this, _: &git_window::HideWindow, window, cx| {
-                    this.hide_git_window(window, cx)
-                }))
-                .on_action(
-                    cx.listener(|this, _: &terminal_panel::TogglePanel, window, cx| {
-                        this.toggle_terminal(window, cx)
-                    }),
-                )
-                .on_action(
-                    cx.listener(|this, _: &crate::launchpad::ToggleTerminal, window, cx| {
-                        this.toggle_launchpad_terminal(window, cx)
-                    }),
-                )
-                .on_action(
-                    cx.listener(|this, _: &terminal_panel::NewTerminal, window, cx| {
-                        this.new_terminal(window, cx)
-                    }),
-                )
-                // ⇧Esc hides the panel only from one of its terminals.
-                .on_action(
-                    cx.listener(|this, _: &terminal_panel::HidePanel, window, cx| {
-                        if this.terminal_panel.read(cx).contains_focus(window, cx) {
-                            this.hide_terminal(window, cx)
-                        }
-                    }),
-                )
-                .on_action(
-                    cx.listener(|this, _: &notifications_panel::Toggle, window, cx| {
-                        this.toggle_notifications(window, cx)
-                    }),
-                )
-                .on_action(
-                    cx.listener(|this, action: &plugins::ToggleToolWindow, window, cx| {
-                        let key = this
-                            .plugins
-                            .read(cx)
-                            .tool_windows()
-                            .iter()
-                            .find(|tool| tool.plugin == action.plugin && tool.id == action.window)
-                            .map(|tool| tool.key);
-                        if let Some(key) = key {
-                            this.toggle_plugin_tool(key, true, window, cx)
-                        }
-                    }),
-                )
-                .on_action(cx.listener(|this, _: &file_tree::ToggleFocus, window, cx| {
-                    this.toggle_tree_focus(window, cx)
-                }))
-                .on_action(
-                    cx.listener(|this, _: &crate::launchpad::ToggleCommit, window, cx| {
-                        this.toggle_launchpad_commit(window, cx)
-                    }),
-                )
-                .on_action(cx.listener(|this, _: &project_search::Toggle, window, cx| {
-                    // Project search and other overlay windows are never open at the same time; behind
-                    // a dialog, it doesn't open.
-                    if this.dialog_open() {
-                        return;
-                    }
-                    this.dismiss_modal(window, cx);
-                    let seed = this
-                        .active_editor()
-                        .and_then(|editor| editor.read(cx).search_seed());
-                    this.project_search
-                        .update(cx, |search, cx| search.toggle(seed, window, cx))
-                }));
-        // An SVG's text in front: its picture is a command away (Text | Preview's Preview).
-        let svg_text = self
-            .active_editor()
-            .and_then(|editor| editor.read(cx).document.path().map(Path::to_path_buf))
-            .filter(|path| image_view::is_svg(path));
-        let root = root.when_some(svg_text, |root, path| {
-            root.on_action(
-                cx.listener(move |this, _: &image_view::ShowPreview, window, cx| {
-                    this.open_image(ImageSource::File(path.clone()), true, window, cx)
-                }),
-            )
-        });
-        #[cfg(feature = "scenario")]
-        let root = root.on_action(cx.listener(
-            |this, _: &image_view::scenario::PreviewScenarioImage, window, cx| {
-                let Some(path) = std::env::var_os("FLUX_SCENARIO_PREVIEW_IMAGE") else {
-                    return;
-                };
-                let Ok(data) = fs::read(&path) else {
-                    return;
-                };
-                let source = ImageSource::Bytes {
-                    name: "image-1.png".to_string(),
-                    media_type: "image/png".to_string(),
-                    data: data.into(),
-                };
-                this.open_image(source, true, window, cx)
-            },
-        ));
-        #[cfg(feature = "scenario")]
-        let root = root.on_action(cx.listener(
-            |this, _: &crate::image_popup::scenario::PreviewScenarioImages, window, cx| {
-                if let Some((pictures, index)) = crate::image_popup::scenario::pictures() {
-                    crate::image_popup::open(this, pictures, index, window, cx)
-                }
-            },
-        ));
-        #[cfg(feature = "scenario")]
-        let root = root.on_action(cx.listener(
-            |this, _: &notifications_panel::demo::FillDemo, _, cx| {
-                this.notification_center
-                    .update(cx, notifications_panel::demo::fill)
-            },
-        ));
+        let root = div()
+            .key_context("Workspace")
+            .track_focus(&self.focus_handle)
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(ui.frame)
+            .text_color(ui.foreground)
+            .font_family(theme::UI_FONT)
+            .text_size(px(theme::TEXT_MD));
+        let root = self.register_actions(root, claude_chat, cx);
         // The window frame: the title bar, the launchpad and the islands (the tree on the left; on
         // the right, the tabs, the find bar, and the text, a terminal tab, or the start screen; under
         // them, the terminal panel), the status bar. On top: project search and overlay windows.
         if self.tab_drop.is_some() && !cx.has_active_drag() {
             self.tab_drop = None;
         }
-        // The look of the window (part 10.4): Islands with gaps on the glass, or Flat panels edge
-        // to edge, divided by lines.
-        let style = ui::style(cx);
-        let flat = style == crate::settings::UiStyle::Flat;
-        let gap = ui::island_gap(style);
-        let line = ui.island_border;
-        // The island clips what doesn't fit (the start screen above an open terminal panel);
-        // popups are deferred and escape it.
-        let main = ui::island(ui, style)
-            .flex_1()
-            .min_h_0()
-            .overflow_hidden()
-            .flex()
-            .flex_col();
-        // A terminal tab dragged from the panel can be dropped anywhere in the editor area; on the
-        // tab strip, it lands where the marker shows.
-        let drop_terminal = cx.listener(|this, dragged: &DraggedTerminal, window, cx| {
-            // A tab of the editor area dropped back onto it stays where it is.
-            if this.index_of_terminal(&dragged.group).is_none() {
-                this.move_terminal_to_editor(dragged.group.clone(), None, window, cx)
-            }
-        });
-        let drop_log = cx.listener(|this, dragged: &DraggedLogTab, window, cx| {
-            if this.index_of_log(&dragged.view).is_none() {
-                this.move_log_to_editor(dragged.view.clone(), None, window, cx)
-            }
-        });
-        let body = move |content: AnyElement| {
-            div()
-                .flex_1()
-                .min_h_0()
-                .on_drop(drop_terminal)
-                .on_drop(drop_log)
-                .child(content)
-        };
-        let main = match self.active_item() {
-            Some(item) => {
-                // The first tab in place of the start screen: the editor area fades in.
-                if std::mem::take(&mut self.start_drawn) && crate::motion::enabled() {
-                    self.fade_in = Some(Instant::now());
-                }
-                let fade = self
-                    .fade_in
-                    .map(|since| crate::motion::animate(since, crate::motion::FADE, window))
-                    .filter(|fade| *fade < 1.);
-                if fade.is_none() {
-                    self.fade_in = None;
-                }
-                self.retry_tab_scroll(window, cx);
-                let content = match &item {
-                    // Fading in, drawn anew each frame: a cached view keeps the opacity it was
-                    // painted with.
-                    TabItem::Editor(editor) if fade.is_some() => editor.clone().into_any_element(),
-                    // A cached view: drawn again only when notified, so that a frame for something
-                    // else (a working session's pulse, streamed text) doesn't lay the editor out
-                    // again (2026-10-16: ~18 % of such a frame).
-                    TabItem::Editor(editor) => AnyView::from(editor.clone())
-                        .cached(StyleRefinement::default().size_full())
-                        .into_any_element(),
-                    TabItem::Terminal(group) => group.clone().into_any_element(),
-                    TabItem::Diff(view) => view.clone().into_any_element(),
-                    TabItem::Merge(view) => view.clone().into_any_element(),
-                    TabItem::Log(view) => view.clone().into_any_element(),
-                    TabItem::Claude(chat) => chat.clone().into_any_element(),
-                    TabItem::Image(view) => view.clone().into_any_element(),
-                    TabItem::Plugin(_, view) => view.clone().into_any_element(),
-                };
-                // A file Flux has no language for, while the catalog has one: the banner of a
-                // plugin to install, as JetBrains IDEs suggest one (stage 8.3).
-                let suggestion = item.editor().cloned().and_then(|editor| {
-                    crate::plugin_suggestions::banner(self, &editor, window, cx)
-                });
-                let svg_bar = item.editor().and_then(|editor| self.svg_bar(editor, cx));
-                let area = div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .when_some(fade, |area, fade| area.opacity(fade));
-                let area = area
-                    .child(self.render_tab_bar(window, cx))
-                    .children(suggestion)
-                    .children(svg_bar)
-                    // The find bar slides away after it closed, taking no input.
-                    .when(
-                        item.editor().is_some() && self.find_bar.read(cx).is_shown(),
-                        |main| match self.find_bar.read(cx).is_open() {
-                            true => main.child(self.find_bar.clone()),
-                            false => main.child(crate::motion::inert(self.find_bar.clone())),
-                        },
-                    )
-                    .child(body(
-                        div()
-                            .size_full()
-                            .pt_1p5()
-                            .pb_2()
-                            // Only a terminal of the editor area can move to the panel: the command
-                            // is offered there.
-                            .when(item.log().is_some(), |area| {
-                                area.on_action(cx.listener(
-                                    |this, _: &git_window::MoveToPanel, window, cx| {
-                                        if let Some(view) =
-                                            this.active_item().and_then(|item| item.log().cloned())
-                                        {
-                                            this.move_log_to_panel(view, None, window, cx)
-                                        }
-                                    },
-                                ))
-                            })
-                            .when(item.terminal().is_some(), |area| {
-                                area.on_action(cx.listener(
-                                    |this, _: &terminal_panel::MoveToPanel, window, cx| {
-                                        this.move_to_panel(window, cx)
-                                    },
-                                ))
-                            })
-                            .child(content)
-                            .into_any_element(),
-                    ));
-                main.child(area)
-            }
-            None => main.child(body(self.render_start(window, cx).into_any_element())),
-        };
+        // The look of the window (part 10.4), as `IslandLook` has it.
+        let look = IslandLook::new(ui, cx);
+        let IslandLook {
+            flat, gap, line, ..
+        } = look;
+        let main = self.render_main_island(look, window, cx);
         // The islands of tool windows glide open and closed (`IslandGlide`, `island_slot`); their
         // sizes across the window are their tools' and their borders.
-        let border = if flat { 1. } else { 2. };
-        // The left island: the tree, the commit window, the console, or a plugin's tool window.
-        let left_tool = self.left_tool();
-        self.left_resizing &= cx.has_active_drag();
-        let tree = self.left_glide.frame(left_tool, window).and_then(|frame| {
-            let animating = frame.open < 1. || frame.replaced.is_some();
-            let tool = self.render_left_tool(frame.tool, !animating, cx)?;
-            let tool = if matches!(frame.tool, LeftTool::Console | LeftTool::Plugin(_)) {
-                let center = ui::resize_handle_center(style);
-                div()
-                    .relative()
-                    .flex_none()
-                    .w(px(self.left_width.get()))
-                    .h_full()
-                    .on_drag_move(cx.listener(
-                        move |this, event: &DragMoveEvent<ui::DraggedLeftIslandEdge>, _, cx| {
-                            let width = f32::from(event.event.position.x - event.bounds.left());
-                            this.left_width.set(width - center);
-                            this.left_resizing = true;
-                            cx.notify();
-                        },
-                    ))
-                    .child(tool)
-                    .child(ui::left_island_resize_handle(
-                        "left-tool-resize",
-                        self.left_resizing,
-                        center,
-                        ui,
-                    ))
-                    .into_any_element()
-            } else {
-                tool
-            };
-            let replaced = frame.replaced.and_then(|(old, progress)| {
-                Some((self.render_left_tool(old, false, cx)?, progress))
-            });
-            let island = ui::island(ui, style)
-                .flex_none()
-                .h_full()
-                .when(flat, |tree| tree.border_r_1().border_color(line));
-            let full = self.left_width.get() + border;
-            let slot = island_slot(Side::Left, frame.open, full, gap, island, tool, replaced);
-            Some(if frame.leaving {
-                crate::motion::inert(slot).into_any_element()
-            } else {
-                slot
-            })
-        });
-        // The editor island and, under it, the terminal panel or the Git window; the tree stays
-        // full height. A panel terminal can move to the editor area: the command is offered inside
-        // the panel.
-        let bottom_tool = self.bottom_tool();
-        let bottom = self
-            .bottom_glide
-            .frame(bottom_tool, window)
-            .and_then(|frame| {
-                let max =
-                    f32::from(window.viewport_size().height) * ui::BottomIslandHeight::MAX_SHARE;
-                let height = self.bottom_height.get_within(max);
-                let animating = frame.open < 1. || frame.replaced.is_some();
-                let tool = self.render_bottom_tool(frame.tool, (!animating).then_some(height))?;
-                let replaced = frame.replaced.and_then(|(old, progress)| {
-                    Some((self.render_bottom_tool(old, None)?, progress))
-                });
-                let island = ui::island(ui, style)
-                    .flex_none()
-                    .when(flat, |island| island.border_t_1().border_color(line))
-                    .on_action(
-                        cx.listener(|this, _: &git_window::MoveToEditor, window, cx| {
-                            this.move_log_tab_to_editor(window, cx)
-                        }),
-                    )
-                    .on_action(cx.listener(
-                        |this, _: &terminal_panel::MoveToEditor, window, cx| {
-                            this.move_to_editor(window, cx)
-                        },
-                    ));
-                let full = height + border;
-                let slot = island_slot(Side::Bottom, frame.open, full, gap, island, tool, replaced);
-                Some(if frame.leaving {
-                    crate::motion::inert(slot).into_any_element()
-                } else {
-                    slot
-                })
-            });
+        let tree = self.render_left_island(look, window, cx);
+        let bottom = self.render_bottom_island(look, window, cx);
         let main = div()
             .flex_1()
             .min_w_0()
@@ -1496,137 +1048,13 @@ impl Render for Workspace {
             .gap(px(gap))
             .child(main)
             .children(bottom);
-        // The island on the right: a tool window (Notifications, a plugin's), full height like the
-        // tree.
-        let right = self
-            .right_glide
-            .frame(self.right_tool, window)
-            .map(|frame| {
-                let animating = frame.open < 1. || frame.replaced.is_some();
-                let tool = self.render_right_tool(frame.tool, !animating, cx);
-                let replaced = frame
-                    .replaced
-                    .map(|(old, progress)| (self.render_right_tool(old, false, cx), progress));
-                let island = ui::island(ui, style)
-                    .flex_none()
-                    .h_full()
-                    .when(flat, |island| island.border_l_1().border_color(line))
-                    .on_action(
-                        cx.listener(|this, _: &notifications_panel::Hide, window, cx| {
-                            this.hide_right(window, cx)
-                        }),
-                    )
-                    .on_action(cx.listener(
-                        |this, _: &notifications_panel::FocusEditor, window, cx| {
-                            this.focus_active(window, cx)
-                        },
-                    ))
-                    .on_action(cx.listener(
-                        |this, _: &notifications_panel::OpenSettings, window, cx| {
-                            crate::settings_view::open(
-                                this,
-                                crate::settings_view::Section::Notifications,
-                                window,
-                                cx,
-                            )
-                        },
-                    ));
-                let full = self.right_width.get() + border;
-                let slot = island_slot(Side::Right, frame.open, full, gap, island, tool, replaced);
-                if frame.leaving {
-                    crate::motion::inert(slot).into_any_element()
-                } else {
-                    slot
-                }
-            });
+        let right = self.render_right_island(look, window, cx);
         // The cards in the corner, unless the journal is in sight (then they go there).
         let cards = (!self.journal_open)
             .then(|| notifications::overlay(self.notification_center.read(cx).cards(), cx))
             .flatten();
-        // The journal over everything on the right; a click beside it hides it.
-        let journal = self.journal_open.then(|| {
-            div()
-                .id("journal-backdrop")
-                .absolute()
-                .inset_0()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| this.close_journal(window, cx)),
-                )
-                .child(
-                    ui::island(ui, style)
-                        .id("journal")
-                        .absolute()
-                        .top(px(ui::TITLE_BAR_HEIGHT + gap))
-                        .right(px(gap))
-                        .bottom(px(ui::STATUS_BAR_HEIGHT + gap))
-                        .w(px(self.right_width.get()))
-                        .shadow_lg()
-                        .overflow_hidden()
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_action(cx.listener(
-                            |this, _: &notifications_panel::Hide, window, cx| {
-                                this.close_journal(window, cx)
-                            },
-                        ))
-                        .on_action(cx.listener(
-                            |this, _: &notifications_panel::FocusEditor, window, cx| {
-                                this.focus_active(window, cx)
-                            },
-                        ))
-                        .on_action(cx.listener(
-                            |this, _: &notifications_panel::OpenSettings, window, cx| {
-                                crate::settings_view::open(
-                                    this,
-                                    crate::settings_view::Section::Notifications,
-                                    window,
-                                    cx,
-                                )
-                            },
-                        ))
-                        .child(self.notifications_panel.clone()),
-                )
-        });
-        let flows_visibility = self.flows_visibility();
-        let switching_flows = self
-            .flows_transition
-            .is_some_and(|(since, _)| crate::motion::running(since, crate::motion::FADE));
-        if switching_flows {
-            window.request_animation_frame();
-        } else {
-            self.flows_transition = None;
-        }
-        let workspace_islands = (!self.flows_open || switching_flows).then(|| {
-            let layer = div()
-                .absolute()
-                .inset_0()
-                .flex()
-                .gap(px(gap))
-                .opacity(1. - flows_visibility)
-                .children(tree)
-                .child(main)
-                .children(right);
-            if self.flows_open {
-                crate::motion::inert(layer).into_any_element()
-            } else {
-                layer.into_any_element()
-            }
-        });
-        let flows_island = (self.flows_open || switching_flows).then(|| {
-            let layer = ui::island(ui, style)
-                .absolute()
-                .inset_0()
-                .overflow_hidden()
-                .children(self.flows_view.clone());
-            let layer = crate::motion::Appear::fade()
-                .scale(0.985)
-                .style(layer, flows_visibility);
-            if self.flows_open {
-                layer.into_any_element()
-            } else {
-                crate::motion::inert(layer).into_any_element()
-            }
-        });
+        let journal = self.render_journal(look, cx);
+        let (workspace_islands, flows_island) = self.render_layers(tree, main, right, look, window);
         // On the left, the launchpad (the tool strip) on the frame, followed by the islands. Flat:
         // no glow, and lines under the title bar and over the status bar.
         root.when(!flat, |root| root.child(ui::frame_glow(ui)))
@@ -1652,31 +1080,7 @@ impl Render for Workspace {
                             .children(flows_island),
                     ),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .child(div().flex_1().min_w_0().child(self.render_status_bar(cx)))
-                    // The plugins' items stay whatever the tab (part 10.3): the active task, the
-                    // next meeting.
-                    .children(plugins::status_bar_items(self, cx))
-                    // They fade in as they come (`crate::motion`).
-                    .children(self.render_claude_status(cx).map(|status| {
-                        crate::motion::Appear::fade()
-                            .apply("claude-status", div().flex_none().child(status))
-                    }))
-                    // A voice message playing anywhere in Flux (FluxGram part 4): who, ⏸.
-                    .children(crate::now_playing::status_item(cx))
-                    // Flux's memory, when Settings → Memory turns it on (release 0.9.0).
-                    .children(crate::memory_status::status_item(cx))
-                    // An update of Flux on its way (part 10.8): the download, a restart to finish.
-                    .children(crate::updates::status_item(cx).map(|update| {
-                        crate::motion::Appear::fade()
-                            .apply("update-status", div().flex_none().child(update))
-                    }))
-                    .child(self.render_bell(window, cx)),
-            )
+            .child(self.render_status_row(window, cx))
             .children(cards)
             .children(journal)
             .children(self.render_project_search(cx))
@@ -1831,7 +1235,69 @@ impl Workspace {
         let limits = claude::limits_for(&agent_id, cx)
             .filter(|_| show_limits)
             .cloned();
-        let (state_label, context_pct) = if let Some(session) = &focus_session {
+        let (state_label, context_pct) =
+            Self::claude_status_state(focus_session.as_ref(), store, cx);
+        if focus_session.is_none() && state_label.is_none() && limits.is_none() {
+            return None;
+        }
+        let target = focus_session.as_ref().map(|s| s.entity_id()).or_else(|| {
+            store
+                .sessions()
+                .iter()
+                .find(|session| {
+                    session.read(cx).model().status == flux_agent::Status::WaitingForUser
+                })
+                .or_else(|| {
+                    store
+                        .sessions()
+                        .iter()
+                        .find(|session| session.read(cx).model().is_working())
+                })
+                .map(|session| session.entity_id())
+        });
+        let mut tooltip = desc.full_name.clone();
+        if let Some(label) = state_label {
+            tooltip.push_str(" — ");
+            tooltip.push_str(label);
+        }
+        if let Some(pct) = context_pct {
+            tooltip.push('\n');
+            tooltip.push_str(&trf("Context {0}%", &[&pct]));
+        }
+        let windows = Self::claude_limit_windows(limits.as_ref(), ui, &mut tooltip);
+        Some(
+            div().flex_none().pr_1().child(
+                div()
+                    .id("status-claude")
+                    .h(px(20.))
+                    .px_1p5()
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .rounded(px(RADIUS_SM))
+                    .cursor_pointer()
+                    .text_size(px(theme::TEXT_SM))
+                    .hover(move |style| style.bg(ui.hover))
+                    .tooltip(ui::tooltip(tooltip, None))
+                    .on_click(move |_, window, cx| match target {
+                        Some(id) => window.dispatch_action(Box::new(claude::ShowSession(id)), cx),
+                        None => window.dispatch_action(Box::new(claude::ToggleClaude), cx),
+                    })
+                    .child(crate::icons::agent_brand_icon(&desc, 13., ui))
+                    .child(div().text_color(ui.foreground).child(desc.name))
+                    .children(windows),
+            ),
+        )
+    }
+
+    /// What the status bar's agent item says of its session: the state ("Working…", "Waiting for
+    /// you", "Done") and how full its context is; without a session, the state of all of them.
+    fn claude_status_state(
+        focus_session: Option<&Entity<crate::claude_session::ClaudeSession>>,
+        store: &ClaudeStore,
+        cx: &App,
+    ) -> (Option<&'static str>, Option<u32>) {
+        if let Some(session) = focus_session {
             let s = session.read(cx);
             let model = s.model();
             let st = match model.status {
@@ -1854,42 +1320,24 @@ impl Workspace {
                 _ => None,
             };
             (st, None)
-        };
-        if focus_session.is_none() && state_label.is_none() && limits.is_none() {
-            return None;
         }
-        let target = focus_session.as_ref().map(|s| s.entity_id()).or_else(|| {
-            store
-                .sessions()
-                .iter()
-                .find(|session| {
-                    session.read(cx).model().status == flux_agent::Status::WaitingForUser
-                })
-                .or_else(|| {
-                    store
-                        .sessions()
-                        .iter()
-                        .find(|session| session.read(cx).model().is_working())
-                })
-                .map(|session| session.entity_id())
-        });
+    }
+
+    /// The subscription limits of the status bar's agent item, inline: "· 5h 12%" in the color of
+    /// its level; each one also goes to the `tooltip`.
+    fn claude_limit_windows(
+        limits: Option<&flux_agent::RateLimits>,
+        ui: UiColors,
+        tooltip: &mut String,
+    ) -> Vec<AnyElement> {
         let now = std::time::SystemTime::now();
         let level_color = |utilization: f32| match claude::limit_level(utilization) {
             claude::LimitLevel::Normal => ui.text_muted,
             claude::LimitLevel::Warning => ui.warning,
             claude::LimitLevel::Critical => ui.error,
         };
-        let mut tooltip = desc.full_name.clone();
-        if let Some(label) = state_label {
-            tooltip.push_str(" — ");
-            tooltip.push_str(label);
-        }
-        if let Some(pct) = context_pct {
-            tooltip.push('\n');
-            tooltip.push_str(&trf("Context {0}%", &[&pct]));
-        }
         let mut windows: Vec<AnyElement> = Vec::new();
-        if let Some(limits) = &limits {
+        if let Some(limits) = limits {
             for (short, long, window) in [
                 (tr("5h"), tr("5-hour limit"), limits.five_hour),
                 (tr("7d"), tr("Weekly limit"), limits.seven_day),
@@ -1931,29 +1379,7 @@ impl Workspace {
                 );
             }
         }
-        Some(
-            div().flex_none().pr_1().child(
-                div()
-                    .id("status-claude")
-                    .h(px(20.))
-                    .px_1p5()
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .rounded(px(RADIUS_SM))
-                    .cursor_pointer()
-                    .text_size(px(theme::TEXT_SM))
-                    .hover(move |style| style.bg(ui.hover))
-                    .tooltip(ui::tooltip(tooltip, None))
-                    .on_click(move |_, window, cx| match target {
-                        Some(id) => window.dispatch_action(Box::new(claude::ShowSession(id)), cx),
-                        None => window.dispatch_action(Box::new(claude::ToggleClaude), cx),
-                    })
-                    .child(crate::icons::agent_brand_icon(&desc, 13., ui))
-                    .child(div().text_color(ui.foreground).child(desc.name))
-                    .children(windows),
-            ),
-        )
+        windows
     }
 }
 

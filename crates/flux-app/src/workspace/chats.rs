@@ -1,12 +1,14 @@
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
-use gpui::{App, Context, Entity, EntityId, SharedString, WeakEntity, Window, prelude::*};
+use gpui::{
+    App, Context, Entity, EntityId, SharedString, Subscription, WeakEntity, Window, prelude::*,
+};
 
 use super::{Tab, TabItem, Workspace};
 use crate::claude::{self, ClaudeStore, ClaudeStoreEvent};
 use crate::claude_chat::{ClaudeChat, ClaudeChatEvent};
-use crate::claude_console::SessionRef;
+use crate::claude_console::{ClaudeConsole, SessionRef};
 use crate::claude_session::ClaudeSession;
 use crate::dialog::Dialog;
 use crate::i18n::{tr, trf};
@@ -843,5 +845,19 @@ impl Workspace {
                 }
             }
         }
+    }
+
+    /// The sessions of the window and the console.
+    pub(super) fn claude_subscriptions(
+        claude: &Entity<ClaudeStore>,
+        claude_console: &Entity<ClaudeConsole>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Subscription> {
+        vec![
+            cx.observe(claude_console, |_, _, cx| cx.notify()),
+            cx.subscribe_in(claude, window, Self::on_claude_event),
+            cx.subscribe_in(claude_console, window, Self::on_claude_console_event),
+        ]
     }
 }

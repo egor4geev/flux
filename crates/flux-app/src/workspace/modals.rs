@@ -5,8 +5,10 @@ use gpui::{
 };
 
 use super::Workspace;
+use crate::find_bar::FindBar;
 use crate::motion::TransitionExt;
 use crate::plugins;
+use crate::project_search::{ProjectSearch, ProjectSearchEvent};
 use crate::theme::UiColors;
 use crate::ui::{self, GAP, STATUS_BAR_HEIGHT, TITLE_BAR_HEIGHT};
 
@@ -505,5 +507,31 @@ impl Workspace {
         if inside || window.focused(cx).is_none() {
             self.focus_active(window, cx);
         }
+    }
+
+    /// The find bar and project search redraw the window; a search result opens its file.
+    pub(super) fn search_subscriptions(
+        find_bar: &Entity<FindBar>,
+        project_search: &Entity<ProjectSearch>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Subscription> {
+        vec![
+            cx.observe(find_bar, |_, _, cx| cx.notify()),
+            cx.observe(project_search, |_, _, cx| cx.notify()),
+            cx.subscribe_in(
+                project_search,
+                window,
+                |this, _, event, window, cx| match event {
+                    ProjectSearchEvent::Open { location, focus } => {
+                        this.open_location(location.clone(), *focus, window, cx)
+                    }
+                    ProjectSearchEvent::OpenFile(path) => {
+                        this.open_file(path.clone(), true, window, cx)
+                    }
+                    ProjectSearchEvent::FocusEditor => this.focus_active(window, cx),
+                },
+            ),
+        ]
     }
 }

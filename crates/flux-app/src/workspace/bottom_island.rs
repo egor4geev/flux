@@ -572,4 +572,16 @@ impl Workspace {
             Err(err) => self.show_message(trf("Couldn't start the shell: {0}", &[&err]).into(), cx),
         }
     }
+
+    /// The terminal panel redraws the window and reports its events.
+    pub(super) fn terminal_subscriptions(
+        terminal_panel: &Entity<TerminalPanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Subscription> {
+        vec![
+            cx.observe(terminal_panel, |_, _, cx| cx.notify()),
+            cx.subscribe_in(terminal_panel, window, Self::on_terminal_panel_event),
+        ]
+    }
 }

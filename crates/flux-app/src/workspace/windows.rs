@@ -2,9 +2,9 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use gpui::{
-    App, AppContext, AsyncApp, Bounds, Context, Global, Pixels, TitlebarOptions, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowId, WindowOptions, point, px,
-    size,
+    App, AppContext, AsyncApp, Bounds, Context, Global, Pixels, Subscription, TitlebarOptions,
+    Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowId, WindowOptions, point,
+    px, size,
 };
 
 use super::{Processes, Quit, Source, Workspace, tilde};
@@ -613,4 +613,38 @@ pub(super) fn save_windows(cx: &mut App) {
             .ok();
     }
     remember_open_projects(None, cx);
+}
+
+impl Workspace {
+    /// The window's own events: macOS's appearance, activation (files changed meanwhile; the state
+    /// saved on leaving), the frame (saved with the state).
+    pub(super) fn window_subscriptions(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Subscription> {
+        vec![
+            cx.observe_window_appearance(window, |_, _, cx| {
+                crate::theme::system_appearance_changed(cx)
+            }),
+            // Files may have changed while the window was inactive (git in a terminal, another
+            // editor): the watcher reports them, and a refresh on return makes sure.
+            cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() {
+                    // Another Flux that quit may have given ⌘Esc back to macOS.
+                    crate::system_shortcuts::claim();
+                    this.git.update(cx, |git, cx| git.refresh(cx));
+                    this.sync_documents(None, cx);
+                    // The window in front is the one to come back in front after a restart.
+                    cx.defer(|cx| remember_open_projects(None, cx));
+                } else {
+                    // The carets and the scroll aren't watched: leaving the window saves them.
+                    this.save_state(cx);
+                }
+            }),
+            cx.observe_window_bounds(window, |this, window, cx| {
+                this.window_bounds = Some(window.window_bounds());
+                this.schedule_state_save(cx);
+            }),
+        ]
+    }
 }

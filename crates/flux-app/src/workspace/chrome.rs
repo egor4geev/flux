@@ -1,18 +1,16 @@
 use std::path::Path;
 use std::time::Duration;
 
-use gpui::{App, Context, Entity, SharedString, Window, div, point, prelude::*, px};
+use gpui::{App, Context, Div, Entity, SharedString, Window, div, point, prelude::*, px};
 
 use super::{TabItem, Workspace, document_name, status_text, tilde};
 use crate::context_menu::ContextMenu;
 use crate::i18n::{tr, trf, trn};
 use crate::icons::{IconName, file_icon, icon};
-use crate::notifications;
-use crate::notifications_panel;
 use crate::terminal_group::TerminalGroup;
 use crate::theme::{self, Theme, UiColors};
-use crate::title_bar;
 use crate::ui::{self, GAP, RADIUS_SM, STATUS_BAR_HEIGHT, TITLE_BAR_HEIGHT};
+use crate::{notifications, notifications_panel, plugins, title_bar};
 
 /// The bell when its unread count grows: the count bumps (`crate::badge`); the icon swings this
 /// many times this far to the sides, dying down.
@@ -376,5 +374,33 @@ impl Workspace {
             Some(relative) => relative.display().to_string(),
             None => tilde(path),
         }
+    }
+
+    /// The bottom of the window: the status bar, then the plugins' items, Claude, what plays, the
+    /// memory, an update and the bell.
+    pub(super) fn render_status_row(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .child(div().flex_1().min_w_0().child(self.render_status_bar(cx)))
+            // The plugins' items stay whatever the tab (part 10.3): the active task, the
+            // next meeting.
+            .children(plugins::status_bar_items(self, cx))
+            // They fade in as they come (`crate::motion`).
+            .children(self.render_claude_status(cx).map(|status| {
+                crate::motion::Appear::fade()
+                    .apply("claude-status", div().flex_none().child(status))
+            }))
+            // A voice message playing anywhere in Flux (FluxGram part 4): who, ⏸.
+            .children(crate::now_playing::status_item(cx))
+            // Flux's memory, when Settings → Memory turns it on (release 0.9.0).
+            .children(crate::memory_status::status_item(cx))
+            // An update of Flux on its way (part 10.8): the download, a restart to finish.
+            .children(crate::updates::status_item(cx).map(|update| {
+                crate::motion::Appear::fade()
+                    .apply("update-status", div().flex_none().child(update))
+            }))
+            .child(self.render_bell(window, cx))
     }
 }
