@@ -3,21 +3,11 @@
 //! The client keeps each document's last `resultId`: with it the server may answer "unchanged".
 
 use lsp_types::{
-    Diagnostic, DiagnosticServerCapabilities, DocumentDiagnosticReport,
-    DocumentDiagnosticReportKind, DocumentDiagnosticReportResult, ServerCapabilities, Uri,
+    DiagnosticServerCapabilities, DocumentDiagnosticReport, DocumentDiagnosticReportKind,
+    DocumentDiagnosticReportResult, ServerCapabilities, Uri,
 };
 
-/// What a server said about one file's problems.
-#[derive(Debug, Clone, PartialEq)]
-pub enum PulledReport {
-    /// All of them; `result_id` — what to name next time.
-    Full {
-        result_id: Option<String>,
-        items: Vec<Diagnostic>,
-    },
-    /// The same as for the `previousResultId` sent.
-    Unchanged { result_id: String },
-}
+pub use crate::api::PulledReport;
 
 /// An answer to `textDocument/diagnostic`: the document's report, if any (a partial result has
 /// none), and those of related files the server checked with it.

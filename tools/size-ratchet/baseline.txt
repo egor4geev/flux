@@ -418,10 +418,10 @@ fn	118	crates/flux-flow/tests/engine_e2e.rs	resumed_session_inherits_foreign_tai
 fn	122	crates/flux-flow/tests/engine_e2e.rs	run_queued_now_skips_soft_limits_but_not_the_country_check
 fn	115	crates/flux-flow/tests/engine_e2e.rs	telegram_approval_survives_restart_with_edit_and_zero_plaintext_on_disk
 fn	114	crates/flux-git/src/services/log/implementations/query.rs	tests::the_log_shows_every_branch_and_filters
-file	1318	crates/flux-lsp/src/client.rs
-fn	126	crates/flux-lsp/src/client.rs	client_capabilities
-file	1230	crates/flux-lsp/src/config.rs
-file	1975	crates/flux-lsp/src/install.rs
+file	1270	crates/flux-lsp/src/services/client.rs
+fn	126	crates/flux-lsp/src/services/client.rs	client_capabilities
+file	1208	crates/flux-lsp/src/services/config.rs
+file	1975	crates/flux-lsp/src/services/install.rs
 fn	151	crates/flux-lsp/tests/client.rs	lifecycle_requests_and_notifications
 fn	108	crates/flux-lsp/tests/fixtures/servers.rs	default_servers
 fn	107	crates/flux-lsp/tests/live.rs	exercise

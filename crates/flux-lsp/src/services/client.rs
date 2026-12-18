@@ -30,61 +30,22 @@ use lsp_types::request::{DocumentDiagnosticRequest, Request};
 use lsp_types::{
     ApplyWorkspaceEditParams, DidChangeWatchedFilesParams, DocumentDiagnosticParams,
     FileChangeType, FileEvent, InitializeResult, LogMessageParams, NumberOrString, ProgressParams,
-    ProgressParamsValue, PublishDiagnosticsParams, ServerCapabilities, ShowMessageParams,
-    WorkDoneProgress,
+    ProgressParamsValue, ServerCapabilities, ShowMessageParams, WorkDoneProgress,
 };
 use serde_json::{Value, json};
 
+use super::transport::{self, Stderr};
+use super::watch::{self, Watchers};
+use crate::api::{Health, ServerEvent};
 use crate::config::{self, ServerConfig};
 use crate::output::{LogSource, ServerLog};
 use crate::position::uri_from_path;
-use crate::transport::{self, Stderr};
-use crate::watch::{self, Watchers};
 
 /// How long `shutdown` waits for the server's answer, and then for the process to exit.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 const EXIT_TIMEOUT: Duration = Duration::from_secs(1);
 /// JSON-RPC: the method is not known.
 const METHOD_NOT_FOUND: i64 = -32601;
-
-/// What a server tells us without being asked.
-#[derive(Debug, Clone)]
-pub enum ServerEvent {
-    /// `initialize` answered and `initialized` sent: documents can be opened, requests made.
-    Initialized,
-    Diagnostics(PublishDiagnosticsParams),
-    /// `$/progress` (work done): `title` from begin, `message`/`percentage` from report; `done`
-    /// on end.
-    Progress {
-        token: String,
-        title: Option<String>,
-        message: Option<String>,
-        percentage: Option<u32>,
-        done: bool,
-    },
-    /// `window/showMessage` (errors and warnings worth showing).
-    Message {
-        kind: lsp_types::MessageType,
-        text: String,
-    },
-    /// The process exited or the connection broke; `reason` is for the status bar (last stderr
-    /// line or exit status). Later requests fail with [`RequestError::Exited`].
-    Exited {
-        reason: String,
-    },
-    /// `workspace/applyEdit`: the server asks to apply an edit (mostly while it runs the command of
-    /// a code action). The answer goes back through [`ApplyEdit::respond`].
-    ApplyEdit(ApplyEdit),
-    /// rust-analyzer's `experimental/serverStatus`: whether it could load the project, and whether
-    /// it is busy.
-    Status(ServerStatus),
-    /// The server registered or dropped watchers of files: [`LanguageServer::watches_files`] may
-    /// have changed.
-    WatchersChanged,
-    /// `workspace/diagnostic/refresh`: the pulled diagnostics of the open documents are stale
-    /// (the project's configuration changed) — pull them again.
-    DiagnosticsRefresh,
-}
 
 /// rust-analyzer's `experimental/serverStatus` (part 10.5).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,15 +55,6 @@ pub struct ServerStatus {
     pub quiescent: bool,
     /// Why the health isn't ok, as the server says it (Markdown, maybe several lines).
     pub message: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Health {
-    Ok,
-    /// Works with less: "Failed to discover workspace".
-    Warning,
-    /// Can't do its work: "Failed to load workspaces".
-    Error,
 }
 
 impl ServerStatus {
