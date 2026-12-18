@@ -258,8 +258,8 @@ pub struct OpenCompareDiff {
     pub repo: usize,
     /// The file (absolute) as the working tree has it.
     pub path: PathBuf,
-    pub left: crate::diff_view::DiffSide,
-    pub right: crate::diff_view::DiffSide,
+    pub left: crate::editor::diff_view::DiffSide,
+    pub right: crate::editor::diff_view::DiffSide,
 }
 
 // --- Actions of part 6.3: the log, the commit pane, operations on commits, rewriting history,
@@ -1185,7 +1185,7 @@ impl GitStore {
                 .update(cx, |editor, cx| {
                     // The path may have changed while the base was read.
                     if editor.document.path() == path.as_deref() {
-                        crate::git_gutter::set_base(editor, base, cx);
+                        crate::editor::git_gutter::set_base(editor, base, cx);
                     }
                 })
                 .ok();

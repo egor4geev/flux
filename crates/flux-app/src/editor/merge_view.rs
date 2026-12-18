@@ -41,7 +41,7 @@ use gpui::{
 };
 
 use crate::dialog::Dialog;
-use crate::diff_view::Decorations;
+use crate::editor::diff_view::Decorations;
 use crate::editor::{self, Editor, EditorEvent};
 use crate::git::{GitStore, conflicts_dialog};
 use crate::i18n::{tr, trf, trn};

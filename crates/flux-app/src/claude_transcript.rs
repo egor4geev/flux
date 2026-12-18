@@ -5421,7 +5421,7 @@ fn clock_label(at: i64, now: i64) -> String {
     } else if day + 1 == today {
         trf("Yesterday {0}", &[&clock])
     } else {
-        format!("{} {clock}", crate::blame::date(at))
+        format!("{} {clock}", crate::editor::blame::date(at))
     }
 }
 

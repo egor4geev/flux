@@ -97,7 +97,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Watch the agent", "Смотреть, что делает агент"),
     ("Show the command", "Показать команду"),
     ("Stop", "Остановить"),
-    // The proposal tab (`diff_view.rs`); who proposes — "{0} proposes changes to {1}" and
+    // The proposal tab (`editor/diff_view.rs`); who proposes — "{0} proposes changes to {1}" and
     // "Proposed by {0}" in `plugin_review.rs`.
     (
         "Edit the right side or reject changes with the arrows",

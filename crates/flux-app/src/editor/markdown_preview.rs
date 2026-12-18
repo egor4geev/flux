@@ -1468,11 +1468,11 @@ pub(crate) fn render_preview_only(
                 reveal_text(editor, window, cx)
             }),
         )
-        .on_action(
-            cx.listener(|editor, _: &crate::go_to_line::Toggle, window, cx| {
+        .on_action(cx.listener(
+            |editor, _: &crate::editor::go_to_line::Toggle, window, cx| {
                 reveal_text(editor, window, cx)
-            }),
-        );
+            },
+        ));
     let root = layout_actions(root, cx);
     let fade = arriving(editor, window)
         .filter(|(from, _)| *from == MarkdownLayout::Editor)

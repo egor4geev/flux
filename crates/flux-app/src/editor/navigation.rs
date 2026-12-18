@@ -28,11 +28,11 @@ use gpui::{
 };
 
 use crate::editor::Editor;
+use crate::editor::locations::{self, ListKind, NavTarget};
+use crate::editor::rename;
 use crate::i18n::{tr, trf};
-use crate::locations::{self, ListKind, NavTarget};
 use crate::notification_center::NotificationGroup;
 use crate::notifications::Notification;
-use crate::rename;
 use crate::theme;
 use crate::workspace::Workspace;
 
@@ -116,7 +116,7 @@ pub fn cmd_click(
         return false;
     };
     // A plugin's link (part 10.3, `TRACK-142`) goes to its plugin.
-    if let Some((_, link)) = crate::hover::plugin_link_at(editor, position) {
+    if let Some((_, link)) = crate::editor::hover::plugin_link_at(editor, position) {
         let store = editor
             .plugins
             .as_ref()
@@ -246,7 +246,7 @@ impl Request {
         let editor = workspace.active_editor()?;
         let found = {
             let state = editor.read(cx);
-            match crate::lsp::document_server(state) {
+            match crate::editor::lsp::document_server(state) {
                 Some((server, uri)) => {
                     let text = state.document.text();
                     let cursor = state.document.selection().primary().head;
@@ -533,10 +533,12 @@ fn reformat(
         return;
     };
     // Formatting may be another server's job (Python: ruff next to pyright).
-    if let Some((server, uri)) = crate::lsp::document_server_with(request.editor.read(cx), |caps| {
-        supported(&caps.document_formatting_provider)
-            || supported(&caps.document_range_formatting_provider)
-    }) {
+    if let Some((server, uri)) =
+        crate::editor::lsp::document_server_with(request.editor.read(cx), |caps| {
+            supported(&caps.document_formatting_provider)
+                || supported(&caps.document_range_formatting_provider)
+        })
+    {
         request.server = server;
         request.uri = uri;
     }
@@ -550,7 +552,7 @@ fn reformat(
         let primary = editor.document.selection().primary();
         let selection = (!primary.is_empty())
             .then(|| position::range_to_lsp(editor.document.text(), primary.from()..primary.to()));
-        (selection, crate::lsp::document_version(editor))
+        (selection, crate::editor::lsp::document_version(editor))
     };
     let can_format_range = request
         .server
@@ -581,7 +583,7 @@ fn reformat(
         this.update(cx, |this, cx| match result {
             Ok(edits) => request.editor.update(cx, |editor, cx| {
                 // The edits are for the text the request was made for.
-                if crate::lsp::document_version(editor) != version {
+                if crate::editor::lsp::document_version(editor) != version {
                     let message = tr("The file changed while reformatting — try again");
                     return editor.show_status(message.into(), cx);
                 }

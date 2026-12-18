@@ -29,7 +29,7 @@
 //! server (a language plugin was installed) are opened on it.
 //!
 //! Part 10.5: the user's settings of a server (`lsp.<server>` in `settings.json`) go over the
-//! plugin's ([`crate::lsp_settings::configs`]); when they change, a running server takes new
+//! plugin's ([`crate::editor::lsp::settings::configs`]); when they change, a running server takes new
 //! `settings` without a restart (`workspace/didChangeConfiguration`), anything else starts it
 //! again, and a server the user turned off stops.
 //!
@@ -42,9 +42,9 @@
 //!
 //! Part 10.5: a project the server couldn't load (rust-analyzer's `experimental/serverStatus`)
 //! shows in the status bar and as a notification once it settles, with Restart, Configure… and
-//! Show Log; a click on the status opens the window's servers ([`crate::lsp_status`]), where a
+//! Show Log; a click on the status opens the window's servers ([`crate::editor::lsp::status`]), where a
 //! server can also be stopped (it stays stopped until started there). Files the servers watch get
-//! the changes on disk ([`crate::lsp_watch`]).
+//! the changes on disk ([`crate::editor::lsp::watch`]).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -80,8 +80,7 @@ use gpui::{
     WeakEntity, actions, div, px,
 };
 
-use crate::diagnostics;
-use crate::editor::Editor;
+use crate::editor::{Editor, diagnostics, lsp::status};
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};
 use crate::notification_center::NotificationGroup;
@@ -105,7 +104,7 @@ actions!(
 pub enum LspEvent {
     Notify(Notification),
     /// The project problem of the server `server` (name) is over — loaded, restarted, stopped: its
-    /// notification goes ([`crate::lsp_status::is_problem_of`]).
+    /// notification goes ([`status::is_problem_of`]).
     Resolved {
         server: String,
     },
@@ -169,7 +168,7 @@ pub struct LspStore {
     /// Project root: the workspace root of every server, when there is one.
     root: Option<PathBuf>,
     /// The servers the language plugins bring ([`crate::contributions::servers`]), with the user's
-    /// settings over them ([`crate::lsp_settings::configs`]).
+    /// settings over them ([`crate::editor::lsp::settings::configs`]).
     configs: Vec<ServerConfig>,
     /// The user's settings of servers (`lsp` in `settings.json`) the configs were made with: a
     /// change of a server's tells the user what happened to it (part 10.5).
@@ -189,12 +188,12 @@ pub struct LspStore {
     /// Orders background documents by last use.
     background_clock: u64,
     /// Watchers of the files the servers registered (part 10.5).
-    watch: crate::lsp_watch::WatchState,
+    watch: crate::editor::lsp::watch::WatchState,
     /// Whether a server with an `activation` (plugin API 0.4) is wanted, by server, root and the
     /// folder of the file's nearest `package.json`; cleared when such files change on disk.
     activation: RefCell<HashMap<ActivationKey, bool>>,
     /// Where the status item was drawn and whether the servers' popup is open (part 10.5).
-    pub(crate) status_ui: crate::lsp_status::StatusUi,
+    pub(crate) status_ui: status::StatusUi,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -376,7 +375,7 @@ impl LspStore {
         ];
         Self {
             root,
-            configs: crate::lsp_settings::configs(cx),
+            configs: crate::editor::lsp::settings::configs(cx),
             user_settings: crate::settings::lsp(cx),
             missing_commands: HashSet::new(),
             servers: Vec::new(),
@@ -530,7 +529,7 @@ impl LspStore {
     /// config changed start again with it, and each document is opened on the servers that serve
     /// it now.
     fn configs_changed(&mut self, cx: &mut Context<Self>) {
-        let configs = crate::lsp_settings::configs(cx);
+        let configs = crate::editor::lsp::settings::configs(cx);
         let user_settings = crate::settings::lsp(cx);
         if configs == self.configs {
             self.user_settings = user_settings;
@@ -629,7 +628,7 @@ impl LspStore {
                 .body(reason)
                 .action(
                     tr("Configure…"),
-                    crate::lsp_settings::ConfigureServer { name },
+                    crate::editor::lsp::settings::ConfigureServer { name },
                 )
                 .group(NotificationGroup::LanguageServers);
             cx.emit(LspEvent::Notify(notification));
@@ -824,7 +823,7 @@ impl LspStore {
         self.next_server_id += 1;
         let root = key.root.clone();
         let cancel = Arc::new(AtomicBool::new(false));
-        let own_command = crate::lsp_settings::own_command(&config.name, cx);
+        let own_command = crate::editor::lsp::settings::own_command(&config.name, cx);
         let task = cx.spawn({
             let cancel = cancel.clone();
             async move |this, cx| {
@@ -1115,7 +1114,7 @@ impl LspStore {
                 server: key.name.clone(),
             });
         }
-        let notification = crate::lsp_status::problem_notification(&key, &status, last_error);
+        let notification = status::problem_notification(&key, &status, last_error);
         cx.emit(LspEvent::Notify(notification));
     }
 
@@ -1724,45 +1723,43 @@ impl LspStore {
     // --- The servers' popup (part 10.5) ---
 
     /// The window's servers for the popup, by name.
-    pub(crate) fn overview(&self) -> Vec<crate::lsp_status::ServerRow> {
-        let mut rows: Vec<crate::lsp_status::ServerRow> = self
+    pub(crate) fn overview(&self) -> Vec<status::ServerRow> {
+        let mut rows: Vec<status::ServerRow> = self
             .servers
             .iter()
             .filter(|server| server.status != Status::Unavailable)
             .map(|server| {
                 let state = match &server.status {
-                    Status::Starting => crate::lsp_status::RowState::Starting,
-                    Status::Installing(progress) => crate::lsp_status::RowState::Installing(
+                    Status::Starting => status::RowState::Starting,
+                    Status::Installing(progress) => status::RowState::Installing(
                         progress.as_ref().and_then(|progress| progress.fraction),
                     ),
                     Status::Running => match (&server.health, server.progress.first()) {
                         (Some(status), _) if status.health != Health::Ok => {
-                            crate::lsp_status::RowState::Problem(status.clone())
+                            status::RowState::Problem(status.clone())
                         }
-                        (_, Some(progress)) => crate::lsp_status::RowState::Busy {
+                        (_, Some(progress)) => status::RowState::Busy {
                             title: progress.title.clone(),
                             message: progress.message.clone(),
                             percentage: progress.percentage,
                         },
-                        _ => crate::lsp_status::RowState::Running,
+                        _ => status::RowState::Running,
                     },
-                    Status::Unavailable | Status::NotInstalled => {
-                        crate::lsp_status::RowState::NotInstalled
-                    }
+                    Status::Unavailable | Status::NotInstalled => status::RowState::NotInstalled,
                     Status::CannotInstall(reason) => {
-                        crate::lsp_status::RowState::CannotInstall(install_reason(reason))
+                        status::RowState::CannotInstall(install_reason(reason))
                     }
                     Status::InstallFailed(reason) => {
-                        crate::lsp_status::RowState::InstallFailed(install_reason(reason))
+                        status::RowState::InstallFailed(install_reason(reason))
                     }
-                    Status::Failed(reason) => crate::lsp_status::RowState::Failed(reason.clone()),
-                    Status::Stopped => crate::lsp_status::RowState::Stopped,
+                    Status::Failed(reason) => status::RowState::Failed(reason.clone()),
+                    Status::Stopped => status::RowState::Stopped,
                 };
                 let log = server
                     .log
                     .clone()
                     .or_else(|| server.handle.as_ref().map(LanguageServer::log));
-                crate::lsp_status::ServerRow {
+                status::ServerRow {
                     key: server.key.clone(),
                     extension: self
                         .configs
@@ -1940,7 +1937,7 @@ fn status_line(servers: &[ServerSummary]) -> Option<StatusLine> {
         .iter()
         .find_map(|server| server.health.map(|status| (server, status)))
     {
-        let message = crate::lsp_status::plain_message(status.message.as_deref().unwrap_or(""));
+        let message = status::plain_message(status.message.as_deref().unwrap_or(""));
         let headline = message
             .lines()
             .next()
@@ -2412,9 +2409,9 @@ pub fn path_changed(editor: &mut Editor, cx: &mut Context<Editor>) {
 
 /// The language server actions of a window: "Restart" (from the command palette, wherever the
 /// focus is) restarts the server of the active document, or all of them without one; the servers'
-/// popup and its actions ([`crate::lsp_status`]).
+/// popup and its actions ([`crate::editor::lsp::status`]).
 pub fn workspace_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
-    let root = crate::lsp_status::workspace_actions(root, cx);
+    let root = status::workspace_actions(root, cx);
     root.on_action(cx.listener(|workspace, _: &RestartStopped, _, cx| {
         workspace
             .lsp
@@ -2446,7 +2443,7 @@ pub(crate) enum Tone {
 
 /// Status of the active document's servers (`editor`; all servers without one) for the window
 /// status bar ("rust-analyzer · Indexing 40%", "Installing pyright… 40%"), if any; a click opens
-/// the window's servers ([`crate::lsp_status`]).
+/// the window's servers ([`crate::editor::lsp::status`]).
 pub fn status_item(
     store: &LspStore,
     editor: Option<EntityId>,
@@ -2473,14 +2470,14 @@ pub fn status_item(
         None => item.tooltip(ui::tooltip(tr("Language Servers"), None)),
     };
     // It fades in as it comes (`crate::motion`).
-    Some(crate::motion::Appear::fade().apply(
-        "lsp-status-appear",
-        div().flex_none().child(crate::lsp_status::clickable_status(
-            item,
-            &store.status_ui,
-            ui,
-        )),
-    ))
+    Some(
+        crate::motion::Appear::fade().apply(
+            "lsp-status-appear",
+            div()
+                .flex_none()
+                .child(status::clickable_status(item, &store.status_ui, ui)),
+        ),
+    )
 }
 
 /// `text` cut to `max` characters with "…".

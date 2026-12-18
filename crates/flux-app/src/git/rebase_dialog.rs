@@ -24,12 +24,12 @@ use gpui::{
 };
 
 use crate::dialog::Dialog;
+use crate::editor::rename::difference;
 use crate::editor::{Editor, EditorEvent};
 use crate::git;
 use crate::git::push_dialog::{age, now_seconds};
 use crate::i18n::{tr, trf, trn};
 use crate::notifications::Notification;
-use crate::rename::difference;
 use crate::theme::{self, Theme, UiColors};
 use crate::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::workspace::Workspace;

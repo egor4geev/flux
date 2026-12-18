@@ -59,13 +59,16 @@ fn groups() -> Vec<Group> {
             width: 232.,
             keys: vec![
                 (
-                    Box::new(crate::navigation::GoToDefinition),
+                    Box::new(crate::editor::navigation::GoToDefinition),
                     "Go To Definition",
                 ),
-                (Box::new(crate::navigation::FindUsages), "Find Usages"),
-                (Box::new(crate::navigation::RenameSymbol), "Rename"),
                 (
-                    Box::new(crate::code_actions::ShowContextActions),
+                    Box::new(crate::editor::navigation::FindUsages),
+                    "Find Usages",
+                ),
+                (Box::new(crate::editor::navigation::RenameSymbol), "Rename"),
+                (
+                    Box::new(crate::editor::code_actions::ShowContextActions),
                     "Context Actions",
                 ),
             ],

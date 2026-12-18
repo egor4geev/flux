@@ -2,7 +2,7 @@
 //! JetBrains IDEs in their order (Show Context Actions, the clipboard, Copy Path/Reference ▸, Find
 //! Usages, Refactor ▸, Go To ▸, Reformat Code, Claude ▸, Git ▸, Open In ▸), each with its
 //! shortcut, then the plugins' items ([`crate::plugin_menus`], part 8.2). Over the gutter the right
-//! button keeps its own menu (Annotate, [`crate::blame`]).
+//! button keeps its own menu (Annotate, [`crate::editor::blame`]).
 //!
 //! The right button moves the caret to the click unless it lands in the selection (the menu acts
 //! on the selection then), as in JetBrains IDEs. A commit message and other fields without a file
@@ -178,7 +178,7 @@ fn build(mut menu: ContextMenu, facts: &Facts, ui: UiColors) -> ContextMenu {
         menu = match group {
             Group::ContextActions => menu.entry(
                 tr("Show Context Actions"),
-                crate::code_actions::ShowContextActions,
+                crate::editor::code_actions::ShowContextActions,
             ),
             Group::Clipboard => {
                 if facts.selection && !facts.read_only {
@@ -200,24 +200,24 @@ fn build(mut menu: ContextMenu, facts: &Facts, ui: UiColors) -> ContextMenu {
                     .entry(tr("Reference"), CopyReference)
             }),
             Group::Code => {
-                menu = menu.entry(tr("Find Usages"), crate::navigation::FindUsages);
+                menu = menu.entry(tr("Find Usages"), editor::navigation::FindUsages);
                 if !facts.read_only {
                     menu = menu.submenu(tr("Refactor"), |refactor| {
-                        refactor.entry(tr("Rename…"), crate::navigation::RenameSymbol)
+                        refactor.entry(tr("Rename…"), editor::navigation::RenameSymbol)
                     });
                 }
                 menu.submenu(tr("Go To"), |go| {
                     go.entry(
                         tr("Declaration or Usages"),
-                        crate::navigation::GoToDefinition,
+                        editor::navigation::GoToDefinition,
                     )
-                    .entry(tr("Line…"), crate::go_to_line::Toggle)
+                    .entry(tr("Line…"), crate::editor::go_to_line::Toggle)
                     .separator()
-                    .entry(tr("Back"), crate::navigation::NavigateBack)
-                    .entry(tr("Forward"), crate::navigation::NavigateForward)
+                    .entry(tr("Back"), editor::navigation::NavigateBack)
+                    .entry(tr("Forward"), editor::navigation::NavigateForward)
                 })
             }
-            Group::Reformat => menu.entry(tr("Reformat Code"), crate::navigation::ReformatCode),
+            Group::Reformat => menu.entry(tr("Reformat Code"), editor::navigation::ReformatCode),
             Group::Claude => match &facts.default_agent {
                 Some(default) => {
                     let glyph = icons::agent_icon_name(&default.icon);
@@ -281,7 +281,7 @@ fn build(mut menu: ContextMenu, facts: &Facts, ui: UiColors) -> ContextMenu {
                     .entry_if(
                         facts.change_at_caret && !facts.read_only,
                         tr("Rollback Lines"),
-                        crate::git_gutter::RollbackLines,
+                        crate::editor::git_gutter::RollbackLines,
                     )
             }),
             Group::OpenIn => menu.submenu(tr("Open In"), |open| {
@@ -302,9 +302,9 @@ fn build(mut menu: ContextMenu, facts: &Facts, ui: UiColors) -> ContextMenu {
     }
     // Soft-Wrap, a switch (JetBrains: View → Active Editor → Soft-Wrap).
     if let Some(on) = facts.soft_wrap {
-        menu = menu
-            .separator()
-            .check_entry(tr("Soft-Wrap"), on, crate::wrap::ToggleSoftWrap);
+        menu =
+            menu.separator()
+                .check_entry(tr("Soft-Wrap"), on, crate::editor::wrap::ToggleSoftWrap);
     }
     menu
 }
@@ -320,7 +320,7 @@ pub fn secondary_click(
         return;
     };
     if event.position.x < layout.text_bounds.left() {
-        return crate::blame::secondary_click(editor, event, window, cx);
+        return crate::editor::blame::secondary_click(editor, event, window, cx);
     }
     let position = layout.position_for_point(editor.document.text(), event.position);
     let in_selection =

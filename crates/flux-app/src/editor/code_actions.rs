@@ -37,12 +37,12 @@ use gpui::{
     Window, actions, div, prelude::*, px,
 };
 
-use crate::diagnostics::{Diagnostic, Severity};
 use crate::editor::Editor;
+use crate::editor::diagnostics::{Diagnostic, Severity};
+use crate::editor::navigation::canonical;
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};
 use crate::motion;
-use crate::navigation::canonical;
 use crate::notification_center::NotificationGroup;
 use crate::notifications::Notification;
 use crate::popup;
@@ -1009,7 +1009,7 @@ pub(crate) fn apply_edit(
         editor.update(cx, |editor, cx| {
             let document = &editor.document;
             let changes =
-                crate::rename::document_edits(document.text(), &batches, document.line_ending());
+                super::rename::document_edits(document.text(), &batches, document.line_ending());
             if !changes.is_empty() {
                 editor.replace_ranges(changes, cx);
             }
@@ -1059,7 +1059,7 @@ fn apply_on_disk(changes: Vec<FileChange>) -> (Vec<FileEvent>, Result<(), String
     for change in changes {
         let result = match &change {
             FileChange::Edit { path, edits } => {
-                crate::rename::apply_to_file(path, std::slice::from_ref(edits))
+                super::rename::apply_to_file(path, std::slice::from_ref(edits))
                     .map(|()| events.push(event(path, FileChangeType::CHANGED)))
                     .map_err(|error| format!("{}: {error}", path.display()))
             }

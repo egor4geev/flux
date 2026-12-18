@@ -12,7 +12,7 @@
 //! - Git: the repositories of the project (root, branch, HEAD, operation), the changed files of all
 //!   of them (absolute paths), a file's diff against HEAD (`git diff HEAD`; a file HEAD doesn't
 //!   have — all of it as new).
-//! - Problems: what Flux knows ([`crate::diagnostics::known_files`], shared with Flux's tools for
+//! - Problems: what Flux knows ([`crate::editor::diagnostics::known_files`], shared with Flux's tools for
 //!   Claude): every open document's (its servers' and plugins'), what servers published for files
 //!   no editor shows, and plugins' for such files; positions are lines and character columns. A
 //!   plugin's own problems are kept by [`crate::plugins::PluginStore`].
@@ -32,7 +32,7 @@ use flux_plugin::api::types::Range as ApiRange;
 use flux_plugin::runtime::{WindowCall, WindowReply};
 use gpui::{AppContext as _, ClipboardItem, Context, Window};
 
-use crate::diagnostics::{Diagnostic, KnownFile, Severity};
+use crate::editor::diagnostics::{Diagnostic, KnownFile, Severity};
 use crate::git::GitStore;
 use crate::i18n::{tr, trf};
 use crate::plugins::{path_text, resolve, to_offset, to_position};
@@ -398,12 +398,13 @@ fn get_diagnostics(
     reply: Sender<WindowReply>,
     cx: &mut Context<Workspace>,
 ) {
-    let wanted = path.map(|path| crate::navigation::canonical(&resolve(workspace.root(), path)));
+    let wanted =
+        path.map(|path| crate::editor::navigation::canonical(&resolve(workspace.root(), path)));
     let mut ready: Vec<FileDiagnostics> = Vec::new();
     let mut published: Vec<(PathBuf, Vec<flux_lsp::lsp_types::Diagnostic>)> = Vec::new();
     let mut open: Vec<PathBuf> = Vec::new();
-    for (file, known) in crate::diagnostics::known_files(workspace, cx) {
-        let canonical = crate::navigation::canonical(&file);
+    for (file, known) in crate::editor::diagnostics::known_files(workspace, cx) {
+        let canonical = crate::editor::navigation::canonical(&file);
         if let KnownFile::Open(_) = known {
             open.push(canonical.clone());
         }
@@ -437,7 +438,7 @@ fn get_diagnostics(
         .filter(|(file, _)| {
             wanted
                 .as_ref()
-                .is_none_or(|wanted| *wanted == crate::navigation::canonical(file))
+                .is_none_or(|wanted| *wanted == crate::editor::navigation::canonical(file))
         })
         .collect();
     cx.background_spawn(async move {
@@ -449,7 +450,7 @@ fn get_diagnostics(
                 .and_then(|_| std::fs::read_to_string(&file).ok())
                 .map(|text| Rope::from_str(&text));
             let diagnostics = match &text {
-                Some(text) => crate::diagnostics::from_lsp(text, &diagnostics)
+                Some(text) => crate::editor::diagnostics::from_lsp(text, &diagnostics)
                     .iter()
                     .map(|diagnostic| from_editor(text, diagnostic))
                     .collect(),
@@ -539,16 +540,16 @@ fn from_lsp_as_sent(diagnostic: &flux_lsp::lsp_types::Diagnostic) -> ApiDiagnost
             start: position(diagnostic.range.start),
             end: position(diagnostic.range.end),
         },
-        severity: api_severity(crate::diagnostics::severity_from_lsp(diagnostic)),
+        severity: api_severity(crate::editor::diagnostics::severity_from_lsp(diagnostic)),
         message: diagnostic.message.clone(),
         source: diagnostic.source.clone(),
-        code: crate::diagnostics::code_from_lsp(diagnostic),
+        code: crate::editor::diagnostics::code_from_lsp(diagnostic),
     }
 }
 
 /// A plugin's problems → the document's, positions in `text` (clamped to it; a backwards range
 /// is turned around); without a source — `source` (the plugin's name). The owner is set by
-/// [`crate::diagnostics::Diagnostics::set`].
+/// [`crate::editor::diagnostics::Diagnostics::set`].
 pub(crate) fn to_editor_diagnostics(
     text: &Rope,
     published: &[ApiDiagnostic],

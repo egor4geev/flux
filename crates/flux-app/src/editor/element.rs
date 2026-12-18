@@ -1,6 +1,6 @@
 //! Editor rendering. Each frame draws only the visible rows, so the cost of a frame doesn't depend
 //! on the file size. With soft wraps (part 10.5) a line takes several display rows
-//! ([`crate::wrap`]): the layout is by rows, and whatever is drawn over the text (selections,
+//! ([`crate::editor::wrap`]): the layout is by rows, and whatever is drawn over the text (selections,
 //! matches, problems, the caret) finds its rows here.
 
 use std::time::Instant;
@@ -14,10 +14,10 @@ use gpui::{
 };
 
 use crate::display::{display_line, display_range, row_spans, text_runs};
+use crate::editor::wrap::WrapParams;
 use crate::editor::{Autoscroll, Editor, Glide};
 use crate::motion;
 use crate::theme::{self, Theme};
-use crate::wrap::WrapParams;
 
 /// Layout of the visible part from the previous frame: the mouse and IME use it to convert pixels
 /// to text positions and back.
@@ -377,14 +377,14 @@ pub struct PrepaintState {
     highlights: Vec<PaintQuad>,
     cursors: Vec<PaintQuad>,
     /// Language server diagnostics: underlines and line number colors.
-    diagnostics: crate::diagnostics::DiagnosticsPaint,
+    diagnostics: super::diagnostics::DiagnosticsPaint,
     /// Git change markers in the gutter.
-    git: crate::git_gutter::GutterPaint,
+    git: crate::editor::git_gutter::GutterPaint,
     /// Annotations (blame): a column left of the line numbers.
-    blame: crate::blame::BlamePaint,
+    blame: super::blame::BlamePaint,
     /// A host view's decorations (the diff viewer): line backgrounds under everything, changed
     /// words under the text.
-    decorations: crate::diff_view::DecorationsPaint,
+    decorations: crate::editor::diff_view::DecorationsPaint,
     /// The placeholder of an empty commit message field.
     placeholder: Option<(ShapedLine, Point<Pixels>)>,
     /// Soft-wrap signs (part 10.5): at the end of a wrapped row and before the part that goes on.
@@ -450,7 +450,7 @@ impl Element for EditorElement {
         let (gutter_width, blame_width, text_bounds) = {
             let editor = self.editor.read(cx);
             let digits = editor.document.text().len_lines().to_string().len().max(3);
-            let blame_width = crate::blame::column_width(&editor.blame, em, window);
+            let blame_width = super::blame::column_width(&editor.blame, em, window);
             let gutter_width = if editor.message.is_some() {
                 px(0.)
             } else {
@@ -459,7 +459,7 @@ impl Element for EditorElement {
             let text_bounds = Bounds::from_corners(
                 point(bounds.left() + gutter_width, bounds.top()),
                 point(
-                    bounds.right() - crate::scrollbar::lane_width(editor),
+                    bounds.right() - crate::editor::scrollbar::lane_width(editor),
                     bounds.bottom(),
                 ),
             );
@@ -477,7 +477,7 @@ impl Element for EditorElement {
         };
         let visible_rows = (bounds.size.height / line_height).ceil() as usize + 1;
         let pending = self.editor.update(cx, |editor, cx| {
-            crate::wrap::update(
+            crate::editor::wrap::update(
                 editor,
                 params,
                 visible_rows,
@@ -848,12 +848,12 @@ impl Element for EditorElement {
         }
 
         let diagnostics =
-            crate::diagnostics::prepaint(&editor.diagnostics, &text, &layout, last_line, em, &ui);
+            super::diagnostics::prepaint(&editor.diagnostics, &text, &layout, last_line, em, &ui);
         let gutter_bounds = Bounds::from_corners(
             bounds.origin,
             point(bounds.left() + gutter_width, bounds.bottom()),
         );
-        let git = crate::git_gutter::prepaint(
+        let git = crate::editor::git_gutter::prepaint(
             &editor.git,
             &layout,
             last_line,
@@ -864,7 +864,7 @@ impl Element for EditorElement {
         );
         let blame_column = Bounds::new(bounds.origin, size(blame_width, bounds.size.height));
         let blame =
-            crate::blame::prepaint(&editor.blame, &layout, last_line, blame_column, &ui, window);
+            super::blame::prepaint(&editor.blame, &layout, last_line, blame_column, &ui, window);
         let placeholder = editor
             .message
             .as_ref()
@@ -921,7 +921,7 @@ impl Element for EditorElement {
             editor.blame.column = (blame_width > px(0.)).then_some(blame_column);
             editor.frame_decorations.take()
         });
-        let decorations = crate::diff_view::prepaint_decorations(
+        let decorations = crate::editor::diff_view::prepaint_decorations(
             decorations.as_deref(),
             &text,
             &layout,

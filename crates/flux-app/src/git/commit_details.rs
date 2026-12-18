@@ -27,7 +27,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, actions, div, prelude::*, px,
 };
 
-use crate::diff_view::DiffSide;
+use crate::editor::diff_view::DiffSide;
 use crate::git::log::selected_bg;
 use crate::git::log_actions::OpenCommitFile;
 use crate::git::{self, GitStore};

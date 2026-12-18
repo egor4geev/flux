@@ -1186,7 +1186,7 @@ mod tests {
         assert_eq!(map.column_for_x(&text, 1, 0, 3.9), 3);
     }
 
-    /// Timing on a big file (`cargo test -p flux-app wrap::tests::timing -- --ignored --nocapture`):
+    /// Timing on a big file (`cargo test -p flux-app editor::wrap::tests::timing -- --ignored --nocapture`):
     /// wrapping 100 000 lines of prose at a new width, and an edit in the middle.
     #[test]
     #[ignore]

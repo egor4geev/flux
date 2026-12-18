@@ -17,7 +17,7 @@ use gpui::{
     UniformListScrollHandle, Window, actions, div, prelude::*, px, uniform_list,
 };
 
-use crate::diff_view::DiffSide;
+use crate::editor::diff_view::DiffSide;
 use crate::git::push_dialog::{age, note, now_seconds};
 use crate::git::{self, GitStore};
 use crate::i18n::{tr, trf};

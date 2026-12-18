@@ -8,7 +8,7 @@ use flux_agent::PendingKind;
 use gpui::{App, AppContext, Context, Entity, Window};
 
 use crate::claude_session::ClaudeSession;
-use crate::diff_view::DiffView;
+use crate::editor::diff_view::DiffView;
 use crate::workspace::Workspace;
 
 pub fn init(_cx: &mut App) {}

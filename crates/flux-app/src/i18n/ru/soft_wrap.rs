@@ -1,4 +1,4 @@
-//! Part 10.5: soft wraps (`wrap.rs`) and Settings → Editor (`editor_settings.rs`).
+//! Part 10.5: soft wraps (`editor/wrap.rs`) and Settings → Editor (`editor/settings.rs`).
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
     // The command (the palette, the editor's context menu), as JetBrains IDEs' View → Active

@@ -1,6 +1,6 @@
 //! Plugins' proposed edits (part 8.2, `review` interface): a diff tab like Claude's — the file as it
 //! is on the left, the proposal on the right (editable, hunks rejected one by one), Accept (⌘↵) and
-//! Reject on a banner ([`crate::diff_view::DiffView`]'s proposal mode). The answer goes back to the
+//! Reject on a banner ([`crate::editor::diff_view::DiffView`]'s proposal mode). The answer goes back to the
 //! plugin as `proposal-answered`: accepted (the text as the user left it), rejected, or closed (the
 //! tab closed without an answer, the plugin withdrew it, or an accepted text couldn't be written).
 //! With `apply`, Flux writes the accepted text itself: into the open document as one undo step,
@@ -21,8 +21,8 @@ use flux_plugin::api::review::{Proposal, ProposalOutcome};
 use flux_plugin::manifest::{FolderAccess, FolderPermission};
 use gpui::{App, AppContext as _, Context, Entity, SharedString, Window};
 
-use crate::diff_view::{DiffView, PluginProposal, PluginProposalAnswer};
 use crate::editor::Editor;
+use crate::editor::diff_view::{DiffView, PluginProposal, PluginProposalAnswer};
 use crate::i18n::trf;
 use crate::notification_center::NotificationGroup;
 use crate::notifications::Notification;

@@ -16,9 +16,9 @@ use gpui::{
     AnyElement, Context, DismissEvent, SharedString, WeakEntity, Window, div, prelude::*, px,
 };
 
+use crate::editor::navigation::{self, Place, canonical};
 use crate::i18n::{tr, trf, trn};
 use crate::icons::file_icon;
-use crate::navigation::{self, Place, canonical};
 use crate::picker::{Picker, PickerDelegate, highlighted_text};
 use crate::theme::{self, Theme};
 use crate::workspace::{Workspace, tilde};

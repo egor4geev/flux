@@ -92,8 +92,8 @@ pub enum ClaudeChatEvent {
     /// A file compared with a text of Claude's edits (part 10.2: a turn's Review, an edit's Diff).
     OpenCompare {
         path: PathBuf,
-        left: crate::diff_view::DiffSide,
-        right: crate::diff_view::DiffSide,
+        left: crate::editor::diff_view::DiffSide,
+        right: crate::editor::diff_view::DiffSide,
     },
     /// What came of an action on the conversation (a rollback): the notification center, Agents
     /// group.

@@ -10,7 +10,7 @@
 //! of one line is 3 px tall. A click on a mark (or near it) puts the caret there, hovering shows what
 //! the marks are. A click on the track pages towards it; ⌥-click, or macOS's "Jump to the spot
 //! that's clicked", jumps there and keeps dragging. Rows come from the editor's
-//! [`WrapMap`](crate::wrap::WrapMap): a soft-wrapped line takes several.
+//! [`WrapMap`](crate::editor::wrap::WrapMap): a soft-wrapped line takes several.
 //!
 //! A commit message field has no lane: a thin thumb over the text's right edge. Without soft wrap,
 //! a thumb at the bottom scrolls sideways when the visible lines are wider than the text area.
@@ -29,8 +29,8 @@ use gpui::{
     size,
 };
 
-use crate::diagnostics::{NextProblem, PreviousProblem, Severity};
 use crate::editor::Editor;
+use crate::editor::diagnostics::{NextProblem, PreviousProblem, Severity};
 use crate::i18n::{tr, trf, trn};
 use crate::icons::{IconName, icon};
 use crate::popup::{self, POPUP_GAP, WINDOW_MARGIN};
@@ -107,7 +107,7 @@ pub struct ScrollbarState {
     /// The marks under the mouse, for the tooltip.
     hover: Option<Hover>,
     /// The tooltip leaving, and moving to other marks.
-    tooltip_motion: crate::git_gutter::PopupMotion<Hover>,
+    tooltip_motion: crate::editor::git_gutter::PopupMotion<Hover>,
     /// The problems widget's check, and its looks coming and going.
     widget: WidgetState,
     /// The document's marks by line, while their sources stay the same.
@@ -376,7 +376,7 @@ fn change_marks(editor: &Editor) -> Vec<LineMark> {
 
 /// A diff side's blocks and the places where the other side has lines this one doesn't.
 fn block_marks(
-    decorations: &crate::diff_view::Decorations,
+    decorations: &crate::editor::diff_view::Decorations,
     text: &flux_core::Rope,
 ) -> Vec<LineMark> {
     let last = text.len_lines().saturating_sub(1);
@@ -446,7 +446,7 @@ struct PixelMark {
 }
 
 /// The first row of `line` (of `line_count`); past the last line — the end of the rows.
-fn first_row(line: usize, line_count: usize, wrap: &crate::wrap::WrapMap) -> usize {
+fn first_row(line: usize, line_count: usize, wrap: &crate::editor::wrap::WrapMap) -> usize {
     if line >= line_count {
         wrap.row_count()
     } else {
@@ -460,7 +460,7 @@ fn first_row(line: usize, line_count: usize, wrap: &crate::wrap::WrapMap) -> usi
 fn layout_marks<'a>(
     marks: impl Iterator<Item = &'a LineMark>,
     line_count: usize,
-    wrap: &crate::wrap::WrapMap,
+    wrap: &crate::editor::wrap::WrapMap,
     scale: &RowScale,
 ) -> Vec<PixelMark> {
     let bottom_limit = scale.top + scale.len;
@@ -1465,7 +1465,7 @@ fn hover_at(
     let mut more = 0;
     if let Some(lines) = lines_of(Column::Problems) {
         let range = char_range(lines);
-        let mut problems: Vec<&crate::diagnostics::Diagnostic> = editor
+        let mut problems: Vec<&crate::editor::diagnostics::Diagnostic> = editor
             .diagnostics
             .iter()
             .filter(|d| d.severity != Severity::Hint && range.contains(&d.range.start))
@@ -1836,7 +1836,7 @@ fn widget(
 ) -> gpui::Stateful<gpui::Div> {
     let ui = Theme::ui(cx);
     // The Markdown layout buttons sit at the top right in Editor Only.
-    let markdown = crate::markdown_preview::layout(editor, cx) == Some(MarkdownLayout::Editor);
+    let markdown = super::markdown_preview::layout(editor, cx) == Some(MarkdownLayout::Editor);
     let (top, right) = if markdown {
         // Beside them, level with their middle.
         (
@@ -2139,8 +2139,8 @@ mod tests {
         }
     }
 
-    fn wrap(lines: usize) -> crate::wrap::WrapMap {
-        let mut map = crate::wrap::WrapMap::default();
+    fn wrap(lines: usize) -> crate::editor::wrap::WrapMap {
+        let mut map = crate::editor::wrap::WrapMap::default();
         map.reset(&flux_core::Rope::from(
             "\n".repeat(lines.saturating_sub(1)).as_str(),
         ));

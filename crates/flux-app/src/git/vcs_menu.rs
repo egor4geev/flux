@@ -9,6 +9,7 @@ use flux_git::RepoState;
 use gpui::{Context, Div, InteractiveElement, Window, actions};
 
 use crate::context_menu::{self, ContextMenu};
+use crate::editor::blame;
 use crate::git::commit_panel::confirm_rollback;
 use crate::git::{self, GitEvent};
 use crate::i18n::tr;
@@ -122,7 +123,7 @@ pub fn open(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Wor
                 git::ShowSelectionHistory,
             );
         menu = match annotated {
-            true => menu.entry(tr("Close Annotations"), crate::blame::CloseAnnotations),
+            true => menu.entry(tr("Close Annotations"), blame::CloseAnnotations),
             false => menu.entry_if(has_history, tr("Annotate with Git Blame"), git::Annotate),
         };
         menu.separator()

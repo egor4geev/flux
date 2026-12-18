@@ -25,11 +25,11 @@ use gpui::{
     Stateful, Subscription, WeakEntity, Window, actions, div, point, prelude::*, px,
 };
 
+use crate::editor::lsp::settings::ConfigureServer;
+use crate::editor::lsp::{LspStore, ServerKey};
 use crate::frame::settings_view::{self, Section};
 use crate::i18n::{tr, trf, trn};
 use crate::icons::{IconName, file_icon, icon};
-use crate::lsp::{LspStore, ServerKey};
-use crate::lsp_settings::ConfigureServer;
 use crate::motion;
 use crate::notification_center::NotificationGroup;
 use crate::notifications::Notification;
@@ -103,7 +103,7 @@ pub fn init(cx: &mut App) {
 
 /// The window-level actions: the popup from the palette or the status item, and the actions of
 /// the rows and the notifications ("Configure…" is [`ConfigureServer`], handled by
-/// [`crate::lsp_settings`] for any window).
+/// [`crate::editor::lsp::settings`] for any window).
 pub fn workspace_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
     root.on_action(
         cx.listener(|workspace, _: &ShowServers, window, cx| toggle(workspace, window, cx)),

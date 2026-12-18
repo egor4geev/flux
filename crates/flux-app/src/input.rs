@@ -20,7 +20,7 @@ use gpui::{
 };
 
 use crate::display::display_line;
-use crate::element::LineLayout;
+use crate::editor::element::LineLayout;
 use crate::icons::{IconName, icon};
 use crate::motion::{self, TransitionExt};
 use crate::theme::{self, Theme};

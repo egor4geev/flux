@@ -4,11 +4,11 @@
 //!   opens — a new window, this one, or ask (JetBrains: Appearance & Behavior → System Settings).
 //! - Updates (part 10.8): this version and its channel, Check Now, checking by itself, the channel
 //!   ([`crate::app::update_settings`]).
-//! - Editor (part 10.5): soft wraps ([`crate::editor_settings`]).
+//! - Editor (part 10.5): soft wraps ([`crate::editor::settings`]).
 //! - Language Servers: automatic installation on or off, and every server Flux knows with where it
 //!   comes from; those Flux installed can be updated and deleted, missing ones installed. Each can
 //!   be turned off, and "Configure…" opens its key in `settings.json` (part 10.5,
-//!   [`crate::lsp_settings`]).
+//!   [`crate::editor::lsp::settings`]).
 //! - Version Control: how Update Project (⌘T) brings incoming commits into the current branch —
 //!   merge, rebase, or ask every time (the question's "Don't show again" sets it).
 //! - Notifications: Do Not Disturb, and for every group (plugins' too) how its notifications show —
@@ -47,12 +47,12 @@ use crate::app::feedback;
 use crate::app::memory_settings::{MemorySettingsPage, ShowMemoryReport};
 use crate::app::update_settings::UpdatesSettingsPage;
 use crate::claude::{self, ClaudeStore, CliState};
-use crate::editor_settings::EditorSettingsPage;
+use crate::editor::lsp::{self, LspStore};
+use crate::editor::settings::EditorSettingsPage;
 use crate::frame::appearance_settings::{AppearancePage, Page};
 use crate::i18n::{tr, trf};
 use crate::icons::{self, IconName, file_icon, icon};
 use crate::input::{InputEvent, TextInput};
-use crate::lsp::LspStore;
 use crate::motion::{self, TransitionExt};
 use crate::notification_center::{self, Display};
 use crate::plugin_manager::{PluginManager, PluginManagerEvent};
@@ -724,7 +724,7 @@ impl SettingsView {
         );
         let job = self.jobs.get(&config.name);
         let enabled = row.effective.is_some();
-        let own_command = crate::lsp_settings::own_command(&config.name, cx);
+        let own_command = lsp::settings::own_command(&config.name, cx);
         // The user's settings change something (an empty key "Configure…" added doesn't).
         let custom = row
             .effective
@@ -765,7 +765,7 @@ impl SettingsView {
             (None, Some(Source::Missing)) => match &row.installable {
                 Ok(()) => (tr("Not installed").to_string(), ui.dim),
                 Err(reason) => (
-                    trf("Not installed: {0}", &[&crate::lsp::install_reason(reason)]),
+                    trf("Not installed: {0}", &[&lsp::install_reason(reason)]),
                     ui.dim,
                 ),
             },
@@ -810,9 +810,9 @@ impl SettingsView {
                 },
                 None,
             ))
-            .on_click(cx.listener(move |_, _, _, cx| {
-                crate::lsp_settings::set_enabled(&name, !enabled, cx)
-            }));
+            .on_click(
+                cx.listener(move |_, _, _, cx| lsp::settings::set_enabled(&name, !enabled, cx)),
+            );
         let mark = if !enabled {
             Some(ui::badge(tr("Off"), ui.dim))
         } else if custom {
@@ -887,7 +887,7 @@ impl SettingsView {
         cx.emit(DismissEvent);
         window.defer(cx, move |window, cx| {
             workspace.update(cx, |workspace, cx| {
-                crate::lsp_settings::configure(workspace, &name, window, cx)
+                lsp::settings::configure(workspace, &name, window, cx)
             });
         });
     }
@@ -3395,7 +3395,7 @@ fn server_rows(plugins: &Entity<PluginStore>, cx: &App) -> Vec<ServerRow> {
                 })
                 .unwrap_or_default();
             ServerRow {
-                effective: crate::lsp_settings::effective(&config, cx),
+                effective: lsp::settings::effective(&config, cx),
                 config,
                 plugin: plugin.into(),
                 source: None,

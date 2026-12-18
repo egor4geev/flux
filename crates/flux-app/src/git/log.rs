@@ -37,7 +37,7 @@ use gpui::{
 };
 
 use crate::context_menu::ContextMenu;
-use crate::diff_view::DiffSide;
+use crate::editor::diff_view::DiffSide;
 use crate::git::commit_details::CommitDetailsView;
 use crate::git::graph::{self, GraphLayout};
 use crate::git::push_dialog::now_seconds;

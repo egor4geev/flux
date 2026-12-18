@@ -23,7 +23,7 @@ use gpui::{
 };
 
 use crate::editor::Editor;
-use crate::element::LayoutCache;
+use crate::editor::element::LayoutCache;
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};
 use crate::theme::UiColors;
@@ -273,11 +273,11 @@ pub(crate) fn known_files(workspace: &Workspace, cx: &App) -> Vec<(PathBuf, Know
         let Some(path) = editor.read(cx).document.path().map(PathBuf::from) else {
             continue;
         };
-        open.push(crate::navigation::canonical(&path));
+        open.push(crate::editor::navigation::canonical(&path));
         files.push((path, KnownFile::Open(editor)));
     }
     for (path, _, diagnostics) in workspace.lsp.read(cx).unopened_diagnostics() {
-        if open.contains(&crate::navigation::canonical(&path)) {
+        if open.contains(&crate::editor::navigation::canonical(&path)) {
             continue;
         }
         let known = files.iter_mut().find_map(|(known, file)| match file {
@@ -463,7 +463,7 @@ fn go_to_problem(editor: &mut Editor, forward: bool, cx: &mut Context<Editor>) {
     let (start, summary) = (stop.range.start, stop.summary());
     editor.select_range(start..start, cx);
     editor.show_status(summary.into(), cx);
-    crate::hover::show_problem(editor, start, cx);
+    crate::editor::hover::show_problem(editor, start, cx);
 }
 
 /// Registers the editor actions of this module.

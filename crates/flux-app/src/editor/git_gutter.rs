@@ -25,7 +25,7 @@ use gpui::{
 };
 
 use crate::editor::Editor;
-use crate::element::LayoutCache;
+use crate::editor::element::LayoutCache;
 use crate::git::GitStore;
 use crate::i18n::{tr, trf};
 use crate::icons::IconName;
@@ -146,7 +146,7 @@ pub fn set_base(editor: &mut Editor, base: Option<Arc<str>>, cx: &mut Context<Ed
         false => base,
     });
     editor.git.popup = None;
-    crate::blame::head_moved(editor, cx);
+    crate::editor::blame::head_moved(editor, cx);
     if editor.git.base.is_none() {
         editor.git.hunks.clear();
         editor.git.task = None;

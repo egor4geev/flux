@@ -33,7 +33,7 @@ use gpui::{
 
 use crate::context_menu::ContextMenu;
 use crate::dialog::Dialog;
-use crate::diff_view::DiffSide;
+use crate::editor::diff_view::DiffSide;
 use crate::git::commit_panel::{row_id, selection};
 use crate::git::{self, GitStore};
 use crate::i18n::{tr, trf, trn};

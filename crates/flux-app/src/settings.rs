@@ -67,7 +67,7 @@ pub struct Settings {
     pub memory_in_status_bar: bool,
     /// The user's settings of language servers (part 10.5), by server name, as written in
     /// `settings.json` (`lsp`): `settings`, `initialization_options`, the command and its arguments
-    /// over what the language plugin brings ([`crate::lsp_settings`]).
+    /// over what the language plugin brings ([`crate::editor::lsp::settings`]).
     pub lsp: serde_json::Map<String, Value>,
     /// Multi-agent settings (`agents` in `settings.json`): default agent ID and per-agent
     /// overrides (path, model, effort, mode, country check, proxy, agent-specific custom keys).
@@ -1068,7 +1068,7 @@ pub fn lsp(cx: &App) -> serde_json::Map<String, Value> {
 }
 
 /// Changes the user's settings of language servers and saves them; the window's servers follow
-/// ([`crate::lsp_settings`]).
+/// ([`crate::editor::lsp::settings`]).
 pub fn update_lsp(cx: &mut App, change: impl FnOnce(&mut serde_json::Map<String, Value>)) {
     let settings = cx.default_global::<Settings>();
     change(&mut settings.lsp);

@@ -31,11 +31,11 @@ use gpui::{
 };
 
 use crate::context_menu::ContextMenu;
-use crate::diff_view::DiffSide;
 use crate::editor::Editor;
-use crate::element::LayoutCache;
+use crate::editor::diff_view::DiffSide;
+use crate::editor::element::LayoutCache;
+use crate::editor::git_gutter::PopupMotion;
 use crate::git;
-use crate::git_gutter::PopupMotion;
 use crate::i18n::{tr, trf};
 use crate::motion;
 use crate::popup::{POPUP_GAP, WINDOW_MARGIN};

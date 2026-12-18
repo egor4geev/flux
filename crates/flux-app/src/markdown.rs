@@ -13,7 +13,7 @@
 //! opens in the browser, with its address on hover; a plugin's link (`TRACK-142`) goes to its
 //! plugin, with its tooltip ([`crate::plugin_links`]).
 //!
-//! The Markdown preview (part 10.4, [`crate::markdown_preview`]) parses whole documents with its own
+//! The Markdown preview (part 10.4, [`crate::editor::markdown_preview`]) parses whole documents with its own
 //! block parser on the helpers here, and their inline text with [`parse_inline_document`]: the
 //! inline HTML of READMEs (`<kbd>`, `<b>`, `<a href>`…) and `~~strikethrough~~` on top of the rest.
 

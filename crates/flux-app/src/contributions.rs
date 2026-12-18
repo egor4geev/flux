@@ -339,7 +339,7 @@ fn server_config(server: &LanguageServerSpec, languages: &[&LanguageSpec]) -> Se
         initialization_options: server.initialization_options.clone(),
         settings: server.settings.clone(),
         install: server.install.as_ref().map(install),
-        // The user's own (`lsp.<server>.env`, part 10.5) come with [`crate::lsp_settings`].
+        // The user's own (`lsp.<server>.env`, part 10.5) come with [`crate::editor::lsp::settings`].
         env: Default::default(),
         secondary: server.secondary,
         activation: server

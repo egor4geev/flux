@@ -20,7 +20,9 @@ use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};
 use crate::theme::{Theme, UiColors};
 use crate::{
-    claude, code_actions, git, navigation,
+    claude,
+    editor::{code_actions, navigation},
+    git,
     project::file_tree,
     search::{command_palette, file_finder, project_search, quick_switch},
     terminal::panel,

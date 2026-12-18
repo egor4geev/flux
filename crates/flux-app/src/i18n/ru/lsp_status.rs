@@ -1,4 +1,4 @@
-//! Part 10.5: the language servers' state and their popup (`lsp_status.rs`), watched files (`lsp_watch.rs`).
+//! Part 10.5: the language servers' state and their popup (`editor/lsp/status.rs`), watched files (`editor/lsp/watch.rs`).
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
     // A project a server couldn't load: the status bar, the notification, the popup.

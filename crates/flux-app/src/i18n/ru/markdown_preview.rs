@@ -1,4 +1,4 @@
-//! Part 10.4: the Markdown preview (`markdown_preview.rs`) — Editor / Editor and Preview / Preview.
+//! Part 10.4: the Markdown preview (`editor/markdown_preview.rs`) — Editor / Editor and Preview / Preview.
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
     // The layout buttons at the top right of the editor.

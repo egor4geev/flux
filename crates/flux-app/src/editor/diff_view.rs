@@ -58,8 +58,8 @@ use gpui::{
 };
 
 use crate::claude_session::{ClaudeSession, SessionEvent};
+use crate::editor::element::LayoutCache;
 use crate::editor::{self, Editor, EditorEvent};
-use crate::element::LayoutCache;
 use crate::git::GitStore;
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};

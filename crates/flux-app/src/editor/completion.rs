@@ -17,7 +17,7 @@
 //! A document with helper servers (plugin API 0.4 `secondary`: Tailwind's classes, a linter) asks
 //! them too: their items join the main server's (after them among equally good matches, without
 //! the duplicates), each resolved and applied by its own server. What has come within
-//! [`crate::lsp::MERGE_DEADLINE`] shows; a later answer joins the list when it comes. A trigger
+//! [`crate::editor::lsp::MERGE_DEADLINE`] shows; a later answer joins the list when it comes. A trigger
 //! character asks the servers that have it.
 //!
 //! Motion: the menu pops out of its word once a session (typing narrows it in place, on the side
@@ -425,9 +425,9 @@ pub fn actions(root: Div, editor: &Editor, cx: &mut Context<Editor>) -> Div {
 
 // --- Session ---
 
-/// The servers a session asks: those of [`crate::lsp::merged_servers`] that complete.
+/// The servers a session asks: those of [`crate::editor::lsp::merged_servers`] that complete.
 fn sources(editor: &Editor) -> Vec<Source> {
-    crate::lsp::merged_servers(editor, |capabilities| {
+    crate::editor::lsp::merged_servers(editor, |capabilities| {
         capabilities.completion_provider.is_some()
     })
     .into_iter()
@@ -572,7 +572,7 @@ fn request(editor: &mut Editor, context: CompletionContext, cx: &mut Context<Edi
         let mut pending: futures::stream::FuturesUnordered<_> = responses.into_iter().collect();
         let mut deadline = cx
             .background_executor()
-            .timer(crate::lsp::MERGE_DEADLINE)
+            .timer(crate::editor::lsp::MERGE_DEADLINE)
             .fuse();
         // Until the deadline the answers wait for each other; after it each goes at once.
         let mut waiting = true;

@@ -21,7 +21,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gpui::{App, AppContext as _, Task, WeakEntity};
 
-use crate::lsp::LspStore;
+use crate::editor::lsp::LspStore;
 
 /// A burst of events (a save, a `git checkout`, a build) goes as one batch.
 const COALESCE: Duration = Duration::from_millis(150);

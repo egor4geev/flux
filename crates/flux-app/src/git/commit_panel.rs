@@ -68,6 +68,7 @@ use gpui::{
 use crate::claude::{self, ClaudeStore, ClaudeStoreEvent};
 use crate::context_menu::ContextMenu;
 use crate::dialog::Dialog;
+use crate::editor::rename::difference;
 use crate::editor::{self, Editor};
 use crate::git::stash_panel::{StashPanel, StashPanelEvent, StashSelected};
 use crate::git::{self, Change, CheckState, GitEvent, GitStore};
@@ -76,7 +77,6 @@ use crate::icons::{self, IconName, file_icon, folder_icon, icon};
 use crate::motion::{self, Appear, Disclosure, TransitionExt, unfold_style};
 use crate::notification_center::NotificationGroup;
 use crate::notifications::Notification;
-use crate::rename::difference;
 use crate::theme::{self, Theme, UiColors};
 use crate::ui::{self, RADIUS_MD, RADIUS_SM};
 
@@ -1007,7 +1007,7 @@ impl CommitPanel {
                     .iter()
                     .map(|file| ClaudeFile {
                         path: file.path.clone(),
-                        key: crate::navigation::canonical(&file.path),
+                        key: crate::editor::navigation::canonical(&file.path),
                         changed_at: file.changed_at,
                     })
                     .collect();

@@ -37,11 +37,11 @@ use futures::channel::oneshot;
 use gpui::{App, AsyncApp, Context, Entity, Task, Window};
 use serde_json::{Value, json};
 
-use crate::diagnostics::{KnownFile, Severity};
 use crate::editor::Editor;
-use crate::locations::{self, NavTarget};
-use crate::lsp::{FileServers, LspStore};
-use crate::navigation::canonical;
+use crate::editor::diagnostics::{KnownFile, Severity};
+use crate::editor::locations::{self, NavTarget};
+use crate::editor::lsp::{FileServers, LspStore};
+use crate::editor::navigation::canonical;
 use crate::workspace::Workspace;
 
 /// How long a tool waits for a file's language server: to start, to open the file, to report.
@@ -504,7 +504,7 @@ fn editor_problems(editor: &Editor) -> Vec<Problem> {
 /// The problems known for every file: open documents, then the files only the servers checked.
 fn all_problems(workspace: &Workspace, cx: &App) -> Vec<(PathBuf, Vec<Problem>)> {
     let mut files: Vec<(PathBuf, Vec<Problem>)> = Vec::new();
-    for (path, known) in crate::diagnostics::known_files(workspace, cx) {
+    for (path, known) in crate::editor::diagnostics::known_files(workspace, cx) {
         let problems: Vec<Problem> = match known {
             KnownFile::Open(editor) => editor_problems(editor.read(cx)),
             KnownFile::Published(diagnostics) => diagnostics
@@ -886,7 +886,7 @@ fn navigate(
 
 /// The word under a position (the symbol's name for the answer).
 fn word_at(text: &Rope, pos: usize) -> Option<String> {
-    crate::navigation::word_at(text, pos).map(|range| text.slice(range).to_string())
+    crate::editor::navigation::word_at(text, pos).map(|range| text.slice(range).to_string())
 }
 
 /// Places with their code: `path:line:column  code`, ordered by file and position; open

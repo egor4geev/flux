@@ -23,10 +23,10 @@ use gpui::{
 };
 
 use crate::editor::Editor;
+use crate::editor::navigation::{Request, canonical, error_message, server_edits, word_at};
 use crate::i18n::{tr, trf, trn};
 use crate::icons::{IconName, icon};
 use crate::input::{InputEvent, TextInput};
-use crate::navigation::{Request, canonical, error_message, server_edits, word_at};
 use crate::notification_center::NotificationGroup;
 use crate::notifications::Notification;
 use crate::theme::{self, Theme};

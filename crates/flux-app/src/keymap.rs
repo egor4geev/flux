@@ -683,7 +683,7 @@ mod tests {
             }
             let text = std::fs::read_to_string(&path).unwrap();
             let declared = declared_actions(&text);
-            let file = path.file_name().unwrap().to_string_lossy().to_string();
+            let file = path.to_string_lossy().to_string();
             for (start, _) in text.match_indices("KeyBinding::new(") {
                 let rest = text[start + "KeyBinding::new(".len()..].trim_start();
                 let Some(rest) = rest.strip_prefix('"') else {

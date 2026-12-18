@@ -1,4 +1,4 @@
-//! Part 10.5: the user's settings of language servers in `settings.json` (`lsp_settings.rs`),
+//! Part 10.5: the user's settings of language servers in `settings.json` (`editor/lsp/settings.rs`),
 //! `settings.json` as a file — read again when it changes, opened in a tab (`settings_file.rs`).
 
 pub(super) const STRINGS: &[(&str, &str)] = &[

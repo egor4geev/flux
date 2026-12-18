@@ -21,7 +21,7 @@ use crate::i18n::{tr, trn};
 use crate::icons::{IconName, file_icon, folder_icon, icon};
 use crate::settings::UiStyle;
 use crate::theme::{self, Theme, UiColors};
-use crate::{code_actions, git, project::file_tree, search::project_search, terminal::panel, ui};
+use crate::{editor, git, project::file_tree, search::project_search, terminal::panel, ui};
 
 /// The size a picture is drawn at: the right side of a tour slide.
 pub const SCENE_WIDTH: f32 = 560.;
@@ -472,7 +472,7 @@ type Fix<'a> = (IconName, Hsla, Vec<(&'a str, bool)>);
 /// The hover of the problem: the message, and the keys that fix it.
 fn problem_hover(cx: &App) -> Div {
     let ui = Theme::ui(cx);
-    let fixes_keys = ui::shortcut_for(&code_actions::ShowContextActions, cx);
+    let fixes_keys = ui::shortcut_for(&editor::code_actions::ShowContextActions, cx);
     popup(cx)
         .w(px(300.))
         .px(px(10.))

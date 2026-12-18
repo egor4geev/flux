@@ -1,4 +1,4 @@
-//! Part 10.5: the editor's scrollbar, its marks and the problems widget (`scrollbar.rs`).
+//! Part 10.5: the editor's scrollbar, its marks and the problems widget (`editor/scrollbar.rs`).
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
     // The tooltip of the marks: a Git change against HEAD (lines from 1).

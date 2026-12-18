@@ -1,4 +1,4 @@
-//! Part 9.2: ⌥↵ — the context actions of the language servers (`code_actions.rs`), Flux's tools for Claude (`claude_tools.rs`).
+//! Part 9.2: ⌥↵ — the context actions of the language servers (`editor/code_actions.rs`), Flux's tools for Claude (`claude_tools.rs`).
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
     // The ⌥↵ popup.

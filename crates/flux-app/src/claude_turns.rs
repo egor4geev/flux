@@ -18,7 +18,7 @@ use flux_agent::{EntryId, EntryKind, FileRestore};
 
 use crate::claude_chat::{ClaudeChat, ClaudeChatEvent};
 use crate::dialog::Dialog;
-use crate::diff_view::DiffSide;
+use crate::editor::diff_view::DiffSide;
 use crate::i18n::{tr, trf, trn};
 use crate::icons::IconName;
 use crate::notifications::Notification;

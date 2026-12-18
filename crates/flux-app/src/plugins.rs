@@ -17,7 +17,7 @@
 //! Part 8.2: a command gets its context (where it was run from, the active document and its
 //! selections, the files of a menu — [`CommandOrigin`]); the problems a plugin publishes (a linter)
 //! are kept here by plugin and file and put into the file's document under the plugin's own owner
-//! ([`crate::diagnostics::plugin_owner`]) — now, when the file is opened later, when the plugin
+//! ([`crate::editor::diagnostics::plugin_owner`]) — now, when the file is opened later, when the plugin
 //! stops (they go); `git-changed` and `diagnostics-changed` come from the window's Git and language
 //! servers ([`PluginStore::set_window_parts`]). A plugin that stops by itself keeps its tool windows (they say it stopped and
 //! offer a restart) and gets a notification with Restart, Disable and Details; a plugin under
@@ -987,7 +987,7 @@ impl PluginStore {
     pub(crate) fn set_window_parts(
         &mut self,
         git: Entity<crate::git::GitStore>,
-        lsp: Entity<crate::lsp::LspStore>,
+        lsp: Entity<crate::editor::lsp::LspStore>,
         cx: &mut Context<Self>,
     ) {
         self.git_state = Some(crate::plugin_calls::git_state(git.read(cx)));
@@ -1002,7 +1002,7 @@ impl PluginStore {
             }),
             cx.subscribe(
                 &lsp,
-                |this, _, event: &crate::lsp::DiagnosticsChanged, cx| {
+                |this, _, event: &crate::editor::lsp::DiagnosticsChanged, cx| {
                     this.diagnostics_changed(event.0.iter().cloned(), cx)
                 },
             ),
@@ -1042,13 +1042,13 @@ impl PluginStore {
         } else {
             files.insert(path.clone(), diagnostics);
         }
-        let target = crate::navigation::canonical(&path);
+        let target = crate::editor::navigation::canonical(&path);
         for editor in self.live_editors() {
             let on_path = editor
                 .read(cx)
                 .document
                 .path()
-                .is_some_and(|path| crate::navigation::canonical(path) == target);
+                .is_some_and(|path| crate::editor::navigation::canonical(path) == target);
             if on_path {
                 self.apply_plugin_diagnostics(plugin, &editor, cx);
             }
@@ -1061,7 +1061,7 @@ impl PluginStore {
         let Some(files) = self.published.remove(plugin) else {
             return;
         };
-        let owner = crate::diagnostics::plugin_owner(plugin);
+        let owner = crate::editor::diagnostics::plugin_owner(plugin);
         for editor in self.live_editors() {
             editor.update(cx, |editor, cx| {
                 if editor.diagnostics.iter().any(|d| d.owner == owner) {
@@ -1085,7 +1085,7 @@ impl PluginStore {
                 .plugin(plugin)
                 .map_or(plugin.to_string(), |state| state.name().to_string());
             for (path, diagnostics) in published {
-                if open.contains(&crate::navigation::canonical(path)) {
+                if open.contains(&crate::editor::navigation::canonical(path)) {
                     continue;
                 }
                 let diagnostics = diagnostics.iter().cloned().map(|mut diagnostic| {
@@ -1121,7 +1121,7 @@ impl PluginStore {
     /// Puts a plugin's problems of the document's file into the document under the plugin's owner,
     /// in place of those it had.
     fn apply_plugin_diagnostics(&self, plugin: &str, editor: &Entity<Editor>, cx: &mut App) {
-        let owner = crate::diagnostics::plugin_owner(plugin);
+        let owner = crate::editor::diagnostics::plugin_owner(plugin);
         let source = self
             .plugin(plugin)
             .map_or(plugin.to_string(), |state| state.name().to_string());
@@ -1129,12 +1129,12 @@ impl PluginStore {
             .read(cx)
             .document
             .path()
-            .map(crate::navigation::canonical);
+            .map(crate::editor::navigation::canonical);
         let published = target.and_then(|target| {
             self.published
                 .get(plugin)?
                 .iter()
-                .find(|(path, _)| crate::navigation::canonical(path) == target)
+                .find(|(path, _)| crate::editor::navigation::canonical(path) == target)
                 .map(|(_, diagnostics)| diagnostics.clone())
         });
         editor.update(cx, |editor, cx| {

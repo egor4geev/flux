@@ -15,8 +15,8 @@ use flux_agent::UserInput;
 use gpui::{Action, App, Context, Div, Entity, InteractiveElement, Window, actions};
 
 use crate::claude;
-use crate::diagnostics::{Diagnostic, Severity};
 use crate::editor::Editor;
+use crate::editor::diagnostics::{Diagnostic, Severity};
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;
 

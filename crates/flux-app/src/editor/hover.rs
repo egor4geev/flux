@@ -31,8 +31,8 @@ use gpui::{
     anchored, canvas, deferred, div, point, prelude::*, px,
 };
 
-use crate::diagnostics::{Diagnostic, Severity};
-use crate::editor::Editor;
+use crate::editor::diagnostics::{Diagnostic, Severity};
+use crate::editor::{Editor, code_actions, lsp};
 use crate::i18n::tr;
 use crate::icons::{IconName, icon};
 use crate::markdown::{self, Block, CodeBlock};
@@ -87,7 +87,7 @@ pub struct HoverState {
     /// What the popup drawn last showed, while it shows the same.
     content: Option<Rc<Content>>,
     /// The popup closing, and moving to another place (F2 / ⇧F2).
-    motion: crate::git_gutter::PopupMotion<Shown>,
+    motion: crate::editor::git_gutter::PopupMotion<Shown>,
 }
 
 struct Pending {
@@ -335,7 +335,7 @@ fn show(
 
 /// `textDocument/hover` at `position` of the document's servers that provide it — the main one and
 /// the helpers (plugin API 0.4 `secondary`), whose contents follow the main server's under a rule;
-/// what has come within [`crate::lsp::MERGE_DEADLINE`] shows, a later answer joins it. The answer
+/// what has come within [`crate::editor::lsp::MERGE_DEADLINE`] shows, a later answer joins it. The answer
 /// is prepared (Markdown parsed, code highlighted) in the background.
 fn request(
     editor: &Editor,
@@ -343,12 +343,11 @@ fn request(
     id: usize,
     cx: &mut Context<Editor>,
 ) -> Option<Task<()>> {
-    let servers =
-        crate::lsp::merged_servers(editor, |capabilities| match &capabilities.hover_provider {
-            Some(HoverProviderCapability::Simple(supported)) => *supported,
-            Some(HoverProviderCapability::Options(_)) => true,
-            None => false,
-        });
+    let servers = lsp::merged_servers(editor, |capabilities| match &capabilities.hover_provider {
+        Some(HoverProviderCapability::Simple(supported)) => *supported,
+        Some(HoverProviderCapability::Options(_)) => true,
+        None => false,
+    });
     if servers.is_empty() {
         return None;
     }
@@ -374,10 +373,7 @@ fn request(
     Some(cx.spawn(async move |this, cx| {
         use futures::{FutureExt, StreamExt};
         let mut pending: futures::stream::FuturesUnordered<_> = responses.into_iter().collect();
-        let mut deadline = cx
-            .background_executor()
-            .timer(crate::lsp::MERGE_DEADLINE)
-            .fuse();
+        let mut deadline = cx.background_executor().timer(lsp::MERGE_DEADLINE).fuse();
         let mut answers = Vec::new();
         // Until the deadline the answers wait for each other; after it each shows at once.
         let mut waiting = true;
@@ -661,7 +657,7 @@ fn update_link(editor: &mut Editor, modifiers: Modifiers, cx: &mut Context<Edito
                 plugin_link = Some(link);
                 Some(range)
             }
-            None => crate::lsp::document_server(editor).and_then(|_| word_at(editor, pos)),
+            None => lsp::document_server(editor).and_then(|_| word_at(editor, pos)),
         }
     });
     if link != editor.hover.link || plugin_link != editor.hover.plugin_link {
@@ -1052,7 +1048,7 @@ fn problem_actions(
         .on_click(cx.listener(move |editor, _, window, cx| {
             editor.hover.popup = None;
             editor.select_range(start..start, cx);
-            window.dispatch_action(Box::new(crate::code_actions::ShowContextActions), cx);
+            window.dispatch_action(Box::new(code_actions::ShowContextActions), cx);
         }));
     Some(
         div()
