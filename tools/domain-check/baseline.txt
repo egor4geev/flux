@@ -221,13 +221,6 @@ layout	crates/flux-app/src/workspace/tab_bar.rs
 layout	crates/flux-app/src/workspace/tab_face.rs
 layout	crates/flux-app/src/workspace/tabs.rs
 layout	crates/flux-app/src/workspace/windows.rs
-layout	crates/flux-claude/src/model/factory.rs
-layout	crates/flux-claude/src/model/protocol.rs
-layout	crates/flux-claude/src/model/translate.rs
-layout	crates/flux-claude/src/model/types.rs
-layout	crates/flux-claude/src/services/cli.rs
-layout	crates/flux-claude/src/services/process.rs
-layout	crates/flux-claude/src/services/transcript.rs
 layout	crates/flux-codex/src/cli.rs
 layout	crates/flux-codex/src/diff.rs
 layout	crates/flux-codex/src/factory.rs
