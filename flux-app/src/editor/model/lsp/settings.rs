@@ -10,18 +10,12 @@
 use std::path::Path;
 
 use flux_lsp::config::{self, ServerConfig};
-use gpui::{Action, App, Context, Window};
+use gpui::{App, Context, Window};
 use serde_json::{Map, Value};
 
 use crate::base::settings;
+pub(crate) use crate::editor::actions::ConfigureServer;
 use crate::workspace::Workspace;
-
-/// "Configure…" of a server from a notification about it: `settings.json` at its key.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = language_server, no_json)]
-pub struct ConfigureServer {
-    pub name: String,
-}
 
 pub fn init(cx: &mut App) {
     cx.on_action(|action: &ConfigureServer, cx| {

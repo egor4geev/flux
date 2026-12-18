@@ -20,6 +20,7 @@ use gpui::{
 use crate::base::icons::file_icon;
 use crate::base::picker::{Picker, PickerDelegate, highlighted_text};
 use crate::base::theme::{self, Theme};
+pub(crate) use crate::editor::api::NavTarget;
 use crate::editor::navigation::{self, Place, canonical};
 use crate::i18n::{tr, trf, trn};
 use crate::workspace::Workspace;
@@ -28,14 +29,6 @@ use crate::workspace::Workspace;
 const MAX_LINE_CHARS: usize = 120;
 /// A path longer than this is shortened in the middle.
 const MAX_PATH_CHARS: usize = 44;
-
-/// A place the server named: a file and an LSP range in it (converted to characters only against
-/// the text it is opened with).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct NavTarget {
-    pub path: PathBuf,
-    pub range: lsp_types::Range,
-}
 
 /// Places of a definition response; `LocationLink`s point at the name (`targetSelectionRange`).
 /// Places outside files (other URI schemes) are dropped, duplicates removed.

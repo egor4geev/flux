@@ -18,6 +18,7 @@ use gpui::{
 
 use crate::base::settings::{self, MarkdownLayout};
 use crate::base::theme::{self, Theme};
+pub(crate) use crate::editor::api::EditorEvent;
 use crate::editor::element::{EditorElement, LayoutCache};
 use crate::editor::highlighter::{self, Highlighter, ParseMode};
 use crate::editor::wrap::ToggleSoftWrap;
@@ -120,19 +121,6 @@ pub fn bind_keys(cx: &mut App) {
             KeyBinding::new("cmd-s", Save, context),
         ],
     );
-}
-
-/// Editor events, for those who observe the editor from outside (the find bar, the window).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum EditorEvent {
-    /// The document text changed: an edit, paste, IME, undo, redo.
-    Edited,
-    /// The selections or the cursors moved (plugins hear of it; an edit moves them too).
-    SelectionsChanged,
-    /// The document was written to disk.
-    Saved,
-    /// Saving failed: the reason (the window tells it in a notification).
-    SaveFailed(SharedString),
 }
 
 /// How to scroll to the primary cursor on the next render.

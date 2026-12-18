@@ -30,6 +30,7 @@ use crate::base::icons::{IconName, file_icon, icon};
 use crate::base::motion;
 use crate::base::theme::{self, Theme, UiColors};
 use crate::base::{notification_center::NotificationGroup, notifications::Notification};
+pub(crate) use crate::editor::actions::{RestartServer, ShowServerLog, StopServer};
 use crate::editor::lsp::settings::ConfigureServer;
 use crate::editor::lsp::{LspStore, ServerKey};
 use crate::frame::settings_view::{self, Section};
@@ -55,21 +56,6 @@ actions!(
         Dismiss,
     ]
 );
-
-/// Restart (or start) a server: from its row, a notification.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = language_server, no_json)]
-pub struct RestartServer(pub ServerKey);
-
-/// Stop a server until it is started in the popup.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = language_server, no_json)]
-pub struct StopServer(pub ServerKey);
-
-/// "Show Log": the server's log in a tab.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = language_server, no_json)]
-pub struct ShowServerLog(pub ServerKey);
 
 const WIDTH: f32 = 500.;
 /// The rows are inset from the popup's edges, as the context menu's items.

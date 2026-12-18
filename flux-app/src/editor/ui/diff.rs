@@ -62,6 +62,9 @@ use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::motion;
 use crate::base::theme::{self, Theme, UiColors};
+pub(crate) use crate::editor::api::{
+    DiffSide, DiffViewEvent, PluginProposal, PluginProposalAnswer,
+};
 use crate::editor::element::LayoutCache;
 use crate::editor::{self, Editor, EditorEvent};
 use crate::git::GitStore;
@@ -496,37 +499,6 @@ enum Side {
     Right,
 }
 
-/// One side of a comparison (Compare with Current, Show Diff with Working Tree, stash files): a
-/// file at a revision, or the working copy.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DiffSide {
-    /// `rev:path` of the repository: a commit, a branch, `stash@{0}^1`, an index stage (`:2`);
-    /// `path` is relative to the working tree (another path than the file's after a rename);
-    /// `label` is the caption ("main", "Stash · WIP on main").
-    Revision {
-        rev: String,
-        path: String,
-        label: String,
-    },
-    /// The file in the working tree: its editor, editable.
-    WorkingCopy,
-    /// A text kept elsewhere: the file before Claude changed it (`None` — the file didn't exist);
-    /// `label` is the caption ("Before Claude").
-    Text {
-        label: String,
-        text: Option<Arc<str>>,
-    },
-}
-
-/// What the diff viewer asks the workspace to do.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DiffViewEvent {
-    /// Jump to Source (F4): the file at a location, in its own tab.
-    OpenFile(Location),
-    /// The view is done (an answered Claude proposal): its tab closes.
-    Close,
-}
-
 /// The diff of one file: HEAD ↔ working copy.
 pub struct DiffView {
     path: PathBuf,
@@ -611,32 +583,6 @@ enum ProposalOwner {
     },
     /// A plugin's `review.propose` (part 8.2).
     Plugin(PluginProposal),
-}
-
-/// A plugin's proposal ([`DiffView::plugin_proposal`]): the answer goes out as
-/// [`PluginProposalAnswer`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PluginProposal {
-    pub plugin: Arc<str>,
-    /// The plugin's name in the interface language: the banner and the tab say who proposes.
-    pub name: SharedString,
-    /// The plugin's id of the proposal.
-    pub id: u64,
-    /// The file, absolute.
-    pub path: PathBuf,
-    /// Flux writes the accepted text itself.
-    pub apply: bool,
-    /// The tab's title the plugin gave.
-    pub title: Option<SharedString>,
-}
-
-/// The user answered a plugin's proposal: the accepted text (the right side as the user left it),
-/// or none — rejected. A proposal closed without an answer sends nothing: `crate::plugins::review`
-/// tells the plugin when the view goes ([`DiffView::unanswered_plugin_proposal`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PluginProposalAnswer {
-    pub proposal: PluginProposal,
-    pub accepted: Option<String>,
 }
 
 /// What Claude is told when the user rejects a proposal in its diff: the turn stops.

@@ -1,27 +1,64 @@
 //! The text editor, from the document view, layout and highlighting to navigation, language servers and Git
 //! annotations. Also includes the Markdown preview, the diff and merge views, and the editor settings.
+//!
+//! By layers: what other domains get (`api`), the actions with fields (`actions`), state and decisions without a
+//! window (`model`), the views and elements (`ui`), and the files the language servers watch (`services`).
 
-pub(crate) mod blame;
-pub(crate) mod code_actions;
-pub(crate) mod completion;
-pub(crate) mod diagnostics;
-pub(crate) mod diff_view;
-pub(crate) mod settings;
+/// The language servers' actions with fields: Configure, Restart, Stop and Show Log of a server.
+pub(crate) mod actions;
+/// The events of an editor, the diff, merge and servers, a comparison's sides, plugin proposals, places, problem files.
+pub(crate) mod api;
+/// State and decisions: diagnostics, highlighting, locations, navigation, soft wrap, the language servers.
+mod model {
+    pub(crate) mod diagnostics;
+    pub(crate) mod highlighter;
+    pub(crate) mod locations;
+    pub(crate) mod lsp {
+        pub(crate) mod settings;
+        pub(crate) mod store;
+    }
+    pub(crate) mod navigation;
+    pub(crate) mod wrap;
+}
+/// Views and elements: the editor and its drawing, popups, gutters, diff, merge, Markdown preview, settings page.
+mod ui {
+    pub(crate) mod blame;
+    pub(crate) mod code_actions;
+    pub(crate) mod completion;
+    pub(crate) mod diff;
+    pub(crate) mod element;
+    pub(crate) mod git_gutter;
+    pub(crate) mod go_to_line;
+    pub(crate) mod hover;
+    pub(crate) mod lsp {
+        pub(crate) mod status;
+    }
+    pub(crate) mod markdown_preview;
+    pub(crate) mod merge;
+    pub(crate) mod rename;
+    pub(crate) mod scrollbar;
+    pub(crate) mod settings_page;
+    pub(crate) mod view;
+}
+/// The disk: the files the language servers watch.
+mod services {
+    pub(crate) mod lsp {
+        pub(crate) mod watch;
+    }
+}
 
-pub(crate) mod element;
-pub(crate) mod git_gutter;
-pub(crate) mod go_to_line;
-pub(crate) mod highlighter;
-pub(crate) mod hover;
-pub(crate) mod locations;
-pub(crate) mod lsp;
-pub(crate) mod markdown_preview;
-pub(crate) mod merge_view;
-pub(crate) mod navigation;
-pub(crate) mod rename;
-pub(crate) mod scrollbar;
-pub(crate) mod wrap;
+/// Language servers in a project window, from their configuration and lifetime in `LspStore` to the status bar,
+/// the servers popup and the files each server watches.
+pub(crate) mod lsp {
+    pub(crate) use super::model::lsp::settings;
+    pub(crate) use super::model::lsp::store::*;
+    pub(crate) use super::services::lsp::watch;
+    pub(crate) use super::ui::lsp::status;
+}
 
-pub(crate) mod view;
-
-pub(crate) use view::*;
+pub(crate) use model::{diagnostics, highlighter, locations, navigation, wrap};
+pub(crate) use ui::view::*;
+pub(crate) use ui::{
+    blame, code_actions, completion, diff as diff_view, element, git_gutter, go_to_line, hover,
+    markdown_preview, merge as merge_view, rename, scrollbar, settings_page as settings,
+};

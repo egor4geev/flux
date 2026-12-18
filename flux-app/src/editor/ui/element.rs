@@ -17,7 +17,7 @@ use crate::base::display::{display_line, display_range, row_spans, text_runs};
 use crate::base::motion;
 use crate::base::theme::{self, Theme};
 use crate::editor::wrap::WrapParams;
-use crate::editor::{Autoscroll, Editor, Glide};
+use crate::editor::{Autoscroll, Editor, Glide, diagnostics};
 
 /// Layout of the visible part from the previous frame: the mouse and IME use it to convert pixels
 /// to text positions and back.
@@ -377,7 +377,7 @@ pub struct PrepaintState {
     highlights: Vec<PaintQuad>,
     cursors: Vec<PaintQuad>,
     /// Language server diagnostics: underlines and line number colors.
-    diagnostics: super::diagnostics::DiagnosticsPaint,
+    diagnostics: diagnostics::DiagnosticsPaint,
     /// Git change markers in the gutter.
     git: crate::editor::git_gutter::GutterPaint,
     /// Annotations (blame): a column left of the line numbers.
@@ -848,7 +848,7 @@ impl Element for EditorElement {
         }
 
         let diagnostics =
-            super::diagnostics::prepaint(&editor.diagnostics, &text, &layout, last_line, em, &ui);
+            diagnostics::prepaint(&editor.diagnostics, &text, &layout, last_line, em, &ui);
         let gutter_bounds = Bounds::from_corners(
             bounds.origin,
             point(bounds.left() + gutter_width, bounds.bottom()),

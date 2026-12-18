@@ -17,15 +17,15 @@ use gpui::prelude::FluentBuilder;
 use std::path::PathBuf;
 
 use gpui::{
-    App, Context, Div, Entity, Hsla, InteractiveElement, IntoElement, KeyBinding, ParentElement,
-    Pixels, Point, StatefulInteractiveElement, Styled, UnderlineStyle, Window, actions, div, point,
-    px,
+    App, Context, Div, Hsla, InteractiveElement, IntoElement, KeyBinding, ParentElement, Pixels,
+    Point, StatefulInteractiveElement, Styled, UnderlineStyle, Window, actions, div, point, px,
 };
 
 use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::UiColors;
 use crate::editor::Editor;
+pub(crate) use crate::editor::api::KnownFile;
 use crate::editor::element::LayoutCache;
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;
@@ -253,14 +253,6 @@ impl Diagnostics {
             stops().find(|d| d.range.start == stop.range.start)
         }
     }
-}
-
-/// A file Flux knows problems of: an open document (its servers' and plugins' problems, in its
-/// text, unsaved changes included), or one no editor shows, with what its servers published as
-/// they sent it.
-pub(crate) enum KnownFile {
-    Open(Entity<Editor>),
-    Published(Vec<lsp_types::Diagnostic>),
 }
 
 /// The files Flux knows problems of: every open document of the window (with problems or not —

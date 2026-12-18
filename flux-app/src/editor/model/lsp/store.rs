@@ -68,8 +68,8 @@ use flux_lsp::lsp_types::{
 };
 use flux_lsp::pull::{Pulled, PulledReport};
 use flux_lsp::{
-    ApplyEdit, Health, LanguageServer, RequestError, ServerEvent, ServerLog, ServerStatus, install,
-    position, sync,
+    Health, LanguageServer, RequestError, ServerEvent, ServerLog, ServerStatus, install, position,
+    sync,
 };
 use futures::StreamExt;
 use futures::channel::mpsc::{self, UnboundedReceiver};
@@ -85,6 +85,7 @@ use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
 use crate::base::theme::UiColors;
 use crate::base::{components as ui, settings};
+pub(crate) use crate::editor::api::{DiagnosticsChanged, FileServers, LspEvent};
 use crate::editor::{Editor, diagnostics, lsp::status};
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;
@@ -98,28 +99,6 @@ actions!(
         RestartStopped
     ]
 );
-
-/// What the window tells the user about the servers: installed, failed to install, stopped, an
-/// error the server showed; and an edit a server asks the window to apply.
-pub enum LspEvent {
-    Notify(Notification),
-    /// The project problem of the server `server` (name) is over — loaded, restarted, stopped: its
-    /// notification goes ([`status::is_problem_of`]).
-    Resolved {
-        server: String,
-    },
-    /// `workspace/applyEdit` of `server` (a code action's command): the window applies it and
-    /// answers the request.
-    ApplyEdit {
-        server: LanguageServer,
-        request: ApplyEdit,
-    },
-}
-
-/// The problems of these files changed: a server published, or one exited (part 8.2: the plugins'
-/// `diagnostics-changed`).
-#[derive(Debug, Clone, PartialEq)]
-pub struct DiagnosticsChanged(pub Vec<PathBuf>);
 
 impl EventEmitter<DiagnosticsChanged> for LspStore {}
 
@@ -2240,17 +2219,6 @@ fn open_background_documents(server: &mut Server, cx: &App) {
         doc.opened = true;
         doc.version = 0;
     }
-}
-
-/// Why a file's main server can't answer yet.
-#[derive(Debug, Clone, PartialEq)]
-pub enum FileServers {
-    /// Starting or being installed: worth waiting a little.
-    Starting(String),
-    /// Not on the machine, and Flux won't install it.
-    Missing(String),
-    /// Stopped or failed to install, with the reason.
-    Failed(String, String),
 }
 
 /// Sends `didClose` for the editor's document to all its servers and detaches it.

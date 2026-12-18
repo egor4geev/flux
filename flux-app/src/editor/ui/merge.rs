@@ -45,6 +45,7 @@ use crate::base::dialog::Dialog;
 use crate::base::icons::{IconName, icon};
 use crate::base::motion;
 use crate::base::theme::{self, Theme, UiColors};
+pub(crate) use crate::editor::api::MergeViewEvent;
 use crate::editor::diff_view::Decorations;
 use crate::editor::{self, Editor, EditorEvent};
 use crate::git::{GitStore, conflicts_dialog};
@@ -802,15 +803,6 @@ fn glide_color(was: Option<Hsla>, now: Option<Hsla>, t: f32) -> Option<Hsla> {
         (None, Some(now)) => Some(motion::mix(clear, now, t)),
         (None, None) => None,
     }
-}
-
-/// What the merge tool asks the workspace to do.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum MergeViewEvent {
-    /// The file is resolved (or the conflict is gone): the tab closes.
-    Close,
-    /// Jump to Source: the file at a location, in its own tab.
-    OpenFile(Location),
 }
 
 pub struct MergeView {
