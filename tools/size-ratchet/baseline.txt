@@ -380,23 +380,23 @@ fn	146	crates/flux-codex/tests/factory.rs	file_change_approvals_reconstruct_all_
 fn	103	crates/flux-codex/tests/factory.rs	hidden_session_keeps_state_in_a_private_dir_removed_on_close
 fn	138	crates/flux-codex/tests/factory.rs	live_session_streams_vision_renames_and_replays_paginated_history
 fn	108	crates/flux-codex/tests/factory.rs	probe_catalog_limits_commands_and_one_shot_ask
-file	5362	crates/flux-flow/src/engine.rs
-fn	259	crates/flux-flow/src/engine.rs	FlowEngine::check_still_paused
-fn	137	crates/flux-flow/src/engine.rs	FlowEngine::dry_run_with_options
-fn	285	crates/flux-flow/src/engine.rs	FlowEngine::execute_agent_node
-fn	140	crates/flux-flow/src/engine.rs	FlowEngine::execute_approval_node
-fn	200	crates/flux-flow/src/engine.rs	FlowEngine::execute_flux_op_node
-fn	233	crates/flux-flow/src/engine.rs	FlowEngine::execute_from_inner
-fn	173	crates/flux-flow/src/engine.rs	FlowEngine::execute_node
-fn	214	crates/flux-flow/src/engine.rs	FlowEngine::execute_plugin_action_node
-fn	318	crates/flux-flow/src/engine.rs	FlowEngine::ingest_for_flow
-fn	102	crates/flux-flow/src/engine.rs	FlowEngine::open
-fn	138	crates/flux-flow/src/engine.rs	FlowEngine::pause_and_enqueue
-fn	420	crates/flux-flow/src/engine.rs	FlowEngine::resolve_approval
-fn	163	crates/flux-flow/src/engine.rs	service_loop
-file	1462	crates/flux-flow/src/model.rs
-fn	113	crates/flux-flow/src/model.rs	Flow::security_fingerprint
-fn	118	crates/flux-flow/src/model.rs	tests::revoke_if_autonomy_invalid_downgrades_nodes_after_edit
+file	5336	crates/flux-flow/src/model/engine.rs
+fn	259	crates/flux-flow/src/model/engine.rs	FlowEngine::check_still_paused
+fn	137	crates/flux-flow/src/model/engine.rs	FlowEngine::dry_run_with_options
+fn	285	crates/flux-flow/src/model/engine.rs	FlowEngine::execute_agent_node
+fn	140	crates/flux-flow/src/model/engine.rs	FlowEngine::execute_approval_node
+fn	200	crates/flux-flow/src/model/engine.rs	FlowEngine::execute_flux_op_node
+fn	233	crates/flux-flow/src/model/engine.rs	FlowEngine::execute_from_inner
+fn	173	crates/flux-flow/src/model/engine.rs	FlowEngine::execute_node
+fn	214	crates/flux-flow/src/model/engine.rs	FlowEngine::execute_plugin_action_node
+fn	318	crates/flux-flow/src/model/engine.rs	FlowEngine::ingest_for_flow
+fn	102	crates/flux-flow/src/model/engine.rs	FlowEngine::open
+fn	138	crates/flux-flow/src/model/engine.rs	FlowEngine::pause_and_enqueue
+fn	420	crates/flux-flow/src/model/engine.rs	FlowEngine::resolve_approval
+fn	163	crates/flux-flow/src/model/engine.rs	service_loop
+file	1058	crates/flux-flow/src/model/graph.rs
+fn	113	crates/flux-flow/src/model/graph.rs	Flow::security_fingerprint
+fn	118	crates/flux-flow/src/model/graph.rs	tests::revoke_if_autonomy_invalid_downgrades_nodes_after_edit
 file	4836	crates/flux-flow/tests/engine_e2e.rs
 fn	170	crates/flux-flow/tests/engine_e2e.rs	battery_thermal_disk_quiet_hours_and_keep_awake_budgets
 fn	140	crates/flux-flow/tests/engine_e2e.rs	branching_and_project_group_routing_select_right_repo_and_branch

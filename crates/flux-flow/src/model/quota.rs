@@ -15,11 +15,11 @@ use std::time::UNIX_EPOCH;
 use flux_agent::{AgentId, LimitStatus, LimitWindow, RateLimits};
 use serde::{Deserialize, Serialize};
 
-use crate::event::PauseReason;
-use crate::model::{AgentCandidate, QuotaRouterConfig, WorkKind};
-use crate::ports::{
+use crate::api::{
     AgentDirectory, LimitsProvider, PowerProvider, RegionProvider, RegionVerdict, ThermalLevel,
 };
+use crate::event::PauseReason;
+use crate::model::{AgentCandidate, QuotaRouterConfig, WorkKind};
 
 /// Default optimization and safety budgets (Roadmap → "Оптимизация — с первой части").
 pub const DEFAULT_MAX_CONCURRENT_RUNS: usize = 2;

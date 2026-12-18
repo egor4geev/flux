@@ -12,6 +12,11 @@ use flux_agent::AgentId;
 use futures::channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use serde_json::{Value, json};
 
+use crate::api::{
+    AgentDirectory, AgentRunRequest, FluxOpRequest, HostServices, PluginToolOutcome,
+    PluginToolRequest, ThermalLevel,
+};
+pub use crate::api::{EngineSnapshot, TriggerSubscription};
 use crate::event::{
     AgentStepSession, ApprovalResolution, ApprovalSummary, DigestReason, DryRunOptions,
     DryRunReport, EventScope, FlowNotification, IngestOutcome, NotificationKind, PauseReason,
@@ -25,10 +30,6 @@ use crate::model::{
     AgentCandidate, AgentNodeConfig, AgentSelection, EdgeId, Flow, FlowId, FlowScope, FluxOpConfig,
     GuardConfig, Node, NodeId, NodeKind, PausePolicy, ProjectGroup, QuotaRouterConfig,
     SandboxProfile, TriggerConfig, WorkKind,
-};
-use crate::ports::{
-    AgentDirectory, AgentRunRequest, FluxOpRequest, HostServices, PluginToolOutcome,
-    PluginToolRequest, ThermalLevel,
 };
 use crate::queue::{
     DEFAULT_MAX_DIGEST_ENTRIES, DEFAULT_MAX_QUEUE_PER_FLOW, DigestEntry, EnqueueResult,
@@ -85,33 +86,6 @@ impl Default for EngineConfig {
             max_io_history: DEFAULT_MAX_IO_HISTORY,
         }
     }
-}
-
-/// An active trigger subscription advertised to plugins so idle plugins emit nothing unless an
-/// enabled flow actually listens to their trigger.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TriggerSubscription {
-    pub plugin_id: String,
-    pub trigger_id: String,
-    pub settings: Value,
-}
-
-/// Read-only point-in-time snapshot of engine state for UI panels (Pulse, sidebar, badges).
-#[derive(Debug, Clone)]
-pub struct EngineSnapshot {
-    pub kill_switch: bool,
-    pub keep_awake_held: bool,
-    pub active_runs: usize,
-    pub active_code_runs: usize,
-    pub active_flow_ids: Vec<FlowId>,
-    pub flows: Vec<Flow>,
-    pub project_groups: Vec<ProjectGroup>,
-    /// The approvals for the Pulse, the counts and remote watchers: private ones are not here.
-    pub pending_approvals: Vec<ApprovalSummary>,
-    /// Private runs' approvals (plugin API 0.9): the app delivers each to its plugin only.
-    pub private_approvals: Vec<ApprovalSummary>,
-    pub paused_queue: Vec<QueuedEvent>,
-    pub digest: Vec<DigestEntry>,
 }
 
 #[derive(Debug, Clone)]

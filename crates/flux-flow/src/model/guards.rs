@@ -6,9 +6,9 @@ use std::collections::{BTreeMap, VecDeque};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::api::Clock;
 use crate::event::TriggerEvent;
 use crate::model::{Condition, FlowId, GuardConfig, TriggerConfig};
-use crate::ports::Clock;
 use crate::template::lookup_path;
 
 /// Maximum number of recent event IDs kept in the deduplication ring.

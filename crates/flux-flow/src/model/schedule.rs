@@ -5,7 +5,7 @@
 
 use serde_json::Value;
 
-use crate::ports::Clock;
+use crate::api::Clock;
 
 /// Built-in plugin identifier reserved for Flux's native schedule/timer triggers.
 pub const TIMER_PLUGIN_ID: &str = "flux.timer";

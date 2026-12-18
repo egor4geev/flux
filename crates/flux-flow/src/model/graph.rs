@@ -5,12 +5,17 @@
 //! endpoints, and duplicate identifiers.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
 
 use flux_agent::AgentId;
 use ring::digest::{Context as Sha256Context, SHA256};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+pub use crate::api::{
+    AgentNodeConfig, AgentSelection, ApprovalConfig, ApprovalMode, Condition, Edge, FlowScope,
+    FluxOpConfig, GuardConfig, LayoutPoint, NodeKind, PausePolicy, PluginActionConfig,
+    ProjectEntry, QuotaRouterConfig, SandboxProfile, TriggerConfig, WorkKind, Zone, ZoneTone,
+};
 
 /// Current schema version written to `flows/*.json`.
 pub const FLOW_SCHEMA_VERSION: u32 = 1;
@@ -575,19 +580,6 @@ impl std::fmt::Display for ValidationError {
     }
 }
 
-/// Which project(s) a workflow binds to.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum FlowScope {
-    /// Global chat/notification workflow without a repository.
-    #[default]
-    Global,
-    /// Bound to a single repository on disk.
-    Project { project_id: String, path: PathBuf },
-    /// Bound to a named group of projects (`project-groups.json`) with rule-based routing.
-    ProjectGroup { group_id: String },
-}
-
 /// A named group of repositories with routing rules (stored in `project-groups.json`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectGroup {
@@ -630,13 +622,6 @@ impl ProjectGroup {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProjectEntry {
-    pub id: String,
-    pub name: String,
-    pub path: PathBuf,
-}
-
 /// Maps a payload field (e.g. Tracker queue or tag) to a project in a [`ProjectGroup`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectRouteRule {
@@ -673,156 +658,6 @@ pub struct Node {
     #[serde(default)]
     pub position: LayoutPoint,
     pub kind: NodeKind,
-}
-
-/// Position of a node or zone on the visual canvas (logical points).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-pub struct LayoutPoint {
-    pub x: f32,
-    pub y: f32,
-}
-
-/// Semantic visual zone (backdrop frame on the canvas).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Zone {
-    pub id: String,
-    pub title: String,
-    pub tone: ZoneTone,
-    pub x: f32,
-    pub y: f32,
-    pub width: f32,
-    pub height: f32,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ZoneTone {
-    #[default]
-    Input,
-    Autonomous,
-    Approval,
-    Neutral,
-}
-
-/// Directed wire between an output port of `from` and an input port of `to`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Edge {
-    pub id: EdgeId,
-    pub from: NodeId,
-    pub from_port: String,
-    pub to: NodeId,
-    #[serde(default = "default_input_port")]
-    pub to_port: String,
-    #[serde(default)]
-    pub label: Option<String>,
-}
-
-fn default_input_port() -> String {
-    "in".to_string()
-}
-
-/// Concrete node behavior.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum NodeKind {
-    Trigger(TriggerConfig),
-    Guard(GuardConfig),
-    QuotaRouter(QuotaRouterConfig),
-    Agent(AgentNodeConfig),
-    Approval(ApprovalConfig),
-    PluginAction(PluginActionConfig),
-    FluxOp(FluxOpConfig),
-}
-
-/// Policy for incoming events when a workflow cannot run immediately (quota reserve reached,
-/// region blocked, battery/thermal throttling, quiet hours, or concurrency limit).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum PausePolicy {
-    /// Coalesce by context key and keep on encrypted disk; drain in FIFO order when resumed.
-    /// Default for Yandex Tracker and Autopilot tasks.
-    #[default]
-    QueueAndRun,
-    /// Wait while still fresh; if the pause lasts longer than `max_wait_secs`, move the item to
-    /// the digest in the Pulse / bot with a manual "Process" button instead of firing stale replies.
-    /// Default for Telegram chat triggers.
-    WaitUntilStaleThenDigest {
-        #[serde(default = "default_pause_wait_secs")]
-        max_wait_secs: u64,
-    },
-    /// Drop events while paused and simply continue on the next fresh event after recovery.
-    /// Default for scheduled / timer triggers.
-    DropWhilePaused,
-}
-
-fn default_pause_wait_secs() -> u64 {
-    DEFAULT_PAUSE_WAIT_SECS
-}
-
-fn default_stale_after_secs() -> u64 {
-    DEFAULT_STALE_AFTER_SECS
-}
-
-fn default_true() -> bool {
-    true
-}
-
-/// Trigger node: matches an incoming event from a plugin (`flux.fluxgram`, `flux.yandex`, …) or
-/// built-in Flux timer.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct TriggerConfig {
-    /// Plugin ID (`"flux.fluxgram"`, `"flux.yandex"`, `"flux.timer"`).
-    pub plugin_id: String,
-    /// Trigger ID declared in the plugin manifest (`"new_message"`, `"summoned"`, `"board_task"`).
-    pub trigger_id: String,
-    /// Plugin-specific trigger settings (e.g. queue filter, board ID, poll interval).
-    #[serde(default)]
-    pub settings: Value,
-    /// Reject own echoes to prevent feedback loops (default `true`).
-    #[serde(default = "default_true")]
-    pub filter_self: bool,
-    /// Events older than this when received go to the "While Flux was closed" digest instead of
-    /// auto-running (default 30 minutes). `0` disables the stale check.
-    #[serde(default = "default_stale_after_secs")]
-    pub stale_after_secs: u64,
-    /// Dot path inside payload used to coalesce queued events & track cooldown/streak
-    /// (e.g. `"chat_id"`, `"task.key"`). Falls back to `event.origin_target` or `flow_id`.
-    #[serde(default)]
-    pub coalesce_key_path: Option<String>,
-    /// Pause queue behavior for runs started by this trigger.
-    #[serde(default)]
-    pub pause_policy: PausePolicy,
-    /// Output port emitted when the trigger fires (default `"out"`).
-    #[serde(default = "default_out_port")]
-    pub output_port: String,
-}
-
-fn default_out_port() -> String {
-    "out".to_string()
-}
-
-/// Guard node: allow/deny list, cooldown, streak limit, quiet hours, and payload condition.
-/// Emits `"pass"` when allowed, `"skip"` when filtered out (or pauses during quiet hours).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct GuardConfig {
-    /// If non-empty, `origin_target` (or context key) must match one of these entries.
-    #[serde(default)]
-    pub allow_targets: Vec<String>,
-    /// Targets explicitly blocked from triggering this branch.
-    #[serde(default)]
-    pub deny_targets: Vec<String>,
-    /// Minimum seconds between automated runs for the same context key.
-    #[serde(default)]
-    pub cooldown_secs: u64,
-    /// Maximum consecutive automated runs for the same context key without user reset (`0` = unlimited).
-    #[serde(default)]
-    pub max_streak: u32,
-    /// Optional local-time quiet hours window (e.g. 23:00–09:00).
-    #[serde(default)]
-    pub quiet_hours: Option<QuietHours>,
-    /// Optional structured condition on the current run variables/payload.
-    #[serde(default)]
-    pub condition: Option<Condition>,
 }
 
 /// Local-time quiet hours (`start_hour:start_minute` to `end_hour:end_minute`).
@@ -873,30 +708,6 @@ impl QuietHours {
     }
 }
 
-/// Simple declarative predicate on a JSON field path.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "op", rename_all = "snake_case")]
-pub enum Condition {
-    Equals { field: String, value: Value },
-    NotEquals { field: String, value: Value },
-    Contains { field: String, substring: String },
-    In { field: String, values: Vec<Value> },
-    Exists { field: String },
-    All { conditions: Vec<Condition> },
-    Any { conditions: Vec<Condition> },
-    Not { condition: Box<Condition> },
-}
-
-/// Whether a flow branch is lightweight chat work or heavy code/build work.
-/// Code work waits on battery, counts toward the 1-code-session cap, and checks free disk space.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WorkKind {
-    #[default]
-    Chat,
-    Code,
-}
-
 /// One candidate agent in a [`QuotaRouterConfig`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentCandidate {
@@ -929,221 +740,6 @@ pub struct QuotaRouteBranch {
     pub output_port: String,
     #[serde(default)]
     pub work_kind: WorkKind,
-}
-
-/// "Limits and country" router node (`QuotaRouter`).
-/// Picks the first enabled, ready, region-allowed agent whose quota stays above reserve.
-/// If none is available, pauses the run according to `pause_policy` and emits `"pause"` if wired.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct QuotaRouterConfig {
-    /// Priority-ordered candidate agents.
-    pub agents: Vec<AgentCandidate>,
-    /// Default work kind when no matching entry in `routes` overrides it.
-    #[serde(default)]
-    pub work_kind: WorkKind,
-    /// Whether this branch requires creating a git worktree (triggers the free disk space check).
-    #[serde(default)]
-    pub requires_worktree: bool,
-    /// Hold the system awake via `app/power.rs` while this flow is enabled.
-    #[serde(default)]
-    pub keep_awake: bool,
-    /// Pause queue policy override when this router cannot run immediately (`None` inherits trigger).
-    #[serde(default)]
-    pub pause_policy: Option<PausePolicy>,
-    /// Default output port when an agent is selected (default `"ok"`).
-    #[serde(default = "default_ok_port")]
-    pub ok_port: String,
-    /// Optional per-trigger port/work-kind routing (for multi-trigger flows like Autopilot).
-    #[serde(default)]
-    pub routes: Vec<QuotaRouteBranch>,
-}
-
-fn default_ok_port() -> String {
-    "ok".to_string()
-}
-
-/// How an [`AgentNodeConfig`] chooses which agent factory runs it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum AgentSelection {
-    /// Use the agent selected by an upstream `QuotaRouter` (or Flux's default agent if none ran).
-    #[default]
-    FromRouter,
-    /// Pin a specific agent ID (`"claude"`, `"gemini"`, …).
-    Specific { agent_id: String },
-}
-
-/// Sandbox profile configured on an agent node.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SandboxProfile {
-    /// Read-only code inspection; no file edits, no shell writes, no git push.
-    #[default]
-    ReadOnly,
-    /// Planning mode (`ModeRole::Plan`); read-only analysis and plans.
-    Plan,
-    /// Code editing inside an isolated `git worktree`.
-    WorktreeCode,
-}
-
-/// Agent session node.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct AgentNodeConfig {
-    #[serde(default)]
-    pub agent: AgentSelection,
-    #[serde(default)]
-    pub sandbox: SandboxProfile,
-    /// Whether this node is allowed to `git push` (never allowed autonomously on foreign text or
-    /// to protected branches).
-    #[serde(default)]
-    pub allow_git_push: bool,
-    /// Branches that autonomous push must never target.
-    #[serde(default = "default_protected_branches")]
-    pub protected_branches: Vec<String>,
-    /// Optional project ID override when the flow scope is a [`FlowScope::ProjectGroup`].
-    #[serde(default)]
-    pub project_override: Option<String>,
-    /// Prompt template with `{{variable}}` placeholders.
-    pub prompt: String,
-    /// Maximum agent turns for this node invocation.
-    #[serde(default = "default_max_turns")]
-    pub max_turns: u32,
-    /// Hard wall-clock timeout in seconds for this node invocation.
-    #[serde(default = "default_agent_timeout_secs")]
-    pub timeout_secs: u64,
-    #[serde(default)]
-    pub model: Option<String>,
-    #[serde(default)]
-    pub effort: Option<String>,
-    /// Reuse a live/resumable session per `(flow, node, context_key)` until idle timeout (10 min).
-    #[serde(default = "default_true")]
-    pub reuse_session: bool,
-    /// Default output port if the agent does not choose a specific branch (default `"done"`).
-    #[serde(default = "default_done_port")]
-    pub default_port: String,
-    /// Named output branches this agent node may pick (e.g. `["reply", "ignore"]`, `["answer", "fix"]`).
-    #[serde(default)]
-    pub branches: Vec<String>,
-}
-
-fn default_protected_branches() -> Vec<String> {
-    DEFAULT_PROTECTED_BRANCHES
-        .iter()
-        .map(|s| (*s).to_string())
-        .collect()
-}
-
-fn default_max_turns() -> u32 {
-    8
-}
-
-fn default_agent_timeout_secs() -> u64 {
-    300
-}
-
-fn default_done_port() -> String {
-    "done".to_string()
-}
-
-/// Whether an outbound action or approval node asks the user or runs autonomously.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ApprovalMode {
-    /// Pause and present an approval card in Flux's Pulse and `flux.remote`.
-    #[default]
-    RequireApproval,
-    /// Run without a card when allowed by the foreign-text security rule and confirmed on the flow.
-    FullAutonomy,
-}
-
-/// Explicit human approval gate node.
-/// Emits `"approved"` when approved (with possibly edited draft text) or `"rejected"` when declined.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ApprovalConfig {
-    #[serde(default)]
-    pub mode: ApprovalMode,
-    /// Short card title template (e.g. `"Reply in Telegram"`).
-    #[serde(default)]
-    pub title_template: String,
-    /// Human-readable channel/source template (e.g. `"FluxGram · {{trigger.chat}}"`).
-    #[serde(default)]
-    pub channel_template: String,
-    /// Target identifier template (e.g. `"{{trigger.chat_id}}"` or `"{{trigger.task.key}}"`).
-    #[serde(default)]
-    pub target_template: String,
-    /// Draft body template (e.g. `"{{last.text}}"`).
-    #[serde(default = "default_body_template")]
-    pub body_template: String,
-    /// Whether the user can edit the draft before approving.
-    #[serde(default = "default_true")]
-    pub allow_edit: bool,
-}
-
-fn default_body_template() -> String {
-    "{{last.text}}".to_string()
-}
-
-/// Invokes an existing plugin `[[tools]]` action (API 0.5/0.8).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PluginActionConfig {
-    pub plugin_id: String,
-    pub tool_name: String,
-    /// JSON value whose string leaves are rendered with `{{variable}}` interpolation.
-    #[serde(default)]
-    pub arguments_template: Value,
-    /// Mirrors `write = true` from the plugin manifest (drives approval & foreign-text rules).
-    #[serde(default)]
-    pub write: bool,
-    /// Default `RequireApproval` for write actions; can be toggled to `FullAutonomy`.
-    #[serde(default)]
-    pub approval: ApprovalMode,
-    /// Destination identifier template (chat ID or task key) used as display metadata and verified
-    /// against actual tool arguments for the foreign-text rule.
-    #[serde(default)]
-    pub target_template: Option<String>,
-    /// Argument key inside `arguments_template` that holds the actual destination sent to the
-    /// plugin tool (e.g. `"chat"` for `flux.fluxgram::send_message`, `"key"` for
-    /// `flux.yandex::add_comment`). The foreign-text security rule always verifies the actual
-    /// rendered argument, never trusting `target_template` alone.
-    #[serde(default)]
-    pub target_arg_field: Option<String>,
-    /// Optional human-readable channel template for approval cards.
-    #[serde(default)]
-    pub channel_template: Option<String>,
-    /// Optional draft text field inside `arguments_template` that can be edited on approval
-    /// (e.g. `"text"` for `flux.fluxgram::send_message` or `flux.yandex::add_comment`).
-    #[serde(default)]
-    pub draft_field: Option<String>,
-    /// Output port emitted on completion (default `"done"`).
-    #[serde(default = "default_done_port")]
-    pub output_port: String,
-}
-
-/// Built-in Flux core operation node (worktree, project check command, notification, etc.).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "op", rename_all = "snake_case")]
-pub enum FluxOpConfig {
-    /// Runs a project command (e.g. `cargo check`, `cargo test`) to verify "0 new errors".
-    ProjectCheck {
-        command: String,
-        #[serde(default = "default_agent_timeout_secs")]
-        timeout_secs: u64,
-    },
-    /// Prepares or cleans up an isolated git worktree (wired to `flux-git` in Part 4).
-    GitWorktree {
-        branch_template: String,
-        #[serde(default = "default_true")]
-        cleanup_on_finish: bool,
-    },
-    /// Posts a notification into Flux's notification center (and optionally `flux.remote`).
-    Notify {
-        title_template: String,
-        body_template: String,
-        #[serde(default)]
-        also_remote: bool,
-    },
-    /// Resolves a project from the flow's [`FlowScope::ProjectGroup`] and stores it in context.
-    RouteProjectGroup,
 }
 
 #[cfg(test)]
