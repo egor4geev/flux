@@ -253,16 +253,6 @@ layout	crates/flux-flow/src/schedule.rs
 layout	crates/flux-flow/src/security.rs
 layout	crates/flux-flow/src/storage.rs
 layout	crates/flux-flow/src/template.rs
-layout	crates/flux-media/src/model/fxa.rs
-layout	crates/flux-media/src/model/stretch.rs
-layout	crates/flux-media/src/services/extract.rs
-layout	crates/flux-media/src/services/extract/windows.rs
-layout	crates/flux-media/src/services/video.rs
-layout	crates/flux-media/src/services/video/macos.rs
-layout	crates/flux-media/src/services/video/windows.rs
-layout	crates/flux-media/src/services/voice.rs
-layout	crates/flux-media/src/services/voice/output.rs
-layout	crates/flux-media/src/services/voice/source.rs
 layout	crates/flux-plugin/src/automation.rs
 layout	crates/flux-plugin/src/catalog.rs
 layout	crates/flux-plugin/src/claude_remote.rs
