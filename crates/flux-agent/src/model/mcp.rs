@@ -8,6 +8,7 @@
 use base64::Engine as _;
 use serde_json::{Value, json};
 
+pub use crate::api::{McpReply, ToolSpec};
 use crate::types::ImageAttachment;
 
 /// Server name registered with every agent.
@@ -18,24 +19,6 @@ const PROTOCOL_VERSION: &str = "2025-11-25";
 
 /// Longest combined tool name (`mcp__flux__...`) permitted by provider APIs.
 pub const MAX_TOOL_NAME: usize = 64;
-
-/// A tool an agent may call: Flux's own, or a plugin's (prefixed with the plugin name).
-#[derive(Debug, Clone, PartialEq)]
-pub struct ToolSpec {
-    /// Tool name without the server prefix: `"get_diagnostics"`, `"fluxgram_read_chat"`.
-    pub name: String,
-    /// Human-readable title: `"Get Diagnostics"`.
-    pub title: String,
-    /// Description for the model.
-    pub description: String,
-    /// JSON Schema for the tool arguments.
-    pub input_schema: Value,
-    /// Read-only tools are auto-approved without a permission card.
-    pub read_only: bool,
-    /// Write tools that show their own confirmation card inside Flux (`tools.confirm`):
-    /// auto-approved at the agent protocol layer so the user isn't prompted twice.
-    pub self_confirm: bool,
-}
 
 /// Result returned from a Flux or plugin tool call.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,24 +50,6 @@ impl ToolOutput {
         self.images = images;
         self
     }
-}
-
-/// Action to take for an incoming JSON-RPC MCP message.
-#[derive(Debug, Clone, PartialEq)]
-pub enum McpReply {
-    /// Respond immediately with this JSON-RPC object.
-    Respond(Value),
-    /// Notification that needs no response on a plain stdio transport (on Claude's control channel,
-    /// wrap `{}` as a control response).
-    Notification,
-    /// Tool invocation delegated to the Flux window; reply later with [`McpServer::result`].
-    Call {
-        id: Value,
-        name: String,
-        arguments: Value,
-        /// Optional tool-call ID tying the call to its step in the transcript.
-        tool_use_id: Option<String>,
-    },
 }
 
 /// Stateless JSON-RPC dispatcher for the `flux` MCP server.

@@ -10,7 +10,11 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::Value;
 
-use crate::edits::EditProposal;
+pub use crate::api::{
+    FileDiff, FileRestore, Notice, PendingKind, PermissionOption, PermissionOptionKind, Question,
+    QuestionOption, SavedSession, TaskItem, TaskProgress, TaskStatus, ToolCall, ToolResult,
+    ToolState, TurnFile, TurnSummary,
+};
 use crate::factory::AgentEvent;
 use crate::types::{
     AgentId, BackgroundTask, ContextUsage, EffortOption, ImageAttachment, MessageLifecycle,
@@ -29,23 +33,6 @@ const SHELL_CUT_MARK: &str = "…\n";
 
 /// Between the texts of consecutive thinking blocks merged into one entry.
 const THINKING_SEPARATOR: &str = "\n\n";
-
-/// A saved conversation listed in the session history popup or console.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SavedSession {
-    pub agent_id: AgentId,
-    pub id: String,
-    pub title: String,
-    /// First user prompt, when available.
-    pub prompt: Option<String>,
-    /// Git branch where the session started, when known.
-    pub branch: Option<String>,
-    pub modified: SystemTime,
-    /// Approximate size on disk in bytes, if known.
-    pub size: Option<u64>,
-    /// Local transcript path, when stored as a single file (e.g. Claude `.jsonl`).
-    pub path: Option<PathBuf>,
-}
 
 /// Complete live state of one agent conversation.
 #[derive(Debug, Clone)]
@@ -216,25 +203,6 @@ pub enum ShellState {
     Failed,
 }
 
-/// Before/after snapshots of a file for rolling back a turn, one edit, or to a message.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FileRestore {
-    pub path: PathBuf,
-    /// Text before the first edit; `None` if the edit created the file.
-    pub before: Option<String>,
-    /// Expected text after the last edit, when known.
-    pub after: Option<String>,
-}
-
-/// Summary of one file changed during a turn (rendered in the "Done" card).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TurnFile {
-    pub path: PathBuf,
-    pub added: usize,
-    pub removed: usize,
-    pub created: bool,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserEntry {
     pub uuid: Option<String>,
@@ -243,17 +211,6 @@ pub struct UserEntry {
     pub queued: bool,
     pub cancelled: bool,
     pub at: Option<SystemTime>,
-}
-
-/// A file diff attached to a completed tool call (e.g. ACP `diff` content or Claude's
-/// `originalFile` + edit output).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FileDiff {
-    pub path: PathBuf,
-    /// Full file text before the edit; `None` when the file was created.
-    pub old_text: Option<String>,
-    /// Full file text after the edit.
-    pub new_text: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -270,30 +227,6 @@ pub struct ToolEntry {
     /// Nested subagent conversation entries (when `Capabilities::live_subagents` is true).
     pub children: Vec<Entry>,
     pub task: Option<TaskProgress>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ToolState {
-    Streaming,
-    Waiting,
-    Running,
-    Done,
-    Failed,
-    Denied,
-    Interrupted,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ToolResult {
-    pub text: String,
-    pub is_error: bool,
-    pub images: Vec<ImageAttachment>,
-    /// File diffs produced by this tool call (enables rollback and Commit changelist for both
-    /// Claude and ACP agents).
-    pub diffs: Vec<FileDiff>,
-    /// Raw agent-specific structured output, when available — only the fields Flux reads
-    /// ([`slim_tool_result`]).
-    pub structured: Option<Value>,
 }
 
 /// The fields of a tool's own result object that Flux reads (release 0.9.0, step «heap»); the
@@ -349,221 +282,6 @@ pub fn slim_tool_result(result: &Value) -> Option<Value> {
     Some(Value::Object(slim))
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct TaskProgress {
-    pub description: Option<String>,
-    pub last_tool: Option<String>,
-    pub tokens: Option<u64>,
-    pub tool_uses: Option<u64>,
-    pub status: Option<String>,
-    pub summary: Option<String>,
-    pub background: bool,
-}
-
-/// Normalized tool invocation categories rendered by the chat and step-group summary.
-#[derive(Debug, Clone, PartialEq)]
-pub enum ToolCall {
-    Read {
-        path: PathBuf,
-        offset: Option<u64>,
-        limit: Option<u64>,
-    },
-    Edit {
-        path: PathBuf,
-        old: String,
-        new: String,
-        replace_all: bool,
-    },
-    Write {
-        path: PathBuf,
-        content: String,
-    },
-    NotebookEdit {
-        path: PathBuf,
-    },
-    Command {
-        command: String,
-        description: Option<String>,
-        background: bool,
-    },
-    Search {
-        pattern: String,
-        path: Option<String>,
-    },
-    Glob {
-        pattern: String,
-    },
-    WebFetch {
-        url: String,
-    },
-    WebSearch {
-        query: String,
-    },
-    Subagent {
-        description: String,
-        subagent_type: Option<String>,
-        prompt: String,
-        background: bool,
-    },
-    TaskCreate {
-        subject: String,
-    },
-    TaskUpdate {
-        task_id: String,
-        status: Option<String>,
-    },
-    TodoWrite {
-        todos: Vec<TaskItem>,
-    },
-    AskUserQuestion {
-        questions: Vec<Question>,
-    },
-    ExitPlanMode {
-        plan: String,
-    },
-    EnterPlanMode,
-    Skill {
-        name: String,
-    },
-    Mcp {
-        server: String,
-        tool: String,
-    },
-    /// Generated bytes travel in ToolResult.images, never in the prompt or path.
-    ImageGeneration {
-        prompt: String,
-        revised_prompt: Option<String>,
-        saved_path: Option<PathBuf>,
-    },
-    /// Any other agent-specific tool with an agent-provided display title.
-    Other {
-        title: String,
-    },
-}
-
-impl ToolCall {
-    pub fn edited_path(&self) -> Option<&PathBuf> {
-        match self {
-            ToolCall::Edit { path, .. }
-            | ToolCall::Write { path, .. }
-            | ToolCall::NotebookEdit { path } => Some(path),
-            _ => None,
-        }
-    }
-}
-
-/// One question in an interactive prompt (`AskUserQuestion` or ACP `elicitation/create`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Question {
-    pub question: String,
-    /// Short chip label (optional; may be empty for ACP forms).
-    pub header: String,
-    pub options: Vec<QuestionOption>,
-    pub multi_select: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct QuestionOption {
-    /// Option value sent back to the agent (e.g. `"1"` for ACP `oneOf`/`anyOf`, or equal to
-    /// `label` for Claude).
-    pub value: String,
-    pub label: String,
-    pub description: String,
-    pub preview: Option<String>,
-}
-
-/// One item in the agent's task checklist.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TaskItem {
-    pub id: String,
-    pub subject: String,
-    pub active_form: Option<String>,
-    pub status: TaskStatus,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TaskStatus {
-    Pending,
-    InProgress,
-    Completed,
-}
-
-impl TaskStatus {
-    pub fn from_wire(status: &str) -> Self {
-        match status {
-            "in_progress" => TaskStatus::InProgress,
-            "completed" | "done" => TaskStatus::Completed,
-            _ => TaskStatus::Pending,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum Notice {
-    Interrupted,
-    Compacted {
-        trigger: String,
-        pre_tokens: Option<u64>,
-        post_tokens: Option<u64>,
-    },
-    Retrying {
-        attempt: u32,
-        max: u32,
-        error: Option<String>,
-    },
-    Error {
-        kind: String,
-        text: String,
-    },
-    Denied {
-        tool: String,
-        message: String,
-    },
-    Info {
-        level: String,
-        text: String,
-    },
-    LocalCommand {
-        text: String,
-        raw: Value,
-    },
-    Exited {
-        code: Option<i32>,
-        stderr: Vec<String>,
-    },
-    /// Blocked by the country check (`country` is `None` when location could not be determined).
-    Blocked {
-        country: Option<String>,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct TurnSummary {
-    pub duration: Duration,
-    pub cost_usd: f64,
-    pub is_error: bool,
-    pub reason: Option<String>,
-    pub errors: Vec<String>,
-    /// Count of new LSP diagnostic errors introduced during this turn, when checked.
-    pub new_lsp_errors: Option<usize>,
-}
-
-/// An explicit permission choice offered by an ACP agent (`session/request_permission.options`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PermissionOption {
-    pub option_id: String,
-    pub name: String,
-    pub kind: PermissionOptionKind,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PermissionOptionKind {
-    AllowOnce,
-    AllowAlways,
-    RejectOnce,
-    RejectAlways,
-}
-
 /// A blocking request waiting for user action.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pending {
@@ -584,14 +302,6 @@ pub struct Pending {
     pub default_to_no: bool,
     pub suppress_always_allow: bool,
     pub from_agent: bool,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum PendingKind {
-    Tool,
-    Edit(EditProposal),
-    Questions(Vec<Question>),
-    Plan { plan: String, path: Option<PathBuf> },
 }
 
 /// User's response to a [`Pending`] request.

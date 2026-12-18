@@ -18,36 +18,52 @@
 //! - [`region`]: public IP country detection keyed by network route ([`RouteKey`]).
 //! - [`shell`]: `!` shell command runner shared across agents.
 
-pub mod config;
-pub mod edits;
-pub mod factory;
-pub mod mcp;
-pub mod mcp_bridge;
-pub mod picture_store;
-pub mod region;
-pub mod session;
-pub mod shell;
-pub mod types;
+/// Contracts: the types and traits agents, the window and plugins hand each other.
+mod api;
+/// The conversation model, edit proposals and the MCP tool model, without I/O.
+mod model {
+    pub mod edits;
+    pub mod factory;
+    pub mod mcp;
+    pub mod session;
+    pub mod types;
+}
+/// The outside world: the MCP bridge, the picture cache on disk, the IP country check, `!` commands.
+mod services {
+    pub mod mcp_bridge;
+    pub mod picture_store;
+    pub mod region;
+    pub mod shell;
+}
+pub mod config {
+    //! Per-agent settings schema and persisted configuration.
+    //!
+    //! Each [`crate::AgentFactory`] declares its own agent-specific settings via [`SettingField`].
+    //! Settings -> Agents -> `<Agent>` renders those fields without hardcoding agent-specific UI.
 
-pub use config::{AgentSettings, ProxyConfig, SelectOption, SettingField, SettingKind};
-pub use edits::EditProposal;
-pub use factory::{
-    AgentConnection, AgentError, AgentEvent, AgentFactory, AgentRegistry, AgentStatus, AuthMethod,
-    SessionStartOptions, TerminalCommand,
+    pub use crate::api::{AgentSettings, ProxyConfig, SelectOption, SettingField, SettingKind};
+}
+
+pub use api::{
+    AgentConnection, AgentDescriptor, AgentError, AgentEvent, AgentFactory, AgentIcon,
+    AgentSettings, AgentStatus, AuthMethod, BackgroundTask, Capabilities, ContextUsage,
+    EffortOption, FileDiff, FileRestore, ImageAttachment, InstallOption, LimitGroup, LimitStatus,
+    LimitWindow, McpReply, MessageLifecycle, ModeOption, ModeRole, ModelOption, Notice,
+    PendingKind, PermissionOption, PermissionOptionKind, Priority, ProxyConfig, Question,
+    QuestionOption, RateLimits, SavedSession, SelectOption, SessionCatalog, SessionStartOptions,
+    SettingField, SettingKind, ShellEvent, SlashCommand, TaskItem, TaskProgress, TaskStatus,
+    TerminalCommand, ToolCall, ToolResult, ToolSpec, ToolState, TurnFile, TurnSummary, UserInput,
 };
-pub use mcp::{McpReply, McpServer, ToolOutput, ToolSpec};
-pub use picture_store::ImageBytes;
-pub use region::{Location, RouteKey};
-pub use session::{
-    Activity, Answer, Change, ChangedFile, Entry, EntryId, EntryKind, FileDiff, FileRestore,
-    Notice, Pending, PendingKind, PermissionOption, PermissionOptionKind, Question, QuestionOption,
-    SavedSession, Session, SessionInfo, ShellEntry, ShellState, Status, TaskItem, TaskProgress,
-    TaskStatus, ToolCall, ToolEntry, ToolResult, ToolState, TurnFile, TurnSummary, UserEntry,
+pub use model::edits::EditProposal;
+pub use model::factory::AgentRegistry;
+pub use model::mcp::{McpServer, ToolOutput};
+pub use model::session::{
+    Activity, Answer, Change, ChangedFile, Entry, EntryId, EntryKind, Pending, Session,
+    SessionInfo, ShellEntry, ShellState, Status, ToolEntry, UserEntry,
 };
-pub use shell::{ShellCommand, ShellEvent};
-pub use types::{
-    AgentDescriptor, AgentIcon, AgentId, BackgroundTask, Capabilities, ContextUsage, EffortOption,
-    ImageAttachment, InstallOption, LimitGroup, LimitStatus, LimitWindow, MessageLifecycle,
-    ModeOption, ModeRole, ModelOption, Priority, RateLimits, SessionCatalog, SlashCommand,
-    UserInput, find_mode_by_role,
-};
+pub use model::types::{AgentId, find_mode_by_role};
+pub use model::{edits, factory, mcp, session, types};
+pub use services::picture_store::ImageBytes;
+pub use services::region::{Location, RouteKey};
+pub use services::shell::ShellCommand;
+pub use services::{mcp_bridge, picture_store, region, shell};

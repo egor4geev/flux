@@ -15,23 +15,14 @@ use std::time::{Duration, Instant};
 
 use futures::channel::mpsc;
 
+pub use crate::api::ShellEvent;
+
 const DRAIN: Duration = Duration::from_secs(2);
 #[cfg(unix)]
 const KILL_GRACE: Duration = Duration::from_secs(2);
 
 /// Maximum characters per stream handed to an agent as shell context.
 pub const OUTPUT_LIMIT: usize = 30_000;
-
-/// Events emitted by a running `!` command.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ShellEvent {
-    Stdout(String),
-    Stderr(String),
-    Exited {
-        code: Option<i32>,
-        duration: Duration,
-    },
-}
 
 /// Handle to a running `!` command.
 #[derive(Debug, Clone)]
