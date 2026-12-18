@@ -381,10 +381,10 @@ fn	158	flux-app/src/plugins/ui/view/implementations/plugin_view.rs	PluginView::r
 fn	186	flux-app/src/plugins/ui/view/implementations/plugin_view.rs	PluginView::render_tree_row
 fn	215	flux-app/src/plugins/ui/view/implementations/plugin_view.rs	PluginView::render_two_line_row
 fn	111	flux-app/src/plugins/ui/view/implementations/plugin_view.rs	PluginView::set_view
-file	3098	flux-app/src/project/ui/file_tree.rs
-fn	176	flux-app/src/project/ui/file_tree.rs	<FileTreePanel as Render>::render
-fn	148	flux-app/src/project/ui/file_tree.rs	FileTreePanel::render_row
-fn	107	flux-app/src/project/ui/file_tree.rs	FileTreePanel::secondary_click
+file	1996	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs
+fn	176	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	<FileTreePanel as Render>::render
+fn	148	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::render_row
+fn	107	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::secondary_click
 file	2255	flux-app/src/search/project_search.rs
 fn	115	flux-app/src/search/project_search.rs	ProjectSearch::render_preview
 fn	216	flux-app/src/search/project_search.rs	ProjectSearch::render_row_content
