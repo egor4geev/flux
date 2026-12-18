@@ -21,10 +21,10 @@ use flux_agent::types::{
 use flux_agent::{SessionStartOptions, TerminalCommand};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 
-use super::ai_builder::{AiBuilderMode, fake_ai_build_flow};
+use crate::flows::view::ai_builder::{AiBuilderMode, fake_ai_build_flow};
 
 /// The fake in place of `inner` (whose name, icon and settings it keeps).
-pub(super) fn wrap(inner: Arc<dyn AgentFactory>) -> Arc<dyn AgentFactory> {
+pub(in crate::flows) fn wrap(inner: Arc<dyn AgentFactory>) -> Arc<dyn AgentFactory> {
     Arc::new(FakeBuilderFactory { inner })
 }
 

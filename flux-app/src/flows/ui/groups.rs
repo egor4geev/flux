@@ -16,17 +16,17 @@ use gpui::{
     MouseDownEvent, Pixels, Point, SharedString, Stateful, Window, actions, div, prelude::*, px,
 };
 
-use super::canvas_view::{PaintedZone, zone_tone_color};
-use super::geometry::{Pt, Rect, delete_node};
-use super::zones::{
-    ZONE_TITLE_H, add_zone_around, clamp_zone_size, move_zone_with_members, next_zone_title,
-    next_zone_tone, node_world_rects, unique_zone_id, zone_member_ids, zone_rect,
-};
-use super::{CanvasInteraction, FlowsView, NodeDrag};
+use super::canvas::{PaintedZone, zone_tone_color};
+use super::editor::{CanvasInteraction, FlowsView, NodeDrag};
 use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::base::{agent_registry, context_menu::ContextMenu};
+use crate::flows::view::geometry::{Pt, Rect, delete_node};
+use crate::flows::view::zones::{
+    ZONE_TITLE_H, add_zone_around, clamp_zone_size, move_zone_with_members, next_zone_title,
+    next_zone_tone, node_world_rects, unique_zone_id, zone_member_ids, zone_rect,
+};
 use crate::i18n::{tr, trn};
 
 actions!(
@@ -717,9 +717,9 @@ impl FlowsView {
         let menu = cx.new(|cx| {
             ContextMenu::new(window, cx)
                 .entry(tr("Group"), GroupSelection)
-                .entry_if(single, tr("Duplicate"), super::DuplicateSelected)
+                .entry_if(single, tr("Duplicate"), super::editor::DuplicateSelected)
                 .separator()
-                .entry(tr("Delete"), super::DeleteSelected)
+                .entry(tr("Delete"), super::editor::DeleteSelected)
         });
         self.show_canvas_menu(menu, position, window, cx);
     }

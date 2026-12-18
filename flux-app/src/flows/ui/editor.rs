@@ -11,20 +11,6 @@
 //!   plugin tool/trigger JSON-schema parameters, live Data (I/O), and Duplicate / Delete actions.
 //! - Per-flow Undo/Redo (`⌘Z` / `⇧⌘Z`), grounded bottom Pulse ("Пульт"), and floating dock.
 
-mod ai_builder;
-mod builder_chat;
-#[cfg(feature = "scenario")]
-mod builder_fake;
-mod canvas_view;
-mod catalog;
-mod geometry;
-mod groups;
-mod inspector;
-mod list_menu;
-mod overlays;
-mod targets;
-mod zones;
-
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -47,17 +33,6 @@ use gpui::{
 };
 use serde_json::{Map, Value};
 
-use self::ai_builder::AiBuilderMode;
-use self::builder_chat::BuilderChat;
-use self::catalog::{
-    CatalogItem, SchemaValueKind, collect_block_catalog, load_tool_schema_properties,
-    load_trigger_schema_properties, plugin_display_name,
-};
-use self::geometry::{
-    CanvasCamera, ConnectReject, NODE_WIDTH, Pt, Rect, ViewportInsets, WireCubic, ZOOM_STEP,
-    auto_layout_flow, connect_nodes, delete_node, disconnect_edge, duplicate_node,
-    flow_content_bounds, insert_node_on_edge, primary_output_port, unique_node_id,
-};
 use crate::agents::LatestLimits;
 use crate::base::components as ui;
 use crate::base::dialog::Dialog;
@@ -69,6 +44,20 @@ use crate::base::theme::{self, Theme, UiColors};
 use crate::base::{agent_registry, motion};
 use crate::flows::service::{self, FlowsModel, LiveNodeState};
 use crate::flows::templates::{TemplateKind, create_blank_flow, create_template_flow};
+use crate::flows::view::ai_builder::AiBuilderMode;
+use crate::flows::view::builder_chat::BuilderChat;
+use crate::flows::view::catalog::{
+    CatalogItem, SchemaValueKind, collect_block_catalog, load_tool_schema_properties,
+    load_trigger_schema_properties, plugin_display_name,
+};
+use crate::flows::view::geometry::{
+    CanvasCamera, ConnectReject, NODE_WIDTH, Pt, Rect, ViewportInsets, WireCubic, ZOOM_STEP,
+    auto_layout_flow, connect_nodes, delete_node, disconnect_edge, duplicate_node,
+    flow_content_bounds, insert_node_on_edge, primary_output_port, unique_node_id,
+};
+use crate::flows::view::{
+    builder_chat, canvas_view, catalog, groups, inspector, list_menu, targets,
+};
 use crate::i18n::{tr, trf};
 use flux_plugin::automation::AutomationTarget;
 
@@ -330,7 +319,7 @@ pub(super) struct CatalogDrag {
 
 /// Per-flow bounded Undo / Redo snapshot stack.
 #[derive(Default)]
-struct UndoHistory {
+pub(super) struct UndoHistory {
     past: Vec<Flow>,
     future: Vec<Flow>,
 }
@@ -544,160 +533,160 @@ pub(super) fn builder_panel_width(viewport_w: f32) -> f32 {
 
 /// Per-window Automations UI observing the app-wide [`FlowsModel`].
 pub struct FlowsView {
-    focus_handle: FocusHandle,
-    project_root: Option<PathBuf>,
-    selected_flow: Option<FlowId>,
+    pub(super) focus_handle: FocusHandle,
+    pub(super) project_root: Option<PathBuf>,
+    pub(super) selected_flow: Option<FlowId>,
     loaded_flow: Option<FlowId>,
-    selected_node: Option<NodeId>,
+    pub(super) selected_node: Option<NodeId>,
     /// Several selected blocks (two or more; `selected_node` is then `None`), `groups.rs`.
-    multi_selection: Vec<NodeId>,
+    pub(super) multi_selection: Vec<NodeId>,
     /// The selected group (`Flow.zones`), its title in edit, and where «New group» goes.
-    selected_zone: Option<String>,
-    renaming_zone: Option<String>,
-    zone_title_input: Entity<TextInput>,
-    zone_rename_focus_out: Option<Subscription>,
-    new_zone_point: Option<Pt>,
-    loading_form: bool,
-    dirty: bool,
-    autonomy_revoked_notice: bool,
+    pub(super) selected_zone: Option<String>,
+    pub(super) renaming_zone: Option<String>,
+    pub(super) zone_title_input: Entity<TextInput>,
+    pub(super) zone_rename_focus_out: Option<Subscription>,
+    pub(super) new_zone_point: Option<Pt>,
+    pub(super) loading_form: bool,
+    pub(super) dirty: bool,
+    pub(super) autonomy_revoked_notice: bool,
     // Undo / Redo per flow + transient canvas feedback banner.
-    undo_histories: HashMap<FlowId, UndoHistory>,
+    pub(super) undo_histories: HashMap<FlowId, UndoHistory>,
     /// The menu of the right button over a row of «My automations».
-    list_menu: Option<list_menu::ListMenu>,
+    pub(super) list_menu: Option<list_menu::ListMenu>,
     canvas_notice: Option<CanvasNotice>,
     // Canvas camera, single-gesture interaction, and hit caches.
-    camera: CanvasCamera,
+    pub(super) camera: CanvasCamera,
     needs_fit: bool,
-    interaction: Option<CanvasInteraction>,
-    hovered_edge: Option<EdgeId>,
-    hovered_wire_actions_rect: Rc<RefCell<Option<(EdgeId, Rect)>>>,
-    viewport_bounds: Rc<Cell<Bounds<Pixels>>>,
-    measured_heights: Rc<RefCell<HashMap<NodeId, f32>>>,
-    wire_hit_cache: Rc<RefCell<Vec<(EdgeId, WireCubic)>>>,
-    node_hit_rects: Rc<RefCell<Vec<Rect>>>,
-    node_world_rects: Rc<RefCell<Vec<(NodeId, Rect)>>>,
-    pulse_phase: f32,
+    pub(super) interaction: Option<CanvasInteraction>,
+    pub(super) hovered_edge: Option<EdgeId>,
+    pub(super) hovered_wire_actions_rect: Rc<RefCell<Option<(EdgeId, Rect)>>>,
+    pub(super) viewport_bounds: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) measured_heights: Rc<RefCell<HashMap<NodeId, f32>>>,
+    pub(super) wire_hit_cache: Rc<RefCell<Vec<(EdgeId, WireCubic)>>>,
+    pub(super) node_hit_rects: Rc<RefCell<Vec<Rect>>>,
+    pub(super) node_world_rects: Rc<RefCell<Vec<(NodeId, Rect)>>>,
+    pub(super) pulse_phase: f32,
     pulse_ticker: Option<Task<()>>,
     // Overlay states, Block Picker modal, and smooth open/collapse glides.
-    left_menu_open: bool,
-    left_tab: LeftTab,
-    inspector_open: bool,
-    inspector_tab: InspectorTab,
-    leaving_inspector_node: Option<NodeId>,
-    pulse_open: bool,
-    pulse_tab: PulseTab,
-    pulse_right_view: PulseRightView,
+    pub(super) left_menu_open: bool,
+    pub(super) left_tab: LeftTab,
+    pub(super) inspector_open: bool,
+    pub(super) inspector_tab: InspectorTab,
+    pub(super) leaving_inspector_node: Option<NodeId>,
+    pub(super) pulse_open: bool,
+    pub(super) pulse_tab: PulseTab,
+    pub(super) pulse_right_view: PulseRightView,
     left_glide: PanelGlide,
     pulse_glide: PanelGlide,
     inspector_glide: PanelGlide,
-    highlighted_run: Option<RunId>,
-    picker_open: bool,
-    picker_insert_edge: Option<EdgeId>,
-    picker_selected: usize,
-    picker_scroll_handle: ScrollHandle,
-    picker_needs_scroll: Cell<bool>,
+    pub(super) highlighted_run: Option<RunId>,
+    pub(super) picker_open: bool,
+    pub(super) picker_insert_edge: Option<EdgeId>,
+    pub(super) picker_selected: usize,
+    pub(super) picker_scroll_handle: ScrollHandle,
+    pub(super) picker_needs_scroll: Cell<bool>,
     /// The open «Choose a chat…» list (plugin API 0.9).
-    target_picker: Option<targets::TargetPicker>,
-    target_search_input: Entity<TextInput>,
+    pub(super) target_picker: Option<targets::TargetPicker>,
+    pub(super) target_search_input: Entity<TextInput>,
     /// The plugins' targets the canvas chips name, by `FlowsModel::targets_gen`.
-    targets_cache: RefCell<Option<(u64, TargetsByPlugin)>>,
-    picker_search_input: Entity<TextInput>,
+    pub(super) targets_cache: RefCell<Option<(u64, TargetsByPlugin)>>,
+    pub(super) picker_search_input: Entity<TextInput>,
     // Workflow builder chat panel ("Build with Claude / Gemini", `builder_chat`)
-    ai_builder_open: bool,
+    pub(super) ai_builder_open: bool,
     /// Before a chat's first message: edit the open workflow or make a new one.
-    ai_builder_mode: AiBuilderMode,
+    pub(super) ai_builder_mode: AiBuilderMode,
     /// The first message, in the panel's empty state.
-    ai_builder_input: Entity<TextInput>,
-    ai_builder_error: Option<String>,
+    pub(super) ai_builder_input: Entity<TextInput>,
+    pub(super) ai_builder_error: Option<String>,
     /// One builder chat per workflow while Flux runs.
-    builder_chats: HashMap<FlowId, BuilderChat>,
+    pub(super) builder_chats: HashMap<FlowId, BuilderChat>,
     /// The chat of a new workflow before its first version created it.
-    builder_new: Option<BuilderChat>,
+    pub(super) builder_new: Option<BuilderChat>,
     /// An agent step's chat in the builder's panel («Chat ↗»).
-    step_chat: Option<builder_chat::StepChat>,
+    pub(super) step_chat: Option<builder_chat::StepChat>,
     /// The panel shows `builder_new` (until the user selects a workflow).
-    builder_show_new: bool,
+    pub(super) builder_show_new: bool,
     builder_glide: PanelGlide,
     needs_canvas_focus: bool,
     catalog_cache: RefCell<Option<CatalogCacheEntry>>,
     // Shared & per-node Inspector inputs (bound strictly to `selected_node` / Flow Settings).
-    name_input: Entity<TextInput>,
-    form_scope: FlowScope,
-    node_title_input: Entity<TextInput>,
-    blocks_search_input: Entity<TextInput>,
-    dry_run_input: Entity<TextInput>,
+    pub(super) name_input: Entity<TextInput>,
+    pub(super) form_scope: FlowScope,
+    pub(super) node_title_input: Entity<TextInput>,
+    pub(super) blocks_search_input: Entity<TextInput>,
+    pub(super) dry_run_input: Entity<TextInput>,
     // Trigger inspector fields
-    form_trigger_plugin: String,
-    form_trigger_id: String,
-    form_filter_self: bool,
-    form_pause_policy: PausePolicyChoice,
-    trigger_stale_mins_input: Entity<TextInput>,
-    trigger_coalesce_input: Entity<TextInput>,
-    trigger_params: Vec<ParamEditorField>,
-    trigger_last_focused_param: Option<usize>,
-    trigger_settings_json_input: Entity<TextInput>,
+    pub(super) form_trigger_plugin: String,
+    pub(super) form_trigger_id: String,
+    pub(super) form_filter_self: bool,
+    pub(super) form_pause_policy: PausePolicyChoice,
+    pub(super) trigger_stale_mins_input: Entity<TextInput>,
+    pub(super) trigger_coalesce_input: Entity<TextInput>,
+    pub(super) trigger_params: Vec<ParamEditorField>,
+    pub(super) trigger_last_focused_param: Option<usize>,
+    pub(super) trigger_settings_json_input: Entity<TextInput>,
     /// Private targets (hidden chats) picked in the open form: they join the flow's
     /// `private_targets` while bound.
-    form_private_picks: Vec<String>,
-    timer_interval_input: Entity<TextInput>,
-    timer_cron_input: Entity<TextInput>,
+    pub(super) form_private_picks: Vec<String>,
+    pub(super) timer_interval_input: Entity<TextInput>,
+    pub(super) timer_cron_input: Entity<TextInput>,
     // Guard & Condition inspector fields
-    cooldown_input: Entity<TextInput>,
-    streak_input: Entity<TextInput>,
-    allow_targets_input: Entity<TextInput>,
-    deny_targets_input: Entity<TextInput>,
-    quiet_start_input: Entity<TextInput>,
-    quiet_end_input: Entity<TextInput>,
-    cond_mode: ConditionCombinator,
-    cond_rules: Vec<ConditionRuleEditor>,
+    pub(super) cooldown_input: Entity<TextInput>,
+    pub(super) streak_input: Entity<TextInput>,
+    pub(super) allow_targets_input: Entity<TextInput>,
+    pub(super) deny_targets_input: Entity<TextInput>,
+    pub(super) quiet_start_input: Entity<TextInput>,
+    pub(super) quiet_end_input: Entity<TextInput>,
+    pub(super) cond_mode: ConditionCombinator,
+    pub(super) cond_rules: Vec<ConditionRuleEditor>,
     // QuotaRouter inspector fields
-    reserve_5h_input: Entity<TextInput>,
+    pub(super) reserve_5h_input: Entity<TextInput>,
     form_reserve_5h_initial: String,
-    form_keep_awake: bool,
-    form_agents: Vec<AgentCandidate>,
+    pub(super) form_keep_awake: bool,
+    pub(super) form_agents: Vec<AgentCandidate>,
     // Agent & Fast AI Router inspector fields
-    prompt_input: Entity<PromptInput>,
-    form_agent_selection: AgentSelection,
+    pub(super) prompt_input: Entity<PromptInput>,
+    pub(super) form_agent_selection: AgentSelection,
     /// The block's own model and effort; `None` — as in the agent's settings.
-    form_model: Option<String>,
-    form_effort: Option<String>,
+    pub(super) form_model: Option<String>,
+    pub(super) form_effort: Option<String>,
     /// What each agent offers for a block (its last check), read once per inspector opening.
-    agent_choices: RefCell<HashMap<String, inspector::AgentChoices>>,
-    form_sandbox: SandboxProfile,
-    form_allow_git_push: bool,
-    agent_protected_branches_input: Entity<TextInput>,
-    agent_max_turns_input: Entity<TextInput>,
-    agent_timeout_input: Entity<TextInput>,
-    form_reuse_session: bool,
-    form_branches: Vec<String>,
-    form_default_port: String,
-    branch_add_input: Entity<TextInput>,
+    pub(super) agent_choices: RefCell<HashMap<String, inspector::AgentChoices>>,
+    pub(super) form_sandbox: SandboxProfile,
+    pub(super) form_allow_git_push: bool,
+    pub(super) agent_protected_branches_input: Entity<TextInput>,
+    pub(super) agent_max_turns_input: Entity<TextInput>,
+    pub(super) agent_timeout_input: Entity<TextInput>,
+    pub(super) form_reuse_session: bool,
+    pub(super) form_branches: Vec<String>,
+    pub(super) form_default_port: String,
+    pub(super) branch_add_input: Entity<TextInput>,
     // Project Groups editor inputs (Flow Settings)
-    group_name_input: Entity<TextInput>,
-    group_project_path_input: Entity<TextInput>,
-    group_rule_field_input: Entity<TextInput>,
-    group_rule_equals_input: Entity<TextInput>,
-    group_rule_target_project: Option<String>,
+    pub(super) group_name_input: Entity<TextInput>,
+    pub(super) group_project_path_input: Entity<TextInput>,
+    pub(super) group_rule_field_input: Entity<TextInput>,
+    pub(super) group_rule_equals_input: Entity<TextInput>,
+    pub(super) group_rule_target_project: Option<String>,
     // Approval inspector fields
-    form_approval_mode: ApprovalMode,
-    approval_title_input: Entity<TextInput>,
-    approval_channel_input: Entity<TextInput>,
-    approval_target_input: Entity<TextInput>,
-    approval_body_input: Entity<TextInput>,
-    form_allow_edit: bool,
+    pub(super) form_approval_mode: ApprovalMode,
+    pub(super) approval_title_input: Entity<TextInput>,
+    pub(super) approval_channel_input: Entity<TextInput>,
+    pub(super) approval_target_input: Entity<TextInput>,
+    pub(super) approval_body_input: Entity<TextInput>,
+    pub(super) form_allow_edit: bool,
     // PluginAction inspector fields (schema-driven + raw JSON fallback)
-    action_params: Vec<ParamEditorField>,
-    action_last_focused_param: Option<usize>,
-    action_raw_json_mode: bool,
-    action_raw_json_input: Entity<TextInput>,
+    pub(super) action_params: Vec<ParamEditorField>,
+    pub(super) action_last_focused_param: Option<usize>,
+    pub(super) action_raw_json_mode: bool,
+    pub(super) action_raw_json_input: Entity<TextInput>,
     /// The approval card's target and channel set by the target picker (`None` — as saved).
-    form_action_templates: Option<(Option<String>, Option<String>)>,
+    pub(super) form_action_templates: Option<(Option<String>, Option<String>)>,
     // FluxOp inspector fields (Notify / ProjectCheck / GitWorktree)
-    fluxop_primary_input: Entity<TextInput>,
-    fluxop_secondary_input: Entity<TextInput>,
-    fluxop_bool_flag: bool,
+    pub(super) fluxop_primary_input: Entity<TextInput>,
+    pub(super) fluxop_secondary_input: Entity<TextInput>,
+    pub(super) fluxop_bool_flag: bool,
     // Inline draft editors per pending approval id + their normalized initial text.
-    draft_edits: HashMap<String, Entity<TextInput>>,
+    pub(super) draft_edits: HashMap<String, Entity<TextInput>>,
     draft_initial_texts: HashMap<String, String>,
     _subs: Vec<Subscription>,
 }
@@ -963,7 +952,7 @@ impl FlowsView {
         self.focus_handle.contains_focused(window, cx)
     }
 
-    fn is_any_text_input_focused(&self, window: &Window, cx: &App) -> bool {
+    pub(super) fn is_any_text_input_focused(&self, window: &Window, cx: &App) -> bool {
         if self.builder_has_focus(window, cx) {
             return true;
         }
@@ -1335,7 +1324,12 @@ impl FlowsView {
             .cloned()
     }
 
-    fn show_notice(&mut self, text: impl Into<String>, is_error: bool, cx: &mut Context<Self>) {
+    pub(super) fn show_notice(
+        &mut self,
+        text: impl Into<String>,
+        is_error: bool,
+        cx: &mut Context<Self>,
+    ) {
         let task = cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(2600))
@@ -1477,7 +1471,7 @@ impl FlowsView {
     }
 
     /// Commits an atomic structural edit to the active flow with Undo tracking and autonomy checks.
-    fn mutate_current_flow(
+    pub(super) fn mutate_current_flow(
         &mut self,
         cx: &mut Context<Self>,
         mutator: impl FnOnce(&mut Flow) -> bool,
@@ -2192,7 +2186,7 @@ impl FlowsView {
 
     // --- Per-Node Inspector Loading & Saving ---
 
-    fn load_flow_header(&mut self, flow: &Flow, cx: &mut Context<Self>) {
+    pub(super) fn load_flow_header(&mut self, flow: &Flow, cx: &mut Context<Self>) {
         self.loading_form = true;
         self.loaded_flow = Some(flow.id.clone());
         self.autonomy_revoked_notice = false;
@@ -2412,7 +2406,7 @@ impl FlowsView {
         self.loading_form = false;
     }
 
-    fn build_schema_param_editors(
+    pub(super) fn build_schema_param_editors(
         &self,
         mut props: Vec<catalog::SchemaProperty>,
         current_args: &Value,
@@ -4080,7 +4074,7 @@ pub(super) fn has_invalid_quiet_hours(start: &str, end: &str) -> bool {
     parse_quiet_hours(s, e).is_none()
 }
 
-fn format_param_value(val: &Value) -> String {
+pub(super) fn format_param_value(val: &Value) -> String {
     match val {
         Value::Null => String::new(),
         Value::String(s) => s.clone(),
@@ -4119,7 +4113,7 @@ fn parse_param_value(raw: &str, kind: SchemaValueKind) -> Value {
     }
 }
 
-fn collect_params_json(params: &[ParamEditorField], cx: &App) -> Value {
+pub(super) fn collect_params_json(params: &[ParamEditorField], cx: &App) -> Value {
     let mut map = Map::new();
     for param in params {
         let raw = param.input.read(cx).text();

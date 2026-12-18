@@ -17,11 +17,11 @@ use flux_plugin::registry::PluginEntry;
 use gpui::{App, Hsla};
 use serde_json::{Map, Value, json};
 
-use super::canvas_view::{node_accent_color, node_icon_name};
 use super::geometry::{Pt, unique_node_id};
 use crate::base::icons::IconName;
 use crate::base::theme::UiColors;
 use crate::flows::templates::default_candidates;
+use crate::flows::view::canvas_view::{node_accent_color, node_icon_name};
 use crate::i18n::{self, tr, trf};
 
 /// One structured parameter parsed from a plugin tool or trigger JSON schema (`properties`).

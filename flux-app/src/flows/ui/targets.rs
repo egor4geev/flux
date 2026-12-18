@@ -19,11 +19,11 @@ use gpui::{
 };
 use serde_json::{Map, Value};
 
-use super::catalog::{TriggerTarget, plugin_display_name, tool_target_arg, trigger_target};
-use super::{FlowsView, OverlayMetrics, collect_params_json, format_param_value};
+use super::editor::{FlowsView, OverlayMetrics, collect_params_json, format_param_value};
 use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM, RADIUS_XL, RADIUS_XS};
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, UiColors};
+use crate::flows::view::catalog::{self, TriggerTarget, tool_target_arg, trigger_target};
 use crate::i18n::{tr, trf};
 
 /// What the open picker fills.
@@ -323,7 +323,7 @@ impl FlowsView {
             self.trigger_settings_json_input
                 .update(cx, |i, cx| i.set_text(&text, cx));
         } else {
-            let props = super::catalog::load_trigger_schema_properties(
+            let props = catalog::load_trigger_schema_properties(
                 &self.form_trigger_plugin,
                 &self.form_trigger_id,
                 cx,
@@ -416,14 +416,14 @@ impl FlowsView {
         };
         match row {
             TargetRow::FromTrigger(template) => {
-                let channel = super::catalog::default_action_templates(&plugin, Some(field)).1;
+                let channel = catalog::default_action_templates(&plugin, Some(field)).1;
                 self.set_form_action_target(field, template, template.clone(), channel, cx);
             }
             TargetRow::Target(target) => {
                 if target.private && !self.form_private_picks.contains(&target.id) {
                     self.form_private_picks.push(target.id.clone());
                 }
-                let channel = channel_for(&plugin_display_name(&plugin, cx), target);
+                let channel = channel_for(&catalog::plugin_display_name(&plugin, cx), target);
                 self.set_form_action_target(
                     field,
                     &target.id,
@@ -703,7 +703,7 @@ impl FlowsView {
         let selected = picker.selected.min(rows.len().saturating_sub(1));
         let panel_w = (metrics.viewport_w - 32.0).clamp(280.0, 460.0);
         let max_h = (metrics.viewport_h - 84.0).clamp(220.0, 440.0);
-        let plugin_name = plugin_display_name(&picker.plugin, cx);
+        let plugin_name = catalog::plugin_display_name(&picker.plugin, cx);
 
         let children: Vec<AnyElement> = rows
             .into_iter()
@@ -976,7 +976,7 @@ fn hidden_hint(plugin: &str, ui: UiColors, cx: &App) -> gpui::Div {
         )
         .child(div().flex_1().min_w_0().child(SharedString::from(trf(
             "A hidden chat works after the hidden chats phrase is entered in {0} — until you quit Flux.",
-            &[&plugin_display_name(plugin, cx)],
+            &[&catalog::plugin_display_name(plugin, cx)],
         ))))
 }
 

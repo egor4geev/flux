@@ -9,7 +9,7 @@ use gpui::{
     Stateful, Subscription, Window, actions, prelude::*,
 };
 
-use super::FlowsView;
+use super::editor::FlowsView;
 use crate::base::context_menu::ContextMenu;
 use crate::base::dialog::Dialog;
 use crate::i18n::{tr, trf};

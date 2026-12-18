@@ -23,16 +23,11 @@ use gpui::{
     linear_gradient, point, prelude::*, px, size,
 };
 
-use super::geometry::{
-    CanvasCamera, NODE_WIDTH, OutputPortSpec, PORT_BOTTOM_PAD, PORT_IN_Y, PORT_RADIUS,
-    PORT_ROW_GAP, PORT_ROW_H, PORT_TOP_PAD, PortTone, Pt, Rect, WireCubic, can_connect,
-    input_port_world, node_output_ports, output_port_world, resolved_node_height,
-};
-use super::groups::zone_title_size;
-use super::{
+use super::editor::{
     CanvasInteraction, FlowsView, NodeTraceBadge, ResolvedTrace, WireDraw, format_duration_ms,
     plugin_short_name, port_label_for_node, trigger_label,
 };
+use super::groups::zone_title_size;
 use crate::agents::{self, LimitLevel};
 use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM, RADIUS_XL};
 use crate::base::icons::{self, IconName, icon};
@@ -42,6 +37,11 @@ use crate::base::theme::{self, UiColors};
 use crate::base::{agent_registry, motion};
 use crate::flows::service::LiveNodeState;
 use crate::flows::templates::TemplateKind;
+use crate::flows::view::geometry::{
+    CanvasCamera, NODE_WIDTH, OutputPortSpec, PORT_BOTTOM_PAD, PORT_IN_Y, PORT_RADIUS,
+    PORT_ROW_GAP, PORT_ROW_H, PORT_TOP_PAD, PortTone, Pt, Rect, WireCubic, can_connect,
+    input_port_world, node_output_ports, output_port_world, resolved_node_height,
+};
 use crate::i18n::{tr, trf};
 
 /// Below this zoom a node card shows its compact face: the icon, the category and a large title
@@ -79,7 +79,7 @@ pub(super) fn canvas_bg(ui: UiColors) -> Hsla {
 }
 
 /// Semantic accent color for each [`NodeKind`], derived solely from [`UiColors`].
-pub(super) fn node_accent_color(kind: &NodeKind, ui: UiColors) -> Hsla {
+pub(in crate::flows) fn node_accent_color(kind: &NodeKind, ui: UiColors) -> Hsla {
     match kind {
         NodeKind::Trigger(cfg) => {
             if cfg.plugin_id == "flux.yandex" {
@@ -99,7 +99,7 @@ pub(super) fn node_accent_color(kind: &NodeKind, ui: UiColors) -> Hsla {
     }
 }
 
-pub(super) fn node_icon_name(kind: &NodeKind) -> IconName {
+pub(in crate::flows) fn node_icon_name(kind: &NodeKind) -> IconName {
     match kind {
         NodeKind::Trigger(cfg) => match cfg.plugin_id.as_str() {
             "flux.fluxgram" => IconName::Send,
@@ -276,7 +276,7 @@ impl FlowsView {
         &self,
         flow: Option<&Flow>,
         trace: Option<&ResolvedTrace>,
-        metrics: super::OverlayMetrics,
+        metrics: super::editor::OverlayMetrics,
         kill_switch: bool,
         ui: UiColors,
         cx: &mut Context<Self>,
@@ -1948,7 +1948,7 @@ impl FlowsView {
     fn render_empty_canvas_card(
         &self,
         has_empty_flow: bool,
-        metrics: super::OverlayMetrics,
+        metrics: super::editor::OverlayMetrics,
         style: UiStyle,
         ui: UiColors,
         cx: &mut Context<Self>,
@@ -2022,7 +2022,7 @@ impl FlowsView {
             .when(has_empty_flow, |card| {
                 let ai_label = trf(
                     "Build with {0}",
-                    &[&super::ai_builder::builder_agent_short_name(cx)],
+                    &[&crate::flows::view::ai_builder::builder_agent_short_name(cx)],
                 );
                 card.child(
                     div()
@@ -2054,7 +2054,7 @@ impl FlowsView {
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     cx.stop_propagation();
                                     this.left_menu_open = true;
-                                    this.left_tab = super::LeftTab::Blocks;
+                                    this.left_tab = super::editor::LeftTab::Blocks;
                                     cx.notify();
                                 })),
                         ),
@@ -2097,7 +2097,7 @@ impl FlowsView {
                                 "empty-ai-builder-no-flow",
                                 trf(
                                     "Build with {0}",
-                                    &[&super::ai_builder::builder_agent_short_name(cx)],
+                                    &[&crate::flows::view::ai_builder::builder_agent_short_name(cx)],
                                 ),
                                 true,
                                 ui,
@@ -2233,7 +2233,7 @@ impl FlowsView {
             self.start_marquee(local, cx);
             return;
         }
-        self.interaction = Some(CanvasInteraction::Pan(super::PanDrag {
+        self.interaction = Some(CanvasInteraction::Pan(super::editor::PanDrag {
             start_window: event.position,
             orig_pan_x: self.camera.pan_x,
             orig_pan_y: self.camera.pan_y,

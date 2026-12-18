@@ -24,13 +24,13 @@ use flux_agent::{
 use flux_flow::{Flow, FlowId};
 use gpui::{App, AppContext as _, Context, Entity, Focusable as _, Subscription, Task, Window};
 
-use super::FlowsView;
-use super::ai_builder::{
+use super::editor::FlowsView;
+use crate::agents::chat::ClaudeChat;
+use crate::agents::session::{ClaudeSession, FlowSessionPolicy, HiddenContext, SessionEvent};
+use crate::flows::view::ai_builder::{
     AgentModelChoices, AiBuilderMode, build_builder_system_prompt, collect_agent_model_choices,
     collect_available_catalog_summary, extract_flow_block, parse_and_sanitize_ai_flow,
 };
-use crate::agents::chat::ClaudeChat;
-use crate::agents::session::{ClaudeSession, FlowSessionPolicy, HiddenContext, SessionEvent};
 use crate::i18n::{tr, trf};
 
 /// How long an idle builder process lives (like a flow's session).
@@ -119,11 +119,11 @@ fn builder_dir() -> PathBuf {
 /// The agent the builder talks to: a deterministic fake in headless scenarios
 /// (`FLUX_FLOW_FAKE_AGENT=1`), otherwise the default builder agent.
 fn builder_factory(cx: &App) -> Option<Arc<dyn AgentFactory>> {
-    let factory = super::ai_builder::default_builder_factory(cx);
+    let factory = crate::flows::view::ai_builder::default_builder_factory(cx);
     #[cfg(feature = "scenario")]
     if std::env::var("FLUX_FLOW_FAKE_AGENT").as_deref() == Ok("1") {
         let inner = factory?;
-        return Some(super::builder_fake::wrap(inner));
+        return Some(crate::flows::view::builder_fake::wrap(inner));
     }
     factory
 }

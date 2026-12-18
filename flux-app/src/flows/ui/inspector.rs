@@ -18,14 +18,13 @@ use gpui::{
 };
 use serde_json::Value;
 
-use super::canvas_view::{node_accent_color, node_icon_name, node_source_label};
-use super::catalog::plugin_trigger_choices;
-use super::overlays::overlay_panel;
-use super::{
+use super::canvas::{node_accent_color, node_icon_name, node_source_label};
+use super::editor::{
     ConditionCombinator, ConditionOpChoice, FlowsView, InspectorTab, OverlayMetrics,
     PausePolicyChoice, ResolvedTrace, format_duration_ms, has_invalid_quiet_hours,
     plugin_short_name, port_label, port_label_for_node, run_status_label, trigger_label,
 };
+use super::overlays::overlay_panel;
 use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM, RADIUS_XS};
 use crate::base::icons::{IconName, icon};
 use crate::base::input::TextInput;
@@ -34,6 +33,7 @@ use crate::base::theme::{self, UiColors};
 use crate::base::{agent_registry, motion};
 use crate::flows::models::{MODEL_FAST, MODEL_STRONG, router_upstream};
 use crate::flows::templates::trigger_choices_for_plugin;
+use crate::flows::view::catalog::{self, plugin_trigger_choices};
 use crate::flows::{service::pause_reason_label, summary::localized_run_summary};
 use crate::i18n::{tr, trf};
 
@@ -1832,7 +1832,7 @@ impl FlowsView {
         let vars = flow_template_vars(flow);
         // The target argument has its own picker above.
         let target_arg =
-            super::catalog::tool_target_arg(&cfg.plugin_id, &cfg.tool_name, cx).map(|t| t.field);
+            catalog::tool_target_arg(&cfg.plugin_id, &cfg.tool_name, cx).map(|t| t.field);
 
         insp_section(ui)
             .child(
@@ -3309,7 +3309,7 @@ fn render_copyable_var_chips(
 
 fn render_param_field(
     id: (&'static str, usize),
-    param: &super::ParamEditorField,
+    param: &super::editor::ParamEditorField,
     ui: UiColors,
     on_focus_click: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> impl IntoElement {

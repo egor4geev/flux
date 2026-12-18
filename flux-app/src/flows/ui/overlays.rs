@@ -18,11 +18,9 @@ use gpui::{
     SharedString, div, prelude::*, px,
 };
 
-use super::ai_builder::{AiBuilderMode, builder_agent_short_name};
-use super::catalog::CatalogItem;
-use super::{
+use super::editor::{
     CanvasInteraction, CatalogDrag, FlowsView, LeftTab, OverlayMetrics, PulseRightView, PulseTab,
-    format_duration_ms, plugin_short_name, run_status_label,
+    Redo, Undo, format_duration_ms, plugin_short_name, run_status_label,
 };
 use crate::agents::{self, LimitLevel};
 use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM, RADIUS_XL, RADIUS_XS};
@@ -33,6 +31,8 @@ use crate::base::{keymap, motion};
 use crate::flows::service::{self, digest_reason_label};
 use crate::flows::summary::{localized_run_summary, pause_reason_until};
 use crate::flows::templates::TemplateKind;
+use crate::flows::view::ai_builder::{AiBuilderMode, builder_agent_short_name};
+use crate::flows::view::catalog::CatalogItem;
 use crate::i18n::{tr, trf, trn};
 
 /// Wraps a panel with Islands floating glass styling OR Flat flush opaque styling, blocking canvas
@@ -86,7 +86,7 @@ impl FlowsView {
         let factory = self
             .visible_builder()
             .map(|chat| chat.session.read(cx).factory().clone())
-            .or_else(|| super::ai_builder::default_builder_factory(cx));
+            .or_else(|| crate::flows::view::ai_builder::default_builder_factory(cx));
         match factory {
             Some(factory) => crate::base::icons::agent_brand_icon(factory.descriptor(), 12., ui),
             None => icon(IconName::Sparkle, ui.accent_text)
@@ -1619,13 +1619,13 @@ impl FlowsView {
                     .child(
                         ui::icon_button("dock-undo", IconName::Rollback, ui)
                             .when(!can_undo, |b| b.opacity(0.35))
-                            .tooltip(ui::tooltip(tr("Undo"), ui::shortcut_for(&super::Undo, cx)))
+                            .tooltip(ui::tooltip(tr("Undo"), ui::shortcut_for(&Undo, cx)))
                             .on_click(cx.listener(|this, _, _, cx| this.undo(cx))),
                     )
                     .child(
                         ui::icon_button("dock-redo", IconName::Forward, ui)
                             .when(!can_redo, |b| b.opacity(0.35))
-                            .tooltip(ui::tooltip(tr("Redo"), ui::shortcut_for(&super::Redo, cx)))
+                            .tooltip(ui::tooltip(tr("Redo"), ui::shortcut_for(&Redo, cx)))
                             .on_click(cx.listener(|this, _, _, cx| this.redo(cx))),
                     )
                     .when(!ultra_compact, |bar| {
@@ -2030,7 +2030,7 @@ impl FlowsView {
             metrics.margin + metrics.pulse_h + 10.0
         };
         let bottom = motion::lerp(bottom_closed, bottom_open, metrics.pulse_t);
-        let width = super::builder_panel_width(metrics.viewport_w);
+        let width = super::editor::builder_panel_width(metrics.viewport_w);
         let slide_x = (width + right + 12.0) * (1.0 - builder_t);
 
         let header = div()

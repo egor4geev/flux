@@ -214,73 +214,73 @@ fn	214	flux-app/src/editor/ui/scrollbar/implementations/scrollbar_element.rs	<Sc
 fn	169	flux-app/src/editor/ui/settings_page/implementations/editor_settings_page.rs	<EditorSettingsPage as Render>::render
 file	1336	flux-app/src/editor/ui/view/implementations/editor.rs
 fn	186	flux-app/src/editor/ui/view/implementations/editor.rs	<Editor as Render>::render
-file	1319	flux-app/src/flows/host.rs
-fn	112	flux-app/src/flows/host.rs	<FlowAgentRunner as AgentRunner>::run
-fn	105	flux-app/src/flows/host.rs	tests::flow_flux_ops_creates_checks_and_cleans_up_worktree_safely
-file	2705	flux-app/src/flows/service.rs
-fn	154	flux-app/src/flows/service.rs	FlowsModel::on_flow_session_event
-fn	255	flux-app/src/flows/service.rs	FlowsModel::on_trace_event
-fn	221	flux-app/src/flows/service.rs	FlowsModel::start_agent_run
-fn	132	flux-app/src/flows/service.rs	init
-fn	160	flux-app/src/flows/templates.rs	build_telegram_responder
-fn	174	flux-app/src/flows/templates.rs	build_tracker_summon
-file	1636	flux-app/src/flows/view/ai_builder.rs
-fn	206	flux-app/src/flows/view/ai_builder.rs	fake_ai_build_flow
-fn	178	flux-app/src/flows/view/ai_builder.rs	parse_and_sanitize_ai_flow
-fn	112	flux-app/src/flows/view/ai_builder.rs	tests::sanitizer_strips_autonomy_enabled_and_git_push_from_ai_output
-fn	139	flux-app/src/flows/view/builder_chat.rs	FlowsView::start_builder_chat
-file	2862	flux-app/src/flows/view/canvas_view.rs
-fn	142	flux-app/src/flows/view/canvas_view.rs	FlowsView::on_view_mouse_move
-fn	469	flux-app/src/flows/view/canvas_view.rs	FlowsView::render_canvas_stage
-fn	186	flux-app/src/flows/view/canvas_view.rs	FlowsView::render_empty_canvas_card
-fn	480	flux-app/src/flows/view/canvas_view.rs	FlowsView::render_node_card
-fn	269	flux-app/src/flows/view/canvas_view.rs	FlowsView::render_node_chips
-fn	129	flux-app/src/flows/view/canvas_view.rs	FlowsView::render_quota_node_widget
-fn	205	flux-app/src/flows/view/canvas_view.rs	paint_canvas_scene
-file	1006	flux-app/src/flows/view/catalog.rs
-fn	241	flux-app/src/flows/view/catalog.rs	CatalogTemplate::instantiate
-fn	256	flux-app/src/flows/view/catalog.rs	collect_block_catalog
-file	1393	flux-app/src/flows/view/geometry.rs
-fn	207	flux-app/src/flows/view/geometry.rs	auto_layout_flow
-file	1081	flux-app/src/flows/view/groups.rs
-file	3349	flux-app/src/flows/view/inspector.rs
-fn	426	flux-app/src/flows/view/inspector.rs	FlowsView::render_agent_inspector
-fn	102	flux-app/src/flows/view/inspector.rs	FlowsView::render_approval_trust_section
-fn	179	flux-app/src/flows/view/inspector.rs	FlowsView::render_flow_settings_body
-fn	190	flux-app/src/flows/view/inspector.rs	FlowsView::render_flux_op_inspector
-fn	275	flux-app/src/flows/view/inspector.rs	FlowsView::render_guard_inspector
-fn	125	flux-app/src/flows/view/inspector.rs	FlowsView::render_model_effort
-fn	176	flux-app/src/flows/view/inspector.rs	FlowsView::render_node_data_tab
-fn	129	flux-app/src/flows/view/inspector.rs	FlowsView::render_node_settings_tab
-fn	121	flux-app/src/flows/view/inspector.rs	FlowsView::render_plugin_action_inspector
-fn	296	flux-app/src/flows/view/inspector.rs	FlowsView::render_project_groups_section
-fn	142	flux-app/src/flows/view/inspector.rs	FlowsView::render_quota_inspector
-fn	164	flux-app/src/flows/view/inspector.rs	FlowsView::render_timer_trigger_inspector
-fn	172	flux-app/src/flows/view/inspector.rs	FlowsView::render_trigger_inspector
-file	4516	flux-app/src/flows/view/mod.rs
-fn	283	flux-app/src/flows/view/mod.rs	<FlowsView as Render>::render
-fn	260	flux-app/src/flows/view/mod.rs	FlowsView::build_updated_flow
-fn	203	flux-app/src/flows/view/mod.rs	FlowsView::load_selected_node_into_inspector
-fn	241	flux-app/src/flows/view/mod.rs	FlowsView::new
-fn	120	flux-app/src/flows/view/mod.rs	FlowsView::resolve_trace
-file	3284	flux-app/src/flows/view/overlays.rs
-fn	170	flux-app/src/flows/view/overlays.rs	FlowsView::render_approvals_list
-fn	223	flux-app/src/flows/view/overlays.rs	FlowsView::render_block_picker
-fn	123	flux-app/src/flows/view/overlays.rs	FlowsView::render_blocks_catalog_body
-fn	289	flux-app/src/flows/view/overlays.rs	FlowsView::render_bottom_dock
-fn	192	flux-app/src/flows/view/overlays.rs	FlowsView::render_builder_empty_state
-fn	123	flux-app/src/flows/view/overlays.rs	FlowsView::render_builder_panel
-fn	189	flux-app/src/flows/view/overlays.rs	FlowsView::render_floating_approval_toast
-fn	276	flux-app/src/flows/view/overlays.rs	FlowsView::render_flows_list_body
-fn	113	flux-app/src/flows/view/overlays.rs	FlowsView::render_left_overlay
-fn	103	flux-app/src/flows/view/overlays.rs	FlowsView::render_left_quota_footer
-fn	230	flux-app/src/flows/view/overlays.rs	FlowsView::render_pulse_sheet
-fn	137	flux-app/src/flows/view/overlays.rs	FlowsView::render_pulse_split_body
-fn	187	flux-app/src/flows/view/overlays.rs	FlowsView::render_queue_digest_list
-fn	157	flux-app/src/flows/view/overlays.rs	FlowsView::render_runs_list
-fn	189	flux-app/src/flows/view/overlays.rs	FlowsView::render_top_right_hud
-file	1091	flux-app/src/flows/view/targets.rs
-fn	202	flux-app/src/flows/view/targets.rs	FlowsView::render_target_picker
+file	1636	flux-app/src/flows/model/ai_builder.rs
+fn	206	flux-app/src/flows/model/ai_builder.rs	fake_ai_build_flow
+fn	178	flux-app/src/flows/model/ai_builder.rs	parse_and_sanitize_ai_flow
+fn	112	flux-app/src/flows/model/ai_builder.rs	tests::sanitizer_strips_autonomy_enabled_and_git_push_from_ai_output
+file	1006	flux-app/src/flows/model/catalog.rs
+fn	241	flux-app/src/flows/model/catalog.rs	CatalogTemplate::instantiate
+fn	256	flux-app/src/flows/model/catalog.rs	collect_block_catalog
+file	1393	flux-app/src/flows/model/geometry.rs
+fn	207	flux-app/src/flows/model/geometry.rs	auto_layout_flow
+file	2705	flux-app/src/flows/model/service.rs
+fn	154	flux-app/src/flows/model/service.rs	FlowsModel::on_flow_session_event
+fn	255	flux-app/src/flows/model/service.rs	FlowsModel::on_trace_event
+fn	221	flux-app/src/flows/model/service.rs	FlowsModel::start_agent_run
+fn	132	flux-app/src/flows/model/service.rs	init
+fn	160	flux-app/src/flows/model/templates.rs	build_telegram_responder
+fn	174	flux-app/src/flows/model/templates.rs	build_tracker_summon
+file	1319	flux-app/src/flows/services/host.rs
+fn	112	flux-app/src/flows/services/host.rs	<FlowAgentRunner as AgentRunner>::run
+fn	105	flux-app/src/flows/services/host.rs	tests::flow_flux_ops_creates_checks_and_cleans_up_worktree_safely
+fn	139	flux-app/src/flows/ui/builder_chat.rs	FlowsView::start_builder_chat
+file	2862	flux-app/src/flows/ui/canvas.rs
+fn	142	flux-app/src/flows/ui/canvas.rs	FlowsView::on_view_mouse_move
+fn	469	flux-app/src/flows/ui/canvas.rs	FlowsView::render_canvas_stage
+fn	186	flux-app/src/flows/ui/canvas.rs	FlowsView::render_empty_canvas_card
+fn	480	flux-app/src/flows/ui/canvas.rs	FlowsView::render_node_card
+fn	269	flux-app/src/flows/ui/canvas.rs	FlowsView::render_node_chips
+fn	129	flux-app/src/flows/ui/canvas.rs	FlowsView::render_quota_node_widget
+fn	205	flux-app/src/flows/ui/canvas.rs	paint_canvas_scene
+file	4510	flux-app/src/flows/ui/editor.rs
+fn	283	flux-app/src/flows/ui/editor.rs	<FlowsView as Render>::render
+fn	260	flux-app/src/flows/ui/editor.rs	FlowsView::build_updated_flow
+fn	203	flux-app/src/flows/ui/editor.rs	FlowsView::load_selected_node_into_inspector
+fn	241	flux-app/src/flows/ui/editor.rs	FlowsView::new
+fn	120	flux-app/src/flows/ui/editor.rs	FlowsView::resolve_trace
+file	1081	flux-app/src/flows/ui/groups.rs
+file	3349	flux-app/src/flows/ui/inspector.rs
+fn	426	flux-app/src/flows/ui/inspector.rs	FlowsView::render_agent_inspector
+fn	102	flux-app/src/flows/ui/inspector.rs	FlowsView::render_approval_trust_section
+fn	179	flux-app/src/flows/ui/inspector.rs	FlowsView::render_flow_settings_body
+fn	190	flux-app/src/flows/ui/inspector.rs	FlowsView::render_flux_op_inspector
+fn	275	flux-app/src/flows/ui/inspector.rs	FlowsView::render_guard_inspector
+fn	125	flux-app/src/flows/ui/inspector.rs	FlowsView::render_model_effort
+fn	176	flux-app/src/flows/ui/inspector.rs	FlowsView::render_node_data_tab
+fn	129	flux-app/src/flows/ui/inspector.rs	FlowsView::render_node_settings_tab
+fn	121	flux-app/src/flows/ui/inspector.rs	FlowsView::render_plugin_action_inspector
+fn	296	flux-app/src/flows/ui/inspector.rs	FlowsView::render_project_groups_section
+fn	142	flux-app/src/flows/ui/inspector.rs	FlowsView::render_quota_inspector
+fn	164	flux-app/src/flows/ui/inspector.rs	FlowsView::render_timer_trigger_inspector
+fn	172	flux-app/src/flows/ui/inspector.rs	FlowsView::render_trigger_inspector
+file	3284	flux-app/src/flows/ui/overlays.rs
+fn	170	flux-app/src/flows/ui/overlays.rs	FlowsView::render_approvals_list
+fn	223	flux-app/src/flows/ui/overlays.rs	FlowsView::render_block_picker
+fn	123	flux-app/src/flows/ui/overlays.rs	FlowsView::render_blocks_catalog_body
+fn	289	flux-app/src/flows/ui/overlays.rs	FlowsView::render_bottom_dock
+fn	192	flux-app/src/flows/ui/overlays.rs	FlowsView::render_builder_empty_state
+fn	123	flux-app/src/flows/ui/overlays.rs	FlowsView::render_builder_panel
+fn	189	flux-app/src/flows/ui/overlays.rs	FlowsView::render_floating_approval_toast
+fn	276	flux-app/src/flows/ui/overlays.rs	FlowsView::render_flows_list_body
+fn	113	flux-app/src/flows/ui/overlays.rs	FlowsView::render_left_overlay
+fn	103	flux-app/src/flows/ui/overlays.rs	FlowsView::render_left_quota_footer
+fn	230	flux-app/src/flows/ui/overlays.rs	FlowsView::render_pulse_sheet
+fn	137	flux-app/src/flows/ui/overlays.rs	FlowsView::render_pulse_split_body
+fn	187	flux-app/src/flows/ui/overlays.rs	FlowsView::render_queue_digest_list
+fn	157	flux-app/src/flows/ui/overlays.rs	FlowsView::render_runs_list
+fn	189	flux-app/src/flows/ui/overlays.rs	FlowsView::render_top_right_hud
+file	1091	flux-app/src/flows/ui/targets.rs
+fn	202	flux-app/src/flows/ui/targets.rs	FlowsView::render_target_picker
 file	1319	flux-app/src/frame/appearance_settings.rs
 fn	175	flux-app/src/frame/appearance_settings.rs	AppearancePage::render_interface
 fn	101	flux-app/src/frame/appearance_settings.rs	AppearancePage::render_language
