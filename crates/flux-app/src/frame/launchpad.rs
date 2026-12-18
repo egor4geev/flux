@@ -22,7 +22,7 @@ use crate::plugins::{ToggleToolWindow, ToolWindow};
 use crate::workspace::Workspace;
 use crate::{
     flows::view, frame::notifications_panel, git, project::file_tree, search::project_search,
-    terminal::panel,
+    terminal::actions::TogglePanel,
 };
 
 actions!(
@@ -126,7 +126,7 @@ impl Tool {
     fn keys_action(self) -> Box<dyn Action> {
         match self {
             Tool::Commit => Box::new(git::ToggleCommitWindow),
-            Tool::Terminal => Box::new(panel::TogglePanel),
+            Tool::Terminal => Box::new(TogglePanel),
             Tool::Claude => Box::new(crate::agents::ToggleClaude),
             tool => tool.action(),
         }

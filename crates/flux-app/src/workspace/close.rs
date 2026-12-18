@@ -11,7 +11,7 @@ use crate::editor::Editor;
 use crate::editor::merge_view::MergeView;
 use crate::frame::title_bar;
 use crate::i18n::{tr, trf};
-use crate::terminal::group::TerminalGroup;
+use crate::terminal::TerminalGroup;
 
 impl Workspace {
     // --- Closing ---

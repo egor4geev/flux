@@ -5,8 +5,8 @@ use gpui::{AnyElement, AnyView, Context, Div, StyleRefinement, Window, div, prel
 use super::{IslandLook, TabItem, Workspace};
 use crate::frame::start_screen::{self, StartScreen};
 use crate::git::window::DraggedLogTab;
-use crate::terminal::group::DraggedTerminal;
-use crate::{base::ui, git::window as git_window, terminal::panel};
+use crate::terminal::api::DraggedTerminal;
+use crate::{base::ui, git::window as git_window, terminal::actions};
 
 impl Workspace {
     pub(super) fn render_start(
@@ -147,7 +147,7 @@ impl Workspace {
                         ))
                     })
                     .when(item.terminal().is_some(), |area| {
-                        area.on_action(cx.listener(|this, _: &panel::MoveToPanel, window, cx| {
+                        area.on_action(cx.listener(|this, _: &actions::MoveToPanel, window, cx| {
                             this.move_to_panel(window, cx)
                         }))
                     })

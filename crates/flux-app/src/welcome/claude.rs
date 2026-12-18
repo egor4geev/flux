@@ -23,8 +23,9 @@ use crate::base::theme::{self, Theme, UiColors};
 use crate::base::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::frame::start_screen::shorten_path;
 use crate::i18n::{tr, trf};
-use crate::terminal::group::ClosePane;
-use crate::terminal::view::{SpawnSpec, TerminalLink, TerminalView, TerminalViewEvent};
+use crate::terminal::TerminalView;
+use crate::terminal::actions::ClosePane;
+use crate::terminal::api::{SpawnSpec, TerminalLink, TerminalViewEvent};
 use crate::workspace::{Workspace, tilde};
 
 /// Height of the inline sign-in / install terminal drawn full-width below the agent cards.

@@ -16,8 +16,9 @@ use gpui::{
     Window, px,
 };
 
-use crate::terminal::element::TerminalLayout;
-use crate::terminal::view::{TerminalLink, TerminalView, TerminalViewEvent};
+use crate::terminal::api::{TerminalLink, TerminalViewEvent};
+use crate::terminal::ui::element::TerminalLayout;
+use crate::terminal::ui::view::TerminalView;
 
 /// The links of one terminal: what is under the mouse while ⌘ is held.
 #[derive(Debug, Default)]

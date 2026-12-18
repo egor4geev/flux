@@ -11,9 +11,18 @@ use super::{
 use crate::base::keymap::KeyOs;
 use crate::media::image_view::{self, ImageSource};
 use crate::{
-    base::find_bar, editor, editor::go_to_line, frame::notifications_panel, frame::title_bar,
-    git::window as git_window, plugins, project::file_tree, search::command_palette,
-    search::file_finder, search::project_search, terminal::panel,
+    base::find_bar,
+    editor,
+    editor::go_to_line,
+    frame::notifications_panel,
+    frame::title_bar,
+    git::window as git_window,
+    plugins,
+    project::file_tree,
+    search::command_palette,
+    search::file_finder,
+    search::project_search,
+    terminal::actions::{HidePanel, NewTerminal, TogglePanel},
 };
 
 impl Workspace {
@@ -174,20 +183,16 @@ impl Workspace {
             this.hide_git_window(window, cx)
         }))
         .on_action(
-            cx.listener(|this, _: &panel::TogglePanel, window, cx| {
-                this.toggle_terminal(window, cx)
-            }),
+            cx.listener(|this, _: &TogglePanel, window, cx| this.toggle_terminal(window, cx)),
         )
         .on_action(cx.listener(
             |this, _: &crate::frame::launchpad::ToggleTerminal, window, cx| {
                 this.toggle_launchpad_terminal(window, cx)
             },
         ))
-        .on_action(
-            cx.listener(|this, _: &panel::NewTerminal, window, cx| this.new_terminal(window, cx)),
-        )
+        .on_action(cx.listener(|this, _: &NewTerminal, window, cx| this.new_terminal(window, cx)))
         // ⇧Esc hides the panel only from one of its terminals.
-        .on_action(cx.listener(|this, _: &panel::HidePanel, window, cx| {
+        .on_action(cx.listener(|this, _: &HidePanel, window, cx| {
             if this.terminal_panel.read(cx).contains_focus(window, cx) {
                 this.hide_terminal(window, cx)
             }

@@ -9,7 +9,7 @@ use super::Workspace;
 use crate::base::settings::UiStyle;
 use crate::base::theme::UiColors;
 use crate::plugins::ToolKey;
-use crate::{base::ui, frame::notifications_panel, git::window as git_window, terminal::panel};
+use crate::{base::ui, frame::notifications_panel, git::window as git_window, terminal::actions};
 
 /// A tool window of the island on the right: Notifications or a plugin's window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -455,7 +455,7 @@ impl Workspace {
                             this.move_log_tab_to_editor(window, cx)
                         }),
                     )
-                    .on_action(cx.listener(|this, _: &panel::MoveToEditor, window, cx| {
+                    .on_action(cx.listener(|this, _: &actions::MoveToEditor, window, cx| {
                         this.move_to_editor(window, cx)
                     }));
                 let full = height + border;

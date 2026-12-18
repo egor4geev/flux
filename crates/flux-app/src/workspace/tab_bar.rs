@@ -23,7 +23,8 @@ use crate::i18n::tr;
 use crate::media::image_view::{self, ImageView};
 use crate::plugins::ToolKey;
 use crate::plugins::view::PluginView;
-use crate::terminal::group::{DraggedTerminal, TerminalGroup};
+use crate::terminal::TerminalGroup;
+use crate::terminal::api::DraggedTerminal;
 
 /// The tab strip inside the editor island, and the tabs themselves.
 pub(super) const TAB_BAR_HEIGHT: f32 = 40.;

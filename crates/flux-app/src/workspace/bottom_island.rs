@@ -9,9 +9,8 @@ use crate::frame::launchpad::Tool;
 use crate::git::log::GitLogView;
 use crate::git::window::{GitWindow, GitWindowEvent};
 use crate::i18n::{tr, trf};
-use crate::terminal::group::{TerminalGroup, TerminalGroupEvent};
-use crate::terminal::panel::{TerminalPanel, TerminalPanelEvent};
-use crate::terminal::view::TerminalLink;
+use crate::terminal::api::{TerminalGroupEvent, TerminalLink, TerminalPanelEvent};
+use crate::terminal::{TerminalGroup, TerminalPanel};
 
 /// The Git window and the subscriptions to it.
 pub(super) struct GitWindowHandle {
@@ -561,7 +560,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let root = self.root.clone();
-        match crate::terminal::group::TerminalGroup::spawn(Some(dir), root, window, cx) {
+        match crate::terminal::TerminalGroup::spawn(Some(dir), root, window, cx) {
             Ok(group) => {
                 self.terminal_open = true;
                 self.git_open = false;

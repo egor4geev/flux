@@ -274,7 +274,7 @@ fn	103	crates/flux-app/src/git/sync.rs	<PullDialog as Render>::render
 fn	106	crates/flux-app/src/git/sync.rs	<UpdateDialog as Render>::render
 fn	117	crates/flux-app/src/git/vcs_menu.rs	open
 fn	102	crates/flux-app/src/git/window.rs	GitWindow::render_tab
-fn	226	crates/flux-app/src/main.rs	main
+fn	223	crates/flux-app/src/main.rs	main
 file	1859	crates/flux-app/src/media/image_view.rs
 fn	177	crates/flux-app/src/media/image_view.rs	<ImageView as Render>::render
 fn	181	crates/flux-app/src/media/video_view.rs	VideoView::render_bar
@@ -336,13 +336,13 @@ file	2255	crates/flux-app/src/search/project_search.rs
 fn	115	crates/flux-app/src/search/project_search.rs	ProjectSearch::render_preview
 fn	216	crates/flux-app/src/search/project_search.rs	ProjectSearch::render_row_content
 fn	154	crates/flux-app/src/search/quick_switch.rs	<QuickSwitch as Render>::render
-fn	155	crates/flux-app/src/terminal/element.rs	<TerminalElement as Element>::prepaint
-fn	102	crates/flux-app/src/terminal/group.rs	TerminalGroup::render_pane
-file	1078	crates/flux-app/src/terminal/panel.rs
-fn	168	crates/flux-app/src/terminal/panel.rs	TerminalPanel::render_header
-fn	116	crates/flux-app/src/terminal/panel.rs	TerminalPanel::render_tab
-fn	170	crates/flux-app/src/terminal/search.rs	render_bar
-file	1218	crates/flux-app/src/terminal/view.rs
+fn	155	crates/flux-app/src/terminal/ui/element.rs	<TerminalElement as Element>::prepaint
+fn	102	crates/flux-app/src/terminal/ui/group.rs	TerminalGroup::render_pane
+file	1034	crates/flux-app/src/terminal/ui/panel.rs
+fn	168	crates/flux-app/src/terminal/ui/panel.rs	TerminalPanel::render_header
+fn	116	crates/flux-app/src/terminal/ui/panel.rs	TerminalPanel::render_tab
+fn	170	crates/flux-app/src/terminal/ui/search.rs	render_bar
+file	1037	crates/flux-app/src/terminal/ui/view.rs
 fn	118	crates/flux-app/src/welcome/appearance.rs	theme_card
 fn	125	crates/flux-app/src/welcome/claude.rs	<ClaudeStep as Render>::render
 fn	341	crates/flux-app/src/welcome/claude.rs	ClaudeStep::render_agent_card

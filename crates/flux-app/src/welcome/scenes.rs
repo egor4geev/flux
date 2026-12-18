@@ -21,7 +21,7 @@ use crate::base::icons::{IconName, file_icon, folder_icon, icon};
 use crate::base::settings::UiStyle;
 use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::{tr, trn};
-use crate::{base::ui, editor, git, project::file_tree, search::project_search, terminal::panel};
+use crate::{base::ui, editor, git, project::file_tree, search::project_search, terminal::actions};
 
 /// The size a picture is drawn at: the right side of a tour slide.
 pub const SCENE_WIDTH: f32 = 560.;
@@ -583,7 +583,7 @@ fn windows(progress: f32, cx: &App) -> AnyElement {
                 ui::shortcut_for(&project_search::Toggle, cx),
                 tr("Find in Files"),
             ),
-            (ui::shortcut_for(&panel::TogglePanel, cx), tr("Terminal")),
+            (ui::shortcut_for(&actions::TogglePanel, cx), tr("Terminal")),
             (ui::shortcut_for(&git::ToggleGitWindow, cx), tr("Git")),
         ];
         for (index, (keys, name)) in tools.into_iter().enumerate() {

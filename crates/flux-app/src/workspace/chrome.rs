@@ -10,7 +10,7 @@ use crate::base::keymap::KeyOs;
 use crate::base::theme::{self, Theme, UiColors};
 use crate::base::ui::{self, GAP, RADIUS_MD, RADIUS_SM, STATUS_BAR_HEIGHT, TITLE_BAR_HEIGHT};
 use crate::i18n::{tr, trf, trn};
-use crate::terminal::group::TerminalGroup;
+use crate::terminal::TerminalGroup;
 use crate::{
     base::notifications, frame::notifications_panel, frame::title_bar, plugins,
     search::command_palette, search::file_finder, search::project_search,

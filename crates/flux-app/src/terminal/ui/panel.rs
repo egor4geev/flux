@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 
 use gpui::{
     Action, AnyElement, App, Axis, ClickEvent, Context, CursorStyle, DismissEvent, DragMoveEvent,
-    Entity, EventEmitter, FocusHandle, Focusable, FontWeight, KeyBinding, MouseButton,
-    MouseDownEvent, MouseUpEvent, Pixels, Point, Render, ScrollHandle, SharedString, Subscription,
-    Window, actions, div, prelude::*, px,
+    Entity, EventEmitter, FocusHandle, Focusable, FontWeight, MouseButton, MouseDownEvent,
+    MouseUpEvent, Pixels, Point, Render, ScrollHandle, SharedString, Subscription, Window, div,
+    prelude::*, px,
 };
 
 use crate::base::context_menu::ContextMenu;
@@ -24,40 +24,12 @@ use crate::base::tab_strip::{self, Room, TabStrip};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::base::ui::{self, GAP, RADIUS_LG, RADIUS_MD};
 use crate::i18n::{tr, trf};
-use crate::terminal::group::{
-    DraggedTerminal, SplitDown, SplitRight, TerminalGroup, TerminalGroupEvent,
+use crate::terminal::actions::{
+    CloseOtherTabs, CloseTab, HidePanel, MoveToEditor, NewTerminal, SplitDown, SplitRight,
 };
-use crate::terminal::view::TerminalLink;
+use crate::terminal::api::{DraggedTerminal, TerminalGroupEvent, TerminalPanelEvent};
+use crate::terminal::ui::group::TerminalGroup;
 use crate::workspace::{NextTab, PrevTab, tilde};
-
-actions!(
-    terminal,
-    [
-        NewTerminal,
-        TogglePanel,
-        HidePanel,
-        MoveToEditor,
-        MoveToPanel
-    ]
-);
-
-// Commands of the panel's tabs (their menu).
-actions!(terminal, [CloseTab, CloseOtherTabs]);
-
-pub fn init(cx: &mut App) {
-    let workspace = Some("Workspace");
-    crate::base::keymap::bind_keys(
-        cx,
-        [
-            // As in JetBrains IDEs: ⌘T is a new terminal in a terminal; elsewhere it is Update Project
-            // (`git`).
-            KeyBinding::new("cmd-t", NewTerminal, Some("Terminal")),
-            // As the Terminal tool window in JetBrains IDEs.
-            KeyBinding::new("alt-f12", TogglePanel, workspace),
-            KeyBinding::new("shift-escape", HidePanel, Some("Terminal")),
-        ],
-    );
-}
 
 /// The tab strip at the top of the panel, and its pills.
 const HEADER_HEIGHT: f32 = 38.;
@@ -73,22 +45,6 @@ const SHELL_START: std::time::Duration = std::time::Duration::from_millis(700);
 /// Hover groups: a pill (its × shows) and the resize handle (its line lights up).
 const TAB_GROUP: &str = "terminal-tab";
 const RESIZE_GROUP: &str = "terminal-panel-resize";
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum TerminalPanelEvent {
-    /// The last tab closed: the window hides the panel.
-    Empty,
-    /// ⌘-click on a link in a terminal.
-    OpenLink(TerminalLink),
-    /// A terminal tab from the editor area was dropped on the panel's tab strip at `index`: the
-    /// window takes it out of the editor tabs and gives it to [`TerminalPanel::add_group`].
-    MoveToPanel {
-        group: Entity<TerminalGroup>,
-        index: usize,
-    },
-    /// A new terminal's shell didn't start: the reason (also shown in the panel).
-    ShellFailed(SharedString),
-}
 
 struct PanelTab {
     group: Entity<TerminalGroup>,
@@ -360,7 +316,7 @@ impl TerminalPanel {
             .flat_map(|group| group.read(cx).running_processes(cx))
             .collect();
         let confirm = (!running.is_empty()).then(|| {
-            crate::terminal::group::confirm_terminate(
+            crate::terminal::ui::group::confirm_terminate(
                 Dialog::warning(tr("Terminate running processes?")).message(trf(
                     "Still running in other tabs: {0}.",
                     &[&running.join(", ")],

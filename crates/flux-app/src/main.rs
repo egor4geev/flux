@@ -150,10 +150,7 @@ fn main() {
         editor::completion::init(cx);
         editor::hover::init(cx);
         editor::navigation::init(cx);
-        terminal::view::init(cx);
-        terminal::search::init(cx);
-        terminal::group::init(cx);
-        terminal::panel::init(cx);
+        terminal::init(cx);
         git::init(cx);
         editor::git_gutter::init(cx);
         git::commit_panel::init(cx);

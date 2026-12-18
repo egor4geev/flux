@@ -55,8 +55,7 @@ use crate::plugins::{PluginStore, ToolKey, updates};
 use crate::project::recent;
 use crate::project::state::{self as project_state, ProjectState};
 use crate::search::project_search::ProjectSearch;
-use crate::terminal::group::TerminalGroup;
-use crate::terminal::panel::TerminalPanel;
+use crate::terminal::{TerminalGroup, TerminalPanel};
 
 use bottom_island::GitWindowHandle;
 use close::Processes;

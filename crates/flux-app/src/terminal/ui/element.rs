@@ -19,11 +19,12 @@ use gpui::{
     App, BorderStyle, Bounds, Element, ElementId, ElementInputHandler, Entity, Font, FontStyle,
     FontWeight, GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId, PaintQuad,
     Pixels, Point, ShapedLine, SharedString, StrikethroughStyle, Style, TextRun, UnderlineStyle,
-    Window, fill, font, outline, point, px, relative, rgb, size,
+    Window, fill, font, outline, point, px, relative, size,
 };
 
 use crate::base::theme::{self, Theme, UiColors};
-use crate::terminal::view::TerminalView;
+use crate::terminal::model::palette::color;
+use crate::terminal::ui::view::TerminalView;
 
 /// The grid's geometry in the last frame: the mouse and the IME map window points to cells with it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -444,12 +445,6 @@ fn paint_decoration(decoration: &Decoration, window: &mut Window) {
             },
         ),
     }
-}
-
-pub(crate) fn color(rgb_color: Rgb) -> Hsla {
-    let hex =
-        (u32::from(rgb_color.r) << 16) | (u32::from(rgb_color.g) << 8) | u32::from(rgb_color.b);
-    rgb(hex).into()
 }
 
 fn run(font: &Font, len: usize) -> TextRun {

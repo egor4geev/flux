@@ -21,7 +21,7 @@ use crate::i18n::{tr, trf};
 use crate::media::image_view::ImageView;
 use crate::plugins::ToolKey;
 use crate::plugins::view::PluginView;
-use crate::terminal::group::TerminalGroup;
+use crate::terminal::TerminalGroup;
 
 /// A tab of the editor area.
 pub(super) struct Tab {

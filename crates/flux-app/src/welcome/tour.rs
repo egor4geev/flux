@@ -26,7 +26,7 @@ use crate::{
     git,
     project::file_tree,
     search::{command_palette, file_finder, project_search, quick_switch},
-    terminal::panel,
+    terminal::actions::{HidePanel, TogglePanel},
 };
 
 /// How long after a tour slide shows its picture plays by itself.
@@ -222,7 +222,7 @@ fn copy(tour: Tour, cx: &App) -> Copy {
         },
         Tour::Windows => Copy {
             title: tr("Tool Windows"),
-            lead: match ui::shortcut_for(&panel::HidePanel, cx) {
+            lead: match ui::shortcut_for(&HidePanel, cx) {
                 Some(hide) => trf(
                     "On the left is the strip of tool windows: the project, the commit, search, the terminal, version control. Each opens and hides with its keys; {0} hides the one you're in.",
                     &[&hide],
@@ -236,7 +236,7 @@ fn copy(tour: Tour, cx: &App) -> Copy {
             keys: vec![
                 (Box::new(file_tree::ToggleOpen), tr("Project")),
                 (Box::new(git::ToggleCommitWindow), tr("Commit")),
-                (Box::new(panel::TogglePanel), tr("Terminal")),
+                (Box::new(TogglePanel), tr("Terminal")),
                 (Box::new(git::ToggleGitWindow), tr("Git")),
             ],
             done: tr("{0} opens and hides the project tree."),

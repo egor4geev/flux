@@ -1,9 +1,9 @@
 //! A terminal on screen: one shell session ([`flux_term::Terminal`]) with its keyboard, IME,
 //! mouse, clipboard, and drawing ([`TerminalElement`]).
 //!
-//! The panes of a terminal tab are `TerminalView`s ([`crate::terminal::group`]). The search bar and
-//! the ⌘-links are separate modules that keep their state here: [`crate::terminal::search`],
-//! [`crate::terminal::links`].
+//! The panes of a terminal tab are `TerminalView`s ([`crate::terminal::ui::group`]). The search bar and
+//! the ⌘-links are separate modules that keep their state here: [`crate::terminal::ui::search`],
+//! [`crate::terminal::ui::links`].
 //!
 //! Keys: a bound action wins (⌘C, ⌘V, ⌘F, ⌘W, the window's shortcuts); other keys that aren't
 //! text are encoded by [`flux_term::keys`] in `on_key_down`; text, including what Option types and
@@ -20,96 +20,38 @@
 //! A terminal runs the user's shell, or a command a plugin started ([`SpawnSpec`], part 8.2): then
 //! it may keep a title of its own and its pane when the command ends, with a line about how it
 //! ended, as the Run tool window of JetBrains IDEs.
+//!
+//! [`program_keys`]: crate::terminal::model::input::program_keys
 
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use flux_term::keys::{self, Modifiers};
+use flux_term::keys;
 use flux_term::mouse::{self, MouseAction};
-use flux_term::{Palette, Rgb, ScrollDelta, Terminal, TerminalEvent, TerminalOptions};
+use flux_term::{ScrollDelta, Terminal, TerminalEvent, TerminalOptions};
 use futures::StreamExt;
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, DismissEvent, Entity, EntityInputHandler,
-    EventEmitter, FocusHandle, Focusable, Hsla, KeyBinding, KeyDownEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, NoAction, Pixels, Point, Render,
-    ScrollWheelEvent, SharedString, Subscription, Task, UTF16Selection, Window, actions, div,
-    prelude::*, px,
+    EventEmitter, FocusHandle, Focusable, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, ScrollWheelEvent, SharedString,
+    Subscription, Task, UTF16Selection, Window, div, prelude::*, px,
 };
 
 use crate::base::context_menu::ContextMenu;
-use crate::base::find_bar;
 use crate::base::icons::{IconName, icon};
 use crate::base::keymap::KeyOs;
 use crate::base::theme::{self, Theme};
 use crate::base::ui;
 use crate::i18n::{tr, trf};
-use crate::terminal::element::{TerminalElement, TerminalLayout};
-
-actions!(
-    terminal,
-    [
-        Copy,
-        Paste,
-        SelectAll,
-        Clear,
-        ScrollPageUp,
-        ScrollPageDown,
-        ScrollToTop,
-        ScrollToBottom,
-    ]
-);
-
-pub fn init(cx: &mut App) {
-    let context = Some("Terminal");
-    crate::base::keymap::bind_keys(
-        cx,
-        [
-            KeyBinding::new("cmd-c", Copy, context),
-            KeyBinding::new("cmd-v", Paste, context),
-            KeyBinding::new("cmd-a", SelectAll, context),
-            KeyBinding::new("cmd-k", Clear, context),
-            KeyBinding::new("shift-pageup", ScrollPageUp, context),
-            KeyBinding::new("shift-pagedown", ScrollPageDown, context),
-            KeyBinding::new("cmd-home", ScrollToTop, context),
-            KeyBinding::new("cmd-end", ScrollToBottom, context),
-        ],
-    );
-    // These are the system's keys already.
-    let os = KeyOs::current();
-    cx.bind_keys(
-        program_keys(os)
-            .iter()
-            .map(|keys| KeyBinding::new(keys, NoAction, context)),
-    );
-    if os == KeyOs::Windows {
-        cx.bind_keys([KeyBinding::new("ctrl-shift-f", find_bar::Deploy, context)]);
-    }
-}
-
-/// The keys the terminal leaves to its program over the window's bindings. On Windows Ctrl and a
-/// letter, as ⌃ on macOS: the window's Ctrl+K (commit), Ctrl+T (update), Ctrl+R (replace) are ^K,
-/// ^T, ^R here, as in the system's terminal — except Ctrl+V, which pastes; the terminal's find is
-/// Ctrl+Shift+F then. None on macOS: the window's keys are ⌘ there.
-fn program_keys(os: KeyOs) -> Vec<String> {
-    match os {
-        KeyOs::Mac => Vec::new(),
-        KeyOs::Windows => ('a'..='z')
-            .filter(|letter| *letter != 'v')
-            .map(|letter| format!("ctrl-{letter}"))
-            .collect(),
-    }
-}
-
-/// Whether `keystroke` copies the selection, when there is one, instead of going to the program:
-/// Ctrl+C on Windows, as in the system's terminal (without a selection it's ^C); on macOS ⌘C is
-/// bound to [`Copy`] and ⌃C is always the program's.
-fn copies_selection(os: KeyOs, keystroke: &gpui::Keystroke) -> bool {
-    os == KeyOs::Windows
-        && keystroke.key == "c"
-        && keystroke.modifiers == gpui::Modifiers::control()
-}
+use crate::terminal::actions::{
+    Clear, Copy, Paste, ScrollPageDown, ScrollPageUp, ScrollToBottom, ScrollToTop, SelectAll,
+};
+use crate::terminal::api::{SpawnSpec, TerminalViewEvent};
+use crate::terminal::model::input::{copies_selection, key_modifiers, term_button};
+use crate::terminal::model::palette::palette;
+use crate::terminal::ui::element::{TerminalElement, TerminalLayout};
 
 /// How long the process name and directory may lag behind: they are re-read at most this often
 /// while output is coming.
@@ -123,36 +65,6 @@ const AUTOSCROLL_INTERVAL: Duration = Duration::from_millis(50);
 const AUTOSCROLL_MAX_LINES: i32 = 8;
 /// One wheel event sends at most this many wheel reports to a program.
 const MAX_WHEEL_REPORTS: u32 = 10;
-
-/// Where a ⌘-click in the output leads, already checked against the filesystem.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TerminalLink {
-    /// A file, with the 1-based line and column if the output had them.
-    File {
-        path: PathBuf,
-        line: Option<u32>,
-        column: Option<u32>,
-    },
-    Directory(PathBuf),
-    Url(String),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TerminalViewEvent {
-    /// The tab label may have changed: the title, the foreground process, the directory.
-    TitleChanged,
-    /// The bell rang (BEL).
-    Bell,
-    /// The shell exited: the pane goes away.
-    Exited,
-    /// The program ended, with its exit code (none — a signal): a plugin that started it hears of
-    /// it. Comes before `Exited`; a pane that stays ([`SpawnSpec::keep_on_exit`]) gets only this.
-    ProcessEnded(Option<i32>),
-    /// ⌘-click on a link in the output.
-    OpenLink(TerminalLink),
-    /// Focus came into this terminal: its group makes it the active pane.
-    Focused,
-}
 
 /// The right-click menu and where it was opened.
 struct Menu {
@@ -184,24 +96,6 @@ impl ScrollGlide {
             crate::base::motion::lerp(self.from, self.to as f32, t)
         }
     }
-}
-
-/// How a terminal starts: the user's shell by default; a plugin's terminal (part 8.2) also gets a
-/// command, more environment, a title, its pane kept after the end, and its owner.
-#[derive(Debug, Clone, Default)]
-pub struct SpawnSpec {
-    /// The program and its arguments; none — the user's login shell.
-    pub command: Option<(String, Vec<String>)>,
-    pub cwd: Option<PathBuf>,
-    /// Added to the environment.
-    pub env: Vec<(String, String)>,
-    /// The tab's label instead of the foreground process.
-    pub title: Option<SharedString>,
-    /// The pane stays when its program ends, with a line about how it ended (a command's output is
-    /// what the user wants to read) instead of closing.
-    pub keep_on_exit: bool,
-    /// The plugin that opened it: it may type into it, show and close it, and hears when it ends.
-    pub plugin: Option<Arc<str>>,
 }
 
 /// One terminal session on screen.
@@ -246,9 +140,9 @@ pub struct TerminalView {
     scroll_glide: Option<ScrollGlide>,
     menu: Option<Menu>,
     /// Search in the output: the bar and the matches the element draws.
-    pub(crate) search: crate::terminal::search::SearchState,
+    pub(crate) search: crate::terminal::ui::search::SearchState,
     /// ⌘-links: the link under the mouse while ⌘ is held is underlined by the element.
-    pub(crate) links: crate::terminal::links::LinkState,
+    pub(crate) links: crate::terminal::ui::links::LinkState,
     started: Instant,
     process_refresh: Option<Task<()>>,
     _events: Task<()>,
@@ -387,7 +281,7 @@ impl TerminalView {
         match event {
             TerminalEvent::Wakeup => {
                 self.schedule_process_refresh(cx);
-                crate::terminal::search::output_changed(self, cx);
+                crate::terminal::ui::search::output_changed(self, cx);
                 cx.notify();
             }
             TerminalEvent::Title(title) => {
@@ -620,7 +514,7 @@ impl TerminalView {
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus_handle);
         if event.button == MouseButton::Left
-            && crate::terminal::links::cmd_click(self, event, window, cx)
+            && crate::terminal::ui::links::cmd_click(self, event, window, cx)
         {
             return;
         }
@@ -665,7 +559,7 @@ impl TerminalView {
     }
 
     fn mouse_move(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
-        crate::terminal::links::mouse_moved(self, event, window, cx);
+        crate::terminal::ui::links::mouse_moved(self, event, window, cx);
         if let Some(button) = self.reported_button {
             // A drag with a button the program got: the motion is its too.
             self.report_mouse(
@@ -818,10 +712,10 @@ impl TerminalView {
                 .entry(tr("Select All"), SelectAll)
                 .entry(tr("Clear"), Clear)
                 .separator()
-                .entry(tr("Split Right"), crate::terminal::group::SplitRight)
-                .entry(tr("Split Down"), crate::terminal::group::SplitDown)
+                .entry(tr("Split Right"), crate::terminal::actions::SplitRight)
+                .entry(tr("Split Down"), crate::terminal::actions::SplitDown)
                 .separator()
-                .entry(tr("Close"), crate::terminal::group::ClosePane)
+                .entry(tr("Close"), crate::terminal::actions::ClosePane)
         });
         let focus = menu.focus_handle(cx);
         let subscriptions = [
@@ -937,7 +831,7 @@ impl TerminalView {
             ),
         };
         let keys = ui::shortcut_in(
-            &crate::terminal::group::ClosePane,
+            &crate::terminal::actions::ClosePane,
             &self.focus_handle,
             window,
             cx,
@@ -962,41 +856,6 @@ impl TerminalView {
                 .children(keys.map(|keys| ui::hint_bar(&[(keys.as_ref(), tr("Close"))], ui))),
         )
     }
-}
-
-fn key_modifiers(modifiers: &gpui::Modifiers) -> Modifiers {
-    Modifiers {
-        control: modifiers.control,
-        alt: modifiers.alt,
-        shift: modifiers.shift,
-        command: modifiers.platform,
-    }
-}
-
-fn term_button(button: MouseButton) -> Option<mouse::MouseButton> {
-    match button {
-        MouseButton::Left => Some(mouse::MouseButton::Left),
-        MouseButton::Middle => Some(mouse::MouseButton::Middle),
-        MouseButton::Right => Some(mouse::MouseButton::Right),
-        MouseButton::Navigate(_) => None,
-    }
-}
-
-/// The terminal's palette from the theme (alpha dropped).
-pub(crate) fn palette(theme: &Theme) -> Palette {
-    let colors = &theme.terminal;
-    Palette {
-        foreground: rgb(colors.foreground),
-        background: rgb(colors.background),
-        cursor: rgb(colors.cursor),
-        ansi: colors.ansi.map(rgb),
-    }
-}
-
-fn rgb(color: Hsla) -> Rgb {
-    let rgba = color.to_rgb();
-    let channel = |c: f32| (c * 255.).round().clamp(0., 255.) as u8;
-    Rgb::new(channel(rgba.r), channel(rgba.g), channel(rgba.b))
 }
 
 /// The IME sees an empty line: the terminal's text isn't editable, compositions are drawn at the
@@ -1137,8 +996,8 @@ impl Render for TerminalView {
             .on_action(cx.listener(|this, _: &ScrollToBottom, _, cx| {
                 this.glide_scroll(|terminal| terminal.scroll(ScrollDelta::Bottom), cx)
             }))
-            .map(|root| crate::terminal::search::actions(root, cx))
-            .children(crate::terminal::search::render_bar(self, window, cx))
+            .map(|root| crate::terminal::ui::search::actions(root, cx))
+            .children(crate::terminal::ui::search::render_bar(self, window, cx))
             .child(
                 div()
                     .flex_1()
@@ -1160,7 +1019,7 @@ impl Render for TerminalView {
                     .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::mouse_up))
                     .on_scroll_wheel(cx.listener(Self::scroll_wheel))
                     .on_modifiers_changed(cx.listener(|this, event, window, cx| {
-                        crate::terminal::links::modifiers_changed(this, event, window, cx)
+                        crate::terminal::ui::links::modifiers_changed(this, event, window, cx)
                     }))
                     .child(
                         div()
@@ -1174,45 +1033,5 @@ impl Render for TerminalView {
                 "terminal-menu",
                 self.menu.as_ref().map(|menu| (&menu.menu, menu.position)),
             ))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn keystroke(text: &str) -> gpui::Keystroke {
-        gpui::Keystroke::parse(text).unwrap()
-    }
-
-    /// Windows: Ctrl+C copies a selection; Ctrl+Shift+C is bound to Copy, ⌃C on macOS is the
-    /// program's.
-    #[test]
-    fn ctrl_c_copies_a_selection_on_windows_only() {
-        assert!(copies_selection(KeyOs::Windows, &keystroke("ctrl-c")));
-        assert!(!copies_selection(
-            KeyOs::Windows,
-            &keystroke("ctrl-shift-c")
-        ));
-        assert!(!copies_selection(KeyOs::Windows, &keystroke("ctrl-x")));
-        assert!(!copies_selection(KeyOs::Mac, &keystroke("ctrl-c")));
-    }
-
-    /// Windows: Ctrl and a letter go to the program over the window's keys, except Ctrl+V (paste).
-    #[test]
-    fn ctrl_letters_belong_to_the_program_on_windows() {
-        let keys = program_keys(KeyOs::Windows);
-        assert!(keys.contains(&"ctrl-c".to_string()));
-        assert!(keys.contains(&"ctrl-k".to_string()));
-        assert!(keys.contains(&"ctrl-w".to_string()));
-        assert!(!keys.contains(&"ctrl-v".to_string()));
-        assert_eq!(keys.len(), 25);
-        assert!(program_keys(KeyOs::Mac).is_empty());
-        let paste = crate::base::keymap::windows_keys("terminal::Paste", "cmd-v");
-        assert_eq!(paste, ["ctrl-v", "ctrl-shift-v"]);
-        assert_eq!(
-            crate::base::keymap::windows_keys("terminal::Copy", "cmd-c"),
-            ["ctrl-shift-c"]
-        );
     }
 }
