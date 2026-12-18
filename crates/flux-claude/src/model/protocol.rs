@@ -9,53 +9,11 @@
 use base64::Engine;
 use serde_json::{Value, json};
 
+pub use crate::api::{Incoming, Message, System};
 use crate::types::{
-    BackgroundTask, Effort, ModelOption, PermissionMode, RateLimits, SlashCommand, UserInput,
+    BackgroundTask, Effort, ModelOption, PermissionMode, SlashCommand, UserInput,
     command_from_json, model_from_json, rate_limits_from_event,
 };
-
-/// A frame from the CLI's stdout.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Incoming {
-    System(System),
-    /// An event of the message being generated (`--include-partial-messages`); subagents send
-    /// none.
-    Stream(StreamEvent),
-    /// One finished block of Claude's message (each block comes as its own frame).
-    Assistant(Message),
-    /// The user's side as the CLI adds it: tool results, interrupt markers, a subagent's prompt,
-    /// the compaction summary.
-    User(Message),
-    /// The end of a turn: exactly one per turn.
-    Result(TurnResult),
-    /// The subscription's usage windows after an API call.
-    RateLimit(RateLimits),
-    /// What became of a user message: queued, started, completed, cancelled.
-    Lifecycle {
-        /// The `uuid` Flux gave the message.
-        message: String,
-        state: Lifecycle,
-    },
-    /// A request of the CLI to Flux: answer exactly once ([`control_success`],
-    /// [`control_error`]).
-    Request {
-        id: String,
-        request: CliRequest,
-    },
-    /// The answer to one of Flux's control requests.
-    Response {
-        id: String,
-        result: Result<Value, String>,
-    },
-    /// The CLI withdraws one of its requests (a permission prompt after an interrupt): close it,
-    /// don't answer.
-    Cancel {
-        id: String,
-    },
-    KeepAlive,
-    /// A frame this version doesn't know: kept for the log.
-    Unknown(Value),
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lifecycle {
@@ -63,60 +21,6 @@ pub enum Lifecycle {
     Started,
     Completed,
     Cancelled,
-}
-
-/// `system` frames.
-#[derive(Debug, Clone, PartialEq)]
-pub enum System {
-    /// At the start of every turn: the model, the mode, tools, commands.
-    Init(Init),
-    /// "requesting" before an API call, "compacting"; a changed permission mode.
-    Status {
-        status: Option<String>,
-        permission_mode: Option<PermissionMode>,
-    },
-    /// Idle, running, waiting for the user (needs `CLAUDE_CODE_SDK_READS_SESSION_STATE=1`). Idle is
-    /// the real "done": a background task that finishes starts a turn by itself.
-    State(SessionState),
-    /// A live estimate of hidden thinking, in tokens.
-    ThinkingTokens(u64),
-    /// The conversation was compacted.
-    Compacted {
-        /// "manual" (`/compact`) or "auto".
-        trigger: String,
-        pre_tokens: Option<u64>,
-        post_tokens: Option<u64>,
-    },
-    /// A subagent or a background command: started, progress, a status change, the end.
-    Task(TaskEvent),
-    /// The whole live set of background tasks (replaces the previous one).
-    BackgroundTasks(Vec<BackgroundTask>),
-    /// A call refused without asking (the mode, a rule).
-    PermissionDenied {
-        tool_use_id: String,
-        tool_name: String,
-        message: String,
-    },
-    /// The session's title, made up by the CLI or set by `rename_session`.
-    Title(String),
-    /// The slash commands changed (replaces the previous list).
-    Commands(Vec<SlashCommand>),
-    /// The API call failed and is retried.
-    ApiRetry {
-        attempt: u32,
-        max_retries: u32,
-        delay_ms: u64,
-        error: Option<String>,
-    },
-    /// A message of the CLI for the user (`notification`, `informational`).
-    Notice {
-        level: String,
-        text: String,
-    },
-    Other {
-        subtype: String,
-        raw: Value,
-    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -209,35 +113,6 @@ pub enum BlockStart {
     Thinking,
     ToolUse { id: String, name: String },
     Other,
-}
-
-/// An `assistant` or a `user` frame.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Message {
-    pub uuid: Option<String>,
-    /// The Agent call whose subagent sent this message; none — the main conversation.
-    pub parent_tool_use_id: Option<String>,
-    /// The API message id (assistant): the blocks of one message share it.
-    pub message_id: Option<String>,
-    pub content: Vec<Block>,
-    /// The tool's own result object (`tool_use_result`): an edit's patch and original text, a
-    /// command's stdout…
-    pub tool_use_result: Option<Value>,
-    /// The turn was interrupted: the text is cut short.
-    pub aborted: bool,
-    /// Why a request failed: "rate_limit", "authentication_failed", "billing_error"…
-    pub error: Option<String>,
-    /// A local slash command's reply (`/usage`, `/context`, `/compact`): model "<synthetic>".
-    pub synthetic: bool,
-    /// An echo of a message the host sent (`--replay-user-messages`).
-    pub replay: bool,
-    /// The compaction summary and other messages the CLI makes up.
-    pub is_meta: bool,
-    /// Tool calls of this message that didn't run, with why (`tool_result_meta`):
-    /// "user-rejected", "permission-rule".
-    pub non_executed: Vec<(String, String)>,
-    /// The whole frame: extras of local commands (`usage_report`, `context_usage`).
-    pub raw: Value,
 }
 
 #[derive(Debug, Clone, PartialEq)]

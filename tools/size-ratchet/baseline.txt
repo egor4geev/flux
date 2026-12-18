@@ -357,11 +357,11 @@ fn	116	crates/flux-app/src/workspace/chat_tabs.rs	Workspace::render_claude_tab
 fn	156	crates/flux-app/src/workspace/chrome.rs	Workspace::render_status_bar
 fn	103	crates/flux-app/src/workspace/plugin_islands.rs	Workspace::on_plugin_store_event
 fn	120	crates/flux-app/src/workspace/tab_bar.rs	Workspace::render_tab_bar
-fn	164	crates/flux-claude/src/factory.rs	<ClaudeFactory as AgentFactory>::start_session
-fn	103	crates/flux-claude/src/protocol.rs	parse_system
-fn	102	crates/flux-claude/src/transcript.rs	Reader::read
-file	1193	crates/flux-claude/src/translate.rs
-fn	144	crates/flux-claude/src/translate.rs	ClaudeTranslator::translate_system
+fn	164	crates/flux-claude/src/model/factory.rs	<ClaudeFactory as AgentFactory>::start_session
+fn	103	crates/flux-claude/src/model/protocol.rs	parse_system
+file	1193	crates/flux-claude/src/model/translate.rs
+fn	144	crates/flux-claude/src/model/translate.rs	ClaudeTranslator::translate_system
+fn	102	crates/flux-claude/src/services/transcript.rs	Reader::read
 fn	104	crates/flux-claude/tests/process.rs	a_flux_tool_call_waits_for_the_host
 file	1987	crates/flux-codex/src/factory.rs
 fn	194	crates/flux-codex/src/factory.rs	<CodexFactory as AgentFactory>::ask
