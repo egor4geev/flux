@@ -89,13 +89,13 @@ pub fn memory(cx: &App) -> usize {
 }
 
 /// The decoded pictures, for the memory report.
-pub(crate) fn count_images(cx: &App, tally: &mut crate::image_memory::Tally) {
+pub(crate) fn count_images(cx: &App, tally: &mut crate::media::image_memory::Tally) {
     if let Some(pictures) = cx.try_global::<Pictures>() {
         count_pictures(pictures, tally);
     }
 }
 
-fn count_pictures(pictures: &Pictures, tally: &mut crate::image_memory::Tally) {
+fn count_pictures(pictures: &Pictures, tally: &mut crate::media::image_memory::Tally) {
     for slot in pictures.slots.values() {
         if let Slot::Ready { image, .. } = slot {
             tally.image(image);
@@ -441,10 +441,10 @@ mod tests {
         pictures
             .slots
             .insert(Key::Preview(2, 4, 3), Slot::Loading(HashSet::new()));
-        let mut tally = crate::image_memory::Tally::default();
+        let mut tally = crate::media::image_memory::Tally::default();
         count_pictures(&pictures, &mut tally);
         let facts = tally
-            .facts(crate::image_memory::ImageCache::PluginPictures)
+            .facts(crate::media::image_memory::ImageCache::PluginPictures)
             .unwrap();
         // Two pictures of 1×1 pixel.
         assert_eq!((facts.images, facts.bytes), (2, 8));

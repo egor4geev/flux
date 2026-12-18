@@ -21,7 +21,7 @@ use gpui::{
 
 use crate::i18n::{tr, trf, trn};
 use crate::icons::{IconName, icon};
-use crate::image_memory::ImageCacheFacts;
+use crate::media::image_memory::ImageCacheFacts;
 use crate::memory_report::{self, ChildGroup, GrammarLine, MemoryReport, OwnerKind};
 use crate::settings;
 use crate::theme::{self, Theme, UiColors};
@@ -111,8 +111,10 @@ impl MemorySettingsPage {
         };
         let text = report.to_text();
         let name = file_name(today());
-        let target =
-            cx.prompt_for_new_path(&crate::image_view::default_save_directory(), Some(&name));
+        let target = cx.prompt_for_new_path(
+            &crate::media::image_view::default_save_directory(),
+            Some(&name),
+        );
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = target.await else {
                 return;

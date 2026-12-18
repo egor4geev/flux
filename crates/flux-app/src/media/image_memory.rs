@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use gpui::{App, EntityId, RenderImage};
 
-use crate::image_popup::ImagePopup;
+use crate::media::image_popup::ImagePopup;
 use crate::workspace::Workspace;
 
 /// A cache of decoded pictures.

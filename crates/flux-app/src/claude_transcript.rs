@@ -450,7 +450,7 @@ impl TranscriptState {
                 DecodedThumb::Ready { image, .. } => Some((
                     drawn.get(key).copied().unwrap_or(0),
                     *key,
-                    crate::image_memory::render_image_bytes(image),
+                    crate::media::image_memory::render_image_bytes(image),
                 )),
                 _ => None,
             })
@@ -481,7 +481,7 @@ impl TranscriptState {
     }
 
     /// Its decoded thumbnails (the memory report).
-    pub(crate) fn count_images(&self, tally: &mut crate::image_memory::Tally) {
+    pub(crate) fn count_images(&self, tally: &mut crate::media::image_memory::Tally) {
         for thumb in self.images.values() {
             if let DecodedThumb::Ready { image, .. } = thumb {
                 tally.image(image);

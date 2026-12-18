@@ -95,7 +95,7 @@ pub fn init(cx: &mut App) {
         ],
     );
     // The popup shows its pictures with this view: its keys come along.
-    crate::image_popup::init(cx);
+    crate::media::image_popup::init(cx);
 }
 
 /// What an image tab shows.
@@ -392,7 +392,7 @@ impl ImageView {
     }
 
     /// The picture drawn and the one a reload replaced, fading out (the memory report).
-    pub(crate) fn count_images(&self, tally: &mut crate::image_memory::Tally) {
+    pub(crate) fn count_images(&self, tally: &mut crate::media::image_memory::Tally) {
         if let Some(image) = self.current_image() {
             tally.image(&image);
         }

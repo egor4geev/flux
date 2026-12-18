@@ -1,7 +1,7 @@
 //! The picture popup: Claude's pictures — a thumbnail clicked in the chat or in the message box —
 //! over the window, as a photo viewer shows them. The window dims under a veil; the picture fits it
 //! with a margin (a small one keeps its size), rounded and lifted by a shadow, and zooms and pans
-//! as in the image tab: [`ImageView`] draws it, bare ([`crate::image_view::Place::Popup`]). ← / → and the
+//! as in the image tab: [`ImageView`] draws it, bare ([`crate::media::image_view::Place::Popup`]). ← / → and the
 //! arrows at the sides go through the pictures of the message (or of the message box), the counter
 //! says which one is in sight. The toolbar shows the name and the size, the zoom, Open in Tab (the
 //! image tab, what a click did before) and ×; Esc or a click beside the picture closes the popup.
@@ -30,13 +30,13 @@ use gpui::{
 
 use crate::i18n::tr;
 use crate::icons::{IconName, icon};
-use crate::image_view::{
+use crate::media::image_view::{
     ActualSize, FitToWindow, ImageSource, ImageView, ImageViewEvent, ZoomIn, ZoomOut,
 };
+use crate::media::video_view::VideoView;
 use crate::motion::{self, Appear};
 use crate::theme::{self, Theme, UiColors};
 use crate::ui;
-use crate::video_view::VideoView;
 use crate::workspace::Workspace;
 
 pub const CONTEXT: &str = "ImagePopup";
@@ -270,8 +270,8 @@ impl ImagePopup {
     /// Its pictures' views and the video playing (the memory report).
     pub(crate) fn count_images(
         &self,
-        pictures: &mut crate::image_memory::Tally,
-        videos: &mut crate::image_memory::Tally,
+        pictures: &mut crate::media::image_memory::Tally,
+        videos: &mut crate::media::image_memory::Tally,
         cx: &App,
     ) {
         for view in self.views.iter().flatten() {

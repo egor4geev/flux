@@ -17,7 +17,7 @@ use flux_syntax::grammar_stores;
 use gpui::{App, AppContext, GraphicsMemory, GraphicsPurpose, Task};
 
 use crate::i18n::{tr, trf, trn};
-use crate::image_memory::{ImageCache, ImageCacheFacts};
+use crate::media::image_memory::{ImageCache, ImageCacheFacts};
 use crate::workspace::Workspace;
 
 mod plugins;
@@ -140,7 +140,7 @@ pub fn app_facts(cx: &mut App) -> AppFacts {
                 (f32::from(size.width), f32::from(size.height))
             })
             .collect(),
-        images: crate::image_memory::collect(cx),
+        images: crate::media::image_memory::collect(cx),
         ..AppFacts::default()
     };
     for handle in cx.windows() {

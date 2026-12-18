@@ -35,8 +35,8 @@ use gpui::{
     ScrollHandle, SharedString, Subscription, Task, WeakEntity, Window, div, prelude::*, px,
 };
 
-use crate::image_popup::{ImagePopup, MediaItem, MediaShown, VideoItem};
-use crate::image_view::ImageSource;
+use crate::media::image_popup::{self, ImagePopup, MediaItem, MediaShown, VideoItem};
+use crate::media::image_view::ImageSource;
 use crate::theme::Theme;
 use crate::ui;
 
@@ -405,7 +405,7 @@ impl Gallery {
                         (None, None, Some(bytes)) if ix == index => {
                             let image = &item.image;
                             preview = Some((bytes.clone(), image.width, image.height));
-                            let source = crate::image_popup::conversation_picture(
+                            let source = image_popup::conversation_picture(
                                 items.len(),
                                 "image/jpeg",
                                 bytes.as_slice().into(),
@@ -445,7 +445,7 @@ impl Gallery {
             let blurred = blurred.await;
             this.update_in(cx, |this, window, cx| {
                 if let Some(data) = blurred {
-                    items[shown] = MediaItem::Picture(crate::image_popup::conversation_picture(
+                    items[shown] = MediaItem::Picture(image_popup::conversation_picture(
                         shown,
                         "image/jpeg",
                         data.into(),
@@ -468,7 +468,7 @@ impl Gallery {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(popup) = crate::image_popup::show_media(items, shown, window, cx) else {
+        let Some(popup) = image_popup::show_media(items, shown, window, cx) else {
             // No viewer here: the plugin opens or downloads it as before.
             self.viewer = None;
             if let Some((key, shows)) = places.get(shown)

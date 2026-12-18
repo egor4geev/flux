@@ -242,7 +242,7 @@ impl ClaudeChat {
                 .iter()
                 .enumerate()
                 .map(|(index, image)| {
-                    crate::image_popup::conversation_picture(
+                    crate::media::image_popup::conversation_picture(
                         index,
                         &image.media_type,
                         Arc::from(&*image.data.load()),
@@ -271,7 +271,7 @@ impl ClaudeChat {
             if index == 0
                 && let Some(path) = saved_path.filter(|p| p.is_file())
             {
-                crate::image_view::ImageSource::File(path.to_path_buf())
+                crate::media::image_view::ImageSource::File(path.to_path_buf())
             } else {
                 let Some(image) = tool
                     .result
@@ -282,7 +282,7 @@ impl ClaudeChat {
                 };
                 let name =
                     crate::claude_transcript::tool_image_filename(tool, index, &image.media_type);
-                crate::image_view::ImageSource::Bytes {
+                crate::media::image_view::ImageSource::Bytes {
                     name,
                     media_type: image.media_type.clone(),
                     data: Arc::from(&*image.data.load()),
@@ -311,7 +311,7 @@ impl ClaudeChat {
             .and_then(|result| result.images.get(index))
             .filter(|img| !img.data.is_empty())
         {
-            crate::image_view::ImageSource::Bytes {
+            crate::media::image_view::ImageSource::Bytes {
                 name: crate::claude_transcript::tool_image_filename(tool, index, &image.media_type),
                 media_type: image.media_type.clone(),
                 data: Arc::from(&*image.data.load()),
@@ -322,7 +322,7 @@ impl ClaudeChat {
                 ..
             } = &tool.call
         {
-            crate::image_view::ImageSource::File(path.clone())
+            crate::media::image_view::ImageSource::File(path.clone())
         } else {
             return;
         };

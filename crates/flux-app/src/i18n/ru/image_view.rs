@@ -1,4 +1,4 @@
-//! Part 10.2: the image tab (`image_view.rs`) — pictures from files and from Claude's chat, and the
+//! Part 10.2: the image tab (`media/image_view.rs`) — pictures from files and from Claude's chat, and the
 //! SVG's Text / Preview pair.
 
 pub(super) const STRINGS: &[(&str, &str)] = &[

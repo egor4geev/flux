@@ -1,4 +1,4 @@
-//! The picture popup (`image_popup.rs`): Claude's pictures from the chat and the message box,
+//! The picture popup (`media/image_popup.rs`): Claude's pictures from the chat and the message box,
 //! opened over the window.
 
 pub(super) const STRINGS: &[(&str, &str)] = &[

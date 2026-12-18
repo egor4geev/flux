@@ -83,11 +83,11 @@ pub enum ClaudeChatEvent {
     /// A picture of the conversation clicked: the picture popup with the pictures of its message,
     /// the `index`th in sight.
     PreviewImages {
-        pictures: Vec<crate::image_view::ImageSource>,
+        pictures: Vec<crate::media::image_view::ImageSource>,
         index: usize,
     },
     /// A generated or tool-returned image clicked: open directly in an `ImageView` editor tab.
-    OpenImage(crate::image_view::ImageSource),
+    OpenImage(crate::media::image_view::ImageSource),
     /// A file compared with a text of Claude's edits (part 10.2: a turn's Review, an edit's Diff).
     OpenCompare {
         path: PathBuf,

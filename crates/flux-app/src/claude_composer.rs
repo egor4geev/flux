@@ -499,14 +499,14 @@ fn preview_images(images: &[Arc<Image>], index: usize, window: &mut Window, cx: 
         .iter()
         .enumerate()
         .map(|(index, image)| {
-            crate::image_popup::conversation_picture(
+            crate::media::image_popup::conversation_picture(
                 index,
                 image.format.mime_type(),
                 Arc::from(image.bytes.as_slice()),
             )
         })
         .collect();
-    crate::image_popup::show(pictures, index, window, cx);
+    crate::media::image_popup::show(pictures, index, window, cx);
 }
 
 /// The project's files for `@`: walked in the background when the list opens, matched by nucleo.

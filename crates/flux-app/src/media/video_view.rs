@@ -1,4 +1,4 @@
-//! A video in the media viewer (FluxGram part 4, [`crate::image_popup`]): played with sound by
+//! A video in the media viewer (FluxGram part 4, [`crate::media::image_popup`]): played with sound by
 //! the system's decoder (`flux-media`), fit into the viewer; under it a player's bar — ▶ / ⏸
 //! (space, a click on the picture), where it is and its length, the seek bar (a click or a drag),
 //! the volume, the speed, the window's full screen. A GIF plays looped. Frames are asked for at
@@ -53,7 +53,7 @@ pub struct VideoView {
 
 impl VideoView {
     /// The frame on screen (the memory report).
-    pub(crate) fn count_images(&self, tally: &mut crate::image_memory::Tally) {
+    pub(crate) fn count_images(&self, tally: &mut crate::media::image_memory::Tally) {
         match &self.frame {
             Some(Shown::Image(image)) => tally.image(image),
             Some(Shown::Surface(frame)) => tally.frame(frame.bytes()),

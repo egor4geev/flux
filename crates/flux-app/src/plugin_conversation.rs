@@ -85,9 +85,9 @@ use crate::claude_select::{self, Collect, Joint, Selection};
 use crate::context_menu::ContextMenu;
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon, plugin_icon};
-use crate::image_popup::{ImagePopup, MediaItem, VideoItem};
-use crate::image_view::ImageSource;
 use crate::markdown::{self, Block, CodeBlock};
+use crate::media::image_popup::{self, ImagePopup, MediaItem, VideoItem};
+use crate::media::image_view::ImageSource;
 use crate::prompt_input::{self, PromptInput, PromptInputEvent};
 use crate::theme::{self, Theme, UiColors};
 use crate::ui;
@@ -1209,7 +1209,7 @@ impl Conversation {
                     (Some(path), _) => ImageSource::File(path),
                     (None, Some(bytes)) if this => {
                         preview = Some((bytes.clone(), spec.width, spec.height));
-                        crate::image_popup::conversation_picture(
+                        image_popup::conversation_picture(
                             pictures.len(),
                             "image/jpeg",
                             bytes.as_slice().into(),
@@ -1241,7 +1241,7 @@ impl Conversation {
             let blurred = blurred.await;
             this.update_in(cx, |this, window, cx| {
                 if let Some(data) = blurred {
-                    pictures[index] = MediaItem::Picture(crate::image_popup::conversation_picture(
+                    pictures[index] = MediaItem::Picture(image_popup::conversation_picture(
                         index,
                         "image/jpeg",
                         data.into(),
@@ -1265,7 +1265,7 @@ impl Conversation {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let popup = crate::image_popup::show_media(pictures, index, window, cx);
+        let popup = image_popup::show_media(pictures, index, window, cx);
         let Some((message, part, shows_path)) = waiting else {
             return;
         };

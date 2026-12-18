@@ -11,7 +11,7 @@
 //!   (part 5), the one place of its controls: ⏮ ⏸/▶ ⏭ (the voice and round messages of the feed
 //!   before and after it), who and what it is, where it is of its length and a thin line of
 //!   progress along the bar's bottom, the speed (1× → 1.5× → 2×) and the volume (a slider under
-//!   its icon) — both kept for the whole app ([`crate::now_playing`]) — and × that stops it; a
+//!   its icon) — both kept for the whole app ([`crate::media::now_playing`]) — and × that stops it; a
 //!   click on the text reveals the message. It stays while paused; at the end the next voice or
 //!   round message below plays, and the bar goes after the last one. The status bar's line
 //!   follows the same state. One conversation plays at a time: another one starting takes the
@@ -21,7 +21,7 @@
 //!   round one clicked plays with sound from the start, larger, with a ring of progress; a click
 //!   again pauses it; at its end, or when another sound takes over, it is back to the small loop.
 //!   A video: its poster with ▶ and the length; a click opens the media viewer
-//!   ([`crate::image_popup`]) among the feed's pictures and videos.
+//!   ([`crate::media::image_popup`]) among the feed's pictures and videos.
 //! - An animated sticker (`image-spec.animation`, an FXA file): played from its frames, the next
 //!   one read and decompressed off the window's thread (the first one as it opens: no frame without
 //!   it); only on screen, [`MAX_ANIMATIONS`] at a time, the others on their picture; frozen on
@@ -60,9 +60,9 @@ use gpui::{
 use super::{Conversation, render_picture, window_active};
 use crate::i18n::tr;
 use crate::icons::{IconName, icon};
-use crate::image_memory::Tally;
-use crate::image_popup::{ImagePopup, MediaItem, VideoItem};
-use crate::image_view::ImageSource;
+use crate::media::image_memory::Tally;
+use crate::media::image_popup::{ImagePopup, MediaItem, VideoItem};
+use crate::media::{image_view::ImageSource, now_playing};
 use crate::theme::{self, Theme, UiColors};
 
 /// A round video message's side in the feed…
@@ -364,7 +364,7 @@ struct WaitingViewer {
 }
 
 /// What plays with sound now (or is paused): the bar's and the status bar's line
-/// ([`crate::now_playing`]).
+/// ([`crate::media::now_playing`]).
 pub(crate) struct NowPlaying {
     pub message: String,
     pub part: usize,
@@ -638,7 +638,7 @@ impl Media {
             muted: !loud,
             looped: !loud,
         };
-        let (speed, volume) = (crate::now_playing::speed(cx), crate::now_playing::gain(cx));
+        let (speed, volume) = (now_playing::speed(cx), now_playing::gain(cx));
         let opened = VideoPlayer::open(path, options).and_then(|player| {
             if loud {
                 player.set_speed(speed);
@@ -1378,12 +1378,12 @@ impl Conversation {
                 self.media
                     .failed
                     .insert((message.to_string(), part), short_error(&error));
-                crate::now_playing::clear(cx.entity_id(), cx);
+                now_playing::clear(cx.entity_id(), cx);
                 return cx.notify();
             }
         };
-        player.set_speed(crate::now_playing::speed(cx));
-        player.set_volume(crate::now_playing::gain(cx));
+        player.set_speed(now_playing::speed(cx));
+        player.set_volume(now_playing::gain(cx));
         let changes = self.media.listen(cx);
         player.on_change(move || {
             changes.unbounded_send(()).ok();
@@ -1398,7 +1398,7 @@ impl Conversation {
             who,
             player,
         });
-        crate::now_playing::set(cx.entity().downgrade(), cx);
+        now_playing::set(cx.entity().downgrade(), cx);
         if play {
             self.play_voice(cx);
         }
@@ -1466,8 +1466,8 @@ impl Conversation {
 
     /// The bar's speed: 1× → 1.5× → 2× → 1×, for every voice and round message from now on.
     fn cycle_speed(&mut self, cx: &mut Context<Self>) {
-        let next = next_speed(crate::now_playing::speed(cx));
-        crate::now_playing::set_speed(next, cx);
+        let next = next_speed(now_playing::speed(cx));
+        now_playing::set_speed(next, cx);
         if let Some(voice) = &self.media.voice {
             voice.player.set_speed(next);
         }
@@ -1479,8 +1479,8 @@ impl Conversation {
 
     /// The bar's volume slider: 0.0–1.0, for every voice and round message from now on.
     fn set_volume(&mut self, volume: f32, cx: &mut Context<Self>) {
-        crate::now_playing::set_volume(volume, cx);
-        let gain = crate::now_playing::gain(cx);
+        now_playing::set_volume(volume, cx);
+        let gain = now_playing::gain(cx);
         if let Some(voice) = &self.media.voice {
             voice.player.set_volume(gain);
         }
@@ -1503,7 +1503,7 @@ impl Conversation {
         self.media.wanted = None;
         self.media.volume_open = false;
         self.quiet_round(cx);
-        crate::now_playing::clear(cx.entity_id(), cx);
+        now_playing::clear(cx.entity_id(), cx);
         self.media_changed(cx);
     }
 
@@ -1671,7 +1671,7 @@ impl Conversation {
         if let Some(path) = path {
             self.media.open_video(&key, &path, true, cx);
         }
-        crate::now_playing::set(cx.entity().downgrade(), cx);
+        now_playing::set(cx.entity().downgrade(), cx);
         let pair = (message.to_string(), part);
         if self.media.played.insert(pair.clone()) {
             self.emit(UiEvent::MediaPlayed((pair.0, pair.1 as u32)), cx);
@@ -1748,7 +1748,7 @@ impl Conversation {
             voice.player.pause();
         }
         self.quiet_round(cx);
-        let popup = crate::image_popup::show_media(items, index, window, cx);
+        let popup = crate::media::image_popup::show_media(items, index, window, cx);
         self.media.viewer = match (waiting, popup) {
             (true, Some(popup)) => {
                 popup.update(cx, |popup, cx| popup.set_loading(index, true, cx));
@@ -1854,7 +1854,7 @@ impl Conversation {
         // and the status line go.
         if self.media.voice.is_none() && self.media.loud.is_none() {
             self.media.volume_open = false;
-            crate::now_playing::clear(cx.entity_id(), cx);
+            now_playing::clear(cx.entity_id(), cx);
         }
         // A video that failed while playing: its poster and a word on it instead.
         let failed: Vec<(String, String)> = self
@@ -1880,7 +1880,7 @@ impl Conversation {
         let shown = self.shown;
         self.media.schedule(shown, cx);
         self.media.second = None;
-        crate::now_playing::refresh(cx);
+        now_playing::refresh(cx);
         cx.notify();
     }
 
@@ -1932,7 +1932,7 @@ impl Conversation {
             let second = voice.player.position().as_secs();
             if self.media.second != Some(second) {
                 self.media.second = Some(second);
-                crate::now_playing::refresh(cx);
+                now_playing::refresh(cx);
             }
         }
         self.media.schedule(shown, cx);
@@ -2010,8 +2010,8 @@ impl Conversation {
         let ui = Theme::ui(cx);
         let fraction =
             (now.position.as_secs_f32() / now.duration.as_secs_f32().max(0.001)).clamp(0., 1.);
-        let speed = crate::now_playing::speed(cx);
-        let volume = crate::now_playing::volume(cx);
+        let speed = now_playing::speed(cx);
+        let volume = now_playing::volume(cx);
         let parts = self.sound_parts();
         let at = (now.message.as_str(), now.part);
         let (before, after) = (
@@ -2646,7 +2646,7 @@ mod tests {
         let mut tally = Tally::default();
         media.count_images(&mut tally);
         let facts = tally
-            .facts(crate::image_memory::ImageCache::PluginMedia)
+            .facts(crate::media::image_memory::ImageCache::PluginMedia)
             .unwrap();
         // Two first frames of 4×2 pixels and one frame read ahead.
         assert_eq!((facts.images, facts.bytes), (2, 32 + 32 + 32));

@@ -43,7 +43,7 @@ gpui = { version = "0.2.2", default-features = false, features = [
     "wayland",
     "x11",
 ] }
-# Pictures in a tab (`image_view.rs`, part 10.2): decoding and SVG drawn at the shown size — both
+# Pictures in a tab (`media/image_view.rs`, part 10.2): decoding and SVG drawn at the shown size — both
 # already in the tree through gpui, with the same features.
 image = "0.25"
 resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
