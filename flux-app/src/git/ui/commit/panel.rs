@@ -76,6 +76,8 @@ use crate::base::theme::{self, Theme, UiColors};
 use crate::base::{dialog::Dialog, region_guard};
 use crate::editor::rename::difference;
 use crate::editor::{self, Editor};
+pub(crate) use crate::git::actions::UseMessage;
+pub(crate) use crate::git::api::CommitPanelEvent;
 use crate::git::stash_panel::{StashPanel, StashPanelEvent, StashSelected};
 use crate::git::{self, Change, CheckState, GitEvent, GitStore};
 use crate::i18n::{tr, trf, trn};
@@ -172,11 +174,6 @@ actions!(commit_panel, [ShowCommitTab, ShowStashTab]);
 // The whole window (context "CommitPanel"): also from the message field.
 actions!(commit_panel, [CommitChanges, CommitAndPush, ToggleAmend]);
 
-/// Puts a message from the history into the field (by its index in the list).
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = commit_panel, no_json)]
-pub struct UseMessage(pub usize);
-
 pub fn init(cx: &mut App) {
     let list = Some("CommitChanges");
     crate::base::keymap::bind_keys(
@@ -210,28 +207,6 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("alt-shift-cmd-k", CommitAndPush, panel),
         ],
     );
-}
-
-/// What the commit window asks the workspace to do.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CommitPanelEvent {
-    /// Show the diff of a file.
-    OpenDiff(PathBuf),
-    /// Open a file (F4, Jump to Source).
-    OpenFile(PathBuf),
-    /// Return focus to the editor (Esc).
-    FocusEditor,
-    /// "Commit and Push…" committed: open the push dialog.
-    Push,
-    /// Files are gone from disk (deleted, or added ones rolled back with their copies): their
-    /// unmodified tabs close.
-    Removed(Vec<PathBuf>),
-    /// A file of a Claude changelist against its text before Claude (`None` — Claude created it).
-    OpenClaudeDiff {
-        path: PathBuf,
-        repo: usize,
-        original: Option<Arc<str>>,
-    },
 }
 
 /// The groups of a repository's changes, in this order (the Claude changelists after the

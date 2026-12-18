@@ -306,48 +306,48 @@ fn	149	flux-app/src/frame/settings_view.rs	SettingsView::render_notifications
 fn	176	flux-app/src/frame/settings_view.rs	SettingsView::render_server
 fn	151	flux-app/src/frame/settings_view.rs	SettingsView::render_sidebar
 fn	124	flux-app/src/frame/settings_view.rs	SettingsView::render_system
-file	1936	flux-app/src/git/branch_dialogs.rs
-fn	154	flux-app/src/git/branch_dialogs.rs	<NewBranchDialog as Render>::render
-file	2329	flux-app/src/git/branches_popup.rs
-fn	101	flux-app/src/git/branches_popup.rs	<BranchesPopup as Render>::render
-fn	191	flux-app/src/git/branches_popup.rs	BranchesPopup::render_row
-fn	121	flux-app/src/git/branches_popup.rs	branch_chip
-fn	157	flux-app/src/git/branches_popup.rs	submenu_items
-file	1182	flux-app/src/git/commit_details.rs
-fn	153	flux-app/src/git/commit_details.rs	CommitDetailsView::render_info
-file	4680	flux-app/src/git/commit_panel.rs
-fn	117	flux-app/src/git/commit_panel.rs	CommitPanel::commit
-fn	148	flux-app/src/git/commit_panel.rs	CommitPanel::generate_message
-fn	142	flux-app/src/git/commit_panel.rs	CommitPanel::render_banners
-fn	129	flux-app/src/git/commit_panel.rs	CommitPanel::render_commit_tab
-fn	167	flux-app/src/git/commit_panel.rs	CommitPanel::render_row
-fn	104	flux-app/src/git/commit_panel.rs	CommitPanel::rollback_claude
-file	1049	flux-app/src/git/compare_dialog.rs
-file	1296	flux-app/src/git/conflicts_dialog.rs
-fn	162	flux-app/src/git/conflicts_dialog.rs	<ConflictsDialog as Render>::render
-file	2134	flux-app/src/git/log.rs
-fn	105	flux-app/src/git/log.rs	<GitLogView as Render>::render
-fn	135	flux-app/src/git/log.rs	GitLogView::render_branches
-fn	178	flux-app/src/git/log.rs	GitLogView::render_filter_bar
-fn	126	flux-app/src/git/log.rs	GitLogView::render_row
-fn	108	flux-app/src/git/log_actions.rs	<ResetDialog as Render>::render
-fn	149	flux-app/src/git/log_actions.rs	commit_menu
-file	1245	flux-app/src/git/push_dialog.rs
-fn	123	flux-app/src/git/push_dialog.rs	<PushDialog as Render>::render
-fn	170	flux-app/src/git/push_dialog.rs	PushDialog::render_repo
-file	1923	flux-app/src/git/rebase_dialog.rs
-fn	142	flux-app/src/git/rebase_dialog.rs	<RebaseDialog as Render>::render
-fn	121	flux-app/src/git/rebase_dialog.rs	RebaseDialog::render_row
-file	2228	flux-app/src/git/stash_panel.rs
-fn	133	flux-app/src/git/stash_panel.rs	<StashDialog as Render>::render
-fn	111	flux-app/src/git/stash_panel.rs	<StashPanel as Render>::render
-fn	130	flux-app/src/git/stash_panel.rs	StashPanel::render_row
-file	2708	flux-app/src/git/store.rs
-file	1259	flux-app/src/git/sync.rs
-fn	103	flux-app/src/git/sync.rs	<PullDialog as Render>::render
-fn	106	flux-app/src/git/sync.rs	<UpdateDialog as Render>::render
-fn	117	flux-app/src/git/vcs_menu.rs	open
-fn	102	flux-app/src/git/window.rs	GitWindow::render_tab
+file	2433	flux-app/src/git/model/store.rs
+file	1928	flux-app/src/git/ui/branches/dialogs.rs
+fn	154	flux-app/src/git/ui/branches/dialogs.rs	<NewBranchDialog as Render>::render
+file	2329	flux-app/src/git/ui/branches/popup.rs
+fn	101	flux-app/src/git/ui/branches/popup.rs	<BranchesPopup as Render>::render
+fn	191	flux-app/src/git/ui/branches/popup.rs	BranchesPopup::render_row
+fn	121	flux-app/src/git/ui/branches/popup.rs	branch_chip
+fn	157	flux-app/src/git/ui/branches/popup.rs	submenu_items
+file	1182	flux-app/src/git/ui/commit/details.rs
+fn	153	flux-app/src/git/ui/commit/details.rs	CommitDetailsView::render_info
+file	4655	flux-app/src/git/ui/commit/panel.rs
+fn	117	flux-app/src/git/ui/commit/panel.rs	CommitPanel::commit
+fn	148	flux-app/src/git/ui/commit/panel.rs	CommitPanel::generate_message
+fn	142	flux-app/src/git/ui/commit/panel.rs	CommitPanel::render_banners
+fn	129	flux-app/src/git/ui/commit/panel.rs	CommitPanel::render_commit_tab
+fn	167	flux-app/src/git/ui/commit/panel.rs	CommitPanel::render_row
+fn	104	flux-app/src/git/ui/commit/panel.rs	CommitPanel::rollback_claude
+file	1049	flux-app/src/git/ui/compare.rs
+file	1296	flux-app/src/git/ui/conflicts.rs
+fn	162	flux-app/src/git/ui/conflicts.rs	<ConflictsDialog as Render>::render
+fn	108	flux-app/src/git/ui/log/commit_actions.rs	<ResetDialog as Render>::render
+fn	149	flux-app/src/git/ui/log/commit_actions.rs	commit_menu
+file	2104	flux-app/src/git/ui/log/view.rs
+fn	105	flux-app/src/git/ui/log/view.rs	<GitLogView as Render>::render
+fn	135	flux-app/src/git/ui/log/view.rs	GitLogView::render_branches
+fn	178	flux-app/src/git/ui/log/view.rs	GitLogView::render_filter_bar
+fn	126	flux-app/src/git/ui/log/view.rs	GitLogView::render_row
+file	1245	flux-app/src/git/ui/push.rs
+fn	123	flux-app/src/git/ui/push.rs	<PushDialog as Render>::render
+fn	170	flux-app/src/git/ui/push.rs	PushDialog::render_repo
+file	1923	flux-app/src/git/ui/rebase.rs
+fn	142	flux-app/src/git/ui/rebase.rs	<RebaseDialog as Render>::render
+fn	121	flux-app/src/git/ui/rebase.rs	RebaseDialog::render_row
+file	2210	flux-app/src/git/ui/stash.rs
+fn	133	flux-app/src/git/ui/stash.rs	<StashDialog as Render>::render
+fn	111	flux-app/src/git/ui/stash.rs	<StashPanel as Render>::render
+fn	130	flux-app/src/git/ui/stash.rs	StashPanel::render_row
+file	1259	flux-app/src/git/ui/sync.rs
+fn	103	flux-app/src/git/ui/sync.rs	<PullDialog as Render>::render
+fn	106	flux-app/src/git/ui/sync.rs	<UpdateDialog as Render>::render
+fn	117	flux-app/src/git/ui/vcs_menu.rs	open
+fn	102	flux-app/src/git/ui/window.rs	GitWindow::render_tab
 fn	223	flux-app/src/main.rs	main
 file	1016	flux-app/src/media/ui/image_view/implementations/picture_view.rs
 fn	177	flux-app/src/media/ui/image_view/implementations/picture_view.rs	<ImageView as Render>::render

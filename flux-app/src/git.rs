@@ -1,23 +1,50 @@
 //! Git in a project window, from the repository state in `GitStore` to the commit and stash panels, the log and its
 //! graph, the branches popup and the dialogs for working with branches, remotes and conflicts.
+//!
+//! By layers: what other domains get (`api`), the actions with fields (`actions`), the store and the log's graph
+//! (`model`), and the views and dialogs (`ui`).
 
-pub(crate) mod branch_dialogs;
-pub(crate) mod branches_popup;
-pub(crate) mod commit_details;
-pub(crate) mod commit_panel;
-pub(crate) mod compare_dialog;
-pub(crate) mod conflicts_dialog;
-pub(crate) mod graph;
-pub(crate) mod log;
-pub(crate) mod sync;
-pub(crate) mod window;
+/// The actions with fields: checkout, branches, rebase, push, stash, the log's filters and a commit's files.
+pub(crate) mod actions;
+/// The events the store, the commit window and the Git window hand the workspace.
+pub(crate) mod api;
+/// State and decisions: the repositories' store and the log's graph.
+mod model {
+    pub(crate) mod graph;
+    pub(crate) mod store;
+}
+/// Views and dialogs: commit, log, branches, stash, push, rebase, compare, conflicts, sync, the Git window.
+mod ui {
+    pub(crate) mod branches {
+        pub(crate) mod dialogs;
+        pub(crate) mod popup;
+    }
+    pub(crate) mod commit {
+        pub(crate) mod details;
+        pub(crate) mod panel;
+    }
+    pub(crate) mod log {
+        pub(crate) mod commit_actions;
+        pub(crate) mod view;
+    }
+    pub(crate) mod compare;
+    pub(crate) mod conflicts;
+    pub(crate) mod push;
+    pub(crate) mod rebase;
+    pub(crate) mod stash;
+    pub(crate) mod sync;
+    pub(crate) mod vcs_menu;
+    pub(crate) mod window;
+}
 
-pub(crate) mod log_actions;
-pub(crate) mod push_dialog;
-pub(crate) mod rebase_dialog;
-pub(crate) mod stash_panel;
-pub(crate) mod vcs_menu;
-
-pub(crate) mod store;
-
-pub(crate) use store::*;
+pub(crate) use model::graph;
+pub(crate) use model::store::*;
+pub(crate) use ui::branches::{dialogs as branch_dialogs, popup as branches_popup};
+pub(crate) use ui::commit::{details as commit_details, panel as commit_panel};
+pub(crate) use ui::compare as compare_dialog;
+pub(crate) use ui::conflicts as conflicts_dialog;
+pub(crate) use ui::log::{commit_actions as log_actions, view as log};
+pub(crate) use ui::push as push_dialog;
+pub(crate) use ui::rebase as rebase_dialog;
+pub(crate) use ui::stash as stash_panel;
+pub(crate) use ui::{sync, vcs_menu, window};

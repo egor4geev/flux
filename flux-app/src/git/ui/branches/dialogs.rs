@@ -15,9 +15,9 @@ use std::rc::Rc;
 use flux_git::{GitError, Outcome, RefKind, Refs};
 use futures::channel::oneshot;
 use gpui::{
-    Action, App, ClickEvent, Context, DismissEvent, Div, Entity, EventEmitter, FocusHandle,
-    Focusable, FontWeight, InteractiveElement, KeyBinding, Render, SharedString, Subscription,
-    Task, WeakEntity, Window, actions, div, prelude::*, px,
+    App, ClickEvent, Context, DismissEvent, Div, Entity, EventEmitter, FocusHandle, Focusable,
+    FontWeight, InteractiveElement, KeyBinding, Render, SharedString, Subscription, Task,
+    WeakEntity, Window, actions, div, prelude::*, px,
 };
 
 use crate::base::components::{self as ui, CheckState};
@@ -26,20 +26,12 @@ use crate::base::input::{InputEvent, TextInput};
 use crate::base::input_dialog::InputDialog;
 use crate::base::notifications::Notification;
 use crate::base::theme::{self, Theme};
+pub(crate) use crate::git::actions::NewBranchNamed;
 use crate::git::{self, CheckoutDone, CheckoutMode, CheckoutTarget, GitStore};
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;
 
 actions!(new_branch_dialog, [Confirm, Dismiss]);
-
-/// "New Branch 'name'…" of the branches popup: the New Branch dialog with the name filled in.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct NewBranchNamed {
-    pub repo: usize,
-    pub start: String,
-    pub name: String,
-}
 
 /// How many files a question lists before "and N more".
 const LISTED_FILES: usize = 8;

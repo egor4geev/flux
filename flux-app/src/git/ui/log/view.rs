@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 
 use flux_git::{FileRevision, FileStatus, GitError, LogCommit, LogFilter, RefKind, Refs};
 use gpui::{
-    Action, AnyElement, App, ClickEvent, ClipboardItem, Context, DismissEvent, ElementId, Entity,
+    AnyElement, App, ClickEvent, ClipboardItem, Context, DismissEvent, ElementId, Entity,
     EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, KeyBinding, MouseButton,
     MouseDownEvent, Pixels, Point, Render, ScrollStrategy, SharedString, Subscription, Task,
     UniformListScrollHandle, Window, actions, div, point, prelude::*, px, uniform_list,
@@ -43,6 +43,9 @@ use crate::base::input::{InputEvent, TextInput};
 use crate::base::motion::{self, Disclosure, TransitionExt, unfold_style};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::editor::diff_view::DiffSide;
+pub(crate) use crate::git::actions::{
+    EditFilter, SetBranchFilter, SetDateFilter, SetRepo, SetUserFilter,
+};
 use crate::git::commit_details::CommitDetailsView;
 use crate::git::graph::{self, GraphLayout};
 use crate::git::push_dialog::now_seconds;
@@ -79,39 +82,6 @@ actions!(
         Refresh,
     ]
 );
-
-/// A filter chosen in a filter menu.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git_log, no_json)]
-pub struct SetBranchFilter {
-    pub branch: Option<String>,
-}
-
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git_log, no_json)]
-pub struct SetUserFilter {
-    pub user: Option<String>,
-}
-
-/// The last `days` days; `None` — any date.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git_log, no_json)]
-pub struct SetDateFilter {
-    pub days: Option<u32>,
-}
-
-/// Type a filter's value in the filter bar (a user, a date, a path).
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git_log, no_json)]
-pub struct EditFilter {
-    pub kind: FilterKind,
-}
-
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git_log, no_json)]
-pub struct SetRepo {
-    pub repo: usize,
-}
 
 /// A filter whose value is typed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

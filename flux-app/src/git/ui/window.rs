@@ -19,6 +19,7 @@ use crate::base::motion;
 use crate::base::tab_strip::{self, NextTab, PrevTab, Room, TabStrip};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::git::GitStore;
+pub(crate) use crate::git::api::GitWindowEvent;
 use crate::git::log::{GitLogView, LogScope, relative_in_repo};
 use crate::i18n::tr;
 
@@ -71,18 +72,6 @@ impl Render for DraggedLogTab {
             label,
         )
     }
-}
-
-#[derive(Debug, Clone)]
-pub enum GitWindowEvent {
-    /// A tab from the editor area was dropped on the strip at `index`: the window takes it out of
-    /// the editor tabs and gives it to [`GitWindow::add_view`].
-    MoveToPanel {
-        view: Entity<GitLogView>,
-        index: usize,
-    },
-    /// The last tab left: the window hides the island.
-    Empty,
 }
 
 struct WindowTab {

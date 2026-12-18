@@ -41,6 +41,7 @@ use crate::base::motion::{self, Appear, Disclosure, unfold_style};
 use crate::base::notifications::Notification;
 use crate::base::theme::{self, Theme, UiColors};
 use crate::editor::diff_view::DiffSide;
+pub(crate) use crate::git::actions::{StashSelected, UnstashToBranch};
 use crate::git::commit_panel::{row_id, selection};
 use crate::git::{self, GitStore};
 use crate::i18n::{tr, trf, trn};
@@ -92,25 +93,6 @@ actions!(
 
 // The Stash Changes dialog (context "StashDialog"): ↑↓ choose the repository.
 actions!(stash_dialog, [Confirm, Dismiss, NextRepo, PreviousRepo]);
-
-/// Stash Selected Files… from the commit window: the dialog for these paths of a repository.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = stash_panel, no_json)]
-pub struct StashSelected {
-    pub repo: usize,
-    /// Relative to the working tree, `/`.
-    pub paths: Vec<String>,
-    /// Some of them are untracked: the stash takes untracked files too.
-    pub untracked: bool,
-}
-
-/// Unstash as Branch…: the dialog for the new branch's name.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = stash_panel, no_json)]
-pub struct UnstashToBranch {
-    pub repo: usize,
-    pub oid: String,
-}
 
 pub fn init(cx: &mut App) {
     let list = Some("StashList");

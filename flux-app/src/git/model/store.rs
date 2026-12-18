@@ -29,16 +29,16 @@ use std::time::{Duration, Instant};
 use flux_git::{
     BlobReader, CommitInfo, CommitRequest, CommitResult, ConflictKind, ConflictSide,
     ConflictVersions, DeletedBranch, FetchResult, FileChange, FileStatus, GitError, Hunk,
-    Operation, Outcome, PullMode, PushProgress, PushRequest, PushResult, RefKind, Refs, Repo,
-    RepoEvent, RepoState, RepoStatus, RepoWatcher, RollbackFile, Stash, StashRequest, UpdateMethod,
+    Operation, Outcome, PullMode, PushProgress, PushRequest, PushResult, Refs, Repo, RepoEvent,
+    RepoState, RepoStatus, RepoWatcher, RollbackFile, Stash, StashRequest, UpdateMethod,
     UpdateResult,
 };
 use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui::{
-    Action, App, AppContext, Context, Div, Entity, EventEmitter, Hsla, InteractiveElement,
-    IntoElement, KeyBinding, NoAction, ParentElement, SharedString, StatefulInteractiveElement,
-    Styled, Task, WeakEntity, actions, div, px,
+    App, AppContext, Context, Div, Entity, EventEmitter, Hsla, InteractiveElement, IntoElement,
+    KeyBinding, NoAction, ParentElement, SharedString, StatefulInteractiveElement, Styled, Task,
+    WeakEntity, actions, div, px,
 };
 
 use crate::base::icons::{IconName, icon};
@@ -46,6 +46,15 @@ use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
 use crate::base::theme::UiColors;
 use crate::editor::Editor;
+pub(crate) use crate::git::actions::{
+    AbortRepoOperation, CheckoutAndRebase, CheckoutCommit, CheckoutRef, CherryPick,
+    CompareWithCurrent, ContinueRepoOperation, DeleteRef, DiffWithWorkingTree, DropCommits,
+    DropStash, EditCommitMessage, InteractiveRebase, MeldCommits, MergeRef, NewBranchFrom,
+    NewTagAt, OpenCompareDiff, OpenMerge, PullRef, PushBranch, RebaseOnto, RenameBranch,
+    ResetToCommit, RestoreRef, RevertCommits, ShowCommitInLog, ShowGitOutput, ShowHistory,
+    SkipRepoCommit, UndoCommit, UpdateBranch,
+};
+pub(crate) use crate::git::api::GitEvent;
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;
 
@@ -100,279 +109,6 @@ actions!(
     ]
 );
 
-// --- Actions with data: the branches popup, notifications and banners dispatch them; the window
-// handles them (`workspace_actions` of the module that owns the flow). Not in the palette. ---
-
-/// Checkout of a branch, a remote branch (a new local one tracking it, or the existing one) or a
-/// tag.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct CheckoutRef {
-    pub repo: usize,
-    pub name: String,
-    pub kind: RefKind,
-}
-
-/// New Branch… from `start` (a branch, a tag, a commit).
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct NewBranchFrom {
-    pub repo: usize,
-    pub start: String,
-}
-
-/// Rename… of a local branch.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct RenameBranch {
-    pub repo: usize,
-    pub name: String,
-}
-
-/// Delete of a branch (local or remote) or a tag, with the questions it needs.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct DeleteRef {
-    pub repo: usize,
-    pub name: String,
-    pub kind: RefKind,
-}
-
-/// Restore of a deleted branch (or tag) at its commit: the notification after a delete.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct RestoreRef {
-    pub repo: usize,
-    pub name: String,
-    pub oid: String,
-    pub kind: RefKind,
-}
-
-/// Merge `name` into the current branch.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct MergeRef {
-    pub repo: usize,
-    pub name: String,
-}
-
-/// Rebase the current branch onto `onto`.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct RebaseOnto {
-    pub repo: usize,
-    pub onto: String,
-}
-
-/// Checkout `branch` and rebase it onto `onto` (the current branch).
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct CheckoutAndRebase {
-    pub repo: usize,
-    pub branch: String,
-    pub onto: String,
-}
-
-/// Pull a remote branch ("origin/feature/x") into the current one.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct PullRef {
-    pub repo: usize,
-    pub name: String,
-    pub rebase: bool,
-}
-
-/// Update of a local branch: the current one — Update Project for its repository; another one — a
-/// fast-forward from its upstream.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct UpdateBranch {
-    pub repo: usize,
-    pub name: String,
-}
-
-/// Push… of a local branch (the push dialog for it).
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct PushBranch {
-    pub repo: usize,
-    pub name: String,
-}
-
-/// Compare with Current: the commits and the files that differ from the current branch.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct CompareWithCurrent {
-    pub repo: usize,
-    pub name: String,
-}
-
-/// Show Diff with Working Tree: the files that differ from a revision.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct DiffWithWorkingTree {
-    pub repo: usize,
-    pub name: String,
-}
-
-/// Continue / abort / skip in one repository (the commit window's banner).
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct ContinueRepoOperation {
-    pub repo: usize,
-}
-
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct AbortRepoOperation {
-    pub repo: usize,
-}
-
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct SkipRepoCommit {
-    pub repo: usize,
-}
-
-/// The merge tool for a conflicted file.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct OpenMerge {
-    pub repo: usize,
-    pub path: PathBuf,
-}
-
-/// Drop a stash (the notification after an unstash that conflicted).
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct DropStash {
-    pub repo: usize,
-    pub oid: String,
-}
-
-/// A diff tab comparing a file at two revisions (or a revision and the working copy): stash
-/// files, Compare with Current, Show Diff with Working Tree.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct OpenCompareDiff {
-    pub repo: usize,
-    /// The file (absolute) as the working tree has it.
-    pub path: PathBuf,
-    pub left: crate::editor::diff_view::DiffSide,
-    pub right: crate::editor::diff_view::DiffSide,
-}
-
-// --- Actions of part 6.3: the log, the commit pane, operations on commits, rewriting history,
-// annotations. `oids` of several commits are newest first, as the log shows them. ---
-
-/// The Git window with the log, the commit selected in it (annotations, notifications).
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct ShowCommitInLog {
-    pub repo: usize,
-    pub oid: String,
-}
-
-/// The history of a file (absolute path), or of its lines `start..=end` (1-based): a tab of the
-/// Git window.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct ShowHistory {
-    pub path: PathBuf,
-    pub lines: Option<(u32, u32)>,
-}
-
-/// Checkout of a commit: a detached HEAD, with a warning.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct CheckoutCommit {
-    pub repo: usize,
-    pub oid: String,
-}
-
-/// New Tag… at a commit.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct NewTagAt {
-    pub repo: usize,
-    pub oid: String,
-}
-
-/// Cherry-pick commits onto the current branch.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct CherryPick {
-    pub repo: usize,
-    pub oids: Vec<String>,
-}
-
-/// Revert commits.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct RevertCommits {
-    pub repo: usize,
-    pub oids: Vec<String>,
-}
-
-/// Reset Current Branch to Here…: the dialog with soft / mixed / hard / keep.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct ResetToCommit {
-    pub repo: usize,
-    pub oid: String,
-}
-
-/// Undo Commit: the last commit goes back to the changes (not pushed yet).
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct UndoCommit {
-    pub repo: usize,
-    pub oid: String,
-}
-
-/// Edit Commit Message…
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct EditCommitMessage {
-    pub repo: usize,
-    pub oid: String,
-}
-
-/// Fixup… / Squash Into…: `oids` meld into `target` (fixup keeps its message, squash asks for
-/// one).
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct MeldCommits {
-    pub repo: usize,
-    pub target: String,
-    pub oids: Vec<String>,
-    pub squash: bool,
-}
-
-/// Drop Commits.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct DropCommits {
-    pub repo: usize,
-    pub oids: Vec<String>,
-}
-
-/// Interactively Rebase from Here…: the plan dialog from this commit up to HEAD.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct InteractiveRebase {
-    pub repo: usize,
-    pub oid: String,
-}
-
-/// git's whole output in a dialog (an error notification's "Details").
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct ShowGitOutput {
-    pub title: String,
-    pub output: String,
-}
-
 /// Watcher events are coalesced for at least this long before `git status` runs; a repository whose
 /// status is slow waits twice its last run, up to the maximum.
 const REFRESH_DELAY: Duration = Duration::from_millis(100);
@@ -405,19 +141,6 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("ctrl-v", NoAction, Some("Terminal")),
         ],
     );
-}
-
-/// What changed, for those who watch the store.
-#[derive(Debug, Clone)]
-pub enum GitEvent {
-    /// A hint for the status bar about the action at hand ("Enter a commit message"); what
-    /// happened goes to [`GitEvent::Notify`].
-    Message(SharedString),
-    /// A notification in the corner of the window (an operation's result, with actions).
-    Notify(Notification),
-    /// An operation of the store changed files of a repository's working tree (checkout, merge,
-    /// stash…): open documents take the new content, those whose files are gone close.
-    WorkTreeChanged(usize),
 }
 
 /// A changed file of one of the repositories.
@@ -2486,10 +2209,12 @@ pub fn workspace_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
             this.toggle_commit_window(window, cx)
         }),
     )
-    .on_action(cx.listener(|this, _: &Push, window, cx| super::push_dialog::open(this, window, cx)))
     .on_action(
-        cx.listener(|this, _: &VcsOperations, window, cx| super::vcs_menu::open(this, window, cx)),
+        cx.listener(|this, _: &Push, window, cx| crate::git::push_dialog::open(this, window, cx)),
     )
+    .on_action(cx.listener(|this, _: &VcsOperations, window, cx| {
+        crate::git::vcs_menu::open(this, window, cx)
+    }))
     .on_action(cx.listener(|this, _: &ShowDiff, window, cx| {
         if let Some(path) = this.active_path(cx) {
             this.open_diff(path, window, cx)

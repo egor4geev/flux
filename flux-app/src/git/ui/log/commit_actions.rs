@@ -8,11 +8,9 @@
 //! dialog, the tag name, Undo of a pushed commit) and report in notifications. Cherry-pick and
 //! revert that stop on conflicts open the Conflicts dialog, as merges do.
 
-use std::path::PathBuf;
-
 use flux_git::{GitError, Outcome, RepoState, ResetMode};
 use gpui::{
-    Action, App, ClickEvent, ClipboardItem, Context, DismissEvent, Div, EventEmitter, FocusHandle,
+    App, ClickEvent, ClipboardItem, Context, DismissEvent, Div, EventEmitter, FocusHandle,
     Focusable, FontWeight, KeyBinding, Render, Task, WeakEntity, Window, actions, div, prelude::*,
     px,
 };
@@ -23,26 +21,13 @@ use crate::base::dialog::Dialog;
 use crate::base::input_dialog::InputDialog;
 use crate::base::notifications::Notification;
 use crate::base::theme::{self, Theme};
+pub(crate) use crate::git::actions::{CopyRevisionNumber, OpenCommitFile, SkipApplied};
 use crate::git::log::LogSelection;
 use crate::git::{self, GitStore};
 use crate::i18n::{tr, trf, trn};
 use crate::workspace::Workspace;
 
 actions!(reset_dialog, [Confirm, Dismiss, SelectNext, SelectPrevious]);
-
-/// Copy Revision Number: the hashes of the selected commits, one per line.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct CopyRevisionNumber {
-    pub oids: Vec<String>,
-}
-
-/// Jump to Source of a commit's file (F4 in the commit pane): the file in its tab.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct OpenCommitFile {
-    pub path: PathBuf,
-}
 
 const RESET_WIDTH: f32 = 480.;
 
@@ -525,14 +510,6 @@ fn is_empty_commit(error: &GitError) -> bool {
             || text.contains("nothing to commit")
             || text.contains("allow-empty")
     })
-}
-
-/// Skip of the commit a cherry-pick or a revert stopped on (the notification above).
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct SkipApplied {
-    pub repo: usize,
-    pub revert: bool,
 }
 
 fn skip_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
