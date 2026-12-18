@@ -46,6 +46,7 @@ actions!(
 // Commands of the panel's tabs (their menu).
 actions!(terminal, [CloseTab, CloseOtherTabs]);
 
+/// Binds the terminal's keys: a terminal's, a tab's panes', the panel's.
 pub(crate) fn init(cx: &mut App) {
     // A terminal: copy, paste, scrolling, and the keys left to its program.
     let context = Some("Terminal");
@@ -73,7 +74,6 @@ pub(crate) fn init(cx: &mut App) {
         cx.bind_keys([KeyBinding::new("ctrl-shift-f", find_bar::Deploy, context)]);
     }
     // A tab's panes: splits and focus.
-    let context = Some("Terminal");
     crate::base::keymap::bind_keys(
         cx,
         [
