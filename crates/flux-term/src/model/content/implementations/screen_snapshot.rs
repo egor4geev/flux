@@ -1,6 +1,11 @@
 use crate::model::content::Content;
 
 impl Content {
+    /// The grid line shown on a viewport row.
+    pub fn grid_line(&self, row: usize) -> i32 {
+        row as i32 - self.display_offset as i32
+    }
+
     /// The viewport row a grid line is shown on, if it is visible.
     pub fn viewport_row(&self, line: i32) -> Option<usize> {
         let row = line + self.display_offset as i32;
