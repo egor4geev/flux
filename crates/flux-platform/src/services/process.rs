@@ -7,13 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 
-/// A program Flux starts for its own work, out of sight.
-pub trait Background {
-    /// On Windows a console program started by a windowed app opens a console window of its own:
-    /// every git call would flash one. `CREATE_NO_WINDOW` gives it a console nobody sees. Elsewhere
-    /// nothing changes.
-    fn background(&mut self) -> &mut Self;
-}
+pub use crate::api::{Background, ProcessEntry};
 
 impl Background for Command {
     fn background(&mut self) -> &mut Self {
@@ -231,17 +225,6 @@ pub fn redirect_stderr(file: &File) -> bool {
         // standard handle at every write.
         unsafe { SetStdHandle(STD_ERROR_HANDLE, file.as_raw_handle()) != 0 }
     }
-}
-
-/// A process in the system's list.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProcessEntry {
-    pub pid: u32,
-    /// The process that started it. Windows reuses ids: once the parent has ended, its id may
-    /// belong to a newer process ([`descendants`] checks the start times).
-    pub parent: u32,
-    /// The executable's file name: `cargo.exe`.
-    pub name: String,
 }
 
 /// The processes running now, in the system's order (Windows: a Toolhelp32 snapshot; macOS:
