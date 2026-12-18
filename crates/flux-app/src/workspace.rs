@@ -7,10 +7,12 @@ mod chat_console;
 mod chat_mentions;
 mod chat_tabs;
 mod chats;
+mod chrome;
 mod close;
 mod git_tabs;
 mod islands;
 mod left_island;
+mod main_island;
 mod modals;
 mod open;
 mod plugin_islands;
@@ -31,21 +33,20 @@ use flux_core::Document;
 use gpui::{
     Action, AnyElement, AnyView, App, Context, DragMoveEvent, Entity, EntityId, FocusHandle,
     Focusable, KeyBinding, MouseButton, Render, ScrollHandle, SharedString, StyleRefinement,
-    Subscription, Task, WeakEntity, Window, WindowBounds, actions, div, point, prelude::*, px,
+    Subscription, Task, WeakEntity, Window, WindowBounds, actions, div, prelude::*, px,
 };
 
 use crate::claude::{self, ClaudeStore};
 use crate::claude_chat::ClaudeChat;
 use crate::claude_console::ClaudeConsole;
-use crate::context_menu::ContextMenu;
 use crate::diff_view::DiffView;
 use crate::editor::{self, Editor};
 use crate::file_tree;
 use crate::find_bar::{self, FindBar};
 use crate::git::{GitEvent, GitStore};
 use crate::git_window::{self, DraggedLogTab};
-use crate::i18n::{tr, trf, trn};
-use crate::icons::{IconName, file_icon, icon};
+use crate::i18n::{tr, trf};
+use crate::icons::{IconName, icon};
 use crate::image_view::{self, ImageSource};
 use crate::keymap::KeyOs;
 use crate::launchpad;
@@ -57,12 +58,11 @@ use crate::notifications_panel::{self, NotificationsPanel};
 use crate::plugins::{self, PluginStore, ToolKey};
 use crate::project_search::{self, ProjectSearch, ProjectSearchEvent};
 use crate::project_state::{self, ProjectState};
-use crate::start_screen::{self, StartScreen};
 use crate::terminal_group::{DraggedTerminal, TerminalGroup};
 use crate::terminal_panel::{self, TerminalPanel};
-use crate::theme::{self, Theme, UiColors};
+use crate::theme::{self, Theme};
 use crate::title_bar;
-use crate::ui::{self, GAP, RADIUS_MD, RADIUS_SM, STATUS_BAR_HEIGHT, TITLE_BAR_HEIGHT};
+use crate::ui::{self, RADIUS_MD, RADIUS_SM, TITLE_BAR_HEIGHT};
 use crate::{command_palette, file_finder, go_to_line, recent};
 
 use bottom_island::GitWindowHandle;
@@ -89,14 +89,9 @@ pub(crate) use windows::{
     project_window, quit_to_update, remember_open_projects,
 };
 
-/// Offset of the overlay window (palette, file search) from the top of the window.
-const MODAL_TOP: f32 = TITLE_BAR_HEIGHT + 32.;
 /// Space for the macOS traffic lights in the title bar (the buttons are placed by `open_window` via
 /// `traffic_light_position`, and anew at another interface scale — `ui_scale::traffic_lights`).
 pub(crate) const TRAFFIC_LIGHTS_WIDTH: f32 = 84.;
-/// Project search is an overlay window: its share of the window width, and the upper limit.
-const SEARCH_WIDTH: f32 = 0.84;
-const SEARCH_MAX_WIDTH: f32 = 1080.;
 /// In a window narrower than this, the file search bar is not shown in the title bar: it would not
 /// fit between the buttons.
 const TITLE_SEARCH_MIN_WINDOW: f32 = 920.;
@@ -114,16 +109,6 @@ const OPERATION_ACTIONS: &[&str] = &[
 /// How long a status bar message stays while a terminal tab is active (an editor keeps its own until
 /// the next edit).
 const STATUS_MESSAGE_DURATION: Duration = Duration::from_secs(5);
-/// The bell when its unread count grows: the count bumps (`crate::badge`); the icon swings this
-/// many times this far to the sides, dying down.
-const BELL_SWINGS: f32 = 2.5;
-const BELL_SWING: f32 = 2.5;
-const BELL_WOBBLE: crate::motion::Curve =
-    crate::motion::Curve::eased(Duration::from_millis(520), crate::motion::Easing::Linear);
-/// A window's size when nothing else says it (the first launch, a project never opened).
-const WINDOW_SIZE: (f32, f32) = (1240., 820.);
-/// A new window opens this far right and down from the window it was opened from, as in macOS.
-const CASCADE: f32 = 28.;
 
 actions!(
     workspace,
@@ -910,48 +895,6 @@ impl Workspace {
         layers
     }
 
-    // --- Display ---
-
-    /// The window title "● name — project", derived from the active tab (a terminal tab: "zsh —
-    /// project"; without a project: "— Flux"), and a dot on the red button if there are unsaved
-    /// changes. We call into the platform only when something has changed.
-    fn update_title(&mut self, window: &mut Window, cx: &App) {
-        let project = self.root.as_deref().and_then(Path::file_name).map_or_else(
-            || "Flux".to_string(),
-            |name| name.to_string_lossy().into_owned(),
-        );
-        let title = match self.active_item() {
-            Some(TabItem::Editor(editor)) => {
-                let document = &editor.read(cx).document;
-                let modified = if document.is_modified() { "● " } else { "" };
-                format!("{modified}{} — {project}", document_name(document))
-            }
-            Some(TabItem::Terminal(group)) => format!("{} — {project}", group.read(cx).title(cx)),
-            Some(TabItem::Diff(view)) => {
-                trf("{0} (diff) — {1}", &[&view.read(cx).title(), &project])
-            }
-            Some(TabItem::Merge(view)) => {
-                trf("{0} (merge) — {1}", &[&view.read(cx).title(), &project])
-            }
-            Some(TabItem::Log(view)) => format!("{} — {project}", view.read(cx).title()),
-            Some(TabItem::Claude(chat)) => {
-                format!("{} — {project}", chat.read(cx).session().read(cx).title())
-            }
-            Some(TabItem::Image(view)) => format!("{} — {project}", view.read(cx).title()),
-            Some(TabItem::Plugin(_, view)) => format!("{} — {project}", view.read(cx).title()),
-            None => project.clone(),
-        };
-        if title != self.title {
-            window.set_window_title(&title);
-            self.title = title;
-        }
-        let edited = self.tabs.iter().any(|tab| tab.item.is_modified(cx));
-        if edited != self.edited {
-            window.set_window_edited(edited);
-            self.edited = edited;
-        }
-    }
-
     /// The title bar on the window frame: space for the traffic lights, the project and branch, the
     /// file search bar in the middle, buttons on the right. A double-click acts like one on a macOS
     /// window title bar. On Windows (part 10.9, `crate::title_bar`) it is the window's caption: the
@@ -1067,341 +1010,6 @@ impl Workspace {
                 command_palette::Toggle.boxed_clone(),
             ))
             .children(window_buttons)
-    }
-
-    /// The title bar's menu button on Windows (part 10.9): the menu bar's menus in Flux's own
-    /// popup (`app_menu::popup`), right under the button.
-    fn open_main_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let os = title_bar::os();
-        let menu = cx.new(|cx| crate::app_menu::popup(ContextMenu::new(window, cx), os));
-        let position = point(
-            px(title_bar::leading(os, window.is_fullscreen())),
-            px(TITLE_BAR_HEIGHT - 4.),
-        );
-        self.show_menu(menu, position, window, cx);
-    }
-
-    /// Status bar on the window frame: message on the left; position, cursors, language, and line
-    /// endings on the right. Status bar on the window frame: on the left, a message or the path of
-    /// the active file; on the right, the position, cursors, language as a colored badge (the file
-    /// type color), and line endings.
-    /// The bell at the right end of the status bar: the unread count (red with unread errors); a
-    /// click shows or hides the Notifications window.
-    fn render_bell(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let ui = Theme::ui(cx);
-        let center = self.notification_center.read(cx);
-        let unread = center.unread_count();
-        // The count grew: the badge bumps and the bell wobbles once (`crate::badge`).
-        let mut bell = self.bell.get();
-        let grew = bell.track(unread, BELL_WOBBLE);
-        self.bell.set(bell);
-        let bump = crate::badge::progress(grew, window);
-        let wobble = grew.map_or(1., |since| {
-            crate::motion::animate(since, BELL_WOBBLE, window)
-        });
-        // Swings to the sides, dying down.
-        let swing =
-            BELL_SWING * (wobble * BELL_SWINGS * std::f32::consts::TAU).sin() * (1. - wobble);
-        let color = if center.unread_kind() == Some(notifications::NotificationKind::Error) {
-            ui.error
-        } else {
-            ui.accent_text
-        };
-        let open = self.journal_open;
-        div().flex_none().pr(px(GAP + 2.)).child(
-            div()
-                .id("status-bell")
-                .h(px(20.))
-                .px_1()
-                .flex()
-                .items_center()
-                .gap_1()
-                .rounded(px(RADIUS_SM))
-                .cursor_pointer()
-                .when(open, |bell| bell.bg(ui.accent_soft))
-                .when(!open, |bell| bell.hover(move |style| style.bg(ui.hover)))
-                .tooltip(ui::tooltip(tr("Notifications"), None))
-                .on_click(|_, window, cx| {
-                    window.dispatch_action(Box::new(notifications_panel::Toggle), cx)
-                })
-                .child(
-                    div()
-                        .when(swing != 0., |icon| {
-                            icon.transform_translate(px(swing), px(0.))
-                        })
-                        .child(
-                            icon(
-                                IconName::Bell,
-                                if open {
-                                    ui.accent_text
-                                } else if unread > 0 {
-                                    color
-                                } else {
-                                    ui.text_muted
-                                },
-                            )
-                            .size(px(13.)),
-                        ),
-                )
-                .when(unread > 0, |bell| {
-                    bell.child(
-                        div()
-                            .text_size(px(theme::TEXT_XS))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(color)
-                            .map(|badge| crate::badge::bump_style(badge, bump))
-                            .child(if unread > 99 {
-                                "99+".to_string()
-                            } else {
-                                unread.to_string()
-                            }),
-                    )
-                }),
-        )
-    }
-
-    fn render_status_bar(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let ui = Theme::ui(cx);
-        // The country check's flag, at the end of every kind of bar (part «Флаг страны»).
-        let region = crate::region_status::status_item;
-        let bar = div()
-            .flex_none()
-            .h(px(STATUS_BAR_HEIGHT))
-            .px(px(GAP + 6.))
-            .flex()
-            .items_center()
-            .gap_3()
-            .text_size(px(theme::TEXT_SM))
-            .text_color(ui.text_muted);
-        let editor = match self.active_item() {
-            Some(TabItem::Editor(editor)) => editor,
-            Some(TabItem::Terminal(group)) => return self.terminal_status(bar, &group, cx),
-            Some(TabItem::Diff(view)) => match view.read(cx).working_copy().cloned() {
-                Some(editor) => editor,
-                None => {
-                    let path = self.display_path(view.read(cx).path());
-                    let text = div().flex_1().min_w_0().truncate().child(path.clone());
-                    return bar.child(status_text(&path, text)).children(region(cx));
-                }
-            },
-            Some(TabItem::Log(_) | TabItem::Claude(_) | TabItem::Plugin(..)) => {
-                let left: SharedString = self.status_message.clone().unwrap_or_default();
-                return bar
-                    .child(status_text(
-                        &left,
-                        div().flex_1().min_w_0().truncate().child(left.clone()),
-                    ))
-                    .children(crate::git::status_item(self.git.read(cx), ui))
-                    .children(region(cx));
-            }
-            Some(TabItem::Merge(view)) => {
-                let path = self.display_path(view.read(cx).path());
-                let left: SharedString = match &self.status_message {
-                    Some(message) => message.clone(),
-                    None => path.into(),
-                };
-                return bar
-                    .child(status_text(
-                        &left,
-                        div().flex_1().min_w_0().truncate().child(left.clone()),
-                    ))
-                    .children(crate::git::status_item(self.git.read(cx), ui))
-                    .children(region(cx));
-            }
-            // A picture: its file's path (a chat's picture — its name).
-            Some(TabItem::Image(view)) => {
-                let left: SharedString = match (&self.status_message, view.read(cx).path()) {
-                    (Some(message), _) => message.clone(),
-                    (None, Some(path)) => self.display_path(path).into(),
-                    (None, None) => view.read(cx).title(),
-                };
-                return bar
-                    .child(status_text(
-                        &left,
-                        div().flex_1().min_w_0().truncate().child(left.clone()),
-                    ))
-                    .children(crate::git::status_item(self.git.read(cx), ui))
-                    .children(region(cx));
-            }
-            None => {
-                let text = match &self.root {
-                    Some(root) => tilde(root),
-                    None => trf(
-                        "No project — open a folder with {0}",
-                        &[&crate::keymap::shortcut("workspace::Open", "cmd-o")],
-                    ),
-                };
-                return bar
-                    .child(status_text(
-                        &text,
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_color(ui.dim)
-                            .child(text.clone()),
-                    ))
-                    .children(region(cx));
-            }
-        };
-        let editor_id = editor.entity_id();
-        let editor = editor.read(cx);
-        let status = editor.status_info();
-        let path = editor.document.path();
-        let file = file_icon(&editor.document.display_name(), &ui);
-        let (key, left): (SharedString, _) = match status.message {
-            Some(message) => (
-                message.clone(),
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .min_w_0()
-                    .text_color(ui.foreground)
-                    .child(icon(IconName::Info, ui.info).size(px(13.)))
-                    .child(div().truncate().child(message)),
-            ),
-            None => {
-                let path: SharedString = match path {
-                    Some(path) => self.display_path(path).into(),
-                    None => tr("Untitled").into(),
-                };
-                (
-                    path.clone(),
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1p5()
-                        .min_w_0()
-                        .child(file.render().size(px(13.)))
-                        .child(div().truncate().child(path)),
-                )
-            }
-        };
-        let item = |text: String| div().flex_none().whitespace_nowrap().child(text);
-        bar.child(status_text(
-            &key,
-            div().flex_1().min_w_0().flex().child(left),
-        ))
-        .child(item(trf(
-            "Ln {0}, Col {1}",
-            &[&status.line, &status.column],
-        )))
-        .when(status.cursors > 1, |bar| {
-            bar.child(ui::badge(
-                trn(status.cursors, "{n} cursor", "{n} cursors"),
-                ui.accent_text,
-            ))
-        })
-        .child(
-            div()
-                .flex_none()
-                .h(px(20.))
-                .px_2()
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .rounded(px(10.))
-                .bg(UiColors::tint(file.color, 0.12))
-                .text_color(file.color)
-                .child(div().size(px(6.)).rounded(px(3.)).bg(file.color))
-                .child(item(status.language)),
-        )
-        .children(crate::diagnostics::status_item(editor, ui))
-        .children(crate::git::status_item(self.git.read(cx), ui))
-        .children(crate::lsp::status_item(
-            self.lsp.read(cx),
-            Some(editor_id),
-            ui,
-        ))
-        .child(item(status.line_ending.to_string()).text_color(ui.dim))
-        .children(region(cx))
-    }
-
-    /// The status bar under a terminal tab: a message for a few seconds, otherwise the active
-    /// terminal's process and directory.
-    fn terminal_status(
-        &self,
-        bar: gpui::Div,
-        group: &Entity<TerminalGroup>,
-        cx: &Context<Self>,
-    ) -> gpui::Div {
-        let ui = Theme::ui(cx);
-        let region = crate::region_status::status_item;
-        if let Some(message) = &self.status_message {
-            return bar
-                .child(status_text(
-                    message,
-                    div()
-                        .flex_1()
-                        .flex()
-                        .items_center()
-                        .gap_1p5()
-                        .min_w_0()
-                        .text_color(ui.foreground)
-                        .child(icon(IconName::Info, ui.info).size(px(13.)))
-                        .child(div().truncate().child(message.clone())),
-                ))
-                .children(region(cx));
-        }
-        let view = group.read(cx).active_view();
-        let view = view.read(cx);
-        let directory = view.cwd.as_deref().map(tilde);
-        // A terminal's process and directory change as it works: they fade in only with the tab.
-        bar.child(status_text(
-            &format!("terminal-{}", group.entity_id()),
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .child(icon(IconName::Terminal, ui.green).size(px(13.)))
-                .child(
-                    div()
-                        .flex_none()
-                        .text_color(ui.foreground)
-                        .child(view.label()),
-                )
-                .children(directory.map(|directory| div().truncate().child(directory))),
-        ))
-        .children(region(cx))
-    }
-
-    /// Display path: relative to the project root, or with `~` outside it.
-    fn display_path(&self, path: &Path) -> String {
-        match self
-            .root
-            .as_deref()
-            .and_then(|root| path.strip_prefix(root).ok())
-        {
-            Some(relative) => relative.display().to_string(),
-            None => tilde(path),
-        }
-    }
-
-    fn render_start(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Shortcut hints are looked up along the focus path of the last drawn frame. When the start
-        // screen appears (the last tab closed), that frame didn't have it, and the hints would stay
-        // empty until something else redraws the window: draw it once more. Callbacks for the next
-        // frame run before that frame is drawn, so this is scheduled from the drawing itself.
-        if !self.start_drawn {
-            self.start_drawn = true;
-            cx.on_next_frame(window, |_, _, cx| cx.notify());
-        }
-        // No tab strip meanwhile: the next tabs pop in.
-        self.tab_strip.clear();
-        let branch = self.git.read(cx).branch_label(None);
-        let screen = StartScreen {
-            root: self.root.as_deref(),
-            branch: branch.as_ref().map(|branch| branch.as_ref()),
-            recent: &self.recent,
-            notice: self.notice.as_ref(),
-            loading: self.loading > 0,
-        };
-        div()
-            .flex_1()
-            .min_h_0()
-            .child(start_screen::render(screen, cx))
     }
 }
 

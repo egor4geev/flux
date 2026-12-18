@@ -4,11 +4,18 @@ use gpui::{
     relative,
 };
 
-use super::{MODAL_TOP, SEARCH_MAX_WIDTH, SEARCH_WIDTH, Workspace};
+use super::Workspace;
 use crate::motion::TransitionExt;
 use crate::plugins;
 use crate::theme::UiColors;
 use crate::ui::{self, GAP, STATUS_BAR_HEIGHT, TITLE_BAR_HEIGHT};
+
+/// Offset of the overlay window (palette, file search) from the top of the window.
+const MODAL_TOP: f32 = TITLE_BAR_HEIGHT + 32.;
+
+/// Project search is an overlay window: its share of the window width, and the upper limit.
+const SEARCH_WIDTH: f32 = 0.84;
+const SEARCH_MAX_WIDTH: f32 = 1080.;
 
 /// Overlay window. It closes by itself (`DismissEvent`: Esc, making a choice) or when the same
 /// window is invoked again; focus returns to where it was before opening. How else it goes depends

@@ -7,7 +7,7 @@ use gpui::{
     size,
 };
 
-use super::{CASCADE, Processes, Quit, Source, WINDOW_SIZE, Workspace, tilde};
+use super::{Processes, Quit, Source, Workspace, tilde};
 use crate::dialog::Dialog;
 use crate::i18n::{tr, trf, trn};
 use crate::keymap::KeyOs;
@@ -15,6 +15,12 @@ use crate::notifications::Notification;
 use crate::project_state::{self, OpenProjects, SavedBounds};
 use crate::settings::OpenProjectIn;
 use crate::{recent, ui};
+
+/// A window's size when nothing else says it (the first launch, a project never opened).
+const WINDOW_SIZE: (f32, f32) = (1240., 820.);
+
+/// A new window opens this far right and down from the window it was opened from, as in macOS.
+const CASCADE: f32 = 28.;
 
 impl Workspace {
     // --- Projects and windows (part 10.1) ---
