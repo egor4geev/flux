@@ -35,28 +35,28 @@ use gpui::{
     prelude::*, px,
 };
 
-use crate::claude::ClaudeStore;
-use crate::claude_chat::ClaudeChat;
-use crate::claude_console::ClaudeConsole;
-use crate::diff_view::DiffView;
+use crate::agents::ClaudeStore;
+use crate::agents::chat::ClaudeChat;
+use crate::agents::console::ClaudeConsole;
+use crate::base::find_bar::{self, FindBar};
+use crate::base::keymap::KeyOs;
+use crate::base::notification_center::NotificationCenter;
+use crate::base::notifications;
+use crate::base::theme::{self, Theme};
+use crate::base::ui;
+use crate::editor::diff_view::DiffView;
+use crate::editor::lsp::LspStore;
 use crate::editor::{self, Editor};
-use crate::find_bar::{self, FindBar};
+use crate::frame::launchpad;
+use crate::frame::notifications_panel::NotificationsPanel;
 use crate::git::{GitEvent, GitStore};
 use crate::i18n::{tr, trf};
-use crate::keymap::KeyOs;
-use crate::launchpad;
-use crate::lsp::LspStore;
-use crate::notification_center::NotificationCenter;
-use crate::notifications;
-use crate::notifications_panel::NotificationsPanel;
-use crate::plugins::{PluginStore, ToolKey};
-use crate::project_search::ProjectSearch;
-use crate::project_state::{self, ProjectState};
-use crate::recent;
-use crate::terminal_group::TerminalGroup;
-use crate::terminal_panel::TerminalPanel;
-use crate::theme::{self, Theme};
-use crate::ui;
+use crate::plugins::{PluginStore, ToolKey, updates};
+use crate::project::recent;
+use crate::project::state::{self as project_state, ProjectState};
+use crate::search::project_search::ProjectSearch;
+use crate::terminal::group::TerminalGroup;
+use crate::terminal::panel::TerminalPanel;
 
 use bottom_island::GitWindowHandle;
 use close::Processes;
@@ -84,7 +84,7 @@ pub(crate) use windows::{
 };
 
 /// Space for the macOS traffic lights in the title bar (the buttons are placed by `open_window` via
-/// `traffic_light_position`, and anew at another interface scale — `ui_scale::traffic_lights`).
+/// `traffic_light_position`, and anew at another interface scale — `crate::base::ui_scale::traffic_lights`).
 pub(crate) const TRAFFIC_LIGHTS_WIDTH: f32 = 84.;
 /// Actions that only make sense while an operation is in progress or something conflicts: the
 /// notifications offering them close when that is over.
@@ -147,7 +147,7 @@ pub fn init(cx: &mut App) {
 
 fn bind_keys(cx: &mut App) {
     let context = Some("Workspace");
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         [
             KeyBinding::new("cmd-o", Open, context),
@@ -174,7 +174,7 @@ fn bind_keys(cx: &mut App) {
         cx.bind_keys([KeyBinding::new("alt-\\", ShowMainMenu, context)]);
     }
     // cmd-1 belongs to the file tree (as in JetBrains IDEs), so tabs by number are on ctrl.
-    crate::keymap::bind_keys(
+    crate::base::keymap::bind_keys(
         cx,
         (1..=8).map(|n| KeyBinding::new(&format!("ctrl-{n}"), ActivateTab(n - 1), context)),
     );
@@ -218,17 +218,17 @@ pub struct Workspace {
     edited: bool,
     /// Overlay window above the tabs: command palette, file search.
     modal: Option<Modal>,
-    /// The overlay window that just closed, fading out without input (`crate::motion`).
-    leaving_modal: Option<crate::motion::Leaving<Modal>>,
+    /// The overlay window that just closed, fading out without input (`crate::base::motion`).
+    leaving_modal: Option<crate::base::motion::Leaving<Modal>>,
     /// A plugin's form or text question over Settings (a sign-in from the plugin's page), the
     /// media viewer over a dialog (a plugin's profile gallery, FluxGram part 5): the one overlay
     /// window allowed above another, with a backdrop of its own; closing it gives what is under it
     /// the focus back.
     over: Option<Modal>,
     /// [`Self::over`] that just closed, fading out.
-    leaving_over: Option<crate::motion::Leaving<Modal>>,
+    leaving_over: Option<crate::base::motion::Leaving<Modal>>,
     /// Back / Forward along go-to-definition jumps, and the language server request in flight.
-    pub(crate) navigation: crate::navigation::NavState,
+    pub(crate) navigation: crate::editor::navigation::NavState,
     /// The in-document find bar (between the tabs and the text).
     find_bar: Entity<FindBar>,
     /// Project search panel (below the text).
@@ -271,18 +271,18 @@ pub struct Workspace {
     right_tool: Option<RightTool>,
     /// The width of the island on the right, shared by its tool windows.
     right_width: ui::RightIslandWidth,
-    /// The islands of tool windows gliding open and closed (`crate::motion`).
+    /// The islands of tool windows gliding open and closed (`crate::base::motion`).
     left_glide: IslandGlide<LeftTool>,
     bottom_glide: IslandGlide<BottomTool>,
     right_glide: IslandGlide<RightTool>,
-    /// The tab strip's motion (`crate::tab_strip`): the highlight gliding to the active tab, tabs
+    /// The tab strip's motion (`crate::base::tab_strip`): the highlight gliding to the active tab, tabs
     /// gliding into place, closed ones fading out.
-    tab_strip: crate::tab_strip::TabStrip,
+    tab_strip: crate::base::tab_strip::TabStrip,
     /// The editor area fades in: the window took another project ("This Window"), or the first
     /// tab replaced the start screen. Since when.
     fade_in: Option<Instant>,
     /// The bell's unread count as last drawn, and when it last grew (the badge bumps).
-    bell: std::cell::Cell<crate::badge::Bump>,
+    bell: std::cell::Cell<crate::base::badge::Bump>,
     /// The Notifications window (the journal of the notification center).
     notifications_panel: Entity<NotificationsPanel>,
     /// The journal of notifications floats over the window ([`Self::open_journal`]).
@@ -294,7 +294,7 @@ pub struct Workspace {
     flows_open: bool,
     flows_transition: Option<(Instant, f32)>,
     /// Per-window Automations UI observing global `FlowsModel` (created lazily on first open).
-    flows_view: Option<Entity<crate::flows_view::FlowsView>>,
+    flows_view: Option<Entity<crate::flows::view::FlowsView>>,
     /// Claude Code: the window's sessions (stage 9).
     pub(crate) claude: Entity<ClaudeStore>,
     /// The Claude console: the sessions of the project, in the left island.
@@ -314,7 +314,7 @@ pub struct Workspace {
     claude_last_editor: Option<WeakEntity<Editor>>,
     /// The cards that ask the user about a session's question, by session and the CLI's request:
     /// they expire once it is answered.
-    claude_attention: HashMap<(EntityId, String), crate::notification_center::NotificationId>,
+    claude_attention: HashMap<(EntityId, String), crate::base::notification_center::NotificationId>,
     /// The context menu of an editor tab (the right button).
     tab_menu: Option<TabMenu>,
     /// The window's frame as it last changed: saved with the project's state.
@@ -385,11 +385,11 @@ impl Workspace {
         // The panels open and close on their own (Esc, ×); when they do, the window layout changes
         // too.
         // A theme that follows macOS changes with it (Settings → Appearance → Sync with OS).
-        crate::theme::system_appearance_changed(cx);
+        crate::base::theme::system_appearance_changed(cx);
         // Updates of the installed plugins, once the plugins are found (stage 8.3).
         let this = cx.weak_entity();
         cx.defer(move |cx| {
-            this.update(cx, crate::plugin_updates::check_on_start).ok();
+            this.update(cx, updates::check_on_start).ok();
         });
         let mut subscriptions = Self::window_subscriptions(window, cx);
         subscriptions.extend(Self::search_subscriptions(
@@ -412,7 +412,7 @@ impl Workspace {
             window,
             cx,
         ));
-        if let Some(flows) = crate::flow_service::global(cx) {
+        if let Some(flows) = crate::flows::service::global(cx) {
             subscriptions.push(cx.observe(&flows, |_, _, cx| cx.notify()));
         }
         let recent = match &root {
@@ -425,7 +425,7 @@ impl Workspace {
             tabs: Vec::new(),
             active: 0,
             focus_handle,
-            tab_strip: crate::tab_strip::TabStrip::new(tab_scroll.clone()),
+            tab_strip: crate::base::tab_strip::TabStrip::new(tab_scroll.clone()),
             fade_in: None,
             tab_scroll,
             start_drawn: false,
@@ -578,15 +578,25 @@ impl Workspace {
         let lsp = cx.new(|cx| LspStore::new(root, cx));
         cx.observe(&lsp, |_, _, cx| cx.notify()).detach();
         cx.subscribe(&lsp, |this, _, event, cx| match event {
-            crate::lsp::LspEvent::Notify(notification) => this.notify(notification.clone(), cx),
+            crate::editor::lsp::LspEvent::Notify(notification) => {
+                this.notify(notification.clone(), cx)
+            }
             // A project problem of a server is over (part 10.5): its card goes.
-            crate::lsp::LspEvent::Resolved { server } => {
+            crate::editor::lsp::LspEvent::Resolved { server } => {
                 this.notification_center.update(cx, |center, cx| {
-                    center.expire_where(|card| crate::lsp_status::is_problem_of(card, server), cx)
+                    center.expire_where(
+                        |card| crate::editor::lsp::status::is_problem_of(card, server),
+                        cx,
+                    )
                 })
             }
-            crate::lsp::LspEvent::ApplyEdit { server, request } => {
-                crate::code_actions::apply_server_edit(this, server.clone(), request.clone(), cx)
+            crate::editor::lsp::LspEvent::ApplyEdit { server, request } => {
+                crate::editor::code_actions::apply_server_edit(
+                    this,
+                    server.clone(),
+                    request.clone(),
+                    cx,
+                )
             }
         })
         .detach();
@@ -643,7 +653,7 @@ impl Workspace {
     /// Closes the notifications `stale` picks (what they told is over).
     pub(crate) fn dismiss_notifications_where(
         &mut self,
-        stale: impl Fn(&crate::notifications::Notification) -> bool,
+        stale: impl Fn(&crate::base::notifications::Notification) -> bool,
         cx: &mut Context<Self>,
     ) {
         self.notification_center
@@ -653,7 +663,7 @@ impl Workspace {
     /// A notification: to the journal and, as its group's display says, a card in the corner.
     pub(crate) fn notify(
         &mut self,
-        notification: crate::notifications::Notification,
+        notification: crate::base::notifications::Notification,
         cx: &mut Context<Self>,
     ) {
         self.notification_center
@@ -832,7 +842,7 @@ impl Render for Workspace {
             .children(journal)
             .children(self.render_project_search(cx))
             .children(self.render_modal(window, cx))
-            .child(crate::context_menu::ContextMenu::slot(
+            .child(crate::base::context_menu::ContextMenu::slot(
                 "tab-menu",
                 self.tab_menu
                     .as_ref()

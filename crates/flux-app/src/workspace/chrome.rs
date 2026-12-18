@@ -4,28 +4,30 @@ use std::time::Duration;
 use gpui::{Action, App, Context, Div, Entity, SharedString, Window, div, point, prelude::*, px};
 
 use super::{TabItem, Workspace, document_name, status_text, tilde};
-use crate::context_menu::ContextMenu;
+use crate::base::context_menu::ContextMenu;
+use crate::base::icons::{IconName, file_icon, icon};
+use crate::base::keymap::KeyOs;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, GAP, RADIUS_MD, RADIUS_SM, STATUS_BAR_HEIGHT, TITLE_BAR_HEIGHT};
 use crate::i18n::{tr, trf, trn};
-use crate::icons::{IconName, file_icon, icon};
-use crate::keymap::KeyOs;
-use crate::terminal_group::TerminalGroup;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, GAP, RADIUS_MD, RADIUS_SM, STATUS_BAR_HEIGHT, TITLE_BAR_HEIGHT};
+use crate::terminal::group::TerminalGroup;
 use crate::{
-    command_palette, file_finder, notifications, notifications_panel, plugins, project_search,
-    title_bar,
+    base::notifications, frame::notifications_panel, frame::title_bar, plugins,
+    search::command_palette, search::file_finder, search::project_search,
 };
 
 /// In a window narrower than this, the file search bar is not shown in the title bar: it would not
 /// fit between the buttons.
 const TITLE_SEARCH_MIN_WINDOW: f32 = 920.;
 
-/// The bell when its unread count grows: the count bumps (`crate::badge`); the icon swings this
+/// The bell when its unread count grows: the count bumps (`crate::base::badge`); the icon swings this
 /// many times this far to the sides, dying down.
 pub(super) const BELL_SWINGS: f32 = 2.5;
 pub(super) const BELL_SWING: f32 = 2.5;
-pub(super) const BELL_WOBBLE: crate::motion::Curve =
-    crate::motion::Curve::eased(Duration::from_millis(520), crate::motion::Easing::Linear);
+pub(super) const BELL_WOBBLE: crate::base::motion::Curve = crate::base::motion::Curve::eased(
+    Duration::from_millis(520),
+    crate::base::motion::Easing::Linear,
+);
 
 impl Workspace {
     // --- Display ---
@@ -72,7 +74,7 @@ impl Workspace {
 
     /// The title bar on the window frame: space for the traffic lights, the project and branch, the
     /// file search bar in the middle, buttons on the right. A double-click acts like one on a macOS
-    /// window title bar. On Windows (part 10.9, `crate::title_bar`) it is the window's caption: the
+    /// window title bar. On Windows (part 10.9, `crate::frame::title_bar`) it is the window's caption: the
     /// menu button at the left, the window buttons at the right end.
     pub(super) fn render_title_bar(
         &self,
@@ -84,8 +86,8 @@ impl Workspace {
         let fullscreen = window.is_fullscreen();
         let leading = title_bar::leading(os, fullscreen);
         // The project and ▾: a click shows the recent projects (part 10.4).
-        let project = title_bar::clickable_any(os, crate::project_popup::project_chip(self, cx));
-        let branch = crate::branches_popup::branch_chip(self, cx)
+        let project = title_bar::clickable_any(os, crate::project::popup::project_chip(self, cx));
+        let branch = crate::git::branches_popup::branch_chip(self, cx)
             .map(|branch| title_bar::clickable_any(os, branch));
         let search = Self::render_title_search(os, ui, window, cx);
         let button =
@@ -186,7 +188,7 @@ impl Workspace {
                                 .border_color(ui.elevated_border)
                                 .text_color(ui.text_muted)
                         })
-                        .active(crate::motion::press)
+                        .active(crate::base::motion::press)
                         .on_click(|_, window, cx| {
                             window.dispatch_action(file_finder::Toggle.boxed_clone(), cx)
                         })
@@ -201,10 +203,10 @@ impl Workspace {
     }
 
     /// The title bar's menu button on Windows (part 10.9): the menu bar's menus in Flux's own
-    /// popup (`app_menu::popup`), right under the button.
+    /// popup (`crate::app::menu::popup`), right under the button.
     pub(super) fn open_main_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let os = title_bar::os();
-        let menu = cx.new(|cx| crate::app_menu::popup(ContextMenu::new(window, cx), os));
+        let menu = cx.new(|cx| crate::app::menu::popup(ContextMenu::new(window, cx), os));
         let position = point(
             px(title_bar::leading(os, window.is_fullscreen())),
             px(TITLE_BAR_HEIGHT - 4.),
@@ -226,13 +228,13 @@ impl Workspace {
         let ui = Theme::ui(cx);
         let center = self.notification_center.read(cx);
         let unread = center.unread_count();
-        // The count grew: the badge bumps and the bell wobbles once (`crate::badge`).
+        // The count grew: the badge bumps and the bell wobbles once (`crate::base::badge`).
         let mut bell = self.bell.get();
         let grew = bell.track(unread, BELL_WOBBLE);
         self.bell.set(bell);
-        let bump = crate::badge::progress(grew, window);
+        let bump = crate::base::badge::progress(grew, window);
         let wobble = grew.map_or(1., |since| {
-            crate::motion::animate(since, BELL_WOBBLE, window)
+            crate::base::motion::animate(since, BELL_WOBBLE, window)
         });
         // Swings to the sides, dying down.
         let swing =
@@ -284,7 +286,7 @@ impl Workspace {
                             .text_size(px(theme::TEXT_XS))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(color)
-                            .map(|badge| crate::badge::bump_style(badge, bump))
+                            .map(|badge| crate::base::badge::bump_style(badge, bump))
                             .child(if unread > 99 {
                                 "99+".to_string()
                             } else {
@@ -298,7 +300,7 @@ impl Workspace {
     pub(super) fn render_status_bar(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let ui = Theme::ui(cx);
         // The country check's flag, at the end of every kind of bar (part «Флаг страны»).
-        let region = crate::region_status::status_item;
+        let region = crate::agents::region_status::status_item;
         let bar = div()
             .flex_none()
             .h(px(STATUS_BAR_HEIGHT))
@@ -363,7 +365,7 @@ impl Workspace {
                     Some(root) => tilde(root),
                     None => trf(
                         "No project — open a folder with {0}",
-                        &[&crate::keymap::shortcut("workspace::Open", "cmd-o")],
+                        &[&crate::base::keymap::shortcut("workspace::Open", "cmd-o")],
                     ),
                 };
                 return bar
@@ -441,9 +443,9 @@ impl Workspace {
                 .child(div().size(px(6.)).rounded(px(3.)).bg(file.color))
                 .child(item(status.language)),
         )
-        .children(crate::diagnostics::status_item(editor, ui))
+        .children(crate::editor::diagnostics::status_item(editor, ui))
         .children(crate::git::status_item(self.git.read(cx), ui))
-        .children(crate::lsp::status_item(
+        .children(crate::editor::lsp::status_item(
             self.lsp.read(cx),
             Some(editor_id),
             ui,
@@ -461,7 +463,7 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> gpui::Div {
         let ui = Theme::ui(cx);
-        let region = crate::region_status::status_item;
+        let region = crate::agents::region_status::status_item;
         if let Some(message) = &self.status_message {
             return bar
                 .child(status_text(
@@ -525,18 +527,18 @@ impl Workspace {
             // The plugins' items stay whatever the tab (part 10.3): the active task, the
             // next meeting.
             .children(plugins::status_bar_items(self, cx))
-            // They fade in as they come (`crate::motion`).
+            // They fade in as they come (`crate::base::motion`).
             .children(self.render_claude_status(cx).map(|status| {
-                crate::motion::Appear::fade()
+                crate::base::motion::Appear::fade()
                     .apply("claude-status", div().flex_none().child(status))
             }))
             // A voice message playing anywhere in Flux (FluxGram part 4): who, ⏸.
-            .children(crate::now_playing::status_item(cx))
+            .children(crate::media::now_playing::status_item(cx))
             // Flux's memory, when Settings → Memory turns it on (release 0.9.0).
-            .children(crate::memory_status::status_item(cx))
+            .children(crate::app::memory_status::status_item(cx))
             // An update of Flux on its way (part 10.8): the download, a restart to finish.
-            .children(crate::updates::status_item(cx).map(|update| {
-                crate::motion::Appear::fade()
+            .children(crate::app::updates::status_item(cx).map(|update| {
+                crate::base::motion::Appear::fade()
                     .apply("update-status", div().flex_none().child(update))
             }))
             .child(self.render_bell(window, cx))

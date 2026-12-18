@@ -8,13 +8,13 @@ use gpui::{
 };
 
 use super::{Processes, Quit, Source, Workspace, tilde};
-use crate::dialog::Dialog;
+use crate::base::dialog::Dialog;
+use crate::base::keymap::KeyOs;
+use crate::base::notifications::Notification;
+use crate::base::settings::OpenProjectIn;
 use crate::i18n::{tr, trf, trn};
-use crate::keymap::KeyOs;
-use crate::notifications::Notification;
-use crate::project_state::{self, OpenProjects, SavedBounds};
-use crate::settings::OpenProjectIn;
-use crate::{recent, ui};
+use crate::project::state::{self, OpenProjects, SavedBounds};
+use crate::{base::ui, project::recent};
 
 /// A window's size when nothing else says it (the first launch, a project never opened).
 const WINDOW_SIZE: (f32, f32) = (1240., 820.);
@@ -53,17 +53,17 @@ impl Workspace {
                 })
                 .ok();
             #[cfg(feature = "scenario")]
-            crate::scenario::target(handle.into());
+            crate::app::scenario::target(handle.into());
             return;
         }
         if self.root.is_none() {
             self.set_root(root.clone(), window, cx);
             self.saved_state = None;
-            let state = project_state::load(&root);
+            let state = state::load(&root);
             self.restore_state(state, files, Source::Dialog, window, cx);
             return cx.defer(|cx| remember_open_projects(None, cx));
         }
-        match crate::settings::projects(cx).open_in {
+        match crate::base::settings::projects(cx).open_in {
             OpenProjectIn::Ask => self.ask_where_to_open(root, files, window, cx),
             OpenProjectIn::ThisWindow => self.open_in_this_window(root, files, window, cx),
             OpenProjectIn::NewWindow => {
@@ -84,7 +84,7 @@ impl Workspace {
         let name = root
             .file_name()
             .map_or_else(|| tilde(&root), |name| name.to_string_lossy().into_owned());
-        let answer = crate::dialog::ask(
+        let answer = crate::base::dialog::ask(
             Dialog::info(tr("Open Project"))
                 .message(trf(
                     "Where would you like to open the project “{0}”?",
@@ -108,7 +108,9 @@ impl Workspace {
             };
             this.update_in(cx, |this, window, cx| {
                 if answer.dont_ask_again {
-                    crate::settings::update_projects(cx, |projects| projects.open_in = open_in);
+                    crate::base::settings::update_projects(cx, |projects| {
+                        projects.open_in = open_in
+                    });
                 }
                 match open_in {
                     OpenProjectIn::ThisWindow => this.open_in_this_window(root, files, window, cx),
@@ -145,7 +147,7 @@ impl Workspace {
                 window.replace_root(cx, |window, cx| {
                     let mut workspace = Workspace::new(Some(root), files, window, cx);
                     // The other project's editor area fades in where this one's was.
-                    workspace.fade_in = crate::motion::enabled().then(Instant::now);
+                    workspace.fade_in = crate::base::motion::enabled().then(Instant::now);
                     workspace
                 });
             })
@@ -197,10 +199,10 @@ pub(super) fn quit_requested(cx: &mut App) {
                     || workspace.tabs.iter().any(|tab| tab.item.is_modified(cx))
             })
         })
-        || !crate::leftovers::detached().is_empty();
+        || !crate::app::leftovers::detached().is_empty();
     // A scenario in the background leaves the keyboard with the app the user works in.
     #[cfg(feature = "scenario")]
-    let asks = asks && !crate::scenario::background();
+    let asks = asks && !crate::app::scenario::background();
     if asks {
         cx.activate(true);
     }
@@ -309,9 +311,9 @@ async fn confirm_windows(windows: Vec<WindowHandle<Workspace>>, cx: &mut AsyncAp
 
 /// Processes started from Flux that have left it (a daemon a terminal command started: a container
 /// VM manager, a build daemon) keep running after Flux quits, and macOS shows Flux in the Dock as
-/// open until they end ([`crate::leftovers`]): the user decides whether they end with Flux.
+/// open until they end ([`crate::app::leftovers`]): the user decides whether they end with Flux.
 async fn confirm_leftovers(windows: &[WindowHandle<Workspace>], cx: &mut AsyncApp) -> bool {
-    let leftovers = crate::leftovers::detached();
+    let leftovers = crate::app::leftovers::detached();
     if leftovers.is_empty() {
         return true;
     }
@@ -345,7 +347,7 @@ async fn confirm_leftovers(windows: &[WindowHandle<Workspace>], cx: &mut AsyncAp
     };
     match answer.await {
         Some(0) => {
-            crate::leftovers::terminate(&leftovers);
+            crate::app::leftovers::terminate(&leftovers);
             true
         }
         Some(1) => true,
@@ -382,8 +384,8 @@ fn open_window_with(
         titlebar: Some(TitlebarOptions {
             title: Some("Flux".into()),
             appears_transparent: true,
-            traffic_light_position: Some(crate::ui_scale::traffic_lights(
-                crate::settings::ui_scale(cx),
+            traffic_light_position: Some(crate::base::ui_scale::traffic_lights(
+                crate::base::settings::ui_scale(cx),
             )),
         }),
         window_background: WindowBackgroundAppearance::Blurred,
@@ -392,11 +394,11 @@ fn open_window_with(
         ..Default::default()
     };
     #[cfg(feature = "scenario")]
-    let options = crate::scenario::window_options(options);
+    let options = crate::app::scenario::window_options(options);
     match cx.open_window(options, |window, cx| {
         // The look and the interface scale (part 10.4) before the first frame.
         ui::apply_window_style(window, cx);
-        crate::ui_scale::apply(window, cx);
+        crate::base::ui_scale::apply(window, cx);
         cx.new(|cx| Workspace::new(root, files, window, cx))
     }) {
         Ok(handle) => {
@@ -404,7 +406,7 @@ fn open_window_with(
             // isn't the user's).
             #[cfg(feature = "scenario")]
             if focus {
-                crate::scenario::window_opened(handle.into());
+                crate::app::scenario::window_opened(handle.into());
             }
             Some(handle)
         }
@@ -423,7 +425,7 @@ pub(crate) fn open_project_window(
     near: Option<Bounds<Pixels>>,
     cx: &mut App,
 ) -> Option<WindowHandle<Workspace>> {
-    let saved = project_state::load(&root).and_then(|state| state.bounds);
+    let saved = state::load(&root).and_then(|state| state.bounds);
     let bounds = window_bounds(saved, near, cx);
     open_window(Some(root), files, bounds, cx)
 }
@@ -435,7 +437,7 @@ pub(crate) fn open_project_window_in_background(
     root: PathBuf,
     cx: &mut App,
 ) -> Option<WindowHandle<Workspace>> {
-    let saved = project_state::load(&root).and_then(|state| state.bounds);
+    let saved = state::load(&root).and_then(|state| state.bounds);
     let bounds = window_bounds(saved, None, cx);
     open_window_with(Some(root), Vec::new(), bounds, false, cx)
 }
@@ -452,13 +454,13 @@ pub(crate) fn open_startup_windows(
     if root.is_some() || !files.is_empty() {
         let saved = root
             .as_deref()
-            .and_then(project_state::load)
+            .and_then(state::load)
             .and_then(|state| state.bounds);
         let bounds = window_bounds(saved, None, cx);
         return open_window(root, files, bounds, cx);
     }
-    let open = if crate::settings::projects(cx).reopen {
-        project_state::open_projects()
+    let open = if crate::base::settings::projects(cx).reopen {
+        state::open_projects()
     } else {
         OpenProjects::default()
     };
@@ -473,7 +475,7 @@ pub(crate) fn open_startup_windows(
     }
     let mut front = None;
     for root in roots.iter().rev() {
-        let saved = project_state::load(root).and_then(|state| state.bounds);
+        let saved = state::load(root).and_then(|state| state.bounds);
         let bounds = window_bounds(saved, None, cx);
         if let Some(handle) = open_window(Some(root.clone()), Vec::new(), bounds, cx) {
             front = Some(handle);
@@ -487,7 +489,7 @@ pub(crate) fn open_startup_windows(
             .update(cx, |_, window, _| window.activate_window())
             .ok();
         #[cfg(feature = "scenario")]
-        crate::scenario::target(handle.into());
+        crate::app::scenario::target(handle.into());
         front = Some(handle);
     }
     front
@@ -592,7 +594,7 @@ pub(crate) fn remember_open_projects(closing: Option<WindowId>, cx: &mut App) {
         }
     }
     let active = roots.first().cloned();
-    project_state::set_open_projects(&OpenProjects { roots, active });
+    state::set_open_projects(&OpenProjects { roots, active });
 }
 
 /// Flux quits: every window saves its project's state, and the open project windows are
@@ -624,14 +626,14 @@ impl Workspace {
     ) -> Vec<Subscription> {
         vec![
             cx.observe_window_appearance(window, |_, _, cx| {
-                crate::theme::system_appearance_changed(cx)
+                crate::base::theme::system_appearance_changed(cx)
             }),
             // Files may have changed while the window was inactive (git in a terminal, another
             // editor): the watcher reports them, and a refresh on return makes sure.
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
                     // Another Flux that quit may have given ⌘Esc back to macOS.
-                    crate::system_shortcuts::claim();
+                    crate::app::system_shortcuts::claim();
                     this.git.update(cx, |git, cx| git.refresh(cx));
                     this.sync_documents(None, cx);
                     // The window in front is the one to come back in front after a restart.

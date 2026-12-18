@@ -6,10 +6,10 @@ use gpui::{
 };
 
 use super::Workspace;
+use crate::base::settings::UiStyle;
+use crate::base::theme::UiColors;
 use crate::plugins::ToolKey;
-use crate::settings::UiStyle;
-use crate::theme::UiColors;
-use crate::{git_window, notifications_panel, terminal_panel, ui};
+use crate::{base::ui, frame::notifications_panel, git::window as git_window, terminal::panel};
 
 /// A tool window of the island on the right: Notifications or a plugin's window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,7 +42,7 @@ pub(super) enum Side {
     Right,
 }
 
-/// An island of tool windows opening, closing and changing its tool (`crate::motion`): the share
+/// An island of tool windows opening, closing and changing its tool (`crate::base::motion`): the share
 /// of its size it takes glides with `SMOOTH` from wherever it was; the tool it showed stays —
 /// drawn without input — while it glides closed; after a switch, the tool shown before fades out
 /// over the new one, the size as it was. The focus never waits: it moves when the tool does.
@@ -88,11 +88,11 @@ impl<K: Copy + PartialEq> IslandGlide<K> {
         if self.from == self.to {
             return (self.to, true);
         }
-        let (t, done) = crate::motion::SMOOTH.at(self.since.elapsed());
+        let (t, done) = crate::base::motion::SMOOTH.at(self.since.elapsed());
         if done {
             (self.to, true)
         } else {
-            (crate::motion::lerp(self.from, self.to, t), false)
+            (crate::base::motion::lerp(self.from, self.to, t), false)
         }
     }
 
@@ -106,7 +106,7 @@ impl<K: Copy + PartialEq> IslandGlide<K> {
             }
             Some(before) if before != now => {
                 let (current, _) = self.value();
-                let animate = crate::motion::enabled();
+                let animate = crate::base::motion::enabled();
                 match (before, now) {
                     (Some(tool), None) => {
                         (self.from, self.to, self.since) = (current, 0., Instant::now());
@@ -131,10 +131,9 @@ impl<K: Copy + PartialEq> IslandGlide<K> {
         } else if self.to == 0. {
             self.leaving = None;
         }
-        if self
-            .replaced
-            .is_some_and(|(_, since)| !crate::motion::running(since, crate::motion::FADE))
-        {
+        if self.replaced.is_some_and(|(_, since)| {
+            !crate::base::motion::running(since, crate::base::motion::FADE)
+        }) {
             self.replaced = None;
         }
         let (tool, leaving) = match (now, self.leaving) {
@@ -145,7 +144,7 @@ impl<K: Copy + PartialEq> IslandGlide<K> {
         let replaced = self.replaced.map(|(tool, since)| {
             (
                 tool,
-                crate::motion::animate(since, crate::motion::FADE, window),
+                crate::base::motion::animate(since, crate::base::motion::FADE, window),
             )
         });
         Some(IslandFrame {
@@ -189,7 +188,7 @@ pub(super) fn island_slot(
         .when(crossfade < 1., |tool| tool.opacity(crossfade))
         .child(tool);
     let replaced = replaced.map(|(element, progress)| {
-        crate::motion::inert(
+        crate::base::motion::inert(
             div()
                 .absolute()
                 .top_0()
@@ -412,7 +411,7 @@ impl Workspace {
             let full = self.left_width.get() + border;
             let slot = island_slot(Side::Left, frame.open, full, gap, island, tool, replaced);
             Some(if frame.leaving {
-                crate::motion::inert(slot).into_any_element()
+                crate::base::motion::inert(slot).into_any_element()
             } else {
                 slot
             })
@@ -456,15 +455,13 @@ impl Workspace {
                             this.move_log_tab_to_editor(window, cx)
                         }),
                     )
-                    .on_action(cx.listener(
-                        |this, _: &terminal_panel::MoveToEditor, window, cx| {
-                            this.move_to_editor(window, cx)
-                        },
-                    ));
+                    .on_action(cx.listener(|this, _: &panel::MoveToEditor, window, cx| {
+                        this.move_to_editor(window, cx)
+                    }));
                 let full = height + border;
                 let slot = island_slot(Side::Bottom, frame.open, full, gap, island, tool, replaced);
                 Some(if frame.leaving {
-                    crate::motion::inert(slot).into_any_element()
+                    crate::base::motion::inert(slot).into_any_element()
                 } else {
                     slot
                 })
@@ -511,9 +508,9 @@ impl Workspace {
                     ))
                     .on_action(cx.listener(
                         |this, _: &notifications_panel::OpenSettings, window, cx| {
-                            crate::settings_view::open(
+                            crate::frame::settings_view::open(
                                 this,
-                                crate::settings_view::Section::Notifications,
+                                crate::frame::settings_view::Section::Notifications,
                                 window,
                                 cx,
                             )
@@ -522,7 +519,7 @@ impl Workspace {
                 let full = self.right_width.get() + border;
                 let slot = island_slot(Side::Right, frame.open, full, gap, island, tool, replaced);
                 if frame.leaving {
-                    crate::motion::inert(slot).into_any_element()
+                    crate::base::motion::inert(slot).into_any_element()
                 } else {
                     slot
                 }
@@ -541,9 +538,9 @@ impl Workspace {
     ) -> (Option<AnyElement>, Option<AnyElement>) {
         let IslandLook { ui, style, gap, .. } = look;
         let flows_visibility = self.flows_visibility();
-        let switching_flows = self
-            .flows_transition
-            .is_some_and(|(since, _)| crate::motion::running(since, crate::motion::FADE));
+        let switching_flows = self.flows_transition.is_some_and(|(since, _)| {
+            crate::base::motion::running(since, crate::base::motion::FADE)
+        });
         if switching_flows {
             window.request_animation_frame();
         } else {
@@ -560,7 +557,7 @@ impl Workspace {
                 .child(main)
                 .children(right);
             if self.flows_open {
-                crate::motion::inert(layer).into_any_element()
+                crate::base::motion::inert(layer).into_any_element()
             } else {
                 layer.into_any_element()
             }
@@ -571,13 +568,13 @@ impl Workspace {
                 .inset_0()
                 .overflow_hidden()
                 .children(self.flows_view.clone());
-            let layer = crate::motion::Appear::fade()
+            let layer = crate::base::motion::Appear::fade()
                 .scale(0.985)
                 .style(layer, flows_visibility);
             if self.flows_open {
                 layer.into_any_element()
             } else {
-                crate::motion::inert(layer).into_any_element()
+                crate::base::motion::inert(layer).into_any_element()
             }
         });
         (workspace_islands, flows_island)

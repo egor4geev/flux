@@ -8,14 +8,14 @@ use super::windows::{other_project_windows, remember_open_projects};
 use super::{
     OpenError, RightTool, Source, Tab, TabItem, Workspace, canonical, is_modified, read_document,
 };
-use crate::claude;
-use crate::image_view::{self, ImageSource, ImageView};
+use crate::agents;
+use crate::base::theme;
+use crate::media::image_view::{self, ImageSource, ImageView};
 use crate::plugins::ToolKey;
-use crate::project_state::{
+use crate::project::state::{
     self, LeftIsland, OpenProjects, ProjectState, RightIsland, SavedBounds, SavedPluginTab,
     SavedTab, SavedWindow,
 };
-use crate::theme;
 
 /// The project's state is saved this long after its tabs or layout changed (part 10.1): a burst of
 /// changes is one write, and a crash loses little.
@@ -107,7 +107,7 @@ impl Workspace {
                 self.commit_panel(window, cx);
                 self.left.restore_commit();
             }
-            LeftIsland::Claude if claude::enabled(cx) => self.left.restore_console(),
+            LeftIsland::Claude if agents::enabled(cx) => self.left.restore_console(),
             // A plugin's window comes once the plugins are found; the island waits empty.
             LeftIsland::Plugin => {
                 let saved = state
@@ -345,9 +345,9 @@ impl Workspace {
         }
     }
 
-    /// The tabs a context keeps (part 10.3, [`crate::task_contexts`]): the documents and pictures,
+    /// The tabs a context keeps (part 10.3, [`crate::project::task_contexts`]): the documents and pictures,
     /// as the project's state keeps them, and Claude's chats in the editor's tabs by their sessions.
-    pub(crate) fn context_tabs(&self, cx: &App) -> crate::task_contexts::Tabs {
+    pub(crate) fn context_tabs(&self, cx: &App) -> crate::project::task_contexts::Tabs {
         let state = self.capture_state(cx);
         let mut chats = Vec::new();
         let mut active_chat = None;
@@ -362,12 +362,12 @@ impl Workspace {
             if index == self.active {
                 active_chat = Some(id.to_string());
             }
-            chats.push(crate::task_contexts::SavedChat {
+            chats.push(crate::project::task_contexts::SavedChat {
                 session: id.to_string(),
                 title: session.title().to_string(),
             });
         }
-        crate::task_contexts::Tabs {
+        crate::project::task_contexts::Tabs {
             files: state.tabs,
             active: state.active,
             chats,
@@ -485,7 +485,7 @@ impl Workspace {
         if self.saved_state.as_ref() == Some(&state) {
             return;
         }
-        project_state::save(&root, &state);
+        state::save(&root, &state);
         self.saved_state = Some(state);
     }
 
@@ -509,7 +509,7 @@ impl Workspace {
         if other_project_windows(window, cx) {
             cx.defer(move |cx| remember_open_projects(Some(closing), cx));
         } else {
-            project_state::set_open_projects(&OpenProjects {
+            state::set_open_projects(&OpenProjects {
                 roots: self.root.iter().cloned().collect(),
                 active: self.root.clone(),
             });

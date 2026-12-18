@@ -7,21 +7,21 @@ use gpui::{
 };
 
 use super::{CloseTab, Workspace, is_modified, owned_editor};
-use crate::claude;
-use crate::claude_chat::ClaudeChat;
-use crate::diff_view::DiffView;
+use crate::agents;
+use crate::agents::chat::ClaudeChat;
+use crate::base::icons::IconName;
+use crate::base::notification_center::NotificationGroup;
+use crate::base::notifications::Notification;
+use crate::base::theme::Theme;
+use crate::editor::diff_view::DiffView;
+use crate::editor::merge_view::MergeView;
 use crate::editor::{Editor, EditorEvent};
-use crate::git_log::GitLogView;
+use crate::git::log::GitLogView;
 use crate::i18n::{tr, trf};
-use crate::icons::IconName;
-use crate::image_view::ImageView;
-use crate::merge_view::MergeView;
-use crate::notification_center::NotificationGroup;
-use crate::notifications::Notification;
-use crate::plugin_view::PluginView;
+use crate::media::image_view::ImageView;
 use crate::plugins::ToolKey;
-use crate::terminal_group::TerminalGroup;
-use crate::theme::Theme;
+use crate::plugins::view::PluginView;
+use crate::terminal::group::TerminalGroup;
 
 /// A tab of the editor area.
 pub(super) struct Tab {
@@ -151,7 +151,7 @@ impl TabItem {
 
 /// The context menu of an editor tab, at the click.
 pub(super) struct TabMenu {
-    pub(super) menu: Entity<crate::context_menu::ContextMenu>,
+    pub(super) menu: Entity<crate::base::context_menu::ContextMenu>,
     pub(super) position: Point<Pixels>,
     _subscriptions: [Subscription; 2],
 }
@@ -557,42 +557,48 @@ impl Workspace {
     ) {
         self.activate_editor(editor, window, cx);
         let path = editor.read(cx).document.path().map(Path::to_path_buf);
-        let claude = crate::claude_actions::offered(cx);
+        let claude = crate::agents::actions::offered(cx);
         let plugins = self.plugins.clone();
         let menu = cx.new(|cx| {
-            let menu =
-                crate::context_menu::ContextMenu::new(window, cx).entry(tr("Close Tab"), CloseTab);
+            let menu = crate::base::context_menu::ContextMenu::new(window, cx)
+                .entry(tr("Close Tab"), CloseTab);
             // The plugins' items for the tab's file (part 8.2).
-            let target = crate::plugin_menus::MenuTarget {
+            let target = crate::plugins::menus::MenuTarget {
                 location: flux_plugin::manifest::MenuLocation::Tab,
                 selection: false,
                 paths: path.iter().cloned().collect(),
             };
             let Some(path) = path else {
-                return crate::plugin_menus::append(menu, &plugins, &target, cx);
+                return crate::plugins::menus::append(menu, &plugins, &target, cx);
             };
             let menu = menu
                 .separator()
                 .submenu(tr("Copy Path/Reference"), |copy| {
-                    copy.entry(tr("Absolute Path"), crate::editor_menu::CopyAbsolutePath)
-                        .entry(
-                            tr("Path From Project Root"),
-                            crate::editor_menu::CopyPathFromRoot,
-                        )
-                        .entry(tr("File Name"), crate::editor_menu::CopyFileName)
+                    copy.entry(
+                        tr("Absolute Path"),
+                        crate::frame::editor_menu::CopyAbsolutePath,
+                    )
+                    .entry(
+                        tr("Path From Project Root"),
+                        crate::frame::editor_menu::CopyPathFromRoot,
+                    )
+                    .entry(tr("File Name"), crate::frame::editor_menu::CopyFileName)
                 })
-                .entry(tr("Reveal in Finder"), crate::editor_menu::RevealInFinder);
+                .entry(
+                    tr("Reveal in Finder"),
+                    crate::frame::editor_menu::RevealInFinder,
+                );
             let menu = if claude {
-                let default_agent = crate::agent_registry::default_enabled_factory(cx);
+                let default_agent = crate::base::agent_registry::default_enabled_factory(cx);
                 match default_agent {
                     Some(factory) => {
                         let ui = Theme::ui(cx);
                         let desc = factory.descriptor();
                         menu.separator().entry_with_icon(
                             trf("Send to {0}", &[&desc.name]),
-                            crate::icons::agent_icon_name(&desc.icon),
-                            crate::icons::agent_brand_color(desc, ui),
-                            crate::claude_actions::SendPathsToClaude(vec![path]),
+                            crate::base::icons::agent_icon_name(&desc.icon),
+                            crate::base::icons::agent_brand_color(desc, ui),
+                            crate::agents::actions::SendPathsToClaude(vec![path]),
                         )
                     }
                     None => menu,
@@ -603,10 +609,10 @@ impl Workspace {
                     tr("Connect an agent…"),
                     IconName::Agents,
                     ui.text_muted,
-                    claude::OpenSettings,
+                    agents::OpenSettings,
                 )
             };
-            crate::plugin_menus::append(menu, &plugins, &target, cx)
+            crate::plugins::menus::append(menu, &plugins, &target, cx)
         });
         self.show_menu(menu, position, window, cx);
     }
@@ -615,7 +621,7 @@ impl Workspace {
     /// the focus comes back to the active item.
     pub(crate) fn show_menu(
         &mut self,
-        menu: Entity<crate::context_menu::ContextMenu>,
+        menu: Entity<crate::base::context_menu::ContextMenu>,
         position: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -641,7 +647,7 @@ impl Workspace {
 
     fn close_tab_menu(
         &mut self,
-        menu: &Entity<crate::context_menu::ContextMenu>,
+        menu: &Entity<crate::base::context_menu::ContextMenu>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

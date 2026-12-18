@@ -4,16 +4,16 @@ use std::time::Instant;
 use gpui::{App, Context, Entity, Focusable, SharedString, Subscription, Window, prelude::*};
 
 use super::{LeftTool, RightTool, TabItem, Workspace};
-use crate::claude;
-use crate::file_tree::{FileTreeEvent, FileTreePanel};
+use crate::agents;
+use crate::base::notification_center::NotificationGroup;
+use crate::base::notifications::Notification;
+use crate::base::theme::Theme;
+use crate::base::ui;
+use crate::frame::launchpad::Tool;
 use crate::i18n::trf;
-use crate::launchpad::Tool;
-use crate::notification_center::NotificationGroup;
-use crate::notifications::Notification;
 use crate::plugins::ToolKey;
-use crate::project_state;
-use crate::theme::Theme;
-use crate::ui;
+use crate::project::file_tree::{FileTreeEvent, FileTreePanel};
+use crate::project::state;
 
 /// The file tree and the subscription to its events; recreated whenever the project root changes.
 pub(super) struct TreePanel {
@@ -235,17 +235,17 @@ impl LeftIsland {
 
     /// How the project's state saves the island; `plugin_saved` — the plugin's window is known to
     /// its plugin's manifest and goes with the state.
-    pub(super) fn saved(&self, plugin_saved: bool) -> project_state::LeftIsland {
+    pub(super) fn saved(&self, plugin_saved: bool) -> state::LeftIsland {
         if self.console {
-            project_state::LeftIsland::Claude
+            state::LeftIsland::Claude
         } else if plugin_saved {
-            project_state::LeftIsland::Plugin
+            state::LeftIsland::Plugin
         } else if self.commit {
-            project_state::LeftIsland::Commit
+            state::LeftIsland::Commit
         } else if self.tree {
-            project_state::LeftIsland::Tree
+            state::LeftIsland::Tree
         } else {
-            project_state::LeftIsland::Hidden
+            state::LeftIsland::Hidden
         }
     }
 }
@@ -314,7 +314,7 @@ impl Workspace {
         match tool {
             Tool::Commit => Some(self.git.read(cx).change_count()).filter(|count| *count > 0),
             Tool::Flows => {
-                Some(crate::flow_service::pending_approvals_count(cx)).filter(|count| *count > 0)
+                Some(crate::flows::service::pending_approvals_count(cx)).filter(|count| *count > 0)
             }
             Tool::Notifications => {
                 Some(self.notification_center.read(cx).unread_count()).filter(|count| *count > 0)
@@ -329,16 +329,16 @@ impl Workspace {
         let ui = Theme::ui(cx);
         match tool {
             Tool::Claude => match self.claude.read(cx).activity(cx) {
-                claude::Activity::Working => Some(ui.accent),
-                claude::Activity::Waiting => Some(ui.warning),
+                agents::Activity::Working => Some(ui.accent),
+                agents::Activity::Waiting => Some(ui.warning),
                 _ => None,
             },
             Tool::Flows => {
-                if crate::flow_service::is_kill_switch_active(cx) {
+                if crate::flows::service::is_kill_switch_active(cx) {
                     Some(ui.error)
-                } else if crate::flow_service::active_runs_count(cx) > 0 {
+                } else if crate::flows::service::active_runs_count(cx) > 0 {
                     Some(ui.accent)
-                } else if crate::flow_service::has_paused_queue(cx) {
+                } else if crate::flows::service::has_paused_queue(cx) {
                     Some(ui.warning)
                 } else {
                     None
@@ -350,7 +350,7 @@ impl Workspace {
 
     /// Whether a launchpad tool is there: Claude only while it is on in the settings.
     pub(crate) fn tool_visible(&self, tool: Tool, cx: &App) -> bool {
-        tool != Tool::Claude || claude::enabled(cx)
+        tool != Tool::Claude || agents::enabled(cx)
     }
 
     /// The badge of a tool is an alarm (the error color): unread error notifications or pending
@@ -359,11 +359,11 @@ impl Workspace {
         match tool {
             Tool::Notifications => {
                 self.notification_center.read(cx).unread_kind()
-                    == Some(crate::notifications::NotificationKind::Error)
+                    == Some(crate::base::notifications::NotificationKind::Error)
             }
             Tool::Flows => {
-                crate::flow_service::is_kill_switch_active(cx)
-                    || crate::flow_service::pending_approvals_count(cx) > 0
+                crate::flows::service::is_kill_switch_active(cx)
+                    || crate::flows::service::pending_approvals_count(cx) > 0
             }
             _ => false,
         }
@@ -383,7 +383,7 @@ impl Workspace {
         let root = self.root.clone();
         let view = self
             .flows_view
-            .get_or_insert_with(|| cx.new(|cx| crate::flows_view::FlowsView::new(root, cx)))
+            .get_or_insert_with(|| cx.new(|cx| crate::flows::view::FlowsView::new(root, cx)))
             .clone();
         if !self.flows_open {
             self.begin_flows_transition(true);
@@ -416,16 +416,17 @@ impl Workspace {
     fn begin_flows_transition(&mut self, open: bool) {
         let visibility = self.flows_visibility();
         self.flows_open = open;
-        self.flows_transition = crate::motion::enabled().then(|| (Instant::now(), visibility));
+        self.flows_transition =
+            crate::base::motion::enabled().then(|| (Instant::now(), visibility));
     }
 
     pub(super) fn flows_visibility(&self) -> f32 {
         let target = if self.flows_open { 1. } else { 0. };
         self.flows_transition.map_or(target, |(since, from)| {
-            crate::motion::lerp(
+            crate::base::motion::lerp(
                 from,
                 target,
-                crate::motion::progress(since, crate::motion::FADE),
+                crate::base::motion::progress(since, crate::base::motion::FADE),
             )
         })
     }
@@ -475,17 +476,17 @@ impl Workspace {
     pub(crate) fn flows_view_entity(
         &mut self,
         cx: &mut Context<Self>,
-    ) -> Entity<crate::flows_view::FlowsView> {
+    ) -> Entity<crate::flows::view::FlowsView> {
         let root = self.root.clone();
         self.flows_view
-            .get_or_insert_with(|| cx.new(|cx| crate::flows_view::FlowsView::new(root, cx)))
+            .get_or_insert_with(|| cx.new(|cx| crate::flows::view::FlowsView::new(root, cx)))
             .clone()
     }
 
     /// Opens a flow run's agent session in an editor chat tab ("Chat ↗" in Pulse).
     pub(crate) fn open_flow_session_tab(
         &mut self,
-        session: Entity<crate::claude_session::ClaudeSession>,
+        session: Entity<crate::agents::session::ClaudeSession>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -614,7 +615,7 @@ impl Workspace {
             return self.show_message(
                 trf(
                     "No project folder — open one with {0}",
-                    &[&crate::keymap::shortcut("workspace::Open", "cmd-o")],
+                    &[&crate::base::keymap::shortcut("workspace::Open", "cmd-o")],
                 )
                 .into(),
                 cx,
@@ -659,7 +660,7 @@ impl Workspace {
             return self.show_message(
                 trf(
                     "No project folder — open one with {0}",
-                    &[&crate::keymap::shortcut("workspace::Open", "cmd-o")],
+                    &[&crate::base::keymap::shortcut("workspace::Open", "cmd-o")],
                 )
                 .into(),
                 cx,
@@ -690,7 +691,7 @@ mod tests {
         let left = LeftIsland::new();
         assert_eq!(left.tool(true, false), Some(LeftTool::Tree));
         assert_eq!(left.tool(false, false), None);
-        assert_eq!(left.saved(false), project_state::LeftIsland::Tree);
+        assert_eq!(left.saved(false), state::LeftIsland::Tree);
     }
 
     #[test]
@@ -701,7 +702,7 @@ mod tests {
         assert!(left.show_console());
         assert!(!left.show_console());
         assert_eq!(left.tool(true, true), Some(LeftTool::Console));
-        assert_eq!(left.saved(false), project_state::LeftIsland::Claude);
+        assert_eq!(left.saved(false), state::LeftIsland::Claude);
         left.hide_console(true, true);
         assert_eq!(left.tool(true, true), Some(LeftTool::Commit));
         // The commit window gone meanwhile: nothing comes back in its place.
@@ -721,7 +722,7 @@ mod tests {
         left.forget_tree_before_commit();
         left.hide_commit();
         assert_eq!(left.tool(true, true), None);
-        assert_eq!(left.saved(false), project_state::LeftIsland::Hidden);
+        assert_eq!(left.saved(false), state::LeftIsland::Hidden);
     }
 
     #[test]
@@ -730,9 +731,9 @@ mod tests {
         let mut left = LeftIsland::new();
         left.show_plugin(key, true, false);
         assert_eq!(left.tool(true, false), Some(LeftTool::Plugin(key)));
-        assert_eq!(left.saved(true), project_state::LeftIsland::Plugin);
+        assert_eq!(left.saved(true), state::LeftIsland::Plugin);
         // Unknown to its plugin's manifest: saved as whatever is under it.
-        assert_eq!(left.saved(false), project_state::LeftIsland::Hidden);
+        assert_eq!(left.saved(false), state::LeftIsland::Hidden);
         // The console over the plugin's window: it takes its place; hiding it, the tree is under.
         left.show_console();
         assert_eq!(left.plugin(), None);
@@ -771,7 +772,7 @@ mod tests {
 
         let mut left = LeftIsland::new();
         left.restore_console();
-        assert_eq!(left.saved(false), project_state::LeftIsland::Claude);
+        assert_eq!(left.saved(false), state::LeftIsland::Claude);
         left.hide_console(true, false);
         assert!(left.tree_open());
 

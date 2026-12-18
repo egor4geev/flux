@@ -6,12 +6,12 @@ use super::{
     CloseTab, CloseWindow, TabItem, Workspace, document_name, is_modified, last_window_quits,
     other_project_windows, start_quit,
 };
-use crate::dialog::Dialog;
+use crate::base::dialog::Dialog;
 use crate::editor::Editor;
+use crate::editor::merge_view::MergeView;
+use crate::frame::title_bar;
 use crate::i18n::{tr, trf};
-use crate::merge_view::MergeView;
-use crate::terminal_group::TerminalGroup;
-use crate::title_bar;
+use crate::terminal::group::TerminalGroup;
 
 impl Workspace {
     // --- Closing ---

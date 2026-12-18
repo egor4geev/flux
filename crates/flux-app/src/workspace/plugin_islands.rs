@@ -4,10 +4,10 @@ use gpui::{
 };
 
 use super::{IslandLook, LeftTool, RightTool, TabItem, Workspace};
-use crate::notification_center::NotificationCenter;
-use crate::notifications_panel::NotificationsPanel;
+use crate::base::notification_center::NotificationCenter;
+use crate::frame::notifications_panel::NotificationsPanel;
 use crate::plugins::{self, PluginStore, PluginStoreEvent, ToolKey};
-use crate::{notifications_panel, ui};
+use crate::{base::ui, frame::notifications_panel};
 
 impl Workspace {
     /// The tab of a plugin's window in the editor.
@@ -181,7 +181,7 @@ impl Workspace {
         &self,
         key: ToolKey,
         cx: &App,
-    ) -> Option<Entity<crate::plugin_view::PluginView>> {
+    ) -> Option<Entity<crate::plugins::view::PluginView>> {
         self.plugins
             .read(cx)
             .tool_window(key)
@@ -211,10 +211,10 @@ impl Workspace {
                     self.hide_left_plugin(window, cx);
                 }
                 // And its dialog (API 0.5).
-                if let Some(key) = crate::plugin_dialog::shown(self, cx)
+                if let Some(key) = crate::plugins::dialog::shown(self, cx)
                     && self.plugin_tool_view(key, cx).is_none()
                 {
-                    crate::plugin_dialog::hide(self, key, window, cx);
+                    crate::plugins::dialog::hide(self, key, window, cx);
                 }
                 // The window the project's state had on the left, once the plugins are found.
                 if self.plugins.read(cx).scanned()
@@ -249,10 +249,10 @@ impl Workspace {
             }
             // A dialog (API 0.5): over everything, Settings too.
             PluginStoreEvent::ShowToolWindow(key) if self.plugin_tool_in_dialog(*key, cx) => {
-                crate::plugin_dialog::show(self, *key, window, cx)
+                crate::plugins::dialog::show(self, *key, window, cx)
             }
             PluginStoreEvent::HideToolWindow(key) if self.plugin_tool_in_dialog(*key, cx) => {
-                crate::plugin_dialog::hide(self, *key, window, cx)
+                crate::plugins::dialog::hide(self, *key, window, cx)
             }
             PluginStoreEvent::ShowToolWindow(key) if self.plugin_tool_on_left(*key, cx) => {
                 if self.left_tool() != Some(LeftTool::Plugin(*key)) {
@@ -285,10 +285,10 @@ impl Workspace {
                 plugins::handle_call(self, plugin, call, window, cx)
             }
             PluginStoreEvent::PluginStopped(plugin) => {
-                crate::plugin_picker::plugin_stopped(self, plugin, window, cx);
-                crate::plugin_terminals::plugin_stopped(self, plugin, cx);
-                crate::plugin_review::plugin_stopped(self, plugin, window, cx);
-                crate::plugin_links::forget(self.plugins.entity_id(), plugin, cx);
+                crate::plugins::picker::plugin_stopped(self, plugin, window, cx);
+                crate::plugins::terminals::plugin_stopped(self, plugin, cx);
+                crate::plugins::review::plugin_stopped(self, plugin, window, cx);
+                crate::base::links::forget(self.plugins.entity_id(), plugin, cx);
             }
         }
     }
@@ -380,9 +380,9 @@ impl Workspace {
                         ))
                         .on_action(cx.listener(
                             |this, _: &notifications_panel::OpenSettings, window, cx| {
-                                crate::settings_view::open(
+                                crate::frame::settings_view::open(
                                     this,
-                                    crate::settings_view::Section::Notifications,
+                                    crate::frame::settings_view::Section::Notifications,
                                     window,
                                     cx,
                                 )

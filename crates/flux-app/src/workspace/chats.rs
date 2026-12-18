@@ -6,15 +6,15 @@ use gpui::{
 };
 
 use super::{Tab, TabItem, Workspace};
-use crate::claude::{self, ClaudeStore, ClaudeStoreEvent};
-use crate::claude_chat::{ClaudeChat, ClaudeChatEvent};
-use crate::claude_console::{ClaudeConsole, SessionRef};
-use crate::claude_session::ClaudeSession;
-use crate::dialog::Dialog;
+use crate::agents::chat::{ClaudeChat, ClaudeChatEvent};
+use crate::agents::console::{ClaudeConsole, SessionRef};
+use crate::agents::session::ClaudeSession;
+use crate::agents::{self, ClaudeStore, ClaudeStoreEvent};
+use crate::base::dialog::Dialog;
+use crate::base::notification_center::NotificationGroup;
+use crate::base::notifications::Notification;
+use crate::frame::launchpad;
 use crate::i18n::{tr, trf};
-use crate::launchpad;
-use crate::notification_center::NotificationGroup;
-use crate::notifications::Notification;
 
 // --- Claude Code (stage 9) ---
 
@@ -27,7 +27,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let root = root
-            .on_action(cx.listener(|this, _: &claude::ToggleClaude, window, cx| {
+            .on_action(cx.listener(|this, _: &agents::ToggleClaude, window, cx| {
                 this.toggle_claude(window, cx)
             }))
             .on_action(
@@ -35,47 +35,52 @@ impl Workspace {
                     this.toggle_claude_icon(window, cx)
                 }),
             )
-            .on_action(cx.listener(|this, _: &claude::OpenSettings, window, cx| {
-                crate::settings_view::open(this, crate::settings_view::Section::Claude, window, cx)
+            .on_action(cx.listener(|this, _: &agents::OpenSettings, window, cx| {
+                crate::frame::settings_view::open(
+                    this,
+                    crate::frame::settings_view::Section::Claude,
+                    window,
+                    cx,
+                )
             }))
-            .on_action(cx.listener(|this, _: &claude::CheckAgain, _, cx| {
+            .on_action(cx.listener(|this, _: &agents::CheckAgain, _, cx| {
                 this.claude.update(cx, |store, cx| store.check(cx))
             }));
-        if !claude::enabled(cx) {
+        if !agents::enabled(cx) {
             return root;
         }
-        root.on_action(cx.listener(|this, _: &claude::NewSession, window, cx| {
+        root.on_action(cx.listener(|this, _: &agents::NewSession, window, cx| {
             this.new_claude_session(window, cx)
         }))
         .on_action(
-            cx.listener(|this, action: &claude::NewSessionWithAgent, window, cx| {
+            cx.listener(|this, action: &agents::NewSessionWithAgent, window, cx| {
                 this.new_agent_session(&action.0, window, cx)
             }),
         )
         .on_action(
-            cx.listener(|this, _: &claude::SignIn, window, cx| this.claude_sign_in(window, cx)),
+            cx.listener(|this, _: &agents::SignIn, window, cx| this.claude_sign_in(window, cx)),
         )
         .on_action(
-            cx.listener(|this, _: &claude::AddSelectionToClaude, window, cx| {
+            cx.listener(|this, _: &agents::AddSelectionToClaude, window, cx| {
                 this.add_selection_to_claude(window, cx)
             }),
         )
         .on_action(
-            cx.listener(|this, action: &claude::ShowSession, window, cx| {
+            cx.listener(|this, action: &agents::ShowSession, window, cx| {
                 this.show_claude_session(action.0, window, cx)
             }),
         )
         .on_action(
-            cx.listener(|this, action: &claude::TypeInTerminal, window, cx| {
+            cx.listener(|this, action: &agents::TypeInTerminal, window, cx| {
                 this.type_in_terminal(action.0.clone(), false, window, cx)
             }),
         )
-        .on_action(cx.listener(|this, _: &claude::ResumeSession, window, cx| {
-            crate::claude_history::open(this, window, cx)
+        .on_action(cx.listener(|this, _: &agents::ResumeSession, window, cx| {
+            crate::agents::history::open(this, window, cx)
         }))
-        .map(|root| crate::claude_actions::actions(root, cx))
+        .map(|root| crate::agents::actions::actions(root, cx))
         .on_action(
-            cx.listener(|_, action: &claude::ShowExitDetails, window, cx| {
+            cx.listener(|_, action: &agents::ShowExitDetails, window, cx| {
                 // The answer doesn't matter: the dialog only shows the output.
                 drop(
                     Dialog::info(action.title.clone())
@@ -86,19 +91,19 @@ impl Workspace {
             }),
         )
         .when(has_chat, |root| {
-            root.on_action(cx.listener(|this, _: &claude::Interrupt, window, cx| {
+            root.on_action(cx.listener(|this, _: &agents::Interrupt, window, cx| {
                 if let Some(chat) = this.current_claude_chat(window, cx) {
                     let session = chat.read(cx).session().clone();
                     session.update(cx, |session, cx| session.interrupt(cx));
                 }
             }))
-            .on_action(cx.listener(|this, _: &claude::OpenInTerminal, window, cx| {
+            .on_action(cx.listener(|this, _: &agents::OpenInTerminal, window, cx| {
                 this.open_claude_in_terminal(window, cx)
             }))
-            .on_action(cx.listener(|this, _: &claude::RenameSession, window, cx| {
+            .on_action(cx.listener(|this, _: &agents::RenameSession, window, cx| {
                 this.rename_claude_session(window, cx)
             }))
-            .on_action(cx.listener(|this, _: &claude::CloseSession, window, cx| {
+            .on_action(cx.listener(|this, _: &agents::CloseSession, window, cx| {
                 if let Some(chat) = this.current_claude_chat(window, cx) {
                     this.close_claude_chat(chat, window, cx)
                 }
@@ -117,7 +122,7 @@ impl Workspace {
     /// The chat of a session: its editor tab, if open.
     pub(super) fn claude_chat(
         &self,
-        session: &Entity<crate::claude_session::ClaudeSession>,
+        session: &Entity<crate::agents::session::ClaudeSession>,
         cx: &App,
     ) -> Option<Entity<ClaudeChat>> {
         self.claude_chats(cx)
@@ -156,7 +161,7 @@ impl Workspace {
     /// Whether the session's chat is on the screen (a session without a tab never is).
     fn claude_session_in_sight(
         &self,
-        session: &Entity<crate::claude_session::ClaudeSession>,
+        session: &Entity<crate::agents::session::ClaudeSession>,
         window: &Window,
         cx: &App,
     ) -> bool {
@@ -290,7 +295,7 @@ impl Workspace {
     /// tab.
     pub(super) fn open_claude_session(
         &mut self,
-        session: &Entity<crate::claude_session::ClaudeSession>,
+        session: &Entity<crate::agents::session::ClaudeSession>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<ClaudeChat> {
@@ -362,7 +367,7 @@ impl Workspace {
         target: &SessionRef,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Entity<crate::claude_session::ClaudeSession>> {
+    ) -> Option<Entity<crate::agents::session::ClaudeSession>> {
         match target {
             SessionRef::Live(session) => Some(session.clone()),
             SessionRef::Saved(saved) => {
@@ -502,8 +507,8 @@ impl Workspace {
             return ControlFlow::Break(());
         };
         let is_edit = matches!(pending.kind, flux_agent::PendingKind::Edit(_));
-        if is_edit && crate::settings::claude(cx).diff_tabs {
-            crate::claude_diff::open(self, session.clone(), request.to_owned(), false, window, cx);
+        if is_edit && crate::base::settings::claude(cx).diff_tabs {
+            crate::agents::diff::open(self, session.clone(), request.to_owned(), false, window, cx);
         }
         // A session without a tab (closed while it worked) asks too.
         if self.claude_session_in_sight(session, window, cx) {
@@ -543,14 +548,14 @@ impl Workspace {
                 (SharedString::from(card_title), body)
             }
             None => (
-                claude::attention_title_for(&agent_name, &pending.kind).into(),
+                agents::attention_title_for(&agent_name, &pending.kind).into(),
                 body,
             ),
         };
         let mut notification = Notification::info(heading)
             .body(body)
-            .action(tr("Open chat"), claude::ShowSession(session.entity_id()))
-            .action(tr("Configure"), claude::OpenSettings)
+            .action(tr("Open chat"), agents::ShowSession(session.entity_id()))
+            .action(tr("Configure"), agents::OpenSettings)
             .group(NotificationGroup::Claude);
         // Claude waits until the user answers: the card waits too.
         notification.sticky = true;
@@ -605,7 +610,7 @@ impl Workspace {
                 .unwrap_or_default()
         };
         if !changed.is_empty()
-            && let Some(errors) = crate::claude_tools::count_errors_in_files(self, &changed, cx)
+            && let Some(errors) = crate::agents::tools::count_errors_in_files(self, &changed, cx)
         {
             session.update(cx, |s, cx| s.set_last_turn_lsp_errors(errors, cx));
         }
@@ -627,7 +632,7 @@ impl Workspace {
         } else {
             Notification::success(trf("{0} finished: {1}", &[&agent_name, &title]))
         }
-        .action(tr("Open chat"), claude::ShowSession(session.entity_id()))
+        .action(tr("Open chat"), agents::ShowSession(session.entity_id()))
         .group(NotificationGroup::Claude);
         self.notify(notification, cx);
         ControlFlow::Continue(())
@@ -660,14 +665,14 @@ impl Workspace {
         if stderr.len() > 1 {
             notification = notification.action(
                 tr("Details"),
-                claude::ShowExitDetails {
+                agents::ShowExitDetails {
                     title,
                     output: stderr.join("\n"),
                 },
             );
         }
         notification =
-            notification.action(tr("Open chat"), claude::ShowSession(session.entity_id()));
+            notification.action(tr("Open chat"), agents::ShowSession(session.entity_id()));
         self.notify(notification, cx);
         ControlFlow::Continue(())
     }
@@ -682,7 +687,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let output = crate::claude_tools::call(self, tool, input, window, cx);
+        let output = crate::agents::tools::call(self, tool, input, window, cx);
         let session = session.downgrade();
         let request = request.to_owned();
         cx.spawn(async move |_, cx| {
@@ -702,7 +707,7 @@ impl Workspace {
         path: &Path,
         cx: &mut Context<Self>,
     ) {
-        let problems = crate::claude_tools::after_edit(self, path, cx);
+        let problems = crate::agents::tools::after_edit(self, path, cx);
         let session = session.downgrade();
         let request = request.to_owned();
         cx.spawn(async move |_, cx| {
@@ -719,7 +724,7 @@ impl Workspace {
     /// The chat of a session of the window, subscribed to.
     pub(super) fn new_claude_chat(
         &mut self,
-        session: &Entity<crate::claude_session::ClaudeSession>,
+        session: &Entity<crate::agents::session::ClaudeSession>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<ClaudeChat> {
@@ -734,7 +739,7 @@ impl Workspace {
     /// coming into sight (it starts its process once it is shown).
     fn restore_claude_chat(
         &mut self,
-        session: &Entity<crate::claude_session::ClaudeSession>,
+        session: &Entity<crate::agents::session::ClaudeSession>,
         active: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -764,7 +769,7 @@ impl Workspace {
     /// start (Settings → Claude Code → "Reopen sessions with the project"); written only when they
     /// changed. The console keeps the rest of "Now" itself.
     pub(super) fn save_claude_sessions(&mut self, cx: &mut Context<Self>) {
-        use crate::claude_history::{OpenSessions, SessionPlace};
+        use crate::agents::history::{OpenSessions, SessionPlace};
         let Some(root) = self.claude.read(cx).root().map(Path::to_path_buf) else {
             return;
         };
@@ -818,13 +823,13 @@ impl Workspace {
         match event {
             ClaudeChatEvent::OpenProposal(request) => {
                 let session = chat.read(cx).session().clone();
-                crate::claude_diff::open(self, session, request.clone(), true, window, cx);
+                crate::agents::diff::open(self, session, request.clone(), true, window, cx);
             }
             ClaudeChatEvent::OpenLocation(location) => {
                 self.open_location(location.clone(), true, window, cx)
             }
             ClaudeChatEvent::PreviewImages { pictures, index } => {
-                crate::image_popup::open(self, pictures.clone(), *index, window, cx)
+                crate::media::image_popup::open(self, pictures.clone(), *index, window, cx)
             }
             ClaudeChatEvent::OpenImage(source) => self.open_image(source.clone(), true, window, cx),
             ClaudeChatEvent::OpenCompare { path, left, right } => {
@@ -834,7 +839,7 @@ impl Workspace {
             ClaudeChatEvent::Notify(notification) => self.notify(
                 notification
                     .clone()
-                    .group(crate::notification_center::NotificationGroup::Claude),
+                    .group(crate::base::notification_center::NotificationGroup::Claude),
                 cx,
             ),
             ClaudeChatEvent::SwitchAgent(agent_id) => {

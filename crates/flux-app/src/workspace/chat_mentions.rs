@@ -1,8 +1,8 @@
 use gpui::{App, Context, Entity, WeakEntity, Window};
 
 use super::Workspace;
-use crate::claude;
-use crate::claude_composer::EditorContext;
+use crate::agents;
+use crate::agents::composer::EditorContext;
 use crate::editor::Editor;
 
 impl Workspace {
@@ -53,7 +53,7 @@ impl Workspace {
         if let Some(editor) = self.active_editor() {
             self.claude_last_editor = Some(editor.downgrade());
         }
-        let context = crate::settings::claude(cx)
+        let context = crate::base::settings::claude(cx)
             .share_selection
             .then(|| self.claude_editor_context(cx))
             .flatten();
@@ -74,7 +74,7 @@ impl Workspace {
         let Some(context) = self.editor_context_of(&editor, cx) else {
             return;
         };
-        let mention = format!("{} ", claude::mention(&context.path, context.lines));
+        let mention = format!("{} ", agents::mention(&context.path, context.lines));
         self.insert_into_chat(mention, window, cx);
     }
 
@@ -138,7 +138,7 @@ impl Workspace {
         let Some(context) = self.editor_context_of(&editor, cx) else {
             return;
         };
-        let mention = format!("{} ", claude::mention(&context.path, context.lines));
+        let mention = format!("{} ", agents::mention(&context.path, context.lines));
         self.claude_pending_mention = Some(mention);
         self.new_agent_session(agent_id, window, cx);
     }
@@ -150,7 +150,7 @@ impl Workspace {
         input: flux_agent::UserInput,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Entity<crate::claude_session::ClaudeSession>> {
+    ) -> Option<Entity<crate::agents::session::ClaudeSession>> {
         let session = self.claude.update(cx, |store, cx| store.new_session(cx));
         match &session {
             Some(session) => session.update(cx, |session, cx| session.send(input, cx)),

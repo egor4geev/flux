@@ -9,21 +9,21 @@ use super::{
     TAB_HEIGHT, TabItem, Workspace, close_button, document_name, insertion_index, label,
     moved_index, tab_details, tab_face, tab_shell, terminal_details,
 };
-use crate::claude_chat::DraggedClaudeChat;
-use crate::diff_view::DiffView;
+use crate::agents::chat::DraggedClaudeChat;
+use crate::base::icons::{IconName, file_icon, icon};
+use crate::base::motion::TransitionExt;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui::{self, GAP, RADIUS_MD};
 use crate::editor::Editor;
-use crate::git_log::GitLogView;
-use crate::git_window::DraggedLogTab;
+use crate::editor::diff_view::DiffView;
+use crate::editor::merge_view::MergeView;
+use crate::git::log::GitLogView;
+use crate::git::window::DraggedLogTab;
 use crate::i18n::tr;
-use crate::icons::{IconName, file_icon, icon};
-use crate::image_view::{self, ImageView};
-use crate::merge_view::MergeView;
-use crate::motion::TransitionExt;
-use crate::plugin_view::PluginView;
+use crate::media::image_view::{self, ImageView};
 use crate::plugins::ToolKey;
-use crate::terminal_group::{DraggedTerminal, TerminalGroup};
-use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, GAP, RADIUS_MD};
+use crate::plugins::view::PluginView;
+use crate::terminal::group::{DraggedTerminal, TerminalGroup};
 
 /// The tab strip inside the editor island, and the tabs themselves.
 pub(super) const TAB_BAR_HEIGHT: f32 = 40.;
@@ -83,7 +83,7 @@ impl Workspace {
             .zip(&ids)
             .enumerate()
             .map(|(index, (tab, id))| {
-                let room = crate::tab_strip::Room::at(index, count, drop);
+                let room = crate::base::tab_strip::Room::at(index, count, drop);
                 self.tab_strip.tab(*id, room, tab)
             })
             .collect();
@@ -134,8 +134,8 @@ impl Workspace {
             // corners; a Flat panel has no corners to keep away from (part 10.4).
             .child({
                 let inset = match ui::style(cx) {
-                    crate::settings::UiStyle::Islands => GAP,
-                    crate::settings::UiStyle::Flat => 0.,
+                    crate::base::settings::UiStyle::Islands => GAP,
+                    crate::base::settings::UiStyle::Flat => 0.,
                 };
                 div()
                     .absolute()
@@ -239,7 +239,7 @@ impl Workspace {
                 label(&title).with_transition(
                     if active { "label-active" } else { "label" },
                     status_color.unwrap_or(plain),
-                    crate::motion::FADE,
+                    crate::base::motion::FADE,
                     move |label, color| match color == plain {
                         true => label,
                         false => label.text_color(color),
@@ -313,7 +313,7 @@ impl Workspace {
         let ui = Theme::ui(cx);
         let active = index == self.active;
         let title = view.read(cx).title();
-        let is_log = *view.read(cx).scope() == crate::git_log::LogScope::All;
+        let is_log = *view.read(cx).scope() == crate::git::log::LogScope::All;
         let (activate, close) = (view.clone(), view.clone());
         let dragged = DraggedLogTab {
             view: view.clone(),
@@ -621,6 +621,6 @@ impl Render for DraggedEditorTab {
             .text_color(ui.foreground)
             .child(file.render().size(px(14.)))
             .child(self.name.clone());
-        crate::motion::Appear::pop((0.5, 0.5)).apply("dragged-tab", preview)
+        crate::base::motion::Appear::pop((0.5, 0.5)).apply("dragged-tab", preview)
     }
 }

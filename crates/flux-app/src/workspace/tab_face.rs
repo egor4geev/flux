@@ -6,10 +6,10 @@ use gpui::{
 };
 
 use super::{TabItem, Workspace, document_name, tilde};
+use crate::base::icons::{FileIcon, IconName, file_icon, icon};
+use crate::base::theme::{Theme, UiColors};
+use crate::base::ui::{self, RADIUS_MD};
 use crate::i18n::tr;
-use crate::icons::{FileIcon, IconName, file_icon, icon};
-use crate::theme::{Theme, UiColors};
-use crate::ui::{self, RADIUS_MD};
 
 pub(super) const TAB_HEIGHT: f32 = 30.;
 
@@ -75,13 +75,13 @@ pub(super) fn shorten(text: &str, max_chars: usize) -> String {
     short
 }
 
-/// What the left of the status bar says, fading in whenever it changes (`crate::motion::FADE`):
+/// What the left of the status bar says, fading in whenever it changes (`crate::base::motion::FADE`):
 /// keyed by `text`.
 pub(super) fn status_text(text: &str, element: gpui::Div) -> AnyElement {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     text.hash(&mut hasher);
-    crate::motion::Appear::fade().apply(("status-text", hasher.finish()), element)
+    crate::base::motion::Appear::fade().apply(("status-text", hasher.finish()), element)
 }
 
 /// The icon of a closed tab's ghost.
@@ -92,7 +92,7 @@ pub(super) enum FaceIcon {
     Blank,
 }
 
-/// How a tab looks as a ghost when it closes (`crate::tab_strip::Face`): its icon and labels, in
+/// How a tab looks as a ghost when it closes (`crate::base::tab_strip::Face`): its icon and labels, in
 /// the place of the tab's own, without the item (a closed document's editor is released at once).
 pub(super) fn tab_face(
     item: &TabItem,
@@ -100,7 +100,7 @@ pub(super) fn tab_face(
     detail: &Option<String>,
     ui: UiColors,
     cx: &App,
-) -> crate::tab_strip::Face {
+) -> crate::base::tab_strip::Face {
     let (glyph, title, kind) = match item {
         TabItem::Editor(editor) => {
             let document = &editor.read(cx).document;
@@ -135,7 +135,7 @@ pub(super) fn tab_face(
             let session = chat.read(cx).session().read(cx);
             let desc = session.descriptor();
             let color = if active {
-                crate::icons::agent_brand_color(desc, ui)
+                crate::base::icons::agent_brand_color(desc, ui)
             } else {
                 ui.dim
             };
@@ -147,7 +147,7 @@ pub(super) fn tab_face(
             };
             let kind = is_draft.then(|| desc.name.clone());
             (
-                FaceIcon::Glyph(crate::icons::agent_icon_name(&desc.icon), color),
+                FaceIcon::Glyph(crate::base::icons::agent_icon_name(&desc.icon), color),
                 title,
                 kind,
             )
@@ -168,7 +168,7 @@ pub(super) fn tab_face(
                 .when(!active && *name == IconName::Gemini, |slot| {
                     slot.opacity(0.65)
                 })
-                .child(crate::icons::glyph(*name, *color, 14.))
+                .child(crate::base::icons::glyph(*name, *color, 14.))
                 .into_any_element(),
             FaceIcon::Blank => div().flex_none().size(px(14.)).into_any_element(),
         };
@@ -221,7 +221,7 @@ pub(super) fn tab_shell(id: EntityId, active: bool, ui: UiColors) -> gpui::State
 
 /// Right edge of a tab: a dot in `dot`'s color (unsaved changes, a terminal's bell), "×" on hover
 /// (always on an active tab without a dot). The dot pops in and shrinks away; under the pointer, it
-/// and the "×" crossfade (`crate::motion`).
+/// and the "×" crossfade (`crate::base::motion`).
 pub(super) fn close_button(
     item: TabItem,
     active: bool,
@@ -261,8 +261,8 @@ pub(super) fn close_button(
         .relative()
         .flex_none()
         .size(px(18.))
-        .child(crate::tab_strip::dot(dot.is_some(), dot_color, "tab"))
-        .child(crate::tab_strip::close_reveal(close, !hidden, "tab"))
+        .child(crate::base::tab_strip::dot(dot.is_some(), dot_color, "tab"))
+        .child(crate::base::tab_strip::close_reveal(close, !hidden, "tab"))
 }
 
 /// The insertion point for a tab dropped at `x`: the number of tabs whose middle is to its left.

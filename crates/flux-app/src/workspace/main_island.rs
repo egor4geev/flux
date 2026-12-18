@@ -3,10 +3,10 @@ use std::time::Instant;
 use gpui::{AnyElement, AnyView, Context, Div, StyleRefinement, Window, div, prelude::*};
 
 use super::{IslandLook, TabItem, Workspace};
-use crate::git_window::DraggedLogTab;
-use crate::start_screen::{self, StartScreen};
-use crate::terminal_group::DraggedTerminal;
-use crate::{git_window, terminal_panel, ui};
+use crate::frame::start_screen::{self, StartScreen};
+use crate::git::window::DraggedLogTab;
+use crate::terminal::group::DraggedTerminal;
+use crate::{base::ui, git::window as git_window, terminal::panel};
 
 impl Workspace {
     pub(super) fn render_start(
@@ -92,12 +92,12 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Div {
         // The first tab in place of the start screen: the editor area fades in.
-        if std::mem::take(&mut self.start_drawn) && crate::motion::enabled() {
+        if std::mem::take(&mut self.start_drawn) && crate::base::motion::enabled() {
             self.fade_in = Some(Instant::now());
         }
         let fade = self
             .fade_in
-            .map(|since| crate::motion::animate(since, crate::motion::FADE, window))
+            .map(|since| crate::base::motion::animate(since, crate::base::motion::FADE, window))
             .filter(|fade| *fade < 1.);
         if fade.is_none() {
             self.fade_in = None;
@@ -109,7 +109,7 @@ impl Workspace {
         let suggestion = item
             .editor()
             .cloned()
-            .and_then(|editor| crate::plugin_suggestions::banner(self, &editor, window, cx));
+            .and_then(|editor| crate::plugins::suggestions::banner(self, &editor, window, cx));
         let svg_bar = item.editor().and_then(|editor| self.svg_bar(editor, cx));
         let area = div()
             .flex_1()
@@ -125,7 +125,7 @@ impl Workspace {
                 item.editor().is_some() && self.find_bar.read(cx).is_shown(),
                 |main| match self.find_bar.read(cx).is_open() {
                     true => main.child(self.find_bar.clone()),
-                    false => main.child(crate::motion::inert(self.find_bar.clone())),
+                    false => main.child(crate::base::motion::inert(self.find_bar.clone())),
                 },
             )
             .child(body(
@@ -147,11 +147,9 @@ impl Workspace {
                         ))
                     })
                     .when(item.terminal().is_some(), |area| {
-                        area.on_action(cx.listener(
-                            |this, _: &terminal_panel::MoveToPanel, window, cx| {
-                                this.move_to_panel(window, cx)
-                            },
-                        ))
+                        area.on_action(cx.listener(|this, _: &panel::MoveToPanel, window, cx| {
+                            this.move_to_panel(window, cx)
+                        }))
                     })
                     .child(content)
                     .into_any_element(),

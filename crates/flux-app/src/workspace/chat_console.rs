@@ -3,10 +3,10 @@ use std::path::Path;
 use gpui::{Context, Entity, Window};
 
 use super::Workspace;
-use crate::claude::{self, ClaudeStore};
-use crate::claude_chat::ClaudeChat;
-use crate::claude_console::{ClaudeConsole, ClaudeConsoleEvent, SessionRef};
-use crate::dialog::Dialog;
+use crate::agents::chat::ClaudeChat;
+use crate::agents::console::{ClaudeConsole, ClaudeConsoleEvent, SessionRef};
+use crate::agents::{self, ClaudeStore};
+use crate::base::dialog::Dialog;
 use crate::i18n::{tr, trf};
 
 impl Workspace {
@@ -60,16 +60,16 @@ impl Workspace {
                         .agent_state(agent_id)
                         .is_some_and(|state| state.cli.executable().is_some());
                     if let Some(factory) =
-                        crate::agent_registry::factory(agent_id, cx).filter(|_| found)
+                        crate::base::agent_registry::factory(agent_id, cx).filter(|_| found)
                     {
                         let cwd = store.root().map(Path::to_path_buf).unwrap_or_default();
-                        let settings = crate::agent_registry::agent_settings(agent_id, cx);
+                        let settings = crate::base::agent_registry::agent_settings(agent_id, cx);
                         if let Some(cmd) =
                             factory.terminal_resume_command(&settings, &cwd, Some(&saved.id))
                         {
                             self.claude_in_terminal(
                                 factory,
-                                claude::format_terminal_command(&cmd),
+                                agents::format_terminal_command(&cmd),
                                 window,
                                 cx,
                             );
@@ -99,7 +99,7 @@ impl Workspace {
     /// console's Review and Rollback act on it as the "Done" card does.
     fn last_turn_of(
         &mut self,
-        session: &Entity<crate::claude_session::ClaudeSession>,
+        session: &Entity<crate::agents::session::ClaudeSession>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<(Entity<ClaudeChat>, flux_agent::EntryId)> {
@@ -203,7 +203,7 @@ impl Workspace {
 
     fn end_from_console(
         &mut self,
-        session: &Entity<crate::claude_session::ClaudeSession>,
+        session: &Entity<crate::agents::session::ClaudeSession>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -226,7 +226,7 @@ impl Workspace {
 
     fn unload_and_archive(
         &mut self,
-        session: &Entity<crate::claude_session::ClaudeSession>,
+        session: &Entity<crate::agents::session::ClaudeSession>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

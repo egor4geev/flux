@@ -3,15 +3,15 @@ use std::path::{Path, PathBuf};
 use gpui::{App, Context, Entity, SharedString, Subscription, Window, prelude::*};
 
 use super::{Location, TabItem, Workspace, contains_focus};
-use crate::git_log::GitLogView;
-use crate::git_window::{GitWindow, GitWindowEvent};
+use crate::base::notification_center::NotificationGroup;
+use crate::base::notifications::Notification;
+use crate::frame::launchpad::Tool;
+use crate::git::log::GitLogView;
+use crate::git::window::{GitWindow, GitWindowEvent};
 use crate::i18n::{tr, trf};
-use crate::launchpad::Tool;
-use crate::notification_center::NotificationGroup;
-use crate::notifications::Notification;
-use crate::terminal_group::{TerminalGroup, TerminalGroupEvent};
-use crate::terminal_panel::{TerminalPanel, TerminalPanelEvent};
-use crate::terminal_view::TerminalLink;
+use crate::terminal::group::{TerminalGroup, TerminalGroupEvent};
+use crate::terminal::panel::{TerminalPanel, TerminalPanelEvent};
+use crate::terminal::view::TerminalLink;
 
 /// The Git window and the subscriptions to it.
 pub(super) struct GitWindowHandle {
@@ -91,7 +91,7 @@ impl Workspace {
             .tabs
             .iter()
             .filter_map(|tab| tab.item.log())
-            .find(|view| *view.read(cx).scope() == crate::git_log::LogScope::All)
+            .find(|view| *view.read(cx).scope() == crate::git::log::LogScope::All)
         {
             return Some(view.clone());
         }
@@ -178,7 +178,7 @@ impl Workspace {
         self.reveal_log(&view, window, cx);
         view.update(cx, |view, cx| {
             if view.repo() != repo {
-                window.dispatch_action(Box::new(crate::git_log::SetRepo { repo }), cx);
+                window.dispatch_action(Box::new(crate::git::log::SetRepo { repo }), cx);
             }
             view.show_commit(oid, window, cx)
         });
@@ -561,7 +561,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let root = self.root.clone();
-        match crate::terminal_group::TerminalGroup::spawn(Some(dir), root, window, cx) {
+        match crate::terminal::group::TerminalGroup::spawn(Some(dir), root, window, cx) {
             Ok(group) => {
                 self.terminal_open = true;
                 self.git_open = false;

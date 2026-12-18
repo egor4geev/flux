@@ -8,11 +8,12 @@ use gpui::{Context, Div, prelude::*};
 use super::{
     ActivateTab, LastTab, NewFile, NextTab, OpenProject, PrevTab, ShowMainMenu, Workspace,
 };
-use crate::image_view::{self, ImageSource};
-use crate::keymap::KeyOs;
+use crate::base::keymap::KeyOs;
+use crate::media::image_view::{self, ImageSource};
 use crate::{
-    command_palette, editor, file_finder, file_tree, find_bar, git_window, go_to_line,
-    notifications_panel, plugins, project_search, terminal_panel, title_bar,
+    base::find_bar, editor, editor::go_to_line, frame::notifications_panel, frame::title_bar,
+    git::window as git_window, plugins, project::file_tree, search::command_palette,
+    search::file_finder, search::project_search, terminal::panel,
 };
 
 impl Workspace {
@@ -44,38 +45,38 @@ impl Workspace {
                 )
             })
             // Language server navigation and refactoring.
-            .map(|root| crate::navigation::actions(root, cx))
-            .on_action(
-                cx.listener(|this, _: &crate::settings_view::Toggle, window, cx| {
-                    crate::settings_view::toggle(this, window, cx)
-                }),
-            )
-            .map(|root| crate::lsp::workspace_actions(root, cx))
-            .map(|root| crate::code_actions::workspace_actions(root, cx))
+            .map(|root| crate::editor::navigation::actions(root, cx))
+            .on_action(cx.listener(
+                |this, _: &crate::frame::settings_view::Toggle, window, cx| {
+                    crate::frame::settings_view::toggle(this, window, cx)
+                },
+            ))
+            .map(|root| crate::editor::lsp::workspace_actions(root, cx))
+            .map(|root| crate::editor::code_actions::workspace_actions(root, cx))
             .map(|root| crate::git::workspace_actions(root, cx))
-            .map(|root| crate::vcs_menu::workspace_actions(root, cx))
-            .map(|root| crate::branches_popup::workspace_actions(root, cx))
-            .map(|root| crate::project_popup::workspace_actions(root, cx))
-            .map(|root| crate::branch_dialogs::workspace_actions(root, cx))
-            .map(|root| crate::git_sync::workspace_actions(root, cx))
-            .map(|root| crate::compare_dialog::workspace_actions(root, cx))
-            .map(|root| crate::stash_panel::workspace_actions(root, cx))
-            .map(|root| crate::conflicts_dialog::workspace_actions(root, cx))
-            .map(|root| crate::log_actions::workspace_actions(root, cx))
-            .map(|root| crate::rebase_dialog::workspace_actions(root, cx))
-            .map(|root| crate::blame::workspace_actions(root, cx))
+            .map(|root| crate::git::vcs_menu::workspace_actions(root, cx))
+            .map(|root| crate::git::branches_popup::workspace_actions(root, cx))
+            .map(|root| crate::project::popup::workspace_actions(root, cx))
+            .map(|root| crate::git::branch_dialogs::workspace_actions(root, cx))
+            .map(|root| crate::git::sync::workspace_actions(root, cx))
+            .map(|root| crate::git::compare_dialog::workspace_actions(root, cx))
+            .map(|root| crate::git::stash_panel::workspace_actions(root, cx))
+            .map(|root| crate::git::conflicts_dialog::workspace_actions(root, cx))
+            .map(|root| crate::git::log_actions::workspace_actions(root, cx))
+            .map(|root| crate::git::rebase_dialog::workspace_actions(root, cx))
+            .map(|root| crate::editor::blame::workspace_actions(root, cx))
             .map(|root| crate::plugins::workspace_actions(root, cx))
-            .map(|root| crate::quick_switch::workspace_actions(root, cx))
-            .map(|root| crate::editor_menu::workspace_actions(root, cx))
-            .map(|root| crate::task_contexts::workspace_actions(root, cx))
+            .map(|root| crate::search::quick_switch::workspace_actions(root, cx))
+            .map(|root| crate::frame::editor_menu::workspace_actions(root, cx))
+            .map(|root| crate::project::task_contexts::workspace_actions(root, cx))
             .map(|root| Self::claude_actions(root, claude_chat, cx))
             .on_action(
-                cx.listener(|this, _: &crate::flows_view::Toggle, window, cx| {
+                cx.listener(|this, _: &crate::flows::view::Toggle, window, cx| {
                     this.toggle_flows(window, cx)
                 }),
             )
             .on_action(
-                cx.listener(|this, _: &crate::flows_view::Open, window, cx| {
+                cx.listener(|this, _: &crate::flows::view::Open, window, cx| {
                     this.open_flows(window, cx)
                 }),
             )
@@ -173,28 +174,24 @@ impl Workspace {
             this.hide_git_window(window, cx)
         }))
         .on_action(
-            cx.listener(|this, _: &terminal_panel::TogglePanel, window, cx| {
+            cx.listener(|this, _: &panel::TogglePanel, window, cx| {
                 this.toggle_terminal(window, cx)
             }),
         )
-        .on_action(
-            cx.listener(|this, _: &crate::launchpad::ToggleTerminal, window, cx| {
+        .on_action(cx.listener(
+            |this, _: &crate::frame::launchpad::ToggleTerminal, window, cx| {
                 this.toggle_launchpad_terminal(window, cx)
-            }),
-        )
+            },
+        ))
         .on_action(
-            cx.listener(|this, _: &terminal_panel::NewTerminal, window, cx| {
-                this.new_terminal(window, cx)
-            }),
+            cx.listener(|this, _: &panel::NewTerminal, window, cx| this.new_terminal(window, cx)),
         )
         // ⇧Esc hides the panel only from one of its terminals.
-        .on_action(
-            cx.listener(|this, _: &terminal_panel::HidePanel, window, cx| {
-                if this.terminal_panel.read(cx).contains_focus(window, cx) {
-                    this.hide_terminal(window, cx)
-                }
-            }),
-        )
+        .on_action(cx.listener(|this, _: &panel::HidePanel, window, cx| {
+            if this.terminal_panel.read(cx).contains_focus(window, cx) {
+                this.hide_terminal(window, cx)
+            }
+        }))
         .on_action(
             cx.listener(|this, _: &notifications_panel::Toggle, window, cx| {
                 this.toggle_notifications(window, cx)
@@ -217,11 +214,11 @@ impl Workspace {
         .on_action(cx.listener(|this, _: &file_tree::ToggleFocus, window, cx| {
             this.toggle_tree_focus(window, cx)
         }))
-        .on_action(
-            cx.listener(|this, _: &crate::launchpad::ToggleCommit, window, cx| {
+        .on_action(cx.listener(
+            |this, _: &crate::frame::launchpad::ToggleCommit, window, cx| {
                 this.toggle_launchpad_commit(window, cx)
-            }),
-        )
+            },
+        ))
         .on_action(cx.listener(|this, _: &project_search::Toggle, window, cx| {
             // Project search and other overlay windows are never open at the same time; behind
             // a dialog, it doesn't open.
@@ -270,9 +267,9 @@ impl Workspace {
         ));
         #[cfg(feature = "scenario")]
         let root = root.on_action(cx.listener(
-            |this, _: &crate::image_popup::scenario::PreviewScenarioImages, window, cx| {
-                if let Some((pictures, index)) = crate::image_popup::scenario::pictures() {
-                    crate::image_popup::open(this, pictures, index, window, cx)
+            |this, _: &crate::media::image_popup::scenario::PreviewScenarioImages, window, cx| {
+                if let Some((pictures, index)) = crate::media::image_popup::scenario::pictures() {
+                    crate::media::image_popup::open(this, pictures, index, window, cx)
                 }
             },
         ));

@@ -7,12 +7,12 @@ use super::{
     Location, Open, Tab, TabItem, Workspace, canonical, file_name, is_modified, owned_editor,
     read_document, restore_focus,
 };
+use crate::base::notification_center::NotificationGroup;
+use crate::base::notifications::Notification;
+use crate::base::theme::Theme;
 use crate::editor::Editor;
 use crate::i18n::{tr, trf};
-use crate::image_view::{self, ImageSource, ImageView, ImageViewEvent};
-use crate::notification_center::NotificationGroup;
-use crate::notifications::Notification;
-use crate::theme::Theme;
+use crate::media::image_view::{self, ImageSource, ImageView, ImageViewEvent};
 
 /// Where the paths came from: this determines where errors are reported.
 #[derive(Clone, Copy)]

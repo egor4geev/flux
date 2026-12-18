@@ -4,13 +4,13 @@ use gpui::{
 };
 
 use super::{TabItem, Workspace, close_button, label, tab_shell};
-use crate::claude::{self, ClaudeStore};
-use crate::claude_chat::{ClaudeChat, DraggedClaudeChat};
+use crate::agents::chat::{ClaudeChat, DraggedClaudeChat};
+use crate::agents::{self, ClaudeStore};
+use crate::base::motion::TransitionExt;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::base::ui;
+use crate::base::ui::RADIUS_SM;
 use crate::i18n::{tr, trf};
-use crate::motion::TransitionExt;
-use crate::theme::{self, Theme, UiColors};
-use crate::ui;
-use crate::ui::RADIUS_SM;
 
 impl Workspace {
     // --- Moving chats ---
@@ -92,13 +92,13 @@ impl Workspace {
     /// The Rename dialog for a session (the chat's, the console's F2).
     pub(super) fn rename_session(
         &mut self,
-        session: Entity<crate::claude_session::ClaudeSession>,
+        session: Entity<crate::agents::session::ClaudeSession>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let old = session.read(cx).title().to_string();
         self.toggle_dialog(window, cx, move |window, cx| {
-            crate::input_dialog::InputDialog::new(
+            crate::base::input_dialog::InputDialog::new(
                 tr("Rename Session"),
                 tr("Session name"),
                 window,
@@ -135,7 +135,7 @@ impl Workspace {
     /// A session goes on in the terminal CLI; its process here stops.
     pub(super) fn session_in_terminal(
         &mut self,
-        session: Entity<crate::claude_session::ClaudeSession>,
+        session: Entity<crate::agents::session::ClaudeSession>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -156,7 +156,7 @@ impl Workspace {
         if !found {
             return;
         }
-        let settings = crate::agent_registry::agent_settings(agent_id, cx);
+        let settings = crate::base::agent_registry::agent_settings(agent_id, cx);
         let Some(cmd) = factory.terminal_resume_command(&settings, &cwd, id.as_deref()) else {
             return;
         };
@@ -165,7 +165,7 @@ impl Workspace {
             cx.notify();
         });
         self.claude.update(cx, |_, cx| cx.notify());
-        let command = claude::format_terminal_command(&cmd);
+        let command = agents::format_terminal_command(&cmd);
         self.claude_in_terminal(factory, command, window, cx);
     }
 
@@ -176,16 +176,17 @@ impl Workspace {
             return self.claude.update(cx, |store, cx| store.check(cx));
         }
         let factory = self.claude.read(cx).factory().clone();
-        let settings = crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
+        let settings =
+            crate::base::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
         let Some(cmd) = factory.login_command(&settings) else {
             return self.claude.update(cx, |store, cx| store.check(cx));
         };
         let agent_name = factory.descriptor().name.clone();
-        let command = claude::format_terminal_command(&cmd);
+        let command = agents::format_terminal_command(&cmd);
         let this = cx.weak_entity();
         let handle = window.window_handle();
         // Part «Флаг страны»: signing in talks to the agent's backend too.
-        crate::region_guard::when_allowed_for(
+        crate::base::region_guard::when_allowed_for(
             factory.descriptor().id.as_str(),
             cx,
             move |outcome, cx| {
@@ -197,7 +198,7 @@ impl Workspace {
                                 this.claude.update(cx, |store, cx| store.watch_sign_in(cx));
                             }
                             Err(refusal) => this.notify(
-                                crate::region_guard::notification_for(&agent_name, &refusal),
+                                crate::base::region_guard::notification_for(&agent_name, &refusal),
                                 cx,
                             ),
                         })
@@ -219,7 +220,7 @@ impl Workspace {
         let agent_name = factory.descriptor().name.clone();
         let this = cx.weak_entity();
         let handle = window.window_handle();
-        crate::region_guard::when_allowed_for(
+        crate::base::region_guard::when_allowed_for(
             factory.descriptor().id.as_str(),
             cx,
             move |outcome, cx| {
@@ -228,7 +229,7 @@ impl Workspace {
                         this.update(cx, |this, cx| match outcome {
                             Ok(()) => this.type_in_terminal(command, true, window, cx),
                             Err(refusal) => this.notify(
-                                crate::region_guard::notification_for(&agent_name, &refusal),
+                                crate::base::region_guard::notification_for(&agent_name, &refusal),
                                 cx,
                             ),
                         })
@@ -275,10 +276,10 @@ impl Workspace {
         } else {
             session.title()
         };
-        let glance = crate::claude_status::glance(session.model());
+        let glance = crate::agents::status::glance(session.model());
         let finished = self.claude.read(cx).finished_at(session_entity.entity_id());
-        let status_tooltip = crate::claude_status::tooltip(session_entity.clone(), finished, true);
-        let tab_tooltip = crate::claude_status::tooltip(session_entity.clone(), finished, false);
+        let status_tooltip = crate::agents::status::tooltip(session_entity.clone(), finished, true);
+        let tab_tooltip = crate::agents::status::tooltip(session_entity.clone(), finished, false);
         let close = close_button(TabItem::Claude(chat.clone()), active, None, cx);
         let dragged = DraggedClaudeChat {
             chat: chat.clone(),
@@ -286,7 +287,7 @@ impl Workspace {
         };
         let (activate, middle_close) = (chat.clone(), chat.clone());
         let draft_badge = is_draft.then(|| {
-            let brand = crate::icons::agent_brand_color(&desc, ui);
+            let brand = crate::base::icons::agent_brand_color(&desc, ui);
             let tint = if matches!(desc.icon, flux_agent::AgentIcon::ChatGpt) {
                 0.10
             } else {
@@ -309,7 +310,7 @@ impl Workspace {
             div()
                 .id(("tab-claude-status", chat.entity_id()))
                 .flex_none()
-                .child(crate::claude_status::glyph(
+                .child(crate::agents::status::glyph(
                     &glance,
                     false,
                     ("tab-claude-dot", chat.entity_id()),
@@ -350,7 +351,7 @@ impl Workspace {
             // A double click renames the session (as "Rename…" in its menu).
             .on_click(|event: &ClickEvent, window, cx| {
                 if event.click_count() == 2 {
-                    window.dispatch_action(Box::new(claude::RenameSession), cx)
+                    window.dispatch_action(Box::new(agents::RenameSession), cx)
                 }
             })
             .on_mouse_up(
@@ -361,12 +362,12 @@ impl Workspace {
             )
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
             .child(if active {
-                crate::icons::agent_brand_icon(&desc, 14., ui)
+                crate::base::icons::agent_brand_icon(&desc, 14., ui)
             } else {
                 div()
                     .flex_none()
                     .opacity(0.7)
-                    .child(crate::icons::agent_brand_icon(&desc, 14., ui))
+                    .child(crate::base::icons::agent_brand_icon(&desc, 14., ui))
                     .into_any_element()
             })
             .child(label(&title))
@@ -381,7 +382,7 @@ impl Workspace {
         &self,
         cx: &Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
-        if !claude::enabled(cx) {
+        if !agents::enabled(cx) {
             return None;
         }
         let ui = Theme::ui(cx);
@@ -412,13 +413,13 @@ impl Workspace {
             .as_ref()
             .map(|s| s.read(cx).descriptor().clone())
             .unwrap_or_else(|| {
-                crate::agent_registry::default_factory(cx)
+                crate::base::agent_registry::default_factory(cx)
                     .descriptor()
                     .clone()
             });
         let agent_id = desc.id.as_str().to_string();
-        let show_limits = agent_id != "claude" || crate::settings::claude(cx).show_limits;
-        let limits = claude::limits_for(&agent_id, cx)
+        let show_limits = agent_id != "claude" || crate::base::settings::claude(cx).show_limits;
+        let limits = agents::limits_for(&agent_id, cx)
             .filter(|_| show_limits)
             .cloned();
         let (state_label, context_pct) =
@@ -466,10 +467,10 @@ impl Workspace {
                     .hover(move |style| style.bg(ui.hover))
                     .tooltip(ui::tooltip(tooltip, None))
                     .on_click(move |_, window, cx| match target {
-                        Some(id) => window.dispatch_action(Box::new(claude::ShowSession(id)), cx),
-                        None => window.dispatch_action(Box::new(claude::ToggleClaude), cx),
+                        Some(id) => window.dispatch_action(Box::new(agents::ShowSession(id)), cx),
+                        None => window.dispatch_action(Box::new(agents::ToggleClaude), cx),
                     })
-                    .child(crate::icons::agent_brand_icon(&desc, 13., ui))
+                    .child(crate::base::icons::agent_brand_icon(&desc, 13., ui))
                     .child(div().text_color(ui.foreground).child(desc.name))
                     .children(windows),
             ),
@@ -479,7 +480,7 @@ impl Workspace {
     /// What the status bar's agent item says of its session: the state ("Working…", "Waiting for
     /// you", "Done") and how full its context is; without a session, the state of all of them.
     fn claude_status_state(
-        focus_session: Option<&Entity<crate::claude_session::ClaudeSession>>,
+        focus_session: Option<&Entity<crate::agents::session::ClaudeSession>>,
         store: &ClaudeStore,
         cx: &App,
     ) -> (Option<&'static str>, Option<u32>) {
@@ -501,8 +502,8 @@ impl Workspace {
             (st, ctx)
         } else {
             let st = match store.activity(cx) {
-                claude::Activity::Working => Some(tr("Working…")),
-                claude::Activity::Waiting => Some(tr("Waiting for you")),
+                agents::Activity::Working => Some(tr("Working…")),
+                agents::Activity::Waiting => Some(tr("Waiting for you")),
                 _ => None,
             };
             (st, None)
@@ -517,10 +518,10 @@ impl Workspace {
         tooltip: &mut String,
     ) -> Vec<AnyElement> {
         let now = std::time::SystemTime::now();
-        let level_color = |utilization: f32| match claude::limit_level(utilization) {
-            claude::LimitLevel::Normal => ui.text_muted,
-            claude::LimitLevel::Warning => ui.warning,
-            claude::LimitLevel::Critical => ui.error,
+        let level_color = |utilization: f32| match agents::limit_level(utilization) {
+            agents::LimitLevel::Normal => ui.text_muted,
+            agents::LimitLevel::Warning => ui.warning,
+            agents::LimitLevel::Critical => ui.error,
         };
         let mut windows: Vec<AnyElement> = Vec::new();
         if let Some(limits) = limits {
@@ -536,11 +537,11 @@ impl Workspace {
                     "{0}: {1}%, resets {2}",
                     &[
                         &long,
-                        &claude::percent(window.utilization),
-                        &claude::resets_in(window.resets_at, now),
+                        &agents::percent(window.utilization),
+                        &agents::resets_in(window.resets_at, now),
                     ],
                 ));
-                let percent = format!("{}%", claude::percent(window.utilization));
+                let percent = format!("{}%", agents::percent(window.utilization));
                 windows.push(
                     div()
                         .id(short)
@@ -550,14 +551,14 @@ impl Workspace {
                         .child(div().text_color(ui.dim).child(format!("· {short}")))
                         .child(
                             div()
-                                .child(crate::motion::Appear::fade().apply(
+                                .child(crate::base::motion::Appear::fade().apply(
                                     SharedString::from(percent.clone()),
                                     div().child(percent),
                                 ))
                                 .with_transition(
                                     "color",
                                     level_color(window.utilization),
-                                    crate::motion::FADE,
+                                    crate::base::motion::FADE,
                                     |percent, color| percent.text_color(color),
                                 ),
                         )

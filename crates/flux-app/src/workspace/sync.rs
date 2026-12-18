@@ -5,11 +5,11 @@ use flux_fs::remap;
 use gpui::{Context, Entity, Focusable, Window, prelude::*};
 
 use super::{TabItem, Workspace, canonical, restore_focus};
+use crate::base::notification_center::NotificationGroup;
+use crate::base::notifications::Notification;
 use crate::editor::{self, Editor};
 use crate::i18n::{tr, trf};
-use crate::image_view::ImageView;
-use crate::notification_center::NotificationGroup;
-use crate::notifications::Notification;
+use crate::media::image_view::ImageView;
 
 impl Workspace {
     /// Files changed on disk (`None` — any may have: the window was activated, events were lost):

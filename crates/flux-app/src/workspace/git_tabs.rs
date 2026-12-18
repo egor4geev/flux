@@ -3,12 +3,12 @@ use std::path::PathBuf;
 use gpui::{Context, Entity, Focusable, Subscription, Window, prelude::*};
 
 use super::{TabItem, Workspace, canonical, is_modified, owned_editor, read_document};
-use crate::commit_panel::{CommitPanel, CommitPanelEvent};
-use crate::diff_view::{DiffSide, DiffView, DiffViewEvent};
 use crate::editor::Editor;
+use crate::editor::diff_view::{DiffSide, DiffView, DiffViewEvent};
+use crate::editor::merge_view::{MergeView, MergeViewEvent};
+use crate::frame::launchpad::Tool;
+use crate::git::commit_panel::{CommitPanel, CommitPanelEvent};
 use crate::i18n::tr;
-use crate::launchpad::Tool;
-use crate::merge_view::{MergeView, MergeViewEvent};
 
 /// The commit window and the subscription to its events; recreated with the git hub.
 pub(super) struct CommitPanelHandle {
@@ -132,7 +132,7 @@ impl Workspace {
         self.insert_tab(TabItem::Diff(view), subscriptions, None, window, cx);
     }
 
-    /// A diff made elsewhere (a Claude proposal, `crate::claude_diff`) in a tab next to the active
+    /// A diff made elsewhere (a Claude proposal, `crate::agents::diff`) in a tab next to the active
     /// one; it closes itself with [`DiffViewEvent::Close`].
     pub(crate) fn add_diff_view_tab(
         &mut self,
@@ -441,7 +441,7 @@ impl Workspace {
                 CommitPanelEvent::OpenDiff(path) => this.open_diff(path.clone(), window, cx),
                 CommitPanelEvent::OpenFile(path) => this.open_file(path.clone(), true, window, cx),
                 CommitPanelEvent::FocusEditor => this.focus_active(window, cx),
-                CommitPanelEvent::Push => crate::push_dialog::open(this, window, cx),
+                CommitPanelEvent::Push => crate::git::push_dialog::open(this, window, cx),
                 CommitPanelEvent::Removed(paths) => this.documents_removed(paths, window, cx),
                 // A file of a Claude changelist against its text before Claude (part 9.2).
                 CommitPanelEvent::OpenClaudeDiff {
