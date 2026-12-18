@@ -25,29 +25,37 @@
 //!
 //! Everything here blocks: call it from the background (gpui's `background_spawn`).
 
-pub mod blame;
-pub mod blob;
-pub mod branch;
-pub mod cli;
-pub mod commit;
-pub mod conflict;
-pub mod diff;
-pub mod history;
-pub mod ignore;
-pub mod log;
-pub mod merge3;
-pub mod ops;
-pub mod push;
-pub mod rebase;
-pub mod repo;
-pub mod rollback;
-pub mod stash;
-pub mod status;
-pub mod sync;
+/// Contracts for git requests, results and events.
+mod api;
+/// Text diffs and three-way merges without git.
+mod model {
+    pub mod diff;
+    pub mod merge3;
+}
+/// Git commands, repositories on disk and the working tree watcher.
+mod services {
+    pub mod blame;
+    pub mod blob;
+    pub mod branch;
+    pub mod cli;
+    pub mod commit;
+    pub mod conflict;
+    pub mod history;
+    pub mod ignore;
+    pub mod log;
+    pub mod ops;
+    pub mod push;
+    pub mod rebase;
+    pub mod repo;
+    pub mod rollback;
+    pub mod stash;
+    pub mod status;
+    pub mod sync;
+    pub mod watch;
+    pub mod worktree;
+}
 #[cfg(test)]
 mod testing;
-pub mod watch;
-pub mod worktree;
 
 pub use blame::{Blame, BlameCommit, blame};
 pub use blob::{BlobReader, is_binary};
@@ -68,6 +76,7 @@ pub use log::{
     file_history, is_pushed, line_history, log,
 };
 pub use merge3::{Chunk, ChunkKind, initial_result, merge3, resolve_simple};
+pub use model::{diff, merge3};
 pub use ops::{Blocked, Operation, Outcome, blocked_by, operation};
 pub use push::{
     CommitInfo, PushProgress, PushRequest, PushResult, Remote, commit_files, outgoing, remotes,
@@ -75,6 +84,10 @@ pub use push::{
 pub use rebase::{RebaseAction, RebaseEntry, interactive_rebase, rebase_plan, reword};
 pub use repo::{Repo, find_repos, repo_for};
 pub use rollback::{RollbackFile, rollback};
+pub use services::{
+    blame, blob, branch, cli, commit, conflict, history, ignore, log, ops, push, rebase, repo,
+    rollback, stash, status, sync, watch, worktree,
+};
 pub use stash::{Stash, StashRequest, stash_changes, stash_files, stashes};
 pub use status::{
     BranchState, ConflictKind, FileChange, FileStatus, RepoState, RepoStatus, StatusEntry,

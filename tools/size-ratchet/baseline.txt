@@ -417,8 +417,8 @@ fn	131	crates/flux-flow/tests/engine_e2e.rs	quota_router_respects_priority_reser
 fn	118	crates/flux-flow/tests/engine_e2e.rs	resumed_session_inherits_foreign_taint_and_dynamic_tool_read_taints_author_run
 fn	122	crates/flux-flow/tests/engine_e2e.rs	run_queued_now_skips_soft_limits_but_not_the_country_check
 fn	115	crates/flux-flow/tests/engine_e2e.rs	telegram_approval_survives_restart_with_edit_and_zero_plaintext_on_disk
-file	1064	crates/flux-git/src/branch.rs
-fn	114	crates/flux-git/src/log.rs	tests::the_log_shows_every_branch_and_filters
+file	1050	crates/flux-git/src/services/branch.rs
+fn	114	crates/flux-git/src/services/log.rs	tests::the_log_shows_every_branch_and_filters
 file	1318	crates/flux-lsp/src/client.rs
 fn	126	crates/flux-lsp/src/client.rs	client_capabilities
 file	1230	crates/flux-lsp/src/config.rs
