@@ -1,11 +1,13 @@
 //! The layout rules (AGENTS.md): the code of a domain or crate lives in a layer; a topic with its own
 //! types is a folder — one type per file in `structs/`, `enums/`, `traits/`, the code of the types in
-//! `implementations/`; an index holds only `mod` and `use`. Test code (`#[cfg(test)]`) is free.
+//! `implementations/`; an index holds only `mod` and `use`. Test code (`#[cfg(test)]`) is free, and
+//! so are the actions with fields (`#[derive(Action)] struct`) in a domain's `actions.rs`.
 
 use std::collections::HashSet;
 
+use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
-use syn::{Attribute, File, Item, Type};
+use syn::{Attribute, File, Item, Path, Token, Type};
 
 use crate::rules::{CODE_FOLDER, FILE_LAYERS, LAYERS, Place, TYPE_FOLDERS};
 
@@ -57,7 +59,11 @@ pub fn check_file(place: &Place, is_index: bool, file: &File) -> Vec<Finding> {
             } else if let Some(kind) = folder.filter(|kind| TYPE_FOLDERS.contains(kind)) {
                 type_file(kind, &file.items, &mut findings);
             } else {
-                code_items(folder == Some(CODE_FOLDER), &file.items, &mut findings);
+                let code = Code {
+                    implementations: folder == Some(CODE_FOLDER),
+                    actions: parts.as_slice() == ["actions.rs"],
+                };
+                code_items(code, &file.items, &mut findings);
             }
         }
     }
@@ -136,11 +142,22 @@ fn type_file(kind: &str, items: &[Item], findings: &mut Vec<Finding>) {
     }
 }
 
+/// What a file of code may hold besides code.
+#[derive(Clone, Copy)]
+struct Code {
+    /// `implementations/`: the `impl` blocks of the topic's types.
+    implementations: bool,
+    /// The domain's `actions.rs`: the actions with fields (`#[derive(Action)] struct`) live there
+    /// with the others, not one per file in `structs/`.
+    actions: bool,
+}
+
 /// Code: no types (they live in `structs/`, `enums/`, `traits/`), and `impl` blocks only in
 /// `implementations/`.
-fn code_items(implementations: bool, items: &[Item], findings: &mut Vec<Finding>) {
+fn code_items(code: Code, items: &[Item], findings: &mut Vec<Finding>) {
     for item in items.iter().filter(|item| !is_test(attrs(item))) {
         match item {
+            Item::Struct(action) if code.actions && derives_action(&action.attrs) => {}
             Item::Struct(_)
             | Item::Enum(_)
             | Item::Union(_)
@@ -155,7 +172,7 @@ fn code_items(implementations: bool, items: &[Item], findings: &mut Vec<Finding>
                     ),
                 ));
             }
-            Item::Impl(_) if !implementations => findings.push(at(
+            Item::Impl(_) if !code.implementations => findings.push(at(
                 line(item),
                 format!(
                     "{} outside implementations/: the code of a type goes to \
@@ -165,12 +182,29 @@ fn code_items(implementations: bool, items: &[Item], findings: &mut Vec<Finding>
             )),
             Item::Mod(module) => {
                 if let Some((_, inner)) = &module.content {
-                    code_items(implementations, inner, findings);
+                    code_items(code, inner, findings);
                 }
             }
             _ => {}
         }
     }
+}
+
+/// `#[derive(…, Action)]` — gpui's action with fields.
+fn derives_action(attrs: &[Attribute]) -> bool {
+    attrs
+        .iter()
+        .filter(|attr| attr.path().is_ident("derive"))
+        .any(|attr| {
+            attr.parse_args_with(Punctuated::<Path, Token![,]>::parse_terminated)
+                .is_ok_and(|paths| {
+                    paths.iter().any(|path| {
+                        path.segments
+                            .last()
+                            .is_some_and(|last| last.ident == "Action")
+                    })
+                })
+        })
 }
 
 /// The files that break "a topic folder holds only `structs/`, `enums/`, `traits/` and
@@ -344,6 +378,17 @@ mod tests {
             "mod inner { struct B; }",
         );
         assert_eq!(nested.len(), 1, "{nested:?}");
+    }
+
+    #[test]
+    fn actions_with_fields_live_in_actions_rs() {
+        let action = "#[derive(Clone, PartialEq, Debug, Action)]\n#[action(namespace = git, no_json)]\npub struct CheckoutRef {\n    pub name: String,\n}\n";
+        assert!(findings("actions.rs", false, action).is_empty());
+        assert_eq!(findings("model/store.rs", false, action).len(), 1);
+        let plain = findings("actions.rs", false, "#[derive(Clone)]\nstruct Menu;");
+        assert_eq!(plain.len(), 1, "{plain:?}");
+        let gpui = findings("actions.rs", false, "#[derive(gpui::Action)]\nstruct Open;");
+        assert!(gpui.is_empty(), "{gpui:?}");
     }
 
     #[test]

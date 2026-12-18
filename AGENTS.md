@@ -29,7 +29,9 @@ breaks one of them is not done, however well it runs.
    `traits/` hold one type per file, named after the type; `implementations/<type>.rs` holds all
    the code of that type (its `impl` blocks and trait impls), `implementations/<purpose>.rs` the
    functions without a type. A topic with only functions stays one file; tests stay next to their
-   code. The reference is the terminal: `crates/flux-app/src/terminal/` and `crates/flux-term/`.
+   code; the actions with fields (`#[derive(Action)] struct`) live in the domain's `actions.rs`
+   with the others. The reference is the terminal: `crates/flux-app/src/terminal/` and
+   `crates/flux-term/`.
 4. Dependencies go one way: base → terminal → editor (with media) → git → agents → plugins → flows →
    the top. A module uses its own folder and the ones before it. To reach the other way, put an
    action or a registry in `base/` with the handler in the owner, or emit an event the top
