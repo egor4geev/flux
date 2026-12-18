@@ -216,15 +216,12 @@ layout	crates/flux-app/src/workspace/tab_bar.rs
 layout	crates/flux-app/src/workspace/tab_face.rs
 layout	crates/flux-app/src/workspace/tabs.rs
 layout	crates/flux-app/src/workspace/windows.rs
-layout	crates/flux-update/src/check.rs
-layout	crates/flux-update/src/download.rs
-layout	crates/flux-update/src/http.rs
-layout	crates/flux-update/src/install.rs
-layout	crates/flux-update/src/install/folder.rs
-layout	crates/flux-update/src/lib.rs
-layout	crates/flux-update/src/manifest.rs
-layout	crates/flux-update/src/signing.rs
-layout	crates/flux-update/src/version.rs
+layout	crates/flux-update/src/model/manifest.rs
+layout	crates/flux-update/src/model/version.rs
+layout	crates/flux-update/src/services/check.rs
+layout	crates/flux-update/src/services/http.rs
+layout	crates/flux-update/src/services/install.rs
+layout	crates/flux-update/src/services/install/folder.rs
 up	agents	app	init
 up	agents	app	set_awake
 up	agents	app	state

@@ -12,20 +12,13 @@
 use serde::Deserialize;
 
 use crate::REPOSITORY;
+pub use crate::api::Release;
 use crate::http::{self, Failure};
 use crate::manifest::{self, ASSET, FORMAT, Manifest};
 use crate::version::{Channel, Version, current_version, is_newer};
 
 /// The largest `latest.json` (or list of releases) Flux reads.
 const MAX_JSON: u64 = 8 * 1024 * 1024;
-
-/// The newest release of a channel and whether it's newer than this build.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Release {
-    pub manifest: Manifest,
-    /// Newer than [`crate::current_version`] and has files for this platform.
-    pub is_update: bool,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CheckError {

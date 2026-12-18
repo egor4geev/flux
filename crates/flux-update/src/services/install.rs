@@ -20,6 +20,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+pub use crate::api::CannotInstall;
+
 pub mod folder;
 
 /// An update unpacked and checked, waiting for Flux to quit.
@@ -30,17 +32,6 @@ pub struct Prepared {
     /// The running `Flux.app` it replaces (Windows: the running Flux's folder).
     pub target: PathBuf,
     pub version: crate::Version,
-}
-
-/// Why Flux can't replace itself.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CannotInstall {
-    /// Not running from a `.app` bundle (`cargo run`, a bare binary).
-    NotBundled,
-    /// The bundle's folder isn't writable by this user.
-    ReadOnly(PathBuf),
-    /// The bundle is on a read-only volume or translocated (run from the downloaded `.dmg`).
-    Translocated,
 }
 
 /// The `Flux.app` this process runs from (Windows: the folder of `Flux.exe`).
