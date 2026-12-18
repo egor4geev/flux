@@ -51,11 +51,13 @@ mod services {
     pub mod stash;
     pub mod status;
     pub mod sync;
+    #[cfg(test)]
+    pub(super) mod testing;
     pub mod watch;
     pub mod worktree;
 }
 #[cfg(test)]
-mod testing;
+use services::testing;
 
 pub use blame::{Blame, BlameCommit, blame};
 pub use blob::{BlobReader, is_binary};

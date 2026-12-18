@@ -38,3 +38,18 @@ impl From<io::Error> for GitError {
         GitError::Io(err)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn errors_show_the_first_meaningful_line() {
+        let error = GitError::Failed {
+            command: "git push".into(),
+            message: "\nTo github.com:x/y.git\n ! [rejected] main -> main (fetch first)\n".into(),
+        };
+        assert_eq!(error.to_string(), "git push: To github.com:x/y.git");
+        assert!(error.details().unwrap().contains("[rejected]"));
+    }
+}
