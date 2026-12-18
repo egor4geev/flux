@@ -336,13 +336,11 @@ file	2255	crates/flux-app/src/search/project_search.rs
 fn	115	crates/flux-app/src/search/project_search.rs	ProjectSearch::render_preview
 fn	216	crates/flux-app/src/search/project_search.rs	ProjectSearch::render_row_content
 fn	154	crates/flux-app/src/search/quick_switch.rs	<QuickSwitch as Render>::render
-fn	155	crates/flux-app/src/terminal/ui/element.rs	<TerminalElement as Element>::prepaint
-fn	102	crates/flux-app/src/terminal/ui/group.rs	TerminalGroup::render_pane
-file	1014	crates/flux-app/src/terminal/ui/panel.rs
-fn	168	crates/flux-app/src/terminal/ui/panel.rs	TerminalPanel::render_header
-fn	116	crates/flux-app/src/terminal/ui/panel.rs	TerminalPanel::render_tab
-fn	170	crates/flux-app/src/terminal/ui/search.rs	render_bar
-file	1037	crates/flux-app/src/terminal/ui/view.rs
+fn	155	crates/flux-app/src/terminal/ui/element/implementations/terminal_element.rs	<TerminalElement as Element>::prepaint
+fn	102	crates/flux-app/src/terminal/ui/group/implementations/terminal_group.rs	TerminalGroup::render_pane
+fn	168	crates/flux-app/src/terminal/ui/panel/implementations/terminal_panel.rs	TerminalPanel::render_header
+fn	116	crates/flux-app/src/terminal/ui/panel/implementations/terminal_panel.rs	TerminalPanel::render_tab
+fn	170	crates/flux-app/src/terminal/ui/search/implementations/search_bar.rs	render_bar
 fn	118	crates/flux-app/src/welcome/appearance.rs	theme_card
 fn	125	crates/flux-app/src/welcome/claude.rs	<ClaudeStep as Render>::render
 fn	341	crates/flux-app/src/welcome/claude.rs	ClaudeStep::render_agent_card
