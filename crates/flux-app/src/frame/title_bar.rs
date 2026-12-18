@@ -5,7 +5,7 @@
 //!   them (`ui_scale::traffic_lights` places them at the interface scale); the system's
 //!   transparent title bar moves the window, and a double click acts as on any Mac title bar.
 //! - **Windows**: the title bar is the window's caption. A menu button at the left opens the menu
-//!   bar's menus in Flux's own popup (`app_menu::popup`); the window buttons — minimize, maximize
+//!   bar's menus in Flux's own popup (`app::menu::popup`); the window buttons — minimize, maximize
 //!   or restore, close — sit at the right end, as Windows 11 draws them ([`window_buttons`]).
 //!
 //! On Windows gpui answers the system's question which part of the window is under the pointer
@@ -48,7 +48,7 @@ pub const MENU_BUTTON_MARGIN: f32 = 6.;
 /// on a Mac (`FLUX_SCENARIO_TITLE_BAR=windows`).
 pub fn os() -> KeyOs {
     #[cfg(feature = "scenario")]
-    if crate::scenario::windows_title_bar() {
+    if crate::app::scenario::windows_title_bar() {
         return KeyOs::Windows;
     }
     KeyOs::current()

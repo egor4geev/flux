@@ -4057,7 +4057,7 @@ fn is_picture(path: &Path) -> bool {
 /// The window is the one the user works in (a scenario in the background counts as such).
 fn window_active(window: &Window) -> bool {
     #[cfg(feature = "scenario")]
-    if crate::scenario::background() {
+    if crate::app::scenario::background() {
         return true;
     }
     window.is_window_active()

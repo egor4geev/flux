@@ -1,5 +1,5 @@
-//! Release 0.9.0: the memory report (`memory_report.rs`) — the text that Copy and Save give —,
-//! its page in Settings (`memory_settings.rs`) and the status bar's memory (`memory_status.rs`).
+//! Release 0.9.0: the memory report (`app/memory_report.rs`) — the text that Copy and Save give —,
+//! its page in Settings (`app/memory_settings.rs`) and the status bar's memory (`app/memory_status.rs`).
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Flux memory report", "Отчёт о памяти Flux"),

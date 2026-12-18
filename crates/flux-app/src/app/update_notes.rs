@@ -9,14 +9,14 @@ use gpui::{
     KeyBinding, Render, Subscription, Window, actions, div, prelude::*, px, relative,
 };
 
+use crate::app::update_settings::{channel_color, channel_label};
+use crate::app::updates::{self, Phase};
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};
 use crate::markdown::{self, Block};
 use crate::motion::TransitionExt;
 use crate::theme::{self, Theme, UiColors};
 use crate::ui;
-use crate::update_settings::{channel_color, channel_label};
-use crate::updates::{self, Phase};
 use crate::workspace::Workspace;
 
 actions!(release_notes, [Confirm, Dismiss]);

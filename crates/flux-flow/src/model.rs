@@ -944,7 +944,7 @@ pub struct QuotaRouterConfig {
     /// Whether this branch requires creating a git worktree (triggers the free disk space check).
     #[serde(default)]
     pub requires_worktree: bool,
-    /// Hold the system awake via `power.rs` while this flow is enabled.
+    /// Hold the system awake via `app/power.rs` while this flow is enabled.
     #[serde(default)]
     pub keep_awake: bool,
     /// Pause queue policy override when this router cannot run immediately (`None` inherits trigger).

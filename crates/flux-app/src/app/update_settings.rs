@@ -8,12 +8,12 @@ use gpui::{
     SharedString, Subscription, Window, div, prelude::*, px,
 };
 
+use crate::app::updates::{self, Outcome, Phase, Updates};
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};
 use crate::settings;
 use crate::theme::{self, Theme, UiColors};
 use crate::ui;
-use crate::updates::{self, Outcome, Phase, Updates};
 
 /// The page, made when Settings first show it.
 pub struct UpdatesSettingsPage {
@@ -217,7 +217,7 @@ fn show_notes(manifest: flux_update::Manifest, window: &mut Window, cx: &mut App
     cx.defer(move |cx| {
         handle
             .update(cx, |workspace, window, cx| {
-                crate::update_notes::open(workspace, manifest, window, cx)
+                crate::app::update_notes::open(workspace, manifest, window, cx)
             })
             .ok();
     });

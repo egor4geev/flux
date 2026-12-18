@@ -46,7 +46,7 @@ use futures::channel::mpsc;
 use gpui::{Action, App, Context, Window, actions};
 use log::{Level, LevelFilter, Log, Metadata, Record};
 
-use crate::feedback::{self, SystemInfo};
+use crate::app::feedback::{self, SystemInfo};
 use crate::i18n::tr;
 use crate::notifications::Notification;
 use crate::workspace::Workspace;
@@ -857,8 +857,8 @@ fn is_machinery(frame: &str) -> bool {
         "core::option::expect_failed",
         "rust_begin_unwind",
         "__rustc::rust_begin_unwind",
-        "flux::app_log::on_panic",
-        "flux::app_log::set_panic_hook",
+        "flux::app::log::on_panic",
+        "flux::app::log::set_panic_hook",
     ];
     // The hook itself is a boxed closure: `<alloc::boxed::Box<dyn Fn(&PanicHookInfo)…>>::call`.
     if frame.starts_with("<alloc::boxed::Box<") && frame.contains("PanicHookInfo") {
@@ -897,7 +897,7 @@ fn report_text(crash: &Crash, machine: &SystemInfo, log_tail: &str) -> String {
     for (key, value) in [
         ("Time", &crash.time),
         ("Version", &crash.version),
-        (crate::feedback::SYSTEM_NAME, &machine.macos),
+        (crate::app::feedback::SYSTEM_NAME, &machine.macos),
         ("Hardware", &machine.hardware),
         ("Thread", &crash.thread),
         ("Location", &crash.location),
@@ -1398,7 +1398,7 @@ mod tests {
         // The line is labeled with the system's name: "macOS:", on Windows "Windows:".
         let system = format!(
             "\n{}: macOS 26.1 (25B78)\nHardware: Apple M3 Pro, arm64\n",
-            crate::feedback::SYSTEM_NAME
+            crate::app::feedback::SYSTEM_NAME
         );
         assert!(text.contains(&system), "{text}");
         assert!(
@@ -1430,8 +1430,8 @@ mod tests {
                 "<<std::backtrace::Backtrace>::create::{closure#0}>"
             ),
             "   2: <std::backtrace::Backtrace>::create",
-            "   3: flux::app_log::on_panic",
-            "   4: flux::app_log::set_panic_hook::{closure#0}",
+            "   3: flux::app::log::on_panic",
+            "   4: flux::app::log::set_panic_hook::{closure#0}",
             concat!(
                 "   5: <alloc::boxed::Box<dyn for<'a, 'b> core::ops::function::Fn<(&'a ",
                 "std::panic::PanicHookInfo<'b>,), Output = ()> + core::marker::Send + ",

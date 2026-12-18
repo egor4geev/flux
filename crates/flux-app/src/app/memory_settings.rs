@@ -2,7 +2,7 @@
 //! now and at its peak, with the programs it started; what its memory is made of; those programs
 //! by who started them; the plugins; the grammars; the windows and screens. Copy and Save to File…
 //! give the report as text ([`MemoryReport::to_text`]) for a bug report, and a switch shows Flux's
-//! memory in the status bar ([`crate::memory_status`]). Help → Memory Report ([`ShowMemoryReport`])
+//! memory in the status bar ([`crate::app::memory_status`]). Help → Memory Report ([`ShowMemoryReport`])
 //! opens Settings here.
 //!
 //! The page refreshes every [`REFRESH`] while it shows; nothing runs while it doesn't (the task
@@ -19,14 +19,14 @@ use gpui::{
     Task, Window, actions, div, prelude::*, px, relative,
 };
 
+use crate::app::memory_report::{self, ChildGroup, GrammarLine, MemoryReport, OwnerKind};
+use crate::app::update_settings::{card, switch_row};
 use crate::i18n::{tr, trf, trn};
 use crate::icons::{IconName, icon};
 use crate::media::image_memory::ImageCacheFacts;
-use crate::memory_report::{self, ChildGroup, GrammarLine, MemoryReport, OwnerKind};
 use crate::settings;
 use crate::theme::{self, Theme, UiColors};
 use crate::ui;
-use crate::update_settings::{card, switch_row};
 
 actions!(
     help,

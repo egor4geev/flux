@@ -27,8 +27,8 @@ use gpui::{
     Subscription, Task, WeakEntity, Window, div, prelude::*, px, svg,
 };
 
+use crate::app::feedback;
 use crate::dialog::Dialog;
-use crate::feedback;
 use crate::i18n::{lang_code, tr, trf};
 use crate::icons::{self, IconName, icon};
 use crate::input::{InputEvent, TextInput};

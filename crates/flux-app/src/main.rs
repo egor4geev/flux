@@ -3,8 +3,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod agent_registry;
-mod app_log;
-mod app_menu;
+mod app;
 mod badge;
 mod blame;
 mod branch_dialogs;
@@ -45,7 +44,6 @@ mod editor;
 mod editor_settings;
 mod element;
 mod emoji;
-mod feedback;
 mod find_bar;
 mod flow_host;
 mod flow_models;
@@ -69,7 +67,6 @@ mod icons;
 mod input;
 mod input_dialog;
 mod keymap;
-mod leftovers;
 mod locations;
 mod log_actions;
 mod lsp;
@@ -79,15 +76,11 @@ mod lsp_watch;
 mod markdown;
 mod markdown_preview;
 mod media;
-mod memory_report;
-mod memory_settings;
-mod memory_status;
 mod merge_view;
 mod motion;
 mod navigation;
 mod notification_center;
 mod notifications;
-mod open_urls;
 mod picker;
 mod plugin_calls;
 mod plugin_catalog;
@@ -114,7 +107,6 @@ mod plugin_updates;
 mod plugin_view;
 mod plugins;
 mod popup;
-mod power;
 mod project;
 mod prompt_input;
 mod push_dialog;
@@ -122,24 +114,17 @@ mod rebase_dialog;
 mod region_guard;
 mod region_status;
 mod rename;
-#[cfg(feature = "scenario")]
-mod scenario;
 mod scrollbar;
 mod search;
-mod second_launch;
 mod settings;
 mod settings_file;
 mod stash_panel;
 mod system_notify;
-mod system_shortcuts;
 mod tab_strip;
 mod terminal;
 mod theme;
 mod ui;
 mod ui_scale;
-mod update_notes;
-mod update_settings;
-mod updates;
 mod vcs_menu;
 mod welcome;
 mod workspace;
@@ -147,6 +132,13 @@ mod wrap;
 
 // Old module paths for `workspace.rs` and `workspace/`, which another change splits in parallel (0.9.0
 // step 1). Removed after the merge.
+pub(crate) use crate::app::leftovers;
+pub(crate) use crate::app::memory_status;
+pub(crate) use crate::app::menu as app_menu;
+#[cfg(feature = "scenario")]
+pub(crate) use crate::app::scenario;
+pub(crate) use crate::app::system_shortcuts;
+pub(crate) use crate::app::updates;
 pub(crate) use crate::frame::editor_menu;
 pub(crate) use crate::frame::launchpad;
 pub(crate) use crate::frame::notifications_panel;
@@ -202,7 +194,7 @@ fn main() {
     // SAFETY: the first thing: no other thread reads the environment yet.
     let updated = unsafe { flux_update::install::folder::finish() };
     // Flux's log and crash reports (part 10.6), before anything can print or panic.
-    app_log::start();
+    app::log::start();
     #[cfg(unix)]
     raise_open_files_limit();
     #[cfg(windows)]
@@ -245,7 +237,7 @@ fn main() {
     #[cfg(windows)]
     {
         let handed =
-            second_launch::hand_over(&dirs.iter().chain(&paths).cloned().collect::<Vec<_>>());
+            app::second_launch::hand_over(&dirs.iter().chain(&paths).cloned().collect::<Vec<_>>());
         if updated {
             flux_update::install::folder::log_line(if handed {
                 "handed the launch to a running Flux: this one ends"
@@ -269,7 +261,7 @@ fn main() {
     let app = Application::new().with_assets(icons::Assets);
     // Folders and files macOS asks to open (the Dock menu's recent folders, a folder dropped on the
     // Dock icon): they may come right after the launch, before the windows have opened.
-    let urls = open_urls::listen(&app);
+    let urls = app::open_urls::listen(&app);
     app.run(move |cx: &mut App| {
         cx.set_global(Theme::flux_night());
         theme::init_fonts(cx);
@@ -295,7 +287,7 @@ fn main() {
         search::quick_switch::init(cx);
         dialog::init(cx);
         frame::settings_view::init(cx);
-        app_menu::init(cx);
+        app::menu::init(cx);
         lsp::init(cx);
         diagnostics::init(cx);
         completion::init(cx);
@@ -334,7 +326,7 @@ fn main() {
         flow_service::init(cx);
         flows_view::init(cx);
         region_status::init(cx);
-        system_shortcuts::init(cx);
+        app::system_shortcuts::init(cx);
         claude_console::init(cx);
         claude_composer::init(cx);
         claude_transcript::init(cx);
@@ -359,12 +351,12 @@ fn main() {
         lsp_status::init(cx);
         lsp_settings::init(cx);
         settings_file::init(cx);
-        feedback::init(cx);
-        app_log::init(cx);
+        app::feedback::init(cx);
+        app::log::init(cx);
         welcome::init(cx);
-        updates::init(cx);
-        memory_status::init(cx);
-        update_notes::init(cx);
+        app::updates::init(cx);
+        app::memory_status::init(cx);
+        app::update_notes::init(cx);
 
         // The project of the command line, or the projects open when Flux quit (part 10.1);
         // on the first launch the welcome guide — alone when started from the Dock — and after
@@ -380,11 +372,11 @@ fn main() {
                 .ok();
             flux_update::install::folder::log_line("the window is open: brought to the front");
         }
-        open_urls::run(urls, cx);
+        app::open_urls::run(urls, cx);
         // The recent projects for the Dock menu, also those opened before Flux reported them.
         project::recent::tell_the_system(cx);
         #[cfg(feature = "scenario")]
-        scenario::run(_window, cx);
+        app::scenario::run(_window, cx);
 
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {
@@ -395,7 +387,7 @@ fn main() {
         // A scenario in the background doesn't take the keyboard from the app the user works
         // in (`FLUX_SCENARIO_BACKGROUND`).
         #[cfg(feature = "scenario")]
-        let activate = !scenario::background();
+        let activate = !app::scenario::background();
         #[cfg(not(feature = "scenario"))]
         let activate = true;
         if activate {
@@ -473,7 +465,7 @@ fn project_root(dirs: Vec<PathBuf>) -> Option<PathBuf> {
         }
         None => {
             #[cfg(feature = "scenario")]
-            if scenario::launched_from_finder() {
+            if app::scenario::launched_from_finder() {
                 return None;
             }
             let cwd = std::env::current_dir().ok()?;

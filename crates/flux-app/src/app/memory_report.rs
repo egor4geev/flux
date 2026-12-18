@@ -531,7 +531,7 @@ impl MemoryReport {
     /// the sections.
     pub fn to_text(&self) -> String {
         let mut lines = vec![tr("Flux memory report").to_string()];
-        let machine = crate::feedback::machine();
+        let machine = crate::app::feedback::machine();
         lines.push(format!("Flux {}", machine.version));
         lines.extend(
             [machine.macos, machine.hardware]

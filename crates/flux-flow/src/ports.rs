@@ -2,7 +2,7 @@
 //!
 //! `flux-flow` never depends on `flux-app` or `gpui`: limits (`LatestLimits`), country check
 //! (`RegionGuard`), agent sessions (`ClaudeHub` / `ClaudeStore`), plugin tools (`PluginServices`),
-//! and sleep/power/thermal state (`power.rs`) are all supplied through these traits.
+//! and sleep/power/thermal state (`app/power.rs`) are all supplied through these traits.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -134,7 +134,7 @@ impl Default for PowerState {
     }
 }
 
-/// System power, thermal, disk, and sleep-assertion interface (`power.rs` in `flux-app`).
+/// System power, thermal, disk, and sleep-assertion interface (`app/power.rs` in `flux-app`).
 pub trait PowerProvider: Send + Sync {
     fn state(&self) -> PowerState;
     fn set_keep_awake(&self, hold: bool);

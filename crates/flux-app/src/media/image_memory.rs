@@ -5,7 +5,7 @@
 //! a picture also takes a tile in each window's sprite atlas while it is drawn — the report's
 //! window graphics count those.
 //!
-//! Read on the window's thread by [`crate::memory_report::app_facts`]: counting only, nothing is
+//! Read on the window's thread by [`crate::app::memory_report::app_facts`]: counting only, nothing is
 //! decoded or copied.
 
 use std::collections::HashSet;

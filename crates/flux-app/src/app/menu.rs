@@ -17,7 +17,9 @@ use crate::i18n::tr;
 use crate::keymap::KeyOs;
 use crate::workspace::Workspace;
 use crate::{
-    app_log, feedback, frame::settings_view, memory_settings, updates, welcome, workspace,
+    app::{feedback, log, memory_settings, updates},
+    frame::settings_view,
+    welcome, workspace,
 };
 
 actions!(flux, [Hide, HideOthers, ShowAll]);
@@ -158,9 +160,9 @@ pub fn menus(os: KeyOs) -> Vec<Menu> {
                 MenuItem::action(tr("Ask a Question…"), feedback::AskQuestion),
                 MenuItem::separator(),
                 if mac {
-                    MenuItem::action(tr("Show Log in Finder"), app_log::ShowLog)
+                    MenuItem::action(tr("Show Log in Finder"), log::ShowLog)
                 } else {
-                    MenuItem::action(tr("Show Log in Explorer"), app_log::ShowLog)
+                    MenuItem::action(tr("Show Log in Explorer"), log::ShowLog)
                 },
                 MenuItem::action(tr("Memory Report"), memory_settings::ShowMemoryReport),
             ],

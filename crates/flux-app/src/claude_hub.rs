@@ -15,7 +15,7 @@
 //! the cards' way ([`crate::claude_cards`]); a turn's rollback is the chat's without its dialog
 //! ([`crate::claude_turns`]): the plugin asks its user first. A session a plugin starts or resumes
 //! gets its chat tab out of sight, in its project's window — opened in the background when no window
-//! has the project. The computer's power, sleep and screen lock are [`crate::power`]'s.
+//! has the project. The computer's power, sleep and screen lock are [`crate::app::power`]'s.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -173,7 +173,7 @@ pub(crate) fn init(cx: &mut App) {
             hub.update(cx, |_, cx| {
                 cx.subscribe(&plugins, |_, _, event: &PluginStoreEvent, cx| {
                     if let PluginStoreEvent::PluginStopped(plugin) = event {
-                        crate::power::set_awake(plugin, AwakeMode::Off, cx);
+                        crate::app::power::set_awake(plugin, AwakeMode::Off, cx);
                     }
                 })
                 .detach()
@@ -181,7 +181,7 @@ pub(crate) fn init(cx: &mut App) {
         },
     )
     .detach();
-    crate::power::init(cx);
+    crate::app::power::init(cx);
 }
 
 fn global(cx: &App) -> Option<Entity<ClaudeHub>> {
@@ -326,7 +326,7 @@ pub(crate) fn refresh_limits_if_stale(agent_id: &str, max_age: Duration, cx: &mu
     hub.update(cx, |hub, cx| hub.fetch_agent_limits(agent_id, tx, cx));
 }
 
-/// Posts an event to the plugins that watch (the power's too, [`crate::power`]).
+/// Posts an event to the plugins that watch (the power's too, [`crate::app::power`]).
 pub(crate) fn post(event: RemoteEvent) {
     #[cfg(feature = "scenario")]
     log_event(None, &event);
@@ -1228,10 +1228,10 @@ impl ClaudeHub {
             }
             RemoteCall::Projects => Ok(RemoteReply::Projects(projects(cx))),
             RemoteCall::SetAwake(mode) => {
-                crate::power::set_awake(plugin, mode, cx);
+                crate::app::power::set_awake(plugin, mode, cx);
                 Ok(RemoteReply::Done)
             }
-            RemoteCall::System => Ok(RemoteReply::System(crate::power::state())),
+            RemoteCall::System => Ok(RemoteReply::System(crate::app::power::state())),
         };
         let _ = reply.send(answer.unwrap_or_else(RemoteReply::Failed));
     }
@@ -2350,7 +2350,7 @@ fn log_event(plugin: Option<&str>, event: &RemoteEvent) {
     }
 }
 
-/// A scenario's `hub:` step (`scenario.rs`): the call as a plugin would make it; the reply comes
+/// A scenario's `hub:` step (`app/scenario.rs`): the call as a plugin would make it; the reply comes
 /// back on the channel.
 #[cfg(feature = "scenario")]
 pub(crate) fn scenario_call(

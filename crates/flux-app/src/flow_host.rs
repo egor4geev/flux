@@ -357,8 +357,8 @@ struct FlowPowerProvider {
 impl PowerProvider for FlowPowerProvider {
     fn state(&self) -> PowerState {
         PowerState {
-            on_power: crate::power::state().on_power,
-            thermal: crate::power::thermal_level(),
+            on_power: crate::app::power::state().on_power,
+            thermal: crate::app::power::thermal_level(),
             free_disk_bytes: flux_platform::disk::free_disk_bytes(&self.storage_dir),
         }
     }

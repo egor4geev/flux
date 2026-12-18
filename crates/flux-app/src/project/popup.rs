@@ -715,7 +715,7 @@ fn open_in_new_window(
             .update(cx, |_, window, _| window.activate_window())
             .ok();
         #[cfg(feature = "scenario")]
-        crate::scenario::target(handle.into());
+        crate::app::scenario::target(handle.into());
         return;
     }
     workspace::open_project_window(root, Vec::new(), Some(window.bounds()), cx);

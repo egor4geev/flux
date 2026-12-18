@@ -53,7 +53,7 @@
 //!     (negative — left);
 //!   - `mark:name` — a line `MARK name` in the output and in the frame log (`FLUX_SCENARIO_FRAMES`):
 //!     the phases of a measurement (idle, scrolling) split the log.
-//!   - `memory-report:<path>` — the memory report's text ([`crate::memory_report`]) written to
+//!   - `memory-report:<path>` — the memory report's text ([`crate::app::memory_report`]) written to
 //!     the file, and next to it `<path>.regions`: the process's memory regions summed by tag (macOS),
 //!     to check the report against `footprint` and `vmmap` taken at the same moment. A line
 //!     `MEMORY-REPORT <path> <ms>` once it is written.
@@ -1621,7 +1621,7 @@ fn flows_step(cmd: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration
 fn memory_report_step(path: &str, cx: &mut AsyncApp) -> Duration {
     let path = std::path::PathBuf::from(path);
     let started = std::time::Instant::now();
-    let Ok(report) = cx.update(crate::memory_report::report) else {
+    let Ok(report) = cx.update(crate::app::memory_report::report) else {
         println!("MEMORY-REPORT {} no app", path.display());
         return STEP_PAUSE;
     };

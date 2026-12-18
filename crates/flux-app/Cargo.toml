@@ -10,7 +10,7 @@ path = "src/main.rs"
 
 [features]
 # UI check scenarios for agents: key presses and automatic dialog answers taken from environment
-# variables (`src/scenario.rs`; wrapper script: `scripts/ui-scenario.sh`).
+# variables (`src/app/scenario.rs`; wrapper script: `scripts/ui-scenario.sh`).
 scenario = []
 
 [dependencies]
@@ -58,7 +58,7 @@ tree-sitter.workspace = true
 tree-sitter-bash.workspace = true
 # Theme files (`theme.rs`, stage 8.3).
 toml = "1"
-# Flux's log (`app_log.rs`, part 10.6): gpui's records and Flux's own; already in the tree through gpui.
+# Flux's log (`app/log.rs`, part 10.6): gpui's records and Flux's own; already in the tree through gpui.
 log = "0.4"
 # QR codes of plugins (`plugin_qr.rs`, API 0.5): a sign-in link for a phone's camera. MIT, no
 # dependencies.
@@ -72,17 +72,17 @@ qrcodegen = "1.8"
 # through gpui.
 block = "0.1.6"
 core-foundation = "0.10.0"
-# The Mac's facts for bug reports (`feedback.rs`, part 10.6: `sysctlbyname`) and the log's file
-# descriptors (`app_log.rs`: stderr into the log, a lock between two Flux processes).
+# The Mac's facts for bug reports (`app/feedback.rs`, part 10.6: `sysctlbyname`) and the log's file
+# descriptors (`app/log.rs`: stderr into the log, a lock between two Flux processes).
 libc = "0.2"
 core-foundation-sys = "0.8.7"
 objc = "0.2.7"
 
 # Windows (part 10.9): a second launch hands its folders and files to the running Flux through a
-# named pipe (`second_launch.rs`); the process's AppUserModelID (`main.rs`) — the identity of its
+# named pipe (`app/second_launch.rs`); the process's AppUserModelID (`main.rs`) — the identity of its
 # windows, taskbar button and notifications, the Start menu shortcut's; the system's facts: the
 # preferred languages, country names and "Animation effects" (`i18n`, `region_guard.rs`,
-# `motion.rs`), the version, processor and memory for bug reports (`feedback.rs`), the network's
+# `motion.rs`), the version, processor and memory for bug reports (`app/feedback.rs`), the network's
 # adapters and the processes of the country check (`region_guard.rs`).
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

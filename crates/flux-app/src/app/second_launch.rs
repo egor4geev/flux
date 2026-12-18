@@ -1,6 +1,6 @@
 //! A second launch of Flux on Windows (part 10.9): `Flux.exe <folder or files>` while Flux runs —
 //! "Open with Flux" in Explorer, the taskbar's jump list, a terminal — hands its folders and files
-//! to the running Flux and ends, as macOS sends them to the running app (`open_urls.rs`). Without
+//! to the running Flux and ends, as macOS sends them to the running app (`app/open_urls.rs`). Without
 //! any, the running Flux's window comes forward.
 //!
 //! The running Flux listens on a named pipe of the user's ([`pipe_name`]; the pipes' namespace is
@@ -144,7 +144,7 @@ fn serve(sender: &UnboundedSender<Vec<PathBuf>>) {
     }
 }
 
-/// Opens what later launches hand over, as the folders and files macOS sends (`open_urls.rs`);
+/// Opens what later launches hand over, as the folders and files macOS sends (`app/open_urls.rs`);
 /// nothing — the window in front comes forward.
 #[cfg(windows)]
 pub fn run(mut launches: UnboundedReceiver<Vec<PathBuf>>, cx: &mut App) {
@@ -152,13 +152,13 @@ pub fn run(mut launches: UnboundedReceiver<Vec<PathBuf>>, cx: &mut App) {
         while let Some(paths) = launches.next().await {
             let opened = cx.update(|cx| {
                 if paths.is_empty() {
-                    if let Some(front) = crate::open_urls::front_window(cx) {
+                    if let Some(front) = crate::app::open_urls::front_window(cx) {
                         front
                             .update(cx, |_, window, _| window.activate_window())
                             .ok();
                     }
                 } else {
-                    crate::open_urls::open(paths, cx);
+                    crate::app::open_urls::open(paths, cx);
                 }
             });
             if opened.is_err() {

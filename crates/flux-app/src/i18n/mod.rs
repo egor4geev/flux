@@ -54,7 +54,7 @@ pub fn init() {
 
 /// The language Settings → Appearance → Language chose; `FLUX_LANG` still wins. Windows draw the
 /// new language from their next frame (`cx.refresh_windows()`; the app menu is built anew by
-/// `app_menu::rebuild`).
+/// `app::menu::rebuild`).
 pub fn apply_choice(choice: LanguageChoice) {
     let override_lang = std::env::var("FLUX_LANG").ok();
     set_lang(resolve(

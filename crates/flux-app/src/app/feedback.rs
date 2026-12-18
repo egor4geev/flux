@@ -14,7 +14,7 @@ use std::sync::OnceLock;
 use flux_plugin::registry::PluginSource;
 use gpui::{AnyElement, App, Entity, actions, div, prelude::*};
 
-use crate::app_log::Crash;
+use crate::app::log::Crash;
 use crate::i18n::{self, tr, trf};
 use crate::plugin_links::open_url;
 use crate::plugins::{PluginStatus, PluginStore};

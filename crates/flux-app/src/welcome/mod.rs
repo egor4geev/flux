@@ -394,7 +394,7 @@ fn open_window(
         ..Default::default()
     };
     #[cfg(feature = "scenario")]
-    let options = crate::scenario::window_options(options);
+    let options = crate::app::scenario::window_options(options);
     let handle = cx
         .open_window(options, |window, cx| {
             ui::apply_window_style(window, cx);
@@ -404,7 +404,7 @@ fn open_window(
         .map_err(|error| eprintln!("flux: can't open the welcome guide: {error}"))
         .ok()?;
     #[cfg(feature = "scenario")]
-    crate::scenario::window_opened(handle.into());
+    crate::app::scenario::window_opened(handle.into());
     Some(handle)
 }
 

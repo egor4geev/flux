@@ -18,7 +18,17 @@ fn	107	crates/flux-agent/src/mcp_bridge.rs	start_unix
 fn	107	crates/flux-agent/src/mcp_bridge.rs	tests::bridge_handles_discover_initialize_list_and_tool_call
 file	2478	crates/flux-agent/src/session.rs
 fn	595	crates/flux-agent/src/session.rs	Session::apply_event
-file	1589	crates/flux-app/src/app_log.rs
+file	1153	crates/flux-app/src/app/feedback.rs
+file	1589	crates/flux-app/src/app/log.rs
+file	1085	crates/flux-app/src/app/memory_report.rs
+fn	108	crates/flux-app/src/app/memory_report.rs	tests::the_text_has_every_section
+file	1842	crates/flux-app/src/app/scenario.rs
+fn	468	crates/flux-app/src/app/scenario.rs	flows_step
+fn	176	crates/flux-app/src/app/scenario.rs	hub_step
+fn	192	crates/flux-app/src/app/scenario.rs	run_step
+fn	103	crates/flux-app/src/app/update_notes.rs	ReleaseNotes::render_footer
+fn	122	crates/flux-app/src/app/update_settings.rs	<UpdatesSettingsPage as Render>::render
+file	1168	crates/flux-app/src/app/updates.rs
 file	1242	crates/flux-app/src/blame.rs
 fn	129	crates/flux-app/src/blame.rs	panel
 file	1936	crates/flux-app/src/branch_dialogs.rs
@@ -113,7 +123,6 @@ fn	186	crates/flux-app/src/editor.rs	<Editor as Render>::render
 fn	169	crates/flux-app/src/editor_settings.rs	<EditorSettingsPage as Render>::render
 file	1016	crates/flux-app/src/element.rs
 fn	516	crates/flux-app/src/element.rs	<EditorElement as Element>::prepaint
-file	1153	crates/flux-app/src/feedback.rs
 file	1108	crates/flux-app/src/find_bar.rs
 fn	234	crates/flux-app/src/find_bar.rs	<FindBar as Render>::render
 file	1319	crates/flux-app/src/flow_host.rs
@@ -240,8 +249,6 @@ fn	106	crates/flux-app/src/markdown_preview.rs	render_preview
 file	1859	crates/flux-app/src/media/image_view.rs
 fn	177	crates/flux-app/src/media/image_view.rs	<ImageView as Render>::render
 fn	181	crates/flux-app/src/media/video_view.rs	VideoView::render_bar
-file	1085	crates/flux-app/src/memory_report.rs
-fn	108	crates/flux-app/src/memory_report.rs	tests::the_text_has_every_section
 file	2492	crates/flux-app/src/merge_view.rs
 file	1363	crates/flux-app/src/motion.rs
 fn	136	crates/flux-app/src/notifications.rs	Notifications::render_card
@@ -311,10 +318,6 @@ fn	142	crates/flux-app/src/rebase_dialog.rs	<RebaseDialog as Render>::render
 fn	121	crates/flux-app/src/rebase_dialog.rs	RebaseDialog::render_row
 file	1394	crates/flux-app/src/region_guard.rs
 fn	245	crates/flux-app/src/region_status.rs	<RegionPopover as Render>::render
-file	1842	crates/flux-app/src/scenario.rs
-fn	468	crates/flux-app/src/scenario.rs	flows_step
-fn	176	crates/flux-app/src/scenario.rs	hub_step
-fn	192	crates/flux-app/src/scenario.rs	run_step
 file	2332	crates/flux-app/src/scrollbar.rs
 fn	214	crates/flux-app/src/scrollbar.rs	<ScrollbarElement as Element>::prepaint
 fn	173	crates/flux-app/src/scrollbar.rs	widget
@@ -338,9 +341,6 @@ fn	170	crates/flux-app/src/terminal/search.rs	render_bar
 file	1218	crates/flux-app/src/terminal/view.rs
 file	1144	crates/flux-app/src/theme.rs
 file	1369	crates/flux-app/src/ui.rs
-fn	103	crates/flux-app/src/update_notes.rs	ReleaseNotes::render_footer
-fn	122	crates/flux-app/src/update_settings.rs	<UpdatesSettingsPage as Render>::render
-file	1168	crates/flux-app/src/updates.rs
 fn	117	crates/flux-app/src/vcs_menu.rs	open
 fn	118	crates/flux-app/src/welcome/appearance.rs	theme_card
 fn	125	crates/flux-app/src/welcome/claude.rs	<ClaudeStep as Render>::render

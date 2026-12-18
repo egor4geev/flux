@@ -37,9 +37,9 @@ use gpui::{
     prelude::*, px, svg, uniform_list,
 };
 
+use crate::app::feedback;
 use crate::context_menu::ContextMenu;
 use crate::dialog::Dialog;
-use crate::feedback;
 use crate::frame::settings_view::{self, Section};
 use crate::i18n::{lang_code, tr, trf, trn};
 use crate::icons::{self, IconName, icon};

@@ -779,7 +779,7 @@ pub fn set_language(choice: LanguageChoice, cx: &mut App) {
 pub fn apply_language(cx: &mut App) {
     let before = i18n::lang();
     i18n::apply_choice(settings::appearance(cx).language);
-    crate::app_menu::rebuild(cx);
+    crate::app::menu::rebuild(cx);
     cx.refresh_windows();
     if i18n::lang() != before {
         // After the event that chose it: the windows are free to update then.

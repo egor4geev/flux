@@ -1,7 +1,7 @@
 //! Updates of Flux over the air (part 10.8), as in JetBrains IDEs: a few seconds after Flux starts
 //! and then once a day (Settings → Updates: on or off, the channel) the newest release of the
 //! channel is read from GitHub Releases ([`flux_update`]). A newer version is offered in a card —
-//! What's New (its release notes, [`crate::update_notes`]), Update and Restart, Skip This Version.
+//! What's New (its release notes, [`crate::app::update_notes`]), Update and Restart, Skip This Version.
 //! Update and Restart downloads the archive in the background (its progress in the status bar, a
 //! click there cancels it), checks it, and quits Flux the usual way — the questions about unsaved
 //! documents and running commands included; once Flux has quit, a helper puts the new `Flux.app` in
@@ -45,7 +45,7 @@ use crate::notifications::Notification;
 use crate::theme::{self, Theme};
 use crate::ui::{self, RADIUS_SM};
 use crate::workspace::Workspace;
-use crate::{settings, update_notes};
+use crate::{app::update_notes, settings};
 
 actions!(
     updates,

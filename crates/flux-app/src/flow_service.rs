@@ -1125,7 +1125,7 @@ impl FlowsModel {
                 } else {
                     AwakeMode::Off
                 };
-                crate::power::set_awake("flux.flows", mode, cx);
+                crate::app::power::set_awake("flux.flows", mode, cx);
             }
             HostUiCommand::RefreshLimitsIfStale(agent_id) => {
                 crate::claude_hub::refresh_limits_if_stale(&agent_id, LIMITS_REFRESH_MAX_AGE, cx);
@@ -1640,7 +1640,7 @@ impl FlowsModel {
         self.completed_sessions.clear();
         self.mutation_tx = None;
         self._mutation_pump = None;
-        crate::power::set_awake("flux.flows", AwakeMode::Off, cx);
+        crate::app::power::set_awake("flux.flows", AwakeMode::Off, cx);
         if let Some(service) = self.service.take() {
             // Drop FlowService off the UI thread so quit never stalls.
             std::thread::Builder::new()
@@ -1886,7 +1886,7 @@ pub(crate) fn global(cx: &App) -> Option<Entity<FlowsModel>> {
     cx.try_global::<GlobalFlows>().map(|g| g.0.clone())
 }
 
-/// Called by [`crate::power`] when AC/battery or macOS thermal state changes.
+/// Called by [`crate::app::power`] when AC/battery or macOS thermal state changes.
 pub(crate) fn on_power_or_thermal_changed(cx: &mut App) {
     if let Some(model) = global(cx)
         && let Some(service) = &model.read(cx).service

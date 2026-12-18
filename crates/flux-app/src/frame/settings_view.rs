@@ -3,7 +3,7 @@
 //! - System Settings (part 10.1): reopening the projects on startup, and where another project
 //!   opens — a new window, this one, or ask (JetBrains: Appearance & Behavior → System Settings).
 //! - Updates (part 10.8): this version and its channel, Check Now, checking by itself, the channel
-//!   ([`crate::update_settings`]).
+//!   ([`crate::app::update_settings`]).
 //! - Editor (part 10.5): soft wraps ([`crate::editor_settings`]).
 //! - Language Servers: automatic installation on or off, and every server Flux knows with where it
 //!   comes from; those Flux installed can be updated and deleted, missing ones installed. Each can
@@ -21,10 +21,10 @@
 //!   chat's switches, more arguments for the CLI.
 //! - About: the version with the commit it is built from, macOS and the computer, the license, the
 //!   developer, the source code; Report a Bug… and Copy — the facts for a report, as JetBrains' Copy
-//!   and Close (part 10.6, [`crate::feedback`]). «About Flux» in the app menu ([`About`]) opens
+//!   and Close (part 10.6, [`crate::app::feedback`]). «About Flux» in the app menu ([`About`]) opens
 //!   Settings on this section.
 //! - Memory (release 0.9.0), after About: the memory report and the status bar's memory
-//!   ([`crate::memory_settings`]); Help → Memory Report opens Settings on it.
+//!   ([`crate::app::memory_settings`]); Help → Memory Report opens Settings on it.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -43,15 +43,16 @@ use gpui::{
     linear_color_stop, linear_gradient, point, prelude::*, px, svg,
 };
 
+use crate::app::feedback;
+use crate::app::memory_settings::{MemorySettingsPage, ShowMemoryReport};
+use crate::app::update_settings::UpdatesSettingsPage;
 use crate::claude::{self, ClaudeStore, CliState};
 use crate::editor_settings::EditorSettingsPage;
-use crate::feedback;
 use crate::frame::appearance_settings::{AppearancePage, Page};
 use crate::i18n::{tr, trf};
 use crate::icons::{self, IconName, file_icon, icon};
 use crate::input::{InputEvent, TextInput};
 use crate::lsp::LspStore;
-use crate::memory_settings::{MemorySettingsPage, ShowMemoryReport};
 use crate::motion::{self, TransitionExt};
 use crate::notification_center::{self, Display};
 use crate::plugin_manager::{PluginManager, PluginManagerEvent};
@@ -62,7 +63,6 @@ use crate::region_status;
 use crate::settings::{self, OpenProjectIn, UpdatePreference};
 use crate::theme::{self, Theme, UiColors};
 use crate::ui;
-use crate::update_settings::UpdatesSettingsPage;
 use crate::workspace::{Workspace, tilde};
 
 actions!(settings, [Toggle, Dismiss, About]);
