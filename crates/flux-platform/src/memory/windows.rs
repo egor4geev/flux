@@ -4,7 +4,7 @@
 
 use std::mem::{size_of, zeroed};
 
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, STILL_ACTIVE};
 use windows_sys::Win32::System::Memory::{
     GetProcessHeaps, HEAP_SUMMARY, HeapSummary, MEM_COMMIT, MEM_PRIVATE, MEMORY_BASIC_INFORMATION,
     VirtualQuery,
@@ -13,7 +13,7 @@ use windows_sys::Win32::System::ProcessStatus::{
     GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX2,
 };
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetCurrentProcess, GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
 use super::{MemoryKind, ProcessMemory};
@@ -163,7 +163,11 @@ pub(super) fn of_pid(pid: u32) -> Option<u64> {
         if process.is_null() {
             return None;
         }
-        let read = counters(process);
+        // An ended process still opens while any handle to it lives (its counters then read a few
+        // kilobytes): only one without an exit code counts.
+        let mut code = 0;
+        let running = GetExitCodeProcess(process, &mut code) != 0 && code == STILL_ACTIVE as u32;
+        let read = if running { counters(process) } else { None };
         CloseHandle(process);
         read.map(|counters| counters.PrivateWorkingSetSize as u64)
     }
