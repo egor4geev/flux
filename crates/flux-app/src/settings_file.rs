@@ -170,7 +170,7 @@ fn apply(old: &Settings, cx: &mut App) {
         crate::ui_scale::set(now.ui_scale, cx);
     }
     if before.language != now.language {
-        crate::appearance_settings::apply_language(cx);
+        crate::frame::appearance_settings::apply_language(cx);
     }
     if before.animations != now.animations {
         crate::motion::apply(cx);

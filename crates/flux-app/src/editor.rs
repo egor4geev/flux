@@ -19,10 +19,10 @@ use gpui::{
 use crate::element::{EditorElement, LayoutCache};
 use crate::highlighter::{self, Highlighter, ParseMode};
 use crate::i18n::{tr, trf};
-use crate::motion;
 use crate::settings::MarkdownLayout;
 use crate::theme::{self, Theme};
 use crate::wrap::ToggleSoftWrap;
+use crate::{frame::editor_menu, motion};
 
 actions!(
     editor,
@@ -304,7 +304,7 @@ pub struct Editor {
     /// Annotations (blame) in the gutter and the gutter's menu.
     pub(crate) blame: crate::blame::BlameState,
     /// The context menu over the text (the right button, ⇧F10).
-    pub(crate) menu: crate::editor_menu::MenuState,
+    pub(crate) menu: editor_menu::MenuState,
     /// What a host view draws over this editor for one frame (the diff viewer: changed blocks and
     /// words): the host sets it before every render, the element takes it. An editor shown in its
     /// own tab gets none.
@@ -1621,7 +1621,7 @@ impl Render for Editor {
             .map(|root| crate::git_gutter::actions(root, self, cx))
             .map(|root| crate::blame::actions(root, self, cx))
             .map(|root| crate::code_actions::actions(root, self, cx))
-            .map(|root| crate::editor_menu::actions(root, self, cx))
+            .map(|root| editor_menu::actions(root, self, cx))
             .when(markdown.is_some(), |root| {
                 crate::markdown_preview::layout_actions(root, cx)
             })
@@ -1637,7 +1637,7 @@ impl Render for Editor {
                             .on_mouse_down(
                                 MouseButton::Right,
                                 cx.listener(|this, event, window, cx| {
-                                    crate::editor_menu::secondary_click(this, event, window, cx)
+                                    editor_menu::secondary_click(this, event, window, cx)
                                 }),
                             )
                             .on_mouse_move(cx.listener(Self::on_mouse_move))
@@ -1665,7 +1665,7 @@ impl Render for Editor {
             .children(crate::git_gutter::render(self, window, cx))
             .children(crate::blame::render(self, window, cx))
             .children(crate::code_actions::render(self, window, cx))
-            .children(crate::editor_menu::render(self))
+            .children(editor_menu::render(self))
             .into_any_element()
     }
 }

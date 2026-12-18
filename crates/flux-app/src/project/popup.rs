@@ -22,10 +22,10 @@ use gpui::{
     Window, WindowId, actions, div, point, prelude::*, px,
 };
 
+use crate::frame::start_screen::{display_name, shorten_path};
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};
 use crate::notifications::Notification;
-use crate::start_screen::{display_name, shorten_path};
 use crate::theme::{self, Theme, UiColors};
 use crate::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::workspace::{self, Workspace, tilde};

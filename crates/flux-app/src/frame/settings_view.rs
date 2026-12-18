@@ -43,10 +43,10 @@ use gpui::{
     linear_color_stop, linear_gradient, point, prelude::*, px, svg,
 };
 
-use crate::appearance_settings::{AppearancePage, Page};
 use crate::claude::{self, ClaudeStore, CliState};
 use crate::editor_settings::EditorSettingsPage;
 use crate::feedback;
+use crate::frame::appearance_settings::{AppearancePage, Page};
 use crate::i18n::{tr, trf};
 use crate::icons::{self, IconName, file_icon, icon};
 use crate::input::{InputEvent, TextInput};

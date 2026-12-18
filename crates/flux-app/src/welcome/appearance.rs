@@ -19,7 +19,7 @@ use gpui::{
 };
 
 use super::{WelcomeGuide, heading};
-use crate::appearance_settings::{STYLES, style_name, style_preview, theme_preview};
+use crate::frame::appearance_settings::{STYLES, style_name, style_preview, theme_preview};
 use crate::i18n::{lang_code, tr, trf};
 use crate::icons::{IconName, icon};
 use crate::notifications::{Progress, progress_bar};

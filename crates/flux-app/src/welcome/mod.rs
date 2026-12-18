@@ -34,12 +34,12 @@ use gpui::{
     WindowBounds, WindowHandle, WindowOptions, actions, div, point, prelude::*, px, size,
 };
 
+use crate::frame::title_bar;
 use crate::i18n::tr;
 use crate::icons::{IconName, icon};
 use crate::motion::{self, TransitionExt as _};
 use crate::notifications::Notification;
 use crate::theme::{self, Theme, UiColors};
-use crate::title_bar;
 use crate::ui;
 use crate::workspace::{self, Workspace};
 

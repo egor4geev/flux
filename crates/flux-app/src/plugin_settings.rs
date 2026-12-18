@@ -2205,8 +2205,8 @@ pub(crate) fn open(
     window: &mut Window,
     cx: &mut Context<crate::workspace::Workspace>,
 ) {
-    let section = crate::settings_view::Section::Plugin(plugin.to_string().into());
-    crate::settings_view::open(workspace, section, window, cx);
+    let section = crate::frame::settings_view::Section::Plugin(plugin.to_string().into());
+    crate::frame::settings_view::open(workspace, section, window, cx);
 }
 
 #[cfg(test)]

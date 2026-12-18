@@ -21,7 +21,7 @@ use crate::theme::{Theme, UiColors};
 use crate::ui;
 use crate::workspace::Workspace;
 use crate::{
-    flows_view, git, notifications_panel, project::file_tree, search::project_search,
+    flows_view, frame::notifications_panel, git, project::file_tree, search::project_search,
     terminal::panel,
 };
 
@@ -193,14 +193,14 @@ pub fn render(workspace: &Workspace, cx: &Context<Workspace>) -> impl IntoElemen
                 .map(|tool| tool_button(workspace, tool, cx)),
         )
         .child({
-            let open = crate::settings_view::is_open(workspace);
-            let keys = ui::shortcut_for(&crate::settings_view::Toggle, cx);
+            let open = crate::frame::settings_view::is_open(workspace);
+            let keys = ui::shortcut_for(&crate::frame::settings_view::Toggle, cx);
             ui::toggle_button("settings", IconName::Settings, open, ui)
                 .size(px(BUTTON_SIZE))
                 .rounded(px(ui::RADIUS_MD))
                 .tooltip(ui::tooltip(tr("Settings"), keys))
                 .on_click(|_, window, cx| {
-                    window.dispatch_action(Box::new(crate::settings_view::Toggle), cx)
+                    window.dispatch_action(Box::new(crate::frame::settings_view::Toggle), cx)
                 })
         })
 }

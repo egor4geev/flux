@@ -222,9 +222,9 @@ pub(crate) fn handle_agents(call: AgentsCall, reply: Sender<AgentsReply>, cx: &m
                 .find_map(|window| window.downcast::<Workspace>());
             if let Some(window) = target {
                 let _ = window.update(cx, |workspace, window, cx| {
-                    crate::settings_view::open(
+                    crate::frame::settings_view::open(
                         workspace,
-                        crate::settings_view::Section::Claude,
+                        crate::frame::settings_view::Section::Claude,
                         window,
                         cx,
                     );

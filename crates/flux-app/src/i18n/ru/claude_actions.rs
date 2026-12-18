@@ -1,4 +1,4 @@
-//! Part 9.2: Claude around the editor — the editor's context menu, Explain / Fix with Claude, Send to Claude (`editor_menu.rs`, `claude_actions.rs`, `context_menu.rs`).
+//! Part 9.2: Claude around the editor — the editor's context menu, Explain / Fix with Claude, Send to Claude (`frame/editor_menu.rs`, `claude_actions.rs`, `context_menu.rs`).
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
     // The editor's context menu.

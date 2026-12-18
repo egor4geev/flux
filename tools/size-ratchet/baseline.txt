@@ -19,11 +19,6 @@ fn	107	crates/flux-agent/src/mcp_bridge.rs	tests::bridge_handles_discover_initia
 file	2478	crates/flux-agent/src/session.rs
 fn	595	crates/flux-agent/src/session.rs	Session::apply_event
 file	1589	crates/flux-app/src/app_log.rs
-file	1319	crates/flux-app/src/appearance_settings.rs
-fn	175	crates/flux-app/src/appearance_settings.rs	AppearancePage::render_interface
-fn	101	crates/flux-app/src/appearance_settings.rs	AppearancePage::render_language
-fn	124	crates/flux-app/src/appearance_settings.rs	AppearancePage::render_theme
-fn	196	crates/flux-app/src/appearance_settings.rs	style_preview
 file	1242	crates/flux-app/src/blame.rs
 fn	129	crates/flux-app/src/blame.rs	panel
 file	1936	crates/flux-app/src/branch_dialogs.rs
@@ -115,7 +110,6 @@ file	2909	crates/flux-app/src/diff_view.rs
 fn	136	crates/flux-app/src/diff_view.rs	DiffView::render_divider
 file	1775	crates/flux-app/src/editor.rs
 fn	186	crates/flux-app/src/editor.rs	<Editor as Render>::render
-fn	135	crates/flux-app/src/editor_menu.rs	build
 fn	169	crates/flux-app/src/editor_settings.rs	<EditorSettingsPage as Render>::render
 file	1016	crates/flux-app/src/element.rs
 fn	516	crates/flux-app/src/element.rs	<EditorElement as Element>::prepaint
@@ -189,6 +183,27 @@ fn	157	crates/flux-app/src/flows_view/overlays.rs	FlowsView::render_runs_list
 fn	189	crates/flux-app/src/flows_view/overlays.rs	FlowsView::render_top_right_hud
 file	1091	crates/flux-app/src/flows_view/targets.rs
 fn	202	crates/flux-app/src/flows_view/targets.rs	FlowsView::render_target_picker
+file	1319	crates/flux-app/src/frame/appearance_settings.rs
+fn	175	crates/flux-app/src/frame/appearance_settings.rs	AppearancePage::render_interface
+fn	101	crates/flux-app/src/frame/appearance_settings.rs	AppearancePage::render_language
+fn	124	crates/flux-app/src/frame/appearance_settings.rs	AppearancePage::render_theme
+fn	196	crates/flux-app/src/frame/appearance_settings.rs	style_preview
+fn	135	crates/flux-app/src/frame/editor_menu.rs	build
+file	1142	crates/flux-app/src/frame/notifications_panel.rs
+fn	169	crates/flux-app/src/frame/notifications_panel.rs	<NotificationsPanel as Render>::render
+fn	229	crates/flux-app/src/frame/notifications_panel.rs	NotificationsPanel::render_entry
+file	3571	crates/flux-app/src/frame/settings_view.rs
+fn	124	crates/flux-app/src/frame/settings_view.rs	<SettingsView as Render>::render
+fn	128	crates/flux-app/src/frame/settings_view.rs	SettingsView::new
+fn	110	crates/flux-app/src/frame/settings_view.rs	SettingsView::render_about
+fn	832	crates/flux-app/src/frame/settings_view.rs	SettingsView::render_agent_detail
+fn	361	crates/flux-app/src/frame/settings_view.rs	SettingsView::render_claude
+fn	103	crates/flux-app/src/frame/settings_view.rs	SettingsView::render_countries_for
+fn	133	crates/flux-app/src/frame/settings_view.rs	SettingsView::render_language_servers
+fn	149	crates/flux-app/src/frame/settings_view.rs	SettingsView::render_notifications
+fn	176	crates/flux-app/src/frame/settings_view.rs	SettingsView::render_server
+fn	151	crates/flux-app/src/frame/settings_view.rs	SettingsView::render_sidebar
+fn	124	crates/flux-app/src/frame/settings_view.rs	SettingsView::render_system
 file	2708	crates/flux-app/src/git.rs
 file	1065	crates/flux-app/src/git_gutter.rs
 fn	130	crates/flux-app/src/git_gutter.rs	panel
@@ -230,9 +245,6 @@ fn	108	crates/flux-app/src/memory_report.rs	tests::the_text_has_every_section
 file	2492	crates/flux-app/src/merge_view.rs
 file	1363	crates/flux-app/src/motion.rs
 fn	136	crates/flux-app/src/notifications.rs	Notifications::render_card
-file	1142	crates/flux-app/src/notifications_panel.rs
-fn	169	crates/flux-app/src/notifications_panel.rs	<NotificationsPanel as Render>::render
-fn	229	crates/flux-app/src/notifications_panel.rs	NotificationsPanel::render_entry
 fn	114	crates/flux-app/src/picker.rs	<Picker<D> as Render>::render
 fn	135	crates/flux-app/src/plugin_calls.rs	window_call
 file	1594	crates/flux-app/src/plugin_catalog.rs
@@ -313,18 +325,6 @@ fn	154	crates/flux-app/src/search/quick_switch.rs	<QuickSwitch as Render>::rende
 file	2129	crates/flux-app/src/settings.rs
 fn	120	crates/flux-app/src/settings.rs	parse_value
 fn	104	crates/flux-app/src/settings.rs	tests::settings_round_trip_through_the_file
-file	3571	crates/flux-app/src/settings_view.rs
-fn	124	crates/flux-app/src/settings_view.rs	<SettingsView as Render>::render
-fn	128	crates/flux-app/src/settings_view.rs	SettingsView::new
-fn	110	crates/flux-app/src/settings_view.rs	SettingsView::render_about
-fn	832	crates/flux-app/src/settings_view.rs	SettingsView::render_agent_detail
-fn	361	crates/flux-app/src/settings_view.rs	SettingsView::render_claude
-fn	103	crates/flux-app/src/settings_view.rs	SettingsView::render_countries_for
-fn	133	crates/flux-app/src/settings_view.rs	SettingsView::render_language_servers
-fn	149	crates/flux-app/src/settings_view.rs	SettingsView::render_notifications
-fn	176	crates/flux-app/src/settings_view.rs	SettingsView::render_server
-fn	151	crates/flux-app/src/settings_view.rs	SettingsView::render_sidebar
-fn	124	crates/flux-app/src/settings_view.rs	SettingsView::render_system
 file	2228	crates/flux-app/src/stash_panel.rs
 fn	133	crates/flux-app/src/stash_panel.rs	<StashDialog as Render>::render
 fn	111	crates/flux-app/src/stash_panel.rs	<StashPanel as Render>::render

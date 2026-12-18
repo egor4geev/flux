@@ -15,12 +15,12 @@ use gpui::{
 
 use super::{CONTEXT, WelcomeGuide, heading};
 use crate::claude::{self, AgentRuntimeState, CliState};
+use crate::frame::start_screen::shorten_path;
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};
 use crate::region_guard::{self, Verdict};
 use crate::region_status;
 use crate::settings;
-use crate::start_screen::shorten_path;
 use crate::terminal::group::ClosePane;
 use crate::terminal::view::{SpawnSpec, TerminalLink, TerminalView, TerminalViewEvent};
 use crate::theme::{self, Theme, UiColors};

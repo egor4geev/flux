@@ -25,6 +25,7 @@ use gpui::{
     Stateful, Subscription, WeakEntity, Window, actions, div, point, prelude::*, px,
 };
 
+use crate::frame::settings_view::{self, Section};
 use crate::i18n::{tr, trf, trn};
 use crate::icons::{IconName, file_icon, icon};
 use crate::lsp::{LspStore, ServerKey};
@@ -32,7 +33,6 @@ use crate::lsp_settings::ConfigureServer;
 use crate::motion;
 use crate::notification_center::NotificationGroup;
 use crate::notifications::Notification;
-use crate::settings_view::Section;
 use crate::theme::{self, Theme, UiColors};
 use crate::ui::{self, RADIUS_MD, RADIUS_SM};
 use crate::workspace::{Workspace, tilde};
@@ -655,7 +655,7 @@ impl ServersPopup {
         window.defer(cx, move |window, cx| {
             workspace
                 .update(cx, |workspace, cx| {
-                    crate::settings_view::open(workspace, Section::LanguageServers, window, cx)
+                    settings_view::open(workspace, Section::LanguageServers, window, cx)
                 })
                 .ok();
         });

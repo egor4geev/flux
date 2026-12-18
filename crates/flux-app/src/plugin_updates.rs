@@ -11,7 +11,7 @@ use crate::i18n::{tr, trn};
 use crate::notification_center::NotificationGroup;
 use crate::notifications::Notification;
 use crate::workspace::Workspace;
-use crate::{plugin_catalog, settings, settings_view};
+use crate::{frame::settings_view, plugin_catalog, settings};
 
 actions!(
     plugin_updates,

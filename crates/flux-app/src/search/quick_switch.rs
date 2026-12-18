@@ -14,7 +14,7 @@ use gpui::{
     actions, div, prelude::*, px,
 };
 
-use crate::appearance_settings::{self, Page};
+use crate::frame::appearance_settings::{self, Page};
 use crate::i18n::{self, Lang, tr};
 use crate::icon_themes::{self, IconThemeInfo};
 use crate::icons::{FileIcon, IconName, icon};

@@ -45,13 +45,13 @@ use gpui::{
     px, relative, uniform_list,
 };
 
+use crate::frame::notifications_panel::{FocusEditor, Hide};
 use crate::i18n::tr;
 use crate::icons::{self, IconName, icon, plugin_icon};
 use crate::input::{InputEvent, TextInput};
 use crate::markdown::{self, Block};
 use crate::motion::{self, Appear, Disclosure, TransitionExt, unfold_style};
 use crate::notifications::{Progress, progress_bar};
-use crate::notifications_panel::{FocusEditor, Hide};
 use crate::plugin_conversation::{Conversation, ConversationEvent};
 use crate::plugin_gallery::{Gallery, GalleryEvent};
 use crate::prompt_input::{PromptInput, PromptInputEvent};

@@ -8,7 +8,7 @@ use gpui::{
 };
 
 use super::WelcomeGuide;
-use crate::appearance_settings;
+use crate::frame::appearance_settings;
 use crate::i18n::{self, Lang, tr, trf};
 use crate::icons::{self, IconName, icon};
 use crate::settings::{self, LanguageChoice};

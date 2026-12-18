@@ -101,7 +101,7 @@ impl CommandPalette {
             // The palette itself, and the launchpad's Claude icon (⌘Esc is "Toggle Claude").
             .filter(|action| {
                 action.name() != Toggle.name()
-                    && action.name() != crate::launchpad::ToggleClaude.name()
+                    && action.name() != crate::frame::launchpad::ToggleClaude.name()
                     && action.name() != crate::flows_view::Open.name()
             })
             .map(|action| {

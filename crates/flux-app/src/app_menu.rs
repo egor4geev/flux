@@ -16,7 +16,9 @@ use crate::context_menu::ContextMenu;
 use crate::i18n::tr;
 use crate::keymap::KeyOs;
 use crate::workspace::Workspace;
-use crate::{app_log, feedback, memory_settings, settings_view, updates, welcome, workspace};
+use crate::{
+    app_log, feedback, frame::settings_view, memory_settings, updates, welcome, workspace,
+};
 
 actions!(flux, [Hide, HideOthers, ShowAll]);
 

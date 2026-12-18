@@ -21,13 +21,13 @@ use gpui::{
 };
 
 use crate::contributions::Contributions;
+use crate::frame::settings_view::{self, Section};
 use crate::i18n::{self, Lang, tr, trf};
 use crate::icon_themes::{self, IconThemeInfo};
 use crate::icons::{FileIcon, IconName, icon};
 use crate::motion::{self, TransitionExt};
 use crate::plugins::PluginStatus;
 use crate::settings::{self, LanguageChoice, UiStyle};
-use crate::settings_view::{self, Section};
 use crate::theme::{self, Appearance, FLUX_DAY, FLUX_NIGHT, Theme, ThemeInfo, UiColors};
 use crate::ui;
 use crate::ui_scale;

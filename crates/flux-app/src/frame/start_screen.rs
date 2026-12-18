@@ -1,6 +1,6 @@
 //! The start screen, shown in a window with no open documents: the current project, quick actions
 //! with their shortcuts, and recent projects. The logo, version, and license live in Settings →
-//! About ([`crate::settings_view`]).
+//! About ([`crate::frame::settings_view`]).
 //!
 //! Actions are dispatched to the window (`window.dispatch_action`), the same ones the keys trigger;
 //! a recent project is opened with the [`OpenProject`] action. The screen has no state: everything

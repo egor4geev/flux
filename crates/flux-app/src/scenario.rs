@@ -159,7 +159,7 @@ pub fn launched_from_finder() -> bool {
 }
 
 /// The title bars are Windows' (`FLUX_SCENARIO_TITLE_BAR=windows`): what the author sees in a
-/// Windows VM, shot on a Mac ([`crate::title_bar::os`]).
+/// Windows VM, shot on a Mac ([`crate::frame::title_bar::os`]).
 pub fn windows_title_bar() -> bool {
     std::env::var_os("FLUX_SCENARIO").is_some()
         && std::env::var("FLUX_SCENARIO_TITLE_BAR").is_ok_and(|value| value == "windows")
