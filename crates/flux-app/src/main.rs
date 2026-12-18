@@ -149,12 +149,7 @@ mod system_notify;
 mod system_shortcuts;
 mod tab_strip;
 mod task_contexts;
-mod terminal_element;
-mod terminal_group;
-mod terminal_links;
-mod terminal_panel;
-mod terminal_search;
-mod terminal_view;
+mod terminal;
 mod theme;
 mod title_bar;
 mod ui;
@@ -167,6 +162,12 @@ mod video_view;
 mod welcome;
 mod workspace;
 mod wrap;
+
+// Old module paths for `workspace.rs` and `workspace/`, which another change splits in parallel (0.9.0
+// step 1). Removed after the merge.
+pub(crate) use crate::terminal::group as terminal_group;
+pub(crate) use crate::terminal::panel as terminal_panel;
+pub(crate) use crate::terminal::view as terminal_view;
 
 use std::path::{PathBuf, absolute};
 
@@ -300,10 +301,10 @@ fn main() {
         completion::init(cx);
         hover::init(cx);
         navigation::init(cx);
-        terminal_view::init(cx);
-        terminal_search::init(cx);
-        terminal_group::init(cx);
-        terminal_panel::init(cx);
+        terminal::view::init(cx);
+        terminal::search::init(cx);
+        terminal::group::init(cx);
+        terminal::panel::init(cx);
         git::init(cx);
         git_gutter::init(cx);
         commit_panel::init(cx);

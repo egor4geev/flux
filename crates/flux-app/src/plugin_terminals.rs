@@ -19,8 +19,8 @@ use flux_plugin::api::events::Event;
 use flux_plugin::api::terminal::{TerminalLocation, TerminalOptions};
 use gpui::{App, Context, Entity, Focusable, SharedString, Window};
 
-use crate::terminal_group::TerminalGroup;
-use crate::terminal_view::{SpawnSpec, TerminalView, TerminalViewEvent};
+use crate::terminal::group::TerminalGroup;
+use crate::terminal::view::{SpawnSpec, TerminalView, TerminalViewEvent};
 use crate::workspace::Workspace;
 
 /// `terminal.open`: opens the tab and returns the terminal's id.

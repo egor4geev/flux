@@ -1,9 +1,9 @@
 //! A terminal on screen: one shell session ([`flux_term::Terminal`]) with its keyboard, IME,
 //! mouse, clipboard, and drawing ([`TerminalElement`]).
 //!
-//! The panes of a terminal tab are `TerminalView`s ([`crate::terminal_group`]). The search bar and
-//! the ⌘-links are separate modules that keep their state here: [`crate::terminal_search`],
-//! [`crate::terminal_links`].
+//! The panes of a terminal tab are `TerminalView`s ([`crate::terminal::group`]). The search bar and
+//! the ⌘-links are separate modules that keep their state here: [`crate::terminal::search`],
+//! [`crate::terminal::links`].
 //!
 //! Keys: a bound action wins (⌘C, ⌘V, ⌘F, ⌘W, the window's shortcuts); other keys that aren't
 //! text are encoded by [`flux_term::keys`] in `on_key_down`; text, including what Option types and
@@ -43,7 +43,7 @@ use crate::find_bar;
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};
 use crate::keymap::KeyOs;
-use crate::terminal_element::{TerminalElement, TerminalLayout};
+use crate::terminal::element::{TerminalElement, TerminalLayout};
 use crate::theme::{self, Theme};
 use crate::ui;
 
@@ -246,9 +246,9 @@ pub struct TerminalView {
     scroll_glide: Option<ScrollGlide>,
     menu: Option<Menu>,
     /// Search in the output: the bar and the matches the element draws.
-    pub(crate) search: crate::terminal_search::SearchState,
+    pub(crate) search: crate::terminal::search::SearchState,
     /// ⌘-links: the link under the mouse while ⌘ is held is underlined by the element.
-    pub(crate) links: crate::terminal_links::LinkState,
+    pub(crate) links: crate::terminal::links::LinkState,
     started: Instant,
     process_refresh: Option<Task<()>>,
     _events: Task<()>,
@@ -387,7 +387,7 @@ impl TerminalView {
         match event {
             TerminalEvent::Wakeup => {
                 self.schedule_process_refresh(cx);
-                crate::terminal_search::output_changed(self, cx);
+                crate::terminal::search::output_changed(self, cx);
                 cx.notify();
             }
             TerminalEvent::Title(title) => {
@@ -620,7 +620,7 @@ impl TerminalView {
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus_handle);
         if event.button == MouseButton::Left
-            && crate::terminal_links::cmd_click(self, event, window, cx)
+            && crate::terminal::links::cmd_click(self, event, window, cx)
         {
             return;
         }
@@ -665,7 +665,7 @@ impl TerminalView {
     }
 
     fn mouse_move(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
-        crate::terminal_links::mouse_moved(self, event, window, cx);
+        crate::terminal::links::mouse_moved(self, event, window, cx);
         if let Some(button) = self.reported_button {
             // A drag with a button the program got: the motion is its too.
             self.report_mouse(
@@ -818,10 +818,10 @@ impl TerminalView {
                 .entry(tr("Select All"), SelectAll)
                 .entry(tr("Clear"), Clear)
                 .separator()
-                .entry(tr("Split Right"), crate::terminal_group::SplitRight)
-                .entry(tr("Split Down"), crate::terminal_group::SplitDown)
+                .entry(tr("Split Right"), crate::terminal::group::SplitRight)
+                .entry(tr("Split Down"), crate::terminal::group::SplitDown)
                 .separator()
-                .entry(tr("Close"), crate::terminal_group::ClosePane)
+                .entry(tr("Close"), crate::terminal::group::ClosePane)
         });
         let focus = menu.focus_handle(cx);
         let subscriptions = [
@@ -937,7 +937,7 @@ impl TerminalView {
             ),
         };
         let keys = ui::shortcut_in(
-            &crate::terminal_group::ClosePane,
+            &crate::terminal::group::ClosePane,
             &self.focus_handle,
             window,
             cx,
@@ -1137,8 +1137,8 @@ impl Render for TerminalView {
             .on_action(cx.listener(|this, _: &ScrollToBottom, _, cx| {
                 this.glide_scroll(|terminal| terminal.scroll(ScrollDelta::Bottom), cx)
             }))
-            .map(|root| crate::terminal_search::actions(root, cx))
-            .children(crate::terminal_search::render_bar(self, window, cx))
+            .map(|root| crate::terminal::search::actions(root, cx))
+            .children(crate::terminal::search::render_bar(self, window, cx))
             .child(
                 div()
                     .flex_1()
@@ -1160,7 +1160,7 @@ impl Render for TerminalView {
                     .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::mouse_up))
                     .on_scroll_wheel(cx.listener(Self::scroll_wheel))
                     .on_modifiers_changed(cx.listener(|this, event, window, cx| {
-                        crate::terminal_links::modifiers_changed(this, event, window, cx)
+                        crate::terminal::links::modifiers_changed(this, event, window, cx)
                     }))
                     .child(
                         div()

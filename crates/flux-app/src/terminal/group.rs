@@ -20,7 +20,7 @@ use crate::dialog::Dialog;
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};
 use crate::motion::{self, TransitionExt};
-use crate::terminal_view::{SpawnSpec, TerminalLink, TerminalView, TerminalViewEvent};
+use crate::terminal::view::{SpawnSpec, TerminalLink, TerminalView, TerminalViewEvent};
 use crate::theme::{self, Theme, UiColors};
 use crate::ui;
 

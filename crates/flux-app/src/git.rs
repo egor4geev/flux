@@ -396,7 +396,7 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("ctrl-v", VcsOperations, workspace),
             // The author's own key: JetBrains has none for the branches popup on macOS.
             KeyBinding::new("cmd-shift-b", Branches, workspace),
-            // In a terminal, ⌘T is a new terminal (`terminal_panel`), as in JetBrains IDEs.
+            // In a terminal, ⌘T is a new terminal (`terminal::panel`), as in JetBrains IDEs.
             KeyBinding::new("cmd-t", UpdateProject, workspace),
             KeyBinding::new("cmd-9", ToggleGitWindow, workspace),
             // The author's own key: JetBrains has none for Annotate on macOS.

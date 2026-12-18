@@ -22,10 +22,10 @@ use crate::dialog::Dialog;
 use crate::i18n::{tr, trf};
 use crate::icons::{IconName, icon};
 use crate::tab_strip::{self, Room, TabStrip};
-use crate::terminal_group::{
+use crate::terminal::group::{
     DraggedTerminal, SplitDown, SplitRight, TerminalGroup, TerminalGroupEvent,
 };
-use crate::terminal_view::TerminalLink;
+use crate::terminal::view::TerminalLink;
 use crate::theme::{self, Theme, UiColors};
 use crate::ui::{self, GAP, RADIUS_LG, RADIUS_MD};
 use crate::workspace::{NextTab, PrevTab, tilde};
@@ -360,7 +360,7 @@ impl TerminalPanel {
             .flat_map(|group| group.read(cx).running_processes(cx))
             .collect();
         let confirm = (!running.is_empty()).then(|| {
-            crate::terminal_group::confirm_terminate(
+            crate::terminal::group::confirm_terminate(
                 Dialog::warning(tr("Terminate running processes?")).message(trf(
                     "Still running in other tabs: {0}.",
                     &[&running.join(", ")],

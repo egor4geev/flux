@@ -213,7 +213,7 @@ pub const WINDOWS_KEYS: &[(&str, &str, &[&str])] = &[
     ("markdown::ScrollToTop", "cmd-up", &["ctrl-home"]),
     ("markdown::ScrollToBottom", "cmd-down", &["ctrl-end"]),
     // --- The terminal, as in Windows Terminal: Ctrl+letters go to the program (^C, ^D, ^W, ^K…);
-    // Ctrl+C copies a selection (`terminal_view`), Ctrl+V pastes. ---
+    // Ctrl+C copies a selection (`terminal::view`), Ctrl+V pastes. ---
     ("terminal::Copy", "cmd-c", &["ctrl-shift-c"]),
     ("terminal::Paste", "cmd-v", &["ctrl-v", "ctrl-shift-v"]),
     ("terminal::SelectAll", "cmd-a", &["ctrl-shift-a"]),

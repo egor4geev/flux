@@ -26,7 +26,7 @@ use crate::i18n::tr;
 use crate::icons::{IconName, icon};
 use crate::input::{InputEvent, TextInput};
 use crate::motion;
-use crate::terminal_view::TerminalView;
+use crate::terminal::view::TerminalView;
 use crate::theme::{self, Theme};
 use crate::ui::{self, GAP};
 
