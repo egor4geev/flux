@@ -126,6 +126,12 @@ pub struct ClaudeChat {
     /// Why the country check blocks Claude, kept while the country is checked again after the
     /// block: the last note of the block in the conversation is live meanwhile.
     region_refusal: Option<Refusal>,
+    /// Watches, while the conversation is in memory, whether the chat is in sight: out of it
+    /// for [`crate::claude_session::UNLOAD_AFTER`], the conversation goes ([`Self::unload`]).
+    sight_watch: Option<Task<()>>,
+    /// Since when the chat in sight shows "Loading…" (a scenario's timing of a read).
+    #[cfg(feature = "scenario")]
+    loading_since: Option<std::time::Instant>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -144,6 +150,7 @@ impl ClaudeChat {
             |this: &mut Self, session, event: &SessionEvent, window, cx| {
                 this.invalidate_transcripts();
                 this.update_ticker(cx);
+                this.watch_sight(cx);
                 let agent_id = session.read(cx).agent_id().clone();
                 follow_block(
                     &mut this.region_refusal,
@@ -219,6 +226,9 @@ impl ClaudeChat {
             search_slide: SearchSlide::default(),
             ticker: None,
             region_refusal,
+            sight_watch: None,
+            #[cfg(feature = "scenario")]
+            loading_since: None,
             _subscriptions: subscriptions,
         };
         chat.update_ticker(cx);
@@ -227,6 +237,58 @@ impl ClaudeChat {
 
     pub fn session(&self) -> &Entity<ClaudeSession> {
         &self.session
+    }
+
+    /// While the conversation is in memory, looks every few minutes whether a window draws the
+    /// chat: out of sight for [`crate::claude_session::UNLOAD_AFTER`], the conversation goes
+    /// from memory if nothing needs it (release 0.9.0, «lazy chats»). One timer per chat.
+    fn watch_sight(&mut self, cx: &mut Context<Self>) {
+        if self.sight_watch.is_some() || !self.session.read(cx).has_history() {
+            return;
+        }
+        let after = crate::claude_session::unload_after();
+        let every = (after / 6).clamp(Duration::from_secs(1), Duration::from_secs(300));
+        let chat = cx.entity_id();
+        self.sight_watch = Some(cx.spawn(async move |this, cx| {
+            let mut hidden_since: Option<std::time::Instant> = None;
+            loop {
+                cx.background_executor().timer(every).await;
+                let go_on = this.update(cx, |this, cx| {
+                    if !this.session.read(cx).has_history() {
+                        this.sight_watch = None;
+                        return false;
+                    }
+                    if cx.entity_drawn(chat) {
+                        hidden_since = None;
+                        return true;
+                    }
+                    let since = *hidden_since.get_or_insert_with(std::time::Instant::now);
+                    !(since.elapsed() >= after && this.unload(cx))
+                });
+                if !matches!(go_on, Ok(true)) {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// Lets the conversation go from memory with what the transcript's views made of it (rows,
+    /// heights, parsed texts, thumbnails); the view's place stays for the next read. Not while a
+    /// subagent's view or the search is open (they point into the conversation).
+    fn unload(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.agents.is_empty() || self.search.is_some() {
+            return false;
+        }
+        let place = self.transcript.kept_place();
+        if !self.session.update(cx, |session, cx| session.unload(cx)) {
+            return false;
+        }
+        self.release_transcript_images(cx);
+        self.transcript = TranscriptState::new(cx.weak_entity());
+        self.transcript.return_to(place);
+        self.sight_watch = None;
+        cx.notify();
+        true
     }
 
     pub fn composer(&self) -> &Entity<Composer> {
@@ -665,10 +727,30 @@ impl Render for ClaudeChat {
             let session = self.session.clone();
             cx.defer(move |cx| session.update(cx, |session, cx| session.ensure_started(cx)));
         }
+        // In sight: the conversation is read (a restored chat, one let go while out of sight).
+        self.session.read(cx).note_drawn();
+        if self.session.read(cx).has_history() {
+            self.watch_sight(cx);
+        } else {
+            let session = self.session.clone();
+            cx.defer(move |cx| session.update(cx, |session, cx| session.ensure_loaded(cx)));
+        }
         let loading = {
             let session = self.session.read(cx);
             session.is_loading() && session.model().entries.is_empty()
         };
+        #[cfg(feature = "scenario")]
+        match (loading, self.loading_since) {
+            (true, None) => self.loading_since = Some(std::time::Instant::now()),
+            (false, Some(since)) => {
+                self.loading_since = None;
+                eprintln!(
+                    "flux: scenario: chat shown → drawn in {} ms",
+                    since.elapsed().as_millis()
+                );
+            }
+            _ => {}
+        }
         self.refresh_search(cx);
         let session = self.session.clone();
         claude_transcript::sync(self.shown_transcript_mut(), &session, cx);

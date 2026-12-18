@@ -969,6 +969,20 @@ impl Session {
         self.status = Status::Idle;
     }
 
+    /// Lets the conversation go from memory (release 0.9.0, «lazy chats»): a chat out of sight
+    /// for long reads it from its transcript again when shown ([`Self::prepend_history`]). The
+    /// rest stays — info, status, tasks, limits, the changed files of the commit panel — and the
+    /// entry ids go on from where they were, so an id held anywhere never names another entry.
+    pub fn drop_conversation(&mut self) -> Vec<Change> {
+        self.entries = Vec::new();
+        self.active_text = None;
+        self.active_thinking = None;
+        self.thinking_base = 0;
+        self.streaming_tools.clear();
+        self.task_tools.clear();
+        vec![Change::Entries]
+    }
+
     /// Prepends loaded history entries ahead of any entries already recorded in this session.
     pub fn prepend_history(&mut self, mut saved: Session) -> Vec<Change> {
         fn renumber(entries: &mut [Entry], next: &mut EntryId) {

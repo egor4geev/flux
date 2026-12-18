@@ -1440,6 +1440,14 @@ impl ClaudeConsole {
                 let glance = claude_status::glance(model);
                 let mut phrase =
                     claude_status::phrase_for(model, &desc.name, finished.filter(|_| unseen));
+                // A conversation not in memory (not shown since the start, or let go out of
+                // sight) has no turns to tell "Ready" by: when it last worked.
+                if !session.read(cx).has_history()
+                    && glance.state == GlanceState::Idle
+                    && !(finished.is_some() && unseen)
+                {
+                    phrase.text.clear();
+                }
                 // Idle and seen: when it last worked, as an unloaded one reads.
                 if phrase.text.is_empty() {
                     phrase.text = last_worked

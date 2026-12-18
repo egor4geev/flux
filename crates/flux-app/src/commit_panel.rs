@@ -755,6 +755,8 @@ pub struct CommitPanel {
     /// Claude Code of the window: its sessions' changelists, the commit message it writes.
     claude: Entity<ClaudeStore>,
     claude_lists: Vec<ClaudeList>,
+    /// A restored chat being read for its changed files ([`Self::read_unread_chats`]).
+    chat_read: Option<Task<()>>,
     claude_groups: ClaudeGroups,
     /// Sessions without a process (resumed, stopped) whose files were checked against git once:
     /// those committed meanwhile left their changelist.
@@ -828,6 +830,7 @@ impl CommitPanel {
             history: Vec::new(),
             claude,
             claude_lists: Vec::new(),
+            chat_read: None,
             claude_groups: ClaudeGroups::default(),
             claude_checked: HashSet::new(),
             generating: None,
@@ -1017,6 +1020,35 @@ impl CommitPanel {
                 })
             })
             .collect()
+    }
+
+    /// Chats restored but not read yet (lazy chats, release 0.9.0) don't know their changed files:
+    /// while the panel is on screen they are read one at a time, and each goes from memory again
+    /// unless a chat shows it.
+    fn read_unread_chats(&mut self, cx: &mut Context<Self>) {
+        if self.chat_read.is_some() || !claude::enabled(cx) {
+            return;
+        }
+        let next = self
+            .claude
+            .read(cx)
+            .sessions()
+            .iter()
+            .find(|session| session.read(cx).never_read())
+            .cloned();
+        let Some(session) = next else {
+            return;
+        };
+        let read = session.update(cx, |session, cx| session.read_for_lists(cx));
+        self.chat_read = Some(cx.spawn(async move |this, cx| {
+            read.await;
+            this.update(cx, |this, cx| {
+                this.chat_read = None;
+                // The next one, if the panel is still on screen.
+                cx.notify();
+            })
+            .ok();
+        }));
     }
 
     /// A session came or went, changed files or its title: the tree follows when the changelists
@@ -3989,6 +4021,7 @@ impl Focusable for CommitPanel {
 
 impl Render for CommitPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.read_unread_chats(cx);
         let ui = Theme::ui(cx);
         self.resizing &= cx.has_active_drag();
         let root = div()

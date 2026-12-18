@@ -115,6 +115,9 @@ struct Watched {
     steps: Option<(EntryId, RemoteSteps)>,
     /// What the session had before the hub saw it isn't news: set once its transcript is read.
     baseline: bool,
+    /// The session's reads of its transcript as of the last post: a new read (the conversation
+    /// let go out of sight, then shown) renumbers the entries — nothing in it is news either.
+    loads: u32,
     /// A post of the text and steps waits for the pace.
     pace: Option<Task<()>>,
     streamed: Option<Instant>,
@@ -465,6 +468,7 @@ impl ClaudeHub {
                 text: None,
                 steps: None,
                 baseline: true,
+                loads: 0,
                 pace: None,
                 streamed: None,
                 request: None,
@@ -717,6 +721,26 @@ impl ClaudeHub {
         }
     }
 
+    /// A call on a turn of a live session whose conversation isn't in memory (restored and not
+    /// shown yet, or let go out of sight): it is read first, and the call waits for it.
+    fn read_first(
+        &self,
+        call: &RemoteCall,
+        cx: &mut Context<Self>,
+    ) -> Option<futures::channel::oneshot::Receiver<()>> {
+        let id = match call {
+            RemoteCall::TurnDiff { session, .. }
+            | RemoteCall::CheckRollback { session, .. }
+            | RemoteCall::Rollback { session, .. } => session,
+            _ => return None,
+        };
+        let session = self.live(id, cx).ok()?;
+        if session.read(cx).has_history() {
+            return None;
+        }
+        Some(session.update(cx, |session, cx| session.when_loaded(cx)))
+    }
+
     fn live(&self, id: &str, cx: &App) -> Result<Entity<ClaudeSession>, String> {
         match self.find(id, cx) {
             Some(Found::Live(session)) => Ok(session),
@@ -790,6 +814,10 @@ impl ClaudeHub {
         // A resumed session's transcript is still being read: its history isn't news.
         if session.is_loading() {
             return;
+        }
+        if watched.loads != session.loads() {
+            watched.loads = session.loads();
+            watched.baseline = true;
         }
         // A new draft has no CLI id yet. Snapshot it now, or a fast first turn can
         // become the baseline and its images and text will never be posted.
@@ -1130,6 +1158,16 @@ impl ClaudeHub {
         reply: Sender<RemoteReply>,
         cx: &mut Context<Self>,
     ) {
+        if let Some(read) = self.read_first(&call, cx) {
+            let plugin = plugin.to_string();
+            cx.spawn(async move |hub, cx| {
+                let _ = read.await;
+                hub.update(cx, |hub, cx| hub.call(&plugin, call, reply, cx))
+                    .ok();
+            })
+            .detach();
+            return;
+        }
         let answer = match call {
             RemoteCall::Watch(_) => Ok(RemoteReply::Done),
             RemoteCall::Sessions => Ok(RemoteReply::Sessions(self.all_sessions(cx))),
@@ -1206,41 +1244,50 @@ impl ClaudeHub {
         cx: &mut Context<Self>,
     ) {
         let count = count as usize;
-        match self.find(id, cx) {
+        let (factory, cwd, agent_settings, saved_id) = match self.find(id, cx) {
+            // In memory: as the chat has it. Otherwise read from its transcript file in the
+            // background, the chat left as it is (not read into memory for a look from afar).
             Some(Found::Live(session)) => {
-                let items = transcript_items(&session.read(cx).model().entries, count);
-                let _ = reply.send(RemoteReply::Transcript(items));
+                let session = session.read(cx);
+                if session.has_history() {
+                    let items = transcript_items(&session.model().entries, count);
+                    let _ = reply.send(RemoteReply::Transcript(items));
+                    return;
+                }
+                let factory = session.factory().clone();
+                let agent_settings =
+                    crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
+                let cwd = session.model().info.cwd.clone();
+                let saved_id = session.cli_id().unwrap_or_default().to_string();
+                (factory, cwd, agent_settings, saved_id)
             }
-            // Read from its transcript file, in the background.
             Some(Found::Unloaded(saved, store)) => {
-                let (factory, cwd, agent_settings) = {
-                    let store = store.read(cx);
-                    let factory = crate::agent_registry::factory(saved.agent_id.as_str(), cx)
-                        .unwrap_or_else(|| store.factory().clone());
-                    let cwd = store.root().map(Path::to_path_buf).unwrap_or_default();
-                    let agent_settings =
-                        crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
-                    (factory, cwd, agent_settings)
-                };
-                let saved_id = saved.id.clone();
-                let read = cx.background_spawn(async move {
-                    factory
-                        .load_session(&agent_settings, &cwd, &saved_id)
-                        .map(|model| transcript_items(&model.entries, count))
-                        .map_err(|err| err.to_string())
-                });
-                cx.spawn(async move |_, _| {
-                    let _ = reply.send(match read.await {
-                        Ok(items) => RemoteReply::Transcript(items),
-                        Err(error) => RemoteReply::Failed(error),
-                    });
-                })
-                .detach();
+                let store = store.read(cx);
+                let factory = crate::agent_registry::factory(saved.agent_id.as_str(), cx)
+                    .unwrap_or_else(|| store.factory().clone());
+                let cwd = store.root().map(Path::to_path_buf).unwrap_or_default();
+                let agent_settings =
+                    crate::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
+                (factory, cwd, agent_settings, saved.id.clone())
             }
             None => {
                 let _ = reply.send(RemoteReply::Failed(no_session()));
+                return;
             }
-        }
+        };
+        let read = cx.background_spawn(async move {
+            factory
+                .load_session(&agent_settings, &cwd, &saved_id)
+                .map(|model| transcript_items(&model.entries, count))
+                .map_err(|err| err.to_string())
+        });
+        cx.spawn(async move |_, _| {
+            let _ = reply.send(match read.await {
+                Ok(items) => RemoteReply::Transcript(items),
+                Err(error) => RemoteReply::Failed(error),
+            });
+        })
+        .detach();
     }
 
     fn send(

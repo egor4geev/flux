@@ -8909,11 +8909,29 @@ impl Workspace {
 
     fn on_claude_console_event(
         &mut self,
-        _: &Entity<ClaudeConsole>,
+        console: &Entity<ClaudeConsole>,
         event: &ClaudeConsoleEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Review and Rollback act on the last turn: a conversation not in memory (restored and
+        // not shown yet, or let go out of sight) is read first.
+        if let ClaudeConsoleEvent::Review(session) | ClaudeConsoleEvent::Rollback(session) = event
+            && !session.read(cx).has_history()
+        {
+            let read = session.update(cx, |session, cx| session.when_loaded(cx));
+            let (console, event) = (console.clone(), event.clone());
+            cx.spawn_in(window, async move |this, cx| {
+                if read.await.is_ok() {
+                    this.update_in(cx, |this, window, cx| {
+                        this.on_claude_console_event(&console, &event, window, cx)
+                    })
+                    .ok();
+                }
+            })
+            .detach();
+            return;
+        }
         match event {
             ClaudeConsoleEvent::NewSession => self.new_claude_session(window, cx),
             ClaudeConsoleEvent::Open(target) => self.open_session_ref(target, window, cx),

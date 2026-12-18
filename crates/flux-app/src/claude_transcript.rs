@@ -184,6 +184,9 @@ pub struct TranscriptState {
     /// input, once the view is back at the end.
     jump_shown: Cell<bool>,
     jump_left: Cell<Option<Instant>>,
+    /// Where the view was when the conversation went from memory: it comes back there once the
+    /// conversation is read again ([`TranscriptState::return_to`]).
+    return_to: Option<ListOffset>,
 }
 
 /// A cached thumbnail decoded off the UI thread so gpui's GPU sprite atlas can be freed explicitly.
@@ -403,6 +406,7 @@ impl TranscriptState {
             glide,
             jump_shown: Cell::new(false),
             jump_left: Cell::new(None),
+            return_to: None,
         }
     }
 
@@ -483,6 +487,17 @@ impl TranscriptState {
                 tally.image(image);
             }
         }
+    }
+
+    /// Where the view is, to come back to once the conversation is read again (release 0.9.0,
+    /// «lazy chats»): `None` at the end, where a fresh list starts anyway.
+    pub(crate) fn kept_place(&self) -> Option<ListOffset> {
+        (!self.at_bottom() && !self.items.is_empty()).then(|| self.list.logical_scroll_top())
+    }
+
+    /// The view goes to `place` ([`Self::kept_place`]) when the conversation is next synced in full.
+    pub(crate) fn return_to(&mut self, place: Option<ListOffset>) {
+        self.return_to = place;
     }
 
     /// The end of the conversation is in view: new content scrolls in.
@@ -689,6 +704,15 @@ impl TranscriptState {
 
 /// Brings the list up to date with the session: new and changed items are measured again,
 /// changed texts parsed, complete ones highlighted in the background, new pictures decoded.
+/// The place a view comes back to in a conversation read again of `items` items: the same item
+/// and offset, within the list; nowhere in an empty one.
+fn returned_place(place: ListOffset, items: usize) -> Option<ListOffset> {
+    (items > 0).then(|| ListOffset {
+        item_ix: place.item_ix.min(items - 1),
+        offset_in_item: place.offset_in_item,
+    })
+}
+
 pub fn sync(
     state: &mut TranscriptState,
     session: &Entity<ClaudeSession>,
@@ -701,6 +725,7 @@ pub fn sync(
     }
     state.dirty = false;
     let mut texts = Vec::new();
+    let loading = session.read(cx).is_loading();
     let (fingerprints, user_sent, reveal) = {
         let model = session.read(cx).model();
         let tools = session.read(cx).plugin_tools();
@@ -719,7 +744,7 @@ pub fn sync(
             None => model.status.is_working(),
             Some(tool) => find_tool(&model.entries, tool).is_some_and(agent_running),
         };
-        note_arrivals(state, entries, session.read(cx).is_loading());
+        note_arrivals(state, entries, loading);
         note_live_group(state, entries, &items, working);
         let fingerprints: Vec<u64> = (0..items.len())
             .map(|index| item_fingerprint(entries, &items, index, working, state))
@@ -757,7 +782,16 @@ pub fn sync(
         state.list.splice(fingerprints.len()..old.len(), 0);
     }
     state.fingerprints = fingerprints;
-    if user_sent {
+    // The conversation read again after being let go: back to where the view was (its messages
+    // all look new to the fresh list, they don't bring the view down).
+    let returned = (!loading)
+        .then(|| state.return_to.take())
+        .flatten()
+        .and_then(|place| returned_place(place, state.items.len()));
+    if let Some(place) = returned {
+        state.glide.set(None);
+        state.list.scroll_to(place);
+    } else if user_sent {
         state.scroll_to_bottom();
     }
     let at_once = std::mem::take(&mut state.reveal_at_once);
@@ -6737,6 +6771,19 @@ fn host(url: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reread_conversation_returns_to_its_place() {
+        let place = ListOffset {
+            item_ix: 40,
+            offset_in_item: px(12.),
+        };
+        let back = returned_place(place, 100).unwrap();
+        assert_eq!((back.item_ix, back.offset_in_item), (40, px(12.)));
+        // Fewer items than before: the last one; none at all: nowhere yet.
+        assert_eq!(returned_place(place, 10).unwrap().item_ix, 9);
+        assert!(returned_place(place, 0).is_none());
+    }
     use flux_agent::AgentId;
     use flux_agent::session::ToolResult;
     use serde_json::json;

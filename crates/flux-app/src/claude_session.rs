@@ -16,6 +16,7 @@
 //! allows it; a block kills the backend process at once and returns unsent messages via
 //! [`SessionEvent::Unsent`].
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -336,8 +337,8 @@ pub struct ClaudeSession {
     plugin_tools: SessionTools,
     /// A plugin that stops ends its calls.
     _plugin_events: Option<Subscription>,
-    /// A resumed session's transcript is being read.
-    loading: bool,
+    /// Whether the conversation is in memory, on disk only, or being read.
+    history: History,
     _load: Option<Task<()>>,
     /// `!` commands, running or ended and not handed to the agent yet.
     shells: HashMap<EntryId, ShellRun>,
@@ -372,6 +373,9 @@ pub struct ClaudeSession {
     history_only: bool,
     /// The saved conversation couldn't be read (gone, or never written).
     history_failed: bool,
+    /// A chat drew the conversation since its last read began ([`Self::note_drawn`]): a read for
+    /// the commit panel's lists doesn't let a chat on screen go ([`Self::read_for_lists`]).
+    drawn: Cell<bool>,
 }
 
 /// Gives the text the agent reads in front of the user's message, or nothing.
@@ -384,6 +388,121 @@ struct RegionWait {
     waiting: bool,
     start: bool,
     inputs: Vec<UserInput>,
+}
+
+/// A chat out of sight this long, its agent idle and waiting for nothing, lets its conversation
+/// go from memory ([`ClaudeSession::unload`]).
+pub(crate) const UNLOAD_AFTER: Duration = Duration::from_secs(30 * 60);
+
+/// [`UNLOAD_AFTER`], or seconds from `FLUX_CHAT_UNLOAD_SECS` in a scenario build.
+pub(crate) fn unload_after() -> Duration {
+    #[cfg(feature = "scenario")]
+    if let Some(secs) = std::env::var("FLUX_CHAT_UNLOAD_SECS")
+        .ok()
+        .and_then(|secs| secs.trim().parse::<u64>().ok())
+    {
+        return Duration::from_secs(secs);
+    }
+    UNLOAD_AFTER
+}
+
+/// Where a saved session's conversation is (release 0.9.0, «lazy chats»): a chat restored at
+/// start reads its transcript only when first shown, and one out of sight for long lets it go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HistoryState {
+    /// In memory (or there is nothing saved to read: a new session).
+    InMemory,
+    /// On disk only: read when the chat is shown or something needs the conversation.
+    OnDisk,
+    /// Being read.
+    Reading,
+}
+
+/// The conversation's place and what waits for it to be read.
+struct History {
+    state: HistoryState,
+    /// Times the transcript was read: the remote hub takes what came with a new read as known.
+    loads: u32,
+    /// The backend starts once the conversation is read (its new turn goes after the old ones).
+    start: bool,
+    /// Messages sent meanwhile, with the text the agent reads instead (when given).
+    inputs: Vec<(UserInput, Option<String>)>,
+    waiters: Vec<futures::channel::oneshot::Sender<()>>,
+}
+
+impl History {
+    fn new(state: HistoryState) -> Self {
+        Self {
+            state,
+            loads: 0,
+            start: false,
+            inputs: Vec::new(),
+            waiters: Vec::new(),
+        }
+    }
+
+    /// On disk → reading: whether a read starts now.
+    fn begin_read(&mut self) -> bool {
+        let begin = self.state == HistoryState::OnDisk;
+        if begin {
+            self.state = HistoryState::Reading;
+        }
+        begin
+    }
+
+    /// The read ended (well or not): in memory; what waited for it is handed back.
+    fn finish_read(&mut self) -> AfterRead {
+        self.state = HistoryState::InMemory;
+        self.loads += 1;
+        AfterRead {
+            start: std::mem::take(&mut self.start),
+            inputs: std::mem::take(&mut self.inputs),
+            waiters: std::mem::take(&mut self.waiters),
+        }
+    }
+
+    /// Something waits for the read.
+    fn has_waiting(&self) -> bool {
+        self.start || !self.inputs.is_empty()
+    }
+}
+
+/// What waited for a read of the conversation.
+struct AfterRead {
+    start: bool,
+    inputs: Vec<(UserInput, Option<String>)>,
+    waiters: Vec<futures::channel::oneshot::Sender<()>>,
+}
+
+/// What decides whether a session may let its conversation go ([`may_unload`]).
+#[derive(Clone, Copy, Debug, Default)]
+struct UnloadFacts {
+    in_memory: bool,
+    read_failed: bool,
+    /// The conversation is saved by the agent (a session id to read it back by).
+    saved: bool,
+    /// An automation's session, a builder's chat, a flow step's history, a draft.
+    special: bool,
+    /// Idle, or stopped cleanly.
+    idle: bool,
+    pending: bool,
+    background: bool,
+    /// `!` commands running or waiting to be handed over, an edited message restarting, messages
+    /// waiting for the country check or for a read.
+    busy: bool,
+}
+
+/// A conversation goes from memory only when reading it back loses nothing a restart wouldn't:
+/// nothing runs, nothing asks, nothing waits, and the agent saved it.
+fn may_unload(facts: UnloadFacts) -> bool {
+    facts.in_memory
+        && !facts.read_failed
+        && facts.saved
+        && !facts.special
+        && facts.idle
+        && !facts.pending
+        && !facts.background
+        && !facts.busy
 }
 
 /// The start of a session's message field: text, and attachments as chips (part 10.3).
@@ -512,6 +631,7 @@ impl ClaudeSession {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut session = Self::resumed(factory, options, None, cx);
+        session.ensure_loaded(cx);
         session.origin = SessionOrigin::Flow(FlowSessionPolicy {
             private: false,
             grants: Default::default(),
@@ -613,7 +733,8 @@ impl ClaudeSession {
     }
 
     /// Reopens a saved session without spawning a backend process until its chat is shown
-    /// ([`Self::ensure_started`]) or the user writes.
+    /// ([`Self::ensure_started`]) or the user writes. Its transcript isn't read yet either
+    /// ([`Self::ensure_loaded`]): only its title is known.
     pub fn resumed(
         factory: Arc<dyn AgentFactory>,
         options: SessionStartOptions,
@@ -632,19 +753,8 @@ impl ClaudeSession {
             session.model.info.title = Some(title);
         }
         session.model.status = Status::Idle;
-        session.loading = true;
-        let cwd = session.options.cwd.clone();
-        let settings = session.options.settings.clone();
-        let session_id = session.options.session_id.clone().unwrap_or_default();
-        let read = cx.background_spawn(async move {
-            factory
-                .load_session(&settings, &cwd, &session_id)
-                .map_err(|err| (session_id, err.to_string()))
-        });
-        session._load = Some(cx.spawn(async move |this, cx| {
-            let loaded = read.await;
-            this.update(cx, |this, cx| this.loaded(loaded, cx)).ok();
-        }));
+        // Read when the chat is first shown or something needs the conversation.
+        session.history = History::new(HistoryState::OnDisk);
         session
     }
 
@@ -695,7 +805,7 @@ impl ClaudeSession {
             _pump: None,
             plugin_tools: SessionTools::new(plugins),
             _plugin_events: None,
-            loading: false,
+            history: History::new(HistoryState::InMemory),
             _load: None,
             shells: HashMap::new(),
             held: Vec::new(),
@@ -711,6 +821,7 @@ impl ClaudeSession {
             hidden_context: None,
             history_only: false,
             history_failed: false,
+            drawn: Cell::new(false),
         }
     }
 
@@ -889,11 +1000,69 @@ impl ClaudeSession {
         self.draft.take()
     }
 
+    /// Reads the saved conversation when it is only on disk (a restored chat coming into sight,
+    /// a message to it, a remote call that needs it); nothing when it is in memory or being read.
+    pub fn ensure_loaded(&mut self, cx: &mut Context<Self>) {
+        if !self.history.begin_read() {
+            return;
+        }
+        self.drawn.set(false);
+        let factory = self.factory.clone();
+        let cwd = self.options.cwd.clone();
+        let settings = self.options.settings.clone();
+        let session_id = self.cli_id().unwrap_or_default().to_string();
+        let read = cx.background_spawn(async move {
+            factory
+                .load_session(&settings, &cwd, &session_id)
+                .map_err(|err| (session_id, err.to_string()))
+        });
+        #[cfg(feature = "scenario")]
+        let since = std::time::Instant::now();
+        self._load = Some(cx.spawn(async move |this, cx| {
+            let loaded = read.await;
+            this.update(cx, |this, cx| {
+                this.loaded(loaded, cx);
+                #[cfg(feature = "scenario")]
+                eprintln!(
+                    "flux: scenario: chat {} read in {} ms ({} entries)",
+                    this.cli_id().unwrap_or_default(),
+                    since.elapsed().as_millis(),
+                    this.model.entries.len()
+                );
+            })
+            .ok();
+        }));
+        cx.emit(SessionEvent::Changed);
+        cx.notify();
+    }
+
+    /// Resolves once the conversation is in memory (read now when it is only on disk); at once
+    /// when it already is. Dropped with the session.
+    pub fn when_loaded(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> futures::channel::oneshot::Receiver<()> {
+        let (tx, rx) = futures::channel::oneshot::channel();
+        if self.history.state == HistoryState::InMemory {
+            let _ = tx.send(());
+        } else {
+            self.history.waiters.push(tx);
+            self.ensure_loaded(cx);
+        }
+        rx
+    }
+
     fn loaded(&mut self, loaded: Result<Session, (String, String)>, cx: &mut Context<Self>) {
-        self.loading = false;
         self._load = None;
+        let reread = self.history.loads > 0;
+        let after = self.history.finish_read();
         match loaded {
-            Ok(saved) => {
+            Ok(mut saved) => {
+                // Read again after being let go: the changed files stayed in memory as the commit
+                // panel left them (those it forgot don't come back).
+                if reread {
+                    saved.changed_files.clear();
+                }
                 let changes = self.model.prepend_history(saved);
                 if let Some(custom) = self.titles.custom_title() {
                     self.model.info.title = Some(custom.to_string());
@@ -910,6 +1079,86 @@ impl ClaudeSession {
                 cx.notify();
             }
         }
+        if after.start {
+            self.start(cx);
+        }
+        for (input, agent_text) in after.inputs {
+            self.send_inner_as(input, agent_text, cx);
+        }
+        for waiter in after.waiters {
+            let _ = waiter.send(());
+        }
+    }
+
+    /// Whether the conversation may go from memory now ([`Self::unload`]).
+    pub fn can_unload(&self) -> bool {
+        let failed_exit = matches!(self.model.status, Status::Exited { code } if code.is_some() && code != Some(0));
+        may_unload(UnloadFacts {
+            in_memory: self.history.state == HistoryState::InMemory,
+            read_failed: self.history_failed,
+            saved: self.cli_id().is_some() && !self.is_draft(),
+            special: self.is_flow() || self.builder || self.history_only,
+            idle: !failed_exit && matches!(self.model.status, Status::Idle | Status::Exited { .. }),
+            pending: !self.model.pending.is_empty(),
+            background: !self.model.background.is_empty(),
+            busy: !self.shells.is_empty()
+                || !self.held.is_empty()
+                || self.restart.is_some()
+                || self.region_wait.waiting
+                || !self.region_wait.inputs.is_empty()
+                || self.history.has_waiting(),
+        })
+    }
+
+    /// Lets the conversation go from memory (a chat out of sight for [`UNLOAD_AFTER`]); it is read
+    /// from the transcript again when shown. The backend process, if any, stays. Returns whether
+    /// it went.
+    pub fn unload(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.can_unload() {
+            return false;
+        }
+        let changes = self.model.drop_conversation();
+        self.history.state = HistoryState::OnDisk;
+        self.emit(changes, cx);
+        true
+    }
+
+    /// A chat drew the conversation (or its loading state): it is on screen.
+    pub fn note_drawn(&self) {
+        self.drawn.set(true);
+    }
+
+    /// A restored chat never read since the start: its changed files aren't known yet.
+    pub fn never_read(&self) -> bool {
+        self.history.state == HistoryState::OnDisk && self.history.loads == 0
+    }
+
+    /// Reads a restored chat for the commit panel's lists (its changed files), then lets the
+    /// conversation go again unless a chat drew it meanwhile: the files stay, the memory doesn't.
+    /// Resolves when done.
+    pub fn read_for_lists(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        let loaded = self.when_loaded(cx);
+        cx.spawn(async move |this, cx| {
+            if loaded.await.is_err() {
+                return;
+            }
+            this.update(cx, |this, cx| {
+                if !this.drawn.get() {
+                    this.unload(cx);
+                }
+            })
+            .ok();
+        })
+    }
+
+    /// Whether the conversation is in memory (not only on disk, not being read).
+    pub fn has_history(&self) -> bool {
+        self.history.state == HistoryState::InMemory
+    }
+
+    /// How many times the transcript was read: a new read renumbers the entries.
+    pub fn loads(&self) -> u32 {
+        self.history.loads
     }
 
     /// The title the history knows of a resumed session: shown at once, before loading finishes.
@@ -919,8 +1168,9 @@ impl ClaudeSession {
         }
     }
 
+    /// The conversation isn't in memory yet: on disk only, or being read.
     pub fn is_loading(&self) -> bool {
-        self.loading
+        self.history.state != HistoryState::InMemory
     }
 
     pub fn is_started(&self) -> bool {
@@ -1174,6 +1424,11 @@ impl ClaudeSession {
         agent_text: Option<String>,
         cx: &mut Context<Self>,
     ) {
+        // The saved conversation first: the message goes once it is read.
+        if self.history.state != HistoryState::InMemory {
+            self.history.inputs.push((input, agent_text));
+            return self.ensure_loaded(cx);
+        }
         if !self.region_wait.inputs.is_empty() {
             self.region_wait.inputs.push(input);
             return;
@@ -1760,6 +2015,11 @@ impl ClaudeSession {
         // A flow step's history is only read: no backend, no resume.
         if self.history_only {
             return;
+        }
+        // The saved conversation first: what the backend adds goes after it.
+        if self.history.state != HistoryState::InMemory {
+            self.history.start = true;
+            return self.ensure_loaded(cx);
         }
         let agent_id = self.agent_id().clone();
         match region_guard::gate_for(agent_id.as_str(), true, cx) {
@@ -2617,6 +2877,103 @@ impl Drop for ClaudeSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn input(text: &str) -> UserInput {
+        UserInput {
+            text: text.into(),
+            images: Vec::new(),
+            priority: None,
+        }
+    }
+
+    #[test]
+    fn history_reads_once_then_again_after_being_let_go() {
+        // Restored: on disk, read when first needed, only once at a time.
+        let mut history = History::new(HistoryState::OnDisk);
+        assert!(history.begin_read());
+        assert_eq!(history.state, HistoryState::Reading);
+        assert!(!history.begin_read());
+        // A message and the backend's start wait for the read, then go in order.
+        history.start = true;
+        history.inputs.push((input("one"), None));
+        history.inputs.push((input("two"), Some("agent".into())));
+        assert!(history.has_waiting());
+        let after = history.finish_read();
+        assert_eq!(history.state, HistoryState::InMemory);
+        assert_eq!(history.loads, 1);
+        assert!(after.start);
+        let texts: Vec<_> = after.inputs.iter().map(|(i, _)| i.text.as_str()).collect();
+        assert_eq!(texts, ["one", "two"]);
+        assert!(!history.has_waiting());
+        // In memory: nothing to read.
+        assert!(!history.begin_read());
+        // Let go, then read again: the second read is counted.
+        history.state = HistoryState::OnDisk;
+        assert!(history.begin_read());
+        let after = history.finish_read();
+        assert!(!after.start && after.inputs.is_empty());
+        assert_eq!(history.loads, 2);
+    }
+
+    #[test]
+    fn a_new_session_has_nothing_to_read() {
+        let mut history = History::new(HistoryState::InMemory);
+        assert!(!history.begin_read());
+        assert_eq!(history.loads, 0);
+    }
+
+    #[test]
+    fn only_an_idle_saved_session_waiting_for_nothing_unloads() {
+        let quiet = UnloadFacts {
+            in_memory: true,
+            saved: true,
+            idle: true,
+            ..UnloadFacts::default()
+        };
+        assert!(may_unload(quiet));
+        let blocked = [
+            UnloadFacts {
+                in_memory: false,
+                ..quiet
+            },
+            UnloadFacts {
+                read_failed: true,
+                ..quiet
+            },
+            UnloadFacts {
+                saved: false,
+                ..quiet
+            },
+            UnloadFacts {
+                special: true,
+                ..quiet
+            },
+            UnloadFacts {
+                idle: false,
+                ..quiet
+            },
+            UnloadFacts {
+                pending: true,
+                ..quiet
+            },
+            UnloadFacts {
+                background: true,
+                ..quiet
+            },
+            UnloadFacts {
+                busy: true,
+                ..quiet
+            },
+        ];
+        for facts in blocked {
+            assert!(!may_unload(facts), "{facts:?}");
+        }
+    }
+
+    #[test]
+    fn the_unload_threshold_is_half_an_hour() {
+        assert_eq!(UNLOAD_AFTER, Duration::from_secs(1800));
+    }
 
     #[test]
     fn gemini_live_rename_sets_custom_title_and_blocks_auto_overwrite() {
