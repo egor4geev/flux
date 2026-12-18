@@ -195,39 +195,29 @@ fn	136	flux-app/src/base/ui/notifications/implementations/notifications.rs	Notif
 fn	114	flux-app/src/base/ui/picker/implementations/picker.rs	<Picker<D> as Render>::render
 fn	108	flux-app/src/base/ui/prompt_input/field/implementations/prompt_element.rs	<PromptElement as Element>::prepaint
 fn	117	flux-app/src/base/ui/prompt_input/field/implementations/prompt_input.rs	<PromptInput as Render>::render
-file	2681	flux-app/src/editor/model/lsp/store.rs
-fn	112	flux-app/src/editor/model/lsp/store.rs	LspStore::server_event
-fn	148	flux-app/src/editor/model/lsp/store.rs	status_line
-file	1289	flux-app/src/editor/model/wrap.rs
-file	1242	flux-app/src/editor/ui/blame.rs
-fn	129	flux-app/src/editor/ui/blame.rs	panel
-file	1317	flux-app/src/editor/ui/code_actions.rs
-fn	154	flux-app/src/editor/ui/code_actions.rs	<ContextActions as Render>::render
-fn	121	flux-app/src/editor/ui/code_actions.rs	show
-file	2281	flux-app/src/editor/ui/completion.rs
-fn	111	flux-app/src/editor/ui/completion.rs	accept
-file	2855	flux-app/src/editor/ui/diff.rs
-fn	136	flux-app/src/editor/ui/diff.rs	DiffView::render_divider
-file	1016	flux-app/src/editor/ui/element.rs
-fn	516	flux-app/src/editor/ui/element.rs	<EditorElement as Element>::prepaint
-file	1065	flux-app/src/editor/ui/git_gutter.rs
-fn	130	flux-app/src/editor/ui/git_gutter.rs	panel
-file	1142	flux-app/src/editor/ui/hover.rs
-file	1119	flux-app/src/editor/ui/lsp/status.rs
-fn	102	flux-app/src/editor/ui/lsp/status.rs	<ServersPopup as Render>::render
-fn	200	flux-app/src/editor/ui/lsp/status.rs	ServersPopup::render_row
-file	2590	flux-app/src/editor/ui/markdown_preview.rs
-fn	110	flux-app/src/editor/ui/markdown_preview.rs	Parser<'a>::html
-fn	182	flux-app/src/editor/ui/markdown_preview.rs	Parser<'a>::line
-fn	151	flux-app/src/editor/ui/markdown_preview.rs	render_block
-fn	106	flux-app/src/editor/ui/markdown_preview.rs	render_preview
-file	2484	flux-app/src/editor/ui/merge.rs
-file	2332	flux-app/src/editor/ui/scrollbar.rs
-fn	214	flux-app/src/editor/ui/scrollbar.rs	<ScrollbarElement as Element>::prepaint
-fn	173	flux-app/src/editor/ui/scrollbar.rs	widget
-fn	169	flux-app/src/editor/ui/settings_page.rs	<EditorSettingsPage as Render>::render
-file	1763	flux-app/src/editor/ui/view.rs
-fn	186	flux-app/src/editor/ui/view.rs	<Editor as Render>::render
+file	1634	flux-app/src/editor/model/lsp/store/implementations/lsp_store.rs
+fn	112	flux-app/src/editor/model/lsp/store/implementations/lsp_store.rs	LspStore::server_event
+fn	148	flux-app/src/editor/model/lsp/store/implementations/status_bar_item.rs	status_line
+fn	129	flux-app/src/editor/ui/blame/implementations/blame_popups.rs	panel
+fn	154	flux-app/src/editor/ui/code_actions/implementations/context_actions.rs	<ContextActions as Render>::render
+fn	121	flux-app/src/editor/ui/code_actions/implementations/server_questions.rs	show
+fn	111	flux-app/src/editor/ui/completion/implementations/accepting.rs	accept
+file	1820	flux-app/src/editor/ui/diff/implementations/diff_view.rs
+fn	136	flux-app/src/editor/ui/diff/implementations/diff_view.rs	DiffView::render_divider
+fn	515	flux-app/src/editor/ui/element/implementations/editor_element.rs	<EditorElement as Element>::prepaint
+fn	130	flux-app/src/editor/ui/git_gutter/implementations/popup_display.rs	panel
+fn	102	flux-app/src/editor/ui/lsp/status/implementations/servers_popup.rs	<ServersPopup as Render>::render
+fn	200	flux-app/src/editor/ui/lsp/status/implementations/servers_popup.rs	ServersPopup::render_row
+fn	151	flux-app/src/editor/ui/markdown_preview/implementations/block_rendering.rs	render_block
+fn	110	flux-app/src/editor/ui/markdown_preview/implementations/parser.rs	Parser<'a>::html
+fn	182	flux-app/src/editor/ui/markdown_preview/implementations/parser.rs	Parser<'a>::line
+fn	106	flux-app/src/editor/ui/markdown_preview/implementations/preview_rendering.rs	render_preview
+file	1267	flux-app/src/editor/ui/merge/implementations/merge_view.rs
+fn	173	flux-app/src/editor/ui/scrollbar/implementations/problems_widget.rs	widget
+fn	214	flux-app/src/editor/ui/scrollbar/implementations/scrollbar_element.rs	<ScrollbarElement as Element>::prepaint
+fn	169	flux-app/src/editor/ui/settings_page/implementations/editor_settings_page.rs	<EditorSettingsPage as Render>::render
+file	1336	flux-app/src/editor/ui/view/implementations/editor.rs
+fn	186	flux-app/src/editor/ui/view/implementations/editor.rs	<Editor as Render>::render
 file	1319	flux-app/src/flows/host.rs
 fn	112	flux-app/src/flows/host.rs	<FlowAgentRunner as AgentRunner>::run
 fn	105	flux-app/src/flows/host.rs	tests::flow_flux_ops_creates_checks_and_cleans_up_worktree_safely
