@@ -11,7 +11,7 @@ use flux_agent::types::parse_time;
 use flux_agent::{LimitGroup, LimitStatus, LimitWindow, ProxyConfig, RateLimits};
 use serde_json::Value;
 
-use crate::cli::run_capture;
+use crate::services::cli::run_capture;
 
 /// Hard timeout for `agy -p /usage --output-format json`.
 const USAGE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -144,7 +144,7 @@ mod tests {
 
     #[test]
     fn parses_recorded_07b_usage_fixture() {
-        let fixture = include_str!("../tests/fixtures/07b_usage.json");
+        let fixture = include_str!("../../tests/fixtures/07b_usage.json");
         let limits = parse_agy_usage_json(fixture).expect("fixture should parse");
         assert_eq!(limits.status, LimitStatus::Allowed);
         assert_eq!(limits.groups.len(), 2);

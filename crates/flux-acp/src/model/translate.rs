@@ -18,7 +18,7 @@ use flux_agent::{
 };
 use serde_json::{Map, Value, json};
 
-use crate::protocol::{
+use crate::model::protocol::{
     InitializeResult, ParsedConfig, PromptResult, SessionResult, mode_role_from_id,
     parse_available_commands, parse_permission_options, parse_session_config,
 };
@@ -1396,7 +1396,7 @@ fn _mode_role_used(id: &str) -> flux_agent::ModeRole {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{parse_initialize, parse_prompt_result, parse_session_result};
+    use crate::model::protocol::{parse_initialize, parse_prompt_result, parse_session_result};
     use flux_agent::{EntryKind, Session, Status};
 
     /// Replays a recorded `tests/fixtures/*.jsonl` transcript through [`AcpTranslator`] and
@@ -1489,7 +1489,7 @@ mod tests {
 
     #[test]
     fn replays_01_init_basic_fixture() {
-        let fixture = include_str!("../tests/fixtures/01_init_basic.jsonl");
+        let fixture = include_str!("../../tests/fixtures/01_init_basic.jsonl");
         let (session, _, _) = replay_fixture(fixture, &[]);
         assert!(session.info.session_id.is_some());
         assert_eq!(session.info.version.as_deref(), Some("1.5.20"));
@@ -1510,7 +1510,7 @@ mod tests {
 
     #[test]
     fn replays_02a_edits_and_preserves_full_diffs_for_rollback() {
-        let fixture = include_str!("../tests/fixtures/02a_edits_with_caps.jsonl");
+        let fixture = include_str!("../../tests/fixtures/02a_edits_with_caps.jsonl");
         let (session, seen_pending, _) = replay_fixture(fixture, &[]);
         assert_eq!(seen_pending.len(), 4);
         assert!(matches!(seen_pending[0].kind, PendingKind::Edit(_)));
@@ -1538,7 +1538,7 @@ mod tests {
 
     #[test]
     fn replays_03_thinking_questions_tasks_and_excludes_artifacts() {
-        let fixture = include_str!("../tests/fixtures/03_thinking_questions_plan.jsonl");
+        let fixture = include_str!("../../tests/fixtures/03_thinking_questions_plan.jsonl");
         let (session, seen_pending, _) = replay_fixture(fixture, &[]);
         // Thinking entries present.
         assert!(
@@ -1575,7 +1575,7 @@ mod tests {
 
     #[test]
     fn replays_04_cancel_and_mid_turn_steer() {
-        let fixture = include_str!("../tests/fixtures/04_cancel_and_steer.jsonl");
+        let fixture = include_str!("../../tests/fixtures/04_cancel_and_steer.jsonl");
         let (session, _, _) = replay_fixture(fixture, &[]);
         // Cancel produced an Interrupted notice.
         assert!(
@@ -1605,7 +1605,7 @@ mod tests {
 
     #[test]
     fn replays_05_subagent_and_multiselect_question() {
-        let fixture = include_str!("../tests/fixtures/05_subagent_image_multiselect.jsonl");
+        let fixture = include_str!("../../tests/fixtures/05_subagent_image_multiselect.jsonl");
         let (session, seen_pending, _) = replay_fixture(fixture, &[]);
         assert!(session.entries.iter().any(|e| matches!(
             &e.kind,
@@ -1625,7 +1625,7 @@ mod tests {
 
     #[test]
     fn replays_06_mcp_auto_approves_read_only_flux_tool() {
-        let fixture = include_str!("../tests/fixtures/06_mcp_server.jsonl");
+        let fixture = include_str!("../../tests/fixtures/06_mcp_server.jsonl");
         let (session, seen_pending, auto_approved) = replay_fixture(fixture, &["get_greeting"]);
         // `mcp_flux_get_greeting` is read-only -> auto-approved; `mcp_flux_write_note` -> card.
         assert_eq!(auto_approved, 1);

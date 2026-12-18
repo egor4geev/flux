@@ -4,12 +4,11 @@
 #   update: cargo run --locked --manifest-path tools/domain-check/Cargo.toml -- update
 # layout<TAB>PATH — a file not yet in the layer structure
 # up<TAB>FROM<TAB>TO<TAB>ITEM — domain FROM uses ITEM of domain TO, which is above it
-layout	crates/flux-acp/src/cli.rs
-layout	crates/flux-acp/src/factory.rs
-layout	crates/flux-acp/src/process.rs
-layout	crates/flux-acp/src/protocol.rs
-layout	crates/flux-acp/src/translate.rs
-layout	crates/flux-acp/src/usage.rs
+layout	crates/flux-acp/src/model/factory.rs
+layout	crates/flux-acp/src/model/protocol.rs
+layout	crates/flux-acp/src/model/translate.rs
+layout	crates/flux-acp/src/services/cli.rs
+layout	crates/flux-acp/src/services/process.rs
 layout	crates/flux-app/src/agents/actions.rs
 layout	crates/flux-app/src/agents/agent_view.rs
 layout	crates/flux-app/src/agents/cards.rs

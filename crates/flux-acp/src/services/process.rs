@@ -17,7 +17,7 @@ use flux_agent::{AgentError, ProxyConfig};
 use futures::channel::{mpsc, oneshot};
 use serde_json::{Value, json};
 
-use crate::cli::apply_proxy_env;
+use crate::services::cli::apply_proxy_env;
 
 /// Maximum stderr lines retained for exit diagnostics.
 const MAX_STDERR_LINES: usize = 64;
