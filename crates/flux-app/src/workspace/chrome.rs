@@ -1,16 +1,24 @@
 use std::path::Path;
 use std::time::Duration;
 
-use gpui::{App, Context, Div, Entity, SharedString, Window, div, point, prelude::*, px};
+use gpui::{Action, App, Context, Div, Entity, SharedString, Window, div, point, prelude::*, px};
 
 use super::{TabItem, Workspace, document_name, status_text, tilde};
 use crate::context_menu::ContextMenu;
 use crate::i18n::{tr, trf, trn};
 use crate::icons::{IconName, file_icon, icon};
+use crate::keymap::KeyOs;
 use crate::terminal_group::TerminalGroup;
 use crate::theme::{self, Theme, UiColors};
-use crate::ui::{self, GAP, RADIUS_SM, STATUS_BAR_HEIGHT, TITLE_BAR_HEIGHT};
-use crate::{notifications, notifications_panel, plugins, title_bar};
+use crate::ui::{self, GAP, RADIUS_MD, RADIUS_SM, STATUS_BAR_HEIGHT, TITLE_BAR_HEIGHT};
+use crate::{
+    command_palette, file_finder, notifications, notifications_panel, plugins, project_search,
+    title_bar,
+};
+
+/// In a window narrower than this, the file search bar is not shown in the title bar: it would not
+/// fit between the buttons.
+const TITLE_SEARCH_MIN_WINDOW: f32 = 920.;
 
 /// The bell when its unread count grows: the count bumps (`crate::badge`); the icon swings this
 /// many times this far to the sides, dying down.
@@ -60,6 +68,136 @@ impl Workspace {
             window.set_window_edited(edited);
             self.edited = edited;
         }
+    }
+
+    /// The title bar on the window frame: space for the traffic lights, the project and branch, the
+    /// file search bar in the middle, buttons on the right. A double-click acts like one on a macOS
+    /// window title bar. On Windows (part 10.9, `crate::title_bar`) it is the window's caption: the
+    /// menu button at the left, the window buttons at the right end.
+    pub(super) fn render_title_bar(
+        &self,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let ui = Theme::ui(cx);
+        let os = title_bar::os();
+        let fullscreen = window.is_fullscreen();
+        let leading = title_bar::leading(os, fullscreen);
+        // The project and ▾: a click shows the recent projects (part 10.4).
+        let project = title_bar::clickable_any(os, crate::project_popup::project_chip(self, cx));
+        let branch = crate::branches_popup::branch_chip(self, cx)
+            .map(|branch| title_bar::clickable_any(os, branch));
+        let search = Self::render_title_search(os, ui, window, cx);
+        let button =
+            |id: &'static str, name: IconName, label: &'static str, action: Box<dyn Action>| {
+                let keys = ui::shortcut_for(action.as_ref(), cx);
+                title_bar::clickable(
+                    os,
+                    ui::icon_button(id, name, ui)
+                        .tooltip(ui::tooltip(label, keys))
+                        .on_click(move |_, window, cx| {
+                            window.dispatch_action(action.boxed_clone(), cx)
+                        }),
+                )
+            };
+        // Windows: the menu bar's menus behind a button where the traffic lights are on macOS.
+        let menu = (os == KeyOs::Windows).then(|| {
+            title_bar::clickable(
+                os,
+                ui::icon_button("title-menu", IconName::Menu, ui)
+                    .tooltip(ui::tooltip(tr("Main Menu"), None))
+                    .on_click(cx.listener(|this, _, window, cx| this.open_main_menu(window, cx))),
+            )
+        });
+        let window_buttons = title_bar::render_window_buttons(
+            title_bar::window_buttons(os, fullscreen, true, window.is_maximized()),
+            ui,
+        );
+        let bar = div()
+            .id("title-bar")
+            .relative()
+            .flex_none()
+            .h(px(TITLE_BAR_HEIGHT))
+            .pl(px(leading))
+            .pr(px(title_bar::trailing(os, fullscreen)))
+            .flex()
+            .items_center()
+            .gap_2()
+            .when(title_bar::handles_double_click(os), |bar| {
+                bar.on_click(|event, window, _| {
+                    if event.click_count() == 2 {
+                        window.titlebar_double_click();
+                    }
+                })
+            });
+        title_bar::caption(os, bar)
+            .children(search)
+            .children(menu)
+            .child(project)
+            .children(branch)
+            .child(div().flex_1())
+            .child(button(
+                "title-find-in-files",
+                IconName::FindInFiles,
+                tr("Find in Files"),
+                project_search::Toggle.boxed_clone(),
+            ))
+            .child(button(
+                "title-commands",
+                IconName::Command,
+                tr("Command Palette"),
+                command_palette::Toggle.boxed_clone(),
+            ))
+            .children(window_buttons)
+    }
+
+    /// The file search bar in the middle of the title bar; a narrow window has no room for it.
+    fn render_title_search(
+        os: KeyOs,
+        ui: UiColors,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        (f32::from(window.viewport_size().width) >= TITLE_SEARCH_MIN_WINDOW).then(|| {
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(title_bar::clickable(
+                    os,
+                    div()
+                        .id("title-search")
+                        .w(px(340.))
+                        .h(px(26.))
+                        .px_2()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .rounded(px(RADIUS_MD))
+                        .bg(ui.input_background)
+                        .border_1()
+                        .border_color(ui.input_border)
+                        .cursor_pointer()
+                        .text_color(ui.dim)
+                        .hover(move |style| {
+                            style
+                                .border_color(ui.elevated_border)
+                                .text_color(ui.text_muted)
+                        })
+                        .active(crate::motion::press)
+                        .on_click(|_, window, cx| {
+                            window.dispatch_action(file_finder::Toggle.boxed_clone(), cx)
+                        })
+                        .child(icon(IconName::Search, ui.dim).size(px(13.)))
+                        .child(div().flex_1().child(tr("Search files")))
+                        .children(
+                            ui::shortcut_for(&file_finder::Toggle, cx)
+                                .map(|keys| ui::keys(&keys, ui)),
+                        ),
+                ))
+        })
     }
 
     /// The title bar's menu button on Windows (part 10.9): the menu bar's menus in Flux's own

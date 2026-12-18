@@ -30,12 +30,12 @@ use std::time::{Duration, Instant};
 
 use flux_core::Document;
 use gpui::{
-    Action, AnyElement, App, Context, Div, Entity, EntityId, FocusHandle, Focusable, KeyBinding,
-    Render, ScrollHandle, SharedString, Subscription, Task, WeakEntity, Window, WindowBounds,
-    actions, div, prelude::*, px,
+    Action, App, Context, Entity, EntityId, FocusHandle, Focusable, KeyBinding, Render,
+    ScrollHandle, SharedString, Subscription, Task, WeakEntity, Window, WindowBounds, actions, div,
+    prelude::*, px,
 };
 
-use crate::claude::{self, ClaudeStore};
+use crate::claude::ClaudeStore;
 use crate::claude_chat::ClaudeChat;
 use crate::claude_console::ClaudeConsole;
 use crate::diff_view::DiffView;
@@ -43,23 +43,20 @@ use crate::editor::{self, Editor};
 use crate::find_bar::{self, FindBar};
 use crate::git::{GitEvent, GitStore};
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
 use crate::keymap::KeyOs;
 use crate::launchpad;
 use crate::lsp::LspStore;
-use crate::motion::TransitionExt;
 use crate::notification_center::NotificationCenter;
 use crate::notifications;
 use crate::notifications_panel::NotificationsPanel;
 use crate::plugins::{PluginStore, ToolKey};
-use crate::project_search::{self, ProjectSearch};
+use crate::project_search::ProjectSearch;
 use crate::project_state::{self, ProjectState};
+use crate::recent;
 use crate::terminal_group::TerminalGroup;
 use crate::terminal_panel::TerminalPanel;
-use crate::theme::{self, Theme, UiColors};
-use crate::title_bar;
-use crate::ui::{self, RADIUS_MD, RADIUS_SM, TITLE_BAR_HEIGHT};
-use crate::{command_palette, file_finder, recent};
+use crate::theme::{self, Theme};
+use crate::ui;
 
 use bottom_island::GitWindowHandle;
 use close::Processes;
@@ -67,6 +64,7 @@ use git_tabs::CommitPanelHandle;
 use islands::{BottomTool, IslandGlide, IslandLook, LeftTool, RightTool};
 use left_island::{LeftIsland, TreePanel};
 use modals::Modal;
+#[cfg(doc)]
 pub(crate) use modals::ModalKind;
 use open::{OpenError, Source};
 use state::LayoutKey;
@@ -88,9 +86,6 @@ pub(crate) use windows::{
 /// Space for the macOS traffic lights in the title bar (the buttons are placed by `open_window` via
 /// `traffic_light_position`, and anew at another interface scale — `ui_scale::traffic_lights`).
 pub(crate) const TRAFFIC_LIGHTS_WIDTH: f32 = 84.;
-/// In a window narrower than this, the file search bar is not shown in the title bar: it would not
-/// fit between the buttons.
-const TITLE_SEARCH_MIN_WINDOW: f32 = 920.;
 /// Actions that only make sense while an operation is in progress or something conflicts: the
 /// notifications offering them close when that is over.
 const OPERATION_ACTIONS: &[&str] = &[
@@ -748,254 +743,6 @@ impl Workspace {
         self.find_bar
             .update(cx, |bar, cx| bar.deploy(replace, editor, window, cx));
     }
-
-    fn render_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let ui = Theme::ui(cx);
-        if self
-            .leaving_modal
-            .as_ref()
-            .is_some_and(|leaving| leaving.done())
-        {
-            self.leaving_modal = None;
-        }
-        let mut layers = self.render_modal_backdrops(ui);
-        if let Some(leaving) = &self.leaving_modal {
-            let progress = leaving.progress(window);
-            let modal = &leaving.value;
-            let view = div()
-                .id(("modal-leaving", modal.view.entity_id().as_u64()))
-                .when(modal.kind == ModalKind::Viewer, |view| view.size_full())
-                .child(modal.view.clone());
-            // It shrinks toward where it came from. Inert inside the placement: an anchored
-            // popup is deferred, prepainted after (and outside) whatever is around it.
-            let view = match modal.anchor {
-                Some(anchor) => crate::motion::leaving_from(view, progress, anchor),
-                None => crate::motion::leaving_style(view, progress, Self::modal_origin(modal))
-                    .into_any_element(),
-            };
-            layers.push(Self::place_modal(modal, crate::motion::inert(view)));
-        }
-        if let Some(modal) = &self.modal {
-            // The popup takes the mouse: a click on its row must not reach what lies under it (a
-            // plugin's board tab, a tree) — that would take the focus and close the popup before
-            // the click's mouse-up chose the row.
-            let view = div()
-                .occlude()
-                .when(modal.kind == ModalKind::Viewer, |view| view.size_full())
-                .when(modal.kind == ModalKind::Popup, |view| {
-                    view.on_mouse_down_out(
-                        cx.listener(|this, _, window, cx| this.dismiss_modal(window, cx)),
-                    )
-                })
-                .child(modal.view.clone());
-            // It grows out of where it was called: its anchor point (wherever the window's edges
-            // moved it), or the top middle of the window.
-            let id = ("modal", modal.view.entity_id().as_u64());
-            let view = match modal.anchor {
-                Some(anchor) => crate::motion::Appear::pop(Self::modal_origin(modal))
-                    .apply_from(id, anchor, view),
-                None => crate::motion::Appear::dialog().apply(id, view),
-            };
-            layers.push(Self::place_modal(modal, view));
-        }
-        layers.extend(self.render_over(ui, window));
-        layers
-    }
-
-    /// The backdrop under dialogs and the veil under a viewer, each its own layer, fading in and
-    /// out with the overlay windows over them.
-    fn render_modal_backdrops(&self, ui: UiColors) -> Vec<AnyElement> {
-        let mut layers = Vec::new();
-        // The backdrop under dialogs, its own layer: it fades in under the first dialog, stays
-        // while one dialog gives way to the next, and fades out after the last.
-        let dialog = self
-            .modal
-            .as_ref()
-            .is_some_and(|modal| modal.kind == ModalKind::Dialog);
-        let dialog_leaving = self
-            .leaving_modal
-            .as_ref()
-            .is_some_and(|leaving| leaving.value.kind == ModalKind::Dialog);
-        if dialog || dialog_leaving {
-            let target = if dialog { 1. } else { 0. };
-            let backdrop = ui::modal_backdrop(ui)
-                .id("dialog-backdrop")
-                .absolute()
-                .top(px(TITLE_BAR_HEIGHT))
-                .bottom_0()
-                .left_0()
-                .right_0()
-                .with_transition_from(
-                    "dialog-backdrop-fade",
-                    0.,
-                    target,
-                    crate::motion::FADE,
-                    |backdrop, opacity| backdrop.opacity(opacity),
-                );
-            layers.push(if dialog {
-                backdrop.into_any_element()
-            } else {
-                crate::motion::inert(backdrop).into_any_element()
-            });
-        }
-        // The veil under a viewer, the same way: deeper than a dialog's backdrop.
-        let viewer = self
-            .modal
-            .as_ref()
-            .is_some_and(|modal| modal.kind == ModalKind::Viewer);
-        let viewer_leaving = self
-            .leaving_modal
-            .as_ref()
-            .is_some_and(|leaving| leaving.value.kind == ModalKind::Viewer);
-        if viewer || viewer_leaving {
-            let veil = crate::image_popup::veil(ui)
-                .id("viewer-veil")
-                .absolute()
-                .top(px(TITLE_BAR_HEIGHT))
-                .bottom_0()
-                .left_0()
-                .right_0()
-                .with_transition_from(
-                    "viewer-veil-fade",
-                    0.,
-                    if viewer { 1. } else { 0. },
-                    crate::motion::FADE,
-                    |veil, opacity| veil.opacity(opacity),
-                );
-            layers.push(if viewer {
-                veil.into_any_element()
-            } else {
-                crate::motion::inert(veil).into_any_element()
-            });
-        }
-        layers
-    }
-
-    /// The title bar on the window frame: space for the traffic lights, the project and branch, the
-    /// file search bar in the middle, buttons on the right. A double-click acts like one on a macOS
-    /// window title bar. On Windows (part 10.9, `crate::title_bar`) it is the window's caption: the
-    /// menu button at the left, the window buttons at the right end.
-    fn render_title_bar(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let ui = Theme::ui(cx);
-        let os = title_bar::os();
-        let fullscreen = window.is_fullscreen();
-        let leading = title_bar::leading(os, fullscreen);
-        // The project and ▾: a click shows the recent projects (part 10.4).
-        let project = title_bar::clickable_any(os, crate::project_popup::project_chip(self, cx));
-        let branch = crate::branches_popup::branch_chip(self, cx)
-            .map(|branch| title_bar::clickable_any(os, branch));
-        let search = Self::render_title_search(os, ui, window, cx);
-        let button =
-            |id: &'static str, name: IconName, label: &'static str, action: Box<dyn Action>| {
-                let keys = ui::shortcut_for(action.as_ref(), cx);
-                title_bar::clickable(
-                    os,
-                    ui::icon_button(id, name, ui)
-                        .tooltip(ui::tooltip(label, keys))
-                        .on_click(move |_, window, cx| {
-                            window.dispatch_action(action.boxed_clone(), cx)
-                        }),
-                )
-            };
-        // Windows: the menu bar's menus behind a button where the traffic lights are on macOS.
-        let menu = (os == KeyOs::Windows).then(|| {
-            title_bar::clickable(
-                os,
-                ui::icon_button("title-menu", IconName::Menu, ui)
-                    .tooltip(ui::tooltip(tr("Main Menu"), None))
-                    .on_click(cx.listener(|this, _, window, cx| this.open_main_menu(window, cx))),
-            )
-        });
-        let window_buttons = title_bar::render_window_buttons(
-            title_bar::window_buttons(os, fullscreen, true, window.is_maximized()),
-            ui,
-        );
-        let bar = div()
-            .id("title-bar")
-            .relative()
-            .flex_none()
-            .h(px(TITLE_BAR_HEIGHT))
-            .pl(px(leading))
-            .pr(px(title_bar::trailing(os, fullscreen)))
-            .flex()
-            .items_center()
-            .gap_2()
-            .when(title_bar::handles_double_click(os), |bar| {
-                bar.on_click(|event, window, _| {
-                    if event.click_count() == 2 {
-                        window.titlebar_double_click();
-                    }
-                })
-            });
-        title_bar::caption(os, bar)
-            .children(search)
-            .children(menu)
-            .child(project)
-            .children(branch)
-            .child(div().flex_1())
-            .child(button(
-                "title-find-in-files",
-                IconName::FindInFiles,
-                tr("Find in Files"),
-                project_search::Toggle.boxed_clone(),
-            ))
-            .child(button(
-                "title-commands",
-                IconName::Command,
-                tr("Command Palette"),
-                command_palette::Toggle.boxed_clone(),
-            ))
-            .children(window_buttons)
-    }
-
-    /// The file search bar in the middle of the title bar; a narrow window has no room for it.
-    fn render_title_search(
-        os: KeyOs,
-        ui: UiColors,
-        window: &Window,
-        cx: &Context<Self>,
-    ) -> Option<Div> {
-        (f32::from(window.viewport_size().width) >= TITLE_SEARCH_MIN_WINDOW).then(|| {
-            div()
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(title_bar::clickable(
-                    os,
-                    div()
-                        .id("title-search")
-                        .w(px(340.))
-                        .h(px(26.))
-                        .px_2()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .rounded(px(RADIUS_MD))
-                        .bg(ui.input_background)
-                        .border_1()
-                        .border_color(ui.input_border)
-                        .cursor_pointer()
-                        .text_color(ui.dim)
-                        .hover(move |style| {
-                            style
-                                .border_color(ui.elevated_border)
-                                .text_color(ui.text_muted)
-                        })
-                        .active(crate::motion::press)
-                        .on_click(|_, window, cx| {
-                            window.dispatch_action(file_finder::Toggle.boxed_clone(), cx)
-                        })
-                        .child(icon(IconName::Search, ui.dim).size(px(13.)))
-                        .child(div().flex_1().child(tr("Search files")))
-                        .children(
-                            ui::shortcut_for(&file_finder::Toggle, cx)
-                                .map(|keys| ui::keys(&keys, ui)),
-                        ),
-                ))
-        })
-    }
 }
 
 impl Render for Workspace {
@@ -1187,200 +934,6 @@ fn file_name(path: &Path) -> String {
         || path.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
     )
-}
-
-// --- Claude Code (stage 9) ---
-
-impl Workspace {
-    /// The status bar's agent item: active chat's agent (or waiting/working/default agent) with
-    /// icon, name, and subscription limits inline; state and context stay in the tooltip.
-    fn render_claude_status(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
-        if !claude::enabled(cx) {
-            return None;
-        }
-        let ui = Theme::ui(cx);
-        let store = self.claude.read(cx);
-        let active_chat_session = self
-            .tabs
-            .get(self.active)
-            .and_then(|tab| tab.item.claude())
-            .map(|chat| chat.read(cx).session().clone());
-        let focus_session = active_chat_session
-            .or_else(|| {
-                store
-                    .sessions()
-                    .iter()
-                    .find(|session| {
-                        session.read(cx).model().status == flux_agent::Status::WaitingForUser
-                    })
-                    .cloned()
-            })
-            .or_else(|| {
-                store
-                    .sessions()
-                    .iter()
-                    .find(|session| session.read(cx).model().is_working())
-                    .cloned()
-            });
-        let desc = focus_session
-            .as_ref()
-            .map(|s| s.read(cx).descriptor().clone())
-            .unwrap_or_else(|| {
-                crate::agent_registry::default_factory(cx)
-                    .descriptor()
-                    .clone()
-            });
-        let agent_id = desc.id.as_str().to_string();
-        let show_limits = agent_id != "claude" || crate::settings::claude(cx).show_limits;
-        let limits = claude::limits_for(&agent_id, cx)
-            .filter(|_| show_limits)
-            .cloned();
-        let (state_label, context_pct) =
-            Self::claude_status_state(focus_session.as_ref(), store, cx);
-        if focus_session.is_none() && state_label.is_none() && limits.is_none() {
-            return None;
-        }
-        let target = focus_session.as_ref().map(|s| s.entity_id()).or_else(|| {
-            store
-                .sessions()
-                .iter()
-                .find(|session| {
-                    session.read(cx).model().status == flux_agent::Status::WaitingForUser
-                })
-                .or_else(|| {
-                    store
-                        .sessions()
-                        .iter()
-                        .find(|session| session.read(cx).model().is_working())
-                })
-                .map(|session| session.entity_id())
-        });
-        let mut tooltip = desc.full_name.clone();
-        if let Some(label) = state_label {
-            tooltip.push_str(" — ");
-            tooltip.push_str(label);
-        }
-        if let Some(pct) = context_pct {
-            tooltip.push('\n');
-            tooltip.push_str(&trf("Context {0}%", &[&pct]));
-        }
-        let windows = Self::claude_limit_windows(limits.as_ref(), ui, &mut tooltip);
-        Some(
-            div().flex_none().pr_1().child(
-                div()
-                    .id("status-claude")
-                    .h(px(20.))
-                    .px_1p5()
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .rounded(px(RADIUS_SM))
-                    .cursor_pointer()
-                    .text_size(px(theme::TEXT_SM))
-                    .hover(move |style| style.bg(ui.hover))
-                    .tooltip(ui::tooltip(tooltip, None))
-                    .on_click(move |_, window, cx| match target {
-                        Some(id) => window.dispatch_action(Box::new(claude::ShowSession(id)), cx),
-                        None => window.dispatch_action(Box::new(claude::ToggleClaude), cx),
-                    })
-                    .child(crate::icons::agent_brand_icon(&desc, 13., ui))
-                    .child(div().text_color(ui.foreground).child(desc.name))
-                    .children(windows),
-            ),
-        )
-    }
-
-    /// What the status bar's agent item says of its session: the state ("Working…", "Waiting for
-    /// you", "Done") and how full its context is; without a session, the state of all of them.
-    fn claude_status_state(
-        focus_session: Option<&Entity<crate::claude_session::ClaudeSession>>,
-        store: &ClaudeStore,
-        cx: &App,
-    ) -> (Option<&'static str>, Option<u32>) {
-        if let Some(session) = focus_session {
-            let s = session.read(cx);
-            let model = s.model();
-            let st = match model.status {
-                flux_agent::Status::WaitingForUser => Some(tr("Waiting for you")),
-                flux_agent::Status::Working { .. } | flux_agent::Status::Starting => {
-                    Some(tr("Working…"))
-                }
-                flux_agent::Status::Idle if !model.entries.is_empty() => Some(tr("Done")),
-                _ => None,
-            };
-            let ctx = model
-                .context
-                .filter(|_| s.capabilities().context_usage)
-                .map(|u| (u.fraction() * 100.).round() as u32);
-            (st, ctx)
-        } else {
-            let st = match store.activity(cx) {
-                claude::Activity::Working => Some(tr("Working…")),
-                claude::Activity::Waiting => Some(tr("Waiting for you")),
-                _ => None,
-            };
-            (st, None)
-        }
-    }
-
-    /// The subscription limits of the status bar's agent item, inline: "· 5h 12%" in the color of
-    /// its level; each one also goes to the `tooltip`.
-    fn claude_limit_windows(
-        limits: Option<&flux_agent::RateLimits>,
-        ui: UiColors,
-        tooltip: &mut String,
-    ) -> Vec<AnyElement> {
-        let now = std::time::SystemTime::now();
-        let level_color = |utilization: f32| match claude::limit_level(utilization) {
-            claude::LimitLevel::Normal => ui.text_muted,
-            claude::LimitLevel::Warning => ui.warning,
-            claude::LimitLevel::Critical => ui.error,
-        };
-        let mut windows: Vec<AnyElement> = Vec::new();
-        if let Some(limits) = limits {
-            for (short, long, window) in [
-                (tr("5h"), tr("5-hour limit"), limits.five_hour),
-                (tr("7d"), tr("Weekly limit"), limits.seven_day),
-            ] {
-                let Some(window) = window else {
-                    continue;
-                };
-                tooltip.push('\n');
-                tooltip.push_str(&trf(
-                    "{0}: {1}%, resets {2}",
-                    &[
-                        &long,
-                        &claude::percent(window.utilization),
-                        &claude::resets_in(window.resets_at, now),
-                    ],
-                ));
-                let percent = format!("{}%", claude::percent(window.utilization));
-                windows.push(
-                    div()
-                        .id(short)
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .child(div().text_color(ui.dim).child(format!("· {short}")))
-                        .child(
-                            div()
-                                .child(crate::motion::Appear::fade().apply(
-                                    SharedString::from(percent.clone()),
-                                    div().child(percent),
-                                ))
-                                .with_transition(
-                                    "color",
-                                    level_color(window.utilization),
-                                    crate::motion::FADE,
-                                    |percent, color| percent.text_color(color),
-                                ),
-                        )
-                        .into_any_element(),
-                );
-            }
-        }
-        windows
-    }
 }
 
 #[cfg(test)]

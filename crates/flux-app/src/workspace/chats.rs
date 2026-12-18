@@ -16,6 +16,8 @@ use crate::launchpad;
 use crate::notification_center::NotificationGroup;
 use crate::notifications::Notification;
 
+// --- Claude Code (stage 9) ---
+
 impl Workspace {
     /// The Claude actions of the window. Those of a session are there only while one is current
     /// (the palette lists what can run); with Claude Code off in the settings, none are.
