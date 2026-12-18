@@ -55,13 +55,16 @@ mod services {
     pub(crate) mod plugin_secrets;
     pub mod runtime;
     pub(crate) mod secrets;
+    /// The runtime against a real component: the probe plugin.
+    #[cfg(test)]
+    pub(crate) mod tests;
 }
-#[cfg(test)]
-pub(crate) mod tests;
 
 use model::compat;
 pub use model::services as plugin_services;
 pub use model::{automation, claude_remote, locales, manifest, memory, registry};
+#[cfg(test)]
+pub(crate) use services::tests;
 pub use services::{catalog, dev, helper_programs, install, log, paths, runtime};
 use services::{compiled, host, secrets};
 

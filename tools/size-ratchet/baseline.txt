@@ -426,21 +426,19 @@ fn	136	crates/flux-media/src/services/extract/macos.rs	decode_audio_16k
 fn	128	crates/flux-media/src/services/extract/windows/implementations/source_reader.rs	extract_video_frames
 fn	112	crates/flux-media/src/services/video/macos/implementations/player.rs	Player::open
 fn	223	crates/flux-media/tests/video.rs	main
-file	3086	crates/flux-plugin/src/model/manifest.rs
-fn	114	crates/flux-plugin/src/model/manifest.rs	RawManifest::check
-fn	128	crates/flux-plugin/src/model/manifest.rs	RawSetting::check
-fn	102	crates/flux-plugin/src/model/manifest.rs	check_api_05
-fn	152	crates/flux-plugin/src/model/manifest.rs	check_languages
-fn	120	crates/flux-plugin/src/services/host/automation.rs	HostState::emit
-fn	102	crates/flux-plugin/src/services/host/server.rs	Connection::serve
-file	1124	crates/flux-plugin/src/services/runtime.rs
-fn	139	crates/flux-plugin/src/services/runtime.rs	new_store
-fn	130	crates/flux-plugin/src/tests/api03.rs	branches_and_checkouts_need_write_access
-fn	105	crates/flux-plugin/src/tests/api03.rs	links_claude_and_contexts
-fn	120	crates/flux-plugin/src/tests/automation.rs	api_09_scoped_emits_targets_grants_and_private_approvals
-fn	141	crates/flux-plugin/src/tests/automation.rs	automation_emit_clamps_source_enforces_service_and_delivers_subscriptions
-fn	137	crates/flux-plugin/src/tests/media.rs	media_sandbox_and_api_0_10_calls_work
-fn	153	crates/flux-plugin/src/tests/remote.rs	a_watching_instance_hears_the_sessions
+fn	102	crates/flux-plugin/src/model/manifest/implementations/api_version_checks.rs	check_api_05
+fn	152	crates/flux-plugin/src/model/manifest/implementations/language_checks.rs	check_languages
+fn	114	crates/flux-plugin/src/model/manifest/implementations/raw_manifest.rs	RawManifest::check
+fn	128	crates/flux-plugin/src/model/manifest/implementations/raw_setting.rs	RawSetting::check
+fn	120	crates/flux-plugin/src/services/host/automation/implementations/host_state.rs	HostState::emit
+fn	102	crates/flux-plugin/src/services/host/server/implementations/connection.rs	Connection::serve
+fn	139	crates/flux-plugin/src/services/runtime/implementations/store_setup.rs	new_store
+fn	130	crates/flux-plugin/src/services/tests/implementations/api03.rs	branches_and_checkouts_need_write_access
+fn	105	crates/flux-plugin/src/services/tests/implementations/api03.rs	links_claude_and_contexts
+fn	120	crates/flux-plugin/src/services/tests/implementations/automation.rs	api_09_scoped_emits_targets_grants_and_private_approvals
+fn	141	crates/flux-plugin/src/services/tests/implementations/automation.rs	automation_emit_clamps_source_enforces_service_and_delivers_subscriptions
+fn	137	crates/flux-plugin/src/services/tests/implementations/media.rs	media_sandbox_and_api_0_10_calls_work
+fn	147	crates/flux-plugin/src/services/tests/implementations/remote.rs	a_watching_instance_hears_the_sessions
 fn	131	crates/flux-plugin/tests/fixtures/probe/src/auto.rs	run
 fn	109	crates/flux-plugin/tests/fixtures/probe/src/lib.rs	<Probe as Plugin>::run_command
 fn	129	crates/flux-plugin/tests/fixtures/probe/src/processes.rs	run
