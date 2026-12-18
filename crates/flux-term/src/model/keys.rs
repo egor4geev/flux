@@ -14,7 +14,7 @@
 //! The kitty keyboard protocol is off (alacritty's default): programs that ask for it get the
 //! legacy encoding above.
 
-use crate::content::TermMode;
+use crate::model::content::TermMode;
 
 /// Modifier keys held with a key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

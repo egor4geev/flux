@@ -1,8 +1,8 @@
 //! Mouse reports for programs that asked for them (vim with `mouse=a`, htop, tmux), and the wheel
 //! on the alternate screen.
 
-use crate::content::{MouseMode, TermMode};
-use crate::keys::Modifiers;
+use crate::model::content::{MouseMode, TermMode};
+use crate::model::keys::Modifiers;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MouseButton {

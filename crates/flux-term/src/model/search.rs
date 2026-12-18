@@ -14,7 +14,7 @@ use alacritty_terminal::term::Term;
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::search::{RegexIter, RegexSearch};
 
-use crate::content::GridPoint;
+use crate::model::content::GridPoint;
 
 /// At most this many matches are collected; the rest is reported as truncated.
 pub(crate) const SEARCH_LIMIT: usize = 10_000;

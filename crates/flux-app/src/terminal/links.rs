@@ -128,7 +128,7 @@ fn find(view: &TerminalView, point: GridPoint) -> Option<HoveredLink> {
     let cwd = view.cwd();
     let root = view.root.as_deref();
     let link = resolve(&found.target, |path| {
-        flux_term::links::resolve(path, cwd.as_deref(), root)
+        flux_term::paths::resolve(path, cwd.as_deref(), root)
     })?;
     Some(HoveredLink {
         start: found.start,
@@ -271,7 +271,7 @@ mod tests {
         assert!(found.end >= GridPoint::new(0, 17), "{found:?}");
         let cwd = Some(sandbox.0.as_path());
         let link = resolve(&found.target, |path| {
-            flux_term::links::resolve(path, cwd, None)
+            flux_term::paths::resolve(path, cwd, None)
         });
         assert_eq!(
             link,

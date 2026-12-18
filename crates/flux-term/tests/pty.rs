@@ -337,7 +337,7 @@ fn links_in_live_output() {
         ("src/main.rs", Some(3), Some(7))
     );
     let cwd = terminal.cwd();
-    let resolved = flux_term::links::resolve(&path, cwd.as_deref(), None).unwrap();
+    let resolved = flux_term::paths::resolve(&path, cwd.as_deref(), None).unwrap();
     assert_eq!(
         canonical(&resolved),
         canonical(&dir.path().join("src/main.rs"))
