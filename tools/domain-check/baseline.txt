@@ -216,14 +216,6 @@ layout	crates/flux-app/src/workspace/tab_bar.rs
 layout	crates/flux-app/src/workspace/tab_face.rs
 layout	crates/flux-app/src/workspace/tabs.rs
 layout	crates/flux-app/src/workspace/windows.rs
-layout	crates/flux-flow/src/model/engine.rs
-layout	crates/flux-flow/src/model/graph.rs
-layout	crates/flux-flow/src/model/guards.rs
-layout	crates/flux-flow/src/model/queue.rs
-layout	crates/flux-flow/src/model/quota.rs
-layout	crates/flux-flow/src/model/schedule.rs
-layout	crates/flux-flow/src/model/security.rs
-layout	crates/flux-flow/src/services/storage.rs
 layout	crates/flux-update/src/check.rs
 layout	crates/flux-update/src/download.rs
 layout	crates/flux-update/src/http.rs
