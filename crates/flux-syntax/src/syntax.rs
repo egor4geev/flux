@@ -650,6 +650,61 @@ mod tests {
         assert_eq!(counted(), 0);
     }
 
+    /// The layers' parser keeps its WebAssembly store from job to job: a new store for every job
+    /// took ≈ 1.15 MB and loaded each grammar into it again, at every keystroke.
+    #[test]
+    fn the_layers_keep_their_store_between_jobs() {
+        use crate::language::{GrammarSource, WasmModule, register, unregister};
+        crate::standard::register();
+        let mut wasm = language_by_name("json").unwrap().config().clone();
+        wasm.name = "layers-store-json".into();
+        wasm.extensions = vec!["layers-store-json".into()];
+        wasm.file_names.clear();
+        wasm.aliases.clear();
+        wasm.grammar = GrammarSource::Wasm {
+            name: "json".into(),
+            module: WasmModule::Static(include_bytes!("../tests/fixtures/tree-sitter-json.wasm")),
+        };
+        let mut host = language_by_name("markdown").unwrap().config().clone();
+        host.name = "layers-store-md".into();
+        host.extensions = vec!["layers-store-md".into()];
+        host.aliases.clear();
+        host.injections = "(fenced_code_block (info_string (language) @injection.language) \
+                           (code_fence_content) @injection.content)"
+            .into();
+        register("test.layers-store", vec![wasm, host]);
+        let parse = |syntax: &mut Syntax, text: &Rope| {
+            while let Some(job) = syntax.parse_job(text) {
+                assert!(syntax.finish(job.run()));
+            }
+        };
+        let store = |syntax: &Syntax| {
+            syntax
+                .layer_parser
+                .as_ref()
+                .and_then(GrammarParser::store_key)
+        };
+        let text = Rope::from_str("# Title\n\n```layers-store-json\n{\"a\": [1, 2]}\n```\n");
+        let mut syntax = Syntax::new(language_by_name("layers-store-md").unwrap());
+        parse(&mut syntax, &text);
+        let first = store(&syntax);
+        assert!(first.is_some(), "the fence's WebAssembly layer has a store");
+
+        // An edit inside the fence: its layer is parsed again.
+        let at = text.to_string().find("2]").unwrap();
+        let changes = ChangeSet::from_changes(text.len_chars(), [(at, at, Some("3, ".into()))]);
+        syntax.edit(&text, &changes);
+        let mut edited = text.clone();
+        changes.apply(&mut edited);
+        parse(&mut syntax, &edited);
+        assert_eq!(
+            store(&syntax),
+            first,
+            "the second job parsed in the same store"
+        );
+        unregister("test.layers-store");
+    }
+
     #[test]
     fn the_tree_knows_its_nodes() {
         crate::standard::register();

@@ -183,7 +183,7 @@ impl McpServer {
         for image in &output.images {
             content.push(json!({
                 "type": "image",
-                "data": base64::engine::general_purpose::STANDARD.encode(&image.data),
+                "data": base64::engine::general_purpose::STANDARD.encode(image.data.load()),
                 "mimeType": image.media_type,
             }));
         }
@@ -271,7 +271,7 @@ mod tests {
         let output = ToolOutput::text("Video note storyboard (4 frames)").with_images(vec![
             ImageAttachment {
                 media_type: "image/jpeg".into(),
-                data: vec![0xff, 0xd8, 0xff],
+                data: vec![0xff, 0xd8, 0xff].into(),
             },
         ]);
         let response = McpServer::result(&json!(7), &output);

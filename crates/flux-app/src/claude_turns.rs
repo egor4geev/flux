@@ -245,7 +245,7 @@ impl ClaudeChat {
                     crate::image_popup::conversation_picture(
                         index,
                         &image.media_type,
-                        Arc::from(image.data.as_slice()),
+                        Arc::from(&*image.data.load()),
                     )
                 })
                 .collect()
@@ -285,7 +285,7 @@ impl ClaudeChat {
                 crate::image_view::ImageSource::Bytes {
                     name,
                     media_type: image.media_type.clone(),
-                    data: Arc::from(image.data.as_slice()),
+                    data: Arc::from(&*image.data.load()),
                 }
             }
         };
@@ -314,7 +314,7 @@ impl ClaudeChat {
             crate::image_view::ImageSource::Bytes {
                 name: crate::claude_transcript::tool_image_filename(tool, index, &image.media_type),
                 media_type: image.media_type.clone(),
-                data: Arc::from(image.data.as_slice()),
+                data: Arc::from(&*image.data.load()),
             }
         } else if index == 0
             && let flux_agent::ToolCall::ImageGeneration {
@@ -349,7 +349,7 @@ impl ClaudeChat {
                         .map(|image| {
                             (
                                 crate::claude_transcript::image_format(&image.media_type),
-                                image.data.clone(),
+                                image.data.to_vec(),
                             )
                         })
                         .collect(),

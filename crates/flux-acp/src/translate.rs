@@ -1012,7 +1012,7 @@ fn extract_tool_result(update: &Value, state: ToolState, artifact: bool) -> Opti
         is_error: matches!(state, ToolState::Failed | ToolState::Denied),
         images: Vec::new(),
         diffs,
-        structured: raw_output.cloned(),
+        structured: raw_output.and_then(flux_agent::session::slim_tool_result),
     })
 }
 

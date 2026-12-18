@@ -1,6 +1,6 @@
 //! Language registry (stage 8.3): languages come from plugins. A plugin's `[[languages]]` entry,
 //! resolved by the application into a [`LanguageConfig`] (the queries read from the plugin's files,
-//! the grammar's bytes), is registered under the plugin's id ([`register`]); detection by file path
+//! where the grammar's module is: [`WasmModule`]), is registered under the plugin's id ([`register`]); detection by file path
 //! ([`language_for_path`]), by name ([`language_by_name`]) and by the name an injection gives
 //! ([`injected_language`]) look through what is registered.
 //!
@@ -44,17 +44,75 @@ pub enum GrammarSource {
     Builtin(String),
     /// A tree-sitter grammar compiled to WebAssembly, shipped by a plugin. `name` is the grammar's
     /// own name: the module exports `tree_sitter_<name>`.
-    Wasm { name: String, bytes: Arc<[u8]> },
+    Wasm { name: String, module: WasmModule },
 }
 
 impl fmt::Debug for GrammarSource {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             GrammarSource::Builtin(name) => f.debug_tuple("Builtin").field(name).finish(),
-            GrammarSource::Wasm { name, bytes } => f
+            GrammarSource::Wasm { name, module } => f
                 .debug_struct("Wasm")
                 .field("name", name)
-                .field("bytes", &bytes.len())
+                .field("module", module)
+                .finish(),
+        }
+    }
+}
+
+/// The module of a WebAssembly grammar. A plugin's grammar on disk is read only while it compiles
+/// (release 0.9.0, heap profile: kept in memory, a grammar took 1–2 MB for the whole session,
+/// ~13 MB with ten language plugins).
+#[derive(Clone, PartialEq)]
+pub enum WasmModule {
+    /// In memory.
+    Bytes(Arc<[u8]>),
+    /// Built into Flux (a bundled plugin's file).
+    Static(&'static [u8]),
+    /// A file, with the length and a hash of its bytes when the plugin was read: a language whose
+    /// file changed (a plugin rebuilt or updated in place) is a new language, compiled anew
+    /// ([`register`] keeps a language only while its config is unchanged).
+    File {
+        path: std::path::PathBuf,
+        len: usize,
+        hash: u64,
+    },
+}
+
+impl WasmModule {
+    /// The module in `path`, whose bytes are `bytes` now.
+    pub fn file(path: std::path::PathBuf, bytes: &[u8]) -> Self {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::hash::DefaultHasher::new();
+        bytes.hash(&mut hasher);
+        WasmModule::File {
+            path,
+            len: bytes.len(),
+            hash: hasher.finish(),
+        }
+    }
+
+    /// The module's bytes (a file is read now).
+    pub fn bytes(&self) -> Result<std::borrow::Cow<'_, [u8]>, String> {
+        match self {
+            WasmModule::Bytes(bytes) => Ok(std::borrow::Cow::Borrowed(bytes)),
+            WasmModule::Static(bytes) => Ok(std::borrow::Cow::Borrowed(bytes)),
+            WasmModule::File { path, .. } => std::fs::read(path)
+                .map(std::borrow::Cow::Owned)
+                .map_err(|err| format!("{}: {err}", path.display())),
+        }
+    }
+}
+
+impl fmt::Debug for WasmModule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            WasmModule::Bytes(bytes) => f.debug_tuple("Bytes").field(&bytes.len()).finish(),
+            WasmModule::Static(bytes) => f.debug_tuple("Static").field(&bytes.len()).finish(),
+            WasmModule::File { path, len, .. } => f
+                .debug_struct("File")
+                .field("path", path)
+                .field("len", len)
                 .finish(),
         }
     }
@@ -442,7 +500,7 @@ fn load_grammar(source: &GrammarSource) -> Result<tree_sitter::Language, String>
         GrammarSource::Builtin(name) => {
             builtin_grammar(name).ok_or_else(|| format!("no grammar \"{name}\" in Flux"))?
         }
-        GrammarSource::Wasm { name, bytes } => crate::wasm::load(name, bytes)?,
+        GrammarSource::Wasm { name, module } => crate::wasm::load(name, &module.bytes()?)?,
     };
     let abi = grammar.abi_version();
     let supported = tree_sitter::MIN_COMPATIBLE_LANGUAGE_VERSION..=tree_sitter::LANGUAGE_VERSION;

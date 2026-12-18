@@ -974,7 +974,7 @@ impl ClaudeSession {
             .into_iter()
             .map(|img| flux_agent::ImageAttachment {
                 media_type: img.media_type,
-                data: img.data,
+                data: img.data.into(),
             })
             .collect();
         let output = ToolOutput {

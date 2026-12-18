@@ -1,7 +1,7 @@
 //! The decoded pictures Flux holds (the memory report, release 0.9.0 part B): plugins' pictures
 //! (FluxGram's avatars, photos and link previews), FluxGram's media playing (video frames,
 //! animated stickers), the picture viewer's and the video viewer's tabs, the pictures in agents'
-//! transcripts. Each cache says how many pictures it holds decoded and what their pixels take;
+//! transcripts, gpui's cache of interface pictures. Each cache says how many pictures it holds decoded and what their pixels take;
 //! a picture also takes a tile in each window's sprite atlas while it is drawn — the report's
 //! window graphics count those.
 //!
@@ -32,6 +32,10 @@ pub enum ImageCache {
     /// Pictures in agents' transcripts (`claude_transcript`): screenshots pasted into a message,
     /// pictures a tool read.
     Transcripts,
+    /// gpui's own cache of pictures shown by path or bytes (`img`): the Markdown preview's
+    /// pictures, logos, the message box's attachments — let go a while after no window draws
+    /// them (`gpui::IMAGE_ASSET_IDLE`).
+    Interface,
 }
 
 /// What one cache holds.
@@ -126,10 +130,21 @@ pub fn collect(cx: &App) -> Vec<ImageCacheFacts> {
         image_viewer.facts(ImageCache::ImageViewer),
         video_viewer.facts(ImageCache::VideoViewer),
         transcripts.facts(ImageCache::Transcripts),
+        interface_pictures(cx),
     ]
     .into_iter()
     .flatten()
     .collect()
+}
+
+/// gpui's image assets (`App::image_asset_memory`).
+fn interface_pictures(cx: &App) -> Option<ImageCacheFacts> {
+    let memory = cx.image_asset_memory();
+    (memory.images > 0).then_some(ImageCacheFacts {
+        cache: ImageCache::Interface,
+        images: memory.images,
+        bytes: memory.bytes,
+    })
 }
 
 /// What a decoded picture's pixels take: every frame, four bytes a pixel.

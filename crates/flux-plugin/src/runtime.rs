@@ -584,9 +584,7 @@ static SHARED: OnceLock<Result<Shared, String>> = OnceLock::new();
 fn shared() -> Result<&'static Shared, String> {
     SHARED
         .get_or_init(|| {
-            let mut config = Config::new();
-            config.epoch_interruption(true);
-            let engine = Engine::new(&config).map_err(|err| format!("{err:#}"))?;
+            let engine = Engine::new(&config()).map_err(|err| format!("{err:#}"))?;
             let mut linker = Linker::new(&engine);
             wasmtime_wasi::p2::add_to_linker_sync(&mut linker).map_err(|err| format!("{err:#}"))?;
             Plugin::add_to_linker::<State, HasSelf<State>>(&mut linker, |state| state)
@@ -609,6 +607,14 @@ fn shared() -> Result<&'static Shared, String> {
         })
         .as_ref()
         .map_err(Clone::clone)
+}
+
+/// The settings of the process's engine, and of the short-lived engines that compile for it
+/// ([`component`]): the same, or what one compiles doesn't load into the other.
+fn config() -> Config {
+    let mut config = Config::new();
+    config.epoch_interruption(true);
+    config
 }
 
 /// The time limit of one call: [`CALL_LIMIT`], or `FLUX_PLUGIN_CALL_LIMIT_MS` (UI scenarios).
@@ -664,19 +670,27 @@ fn component(engine: &Engine, bytes: &[u8], log: &PluginLog) -> wasmtime::Result
             return Ok(component);
         }
     }
-    let component = Component::new(engine, bytes)?;
+    // An engine keeps Cranelift's working memory for reuse after it compiles, until it is gone
+    // (release 0.9.0, heap profile: 110–150 MB after the plugins and grammars of a cold start, kept
+    // for the whole session): a short-lived engine with the same settings compiles, and the
+    // process's engine only loads the result.
+    let compiled = {
+        let compiler = Engine::new(&config())?;
+        Component::new(&compiler, bytes)?.serialize()?
+    };
+    // SAFETY: made just now by an engine with the same settings as `engine` (`config`);
+    // `deserialize` checks the header and the version all the same.
+    let component = unsafe { Component::deserialize(engine, &compiled) }?;
     log.write(
         Level::Debug,
         &format!("Compiled in {} ms", millis(started.elapsed())),
     );
-    if let Ok(compiled) = component.serialize() {
-        let _ = std::fs::create_dir_all(&dir);
-        let temp = file.with_extension(format!("tmp{}", std::process::id()));
-        if std::fs::write(&temp, compiled).is_ok() && std::fs::rename(&temp, &file).is_err() {
-            let _ = std::fs::remove_file(&temp);
-        }
-        trim_cache(&dir);
+    let _ = std::fs::create_dir_all(&dir);
+    let temp = file.with_extension(format!("tmp{}", std::process::id()));
+    if std::fs::write(&temp, compiled).is_ok() && std::fs::rename(&temp, &file).is_err() {
+        let _ = std::fs::remove_file(&temp);
     }
+    trim_cache(&dir);
     Ok(component)
 }
 

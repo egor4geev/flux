@@ -20,6 +20,7 @@
 //! Positions are characters on the outside (as everywhere in flux) and UTF-8 bytes and tree-sitter
 //! points on the inside.
 
+mod alloc;
 mod edit;
 mod highlight;
 mod injection;
@@ -33,12 +34,13 @@ mod syntax;
 mod text;
 mod wasm;
 
+pub use alloc::{count_tree_sitter_memory, tree_sitter_memory};
 pub use flux_platform::glob::{check_glob, glob_matches};
 pub use highlight::{Highlight, HighlightMap, HighlightMaps, HighlightSpan};
 pub use language::{
-    GrammarSource, Language, LanguageConfig, Precedence, builtin_grammar, builtin_grammar_names,
-    generation, injected_language, language_by_name, language_for_path, languages, register,
-    unregister,
+    GrammarSource, Language, LanguageConfig, Precedence, WasmModule, builtin_grammar,
+    builtin_grammar_names, generation, injected_language, language_by_name, language_for_path,
+    languages, register, unregister,
 };
 pub use stores::{GrammarStore, STORE_ESTIMATE, StoreKind, grammar_stores};
 pub use syntax::{Injection, ParseJob, ParseResult, Syntax};

@@ -319,7 +319,9 @@ impl Injector {
             state: Vec::new(),
             queue: VecDeque::new(),
             started: false,
-            wasm_store: false,
+            // The layers' parser comes back from the last job with its store: a new store for
+            // every job took ≈ 1.15 MB and instantiated each grammar again, at every keystroke.
+            wasm_store: parser.as_ref().is_some_and(GrammarParser::has_store),
             parser,
         }
     }

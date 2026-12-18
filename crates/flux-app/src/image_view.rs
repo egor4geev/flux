@@ -53,6 +53,11 @@ const POPUP_RADIUS: f32 = ui::RADIUS_MD;
 const CELL: f32 = 8.;
 /// The largest side of an SVG drawn for the screen: beyond it the drawing is stretched.
 const MAX_RASTER: f32 = 8192.;
+/// How often a view holding a picture looks whether it is still drawn.
+const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+/// How long a picture out of sight stays decoded: switching tabs back and forth doesn't read it
+/// again, a tab left behind lets it go.
+const HIDDEN_RELEASE: std::time::Duration = std::time::Duration::from_secs(30);
 
 actions!(
     image_view,
@@ -198,9 +203,18 @@ enum Zoom {
 /// A decoded picture.
 enum Picture {
     Raster {
+        /// The picture for the screen: no larger than the largest display (a larger one is shrunk
+        /// to fit it), what Fit and smaller zooms show ([`display_size`]). An animation keeps its
+        /// own size.
         image: Arc<RenderImage>,
+        /// The picture's own size.
         width: u32,
         height: u32,
+        /// The picture at its own size, while the zoom shows it larger than `image` (toward 1:1):
+        /// decoded in the background (`image`, scaled, shows meanwhile), dropped on zooming out
+        /// and when the view is out of sight.
+        full: Option<Arc<RenderImage>>,
+        loading_full: Option<Task<()>>,
     },
     Svg {
         tree: Arc<usvg::Tree>,
@@ -212,6 +226,9 @@ enum Picture {
 }
 
 enum Load {
+    /// Not read yet: a tab restored or opened behind others reads its picture when first shown,
+    /// and goes back here once out of sight for [`HIDDEN_RELEASE`].
+    Idle,
     Loading,
     Ready(Picture),
     Failed(String),
@@ -226,6 +243,7 @@ struct Loaded {
 }
 
 enum Decoded {
+    /// The picture (shrunk to fit the size asked for) and its own size.
     Raster(Arc<RenderImage>, u32, u32),
     Svg(Arc<usvg::Tree>),
 }
@@ -298,6 +316,11 @@ pub struct ImageView {
     previous: Option<Arc<RenderImage>>,
     glide: Option<ZoomGlide>,
     hand: Option<HandZoom>,
+    /// The largest size a raster picture is kept at for the screen (device pixels): the largest
+    /// display's, as last drawn.
+    display: (u32, u32),
+    /// Watches whether the view is still drawn while it holds a picture ([`Self::watch`]).
+    _watch: Option<Task<()>>,
     _loading: Option<Task<()>>,
     _release: Subscription,
 }
@@ -335,10 +358,12 @@ impl ImageView {
             previous: None,
             glide: None,
             hand: None,
+            display: (0, 0),
+            _watch: None,
             _loading: None,
             _release: release,
         };
-        view.load(cx);
+        view.load = Load::Idle;
         view
     }
 
@@ -348,7 +373,12 @@ impl ImageView {
             cx.drop_image(prev, None);
         }
         match std::mem::replace(&mut self.load, Load::Loading) {
-            Load::Ready(Picture::Raster { image, .. }) => cx.drop_image(image, None),
+            Load::Ready(Picture::Raster { image, full, .. }) => {
+                cx.drop_image(image, None);
+                if let Some(full) = full {
+                    cx.drop_image(full, None);
+                }
+            }
             Load::Ready(Picture::Svg {
                 raster: Some((_, image)),
                 ..
@@ -365,6 +395,9 @@ impl ImageView {
     pub(crate) fn count_images(&self, tally: &mut crate::image_memory::Tally) {
         if let Some(image) = self.current_image() {
             tally.image(&image);
+        }
+        if let Load::Ready(Picture::Raster { image, .. }) = &self.load {
+            tally.image(image);
         }
         if let Some(previous) = &self.previous {
             tally.image(previous);
@@ -396,7 +429,7 @@ impl ImageView {
         let ImageSource::File(path) = &self.source else {
             return;
         };
-        if self.text.is_some() {
+        if self.text.is_some() || matches!(self.load, Load::Idle) {
             return;
         }
         let path = path.clone();
@@ -422,7 +455,7 @@ impl ImageView {
         }
         let back_to_file = text.is_none() && self.text.is_some();
         self.text = text;
-        if self.text.is_some() || back_to_file {
+        if (self.text.is_some() || back_to_file) && !matches!(self.load, Load::Idle) {
             self.load(cx);
         }
     }
@@ -431,7 +464,8 @@ impl ImageView {
     fn load(&mut self, cx: &mut Context<Self>) {
         let source = self.source.clone();
         let text = self.text.clone();
-        let read = cx.background_spawn(async move { read(&source, text) });
+        let display = self.display;
+        let read = cx.background_spawn(async move { read(&source, text, Some(display)) });
         self._loading = Some(cx.spawn(async move |this, cx| {
             let loaded = read.await;
             this.update(cx, |this, cx| this.loaded(loaded, cx)).ok();
@@ -461,6 +495,8 @@ impl ImageView {
                 image,
                 width,
                 height,
+                full: None,
+                loading_full: None,
             }),
             Ok(Decoded::Svg(tree)) => Load::Ready(Picture::Svg {
                 tree,
@@ -469,13 +505,110 @@ impl ImageView {
             }),
             Err(error) => Load::Failed(error),
         };
+        self.watch(cx);
         cx.notify();
     }
 
-    /// The picture drawn now: a raster one, or an SVG's drawing.
+    /// While the view holds a picture, looks every [`WATCH_EVERY`] whether a window still draws
+    /// it: out of sight, the full-size picture goes at once, the rest after [`HIDDEN_RELEASE`]
+    /// (the tab reads it again when shown).
+    fn watch(&mut self, cx: &mut Context<Self>) {
+        if self._watch.is_some() {
+            return;
+        }
+        let view = cx.entity_id();
+        self._watch = Some(cx.spawn(async move |this, cx| {
+            let mut hidden_since: Option<Instant> = None;
+            loop {
+                cx.background_executor().timer(WATCH_EVERY).await;
+                let go_on = this.update(cx, |this, cx| {
+                    if cx.entity_drawn(view) {
+                        hidden_since = None;
+                        return true;
+                    }
+                    let since = *hidden_since.get_or_insert_with(Instant::now);
+                    this.drop_full(cx);
+                    if since.elapsed() >= HIDDEN_RELEASE && this.pan.is_none() {
+                        this.release_images(cx);
+                        this.load = Load::Idle;
+                        this.glide = None;
+                        this._loading = None;
+                        this._watch = None;
+                        return false;
+                    }
+                    true
+                });
+                if !matches!(go_on, Ok(true)) {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// Lets the full-size picture go (zoomed out, out of sight): the screen's one shows.
+    fn drop_full(&mut self, cx: &mut App) {
+        if let Load::Ready(Picture::Raster {
+            full, loading_full, ..
+        }) = &mut self.load
+        {
+            *loading_full = None;
+            if let Some(full) = full.take() {
+                cx.drop_image(full, None);
+            }
+        }
+    }
+
+    /// The raster picture to draw at `device` pixels for its width: the screen's one, or — when
+    /// that is smaller than shown — the full-size one, decoded in the background as asked for.
+    fn raster_image(&mut self, device: f32, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
+        let Load::Ready(Picture::Raster {
+            image,
+            width,
+            full,
+            loading_full,
+            ..
+        }) = &mut self.load
+        else {
+            return None;
+        };
+        let held = image.size(0).width.0.max(1) as f32;
+        let wanted = held < *width as f32 && device > held * 1.02;
+        if !wanted {
+            if full.is_some() || loading_full.is_some() {
+                self.drop_full(cx);
+            }
+            return self.current_image();
+        }
+        if full.is_none() && loading_full.is_none() {
+            let source = self.source.clone();
+            let text = self.text.clone();
+            *loading_full = Some(cx.spawn(async move |this, cx| {
+                let loaded = cx
+                    .background_spawn(async move { read(&source, text, None) })
+                    .await;
+                this.update(cx, |this, cx| {
+                    if let Load::Ready(Picture::Raster {
+                        full, loading_full, ..
+                    }) = &mut this.load
+                        && loading_full.take().is_some()
+                        && let Ok(Decoded::Raster(image, ..)) = loaded.picture
+                    {
+                        *full = Some(image);
+                    }
+                    cx.notify();
+                })
+                .ok();
+            }));
+        }
+        self.current_image()
+    }
+
+    /// The picture drawn now: a raster one (at full size when held), or an SVG's drawing.
     fn current_image(&self) -> Option<Arc<RenderImage>> {
         match &self.load {
-            Load::Ready(Picture::Raster { image, .. }) => Some(image.clone()),
+            Load::Ready(Picture::Raster { image, full, .. }) => {
+                Some(full.as_ref().unwrap_or(image).clone())
+            }
             Load::Ready(Picture::Svg { raster, .. }) => {
                 raster.as_ref().map(|(_, image)| image.clone())
             }
@@ -1126,6 +1259,19 @@ impl Focusable for ImageView {
 impl Render for ImageView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
+        // The largest display's size in device pixels: what a raster picture is kept at.
+        let factor = window.scale_factor();
+        self.display = cx.displays().iter().fold((0, 0), |(w, h), display| {
+            let size = display.bounds().size;
+            (
+                w.max((f32::from(size.width) * factor).ceil() as u32),
+                h.max((f32::from(size.height) * factor).ceil() as u32),
+            )
+        });
+        if matches!(self.load, Load::Idle) {
+            self.load = Load::Loading;
+            self.load(cx);
+        }
         self.advance_zoom(window);
         let viewport = self.viewport.get();
         let scale = self.scale(viewport);
@@ -1141,7 +1287,9 @@ impl Render for ImageView {
         }
         let previous = self.previous.clone();
         let body = match &self.load {
-            Load::Loading => message(tr("Loading…").to_string(), ui).into_any_element(),
+            Load::Idle | Load::Loading => {
+                message(tr("Loading…").to_string(), ui).into_any_element()
+            }
             Load::Failed(error) => {
                 message(format!("{}\n{error}", tr("Couldn't show the picture")), ui)
                     .into_any_element()
@@ -1150,7 +1298,14 @@ impl Render for ImageView {
                 let (width, height) = self.natural_size().unwrap_or((1., 1.));
                 let shown = size(px(width * scale), px(height * scale));
                 let image = match &self.load {
-                    Load::Ready(Picture::Raster { image, .. }) => Some(image.clone()),
+                    Load::Ready(Picture::Raster { .. }) => {
+                        // While a zoom glides, the larger end decides.
+                        let sharp = self
+                            .glide
+                            .as_ref()
+                            .map_or(scale, |glide| glide.from.max(glide.to));
+                        self.raster_image(width * sharp * window.scale_factor(), cx)
+                    }
                     _ => {
                         // While a zoom glides, the SVG is drawn once, for the larger end.
                         let sharp = self
@@ -1347,7 +1502,8 @@ fn in_corner(cell: gpui::Bounds<Pixels>, bounds: gpui::Bounds<Pixels>, radius: f
 
 // --- Reading and decoding (background) ---
 
-fn read(source: &ImageSource, text: Option<String>) -> Loaded {
+/// `display`: the largest size a still raster picture is kept at (`None`: its own size).
+fn read(source: &ImageSource, text: Option<String>, display: Option<(u32, u32)>) -> Loaded {
     let (bytes, modified, svg): (Vec<u8>, Option<SystemTime>, bool) = match source {
         ImageSource::File(path) => {
             let svg = is_svg(path);
@@ -1383,7 +1539,7 @@ fn read(source: &ImageSource, text: Option<String>) -> Loaded {
     }
     let format = image::guess_format(&bytes).ok();
     Loaded {
-        picture: decode_raster(&bytes, format),
+        picture: decode_raster(&bytes, format, display),
         bytes: size,
         format: format.map_or("", format_name),
         modified,
@@ -1404,8 +1560,13 @@ fn format_name(format: image::ImageFormat) -> &'static str {
 }
 
 /// A raster picture as gpui draws it: BGRA frames (all of a GIF's, it plays).
-fn decode_raster(bytes: &[u8], format: Option<image::ImageFormat>) -> Result<Decoded, String> {
+fn decode_raster(
+    bytes: &[u8],
+    format: Option<image::ImageFormat>,
+    display: Option<(u32, u32)>,
+) -> Result<Decoded, String> {
     use image::AnimationDecoder;
+    let mut own_size = None;
     let frames: Vec<image::Frame> = if format == Some(image::ImageFormat::Gif) {
         let decoder =
             image::codecs::gif::GifDecoder::new(Cursor::new(bytes)).map_err(|e| e.to_string())?;
@@ -1419,13 +1580,19 @@ fn decode_raster(bytes: &[u8], format: Option<image::ImageFormat>) -> Result<Dec
             None => image::load_from_memory(bytes),
         }
         .map_err(|e| e.to_string())?;
+        own_size = Some((image.width(), image.height()));
+        let image = match display.and_then(|room| display_size(image.width(), image.height(), room))
+        {
+            Some((width, height)) => image.thumbnail_exact(width, height),
+            None => image,
+        };
         vec![image::Frame::new(image.into_rgba8())]
     };
     let mut frames = frames;
     let Some(first) = frames.first() else {
         return Err("no frames".to_string());
     };
-    let (width, height) = first.buffer().dimensions();
+    let (width, height) = own_size.unwrap_or_else(|| first.buffer().dimensions());
     for frame in &mut frames {
         for pixel in frame.buffer_mut().as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
@@ -1435,6 +1602,19 @@ fn decode_raster(bytes: &[u8], format: Option<image::ImageFormat>) -> Result<Dec
         Arc::new(RenderImage::new(frames)),
         width,
         height,
+    ))
+}
+
+/// The size a `width`×`height` picture is kept at for a screen of `room` device pixels: shrunk to
+/// fit it whole, `None` when it fits already (or the screen isn't known yet).
+fn display_size(width: u32, height: u32, room: (u32, u32)) -> Option<(u32, u32)> {
+    if room.0 == 0 || room.1 == 0 || (width <= room.0 && height <= room.1) {
+        return None;
+    }
+    let ratio = (room.0 as f64 / width as f64).min(room.1 as f64 / height as f64);
+    Some((
+        ((width as f64 * ratio).round() as u32).max(1),
+        ((height as f64 * ratio).round() as u32).max(1),
     ))
 }
 
@@ -1534,6 +1714,7 @@ mod tests {
                 data: Arc::from(png.as_slice()),
             },
             None,
+            None,
         );
         assert_eq!(loaded.format, "PNG");
         let Ok(Decoded::Raster(image, width, height)) = loaded.picture else {
@@ -1542,6 +1723,27 @@ mod tests {
         assert_eq!((width, height), (3, 2));
         // BGRA: red is in the third byte.
         assert_eq!(&image.as_bytes(0).unwrap()[..4], &[0, 0, 255, 128]);
+    }
+
+    #[test]
+    fn a_large_picture_is_kept_at_the_screen_size() {
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(400, 100, image::Rgba([0, 255, 0, 255]))
+            .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let Ok(Decoded::Raster(image, width, height)) =
+            decode_raster(&png, Some(image::ImageFormat::Png), Some((100, 100)))
+        else {
+            panic!("not decoded");
+        };
+        assert_eq!((width, height), (400, 100), "its own size");
+        assert_eq!(
+            (image.size(0).width.0, image.size(0).height.0),
+            (100, 25),
+            "the pixels kept: fit into the screen"
+        );
+        assert_eq!(display_size(50, 40, (100, 100)), None, "fits already");
+        assert_eq!(display_size(50, 40, (0, 0)), None, "no screen known");
     }
 
     #[test]

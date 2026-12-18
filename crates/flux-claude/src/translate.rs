@@ -5,7 +5,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use base64::Engine;
 use serde_json::{Value, json};
 
 use flux_agent::edits;
@@ -584,7 +583,10 @@ impl ClaudeTranslator {
                     images,
                     is_error,
                 } => {
-                    let structured = message.tool_use_result.clone();
+                    let structured = message
+                        .tool_use_result
+                        .as_ref()
+                        .and_then(flux_agent::session::slim_tool_result);
                     let not_run = message
                         .non_executed
                         .iter()
@@ -603,17 +605,17 @@ impl ClaudeTranslator {
                         (_, None, false) => ToolState::Done,
                     };
                     self.tool_states.insert(tool_use_id.clone(), next_state);
+                    // The bytes go to the picture cache (`picture_store`): a restored chat
+                    // doesn't keep every screenshot in memory.
                     let decoded_images: Vec<ImageAttachment> = images
                         .iter()
-                        .map(|image| {
-                            let data = base64::engine::general_purpose::STANDARD
-                                .decode(&image.data)
-                                .ok()
-                                .unwrap_or_else(|| image.data.as_bytes().to_vec());
-                            ImageAttachment {
-                                media_type: image.media_type.clone(),
-                                data,
-                            }
+                        .map(|image| ImageAttachment {
+                            media_type: image.media_type.clone(),
+                            data: flux_agent::picture_store::from_base64(
+                                &image.media_type,
+                                &image.data,
+                            )
+                            .unwrap_or_else(|| image.data.as_bytes().to_vec().into()),
                         })
                         .collect();
                     events.push(AgentEvent::ToolUpdate {

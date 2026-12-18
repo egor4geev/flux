@@ -93,6 +93,16 @@ pub struct GrammarLine {
     pub nodes: usize,
 }
 
+/// What the heap's data is: in use, and the holders worth counting the heap profile of release
+/// 0.9.0 found (the decoded pictures come from [`AppFacts::images`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HeapFacts {
+    /// Allocated and not freed ([`memory::heap_in_use`]): without the heap's free room.
+    pub in_use: u64,
+    /// tree-sitter's syntax trees, parsers and queries; `None` when not counted.
+    pub syntax_trees: Option<u64>,
+}
+
 /// The whole report.
 #[derive(Debug, Clone, Default)]
 pub struct MemoryReport {
@@ -106,6 +116,8 @@ pub struct MemoryReport {
     /// Every live store of the grammars (a layers' store holding several languages counts once).
     pub stores: usize,
     pub grammars: Vec<GrammarLine>,
+    /// `None` on a system Flux doesn't count the heap on.
+    pub heap: Option<HeapFacts>,
     /// How long [`build`] took.
     pub took: Duration,
 }
@@ -233,9 +245,14 @@ pub fn build(facts: AppFacts) -> MemoryReport {
             |found| found.display_name().to_string(),
         )
     });
+    let heap = memory::heap_in_use().map(|in_use| HeapFacts {
+        in_use,
+        syntax_trees: flux_syntax::tree_sitter_memory(),
+    });
     MemoryReport {
         uptime: uptime(),
         process,
+        heap,
         children,
         plugins,
         stores: stores.len(),
@@ -452,6 +469,7 @@ pub fn image_cache_name(cache: ImageCache) -> &'static str {
         ImageCache::ImageViewer => tr("Picture viewer"),
         ImageCache::VideoViewer => tr("Video viewer"),
         ImageCache::Transcripts => tr("Pictures in agents' chats"),
+        ImageCache::Interface => tr("Interface pictures (Markdown preview, logos)"),
     }
 }
 
@@ -552,6 +570,10 @@ impl MemoryReport {
         if self.window_graphics().is_some() {
             lines.push(String::new());
             self.graphics_lines(&mut lines);
+        }
+        if self.heap.is_some() {
+            lines.push(String::new());
+            self.heap_lines(&mut lines);
         }
         lines.push(String::new());
         self.children_lines(&mut lines);
@@ -678,6 +700,38 @@ impl MemoryReport {
                 )
             ));
         }
+    }
+
+    /// The heap's data: the holders counted, the rest.
+    fn heap_lines(&self, lines: &mut Vec<String>) {
+        let Some(heap) = &self.heap else {
+            return;
+        };
+        lines.push(trf("Heap in use: {0}", &[&megabytes(heap.in_use)]));
+        for (name, bytes) in self.heap_holders() {
+            lines.push(format!("    {name}: {}", megabytes(bytes)));
+        }
+    }
+
+    /// What holds the heap's data, the counted holders first, the rest last (none when nothing
+    /// is counted).
+    pub fn heap_holders(&self) -> Vec<(&'static str, u64)> {
+        let Some(heap) = &self.heap else {
+            return Vec::new();
+        };
+        let mut holders = Vec::new();
+        if let Some(trees) = heap.syntax_trees {
+            holders.push((tr("Syntax trees (tree-sitter)"), trees));
+        }
+        let pictures: u64 = self.facts.images.iter().map(|cache| cache.bytes).sum();
+        if pictures > 0 {
+            holders.push((tr("Decoded pictures"), pictures));
+        }
+        if !holders.is_empty() {
+            let counted: u64 = holders.iter().map(|(_, bytes)| bytes).sum();
+            holders.push((tr("The rest"), heap.in_use.saturating_sub(counted)));
+        }
+        holders
     }
 
     fn children_lines(&self, lines: &mut Vec<String>) {
@@ -1031,6 +1085,10 @@ mod tests {
                 tabs: 2,
                 nodes: 1234,
             }],
+            heap: Some(HeapFacts {
+                in_use: 300 << 20,
+                syntax_trees: Some(120 << 20),
+            }),
             took: Duration::from_millis(12),
         };
         let text = report.to_text();
@@ -1060,6 +1118,10 @@ mod tests {
             "    Other: git: 3.0 MB (2 processes)",
             "Plugins: 1, memory 2.0 MB, code 1.0 MB",
             "    TODO (service): memory 2.0 MB, peak 3.0 MB, code 1.0 MB",
+            "Heap in use: 300.0 MB",
+            "    Syntax trees (tree-sitter): 120.0 MB",
+            "    Decoded pictures: 5.0 MB",
+            "    The rest: 175.0 MB",
             "Grammar stores: 2, about 2.2 MB (estimate)",
             "    Rust: tabs 2, tree nodes 1234, stores of tabs 2, stores of layers 0",
             "Collected in 12 ms",

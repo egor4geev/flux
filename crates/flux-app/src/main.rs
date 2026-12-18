@@ -177,6 +177,8 @@ use gpui::{App, Application};
 use theme::Theme;
 
 fn main() {
+    // What syntax trees hold, for the memory report: before anything touches tree-sitter.
+    flux_syntax::count_tree_sitter_memory();
     // MCP stdio bridge mode (`flux --mcp-bridge <endpoint>`): invoked by agents such as
     // `agy acp` to talk to Flux's in-window MCP server. Runs headless without logging, single-
     // instance handover, or gpui initialization.
@@ -258,6 +260,10 @@ fn main() {
     i18n::init();
     // Compiled WebAssembly grammars of plugins: next to the compiled plugins' components.
     flux_syntax::set_wasm_cache_dir(flux_plugin::paths::cache_dir().with_file_name("grammars"));
+    // The pictures of agents' transcripts live on disk, not in memory (release 0.9.0, «heap»).
+    flux_agent::picture_store::set_spill_dir(
+        flux_plugin::paths::cache_dir().with_file_name("transcript-pictures"),
+    );
 
     let app = Application::new().with_assets(icons::Assets);
     // Folders and files macOS asks to open (the Dock menu's recent folders, a folder dropped on the

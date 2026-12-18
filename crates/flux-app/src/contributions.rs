@@ -8,6 +8,7 @@
 //! so the first frame already has the chosen theme and icons. A refresh that changes nothing is
 //! cheap: the plugins' entries are compared first.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -17,7 +18,7 @@ use flux_plugin::manifest::{
     GrammarSourceSpec, InstallSpec, LanguageServerSpec, LanguageSpec, QueryPrecedence,
 };
 use flux_plugin::registry::{PluginEntry, PluginSource};
-use flux_syntax::{GrammarSource, LanguageConfig, Precedence};
+use flux_syntax::{GrammarSource, LanguageConfig, Precedence, WasmModule};
 use gpui::{App, Global};
 
 use crate::settings;
@@ -271,9 +272,15 @@ fn language_config(entry: &PluginEntry, language: &LanguageSpec) -> Result<Langu
                 .files
                 .read(path)
                 .ok_or_else(|| format!("{}: {path} is missing", language.id))?;
+            // A file on disk is read again when the grammar compiles, not kept (1–2 MB a grammar).
+            let module = match (entry.files.path(path), bytes) {
+                (Some(file), bytes) => WasmModule::file(file, &bytes),
+                (None, Cow::Borrowed(bytes)) => WasmModule::Static(bytes),
+                (None, Cow::Owned(bytes)) => WasmModule::Bytes(Arc::from(bytes)),
+            };
             GrammarSource::Wasm {
                 name: symbol.clone(),
-                bytes: Arc::from(bytes.into_owned()),
+                module,
             }
         }
     };

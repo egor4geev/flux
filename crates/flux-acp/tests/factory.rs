@@ -254,7 +254,7 @@ fn questions_tasks_cancel_and_mid_turn_steer() {
         text: "ask-multi".into(),
         images: vec![ImageAttachment {
             media_type: "image/png".into(),
-            data: vec![1, 2, 3, 4],
+            data: vec![1, 2, 3, 4].into(),
         }],
         priority: None,
     })

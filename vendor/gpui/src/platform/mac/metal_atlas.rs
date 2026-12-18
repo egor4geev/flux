@@ -264,7 +264,17 @@ impl MetalAtlasState {
             width: DevicePixels(16384),
             height: DevicePixels(16384),
         };
-        let size = min_size.min(&MAX_ATLAS_SIZE).max(&DEFAULT_ATLAS_SIZE);
+        // Flux patch: a picture atlas (four bytes a pixel) starts at 512² — a window with a few
+        // icons and avatars took a 4 MB texture for them; a glyph atlas (one byte) stays 1024².
+        const POLYCHROME_ATLAS_SIZE: Size<DevicePixels> = Size {
+            width: DevicePixels(512),
+            height: DevicePixels(512),
+        };
+        let start = match kind {
+            AtlasTextureKind::Monochrome => DEFAULT_ATLAS_SIZE,
+            AtlasTextureKind::Polychrome => POLYCHROME_ATLAS_SIZE,
+        };
+        let size = min_size.min(&MAX_ATLAS_SIZE).max(&start);
         let texture_descriptor = metal::TextureDescriptor::new();
         texture_descriptor.set_width(size.width.into());
         texture_descriptor.set_height(size.height.into());

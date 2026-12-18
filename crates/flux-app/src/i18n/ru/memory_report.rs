@@ -18,6 +18,14 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     // The parts of the memory.
     ("Heap", "Куча"),
+    ("Heap in use: {0}", "Занято в куче: {0}"),
+    ("{0} in use", "занято {0}"),
+    (
+        "Syntax trees (tree-sitter)",
+        "Деревья подсветки (tree-sitter)",
+    ),
+    ("Decoded pictures", "Раскодированные картинки"),
+    ("The rest", "Остальное"),
     ("Graphics buffers", "Буферы графики"),
     ("Graphics in video memory", "Графика в видеопамяти"),
     (
@@ -93,6 +101,10 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Играющие медиа (видео, стикеры)",
     ),
     ("Picture viewer", "Просмотр картинок"),
+    (
+        "Interface pictures (Markdown preview, logos)",
+        "Картинки интерфейса (превью Markdown, логотипы)",
+    ),
     ("Video viewer", "Просмотр видео"),
     ("Pictures in agents' chats", "Картинки в чатах агентов"),
     // Settings → Memory and Help → Memory Report.

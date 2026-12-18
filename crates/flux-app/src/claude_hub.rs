@@ -2044,7 +2044,7 @@ fn collect_generated_images(
                     )),
                     caption: if idx == 0 { caption_text.clone() } else { None },
                     media_type,
-                    data: img.data.clone(),
+                    data: img.data.to_vec(),
                 }
             })
             .collect();
@@ -2162,7 +2162,7 @@ fn read_image(path: &Path) -> Result<ImageAttachment, String> {
     }
     Ok(ImageAttachment {
         media_type: media_type.to_string(),
-        data,
+        data: data.into(),
     })
 }
 
@@ -2548,7 +2548,7 @@ mod tests {
                 text: "look".into(),
                 images: vec![ImageAttachment {
                     media_type: "image/png".into(),
-                    data: vec![1, 2, 3],
+                    data: vec![1, 2, 3].into(),
                 }],
                 at: None,
                 uuid: None,
@@ -2575,7 +2575,7 @@ mod tests {
                     is_error: false,
                     images: vec![ImageAttachment {
                         media_type: "image/jpeg".into(),
-                        data: vec![4, 5, 6],
+                        data: vec![4, 5, 6].into(),
                     }],
                     diffs: Vec::new(),
                 }),
@@ -2603,7 +2603,7 @@ mod tests {
                     is_error: false,
                     images: vec![ImageAttachment {
                         media_type: "image/png".into(),
-                        data: vec![7, 8],
+                        data: vec![7, 8].into(),
                     }],
                     diffs: Vec::new(),
                 }),
@@ -2631,7 +2631,7 @@ mod tests {
                     is_error: false,
                     images: vec![ImageAttachment {
                         media_type: "image/png".into(),
-                        data: vec![0x89, b'P', b'N', b'G'],
+                        data: vec![0x89, b'P', b'N', b'G'].into(),
                     }],
                     diffs: Vec::new(),
                 }),

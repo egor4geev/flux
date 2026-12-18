@@ -40,23 +40,29 @@ impl PluginFiles {
     /// A file by its path relative to the plugin's folder (`icons/todo.svg`).
     pub fn read(&self, relative: &str) -> Option<Cow<'static, [u8]>> {
         match self {
-            PluginFiles::Disk(dir) => {
-                let relative = Path::new(relative);
-                // The plugin's files only: no `..`, no absolute paths.
-                if relative.is_absolute()
-                    || relative
-                        .components()
-                        .any(|c| matches!(c, std::path::Component::ParentDir))
-                {
-                    return None;
-                }
-                std::fs::read(dir.join(relative)).ok().map(Cow::Owned)
-            }
+            PluginFiles::Disk(_) => std::fs::read(self.path(relative)?).ok().map(Cow::Owned),
             PluginFiles::Embedded(files) => files
                 .iter()
                 .find(|(path, _)| *path == relative)
                 .map(|(_, bytes)| Cow::Borrowed(*bytes)),
         }
+    }
+
+    /// Where a file of a plugin on disk is (`None` for an embedded plugin): the plugin's own files
+    /// only — no `..`, no absolute paths.
+    pub fn path(&self, relative: &str) -> Option<PathBuf> {
+        let PluginFiles::Disk(dir) = self else {
+            return None;
+        };
+        let relative = Path::new(relative);
+        if relative.is_absolute()
+            || relative
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return None;
+        }
+        Some(dir.join(relative))
     }
 
     /// The files right inside a folder of the plugin (`locales/`), as relative paths.

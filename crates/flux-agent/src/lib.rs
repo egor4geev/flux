@@ -23,6 +23,7 @@ pub mod edits;
 pub mod factory;
 pub mod mcp;
 pub mod mcp_bridge;
+pub mod picture_store;
 pub mod region;
 pub mod session;
 pub mod shell;
@@ -35,6 +36,7 @@ pub use factory::{
     SessionStartOptions, TerminalCommand,
 };
 pub use mcp::{McpReply, McpServer, ToolOutput, ToolSpec};
+pub use picture_store::ImageBytes;
 pub use region::{Location, RouteKey};
 pub use session::{
     Activity, Answer, Change, ChangedFile, Entry, EntryId, EntryKind, FileDiff, FileRestore,

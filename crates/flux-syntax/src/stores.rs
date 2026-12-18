@@ -111,6 +111,17 @@ impl GrammarParser {
         true
     }
 
+    /// It has a store for WebAssembly grammars.
+    pub(crate) fn has_store(&self) -> bool {
+        self.store.is_some()
+    }
+
+    /// Which store it has (a key of the registry); `None` without one.
+    #[cfg(test)]
+    pub(crate) fn store_key(&self) -> Option<u64> {
+        Some(self.store.as_ref()?.key)
+    }
+
     /// Whose its store is; `None` without one.
     #[cfg(test)]
     pub(crate) fn store_kind(&self) -> Option<StoreKind> {

@@ -115,6 +115,19 @@ pub struct TranscriptState {
     /// Decoded BGRA thumbnails for user attachments and tool result images, by entry and index.
     /// Released from gpui's GPU sprite atlas via [`TranscriptState::release_images`].
     images: HashMap<(EntryId, usize), DecodedThumb>,
+    /// Thumbnails asked for while drawing (missing or let go): decoded at the next sync.
+    wanted: RefCell<HashMap<(EntryId, usize), PictureJob>>,
+    /// The draw (`frame`) each thumbnail was last drawn in: the least recent go first beyond
+    /// [`THUMB_BUDGET`].
+    thumb_drawn: RefCell<HashMap<(EntryId, usize), u64>>,
+    /// When the transcript was last drawn: a chat out of sight for [`THUMB_IDLE`] lets its
+    /// thumbnails go.
+    last_drawn: Cell<Instant>,
+    /// The check for that is scheduled.
+    thumb_sweep: bool,
+    /// The check asked the chat to draw (a chat in sight but still isn't drawn again): not
+    /// drawn by the next check — out of sight.
+    thumb_probe: Cell<bool>,
     // Text selection with the mouse (`claude_select`).
     /// The text selected in one message.
     pub(crate) selection: Option<claude_select::Selection>,
@@ -174,10 +187,23 @@ pub struct TranscriptState {
 }
 
 /// A cached thumbnail decoded off the UI thread so gpui's GPU sprite atlas can be freed explicitly.
+/// Decoded when first drawn; let go (keeping its size) when not drawn for a while beyond
+/// [`THUMB_BUDGET`] or when the chat is out of sight for [`THUMB_IDLE`], decoded again when
+/// drawn (release 0.9.0, «heap»).
 enum DecodedThumb {
     Loading,
     Ready {
         image: Arc<RenderImage>,
+        width: u32,
+        height: u32,
+    },
+    /// Let go: drawn as a placeholder of the same size until decoded again.
+    Released {
+        width: u32,
+        height: u32,
+    },
+    /// Let go and being decoded again.
+    Reloading {
         width: u32,
         height: u32,
     },
@@ -188,14 +214,22 @@ impl DecodedThumb {
     fn tag(&self) -> u8 {
         match self {
             DecodedThumb::Loading => 1,
-            DecodedThumb::Ready { .. } => 2,
+            // The same size whether decoded or not: the item isn't measured again.
+            DecodedThumb::Ready { .. }
+            | DecodedThumb::Released { .. }
+            | DecodedThumb::Reloading { .. } => 2,
             DecodedThumb::Failed => 3,
         }
     }
 }
 
-/// Maximum device-pixel edge for inline chat previews (crisp at 2× Retina up to 280 px).
-const TOOL_THUMB_MAX_SIDE: u32 = 560;
+/// What one transcript's decoded thumbnails may take beyond those drawn now.
+const THUMB_BUDGET: u64 = 16 * 1024 * 1024;
+/// A transcript not drawn this long lets all its thumbnails go.
+const THUMB_IDLE: Duration = Duration::from_secs(30);
+
+/// Maximum device-pixel edge for inline chat previews: [`TOOL_PREVIEW_MAX_W`] at 2× Retina.
+const TOOL_THUMB_MAX_SIDE: u32 = 2 * TOOL_PREVIEW_MAX_W as u32;
 /// Maximum device-pixel edge for compact user-message thumbnails.
 const USER_THUMB_MAX_SIDE: u32 = 256;
 /// Maximum logical width and height for `ToolCall::ImageGeneration` inline previews.
@@ -342,6 +376,11 @@ impl TranscriptState {
             unclipped: HashSet::new(),
             texts: HashMap::new(),
             images: HashMap::new(),
+            wanted: RefCell::default(),
+            thumb_drawn: RefCell::default(),
+            last_drawn: Cell::new(Instant::now()),
+            thumb_sweep: false,
+            thumb_probe: Cell::new(false),
             selection: None,
             drawn: Default::default(),
             frame: Cell::new(0),
@@ -390,6 +429,49 @@ impl TranscriptState {
         for (_, thumb) in self.images.drain() {
             if let DecodedThumb::Ready { image, .. } = thumb {
                 cx.drop_image(image, None);
+            }
+        }
+        self.wanted.borrow_mut().clear();
+    }
+
+    /// Lets decoded thumbnails go, keeping their sizes: those not drawn in the last two draws
+    /// beyond [`THUMB_BUDGET`] (least recently drawn first), or all of them (`all`: the chat is
+    /// out of sight).
+    fn trim_thumbnails(&mut self, all: bool, cx: &mut App) {
+        let drawn = self.thumb_drawn.borrow();
+        let mut ready: Vec<(u64, (EntryId, usize), u64)> = self
+            .images
+            .iter()
+            .filter_map(|(key, thumb)| match thumb {
+                DecodedThumb::Ready { image, .. } => Some((
+                    drawn.get(key).copied().unwrap_or(0),
+                    *key,
+                    crate::image_memory::render_image_bytes(image),
+                )),
+                _ => None,
+            })
+            .collect();
+        drop(drawn);
+        let mut total: u64 = ready.iter().map(|(_, _, bytes)| bytes).sum();
+        if !all && total <= THUMB_BUDGET {
+            return;
+        }
+        ready.sort();
+        let now = self.frame.get();
+        for (frame, key, bytes) in ready {
+            if !all && (total <= THUMB_BUDGET || frame + 2 > now) {
+                break;
+            }
+            if let Some(DecodedThumb::Ready {
+                image,
+                width,
+                height,
+            }) = self.images.remove(&key)
+            {
+                cx.drop_image(image, None);
+                self.images
+                    .insert(key, DecodedThumb::Released { width, height });
+                total -= bytes;
             }
         }
     }
@@ -613,12 +695,12 @@ pub fn sync(
     cx: &mut Context<ClaudeChat>,
 ) {
     state.step_glide();
+    start_pictures(state, cx);
     if !state.dirty {
         return;
     }
     state.dirty = false;
     let mut texts = Vec::new();
-    let mut pictures = Vec::new();
     let (fingerprints, user_sent, reveal) = {
         let model = session.read(cx).model();
         let tools = session.read(cx).plugin_tools();
@@ -643,7 +725,6 @@ pub fn sync(
             .map(|index| item_fingerprint(entries, &items, index, working, state))
             .collect();
         collect_texts(entries, &state.texts, &mut texts);
-        collect_pictures(entries, &state.images, &mut pictures);
         // The user's own new message (or `!` command) brings the view to the end.
         let user_sent = entries[state.entry_count.min(entries.len())..]
             .iter()
@@ -703,41 +784,6 @@ pub fn sync(
                 state.glide_from(GlideTo::Place(to.item_ix, to.offset_in_item), from, target);
             }
         }
-    }
-
-    let scope = state.scope;
-    for job in pictures {
-        let key = job.key;
-        state.images.insert(key, DecodedThumb::Loading);
-        cx.spawn(async move |chat, cx| {
-            let decoded = cx
-                .background_spawn(async move {
-                    decode_thumbnail(&job.data, &job.media_type, job.max_side)
-                })
-                .await;
-            chat.update(cx, |chat, cx| {
-                let Some(state) = chat.transcript_for_scope_mut(scope) else {
-                    return;
-                };
-                let thumb = match decoded {
-                    Some((image, width, height)) => DecodedThumb::Ready {
-                        image,
-                        width,
-                        height,
-                    },
-                    None => DecodedThumb::Failed,
-                };
-                if let Some(DecodedThumb::Ready { image: old, .. }) =
-                    state.images.insert(key, thumb)
-                {
-                    cx.drop_image(old, None);
-                }
-                state.invalidate();
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
     }
 
     let scopes = if texts.iter().any(|text| !text.streaming) {
@@ -1327,53 +1373,105 @@ fn hash_entry(entry: &Entry, state: &TranscriptState, hasher: &mut DefaultHasher
 struct PictureJob {
     key: (EntryId, usize),
     media_type: String,
-    data: Vec<u8>,
+    /// Read from the picture cache in the background (`picture_store`).
+    data: flux_agent::ImageBytes,
     max_side: u32,
 }
 
-fn collect_pictures(
-    entries: &[Entry],
-    existing: &HashMap<(EntryId, usize), DecodedThumb>,
-    jobs: &mut Vec<PictureJob>,
-) {
-    for entry in entries {
-        match &entry.kind {
-            EntryKind::User(user) => {
-                for (index, image) in user.images.iter().enumerate() {
-                    if !existing.contains_key(&(entry.id, index)) && !image.data.is_empty() {
-                        jobs.push(PictureJob {
-                            key: (entry.id, index),
-                            media_type: image.media_type.clone(),
-                            data: image.data.clone(),
-                            max_side: USER_THUMB_MAX_SIDE,
-                        });
-                    }
+/// Decodes the thumbnails asked for while drawing (in the background, read from the picture
+/// cache), lets the least recently drawn go beyond [`THUMB_BUDGET`], and while any is held checks
+/// every [`THUMB_IDLE`] whether the chat is still drawn — out of sight, all of them go.
+fn start_pictures(state: &mut TranscriptState, cx: &mut Context<ClaudeChat>) {
+    let jobs: Vec<PictureJob> = state
+        .wanted
+        .borrow_mut()
+        .drain()
+        .map(|(_, job)| job)
+        .collect();
+    let scope = state.scope;
+    for job in jobs {
+        let key = job.key;
+        let next = match state.images.get(&key) {
+            None => DecodedThumb::Loading,
+            Some(DecodedThumb::Released { width, height }) => DecodedThumb::Reloading {
+                width: *width,
+                height: *height,
+            },
+            Some(_) => continue,
+        };
+        state.images.insert(key, next);
+        cx.spawn(async move |chat, cx| {
+            let decoded = cx
+                .background_spawn(async move {
+                    decode_thumbnail(&job.data.load(), &job.media_type, job.max_side)
+                })
+                .await;
+            chat.update(cx, |chat, cx| {
+                let Some(state) = chat.transcript_for_scope_mut(scope) else {
+                    return;
+                };
+                let thumb = match decoded {
+                    Some((image, width, height)) => DecodedThumb::Ready {
+                        image,
+                        width,
+                        height,
+                    },
+                    None => DecodedThumb::Failed,
+                };
+                if let Some(DecodedThumb::Ready { image: old, .. }) =
+                    state.images.insert(key, thumb)
+                {
+                    cx.drop_image(old, None);
                 }
-            }
-            EntryKind::Tool(tool) => {
-                if let Some(result) = &tool.result {
-                    for (index, image) in result.images.iter().enumerate() {
-                        if !existing.contains_key(&(entry.id, index)) && !image.data.is_empty() {
-                            jobs.push(PictureJob {
-                                key: (entry.id, index),
-                                media_type: image.media_type.clone(),
-                                data: image.data.clone(),
-                                max_side: if matches!(tool.call, ToolCall::ImageGeneration { .. }) {
-                                    GEN_PREVIEW_MAX_W as u32 * 2
-                                } else {
-                                    TOOL_THUMB_MAX_SIDE
-                                },
-                            });
+                state.invalidate();
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+    state.trim_thumbnails(false, cx);
+    let held = |state: &TranscriptState| {
+        state
+            .images
+            .values()
+            .any(|thumb| matches!(thumb, DecodedThumb::Ready { .. }))
+    };
+    if state.thumb_sweep || !held(state) {
+        return;
+    }
+    state.thumb_sweep = true;
+    cx.spawn(async move |chat, cx| {
+        loop {
+            cx.background_executor().timer(THUMB_IDLE).await;
+            let done = chat
+                .update(cx, |chat, cx| {
+                    let Some(state) = chat.transcript_for_scope_mut(scope) else {
+                        return true;
+                    };
+                    // Not drawn for a while: a chat in sight that didn't change, or one out of
+                    // sight. Asked to draw; still not drawn at the next check — out of sight.
+                    if state.last_drawn.get().elapsed() >= THUMB_IDLE {
+                        if state.thumb_probe.get() {
+                            state.trim_thumbnails(true, cx);
+                        } else {
+                            state.thumb_probe.set(true);
+                            cx.notify();
                         }
                     }
-                }
-                if !tool.children.is_empty() {
-                    collect_pictures(&tool.children, existing, jobs);
-                }
+                    let done = !held(state);
+                    if done {
+                        state.thumb_sweep = false;
+                    }
+                    done
+                })
+                .unwrap_or(true);
+            if done {
+                break;
             }
-            _ => {}
         }
-    }
+    })
+    .detach();
 }
 
 fn hash_thumb_states(
@@ -1518,6 +1616,8 @@ pub fn render(chat: &ClaudeChat, window: &mut Window, cx: &mut Context<ClaudeCha
         window.request_animation_frame();
     }
     state.frame.set(state.frame.get() + 1);
+    state.last_drawn.set(Instant::now());
+    state.thumb_probe.set(false);
     claude_select::prune(&state.drawn, state.frame.get(), state.selection.as_ref());
     let session = chat.session().read(cx);
     let model = session.model();
@@ -1639,6 +1739,19 @@ fn render_item(
         return div().into_any_element();
     };
     let (element, redraw, pending) = item_element(&entity, chat, index, cx);
+    // Thumbnails asked for while drawing: decoded at the next sync.
+    if !entity
+        .read(cx)
+        .shown_transcript()
+        .wanted
+        .borrow()
+        .is_empty()
+    {
+        let chat = chat.clone();
+        cx.defer(move |cx| {
+            chat.update(cx, |_, cx| cx.notify()).ok();
+        });
+    }
     match redraw {
         Redraw::Frame => window.request_animation_frame(),
         Redraw::Tick => request_tick(chat, &pending, cx),
@@ -1775,6 +1888,36 @@ struct Renderer<'a> {
 }
 
 impl Renderer<'_> {
+    /// The thumbnail `index` of entry `id`, noted as drawn now; asked for when not decoded
+    /// (`start_pictures`).
+    fn thumbnail(
+        &self,
+        id: EntryId,
+        index: usize,
+        image: &flux_agent::ImageAttachment,
+        max_side: u32,
+    ) -> Option<&DecodedThumb> {
+        let key = (id, index);
+        self.state
+            .thumb_drawn
+            .borrow_mut()
+            .insert(key, self.state.frame.get());
+        let thumb = self.state.images.get(&key);
+        if matches!(thumb, None | Some(DecodedThumb::Released { .. })) && !image.data.is_empty() {
+            self.state
+                .wanted
+                .borrow_mut()
+                .entry(key)
+                .or_insert_with(|| PictureJob {
+                    key,
+                    media_type: image.media_type.clone(),
+                    data: image.data.clone(),
+                    max_side,
+                });
+        }
+        thumb
+    }
+
     /// Something in the item moves: it is drawn again as `redraw` says.
     fn animating(&self, redraw: Redraw) {
         self.redraw.set(self.redraw.get().max(redraw));
@@ -2020,22 +2163,28 @@ impl Renderer<'_> {
         let ui = self.ui;
         let (attachments, text) = leading_attachments(&user.text);
         let (chips, text) = edge_mentions(text);
-        let thumbnails: Vec<AnyElement> = (0..user.images.len())
-            .filter_map(|index| {
-                let thumb = self.state.images.get(&(id, index))?;
-                let content: AnyElement = match thumb {
-                    DecodedThumb::Ready { image, .. } => {
-                        img(gpui::ImageSource::Render(image.clone()))
+        let thumbnails: Vec<AnyElement> = user
+            .images
+            .iter()
+            .enumerate()
+            .filter_map(|(index, image)| {
+                if image.data.is_empty() {
+                    return None;
+                }
+                let content: AnyElement =
+                    match self.thumbnail(id, index, image, USER_THUMB_MAX_SIDE) {
+                        Some(DecodedThumb::Ready { image, .. }) => {
+                            img(gpui::ImageSource::Render(image.clone()))
+                                .size_full()
+                                .object_fit(gpui::ObjectFit::Cover)
+                                .into_any_element()
+                        }
+                        Some(DecodedThumb::Failed) => return None,
+                        _ => div()
                             .size_full()
-                            .object_fit(gpui::ObjectFit::Cover)
-                            .into_any_element()
-                    }
-                    DecodedThumb::Loading => div()
-                        .size_full()
-                        .bg(UiColors::tint(ui.foreground, 0.06))
-                        .into_any_element(),
-                    DecodedThumb::Failed => return None,
-                };
+                            .bg(UiColors::tint(ui.foreground, 0.06))
+                            .into_any_element(),
+                    };
                 let chat = self.chat.clone();
                 Some(
                     div()
@@ -4057,27 +4206,51 @@ impl Renderer<'_> {
             return None;
         }
         let ui = self.ui;
-        let previews: Vec<AnyElement> = (0..images.len())
-            .filter_map(|index| {
-                let thumb = self.state.images.get(&(id, index));
+        let max_side = if matches!(tool.call, ToolCall::ImageGeneration { .. }) {
+            GEN_PREVIEW_MAX_W as u32 * 2
+        } else {
+            TOOL_THUMB_MAX_SIDE
+        };
+        let shown = |width: u32, height: u32| {
+            if with_save_button {
+                preview_dimensions(width, height, max_w, max_h)
+            } else {
+                let scale = (max_w / width as f32).min(max_h / height as f32);
+                (width as f32 * scale, height as f32 * scale)
+            }
+        };
+        let previews: Vec<AnyElement> = images
+            .iter()
+            .enumerate()
+            .filter_map(|(index, picture)| {
+                let thumb = self.thumbnail(id, index, picture, max_side);
                 let (shown_w, shown_h, content): (f32, f32, AnyElement) = match thumb {
                     Some(DecodedThumb::Ready {
                         image,
                         width,
                         height,
                     }) => {
-                        let (w, h) = if with_save_button {
-                            preview_dimensions(*width, *height, max_w, max_h)
-                        } else {
-                            let scale = (max_w / *width as f32).min(max_h / *height as f32);
-                            (*width as f32 * scale, *height as f32 * scale)
-                        };
+                        let (w, h) = shown(*width, *height);
                         (
                             w,
                             h,
                             img(gpui::ImageSource::Render(image.clone()))
                                 .size_full()
                                 .object_fit(gpui::ObjectFit::Contain)
+                                .into_any_element(),
+                        )
+                    }
+                    Some(
+                        DecodedThumb::Released { width, height }
+                        | DecodedThumb::Reloading { width, height },
+                    ) => {
+                        let (w, h) = shown(*width, *height);
+                        (
+                            w,
+                            h,
+                            div()
+                                .size_full()
+                                .bg(UiColors::tint(ui.foreground, 0.05))
                                 .into_any_element(),
                         )
                     }

@@ -2124,6 +2124,8 @@ fn read_saved_image(path: &Path) -> Option<ImageAttachment> {
     }
     let data = std::fs::read(path).ok()?;
     let media_type = sniff_image_media_type(&data).to_string();
+    // Read back from the file when needed, not held (`picture_store`).
+    let data = flux_agent::picture_store::from_file(path.to_path_buf(), data.len());
     Some(ImageAttachment { media_type, data })
 }
 
@@ -2139,6 +2141,7 @@ fn decode_image_payload(raw: &str) -> Option<ImageAttachment> {
         return None;
     }
     let media_type = sniff_image_media_type(&data).to_string();
+    let data = flux_agent::picture_store::from_bytes(&media_type, data);
     Some(ImageAttachment { media_type, data })
 }
 
@@ -2162,7 +2165,7 @@ fn decode_data_uri(after_data_colon: &str) -> Option<ImageAttachment> {
     }
     Some(ImageAttachment {
         media_type: mime.to_string(),
-        data,
+        data: flux_agent::picture_store::from_bytes(mime, data),
     })
 }
 
@@ -2247,7 +2250,7 @@ fn extract_mcp_content(content: &Value) -> (String, Vec<ImageAttachment>) {
                         .unwrap_or_else(|| sniff_image_media_type(&bytes));
                     images.push(ImageAttachment {
                         media_type: mime.to_string(),
-                        data: bytes,
+                        data: flux_agent::picture_store::from_bytes(mime, bytes),
                     });
                 }
             }
@@ -2628,7 +2631,7 @@ mod tests {
         let result = tool.result.as_ref().unwrap();
         assert_eq!(result.images.len(), 1);
         assert_eq!(result.images[0].media_type, "image/png");
-        assert!(result.images[0].data.starts_with(b"\x89PNG"));
+        assert!(result.images[0].data.load().starts_with(b"\x89PNG"));
     }
 
     #[test]
@@ -2745,7 +2748,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(result.images.len(), 1);
-        assert_eq!(result.images[0].data, png);
+        assert_eq!(result.images[0].data.to_vec(), png);
         assert_eq!(result.text, "A paper boat");
 
         // An id that would lead out of the images folder is never followed.

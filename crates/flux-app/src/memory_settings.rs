@@ -257,6 +257,7 @@ impl Render for MemorySettingsPage {
                 .flex_col()
                 .gap_4()
                 .children(parts_card(report, ui))
+                .children(heap_card(report, ui))
                 .children(graphics_card(report, ui))
                 .child(programs_card(&report.children, ui))
                 .child(plugins_card(&report.plugins, ui))
@@ -444,6 +445,51 @@ fn parts_card(report: &MemoryReport, ui: UiColors) -> Option<Div> {
             .child(heading(title, None, ui))
             .children(rows)
             .children(excess)
+            .child(div().h(px(4.))),
+    )
+}
+
+/// The heap's data — allocated and not freed — and what holds it, each with a bar as long as its
+/// share; `None` where the heap isn't counted.
+fn heap_card(report: &MemoryReport, ui: UiColors) -> Option<Div> {
+    let heap = report.heap?;
+    let holders = report.heap_holders();
+    let whole = heap.in_use.max(1) as f32;
+    let last = holders.len().saturating_sub(1);
+    let rows = holders
+        .into_iter()
+        .enumerate()
+        .map(|(index, (name, bytes))| {
+            let rest = index == last;
+            let share = (bytes as f32 / whole).clamp(0., 1.);
+            row(div()
+                .text_color(if rest { ui.text_muted } else { ui.foreground })
+                .child(name))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(BAR_WIDTH))
+                    .h(px(6.))
+                    .rounded(px(3.))
+                    .bg(ui.hover)
+                    .child(
+                        div()
+                            .h_full()
+                            .w(relative(share))
+                            .rounded(px(3.))
+                            .bg(if rest { ui.dim } else { ui.accent }),
+                    ),
+            )
+            .child(value(size_label(bytes), VALUE_WIDTH, ui.foreground))
+        });
+    Some(
+        card(ui)
+            .child(heading(
+                tr("Heap"),
+                Some(trf("{0} in use", &[&size_label(heap.in_use)])),
+                ui,
+            ))
+            .children(rows)
             .child(div().h(px(4.))),
     )
 }

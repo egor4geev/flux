@@ -1352,7 +1352,7 @@ impl FlowsModel {
             for att in &request.attachments {
                 images.push(ImageAttachment {
                     media_type: att.media_type.clone(),
-                    data: att.data.clone(),
+                    data: att.data.clone().into(),
                 });
                 if let Some(caption) = &att.caption
                     && !caption.trim().is_empty()

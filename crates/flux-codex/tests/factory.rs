@@ -274,7 +274,7 @@ fn live_session_streams_vision_renames_and_replays_paginated_history() {
         text: "What color is this?".into(),
         images: vec![ImageAttachment {
             media_type: "image/png".into(),
-            data: png,
+            data: png.into(),
         }],
         priority: None,
     };
@@ -933,7 +933,7 @@ fn mcp_bridge_delivers_flux_tools_and_images_without_leaking_token_to_argv() {
             is_error: false,
             images: vec![ImageAttachment {
                 media_type: "image/png".into(),
-                data: png,
+                data: png.into(),
             }],
         },
     )

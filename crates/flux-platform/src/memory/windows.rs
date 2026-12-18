@@ -35,6 +35,26 @@ fn counters(process: HANDLE) -> Option<PROCESS_MEMORY_COUNTERS_EX2> {
 
 /// The committed bytes of the process heaps.
 fn heaps() -> u64 {
+    heap_summaries()
+        .iter()
+        .map(|summary| summary.cbCommitted as u64)
+        .sum()
+}
+
+/// The bytes allocated from the process heaps and not freed (Rust's allocator and the C
+/// runtime's both take from them).
+pub fn heap_in_use() -> Option<u64> {
+    let summaries = heap_summaries();
+    (!summaries.is_empty()).then(|| {
+        summaries
+            .iter()
+            .map(|summary| summary.cbAllocated as u64)
+            .sum()
+    })
+}
+
+/// The summary of each heap of the process.
+fn heap_summaries() -> Vec<HEAP_SUMMARY> {
     // SAFETY: the first call asks for the count; the second fills at most the buffer. Each heap's
     // summary is a plain struct with its size set first.
     unsafe {
@@ -44,16 +64,12 @@ fn heaps() -> u64 {
         handles.truncate((filled as usize).min(handles.len()));
         handles
             .into_iter()
-            .map(|heap| {
+            .filter_map(|heap| {
                 let mut summary: HEAP_SUMMARY = zeroed();
                 summary.cb = size_of::<HEAP_SUMMARY>() as u32;
-                if HeapSummary(heap, 0, &mut summary) != 0 {
-                    summary.cbCommitted as u64
-                } else {
-                    0
-                }
+                (HeapSummary(heap, 0, &mut summary) != 0).then_some(summary)
             })
-            .sum()
+            .collect()
     }
 }
 

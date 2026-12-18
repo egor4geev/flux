@@ -843,7 +843,7 @@ pub fn user_message(uuid: &str, input: &UserInput) -> Value {
             "source": {
                 "type": "base64",
                 "media_type": image.media_type,
-                "data": base64::engine::general_purpose::STANDARD.encode(&image.data),
+                "data": base64::engine::general_purpose::STANDARD.encode(image.data.load()),
             },
         }));
     }

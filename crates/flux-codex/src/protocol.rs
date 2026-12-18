@@ -275,7 +275,7 @@ pub fn encode_user_input(input: &UserInput) -> Vec<Value> {
         }));
     }
     for image in &input.images {
-        let b64 = base64::engine::general_purpose::STANDARD.encode(&image.data);
+        let b64 = base64::engine::general_purpose::STANDARD.encode(image.data.load());
         let mime = if image.media_type.trim().is_empty() {
             "image/png"
         } else {

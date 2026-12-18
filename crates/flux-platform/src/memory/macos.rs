@@ -273,6 +273,15 @@ fn walk(mut each: impl FnMut(mach_vm_address_t, &vm_region_submap_info_64, u32))
     }
 }
 
+/// The bytes allocated from malloc and not freed, in all of its zones (Rust's allocator and the
+/// C libraries' alike).
+pub fn heap_in_use() -> Option<u64> {
+    // SAFETY: a plain struct the call fills; a null zone asks for the sum over all zones.
+    let mut stats: libc::malloc_statistics_t = unsafe { zeroed() };
+    unsafe { libc::malloc_zone_statistics(std::ptr::null_mut(), &mut stats) };
+    Some(stats.size_in_use as u64)
+}
+
 fn page_size() -> u64 {
     // SAFETY: no pointers.
     let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };

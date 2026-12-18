@@ -16,7 +16,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
-use base64::Engine;
 use serde_json::{Value, json};
 
 use flux_agent::session::{Change, EntryKind, Notice, SavedSession, Session, TurnSummary};
@@ -395,13 +394,13 @@ fn strip_ansi(text: &str) -> String {
     out
 }
 
+/// A picture of the user's message: its bytes go to the picture cache (`picture_store`).
 fn image(block: &Value) -> Option<ImageAttachment> {
     let source = &block["source"];
-    let data = base64::engine::general_purpose::STANDARD
-        .decode(source["data"].as_str()?)
-        .ok()?;
+    let media_type = source["media_type"].as_str()?;
+    let data = flux_agent::picture_store::from_base64(media_type, source["data"].as_str()?)?;
     Some(ImageAttachment {
-        media_type: source["media_type"].as_str()?.to_string(),
+        media_type: media_type.to_string(),
         data,
     })
 }

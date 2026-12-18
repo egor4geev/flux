@@ -713,7 +713,7 @@ impl Returned {
             .iter()
             .filter_map(|image| {
                 let format = ImageFormat::from_mime_type(&image.media_type)?;
-                Some(Arc::new(Image::from_bytes(format, image.data.clone())))
+                Some(Arc::new(Image::from_bytes(format, image.data.to_vec())))
             })
             .collect();
         Self {
@@ -1190,7 +1190,7 @@ impl Composer {
             .iter()
             .map(|image| ImageAttachment {
                 media_type: image.format.mime_type().to_string(),
-                data: image.bytes.clone(),
+                data: image.bytes.clone().into(),
             })
             .collect();
         let working = self.session.read(cx).model().is_working();

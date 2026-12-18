@@ -164,7 +164,7 @@ pub fn prompt_params(session_id: &str, input: &UserInput) -> Value {
         }));
     }
     for image in &input.images {
-        let data = base64::engine::general_purpose::STANDARD.encode(&image.data);
+        let data = base64::engine::general_purpose::STANDARD.encode(image.data.load());
         blocks.push(json!({
             "type": "image",
             "mimeType": image.media_type,

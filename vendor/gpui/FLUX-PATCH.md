@@ -393,6 +393,36 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
   - Tests: `graphics_memory_tests` (`cargo test --lib --features test-support,runtime_shaders
     graphics_memory` from `vendor/gpui`).
 
+- **Picture memory** (2026-12-18, release 0.9.0 — step «heap», `crates/flux-app/src/image_view.rs`,
+  `image_memory.rs`): gpui's asset cache kept every picture it decoded for the life of the app, and
+  a window's first picture atlas took a 1024² texture for a couple of icons.
+  - `src/asset_cache.rs`: `Asset::IMAGE` (default `false`) and `Asset::render_image` (default
+    `None`), set by `img`'s loaders (`src/elements/img.rs`: `ImageAssetLoader`, `ImageDecoder`;
+    `AssetLogger` passes them on). `App::fetch_asset` (`src/app.rs`) notes when an image asset was
+    last fetched; a sweep every 10 s (a task that runs only while image assets are held) removes
+    from `loading_assets` those that no window drew in its last frame and nothing fetched for
+    `IMAGE_ASSET_IDLE` (30 s), and drops their tiles from every window's sprite atlas
+    (`App::drop_image`). A picture loading stays; a failed one is tried again when drawn again;
+    `remove_asset` forgets the use too. While a window is out for an update nothing goes.
+  - What a window draws: `Window::use_asset` / `get_asset` note an image asset in
+    `Window::image_assets_drawn`; `draw` turns the list into `image_assets_on_screen` once the frame
+    is done. A cached view (`src/view.rs`, `AnyViewState::image_assets`) keeps the pictures it drew
+    and notes them again when it replays its last frame, so a picture on screen is never let go.
+  - `App::image_asset_memory()` → `ImageAssetMemory { images, bytes }` (the frames' pixels):
+    Flux's memory report line «Interface pictures». `App::entity_drawn(entity)`: whether a window
+    drew a view in its last frame (`DispatchTree::contains_view`, `src/key_dispatch.rs`: the views
+    of the rendered frame, cached ones too — not `window_invalidators_by_entity`, which also holds
+    every entity the frame read, e.g. each tab's title) — the picture viewer lets its pictures go
+    out of sight.
+  - Atlas (`src/platform/mac/metal_atlas.rs`, `src/platform/windows/directx_atlas.rs`,
+    `push_texture`): a polychrome (picture, 4 bytes a pixel) texture starts at 512² (1 MB) instead
+    of 1024² (4 MB); a monochrome one (glyphs) stays 1024²; a larger picture still gets a texture
+    of its size, up to 16384².
+  - `ImageCache` providers (`image_cache`, `RetainAllImageCache`) are left as they are: Flux uses
+    none.
+  - Tests: `asset_cache::image_asset_tests` (`cargo test --lib --features
+    test-support,runtime_shaders image_asset` from `vendor/gpui`).
+
 ## Moving to a newer gpui
 
 1. Copy the new crate from `~/.cargo/registry/src/*/gpui-<version>/` (`src/`, `build.rs`,

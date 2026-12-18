@@ -100,6 +100,18 @@ pub fn this_process() -> Option<ProcessMemory> {
     None
 }
 
+/// The bytes the process has allocated from its heap and not freed — what its data takes, without
+/// the heap's free room and its own bookkeeping (the memory report's «Heap» card). `None` on a
+/// system Flux doesn't count memory on.
+pub fn heap_in_use() -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    return macos::heap_in_use();
+    #[cfg(windows)]
+    return windows::heap_in_use();
+    #[cfg(not(any(target_os = "macos", windows)))]
+    None
+}
+
 /// The memory of another process, as the system's monitor shows it (macOS: the physical
 /// footprint; Windows: the private working set). `None` for a process that has ended or that this
 /// one may not read.

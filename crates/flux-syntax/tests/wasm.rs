@@ -10,7 +10,7 @@ use std::time::Duration;
 use common::{dump, fresh_tree, language_by_name, parse_now};
 use flux_core::{ChangeSet, Rope};
 use flux_syntax::{
-    GrammarSource, HighlightMap, Language, LanguageConfig, Precedence, Syntax, register,
+    GrammarSource, HighlightMap, Language, LanguageConfig, Precedence, Syntax, WasmModule, register,
 };
 
 const JSON_WASM: &[u8] = include_bytes!("fixtures/tree-sitter-json.wasm");
@@ -41,7 +41,7 @@ fn wasm_language(owner: &str, name: &str, bytes: &[u8]) -> Arc<Language> {
     config.file_names.clear();
     config.grammar = GrammarSource::Wasm {
         name: name.into(),
-        bytes: Arc::from(bytes),
+        module: WasmModule::Bytes(Arc::from(bytes)),
     };
     register(owner, vec![config.clone()]);
     flux_syntax::language_by_name(&config.name).unwrap()
@@ -154,7 +154,7 @@ fn a_broken_module_says_why_and_is_not_parsed_again() {
         aliases: Vec::new(),
         grammar: GrammarSource::Wasm {
             name: "json".into(),
-            bytes: Arc::from(&b"\0asm not really"[..]),
+            module: WasmModule::Bytes(Arc::from(&b"\0asm not really"[..])),
         },
         highlights: "(string) @string".into(),
         injections: String::new(),
@@ -185,7 +185,7 @@ fn a_broken_module_says_why_and_is_not_parsed_again() {
         .clone();
     wrong.grammar = GrammarSource::Wasm {
         name: "yaml".into(),
-        bytes: Arc::from(JSON_WASM),
+        module: WasmModule::Bytes(Arc::from(JSON_WASM)),
     };
     register("test.wasm-broken", vec![wrong]);
     let language = flux_syntax::language_by_name("zz-broken-wasm").unwrap();
