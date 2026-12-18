@@ -426,15 +426,15 @@ fn	136	crates/flux-media/src/services/extract/macos.rs	decode_audio_16k
 fn	128	crates/flux-media/src/services/extract/windows/implementations/source_reader.rs	extract_video_frames
 fn	112	crates/flux-media/src/services/video/macos/implementations/player.rs	Player::open
 fn	223	crates/flux-media/tests/video.rs	main
-fn	120	crates/flux-plugin/src/host/automation.rs	HostState::emit
-fn	102	crates/flux-plugin/src/host/server.rs	Connection::serve
-file	3259	crates/flux-plugin/src/manifest.rs
-fn	114	crates/flux-plugin/src/manifest.rs	RawManifest::check
-fn	128	crates/flux-plugin/src/manifest.rs	RawSetting::check
-fn	102	crates/flux-plugin/src/manifest.rs	check_api_05
-fn	152	crates/flux-plugin/src/manifest.rs	check_languages
-file	1515	crates/flux-plugin/src/runtime.rs
-fn	139	crates/flux-plugin/src/runtime.rs	new_store
+file	3086	crates/flux-plugin/src/model/manifest.rs
+fn	114	crates/flux-plugin/src/model/manifest.rs	RawManifest::check
+fn	128	crates/flux-plugin/src/model/manifest.rs	RawSetting::check
+fn	102	crates/flux-plugin/src/model/manifest.rs	check_api_05
+fn	152	crates/flux-plugin/src/model/manifest.rs	check_languages
+fn	120	crates/flux-plugin/src/services/host/automation.rs	HostState::emit
+fn	102	crates/flux-plugin/src/services/host/server.rs	Connection::serve
+file	1124	crates/flux-plugin/src/services/runtime.rs
+fn	139	crates/flux-plugin/src/services/runtime.rs	new_store
 fn	130	crates/flux-plugin/src/tests/api03.rs	branches_and_checkouts_need_write_access
 fn	105	crates/flux-plugin/src/tests/api03.rs	links_claude_and_contexts
 fn	120	crates/flux-plugin/src/tests/automation.rs	api_09_scoped_emits_targets_grants_and_private_approvals

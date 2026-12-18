@@ -314,10 +314,13 @@ fn a_helper_is_downloaded_once_checked_and_run() {
     let sha256 = crate::catalog::sha256_hex(&packed);
     let (port, requests) = file_server(packed, Duration::ZERO);
     let url = "https://example.invalid/probe-helper.gz";
-    crate::helpers::test_redirects().lock().unwrap().insert(
-        url.into(),
-        format!("http://127.0.0.1:{port}/probe-helper.gz"),
-    );
+    crate::helper_programs::test_redirects()
+        .lock()
+        .unwrap()
+        .insert(
+            url.into(),
+            format!("http://127.0.0.1:{port}/probe-helper.gz"),
+        );
     let Some(entry) = service_probe(
         "test.svc-helper",
         &helper_lines("probe-helper", url, &sha256),
@@ -359,10 +362,13 @@ fn a_helper_is_downloaded_once_checked_and_run() {
     let newer_sha = crate::catalog::sha256_hex(&newer);
     let (port, _) = file_server(newer, Duration::ZERO);
     let newer_url = "https://example.invalid/probe-helper-2.gz";
-    crate::helpers::test_redirects().lock().unwrap().insert(
-        newer_url.into(),
-        format!("http://127.0.0.1:{port}/probe-helper-2.gz"),
-    );
+    crate::helper_programs::test_redirects()
+        .lock()
+        .unwrap()
+        .insert(
+            newer_url.into(),
+            format!("http://127.0.0.1:{port}/probe-helper-2.gz"),
+        );
     let mut updated = entry.clone();
     updated.manifest.helpers = crate::manifest::Manifest::parse(&format!(
         "id = \"test.svc-helper\"\nname = \"P\"\nversion = \"0.2.0\"\napi = \"0.5\"\n{}",
@@ -380,7 +386,7 @@ fn a_helper_is_downloaded_once_checked_and_run() {
 fn a_helper_with_a_wrong_checksum_isnt_kept_and_a_long_download_is_shown() {
     let (port, _) = file_server(vec![7; 300_000], Duration::from_millis(1300));
     let url = "https://example.invalid/slow-helper";
-    crate::helpers::test_redirects()
+    crate::helper_programs::test_redirects()
         .lock()
         .unwrap()
         .insert(url.into(), format!("http://127.0.0.1:{port}/slow-helper"));
