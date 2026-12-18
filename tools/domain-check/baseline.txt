@@ -252,13 +252,10 @@ layout	crates/flux-codex/src/process.rs
 layout	crates/flux-codex/src/protocol.rs
 layout	crates/flux-codex/src/translate.rs
 layout	crates/flux-codex/src/worktree.rs
-layout	crates/flux-core/src/document.rs
-layout	crates/flux-core/src/edit.rs
-layout	crates/flux-core/src/history.rs
-layout	crates/flux-core/src/movement.rs
-layout	crates/flux-core/src/selection.rs
-layout	crates/flux-core/src/text.rs
-layout	crates/flux-core/src/transaction.rs
+layout	crates/flux-core/src/model/document.rs
+layout	crates/flux-core/src/model/history.rs
+layout	crates/flux-core/src/model/selection.rs
+layout	crates/flux-core/src/model/transaction.rs
 layout	crates/flux-flow/src/engine.rs
 layout	crates/flux-flow/src/event.rs
 layout	crates/flux-flow/src/guards.rs

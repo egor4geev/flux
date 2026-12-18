@@ -3,17 +3,12 @@
 
 use ropey::Rope;
 
+pub use crate::api::Direction;
 use crate::selection::Range;
 use crate::text::{
     CharClass, char_class, line_end, line_len, line_start, next_grapheme_boundary,
     prev_grapheme_boundary,
 };
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Direction {
-    Backward,
-    Forward,
-}
 
 pub fn move_horizontally(text: &Rope, range: Range, dir: Direction, extend: bool) -> Range {
     // As in ordinary editors: an arrow key without Shift first collapses the selection.

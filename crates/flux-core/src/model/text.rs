@@ -1,5 +1,6 @@
 //! Low-level text helpers: graphemes, lines, character classes.
 
+pub use crate::api::CharClass;
 use ropey::{Rope, RopeSlice};
 use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete};
 
@@ -103,13 +104,6 @@ pub fn detect_line_ending(text: &Rope) -> &'static str {
         }
     }
     "\n"
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CharClass {
-    Whitespace,
-    Punctuation,
-    Word,
 }
 
 pub fn char_class(c: char) -> CharClass {

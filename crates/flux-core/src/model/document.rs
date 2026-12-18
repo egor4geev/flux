@@ -7,32 +7,14 @@ use std::time::{Duration, Instant};
 
 use ropey::Rope;
 
+pub use crate::api::{EditKind, TextChange};
 use crate::history::{History, Revision};
 use crate::selection::Selection;
 use crate::text::detect_line_ending;
-use crate::transaction::{ChangeSet, Transaction};
+use crate::transaction::Transaction;
 
 /// Edits of the same kind made quickly one after another are undone together.
 const COALESCE_WINDOW: Duration = Duration::from_secs(1);
-
-/// The kind of an edit: it decides whether the edit is merged with the previous one in the history.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EditKind {
-    Insert,
-    Delete,
-    /// Never merged: paste from the clipboard, a newline, etc.
-    Other,
-}
-
-/// A change to the document text, for those who watch the text from the outside (syntax
-/// highlighting, LSP in the future): `changes` applied to `old_text` gives the text after the
-/// change.
-#[derive(Debug, Clone)]
-pub struct TextChange {
-    /// The text before the change (a clone of the rope, O(1)).
-    pub old_text: Rope,
-    pub changes: ChangeSet,
-}
 
 #[derive(Debug)]
 struct LastEdit {
@@ -244,6 +226,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ChangeSet;
     use crate::edit;
     use crate::selection::Range;
 

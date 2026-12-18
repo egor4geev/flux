@@ -6,6 +6,7 @@
 
 use ropey::Rope;
 
+pub use crate::api::Assoc;
 use crate::selection::Selection;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,13 +17,6 @@ pub enum Operation {
     Delete(usize),
     /// Insert a string.
     Insert(String),
-}
-
-/// Which side of an insertion a position sticks to when the insertion is exactly at that position.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Assoc {
-    Before,
-    After,
 }
 
 /// A single edit: replace the characters `from..to` with `text` (`None` means just delete).

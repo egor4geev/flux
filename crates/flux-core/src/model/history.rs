@@ -2,15 +2,8 @@
 //!
 //! Edits are collected into groups: characters typed in a row are undone with a single Cmd+Z.
 
+pub use crate::api::Revision;
 use crate::transaction::Transaction;
-
-#[derive(Debug, Clone)]
-pub struct Revision {
-    /// An edit together with the selection after it.
-    pub transaction: Transaction,
-    /// The inverse edit together with the selection before it.
-    pub inversion: Transaction,
-}
 
 #[derive(Debug)]
 struct Group {
