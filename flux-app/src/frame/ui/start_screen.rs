@@ -9,7 +9,7 @@
 //! It comes in once each time it shows: the card, the column titles, then the rows one after
 //! another, each sliding up a little as it fades in ([`motion::Appear`]).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use flux_platform::paths::tilde;
@@ -22,6 +22,7 @@ use crate::base::components::{self as ui, RADIUS_LG, RADIUS_MD};
 use crate::base::icons::{IconName, icon};
 use crate::base::motion::{self, Appear};
 use crate::base::theme::{self, Theme, UiColors};
+pub(crate) use crate::frame::api::StartScreen;
 use crate::i18n::tr;
 use crate::workspace::{self, OpenProject, Workspace};
 use crate::{
@@ -52,19 +53,6 @@ const ENTRANCE_RISE: f32 = 8.;
 /// The `index`th piece of the screen coming in: after the ones above it, at most a few steps late.
 fn entrance(index: usize) -> Appear {
     Appear::slide(0., ENTRANCE_RISE).delay(motion::stagger(index, ENTRANCE_STEP, 8))
-}
-
-/// What the window knows about itself, for the start screen.
-pub struct StartScreen<'a> {
-    pub root: Option<&'a Path>,
-    /// The project's git branch.
-    pub branch: Option<&'a str>,
-    /// Recent projects, most recent first (the current one is among them too).
-    pub recent: &'a [PathBuf],
-    /// Window message: file-opening errors, "Project: ~/…".
-    pub notice: Option<&'a SharedString>,
-    /// Files from the command line are still being read, so the screen is not shown.
-    pub loading: bool,
 }
 
 /// A quick action: label, icon, tile tint, and the window action.

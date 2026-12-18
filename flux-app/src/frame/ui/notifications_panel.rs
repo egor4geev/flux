@@ -36,6 +36,7 @@ use crate::base::notification_center::{
 };
 use crate::base::notifications::kind_icon;
 use crate::base::theme::{self, Theme, UiColors};
+pub(crate) use crate::frame::actions::SetFilter;
 use crate::i18n::{tr, trf};
 
 actions!(
@@ -59,13 +60,6 @@ actions!(
         OpenSettings,
     ]
 );
-
-/// Shows the notifications of one group, or of all (`None`).
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = notifications_panel, no_json)]
-pub struct SetFilter {
-    pub group: Option<NotificationGroup>,
-}
 
 const CONTEXT: &str = "NotificationsPanel";
 const HEADER_HEIGHT: f32 = 40.;
