@@ -3,15 +3,14 @@
 #   check:  cargo run --locked --manifest-path tools/size-ratchet/Cargo.toml
 #   update: cargo run --locked --manifest-path tools/size-ratchet/Cargo.toml -- update
 # file<TAB>LINES<TAB>PATH | fn<TAB>LINES<TAB>PATH<TAB>NAME
-file	1542	crates/flux-acp/src/model/factory.rs
-fn	169	crates/flux-acp/src/model/factory.rs	<AcpFactory as AgentFactory>::ask
-fn	179	crates/flux-acp/src/model/factory.rs	<AcpFactory as AgentFactory>::start_session
-fn	139	crates/flux-acp/src/model/factory.rs	run_handshake
-fn	155	crates/flux-acp/src/model/protocol.rs	parse_session_config
-file	1846	crates/flux-acp/src/model/translate.rs
-fn	113	crates/flux-acp/src/model/translate.rs	AcpTranslator::translate_update
-fn	145	crates/flux-acp/src/model/translate.rs	classify_tool_call
-fn	113	crates/flux-acp/src/services/process.rs	AcpProcess::spawn
+fn	169	crates/flux-acp/src/model/factory/implementations/acp_factory.rs	<AcpFactory as AgentFactory>::ask
+fn	179	crates/flux-acp/src/model/factory/implementations/acp_factory.rs	<AcpFactory as AgentFactory>::start_session
+fn	139	crates/flux-acp/src/model/factory/implementations/session_handshake.rs	run_handshake
+fn	155	crates/flux-acp/src/model/protocol/implementations/response_parsers.rs	parse_session_config
+file	1060	crates/flux-acp/src/model/translate/implementations/acp_translator.rs
+fn	113	crates/flux-acp/src/model/translate/implementations/acp_translator.rs	AcpTranslator::translate_update
+fn	145	crates/flux-acp/src/model/translate/implementations/tool_classification.rs	classify_tool_call
+fn	113	crates/flux-acp/src/services/process/implementations/acp_process.rs	AcpProcess::spawn
 fn	105	crates/flux-acp/tests/factory.rs	mcp_bridge_roundtrip_auto_approves_read_only_and_prompts_write
 fn	112	crates/flux-acp/tests/factory.rs	signed_out_probe_and_history_list_load_delete
 file	1654	crates/flux-agent/src/model/session/implementations/conversation.rs
