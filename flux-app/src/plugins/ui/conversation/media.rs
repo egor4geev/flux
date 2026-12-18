@@ -57,7 +57,7 @@ use gpui::{
     relative, size,
 };
 
-use super::{Conversation, render_picture, window_active};
+use super::view::{Conversation, render_picture, window_active};
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::tr;
@@ -971,11 +971,11 @@ impl Media {
         let size = match spec.kind {
             VideoKind::Round if loud => (ROUND_LOUD_SIDE, ROUND_LOUD_SIDE),
             VideoKind::Round => (ROUND_SIDE, ROUND_SIDE),
-            VideoKind::Video | VideoKind::Gif => super::fit(
+            VideoKind::Video | VideoKind::Gif => super::view::fit(
                 spec.poster.width,
                 spec.poster.height,
-                width.min(super::PHOTO_WIDTH),
-                super::PHOTO_HEIGHT,
+                width.min(super::view::PHOTO_WIDTH),
+                super::view::PHOTO_HEIGHT,
             ),
         };
         let path = self.allowed(spec.path.as_deref(), cx);
@@ -998,7 +998,7 @@ impl Media {
         let radius = if round {
             px(size.0 / 2.)
         } else {
-            px(super::PICTURE_RADIUS)
+            px(super::view::PICTURE_RADIUS)
         };
         let picture = match video.and_then(|video| video.frame.as_ref()) {
             Some(frame) => draw_frame(frame, size, radius, round),
@@ -1261,7 +1261,7 @@ impl Media {
         if let Some(path) = self.allowed(path, cx) {
             self.sightings.want(key, Want::Video { path, loud: false });
         }
-        let radius = px(super::PICTURE_RADIUS);
+        let radius = px(super::view::PICTURE_RADIUS);
         let picture = match self.videos.get(key).and_then(|video| video.frame.as_ref()) {
             Some(frame) => draw_frame(frame, size, radius, false),
             None => render_picture(poster, size, &self.plugin, cx.entity_id(), window, cx),

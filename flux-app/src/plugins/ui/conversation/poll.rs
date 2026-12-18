@@ -21,7 +21,7 @@ use gpui::{
     prelude::*, px, relative,
 };
 
-use super::{Conversation, LINE_HEIGHT, TEXT_SIZE, rich_runs};
+use super::view::{Conversation, LINE_HEIGHT, TEXT_SIZE, rich_runs};
 use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, UiColors};

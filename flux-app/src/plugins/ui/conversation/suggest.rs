@@ -21,7 +21,7 @@ use gpui::{
     deferred, div, point, prelude::*, px,
 };
 
-use super::{Conversation, render_avatar};
+use super::view::{Conversation, render_avatar};
 use crate::base::components as ui;
 use crate::base::popup;
 use crate::base::theme::Theme;

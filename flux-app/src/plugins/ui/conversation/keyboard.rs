@@ -18,7 +18,7 @@ use gpui::{
     AnyElement, ClickEvent, Context, FontWeight, SharedString, div, prelude::*, px, relative,
 };
 
-use super::{COLUMN_PADDING, COLUMN_WIDTH, Conversation};
+use super::view::{COLUMN_PADDING, COLUMN_WIDTH, Conversation};
 use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::motion;

@@ -1,7 +1,7 @@
 //! The plugins' services (API 0.5, FluxGram part 1): a plugin with `service = true` runs one more
 //! instance for the whole app next to the one in each window ([`InstanceRole::Service`]). Its
 //! messages to the windows' instances and theirs to it go thread to thread
-//! (`flux_plugin::services`); this module owns the service instances and carries out the calls a
+//! (`flux_plugin::plugin_services`); this module owns the service instances and carries out the calls a
 //! service makes to the app.
 //!
 //! - It starts when the first window starts the plugin ([`window_started`]; a window that starts it

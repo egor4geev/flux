@@ -27,10 +27,9 @@ use flux_plugin::api::dialogs::{ChoiceOption, DialogLevel, FieldKind, Form, Form
 use flux_plugin::api::events::Event;
 use futures::channel::oneshot;
 use gpui::{
-    Action, AnyElement, App, Bounds, ClickEvent, Context, CursorStyle, DismissEvent, Entity,
-    EventEmitter, FocusHandle, Focusable, FontWeight, Global, KeyBinding, MouseButton, Pixels,
-    Render, SharedString, Subscription, WeakEntity, Window, actions, canvas, div, point,
-    prelude::*, px,
+    AnyElement, App, Bounds, ClickEvent, Context, CursorStyle, DismissEvent, Entity, EventEmitter,
+    FocusHandle, Focusable, FontWeight, Global, KeyBinding, MouseButton, Pixels, Render,
+    SharedString, Subscription, WeakEntity, Window, actions, canvas, div, point, prelude::*, px,
 };
 
 use crate::base::components::{self as ui, CheckState};
@@ -44,6 +43,8 @@ use crate::editor::{self, Editor};
 use crate::i18n::tr;
 use crate::plugins::PendingQuestion;
 use crate::workspace::Workspace;
+
+pub(crate) use crate::plugins::actions::ChooseOption;
 
 actions!(
     plugin_form,
@@ -60,14 +61,6 @@ actions!(
         NewLine,
     ]
 );
-
-/// A dropdown's option was chosen: (the field, the option).
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = plugin_form, no_json)]
-pub struct ChooseOption {
-    pub field: usize,
-    pub option: usize,
-}
 
 const WIDTH: f32 = 520.;
 /// The column of the labels on the left of the fields.

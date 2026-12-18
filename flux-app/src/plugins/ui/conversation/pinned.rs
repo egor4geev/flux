@@ -14,7 +14,7 @@ use gpui::{
     AnyElement, ClickEvent, Context, FontWeight, SharedString, Window, div, prelude::*, px,
 };
 
-use super::{Conversation, render_picture};
+use super::view::{Conversation, render_picture};
 use crate::base::components as ui;
 use crate::base::icons::plugin_icon;
 use crate::base::theme::{self, Theme};

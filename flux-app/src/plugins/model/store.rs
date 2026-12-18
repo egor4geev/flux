@@ -77,16 +77,12 @@ use crate::plugins::view::{Chrome, PluginView, PluginViewEvent};
 use crate::workspace::Workspace;
 use crate::{base::icons, base::settings};
 
-/// Runs a plugin's command: the palette, its keys, the context menus, notification actions,
-/// status bar items.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = plugins, no_json)]
-pub struct RunCommand {
-    pub plugin: SharedString,
-    pub command: SharedString,
-    /// Where it was run from, and the files a menu was opened on; none — the command's keys.
-    pub origin: Option<CommandOrigin>,
-}
+pub(crate) use crate::plugins::actions::{
+    DisablePlugin, RestartPlugin, RunCommand, ShowStopDetails, ToggleToolWindow,
+};
+pub(crate) use crate::plugins::api::{
+    PaletteCommand, PaletteToolWindow, PluginStatus, PluginStoreEvent, ToolKey,
+};
 
 /// Where a plugin's command was run from (part 8.2): the command's context
 /// ([`flux_plugin::api::types::CommandContext`]) is made from it when the command runs — the
@@ -128,29 +124,6 @@ impl CommandOrigin {
         }
     }
 }
-
-/// Opens or hides a plugin's tool window: its launchpad icon, its keys.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = plugins, no_json)]
-pub struct ToggleToolWindow {
-    pub plugin: SharedString,
-    pub window: SharedString,
-}
-
-/// Starts a stopped plugin again: the Restart of its notification.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = plugins, no_json)]
-pub struct RestartPlugin(pub SharedString);
-
-/// Turns a plugin off: the Disable of the notification about its stop.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = plugins, no_json)]
-pub struct DisablePlugin(pub SharedString);
-
-/// Why a plugin stopped, in a dialog with the whole story: the Details of its notification.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = plugins, no_json)]
-pub struct ShowStopDetails(pub SharedString);
 
 actions!(
     plugins,
@@ -234,27 +207,6 @@ const DIAGNOSTICS_DEBOUNCE: Duration = Duration::from_millis(150);
 /// The most problems a plugin publishes for one file; the rest are dropped (with a line in its
 /// log).
 const MAX_PUBLISHED: usize = 5000;
-
-/// A plugin tool window of the window: the key the right island and the launchpad know it by.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ToolKey(pub u32);
-
-/// What a plugin is doing.
-#[derive(Debug, Clone, PartialEq)]
-pub enum PluginStatus {
-    /// Turned off by the user.
-    Disabled,
-    /// Can't run: an API version Flux doesn't have, a missing component.
-    Unavailable(SharedString),
-    /// Loading, or a plugin under development being built.
-    Starting,
-    Running,
-    /// Stopped by itself: a trap, a limit, a failed start or build.
-    Stopped {
-        error: SharedString,
-        details: SharedString,
-    },
-}
 
 /// A plugin known to the window.
 pub struct PluginState {
@@ -350,48 +302,6 @@ pub struct StatusItem {
     pub text: SharedString,
     pub tooltip: Option<SharedString>,
     pub command: Option<RunCommand>,
-}
-
-/// A plugin's command for the palette.
-pub struct PaletteCommand {
-    pub action: RunCommand,
-    /// The chip: the manifest's category or the plugin's name, translated.
-    pub category: String,
-    /// Translated.
-    pub title: String,
-    /// The plugin grayed it out (`commands.set-enabled`).
-    pub enabled: bool,
-}
-
-/// A plugin's tool window for the palette: «TODO: TODO Window» opens it as its icon does.
-pub struct PaletteToolWindow {
-    pub action: ToggleToolWindow,
-    /// The plugin's name, translated.
-    pub category: String,
-    /// The window's title, translated.
-    pub title: String,
-}
-
-pub enum PluginStoreEvent {
-    /// Plugins were turned on or off, installed or removed, their tool windows changed: the
-    /// launchpad, the palette and Settings follow.
-    Changed,
-    /// A plugin's call that needs the window: a question, a document.
-    Call {
-        plugin: Arc<str>,
-        call: HostCall,
-    },
-    /// A plugin asks to show or to hide its tool window.
-    ShowToolWindow(ToolKey),
-    HideToolWindow(ToolKey),
-    /// `ui.open-tab` (API 0.5): the tab opens, or comes forward; `focus` — it takes the keyboard.
-    OpenTab {
-        key: ToolKey,
-        focus: bool,
-    },
-    /// A plugin stopped — turned off, reloaded, removed, or by itself: the window forgets its
-    /// terminals (their tabs stay, the user's) and closes its proposals (part 8.2).
-    PluginStopped(Arc<str>),
 }
 
 /// A plugin's question with a field (a text question, a form of API 0.3), waiting for the overlay
@@ -721,7 +631,7 @@ impl PluginStore {
         };
         let values = settings_values(&state.entry, cx);
         if state.entry.manifest.service {
-            crate::plugins::services::settings_changed(id, values.clone(), cx);
+            crate::plugins::plugin_services::settings_changed(id, values.clone(), cx);
         }
         if let Some(instance) = self.instances.get(id) {
             instance.set_settings(values);
@@ -2405,7 +2315,7 @@ impl PluginStore {
                 crate::plugins::tools::confirm(self, &plugin, call, card, cx)
             }
             HostCall::HelperProgress { helper, progress } => {
-                crate::plugins::services::helper_progress(self, &plugin, &helper, progress, cx)
+                crate::plugins::plugin_services::helper_progress(self, &plugin, &helper, progress, cx)
             }
             HostCall::Claude { call, reply } => crate::agents::hub::handle(&plugin, call, reply, cx),
             HostCall::Agents { call, reply } => crate::agents::hub::handle_agents(call, reply, cx),
@@ -2533,7 +2443,7 @@ impl PluginStore {
         self.log(plugin, level, text);
     }
 
-    // --- The plugins' services (API 0.5, `crate::plugins::services`) ---
+    // --- The plugins' services (API 0.5, `crate::plugins::plugin_services`) ---
 
     /// The window starts a plugin with `service = true`: its service starts with it, unless it
     /// runs this version already.
@@ -2541,13 +2451,13 @@ impl PluginStore {
         if entry.manifest.service {
             let settings = settings_values(entry, cx);
             let log = self.plugins[index].log.clone();
-            crate::plugins::services::window_started(entry, &log, settings, cx);
+            crate::plugins::plugin_services::window_started(entry, &log, settings, cx);
         }
     }
 
     /// The plugin is turned off or removed: its service stops too.
     fn stop_service(&self, id: &str, cx: &mut Context<Self>) {
-        crate::plugins::services::stop(id, cx);
+        crate::plugins::plugin_services::stop(id, cx);
     }
 
     /// A call of the plugin's service the window carries out: its notifications (the service
@@ -2955,7 +2865,7 @@ fn show_stop_details(
     // The window's instance, or the plugin's service (API 0.5).
     let reason = store
         .stop_reason(id)
-        .or_else(|| crate::plugins::services::stop_reason(id, cx));
+        .or_else(|| crate::plugins::plugin_services::stop_reason(id, cx));
     let Some((error, details)) = reason else {
         // It runs again: nothing to tell.
         return;

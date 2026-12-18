@@ -16,7 +16,7 @@ use gpui::{
     SharedString, Window, anchored, deferred, div, point, prelude::*, px,
 };
 
-use super::Conversation;
+use super::view::Conversation;
 use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::popup;

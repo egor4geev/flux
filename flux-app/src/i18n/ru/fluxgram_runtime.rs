@@ -19,7 +19,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Give Claude tools that ask you before acting: {0}",
         "Дать Claude инструменты, которые спрашивают вас перед действием: {0}",
     ),
-    // A helper's download (`plugins::services::helper_progress`).
+    // A helper's download (`plugins::plugin_services::helper_progress`).
     ("Downloading {0}…", "Скачивается {0}…"),
     ("Downloading {0}… {1} %", "Скачивается {0}… {1} %"),
 ];

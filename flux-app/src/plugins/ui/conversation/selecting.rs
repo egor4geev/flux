@@ -23,7 +23,9 @@ use gpui::{
     SharedString, Window, div, prelude::*, px,
 };
 
-use super::{COLUMN_PADDING, COLUMN_WIDTH, Conversation, civil_date, local_seconds, message_text};
+use super::view::{
+    COLUMN_PADDING, COLUMN_WIDTH, Conversation, civil_date, local_seconds, message_text,
+};
 use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, UiColors};
@@ -189,7 +191,7 @@ impl Conversation {
     /// ⌘A while selecting: every loaded message; otherwise the key goes on.
     pub(super) fn select_all_messages(
         &mut self,
-        _: &super::SelectAllMessages,
+        _: &super::view::SelectAllMessages,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {

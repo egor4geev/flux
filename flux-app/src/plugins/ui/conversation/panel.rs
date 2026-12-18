@@ -12,7 +12,7 @@
 //!   comes. Stickers fit into squares, GIFs keep their proportions in rows of one height (each row
 //!   filled edge to edge). The search goes out as `panel-searched` when the typing stops
 //!   ([`SEARCH_DELAY`]); the items on screen as `panel-visible` (at most every
-//!   [`super::VISIBLE_EVERY`]); near the end, while the tab's `more` is `more`, `panel-load-more`
+//!   [`VISIBLE_EVERY`]); near the end, while the tab's `more` is `more`, `panel-load-more`
 //!   (once per state). A click sends one (`panel-chosen`), and the panel stays open. Animated
 //!   stickers and GIFs play as in the feed, only those on screen, within the same limits
 //!   ([`super::media::Media::render_animation`], [`super::media::Media::render_gif`]).
@@ -36,7 +36,7 @@ use gpui::{
     anchored, deferred, div, list, point, prelude::*, px,
 };
 
-use super::{CancelEdit, ClearSelection, Conversation, fit, render_picture};
+use super::view::{CancelEdit, ClearSelection, Conversation, VISIBLE_EVERY, fit, render_picture};
 use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::input::{InputEvent, TextInput};
@@ -681,7 +681,7 @@ impl Conversation {
         }
     }
 
-    /// `panel-visible`, at most every [`super::VISIBLE_EVERY`]: one waiting for its turn goes
+    /// `panel-visible`, at most every [`VISIBLE_EVERY`]: one waiting for its turn goes
     /// when the period is over (the range then on screen).
     fn send_panel_visible(
         &mut self,
@@ -692,7 +692,7 @@ impl Conversation {
         let due = self
             .panel
             .visible_at
-            .is_none_or(|at| at.elapsed() >= super::VISIBLE_EVERY);
+            .is_none_or(|at| at.elapsed() >= VISIBLE_EVERY);
         if due {
             self.panel.visible_at = Some(Instant::now());
             self.panel.visible_sent = Some(range.clone());
@@ -704,7 +704,7 @@ impl Conversation {
             return;
         }
         self.panel.visible_timer = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(super::VISIBLE_EVERY).await;
+            cx.background_executor().timer(VISIBLE_EVERY).await;
             this.update(cx, |this, cx| {
                 this.panel.visible_timer = None;
                 this.panel.visible_at = None;

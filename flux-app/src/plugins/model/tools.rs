@@ -18,7 +18,7 @@
 //! sessions', the newest [`KEPT_STEPS`] steps): a resumed session shows the same step lines.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -31,59 +31,16 @@ use flux_plugin::api::tools::{
 };
 use flux_plugin::log::Level;
 use flux_plugin::registry::PluginEntry;
-use gpui::{App, Context, EntityId, Global, SharedString, WeakEntity};
+use gpui::{App, Context, EntityId, Global, WeakEntity};
 use serde_json::{Value, json};
 
 use crate::agents::session::ClaudeSession;
 use crate::base::markdown::{self, Block};
 use crate::i18n::trn;
-use crate::plugins::{PluginStatus, PluginStore, services};
+use crate::plugins::{PluginStatus, PluginStore, plugin_services};
 use crate::workspace::Workspace;
 
-/// A plugin's tool as a session's server lists it.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct PluginTool {
-    /// The name in the server: "fluxgram_read_chat".
-    pub name: String,
-    pub plugin: Arc<str>,
-    /// The manifest's name: "read_chat".
-    pub tool: String,
-    /// The manifest's title in the interface language: the step in the chat.
-    pub title: SharedString,
-    /// The plugin's name in the interface language: a group of its steps, the card.
-    pub plugin_name: SharedString,
-    /// The plugin's icon (an asset path); none — the default.
-    pub icon: Option<SharedString>,
-    /// Manifest `write = true` flag.
-    pub write: bool,
-    /// Optional target argument name (`target-arg` in manifest, API 0.8), e.g. `"chat"`, `"key"`.
-    pub target_arg: Option<String>,
-    /// Whether the tool's output can contain text authored by other people (`foreign-text`, API 0.8).
-    pub foreign_text: bool,
-    /// True when calls route to the plugin's app-wide `InstanceRole::Service` (API ≥ 0.8).
-    pub use_service: bool,
-}
-
-/// Security filter applied to [`SessionTools`] when a [`ClaudeSession`] runs for a flow.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct FlowToolFilter {
-    /// Whether `write = true` plugin tools may be exposed or called (always `false` in Part 2).
-    pub allow_write_tools: bool,
-    /// When tainted by foreign text, pin plugin reads to this exact `(plugin_id, origin_target)`.
-    pub pinned_origin: Option<(String, String)>,
-    /// The targets the flow binds, by plugin (API 0.9): each call of a plugin's tool carries its
-    /// plugin's ones (`tools.call-grants`).
-    pub grants: BTreeMap<String, Vec<String>>,
-    /// A private step's session (API 0.9): how its tool steps look is never kept on disk.
-    pub private: bool,
-}
-
-/// Reply sent back to `flux-flow` when a direct `PluginAction` tool call finishes.
-#[derive(Clone, Debug)]
-pub(crate) struct FlowToolReply {
-    pub output: PluginOutput,
-    pub contains_foreign_text: bool,
-}
+pub(crate) use crate::plugins::api::{CallEnd, FlowToolFilter, FlowToolReply, PluginTool};
 
 /// How a finished call of a plugin's tool looks in the chat (the plugin's `tool-output`).
 #[derive(Clone, Debug, Default)]
@@ -120,18 +77,6 @@ pub(crate) struct SessionTools {
     /// The steps of earlier runs (a resumed session), by tool use id, read from [`kept`] when
     /// first drawn; none — not kept.
     restored: RefCell<HashMap<String, Option<StepOutput>>>,
-}
-
-/// A call ended by Flux or the user, not by the plugin's answer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CallEnd {
-    /// Esc, the stop button: the plugin hears `tool-cancelled`, Claude gets an error.
-    Interrupted,
-    /// The CLI withdrew the call or its process ended (the session closed): the plugin hears
-    /// `tool-cancelled`; nobody waits for an answer.
-    Withdrawn,
-    /// The plugin stopped: Claude gets an error; the instance is gone.
-    PluginStopped,
 }
 
 impl SessionTools {
@@ -228,7 +173,7 @@ impl SessionTools {
             check_filter(&tool, &input, filter)?;
         }
         let target = if tool.use_service
-            && services::service_entry(&tool.plugin, cx)
+            && plugin_services::service_entry(&tool.plugin, cx)
                 .is_some_and(|entry| entry.manifest.supports_service_tools())
         {
             RouteTarget::Service
@@ -593,7 +538,7 @@ fn send_target(target: &RouteTarget, plugin: &str, event: Event, cx: &App) {
             }
         }
         RouteTarget::Service => {
-            let _ = services::send_to(plugin, event, cx);
+            let _ = plugin_services::send_to(plugin, event, cx);
         }
     }
 }
@@ -678,7 +623,7 @@ pub(crate) fn start_flow_call(
     reply: Sender<FlowToolReply>,
     cx: &mut App,
 ) -> Result<u64, String> {
-    let (target, entry) = if let Some(entry) = services::service_entry(plugin_id, cx)
+    let (target, entry) = if let Some(entry) = plugin_services::service_entry(plugin_id, cx)
         && entry.manifest.supports_service_tools()
     {
         (RouteTarget::Service, entry)
@@ -875,12 +820,12 @@ pub(crate) fn respond(
 
 /// `tools.respond` / `tools.respond-with-images` from a service instance (API ≥ 0.8).
 pub(crate) fn respond_from_service(
-    services: &services::PluginServices,
+    services: &plugin_services::PluginServices,
     plugin: &str,
     call: u64,
     output: PluginOutput,
     images: Vec<ToolImage>,
-    cx: &mut Context<services::PluginServices>,
+    cx: &mut Context<plugin_services::PluginServices>,
 ) {
     let Some(route) = take_matching_route(call, plugin, None, cx) else {
         return services.log_service_line(
@@ -1004,11 +949,11 @@ pub(crate) fn confirm(
 
 /// `tools.confirm` from a service instance (API ≥ 0.8).
 pub(crate) fn confirm_from_service(
-    services: &services::PluginServices,
+    services: &plugin_services::PluginServices,
     plugin: &str,
     call: u64,
     card: Box<Confirmation>,
-    cx: &mut Context<services::PluginServices>,
+    cx: &mut Context<plugin_services::PluginServices>,
 ) {
     match decide_confirm(call, plugin, None, cx) {
         ConfirmDecision::Missing => services.log_service_line(
@@ -1059,7 +1004,7 @@ fn list(
                 && !plugin.entry.manifest.tools.is_empty()
             {
                 let use_service = plugin.entry.manifest.supports_service_tools()
-                    && services::service_entry(plugin.id(), cx).is_some();
+                    && plugin_services::service_entry(plugin.id(), cx).is_some();
                 seen.insert(plugin.id().to_string());
                 sources.push(ToolSource {
                     entry: plugin.entry.clone(),
@@ -1068,7 +1013,7 @@ fn list(
             }
         }
     }
-    for entry in services::running_tool_services(cx) {
+    for entry in plugin_services::running_tool_services(cx) {
         if seen.insert(entry.id().to_string()) {
             sources.push(ToolSource {
                 entry,
@@ -1111,7 +1056,7 @@ fn list(
                 {
                     store.log_line(entry.id(), Level::Warn, &message);
                 } else {
-                    services::log_line(entry.id(), Level::Warn, &message, cx);
+                    plugin_services::log_line(entry.id(), Level::Warn, &message, cx);
                 }
                 continue;
             }
@@ -1129,7 +1074,7 @@ fn list(
                     {
                         store.log_line(entry.id(), Level::Warn, &message);
                     } else {
-                        services::log_line(entry.id(), Level::Warn, &message, cx);
+                        plugin_services::log_line(entry.id(), Level::Warn, &message, cx);
                     }
                     json!({ "type": "object" })
                 }

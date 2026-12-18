@@ -49,16 +49,8 @@
 //! [`reactions`]'s.
 //!
 //! Nothing here asks for frames by itself: an idle conversation draws nothing.
-
-mod keyboard;
-mod markup;
-mod media;
-mod panel;
-mod pinned;
-mod poll;
-mod reactions;
-mod selecting;
-mod suggest;
+//!
+//! [`pinned`]: super::pinned
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -72,13 +64,12 @@ use flux_plugin::api::ui::{
     MessageTranscript, RichSpan, RowAction, TranscriptState, VideoKind,
 };
 use gpui::{
-    Action, AnyElement, App, Bounds, ClickEvent, ClipboardItem, Context, DismissEvent,
-    DispatchPhase, Entity, EventEmitter, ExternalPaths, FocusHandle, Focusable, FontStyle,
-    FontWeight, Hsla, InteractiveText, KeyBinding, KeyDownEvent, ListAlignment, ListOffset,
-    ListState, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Point,
-    Render, SharedString, StrikethroughStyle, StyledText, Subscription, Task, TextRun,
-    UnderlineStyle, WeakEntity, Window, actions, canvas, div, font, img, list, prelude::*, px,
-    relative,
+    AnyElement, App, Bounds, ClickEvent, ClipboardItem, Context, DismissEvent, DispatchPhase,
+    Entity, EventEmitter, ExternalPaths, FocusHandle, Focusable, FontStyle, FontWeight, Hsla,
+    InteractiveText, KeyBinding, KeyDownEvent, ListAlignment, ListOffset, ListState, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Point, Render, SharedString,
+    StrikethroughStyle, StyledText, Subscription, Task, TextRun, UnderlineStyle, WeakEntity,
+    Window, actions, canvas, div, font, img, list, prelude::*, px, relative,
 };
 
 use crate::base::components as ui;
@@ -91,6 +82,12 @@ use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::{tr, trf};
 use crate::media::image_popup::{self, ImagePopup, MediaItem, VideoItem};
 use crate::media::image_view::ImageSource;
+use crate::plugins::actions::{
+    ChooseAction, CopyText, OpenPart, RevealPart, SavePartAs, SelectMessage, SendWith,
+};
+use crate::plugins::model::conversation::markup;
+
+use super::{keyboard, media, panel, poll, reactions, selecting, suggest};
 
 actions!(
     plugin_conversation,
@@ -117,60 +114,6 @@ actions!(
         SelectAllMessages,
     ]
 );
-
-/// "Select" in a message's menu (part 5): selecting messages starts with it.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = plugin_conversation, no_json)]
-struct SelectMessage {
-    message: String,
-}
-
-/// A plugin's action of a message, from its menu: with the selected part of the message's text
-/// and where it starts, when the menu opened over a selection in it.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = plugin_conversation, no_json)]
-struct ChooseAction {
-    message: String,
-    action: String,
-    quote: Option<(String, u32)>,
-}
-
-/// One of the field's other ways to send (API 0.5, part 5), from the Send button's menu.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = plugin_conversation, no_json)]
-struct SendWith {
-    option: String,
-}
-
-/// Copy Text of a message's menu: the selected part of its text, when the menu opened over one.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = plugin_conversation, no_json)]
-struct CopyText {
-    message: String,
-    selected: Option<String>,
-}
-
-/// Open, Show in Finder, Save As… of a downloaded picture or file (by the part's index).
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = plugin_conversation, no_json)]
-struct OpenPart {
-    message: String,
-    part: usize,
-}
-
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = plugin_conversation, no_json)]
-struct RevealPart {
-    message: String,
-    part: usize,
-}
-
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = plugin_conversation, no_json)]
-struct SavePartAs {
-    message: String,
-    part: usize,
-}
 
 const CONTEXT: &str = "PluginConversation";
 const FIELD_CONTEXT: &str = "PluginConversationField";
@@ -199,8 +142,8 @@ pub fn init(cx: &mut App) {
 }
 
 /// The feed's column: centered, no wider than this.
-const COLUMN_WIDTH: f32 = 760.;
-const COLUMN_PADDING: f32 = 12.;
+pub(super) const COLUMN_WIDTH: f32 = 760.;
+pub(super) const COLUMN_PADDING: f32 = 12.;
 /// A bubble is no wider than this, and than [`BUBBLE_SHARE`] of the column.
 const BUBBLE_WIDTH: f32 = 600.;
 const BUBBLE_SHARE: f32 = 0.86;
@@ -214,11 +157,11 @@ const AVATAR_GAP: f32 = 10.;
 /// Between messages of different authors, and within a run.
 const MESSAGE_GAP: f32 = 10.;
 const RUN_GAP: f32 = 3.;
-const PHOTO_WIDTH: f32 = 360.;
-const PHOTO_HEIGHT: f32 = 360.;
+pub(super) const PHOTO_WIDTH: f32 = 360.;
+pub(super) const PHOTO_HEIGHT: f32 = 360.;
 const ALBUM_GAP: f32 = 3.;
 const STICKER_SIZE: f32 = 160.;
-const PICTURE_RADIUS: f32 = 8.;
+pub(super) const PICTURE_RADIUS: f32 = 8.;
 const FILE_ICON: f32 = 38.;
 /// The thumbnail of a picture file's chip in the field.
 const CHIP_THUMBNAIL: f32 = 18.;
@@ -230,15 +173,15 @@ const OVERDRAW: f32 = 2000.;
 /// Ask for older / newer history this many items before the edge becomes visible.
 const LOAD_AHEAD: usize = 8;
 /// `visible` goes out at most this often while scrolling.
-const VISIBLE_EVERY: Duration = Duration::from_millis(200);
+pub(super) const VISIBLE_EVERY: Duration = Duration::from_millis(200);
 /// `draft-changed` goes out this long after the typing stops.
 const DRAFT_DELAY: Duration = Duration::from_millis(300);
 /// The viewer's blurred preview of a picture not downloaded yet is at most this large across.
 const PREVIEW_SIDE: f32 = 1280.;
 /// A revealed message stays marked this long.
 const REVEAL_MARK: Duration = Duration::from_millis(1400);
-const TEXT_SIZE: f32 = 13.;
-const LINE_HEIGHT: f32 = 19.;
+pub(super) const TEXT_SIZE: f32 = 13.;
+pub(super) const LINE_HEIGHT: f32 = 19.;
 
 /// What the conversation tells its window: an event for the plugin.
 pub enum ConversationEvent {
@@ -301,15 +244,15 @@ impl TranscriptOverlay {
 }
 
 pub struct Conversation {
-    plugin: SharedString,
-    spec: ConversationSpec,
+    pub(super) plugin: SharedString,
+    pub(super) spec: ConversationSpec,
     /// The title of the view's header (a chat's name): who a one-to-one chat's messages without
     /// an author are from.
-    title: Option<SharedString>,
+    pub(super) title: Option<SharedString>,
     /// The messages by id.
-    messages: HashMap<String, Message>,
+    pub(super) messages: HashMap<String, Message>,
     /// The ids in the feed's order (by `order`, then by id).
-    order: Vec<String>,
+    pub(super) order: Vec<String>,
     list: ListState,
     older: History,
     newer: History,
@@ -325,8 +268,8 @@ pub struct Conversation {
     editing: Option<MessageEdit>,
     /// A quote or an edit came over the field: the next frame gives it the keyboard (when the
     /// window is the active one).
-    take_keyboard: bool,
-    input: Entity<PromptInput>,
+    pub(super) take_keyboard: bool,
+    pub(super) input: Entity<PromptInput>,
     attachments: Vec<PathBuf>,
     /// The text the plugin put in the field last (`draft`): not echoed as `draft-changed`.
     plugin_draft: Option<String>,
@@ -336,7 +279,7 @@ pub struct Conversation {
     /// see the conversation: the range goes again when they can.
     visible_sent: Option<(String, String)>,
     /// In sight: the window shown, the tab the active one ([`Conversation::set_shown`]).
-    shown: bool,
+    pub(super) shown: bool,
     visible_at: Option<Instant>,
     visible_timer: Option<Task<()>>,
     /// The newest message is on screen: no jump-to-bottom button.
@@ -347,7 +290,7 @@ pub struct Conversation {
     code: HashMap<(String, usize), Code>,
     /// The selected part of a message's text: the message, and the selection in the texts it
     /// draws ([`selection`], by the message's [`select_key`]).
-    selection: Option<(String, Selection)>,
+    pub(super) selection: Option<(String, Selection)>,
     /// The texts of the messages drawn lately and where they were laid out: the mouse finds its
     /// place in them.
     drawn: selection::Drawn,
@@ -355,35 +298,35 @@ pub struct Conversation {
     frame: u64,
     viewer: Option<Viewer>,
     /// Where the field was drawn last: its menu from the keyboard opens there.
-    field_bounds: Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
+    pub(super) field_bounds: Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     menu: Option<Menu>,
     /// The players of the voice messages, videos and animated stickers (part 4).
-    media: media::Media,
+    pub(super) media: media::Media,
     /// The field's panel of emoji, stickers and GIFs (part 4).
-    panel: panel::Panel,
+    pub(super) panel: panel::Panel,
     /// The bar of the pinned message over the feed (part 5).
-    pinned: Option<flux_plugin::api::ui::PinnedSpec>,
+    pub(super) pinned: Option<flux_plugin::api::ui::PinnedSpec>,
     /// The field's suggestions for "@" and "/" (part 5).
-    suggest: suggest::Suggest,
+    pub(super) suggest: suggest::Suggest,
     /// A bot's keyboard over the field (part 5), and whether it shows (the field's ⌨).
-    reply_keyboard: Option<flux_plugin::api::ui::ReplyKeyboard>,
-    keyboard_open: bool,
+    pub(super) reply_keyboard: Option<flux_plugin::api::ui::ReplyKeyboard>,
+    pub(super) keyboard_open: bool,
     /// The messages selected while selecting them (part 5): the selection's bar in place of the
     /// field.
-    selecting: Option<selecting::Selecting>,
+    pub(super) selecting: Option<selecting::Selecting>,
     /// The messages to forward (part 5): their bar over the field, ↵ sends even with no text.
     forwarding: Option<MessageQuote>,
     /// What the user checked in the polls and the quizzes' explanations opened (part 5).
-    polls: poll::Polls,
+    pub(super) polls: poll::Polls,
     /// The row of reactions open over a message's ☺ (part 5).
-    reacting: Option<reactions::Reacting>,
+    pub(super) reacting: Option<reactions::Reacting>,
     /// Where Send was drawn last: its menu opens above it (part 5).
     send_bounds: Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     /// Transcript overlays for voice and round-video messages by message id (API 0.10).
     transcripts: HashMap<String, TranscriptOverlay>,
     /// Last column width used to lay out items: a change from the first-frame default remeasures.
     last_column: f32,
-    focus_handle: FocusHandle,
+    pub(super) focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -518,7 +461,7 @@ impl Conversation {
             .update(cx, |input, _| input.set_placeholder(placeholder));
     }
 
-    fn emit(&self, event: UiEvent, cx: &mut Context<Self>) {
+    pub(super) fn emit(&self, event: UiEvent, cx: &mut Context<Self>) {
         cx.emit(ConversationEvent::Ui(event));
     }
 
@@ -743,7 +686,7 @@ impl Conversation {
     }
 
     /// The index of a message in the feed.
-    fn position(&self, id: &str) -> Option<usize> {
+    pub(super) fn position(&self, id: &str) -> Option<usize> {
         let message = self.messages.get(id)?;
         let key = (message.order, id);
         let ix = self
@@ -839,18 +782,18 @@ impl Conversation {
 
     /// Lays every message out again (the column changed: selecting messages, initial viewport
     /// width); cached heights stay as estimates until re-measured so scrolling never jumps.
-    fn remeasure_all(&self) {
+    pub(super) fn remeasure_all(&self) {
         self.list.invalidate(0..self.list.item_count());
     }
 
     /// Lays a message out again on the next frame while keeping its cached height in the list
     /// until then so scrolling never skips past it or jumps.
-    fn remeasure(&self, ix: usize) {
+    pub(super) fn remeasure(&self, ix: usize) {
         self.list.invalidate(ix..ix + 1);
     }
 
     /// Scrolls to a message and marks it for a moment.
-    fn reveal(&mut self, id: &str) {
+    pub(super) fn reveal(&mut self, id: &str) {
         if let Some(ix) = self.position(id) {
             self.list.scroll_to_reveal_item(ix);
             self.revealed = Some((id.to_string(), Instant::now()));
@@ -1161,7 +1104,7 @@ impl Conversation {
     /// (`part-clicked`): the viewer swaps to it when the message comes with it
     /// ([`Self::update_viewer`]). A video's (`play`) goes to the plugin: it plays it, and so does
     /// an advertisement's picture (part 5): it opens the sponsor's page.
-    fn click_picture(
+    pub(super) fn click_picture(
         &mut self,
         message: &str,
         part: usize,
@@ -1284,7 +1227,7 @@ impl Conversation {
     }
 
     /// A picture's file the plugin may show.
-    fn allowed_path(&self, path: Option<&String>, cx: &mut App) -> Option<PathBuf> {
+    pub(super) fn allowed_path(&self, path: Option<&String>, cx: &mut App) -> Option<PathBuf> {
         let path = PathBuf::from(path?);
         crate::plugins::images::allowed(&self.plugin, &path, cx).then_some(path)
     }
@@ -1348,7 +1291,7 @@ impl Conversation {
 
     // --- The menu ---
 
-    fn open_menu(
+    pub(super) fn open_menu(
         &mut self,
         message: String,
         part: Option<usize>,
@@ -3789,7 +3732,7 @@ fn code_parts_changed(old: &Message, new: &Message) -> bool {
 
 /// A picture of `width` × `height` within `max_width` × `max_height`, never larger than itself;
 /// an unknown size takes a box of 4:3.
-fn fit(width: u32, height: u32, max_width: f32, max_height: f32) -> (f32, f32) {
+pub(super) fn fit(width: u32, height: u32, max_width: f32, max_height: f32) -> (f32, f32) {
     if width == 0 || height == 0 {
         let width = max_width.min(240.);
         return (width, (width * 0.75).min(max_height));
@@ -4055,7 +3998,7 @@ fn is_picture(path: &Path) -> bool {
 }
 
 /// The window is the one the user works in (a scenario in the background counts as such).
-fn window_active(window: &Window) -> bool {
+pub(super) fn window_active(window: &Window) -> bool {
     #[cfg(feature = "scenario")]
     if crate::app::scenario::background() {
         return true;
@@ -4289,7 +4232,7 @@ fn bare_address(address: &str) -> String {
 /// The text runs of rich spans: the text, its runs, the highlights (matches), the links and the
 /// spoilers (byte ranges).
 #[allow(clippy::type_complexity)]
-fn rich_runs(
+pub(super) fn rich_runs(
     spans: &[RichSpan],
     spoilers_open: bool,
     ui: UiColors,
@@ -4732,7 +4675,7 @@ fn offers(message: &Message, action: &RowAction) -> bool {
 }
 
 /// A message's text for Copy Text: its text, quotes and code, a part a line.
-fn message_text(message: &Message) -> String {
+pub(super) fn message_text(message: &Message) -> String {
     let spans = |spans: &[RichSpan]| {
         spans
             .iter()
@@ -4779,12 +4722,12 @@ fn unix_now() -> i64 {
 }
 
 /// Seconds since the epoch in the local time zone.
-fn local_seconds(utc: i64) -> i64 {
+pub(super) fn local_seconds(utc: i64) -> i64 {
     utc + crate::git::log::local_offset(utc)
 }
 
 /// Year, month, day of a day number since 1970-01-01 (Howard Hinnant's `civil_from_days`).
-fn civil_date(days: i64) -> (i64, u32, u32) {
+pub(super) fn civil_date(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);

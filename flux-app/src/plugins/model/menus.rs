@@ -7,7 +7,7 @@
 //! opened on.
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use flux_plugin::api::types::CommandSource;
 use flux_plugin::manifest::{MenuLocation, MenuWhen};
@@ -18,14 +18,7 @@ use crate::base::context_menu::ContextMenu;
 use crate::i18n::lang_code;
 use crate::plugins::{CommandOrigin, PluginStore, RunCommand};
 
-/// What a context menu is opened on.
-pub(crate) struct MenuTarget {
-    pub location: MenuLocation,
-    /// The editor has a selection (the editor's menu).
-    pub selection: bool,
-    /// The files and folders: the rows selected in the tree, a tab's file, the document's file.
-    pub paths: Vec<PathBuf>,
-}
+pub(crate) use crate::plugins::api::MenuTarget;
 
 /// Adds the plugins' items for `target` to the end of `menu`; without any, the menu stays as it is.
 pub(crate) fn append(
@@ -158,6 +151,7 @@ mod tests {
     use flux_plugin::locales::Locales;
     use flux_plugin::manifest::Manifest;
     use flux_plugin::registry::{PluginFiles, PluginSource};
+    use std::path::PathBuf;
 
     /// A plugin with commands `a`, `b`, `c` and the given `[[menus]]`.
     fn plugin(id: &str, name: &str, menus: &str) -> PluginEntry {

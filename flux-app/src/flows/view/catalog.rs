@@ -384,7 +384,7 @@ pub(crate) fn installed_plugin_entries(cx: &App) -> Vec<Arc<PluginEntry>> {
             }
         }
     }
-    for entry in crate::plugins::services::running_tool_services(cx) {
+    for entry in crate::plugins::plugin_services::running_tool_services(cx) {
         if seen.insert(entry.id().to_string()) {
             entries.push(entry);
         }

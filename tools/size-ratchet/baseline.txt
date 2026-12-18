@@ -352,56 +352,56 @@ fn	223	flux-app/src/main.rs	main
 file	1016	flux-app/src/media/ui/image_view/implementations/picture_view.rs
 fn	177	flux-app/src/media/ui/image_view/implementations/picture_view.rs	<ImageView as Render>::render
 fn	181	flux-app/src/media/ui/video_view/implementations/player.rs	VideoView::render_bar
-fn	135	flux-app/src/plugins/calls.rs	window_call
-file	1585	flux-app/src/plugins/catalog.rs
-fn	154	flux-app/src/plugins/catalog.rs	PluginCatalog::render_details
-fn	118	flux-app/src/plugins/catalog.rs	PluginCatalog::render_row
-fn	132	flux-app/src/plugins/claude.rs	new_session
-file	5196	flux-app/src/plugins/conversation.rs
-fn	167	flux-app/src/plugins/conversation.rs	<Conversation as Render>::render
-fn	129	flux-app/src/plugins/conversation.rs	Conversation::apply
-fn	343	flux-app/src/plugins/conversation.rs	Conversation::render_composer
-fn	124	flux-app/src/plugins/conversation.rs	Conversation::render_item
-fn	359	flux-app/src/plugins/conversation.rs	Conversation::render_message
-fn	154	flux-app/src/plugins/conversation.rs	Conversation::render_transcript_button
-fn	186	flux-app/src/plugins/conversation.rs	format_marks
-fn	114	flux-app/src/plugins/conversation.rs	natural_width
-fn	126	flux-app/src/plugins/conversation.rs	render_picture
-fn	129	flux-app/src/plugins/conversation/markup.rs	parse
-file	2671	flux-app/src/plugins/conversation/media.rs
-fn	190	flux-app/src/plugins/conversation/media.rs	Conversation::render_playing_bar
-fn	114	flux-app/src/plugins/conversation/media.rs	Media::begin_frame
-fn	206	flux-app/src/plugins/conversation/media.rs	Media::render_video
-fn	183	flux-app/src/plugins/conversation/media.rs	Media::render_voice
-file	1268	flux-app/src/plugins/conversation/panel.rs
-fn	104	flux-app/src/plugins/conversation/pinned.rs	Conversation::render_pinned_bar
-fn	133	flux-app/src/plugins/conversation/poll.rs	Conversation::render_poll
-fn	126	flux-app/src/plugins/form.rs	<FormDialog as Render>::render
-fn	125	flux-app/src/plugins/form.rs	FormDialog::render_field
-file	2718	flux-app/src/plugins/manager.rs
-fn	105	flux-app/src/plugins/manager.rs	PluginManager::render_buttons
-fn	121	flux-app/src/plugins/manager.rs	PluginManager::render_details
-fn	161	flux-app/src/plugins/manager.rs	PluginManager::render_list
-fn	168	flux-app/src/plugins/manager.rs	contribution_sections
-file	2242	flux-app/src/plugins/settings.rs
-fn	112	flux-app/src/plugins/settings.rs	<PluginSettingsPage as Render>::render
-fn	129	flux-app/src/plugins/settings.rs	PluginSettingsPage::render_field
-fn	144	flux-app/src/plugins/settings.rs	PluginSettingsPage::render_record
-fn	168	flux-app/src/plugins/settings.rs	PluginSettingsPage::render_record_field
-fn	105	flux-app/src/plugins/settings.rs	PluginSettingsPage::render_tool_confirmations
-file	3670	flux-app/src/plugins/store.rs
-fn	252	flux-app/src/plugins/store.rs	PluginStore::handle_store_call
-file	1382	flux-app/src/plugins/tools.rs
-fn	121	flux-app/src/plugins/tools.rs	list
-file	4522	flux-app/src/plugins/view.rs
-fn	174	flux-app/src/plugins/view.rs	<PluginView as Render>::render
-fn	104	flux-app/src/plugins/view.rs	PluginView::render_content
-fn	306	flux-app/src/plugins/view.rs	PluginView::render_element
-fn	108	flux-app/src/plugins/view.rs	PluginView::render_properties
-fn	158	flux-app/src/plugins/view.rs	PluginView::render_tree_card
-fn	186	flux-app/src/plugins/view.rs	PluginView::render_tree_row
-fn	215	flux-app/src/plugins/view.rs	PluginView::render_two_line_row
-fn	111	flux-app/src/plugins/view.rs	PluginView::set_view
+fn	129	flux-app/src/plugins/model/conversation/markup.rs	parse
+file	3580	flux-app/src/plugins/model/store.rs
+fn	252	flux-app/src/plugins/model/store.rs	PluginStore::handle_store_call
+file	1327	flux-app/src/plugins/model/tools.rs
+fn	121	flux-app/src/plugins/model/tools.rs	list
+fn	132	flux-app/src/plugins/services/agent_sessions.rs	new_session
+fn	135	flux-app/src/plugins/services/calls.rs	window_call
+file	1585	flux-app/src/plugins/ui/catalog.rs
+fn	154	flux-app/src/plugins/ui/catalog.rs	PluginCatalog::render_details
+fn	118	flux-app/src/plugins/ui/catalog.rs	PluginCatalog::render_row
+file	2671	flux-app/src/plugins/ui/conversation/media.rs
+fn	190	flux-app/src/plugins/ui/conversation/media.rs	Conversation::render_playing_bar
+fn	114	flux-app/src/plugins/ui/conversation/media.rs	Media::begin_frame
+fn	206	flux-app/src/plugins/ui/conversation/media.rs	Media::render_video
+fn	183	flux-app/src/plugins/ui/conversation/media.rs	Media::render_voice
+file	1268	flux-app/src/plugins/ui/conversation/panel.rs
+fn	104	flux-app/src/plugins/ui/conversation/pinned.rs	Conversation::render_pinned_bar
+fn	133	flux-app/src/plugins/ui/conversation/poll.rs	Conversation::render_poll
+file	5139	flux-app/src/plugins/ui/conversation/view.rs
+fn	167	flux-app/src/plugins/ui/conversation/view.rs	<Conversation as Render>::render
+fn	129	flux-app/src/plugins/ui/conversation/view.rs	Conversation::apply
+fn	343	flux-app/src/plugins/ui/conversation/view.rs	Conversation::render_composer
+fn	124	flux-app/src/plugins/ui/conversation/view.rs	Conversation::render_item
+fn	359	flux-app/src/plugins/ui/conversation/view.rs	Conversation::render_message
+fn	154	flux-app/src/plugins/ui/conversation/view.rs	Conversation::render_transcript_button
+fn	186	flux-app/src/plugins/ui/conversation/view.rs	format_marks
+fn	114	flux-app/src/plugins/ui/conversation/view.rs	natural_width
+fn	126	flux-app/src/plugins/ui/conversation/view.rs	render_picture
+fn	126	flux-app/src/plugins/ui/form.rs	<FormDialog as Render>::render
+fn	125	flux-app/src/plugins/ui/form.rs	FormDialog::render_field
+file	2715	flux-app/src/plugins/ui/manager.rs
+fn	105	flux-app/src/plugins/ui/manager.rs	PluginManager::render_buttons
+fn	121	flux-app/src/plugins/ui/manager.rs	PluginManager::render_details
+fn	161	flux-app/src/plugins/ui/manager.rs	PluginManager::render_list
+fn	168	flux-app/src/plugins/ui/manager.rs	contribution_sections
+file	2242	flux-app/src/plugins/ui/settings.rs
+fn	112	flux-app/src/plugins/ui/settings.rs	<PluginSettingsPage as Render>::render
+fn	129	flux-app/src/plugins/ui/settings.rs	PluginSettingsPage::render_field
+fn	144	flux-app/src/plugins/ui/settings.rs	PluginSettingsPage::render_record
+fn	168	flux-app/src/plugins/ui/settings.rs	PluginSettingsPage::render_record_field
+fn	105	flux-app/src/plugins/ui/settings.rs	PluginSettingsPage::render_tool_confirmations
+file	4522	flux-app/src/plugins/ui/view.rs
+fn	174	flux-app/src/plugins/ui/view.rs	<PluginView as Render>::render
+fn	104	flux-app/src/plugins/ui/view.rs	PluginView::render_content
+fn	306	flux-app/src/plugins/ui/view.rs	PluginView::render_element
+fn	108	flux-app/src/plugins/ui/view.rs	PluginView::render_properties
+fn	158	flux-app/src/plugins/ui/view.rs	PluginView::render_tree_card
+fn	186	flux-app/src/plugins/ui/view.rs	PluginView::render_tree_row
+fn	215	flux-app/src/plugins/ui/view.rs	PluginView::render_two_line_row
+fn	111	flux-app/src/plugins/ui/view.rs	PluginView::set_view
 file	3121	flux-app/src/project/file_tree.rs
 fn	176	flux-app/src/project/file_tree.rs	<FileTreePanel as Render>::render
 fn	148	flux-app/src/project/file_tree.rs	FileTreePanel::render_row

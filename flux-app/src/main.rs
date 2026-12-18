@@ -170,7 +170,7 @@ fn main() {
         frame::notifications_panel::init(cx);
         git::rebase_dialog::init(cx);
         plugins::init(cx);
-        plugins::services::init(cx);
+        plugins::plugin_services::init(cx);
         plugins::view::init(cx);
         plugins::dialog::init(cx);
         base::agent_registry::init(cx);

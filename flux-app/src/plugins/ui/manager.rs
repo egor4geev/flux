@@ -52,6 +52,8 @@ use crate::plugins::{self, PluginStatus, PluginStore};
 use crate::search::command_palette::keystroke_label;
 use crate::workspace::Workspace;
 
+pub(crate) use crate::plugins::api::PluginManagerEvent;
+
 actions!(plugin_manager, [SelectNext, SelectPrevious]);
 
 /// The list of plugins; the details take the rest of the page.
@@ -622,11 +624,6 @@ impl Page {
             Page::Installed => tr("Installed"),
         }
     }
-}
-
-pub enum PluginManagerEvent {
-    /// «Settings» of a plugin: its page in Settings.
-    OpenSettings(SharedString),
 }
 
 /// The Plugins page of Settings.
