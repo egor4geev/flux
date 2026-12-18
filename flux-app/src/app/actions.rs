@@ -9,8 +9,12 @@
 //!
 //! The menu's titles are in the interface language: when it changes while Flux runs (Settings →
 //! Appearance → Language), the menu is built anew ([`rebuild`]).
+//!
+//! [`rebuild`]: crate::app::actions::rebuild
 
-use gpui::{AnyWindowHandle, App, KeyBinding, Menu, MenuItem, SystemMenuType, actions};
+use std::path::PathBuf;
+
+use gpui::{Action, AnyWindowHandle, App, KeyBinding, Menu, MenuItem, SystemMenuType, actions};
 
 use crate::base::context_menu::ContextMenu;
 use crate::base::keymap::KeyOs;
@@ -39,6 +43,21 @@ actions!(
         BringAllToFront,
     ]
 );
+
+/// Report a Bug… of a crash's notification: the bug form with the crash report's facts. Not in
+/// the palette (it carries the report).
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = help, no_json)]
+pub struct ReportCrash {
+    pub file: PathBuf,
+}
+
+/// Show in Finder of a crash's notification: the report selected in Finder.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = help, no_json)]
+pub struct RevealCrash {
+    pub file: PathBuf,
+}
 
 /// The Window menu's place in the menu bar: after the application menu.
 #[cfg(target_os = "macos")]

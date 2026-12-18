@@ -167,17 +167,17 @@ fn	181	flux-app/src/agents/ui/transcript/implementations/renderer.rs	Renderer<'_
 fn	123	flux-app/src/agents/ui/transcript/implementations/renderer.rs	Renderer<'_>::user_text
 fn	160	flux-app/src/agents/ui/transcript/implementations/scrolling.rs	sync
 fn	200	flux-app/src/agents/ui/transcript/implementations/tool_labels.rs	tool_summary
-file	1153	flux-app/src/app/feedback.rs
-file	1589	flux-app/src/app/log.rs
-file	1085	flux-app/src/app/memory_report.rs
-fn	108	flux-app/src/app/memory_report.rs	tests::the_text_has_every_section
-file	1842	flux-app/src/app/scenario.rs
-fn	468	flux-app/src/app/scenario.rs	flows_step
-fn	176	flux-app/src/app/scenario.rs	hub_step
-fn	192	flux-app/src/app/scenario.rs	run_step
-fn	103	flux-app/src/app/update_notes.rs	ReleaseNotes::render_footer
-fn	122	flux-app/src/app/update_settings.rs	<UpdatesSettingsPage as Render>::render
-file	1168	flux-app/src/app/updates.rs
+file	1153	flux-app/src/app/model/feedback.rs
+file	1575	flux-app/src/app/services/log.rs
+file	1085	flux-app/src/app/services/memory_report.rs
+fn	108	flux-app/src/app/services/memory_report.rs	tests::the_text_has_every_section
+file	1842	flux-app/src/app/services/scenario.rs
+fn	468	flux-app/src/app/services/scenario.rs	flows_step
+fn	176	flux-app/src/app/services/scenario.rs	hub_step
+fn	192	flux-app/src/app/services/scenario.rs	run_step
+file	1168	flux-app/src/app/services/updates.rs
+fn	103	flux-app/src/app/ui/update_notes.rs	ReleaseNotes::render_footer
+fn	122	flux-app/src/app/ui/update_settings.rs	<UpdatesSettingsPage as Render>::render
 fn	104	flux-app/src/base/model/settings/implementations/interface_settings.rs	tests::settings_round_trip_through_the_file
 fn	120	flux-app/src/base/model/settings/implementations/settings_parsing.rs	parse_value
 fn	155	flux-app/src/base/ui/context_menu/implementations/context_menu.rs	<ContextMenu as Render>::render

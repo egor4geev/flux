@@ -43,9 +43,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures::StreamExt as _;
 use futures::channel::mpsc;
-use gpui::{Action, App, Context, Window, actions};
+use gpui::{App, Context, Window, actions};
 use log::{Level, LevelFilter, Log, Metadata, Record};
 
+use crate::app::actions::{ReportCrash, RevealCrash};
 use crate::app::feedback::{self, SystemInfo};
 use crate::base::notifications::Notification;
 use crate::i18n::tr;
@@ -58,21 +59,6 @@ actions!(
         ShowLog,
     ]
 );
-
-/// Report a Bug… of a crash's notification: the bug form with the crash report's facts. Not in
-/// the palette (it carries the report).
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = help, no_json)]
-pub struct ReportCrash {
-    pub file: PathBuf,
-}
-
-/// Show in Finder of a crash's notification: the report selected in Finder.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = help, no_json)]
-pub struct RevealCrash {
-    pub file: PathBuf,
-}
 
 /// A crash of an earlier run: the report a panic left in the logs' folder.
 #[derive(Debug, Clone, Default, PartialEq)]
