@@ -8,19 +8,8 @@ use std::path::{Path, PathBuf};
 
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 
+pub use crate::api::FsChange;
 use crate::rules::is_skipped;
-
-/// What changed on disk.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FsChange {
-    /// These paths changed (created, deleted, renamed — both old and new name — or written). They
-    /// are absolute and carry the same prefix as the root passed to [`Watcher::new`]. Events inside
-    /// VCS service directories (`.git/…`) and about junk files (`.DS_Store`) are not reported here;
-    /// `.gitignore` and `.ignore` are (the excluded set is recomputed from them).
-    Paths(Vec<PathBuf>),
-    /// Events were lost (OS queue overflow, watcher error): re-read everything that is shown.
-    Rescan,
-}
 
 /// Watcher for the project root; watching stops when it is dropped.
 pub struct Watcher {

@@ -7,6 +7,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+pub use crate::api::DirEntry;
 use crate::rules::{is_skipped, project_walker};
 
 /// A file or a directory. A symlink is classified by what it points to; a broken one counts as a
@@ -15,17 +16,6 @@ use crate::rules::{is_skipped, project_walker};
 pub enum EntryKind {
     File,
     Dir,
-}
-
-/// A directory entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DirEntry {
-    /// The name within the directory (not a path).
-    pub name: String,
-    pub kind: EntryKind,
-    /// Excluded by `.gitignore` / `.ignore` (or located in an excluded directory): dimmed in the
-    /// tree, absent from file search and project search.
-    pub ignored: bool,
 }
 
 /// Reads the directory `dir` inside the project `root`: directories first, names in natural order
