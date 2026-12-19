@@ -21,16 +21,16 @@ use crate::git::actions::{EditFilter, SetBranchFilter, SetDateFilter, SetRepo, S
 use crate::git::commit_details::CommitDetailsView;
 use crate::git::graph::{self, GraphLayout};
 use crate::git::model::log::view::{
-    LogScope, commit_labels, format_day, format_time, frequent_authors, history_sides,
-    local_offset, moved_rows, new_commits, parse_day, section_refs,
+    LogScope, LogSelection, commit_labels, format_day, format_time, frequent_authors,
+    history_sides, local_offset, moved_rows, new_commits, parse_day, section_refs,
 };
 use crate::git::push_dialog::now_seconds;
 use crate::git::services::log::view as log_services;
 use crate::git::ui::log::view::{
     CopyHash, Editing, ExtendNext, ExtendPrevious, FilterKind, FilterMenu, FocusSearch, GitLogView,
-    LogSelection, Menu, OpenDiff, PageDown, PageUp, Refresh, ResetFilters, SelectAll, SelectFirst,
-    SelectLast, SelectNext, SelectPrevious, Stale, ToggleBranches, label_style, render_label,
-    selected_bg, summary_font,
+    Menu, OpenDiff, PageDown, PageUp, Refresh, ResetFilters, SelectAll, SelectFirst, SelectLast,
+    SelectNext, SelectPrevious, Stale, ToggleBranches, label_style, render_label, selected_bg,
+    summary_font,
 };
 use crate::git::{self, GitStore};
 use crate::i18n::{tr, trf};

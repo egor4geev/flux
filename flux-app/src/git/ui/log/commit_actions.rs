@@ -10,8 +10,6 @@
 
 /// The structs, one per file.
 mod structs {
-    pub(super) mod applicable;
-    pub(super) mod applied;
     pub(super) mod reset_dialog;
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
@@ -36,11 +34,9 @@ pub use implementations::commit_menu::commit_menu;
 pub use structs::reset_dialog::ResetDialog;
 
 use implementations::cherry_pick_and_revert::{apply, skip_actions};
-use implementations::helpers::{autostash_message, notify, notify_error, short};
+use implementations::helpers::{notify, notify_error};
 use implementations::new_tag::new_tag;
-use implementations::reset::{RESET_MODES, mode_label, mode_note, open_reset};
+use implementations::reset::open_reset;
 use implementations::undo_commit::undo_commit;
-use structs::applicable::Applicable;
-use structs::applied::Applied;
 
 pub(crate) use crate::git::actions::OpenCommitFile;

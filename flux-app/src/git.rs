@@ -9,14 +9,15 @@
 pub(crate) mod actions;
 /// The events the store, the commit window and the Git window hand the workspace.
 pub(crate) mod api;
-/// State and decisions: the repositories' store, the log's graph, the logic of the log, of the branch flows and of
-/// the push dialog.
+/// State and decisions: the repositories' store, the log's graph, the logic of the log and its commit operations, of
+/// the branch flows and of the push dialog.
 mod model {
     pub(crate) mod branches {
         pub(crate) mod dialogs;
     }
     pub(crate) mod graph;
     pub(crate) mod log {
+        pub(crate) mod commit_actions;
         pub(crate) mod view;
     }
     pub(crate) mod push;
@@ -48,12 +49,13 @@ mod ui {
     pub(crate) mod window;
 }
 /// Outside the window: the bodies of the store's background jobs, the branch read from `.git/HEAD`, the
-/// favorites file, the log's reading, what a push would send, restoring a deleted remote branch.
+/// favorites file, the log's reading, the commit operations' jobs, what a push would send, restoring a deleted remote branch.
 mod services {
     pub(crate) mod branches {
         pub(crate) mod dialogs;
     }
     pub(crate) mod log {
+        pub(crate) mod commit_actions;
         pub(crate) mod view;
     }
     pub(crate) mod push;
@@ -75,11 +77,9 @@ pub(crate) use ui::{sync, vcs_menu, window};
 /// The log at its old path `git::log`: its logic and its view.
 pub(crate) mod log {
     pub(crate) use super::model::log::view::{
-        LogScope, format_time, local_offset, relative_in_repo,
+        LogScope, LogSelection, format_time, local_offset, relative_in_repo,
     };
-    pub(crate) use super::ui::log::view::{
-        FilterKind, GitLogView, LogSelection, SetRepo, init, selected_bg,
-    };
+    pub(crate) use super::ui::log::view::{FilterKind, GitLogView, SetRepo, init, selected_bg};
 }
 
 /// The push dialog at its old path `git::push_dialog`: its logic and its view.

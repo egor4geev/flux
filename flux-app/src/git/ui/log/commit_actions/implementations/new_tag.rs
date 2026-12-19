@@ -4,7 +4,8 @@ use gpui::{Context, WeakEntity, Window};
 
 use crate::base::input_dialog::InputDialog;
 use crate::base::notifications::Notification;
-use crate::git::ui::log::commit_actions::{notify, notify_error, short};
+use crate::git::model::log::commit_actions::short;
+use crate::git::ui::log::commit_actions::{notify, notify_error};
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;
 

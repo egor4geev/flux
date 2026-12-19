@@ -6,7 +6,9 @@ use gpui::{Context, Div, Task, Window};
 
 use crate::base::notifications::Notification;
 use crate::git::actions::SkipApplied;
-use crate::git::ui::log::commit_actions::{Applied, autostash_message, notify, notify_error};
+use crate::git::model::log::commit_actions::{Applied, is_empty_commit};
+use crate::git::services::log::commit_actions as commit_actions_services;
+use crate::git::ui::log::commit_actions::{notify, notify_error};
 use crate::git::{self, GitStore};
 use crate::i18n::{tr, trn};
 use crate::workspace::Workspace;
@@ -27,17 +29,7 @@ impl GitStore {
             tr("Cherry-picking…")
         };
         self.run(repo, activity, cx, move |repo| {
-            let outcome = if revert {
-                flux_git::revert(repo, &oids, true)?
-            } else {
-                flux_git::cherry_pick(repo, &oids, true)?
-            };
-            // Stopped on conflicts with local changes put aside: they wait in the top stash.
-            let stashed = outcome == Outcome::Conflicts
-                && flux_git::stashes(repo)?
-                    .first()
-                    .is_some_and(|stash| stash.message.contains(autostash_message(revert)));
-            Ok(Applied { outcome, stashed })
+            commit_actions_services::apply_commits(repo, &oids, revert)
         })
     }
 
@@ -50,12 +42,7 @@ impl GitStore {
         cx: &mut Context<Self>,
     ) -> Task<Result<(), GitError>> {
         self.run(repo, tr("Skipping…"), cx, move |repo| {
-            let command = if revert { "revert" } else { "cherry-pick" };
-            repo.git()
-                .no_editor()
-                .args([command, "--skip"])
-                .output()
-                .map(drop)
+            commit_actions_services::skip_applied(repo, revert)
         })
     }
 
@@ -192,15 +179,6 @@ fn report_applied(
         )
     };
     notify(workspace, repo, Notification::success(title), cx);
-}
-
-/// git's words for a cherry-pick or revert that has nothing to commit.
-fn is_empty_commit(error: &GitError) -> bool {
-    error.details().is_some_and(|text| {
-        text.contains("is now empty")
-            || text.contains("nothing to commit")
-            || text.contains("allow-empty")
-    })
 }
 
 pub(in crate::git::ui::log::commit_actions) fn skip_actions(

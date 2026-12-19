@@ -34,7 +34,6 @@ mod enums {
 mod structs {
     pub(super) mod editing;
     pub(super) mod git_log_view;
-    pub(super) mod log_selection;
     pub(super) mod menu;
     pub(super) mod stale;
 }
@@ -65,7 +64,6 @@ pub use implementations::log_keys::SelectPrevious;
 pub use implementations::log_keys::ToggleBranches;
 pub use implementations::log_keys::init;
 pub use structs::git_log_view::GitLogView;
-pub use structs::log_selection::LogSelection;
 
 use enums::filter_menu::FilterMenu;
 use implementations::commit_rows::summary_font;

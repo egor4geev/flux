@@ -8,9 +8,9 @@ use gpui::{
 use crate::base::components as ui;
 use crate::base::notifications::Notification;
 use crate::base::theme::{self, Theme};
+use crate::git::model::log::commit_actions::{RESET_MODES, mode_label, mode_note, short};
 use crate::git::ui::log::commit_actions::{
-    Confirm, Dismiss, RESET_MODES, ResetDialog, SelectNext, SelectPrevious, mode_label, mode_note,
-    notify, notify_error, short,
+    Confirm, Dismiss, ResetDialog, SelectNext, SelectPrevious, notify, notify_error,
 };
 use crate::i18n::{tr, trf};
 

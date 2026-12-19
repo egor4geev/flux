@@ -6,6 +6,7 @@ use gpui::{Context, Window};
 use crate::base::dialog::Dialog;
 use crate::base::notifications::Notification;
 use crate::git;
+use crate::git::services::log::commit_actions as commit_actions_services;
 use crate::git::ui::log::commit_actions::{notify, notify_error};
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;
@@ -24,9 +25,7 @@ pub(in crate::git::ui::log::commit_actions) fn undo_commit(
     let read = workspace.git().update(cx, |git, cx| {
         let oid = oid.clone();
         git.read(repo, cx, move |repo| {
-            let pushed = flux_git::log::is_pushed(repo, &oid)?;
-            let details = flux_git::log::commit_details(repo, &oid)?;
-            Ok((pushed, details))
+            commit_actions_services::read_undone(repo, &oid)
         })
     });
     cx.spawn_in(window, async move |this, cx| {

@@ -1,4 +1,4 @@
-//! The log's logic without a window: what a log shows (`LogScope`), the labels of commits, the
+//! The log's logic without a window: what a log shows (`LogScope`), the selected commits (`LogSelection`), the labels of commits, the
 //! dates (the local offset, days, a day's text, a commit's time), the rows of commits as data, a
 //! file's history (its revisions, the sides of a revision's diff, a file's path in its repository).
 
@@ -9,6 +9,7 @@ mod enums {
 /// The structs, one per file.
 mod structs {
     pub(super) mod label;
+    pub(super) mod log_selection;
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
@@ -33,3 +34,4 @@ pub(in crate::git) use implementations::file_history::split_revisions;
 pub(in crate::git) use implementations::ref_labels::commit_labels;
 pub(in crate::git) use implementations::ref_labels::section_refs;
 pub(in crate::git) use structs::label::Label;
+pub use structs::log_selection::LogSelection;

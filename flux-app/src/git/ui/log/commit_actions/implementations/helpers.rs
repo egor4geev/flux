@@ -1,4 +1,5 @@
-//! Helpers of the flows: titles, notifications, the autostash's message.
+//! Helpers of the flows: titles, notifications (a short hash and the autostash's message are in
+//! `model::log::commit_actions`).
 
 use flux_git::GitError;
 use gpui::App;
@@ -8,10 +9,6 @@ use crate::git::GitStore;
 use crate::workspace::Workspace;
 
 // --- Helpers ---
-
-pub(in crate::git::ui::log::commit_actions) fn short(oid: &str) -> String {
-    oid.chars().take(8).collect()
-}
 
 /// A notification title that names the repository when the window has several.
 fn titled(git: &GitStore, repo: usize, title: String) -> String {
@@ -51,14 +48,4 @@ pub(in crate::git::ui::log::commit_actions) fn notify_error(
         let title = titled(git, repo, title.to_string());
         git.notify_error(&title, error, cx)
     });
-}
-
-/// The stash message a cherry-pick or revert leaves when it stopped with local changes put aside
-/// (`flux_git::history`).
-pub(in crate::git::ui::log::commit_actions) fn autostash_message(revert: bool) -> &'static str {
-    if revert {
-        "Flux: uncommitted changes before revert"
-    } else {
-        "Flux: uncommitted changes before cherry-pick"
-    }
 }
