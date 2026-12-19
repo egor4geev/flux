@@ -1,14 +1,12 @@
 //! The flows: the interactive rebase, editing a message, melding and dropping commits.
 
-use flux_git::GitError;
 use gpui::{Context, Window};
 
 use crate::base::dialog::Dialog;
 use crate::git;
-use crate::git::ui::rebase::{
-    MeldPlan, MessageDialog, RebaseDialog, Rewrite, busy, drop_plan, load_plan, meld_plan,
-    notify_error, rewrite, short,
-};
+use crate::git::model::rebase::{Rewrite, drop_plan, meld_plan, short};
+use crate::git::services::rebase::{load_plan, read_drop_plan, read_meld};
+use crate::git::ui::rebase::{MessageDialog, RebaseDialog, busy, notify_error, rewrite};
 use crate::i18n::{tr, trf, trn};
 use crate::workspace::Workspace;
 
@@ -109,35 +107,6 @@ pub(in crate::git::ui::rebase) fn edit_message(
         .ok();
     })
     .detach();
-}
-
-fn read_meld(repo: &flux_git::Repo, target: &str, oids: &[String]) -> Result<MeldPlan, GitError> {
-    // The oldest of `oids` is the last one; the target may be older still.
-    let oldest = oids.last().map(String::as_str).unwrap_or(target);
-    let mut from = oldest.to_string();
-    let mut plan = flux_git::rebase::rebase_plan(repo, oldest)?;
-    if !plan.iter().any(|entry| entry.oid == target) {
-        from = target.to_string();
-        plan = flux_git::rebase::rebase_plan(repo, target)?;
-    }
-    let onto = flux_git::branch::resolve(repo, &format!("{from}^"))?;
-    // The target's message first, then the others oldest first.
-    let mut messages = Vec::new();
-    for entry in &plan {
-        if entry.oid == target || oids.contains(&entry.oid) {
-            let message = flux_git::log::commit_details(repo, &entry.oid)?.message;
-            if entry.oid == target {
-                messages.insert(0, message);
-            } else {
-                messages.push(message);
-            }
-        }
-    }
-    Ok(MeldPlan {
-        plan,
-        onto,
-        messages,
-    })
 }
 
 pub(in crate::git::ui::rebase) fn meld(
@@ -248,11 +217,7 @@ pub(in crate::git::ui::rebase) fn drop_commits(
     }
     let read = workspace.git().update(cx, |git, cx| {
         let oldest = oids.last().cloned().unwrap_or_default();
-        git.read(repo, cx, move |repo| {
-            let plan = flux_git::rebase::rebase_plan(repo, &oldest)?;
-            let onto = flux_git::branch::resolve(repo, &format!("{oldest}^"))?;
-            Ok((plan, onto))
-        })
+        git.read(repo, cx, move |repo| read_drop_plan(repo, &oldest))
     });
     cx.spawn_in(window, async move |this, cx| {
         let read = read.await;

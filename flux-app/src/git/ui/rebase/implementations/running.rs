@@ -1,54 +1,17 @@
 //! Reading the plan and running the rewrite, and its report.
 
-use flux_git::{GitError, Outcome, RebaseAction, RepoState};
+use flux_git::{GitError, Outcome, RepoState};
 use gpui::{App, Context, Window};
 
 use crate::base::dialog::Dialog;
 use crate::base::notifications::Notification;
 use crate::git;
-use crate::git::ui::rebase::{Ended, Loaded, Rewrite, Row, short};
+use crate::git::model::rebase::{Ended, Rewrite, short};
+use crate::git::services::rebase::ended;
 use crate::i18n::{tr, trf, trn};
 use crate::workspace::Workspace;
 
 // --- Reading and running ---
-
-/// Reads the plan from `oid` up to HEAD with every commit's message, author and date.
-pub(in crate::git::ui::rebase) fn load_plan(
-    repo: &flux_git::Repo,
-    oid: &str,
-) -> Result<Loaded, GitError> {
-    let plan = flux_git::rebase::rebase_plan(repo, oid)?;
-    let onto = flux_git::branch::resolve(repo, &format!("{oid}^"))?;
-    let mut rows = Vec::with_capacity(plan.len());
-    for entry in plan.into_iter().rev() {
-        let details = flux_git::log::commit_details(repo, &entry.oid)?;
-        rows.push(Row {
-            oid: entry.oid,
-            summary: entry.summary,
-            action: RebaseAction::Pick,
-            message: None,
-            edited: false,
-            full: details.message,
-            author: details.commit.author,
-            time: details.commit.author_time,
-        });
-    }
-    Ok(Loaded { rows, onto })
-}
-
-pub(in crate::git::ui::rebase) fn ended(repo: &flux_git::Repo, outcome: Outcome) -> Ended {
-    let conflicts = repo
-        .git()
-        .read_only()
-        .args(["diff", "--name-only", "--diff-filter=U"])
-        .output_string()
-        .is_ok_and(|files| !files.trim().is_empty());
-    Ended {
-        outcome,
-        operation: flux_git::operation(repo),
-        conflicts,
-    }
-}
 
 /// Refuses while the repository is in the middle of an operation.
 pub(in crate::git::ui::rebase) fn busy(

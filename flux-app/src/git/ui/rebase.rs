@@ -13,19 +13,11 @@
 //! that stops — on conflicts (the Conflicts dialog, as after a merge) or at an `edit` (a
 //! notification with Continue Rebase) — goes on through the operation flows of part 6.2.
 
-/// The enums, one per file.
-mod enums {
-    pub(super) mod rewrite;
-}
 /// The structs, one per file.
 mod structs {
     pub(super) mod dragged_row;
-    pub(super) mod ended;
-    pub(super) mod loaded;
-    pub(super) mod meld_plan;
     pub(super) mod message_dialog;
     pub(super) mod rebase_dialog;
-    pub(super) mod row;
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
@@ -35,7 +27,6 @@ mod implementations {
     pub(super) mod message_dialog;
     pub(super) mod rebase_dialog;
     pub(super) mod rebase_keys;
-    pub(super) mod rebase_plan;
     pub(super) mod running;
 }
 
@@ -61,17 +52,8 @@ pub use implementations::rebase_keys::workspace_actions;
 pub use structs::message_dialog::MessageDialog;
 pub use structs::rebase_dialog::RebaseDialog;
 
-use enums::rewrite::Rewrite;
 use implementations::dialog_elements::action_badge;
 use implementations::flows::{drop_commits, edit_message, meld, open_interactive};
 use implementations::message_dialog::OnMessage;
-use implementations::rebase_plan::{
-    drop_plan, meld_plan, melds, move_row_to, move_rows, plan_of, problem, run_of, set_action,
-    short,
-};
-use implementations::running::{busy, load_plan, notify_error, rewrite};
+use implementations::running::{busy, notify_error, rewrite};
 use structs::dragged_row::DraggedRow;
-use structs::ended::Ended;
-use structs::loaded::Loaded;
-use structs::meld_plan::MeldPlan;
-use structs::row::Row;

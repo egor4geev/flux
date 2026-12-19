@@ -10,12 +10,14 @@ use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM};
 use crate::base::theme::{self, Theme};
 use crate::editor::rename::difference;
 use crate::editor::{Editor, EditorEvent};
+use crate::git::model::rebase::{
+    Loaded, Rewrite, melds, move_row_to, move_rows, plan_of, problem, run_of, set_action, short,
+};
 use crate::git::push_dialog::{age, now_seconds};
 use crate::git::ui::rebase::{
-    Dismiss, DraggedRow, Drop, Edit, ExtendNext, ExtendPrevious, Fixup, FocusMessage, Loaded,
-    MoveDown, MoveUp, Pick, RebaseDialog, Reword, Rewrite, SelectNext, SelectPrevious, Squash,
-    Start, action_badge, melds, move_row_to, move_rows, plan_of, problem, rewrite, run_of,
-    set_action, short,
+    Dismiss, DraggedRow, Drop, Edit, ExtendNext, ExtendPrevious, Fixup, FocusMessage, MoveDown,
+    MoveUp, Pick, RebaseDialog, Reword, SelectNext, SelectPrevious, Squash, Start, action_badge,
+    rewrite,
 };
 use crate::i18n::{tr, trf, trn};
 use crate::workspace::Workspace;

@@ -11,7 +11,7 @@ pub(crate) mod actions;
 pub(crate) mod api;
 /// State and decisions: the repositories' store, the log's graph, the logic of the log and its commit operations, of
 /// the commit pane, of the commit window's tree of changes, of the stashes' rows, of the branch flows, of the branches
-/// popup's rows and of the push dialog.
+/// popup's rows, of the push dialog and of the rebase plan.
 mod model {
     pub(crate) mod branches {
         pub(crate) mod dialogs;
@@ -27,6 +27,7 @@ mod model {
         pub(crate) mod view;
     }
     pub(crate) mod push;
+    pub(crate) mod rebase;
     pub(crate) mod stash;
     pub(crate) mod store;
 }
@@ -58,7 +59,7 @@ mod ui {
 /// Outside the window: the bodies of the store's background jobs, the branch read from `.git/HEAD`, the
 /// favorites file, the log's reading, the commit operations' jobs, the commit pane's reading, the commit window's
 /// files put back and its agent's message, the conflicted files after an unstash, what a push would send, restoring a
-/// deleted remote branch.
+/// deleted remote branch, the rebase flows' reading and how a rewrite ended.
 mod services {
     pub(crate) mod branches {
         pub(crate) mod dialogs;
@@ -72,6 +73,7 @@ mod services {
         pub(crate) mod view;
     }
     pub(crate) mod push;
+    pub(crate) mod rebase;
     pub(crate) mod repo_jobs;
     pub(crate) mod stash;
 }

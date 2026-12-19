@@ -1,7 +1,7 @@
 use gpui::{Entity, FocusHandle, ScrollHandle, Subscription, WeakEntity};
 
 use crate::editor::Editor;
-use crate::git::ui::rebase::Row;
+use crate::git::model::rebase::Row;
 use crate::workspace::Workspace;
 
 pub struct RebaseDialog {

@@ -4,12 +4,12 @@ use std::collections::HashMap;
 
 use flux_git::{RebaseAction, RebaseEntry};
 
-use crate::git::ui::rebase::Row;
+use crate::git::model::rebase::Row;
 
 // --- The plan: rows of the dialog (newest first) ---
 
 /// The plan for the crate: oldest first.
-pub(in crate::git::ui::rebase) fn plan_of(rows: &[Row]) -> Vec<RebaseEntry> {
+pub(in crate::git) fn plan_of(rows: &[Row]) -> Vec<RebaseEntry> {
     rows.iter()
         .rev()
         .map(|row| RebaseEntry {
@@ -24,12 +24,12 @@ pub(in crate::git::ui::rebase) fn plan_of(rows: &[Row]) -> Vec<RebaseEntry> {
         .collect()
 }
 
-pub(in crate::git::ui::rebase) fn melds(action: RebaseAction) -> bool {
+pub(in crate::git) fn melds(action: RebaseAction) -> bool {
     matches!(action, RebaseAction::Squash | RebaseAction::Fixup)
 }
 
 /// Why the plan can't run, if it can't.
-pub(in crate::git::ui::rebase) fn problem(rows: &[Row]) -> Option<&'static str> {
+pub(in crate::git) fn problem(rows: &[Row]) -> Option<&'static str> {
     // The oldest commit that stays can't meld into anything.
     let oldest = rows
         .iter()
@@ -53,10 +53,7 @@ pub(in crate::git::ui::rebase) fn problem(rows: &[Row]) -> Option<&'static str> 
 /// The run a melding row belongs to (indices in the list): the commit it melds into (the nearest
 /// older one that isn't dropped or melded) and the rows above it up to the newest melding one.
 /// `None` — the row doesn't meld, or there is nothing to meld into.
-pub(in crate::git::ui::rebase) fn run_of(
-    rows: &[Row],
-    index: usize,
-) -> Option<(usize, Vec<usize>)> {
+pub(in crate::git) fn run_of(rows: &[Row], index: usize) -> Option<(usize, Vec<usize>)> {
     if !melds(rows.get(index)?.action) {
         return None;
     }
@@ -150,11 +147,7 @@ fn settle_messages(rows: &mut [Row]) {
 }
 
 /// Sets the action of the selected rows. A reword starts with the commit's message.
-pub(in crate::git::ui::rebase) fn set_action(
-    rows: &mut [Row],
-    selected: &[usize],
-    action: RebaseAction,
-) {
+pub(in crate::git) fn set_action(rows: &mut [Row], selected: &[usize], action: RebaseAction) {
     for &at in selected {
         let Some(row) = rows.get_mut(at) else {
             continue;
@@ -171,7 +164,7 @@ pub(in crate::git::ui::rebase) fn set_action(
 
 /// Moves the selected rows one step up (`up`) or down, keeping their order; returns the new
 /// selection, or `None` when they are at the edge.
-pub(in crate::git::ui::rebase) fn move_rows(
+pub(in crate::git) fn move_rows(
     rows: &mut [Row],
     selected: &[usize],
     up: bool,
@@ -203,11 +196,7 @@ pub(in crate::git::ui::rebase) fn move_rows(
 
 /// Moves a row to a place in the list (an index between rows, as before the move); returns its
 /// new index.
-pub(in crate::git::ui::rebase) fn move_row_to(
-    rows: &mut Vec<Row>,
-    from: usize,
-    to: usize,
-) -> usize {
+pub(in crate::git) fn move_row_to(rows: &mut Vec<Row>, from: usize, to: usize) -> usize {
     let row = rows.remove(from);
     let to = if to > from { to - 1 } else { to }.min(rows.len());
     rows.insert(to, row);
@@ -217,7 +206,7 @@ pub(in crate::git::ui::rebase) fn move_row_to(
 
 /// The plan of Fixup… / Squash Into…: `oids` move right after `target` (oldest first, as they
 /// were) and meld into it; a squash gets `message`. `plan` is oldest first.
-pub(in crate::git::ui::rebase) fn meld_plan(
+pub(in crate::git) fn meld_plan(
     plan: &[RebaseEntry],
     target: &str,
     oids: &[String],
@@ -256,10 +245,7 @@ pub(in crate::git::ui::rebase) fn meld_plan(
 }
 
 /// The plan of Drop Commits: `oids` dropped, the rest picked.
-pub(in crate::git::ui::rebase) fn drop_plan(
-    plan: &[RebaseEntry],
-    oids: &[String],
-) -> Vec<RebaseEntry> {
+pub(in crate::git) fn drop_plan(plan: &[RebaseEntry], oids: &[String]) -> Vec<RebaseEntry> {
     plan.iter()
         .cloned()
         .map(|mut entry| {
@@ -271,7 +257,7 @@ pub(in crate::git::ui::rebase) fn drop_plan(
         .collect()
 }
 
-pub(in crate::git::ui::rebase) fn short(oid: &str) -> &str {
+pub(in crate::git) fn short(oid: &str) -> &str {
     &oid[..oid.len().min(8)]
 }
 
