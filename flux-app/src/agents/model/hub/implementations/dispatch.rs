@@ -1,15 +1,12 @@
 use std::sync::mpsc::Sender;
 
 use flux_agent::AgentIcon;
-use flux_plugin::claude_remote::{
-    AgentInfo, AgentsCall, AgentsReply, AwakeMode, RemoteCall, RemoteEvent, RemoteReply,
-};
+use flux_plugin::claude_remote::{AgentInfo, AwakeMode, RemoteCall, RemoteReply};
 use gpui::{App, AppContext, Context, Entity};
 
-use crate::agents::services::hub::{ClaudeHub, GlobalHub, post_to};
+use crate::agents::model::hub::{ClaudeHub, GlobalHub};
 use crate::agents::{ClaudeStore, CliState};
 use crate::plugins::{PluginStore, PluginStoreEvent};
-use crate::workspace::Workspace;
 
 /// Starts the hub: it follows the windows' Claude stores, the country check, the power and the
 /// screen lock.
@@ -42,7 +39,7 @@ pub(crate) fn init(cx: &mut App) {
     crate::app::power::init(cx);
 }
 
-pub(in crate::agents::services::hub) fn global(cx: &App) -> Option<Entity<ClaudeHub>> {
+pub(in crate::agents::model::hub) fn global(cx: &App) -> Option<Entity<ClaudeHub>> {
     cx.try_global::<GlobalHub>().map(|global| global.0.clone())
 }
 
@@ -60,42 +57,8 @@ pub(crate) fn handle(plugin: &str, call: RemoteCall, reply: Sender<RemoteReply>,
     }
 }
 
-/// Carries out a plugin's `agents` call (API 0.7; no special permission) and replies.
-pub(crate) fn handle_agents(call: AgentsCall, reply: Sender<AgentsReply>, cx: &mut App) {
-    #[cfg(feature = "scenario")]
-    if crate::agents::hub_fake::enabled() {
-        return crate::agents::hub_fake::handle_agents(call, reply);
-    }
-    let answer = match call {
-        AgentsCall::Default => {
-            let default = agents_list(cx).into_iter().find(|agent| agent.is_default);
-            AgentsReply::Default(default)
-        }
-        AgentsCall::List => AgentsReply::List(agents_list(cx)),
-        AgentsCall::OpenSettings => {
-            let target = cx
-                .active_window()
-                .into_iter()
-                .chain(cx.windows())
-                .find_map(|window| window.downcast::<Workspace>());
-            if let Some(window) = target {
-                let _ = window.update(cx, |workspace, window, cx| {
-                    crate::frame::settings_view::open(
-                        workspace,
-                        crate::frame::settings_view::Section::Claude,
-                        window,
-                        cx,
-                    );
-                });
-            }
-            AgentsReply::Done
-        }
-    };
-    let _ = reply.send(answer);
-}
-
 /// Current snapshot of every registered coding agent for `agents` API 0.7.
-pub(crate) fn agents_list(cx: &App) -> Vec<AgentInfo> {
+pub(in crate::agents) fn agents_list(cx: &App) -> Vec<AgentInfo> {
     let stores: Vec<Entity<ClaudeStore>> = global(cx)
         .map(|hub| hub.read(cx).live_stores())
         .unwrap_or_default();
@@ -104,7 +67,7 @@ pub(crate) fn agents_list(cx: &App) -> Vec<AgentInfo> {
 
 /// Tells the plugins' host which agent is the default one before limits or a country check go
 /// out: plugins built for 0.6 hear only its, as Claude's.
-pub(in crate::agents::services::hub) fn tell_default_agent(cx: &App) {
+pub(in crate::agents::model::hub) fn tell_default_agent(cx: &App) {
     let default = crate::base::agent_registry::default_enabled_factory(cx);
     flux_plugin::claude_remote::set_default_agent(
         default
@@ -113,7 +76,7 @@ pub(in crate::agents::services::hub) fn tell_default_agent(cx: &App) {
     );
 }
 
-pub(in crate::agents::services::hub) fn agents_list_from_stores(
+pub(in crate::agents::model::hub) fn agents_list_from_stores(
     stores: &[Entity<ClaudeStore>],
     cx: &App,
 ) -> Vec<AgentInfo> {
@@ -155,7 +118,7 @@ fn agent_icon_str(icon: &AgentIcon) -> &str {
     }
 }
 
-pub(in crate::agents::services::hub) fn agent_display_name(agent_id: &str, cx: &App) -> String {
+pub(in crate::agents::model::hub) fn agent_display_name(agent_id: &str, cx: &App) -> String {
     crate::base::agent_registry::descriptor(agent_id, cx)
         .map(|d| d.name)
         .unwrap_or_else(|| {
@@ -165,9 +128,4 @@ pub(in crate::agents::services::hub) fn agent_display_name(agent_id: &str, cx: &
                 agent_id.to_string()
             }
         })
-}
-
-/// The user chose a plugin's action at a session in the pult: only that plugin hears it.
-pub(crate) fn run_action(plugin: &str, session: String, action: String) {
-    post_to(plugin, RemoteEvent::Action { session, action });
 }

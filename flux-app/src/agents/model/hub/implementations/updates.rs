@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use flux_agent::{EntryId, EntryKind, Session, ToolCall, ToolEntry, ToolState};
 use flux_plugin::claude_remote::{RemoteEvent, RemoteImage, RemoteSteps};
 
-pub(in crate::agents::services::hub) fn text_event(
+pub(in crate::agents::model::hub) fn text_event(
     session: &str,
     message: u64,
     text: &str,
@@ -17,10 +17,7 @@ pub(in crate::agents::services::hub) fn text_event(
     }
 }
 
-pub(in crate::agents::services::hub) fn steps_event(
-    session: &str,
-    steps: RemoteSteps,
-) -> RemoteEvent {
+pub(in crate::agents::model::hub) fn steps_event(session: &str, steps: RemoteSteps) -> RemoteEvent {
     RemoteEvent::Steps {
         session: session.to_string(),
         steps,
@@ -28,7 +25,7 @@ pub(in crate::agents::services::hub) fn steps_event(
 }
 
 /// Historical generations are marked by id without copying their image bytes.
-pub(in crate::agents::services::hub) fn completed_generations(
+pub(in crate::agents::model::hub) fn completed_generations(
     model: &Session,
 ) -> impl Iterator<Item = (EntryId, &ToolEntry)> {
     model.entries.iter().filter_map(|entry| {
@@ -43,7 +40,7 @@ pub(in crate::agents::services::hub) fn completed_generations(
 /// Collects newly completed generated images from non-private, non-flow sessions for Plugin API
 /// 0.11 (`agent-images`). User attachments, non-generation tool media (such as `fluxgram_view_media`),
 /// failed steps, already-posted entries, and private sessions are excluded (ADR-046).
-pub(in crate::agents::services::hub) fn collect_generated_images(
+pub(in crate::agents::model::hub) fn collect_generated_images(
     model: &Session,
     already_posted: &HashSet<EntryId>,
     allow_images: bool,

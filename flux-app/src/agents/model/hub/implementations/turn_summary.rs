@@ -1,10 +1,10 @@
 use flux_agent::{EntryId, EntryKind, Notice, Session, Status};
 use flux_plugin::claude_remote::{TurnFile, TurnSummary};
 
-use crate::agents::services::hub::{relative, remote_context};
+use crate::agents::model::hub::{relative, remote_context};
 
 /// The last turn's end (a `TurnEnd` entry), or the `turn`th one (from 1).
-pub(in crate::agents::services::hub) fn turn_end(
+pub(in crate::agents::model::hub) fn turn_end(
     model: &Session,
     turn: Option<u32>,
 ) -> Result<EntryId, String> {
@@ -25,7 +25,10 @@ pub(in crate::agents::services::hub) fn turn_end(
 }
 
 /// What the turn that just ended did.
-pub(crate) fn turn_summary(model: &Session, is_error: bool) -> Option<TurnSummary> {
+pub(in crate::agents::model::hub) fn turn_summary(
+    model: &Session,
+    is_error: bool,
+) -> Option<TurnSummary> {
     let entries = &model.entries;
     let end = entries
         .iter()
@@ -70,7 +73,7 @@ pub(crate) fn turn_summary(model: &Session, is_error: bool) -> Option<TurnSummar
 }
 
 /// Why the process stopped, when it failed: its last lines, as the chat's error card shows them.
-pub(in crate::agents::services::hub) fn exit_error(
+pub(in crate::agents::model::hub) fn exit_error(
     model: &Session,
     agent_name: &str,
 ) -> Option<String> {
@@ -96,9 +99,7 @@ pub(in crate::agents::services::hub) fn exit_error(
 }
 
 /// Claude's newest message: its entry, text, and whether it is still being written.
-pub(in crate::agents::services::hub) fn last_text(
-    model: &Session,
-) -> Option<(EntryId, &str, bool)> {
+pub(in crate::agents::model::hub) fn last_text(model: &Session) -> Option<(EntryId, &str, bool)> {
     model
         .entries
         .iter()
@@ -109,7 +110,7 @@ pub(in crate::agents::services::hub) fn last_text(
         })
 }
 
-pub(in crate::agents::services::hub) fn text_of(model: &Session, message: EntryId) -> Option<&str> {
+pub(in crate::agents::model::hub) fn text_of(model: &Session, message: EntryId) -> Option<&str> {
     model.entries.iter().find_map(|entry| match &entry.kind {
         EntryKind::Text { text, .. } if entry.id == message => Some(text.as_str()),
         _ => None,

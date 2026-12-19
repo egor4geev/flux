@@ -1,95 +1,211 @@
-//! The hub of Claude for remote work (API 0.6, the bot's part 1): every Claude session of every
-//! window — and the unloaded ones of the pults — under the CLI's session id, for the plugins with
-//! the `claude-remote` permission ([`flux_plugin::claude_remote`]). It carries out their calls
-//! ([`handle`]) with the sessions' own methods, the ones the chat and the pult use, and tells the
-//! plugins that watch what happens in the sessions ([`remote::broadcast`](flux_plugin::claude_remote::broadcast)).
-//!
-//! The hub is one for the app (a global entity). It follows every window's [`ClaudeStore`](crate::agents::ClaudeStore) (made
-//! and gone with its window) and every session in it. What a plugin sees of a session
-//! ([`RemoteSession`](flux_plugin::claude_remote::RemoteSession)) is posted again only when it changed — compared with what was posted last,
-//! at the session's and the store's events, never per frame. Claude's text and the groups of its
-//! steps go out as they grow, at most [`TEXT_PACE`](crate::agents::services::hub::implementations::claude_hub::TEXT_PACE) apart per session; requests, answers, turn ends
-//! and failures at once. Nothing polls: with nothing happening the hub does nothing.
-//!
-//! Requests read as the chat's cards (their titles, «allow …» rows, the edit's diff) and answers go
-//! the cards' way ([`crate::agents::cards`]); a turn's rollback is the chat's without its dialog
-//! ([`crate::agents::turns`]): the plugin asks its user first. A session a plugin starts or resumes
-//! gets its chat tab out of sight, in its project's window — opened in the background when no window
-//! has the project. The computer's power, sleep and screen lock are [`crate::app::power`]'s.
+//! Remote event delivery, limits probes, transcripts, project paths, images and turn diffs.
 
-/// Enums, one per file.
-mod enums {
-    pub(super) mod found;
-}
-/// Structs, one per file.
-mod structs {
-    pub(super) mod claude_hub;
-    pub(super) mod followed_store;
-    pub(super) mod global_hub;
-    pub(super) mod posted_text;
-    pub(super) mod watched;
-}
-/// Methods, trait implementations and free functions.
-mod implementations {
-    pub(super) mod availability;
-    pub(super) mod claude_hub;
-    pub(super) mod dispatch;
-    pub(super) mod events;
-    mod global_hub;
-    pub(super) mod new_session;
-    pub(super) mod requests;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, mpsc::Receiver};
+use std::time::{Duration, Instant};
+
+use flux_agent::{AgentFactory, AgentSettings, EntryId, ImageAttachment, RateLimits, Session};
+use flux_plugin::claude_remote::{
+    self as remote, Limits, NewSession, RemoteEvent, RemoteProject, TranscriptItem,
+};
+
+use crate::agents::model::hub::{relative, transcript_items};
+
+/// Posts an event to the plugins that watch (the power's too, [`crate::app::power`]).
+pub(crate) fn post(event: RemoteEvent) {
     #[cfg(feature = "scenario")]
-    pub(super) mod scenarios;
-    pub(super) mod session_details;
-    pub(super) mod steps;
-    pub(super) mod turn_summary;
-    pub(super) mod updates;
-    mod watched;
+    log_event(None, &event);
+    remote::broadcast(event);
 }
 
-use enums::found::Found;
-use implementations::availability::projects;
-use implementations::availability::region_state;
-use implementations::availability::region_state_for;
-pub(crate) use implementations::availability::remote_limits;
-use implementations::dispatch::agent_display_name;
-use implementations::dispatch::agents_list_from_stores;
-use implementations::dispatch::global;
-use implementations::dispatch::tell_default_agent;
-pub(crate) use implementations::dispatch::*;
-pub(crate) use implementations::events::post;
-use implementations::events::post_to;
-pub(crate) use implementations::events::refresh_limits_if_stale;
-use implementations::new_session::start_new;
-pub(crate) use implementations::requests::flux_answer;
-pub(crate) use implementations::requests::remote_request;
+fn post_to(plugin: &str, event: RemoteEvent) {
+    #[cfg(feature = "scenario")]
+    log_event(Some(plugin), &event);
+    remote::send_to(plugin, event);
+}
+
+/// The user chose a plugin's action at a session in the pult: only that plugin hears it.
+pub(crate) fn run_action(plugin: &str, session: String, action: String) {
+    post_to(plugin, RemoteEvent::Action { session, action });
+}
+
+/// Waits for the parallel limits probes on a background thread with one shared deadline.
+pub(in crate::agents) fn collect_limits(
+    receivers: Vec<(String, Receiver<Result<Limits, String>>)>,
+    wait: Duration,
+) -> (Vec<Limits>, Vec<String>) {
+    let mut collected = Vec::new();
+    let mut errors = Vec::new();
+    // One deadline for all: the probes run side by side.
+    let deadline = Instant::now() + wait;
+    for (id, rx) in receivers {
+        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(Ok(limits)) => collected.push(limits),
+            Ok(Err(err)) => errors.push(format!("{id}: {err}")),
+            Err(_) => {}
+        }
+    }
+    (collected, errors)
+}
+
+/// Fetches one agent's limits on a background thread.
+pub(in crate::agents) fn probe_limits(
+    factory: Arc<dyn AgentFactory>,
+    agent_settings: AgentSettings,
+    name_bg: String,
+) -> Result<RateLimits, String> {
+    match factory.fetch_limits(&agent_settings) {
+        Ok(Some(limits)) => Ok(limits),
+        Ok(None) => Err(format!("{name_bg} doesn't know the limits yet")),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+/// Reads a saved session and selects its last messages on a background thread.
+pub(in crate::agents) fn read_transcript(
+    factory: Arc<dyn AgentFactory>,
+    agent_settings: AgentSettings,
+    cwd: PathBuf,
+    saved_id: String,
+    count: usize,
+) -> Result<Vec<TranscriptItem>, String> {
+    factory
+        .load_session(&agent_settings, &cwd, &saved_id)
+        .map(|model| transcript_items(&model.entries, count))
+        .map_err(|err| err.to_string())
+}
+
+/// Adds recent projects to the open ones on the hub's thread.
+pub(in crate::agents) fn projects_with_recent(open: Vec<PathBuf>) -> Vec<RemoteProject> {
+    let project = |path: &Path, open: bool| RemoteProject {
+        path: path.to_string_lossy().into_owned(),
+        name: path
+            .file_name()
+            .map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy())
+            .into_owned(),
+        open,
+    };
+    let canonical =
+        |path: &Path| flux_platform::path_style::canonicalize(path).unwrap_or(path.to_path_buf());
+    let mut list: Vec<RemoteProject> = open.iter().map(|path| project(path, true)).collect();
+    let mut known: Vec<PathBuf> = open.iter().map(|path| canonical(path)).collect();
+    for path in crate::project::recent::load() {
+        let path = canonical(&path);
+        if !known
+            .iter()
+            .any(|known| flux_platform::same_path(known, &path))
+        {
+            list.push(project(&path, false));
+            known.push(path);
+        }
+    }
+    list
+}
+
+/// Resolves and checks the requested project directory on the hub's thread.
+pub(in crate::agents) fn project_root(new: &NewSession) -> Option<PathBuf> {
+    // As the windows name their projects (`/tmp` is `/private/tmp` on macOS).
+    let root = flux_platform::path_style::canonicalize(Path::new(&new.project))
+        .unwrap_or_else(|_| PathBuf::from(&new.project));
+    root.is_dir().then_some(root)
+}
+
+/// Builds the turn diff on the hub's thread, reading missing file contents from disk.
+pub(in crate::agents) fn turn_diff(model: &Session, end: EntryId) -> String {
+    let cwd = &model.info.cwd;
+    let mut diff = String::new();
+    for file in model.turn_restores(end) {
+        let after = file
+            .after
+            .clone()
+            .or_else(|| std::fs::read_to_string(&file.path).ok())
+            .unwrap_or_default();
+        diff.push_str(&crate::git::commit_panel::unified_diff(
+            &relative(&file.path, cwd),
+            file.before.as_deref().unwrap_or(""),
+            &after,
+        ));
+    }
+    diff
+}
+
+/// Reads the plugin's images in order on the hub's thread.
+pub(in crate::agents) fn read_images(images: &[String]) -> Result<Vec<ImageAttachment>, String> {
+    images
+        .iter()
+        .map(|path| read_image(Path::new(path)))
+        .collect::<Result<Vec<_>, _>>()
+}
+
+/// A picture larger than this isn't sent (as the chat's field: the CLI scales the rest).
+const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
+
+/// A picture a plugin sends: the formats the chat's field takes.
+fn read_image(path: &Path) -> Result<ImageAttachment, String> {
+    let extension = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    let media_type = match extension.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        _ => return Err("Only PNG, JPEG, GIF and WebP pictures can be sent".into()),
+    };
+    let data = std::fs::read(path).map_err(|err| format!("{}: {err}", path.display()))?;
+    if data.len() > MAX_IMAGE_BYTES {
+        return Err("The picture is larger than 10 MB".into());
+    }
+    Ok(ImageAttachment {
+        media_type: media_type.to_string(),
+        data: data.into(),
+    })
+}
+
+// --- Scenarios ---
+
+/// `FLUX_HUB_LOG=<file>`: every event the hub posts, a line each after the milliseconds since the
+/// app started (scenarios check the flows and the pace).
 #[cfg(feature = "scenario")]
-use implementations::scenarios::log_event;
-#[cfg(feature = "scenario")]
-pub(crate) use implementations::scenarios::scenario_call;
-use implementations::session_details::last_message_at;
-use implementations::session_details::mode_role;
-use implementations::session_details::no_session;
-use implementations::session_details::relative;
-use implementations::session_details::remote_context;
-use implementations::session_details::remote_mode;
-use implementations::session_details::seconds;
-use implementations::session_details::session_model_name;
-use implementations::session_details::unloaded_session;
-use implementations::steps::group_steps;
-use implementations::steps::read_image;
-use implementations::steps::transcript_items;
-use implementations::turn_summary::exit_error;
-use implementations::turn_summary::last_text;
-use implementations::turn_summary::text_of;
-use implementations::turn_summary::turn_end;
-pub(crate) use implementations::turn_summary::turn_summary;
-use implementations::updates::collect_generated_images;
-use implementations::updates::completed_generations;
-use implementations::updates::steps_event;
-use implementations::updates::text_event;
-pub(crate) use structs::claude_hub::ClaudeHub;
-use structs::followed_store::FollowedStore;
-use structs::global_hub::GlobalHub;
-use structs::posted_text::PostedText;
-use structs::watched::Watched;
+fn log_event(plugin: Option<&str>, event: &RemoteEvent) {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    let Some(path) = std::env::var_os("FLUX_HUB_LOG") else {
+        return;
+    };
+    let ms = START.get_or_init(Instant::now).elapsed().as_millis();
+    let summary = match event {
+        RemoteEvent::Images { session, images } => {
+            let items: Vec<String> = images
+                .iter()
+                .map(|img| {
+                    format!(
+                        "{}({}B, {:?})",
+                        img.media_type,
+                        img.data.len(),
+                        img.filename.as_deref().unwrap_or("")
+                    )
+                })
+                .collect();
+            format!(
+                "Images {{ session: {session:?}, count: {}, items: [{}] }}",
+                images.len(),
+                items.join(", ")
+            )
+        }
+        other => format!("{other:?}"),
+    };
+    let line = match plugin {
+        Some(plugin) => format!("{ms}\tTO {plugin} {summary}\n"),
+        None => format!("{ms}\t{summary}\n"),
+    };
+    use std::io::Write;
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = file.write_all(line.as_bytes());
+    }
+}

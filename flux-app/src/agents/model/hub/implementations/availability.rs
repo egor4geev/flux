@@ -4,11 +4,15 @@ use flux_agent::{LimitStatus, RateLimits};
 use flux_plugin::claude_remote::{Limits, RegionState, RemoteProject, UsageGroup};
 use gpui::App;
 
-use crate::agents::services::hub::seconds;
+use crate::agents::model::hub::seconds;
 use crate::base::region_guard::{self, Verdict};
 use crate::workspace::Workspace;
 
-pub(crate) fn remote_limits(agent: &str, agent_name: &str, limits: &RateLimits) -> Limits {
+pub(in crate::agents::model::hub) fn remote_limits(
+    agent: &str,
+    agent_name: &str,
+    limits: &RateLimits,
+) -> Limits {
     let window = |window: &Option<flux_agent::LimitWindow>| {
         window.map(|window| {
             (
@@ -35,7 +39,7 @@ pub(crate) fn remote_limits(agent: &str, agent_name: &str, limits: &RateLimits) 
     }
 }
 
-pub(in crate::agents::services::hub) fn region_state(cx: &App) -> RegionState {
+pub(in crate::agents::model::hub) fn region_state(cx: &App) -> RegionState {
     let name = crate::base::agent_registry::default_factory(cx)
         .descriptor()
         .name
@@ -43,7 +47,7 @@ pub(in crate::agents::services::hub) fn region_state(cx: &App) -> RegionState {
     verdict_to_region(region_guard::verdict(cx), &name)
 }
 
-pub(in crate::agents::services::hub) fn region_state_for(agent_id: &str, cx: &App) -> RegionState {
+pub(in crate::agents::model::hub) fn region_state_for(agent_id: &str, cx: &App) -> RegionState {
     let name = crate::base::agent_registry::descriptor(agent_id, cx)
         .map(|d| d.name)
         .unwrap_or_else(|| agent_id.to_string());
@@ -62,7 +66,7 @@ fn verdict_to_region(verdict: Verdict, agent_name: &str) -> RegionState {
 }
 
 /// The projects open in windows, then the recent ones.
-pub(in crate::agents::services::hub) fn projects(cx: &App) -> Vec<RemoteProject> {
+pub(in crate::agents::model::hub) fn projects(cx: &App) -> Vec<RemoteProject> {
     let open: Vec<PathBuf> = cx
         .windows()
         .into_iter()
@@ -74,29 +78,7 @@ pub(in crate::agents::services::hub) fn projects(cx: &App) -> Vec<RemoteProject>
                 .and_then(|workspace| workspace.root().map(Path::to_path_buf))
         })
         .collect();
-    let project = |path: &Path, open: bool| RemoteProject {
-        path: path.to_string_lossy().into_owned(),
-        name: path
-            .file_name()
-            .map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy())
-            .into_owned(),
-        open,
-    };
-    let canonical =
-        |path: &Path| flux_platform::path_style::canonicalize(path).unwrap_or(path.to_path_buf());
-    let mut list: Vec<RemoteProject> = open.iter().map(|path| project(path, true)).collect();
-    let mut known: Vec<PathBuf> = open.iter().map(|path| canonical(path)).collect();
-    for path in crate::project::recent::load() {
-        let path = canonical(&path);
-        if !known
-            .iter()
-            .any(|known| flux_platform::same_path(known, &path))
-        {
-            list.push(project(&path, false));
-            known.push(path);
-        }
-    }
-    list
+    crate::agents::services::hub::projects_with_recent(open)
 }
 
 #[cfg(test)]

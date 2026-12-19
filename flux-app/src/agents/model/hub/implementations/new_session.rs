@@ -1,5 +1,4 @@
 use std::cell::RefCell;
-use std::path::Path;
 use std::rc::Rc;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
@@ -10,22 +9,18 @@ use futures::channel::oneshot;
 use gpui::{App, Entity};
 
 use crate::agents::ClaudeStore;
-use crate::agents::services::hub::{agent_display_name, mode_role, read_image};
+use crate::agents::model::hub::{agent_display_name, mode_role};
+use crate::agents::services::hub::read_images;
 use crate::agents::session::{Attachment, SessionDraft, SessionEvent};
 
 /// Starts a plugin's new session in the store's window, its chat out of sight, and replies its id.
-pub(in crate::agents::services::hub) fn start_new(
+pub(in crate::agents::model::hub) fn start_new(
     store: &Entity<ClaudeStore>,
     new: NewSession,
     reply: Sender<RemoteReply>,
     cx: &mut App,
 ) {
-    let images = match new
-        .images
-        .iter()
-        .map(|path| read_image(Path::new(path)))
-        .collect::<Result<Vec<_>, _>>()
-    {
+    let images = match read_images(&new.images) {
         Ok(images) => images,
         Err(error) => {
             let _ = reply.send(RemoteReply::Failed(error));

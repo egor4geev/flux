@@ -5,13 +5,17 @@ use flux_plugin::claude_remote::{
     PermissionRequest, RemoteAnswer, RemoteQuestion, RemoteRequest, RequestKind,
 };
 
-use crate::agents::services::hub::relative;
+use crate::agents::model::hub::relative;
 
 /// An edit's diff in a request, at most: a phone shows the start, the chat has the rest.
 const REQUEST_DIFF_LINES: usize = 40;
 
 /// A question of the session as a plugin sees it: as its card shows it.
-pub(crate) fn remote_request(pending: &Pending, cwd: &Path, agent_name: &str) -> RemoteRequest {
+pub(in crate::agents::model::hub) fn remote_request(
+    pending: &Pending,
+    cwd: &Path,
+    agent_name: &str,
+) -> RemoteRequest {
     let kind = match &pending.kind {
         PendingKind::Questions(questions) => RequestKind::Questions(
             questions
@@ -100,7 +104,10 @@ fn short_diff(diff: &str, max: usize) -> String {
 }
 
 /// A plugin's answer as the card would give it.
-pub(crate) fn flux_answer(pending: &Pending, answer: RemoteAnswer) -> Result<Answer, String> {
+pub(in crate::agents::model::hub) fn flux_answer(
+    pending: &Pending,
+    answer: RemoteAnswer,
+) -> Result<Answer, String> {
     let permission = matches!(pending.kind, PendingKind::Tool | PendingKind::Edit(_));
     match (&pending.kind, answer) {
         (_, RemoteAnswer::Allow { choice }) if permission => match choice {

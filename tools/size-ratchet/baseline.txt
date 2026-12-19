@@ -113,16 +113,16 @@ fn	139	examples/chat-playground/src/lib.rs	Playground::history_message
 file	1353	examples/remote-playground/src/lib.rs
 fn	110	examples/remote-playground/src/lib.rs	RemotePlayground::clicked
 fn	113	examples/remote-playground/src/lib.rs	RemotePlayground::status
+file	1198	flux-app/src/agents/model/hub/implementations/claude_hub.rs
+fn	119	flux-app/src/agents/model/hub/implementations/claude_hub.rs	ClaudeHub::flush
+fn	115	flux-app/src/agents/model/hub/implementations/new_session.rs	start_new
+fn	120	flux-app/src/agents/model/hub/implementations/updates.rs	tests::collect_generated_images_only_forwards_completed_non_private_generations
 file	1959	flux-app/src/agents/model/session/implementations/claude_session.rs
 fn	195	flux-app/src/agents/model/session/implementations/claude_session.rs	ClaudeSession::handle
 fn	102	flux-app/src/agents/model/session/implementations/permissions.rs	check_worktree_shell_command
 fn	277	flux-app/src/agents/model/session/implementations/permissions.rs	tests::flow_permission_decision_enforces_read_only_and_taint_isolation
 file	1491	flux-app/src/agents/model/store/implementations/claude_store.rs
 fn	130	flux-app/src/agents/model/store/implementations/claude_store.rs	ClaudeStore::on_session_event
-file	1239	flux-app/src/agents/services/hub/implementations/claude_hub.rs
-fn	119	flux-app/src/agents/services/hub/implementations/claude_hub.rs	ClaudeHub::flush
-fn	120	flux-app/src/agents/services/hub/implementations/new_session.rs	start_new
-fn	120	flux-app/src/agents/services/hub/implementations/updates.rs	tests::collect_generated_images_only_forwards_completed_non_private_generations
 fn	238	flux-app/src/agents/services/hub_fake/implementations/simulation.rs	handle
 fn	111	flux-app/src/agents/ui/agent_view/implementations/header.rs	render_header
 fn	114	flux-app/src/agents/ui/cards/implementations/details.rs	render_header

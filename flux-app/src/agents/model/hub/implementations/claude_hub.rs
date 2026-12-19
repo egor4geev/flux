@@ -12,15 +12,15 @@ use flux_plugin::claude_remote::{
 use gpui::{App, AppContext, Context, Entity, EntityId, Task};
 
 use crate::agents::console::SessionRef;
-use crate::agents::services::hub::{
+use crate::agents::model::hub::{
     ClaudeHub, FollowedStore, Found, PostedText, Watched, agent_display_name,
     agents_list_from_stores, collect_generated_images, completed_generations, exit_error,
-    flux_answer, global, group_steps, last_message_at, last_text, mode_role, no_session, post,
-    projects, read_image, region_state, region_state_for, relative, remote_context, remote_limits,
-    remote_mode, remote_request, seconds, session_model_name, start_new, steps_event,
-    tell_default_agent, text_event, text_of, transcript_items, turn_end, turn_summary,
-    unloaded_session,
+    flux_answer, global, group_steps, last_message_at, last_text, mode_role, no_session, projects,
+    region_state, region_state_for, relative, remote_context, remote_limits, remote_mode,
+    remote_request, seconds, session_model_name, start_new, steps_event, tell_default_agent,
+    text_event, text_of, transcript_items, turn_end, turn_summary, unloaded_session,
 };
+use crate::agents::services::hub::{self, post};
 use crate::agents::session::{ClaudeSession, SessionEvent};
 use crate::agents::{self, ClaudeStore, ClaudeStoreEvent, ConsoleItem, LatestLimits};
 use crate::base::{agent_registry, region_guard};
@@ -28,7 +28,7 @@ use crate::workspace::Workspace;
 
 /// Claude's text and steps go out at most this often per session while they grow: about four a
 /// second.
-pub(in crate::agents::services::hub) const TEXT_PACE: Duration = Duration::from_millis(250);
+pub(in crate::agents::model::hub) const TEXT_PACE: Duration = Duration::from_millis(250);
 
 /// The newest limits answer a plugin as they are this long; older ones — the CLI is asked again:
 /// they change with no session of Flux running (Claude elsewhere, a window that reset), and a
@@ -43,7 +43,7 @@ const LIMITS_PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 const LIMITS_WAIT: Duration = Duration::from_secs(45);
 
 impl ClaudeHub {
-    pub(in crate::agents::services::hub) fn new(cx: &mut Context<Self>) -> Self {
+    pub(in crate::agents::model::hub) fn new(cx: &mut Context<Self>) -> Self {
         let region = region_guard::global(cx).map(|guard| {
             cx.subscribe(&guard, |hub, _, _: &region_guard::RegionEvent, cx| {
                 hub.post_region(cx)
@@ -91,7 +91,7 @@ impl ClaudeHub {
     // --- Following the windows ---
 
     /// A window's store, made just now (nothing in it yet).
-    pub(in crate::agents::services::hub) fn follow(
+    pub(in crate::agents::model::hub) fn follow(
         &mut self,
         store: Entity<ClaudeStore>,
         cx: &mut Context<Self>,
@@ -129,7 +129,7 @@ impl ClaudeHub {
         cx.notify();
     }
 
-    pub(in crate::agents::services::hub) fn live_stores(&self) -> Vec<Entity<ClaudeStore>> {
+    pub(in crate::agents::model::hub) fn live_stores(&self) -> Vec<Entity<ClaudeStore>> {
         self.stores
             .iter()
             .filter_map(|followed| followed.store.upgrade())
@@ -724,20 +724,7 @@ impl ClaudeHub {
         }
         cx.spawn(async move |_, cx| {
             let results = cx
-                .background_spawn(async move {
-                    let mut collected = Vec::new();
-                    let mut errors = Vec::new();
-                    // One deadline for all: the probes run side by side.
-                    let deadline = Instant::now() + LIMITS_WAIT;
-                    for (id, rx) in receivers {
-                        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-                            Ok(Ok(limits)) => collected.push(limits),
-                            Ok(Err(err)) => errors.push(format!("{id}: {err}")),
-                            Err(_) => {}
-                        }
-                    }
-                    (collected, errors)
-                })
+                .background_spawn(async move { hub::collect_limits(receivers, LIMITS_WAIT) })
                 .await;
             let answer = if !results.0.is_empty() || results.1.is_empty() {
                 RemoteReply::AllLimits(results.0)
@@ -750,7 +737,7 @@ impl ClaudeHub {
     }
 
     /// Probes (or returns fresh cached) limits for one `agent_id`.
-    pub(in crate::agents::services::hub) fn fetch_agent_limits(
+    pub(in crate::agents::model::hub) fn fetch_agent_limits(
         &mut self,
         agent_id: &str,
         reply: Sender<Result<Limits, String>>,
@@ -802,13 +789,7 @@ impl ClaudeHub {
                         let name_late = agent_name.clone();
                         let task = cx.spawn(async move |hub, cx| {
                             let fetch = cx.background_spawn(async move {
-                                match factory.fetch_limits(&agent_settings) {
-                                    Ok(Some(limits)) => Ok(limits),
-                                    Ok(None) => {
-                                        Err(format!("{name_bg} doesn't know the limits yet"))
-                                    }
-                                    Err(err) => Err(err.to_string()),
-                                }
+                                hub::probe_limits(factory, agent_settings, name_bg)
                             });
                             let timer = cx.background_executor().timer(LIMITS_PROBE_TIMEOUT);
                             let limits = match futures::future::select(fetch, timer).await {
@@ -858,7 +839,7 @@ impl ClaudeHub {
 
     // --- Calls ---
 
-    pub(in crate::agents::services::hub) fn call(
+    pub(in crate::agents::model::hub) fn call(
         &mut self,
         plugin: &str,
         call: RemoteCall,
@@ -983,10 +964,7 @@ impl ClaudeHub {
             }
         };
         let read = cx.background_spawn(async move {
-            factory
-                .load_session(&agent_settings, &cwd, &saved_id)
-                .map(|model| transcript_items(&model.entries, count))
-                .map_err(|err| err.to_string())
+            hub::read_transcript(factory, agent_settings, cwd, saved_id, count)
         });
         cx.spawn(async move |_, _| {
             let _ = reply.send(match read.await {
@@ -1004,10 +982,7 @@ impl ClaudeHub {
         images: &[String],
         cx: &mut Context<Self>,
     ) -> Result<RemoteReply, String> {
-        let images = images
-            .iter()
-            .map(|path| read_image(Path::new(path)))
-            .collect::<Result<Vec<_>, _>>()?;
+        let images = hub::read_images(images)?;
         let session = self.live_or_resume(id, cx)?;
         session.update(cx, |session, cx| {
             session.send(
@@ -1087,13 +1062,10 @@ impl ClaudeHub {
 
     /// A new session in the project's window — opened in the background when none has it.
     fn new_session(&mut self, new: NewSession, reply: Sender<RemoteReply>, cx: &mut Context<Self>) {
-        // As the windows name their projects (`/tmp` is `/private/tmp` on macOS).
-        let root = flux_platform::path_style::canonicalize(Path::new(&new.project))
-            .unwrap_or_else(|_| PathBuf::from(&new.project));
-        if !root.is_dir() {
+        let Some(root) = hub::project_root(&new) else {
             let _ = reply.send(RemoteReply::Failed("No such project folder".into()));
             return;
-        }
+        };
         let window = crate::workspace::project_window(&root, cx)
             .or_else(|| crate::workspace::open_project_window_in_background(root, cx));
         let store = window.and_then(|window| {
@@ -1149,20 +1121,7 @@ impl ClaudeHub {
         let session = self.live(id, cx)?;
         let model = session.read(cx).model();
         let end = turn_end(model, turn)?;
-        let cwd = &model.info.cwd;
-        let mut diff = String::new();
-        for file in model.turn_restores(end) {
-            let after = file
-                .after
-                .clone()
-                .or_else(|| std::fs::read_to_string(&file.path).ok())
-                .unwrap_or_default();
-            diff.push_str(&crate::git::commit_panel::unified_diff(
-                &relative(&file.path, cwd),
-                file.before.as_deref().unwrap_or(""),
-                &after,
-            ));
-        }
+        let diff = hub::turn_diff(model, end);
         Ok(RemoteReply::Text(diff))
     }
 

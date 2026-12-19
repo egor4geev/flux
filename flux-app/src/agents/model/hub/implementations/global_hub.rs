@@ -1,5 +1,5 @@
 use gpui::Global;
 
-use crate::agents::services::hub::GlobalHub;
+use crate::agents::model::hub::GlobalHub;
 
 impl Global for GlobalHub {}

@@ -2,25 +2,27 @@
 //! Includes the message composer, transcripts, tools, proposed edits, session history and notifications.
 //!
 //! By layers: what other domains get (`api`), the actions (`actions`), state and decisions without a window
-//! (`model`), the views (`ui`), and the agents' processes, the remote-work hub, Flux's tools and the system's
-//! notifications (`services`).
+//! (`model`), the views (`ui`), and the agents' processes, the remote-work hub's transport, Flux's tools and
+//! the system's notifications (`services`).
 
 /// The actions around the editor, the sessions, the composer, the console and the cards, and their key bindings.
 pub(crate) mod actions;
 /// The events of a session, the hub, a chat and the console, limits, drafts and attachments, open sessions.
 pub(crate) mod api;
 /// State and decisions: the hub of the window's sessions, a session, its status, the history, fix requests,
-/// MCP tool schemas, arguments and results.
+/// the remote-work hub, MCP tool schemas, arguments and results.
 mod model {
     pub(crate) mod fix_request;
     pub(crate) mod history;
+    pub(crate) mod hub;
     pub(crate) mod session;
     pub(crate) mod status;
     pub(crate) mod store;
     pub(crate) mod tools;
 }
 /// Views: the chat, its transcript, composer, cards and search, the console, the history popup, a subagent's view,
-/// the turns' buttons, a proposed edit's diff, the session's status indicators and tooltip, the country check's status.
+/// the turns' buttons, a proposed edit's diff, the session's status indicators and tooltip, the country check's status,
+/// the remote-work hub's settings handler.
 mod ui {
     pub(crate) mod agent_view;
     pub(crate) mod cards;
@@ -28,6 +30,7 @@ mod ui {
     pub(crate) mod composer;
     pub(crate) mod console;
     pub(crate) mod history;
+    pub(crate) mod hub;
     pub(crate) mod proposal_diff;
     pub(crate) mod region_status;
     pub(crate) mod search;
@@ -36,8 +39,9 @@ mod ui {
     pub(crate) mod turns;
 }
 /// Outside the window: agent probes, the store's cache and session listings, the history's files,
-/// session files, shell commands and unload settings, the remote-work hub (and its stand-in for scenarios), Flux's MCP
-/// tools running in the window and on language servers, the system's notifications.
+/// session files, shell commands and unload settings, the remote-work hub's transport and files (and its
+/// stand-in for scenarios), Flux's MCP tools running in the window and on language servers, the system's
+/// notifications.
 mod services {
     pub(crate) mod history;
     pub(crate) mod hub;
@@ -50,6 +54,15 @@ mod services {
 }
 
 pub(crate) use model::store::*;
+
+/// The remote-work hub at its old path `agents::hub`.
+pub(crate) mod hub {
+    #[cfg(feature = "scenario")]
+    pub(crate) use super::model::hub::scenario_call;
+    pub(crate) use super::model::hub::{handle, init, refresh_limits_if_stale};
+    pub(crate) use super::services::hub::{post, run_action};
+    pub(crate) use super::ui::hub::handle_agents;
+}
 
 /// A session at its old path `agents::session`: its model and unload timeout.
 pub(crate) mod session {
@@ -89,7 +102,7 @@ pub(crate) mod history {
 #[cfg(feature = "scenario")]
 pub(crate) use services::hub_fake;
 pub(crate) use services::store::{cached_agent_state, probe_agent};
-pub(crate) use services::{hub, system_notify};
+pub(crate) use services::system_notify;
 pub(crate) use ui::proposal_diff as diff;
 pub(crate) use ui::{
     agent_view, cards, chat, composer, console, region_status, search, transcript, turns,

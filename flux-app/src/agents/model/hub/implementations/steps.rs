@@ -1,18 +1,15 @@
 use std::path::Path;
 
-use flux_agent::{EntryId, EntryKind, ImageAttachment, Session, ToolEntry};
+use flux_agent::{EntryId, EntryKind, Session, ToolEntry};
 use flux_plugin::claude_remote::{RemoteSteps, TranscriptItem};
 
 use crate::agents::session::ClaudeSession;
 use crate::agents::transcript::Item;
 
-/// A picture larger than this isn't sent (as the chat's field: the CLI scales the rest).
-const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
-
 /// A group of steps as the chat groups them — the one the conversation ends with, or the one that
 /// starts at the entry `at` — with the entry it starts at (a group needs a tool among its steps:
 /// thinking alone is the session's activity).
-pub(in crate::agents::services::hub) fn group_steps(
+pub(in crate::agents::model::hub) fn group_steps(
     model: &Session,
     session: &ClaudeSession,
     at: Option<EntryId>,
@@ -76,7 +73,7 @@ fn step_line(tool: &ToolEntry, root: &Path, tasks: &[flux_agent::TaskItem]) -> S
 }
 
 /// The last `count` messages of the conversation, the user's and Claude's, as Markdown.
-pub(in crate::agents::services::hub) fn transcript_items(
+pub(in crate::agents) fn transcript_items(
     entries: &[flux_agent::Entry],
     count: usize,
 ) -> Vec<TranscriptItem> {
@@ -97,28 +94,4 @@ pub(in crate::agents::services::hub) fn transcript_items(
     let skip = items.len().saturating_sub(count);
     items.drain(..skip);
     items
-}
-
-/// A picture a plugin sends: the formats the chat's field takes.
-pub(in crate::agents::services::hub) fn read_image(path: &Path) -> Result<ImageAttachment, String> {
-    let extension = path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .map(str::to_ascii_lowercase)
-        .unwrap_or_default();
-    let media_type = match extension.as_str() {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        _ => return Err("Only PNG, JPEG, GIF and WebP pictures can be sent".into()),
-    };
-    let data = std::fs::read(path).map_err(|err| format!("{}: {err}", path.display()))?;
-    if data.len() > MAX_IMAGE_BYTES {
-        return Err("The picture is larger than 10 MB".into());
-    }
-    Ok(ImageAttachment {
-        media_type: media_type.to_string(),
-        data: data.into(),
-    })
 }
