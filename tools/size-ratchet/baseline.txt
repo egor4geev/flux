@@ -350,7 +350,6 @@ fn	343	flux-app/src/plugins/ui/conversation/view/implementations/conversation.rs
 fn	112	flux-app/src/plugins/ui/conversation/view/implementations/conversation.rs	Conversation::render_item
 fn	351	flux-app/src/plugins/ui/conversation/view/implementations/conversation.rs	Conversation::render_message
 fn	154	flux-app/src/plugins/ui/conversation/view/implementations/conversation.rs	Conversation::render_transcript_button
-fn	114	flux-app/src/plugins/ui/conversation/view/implementations/measurement.rs	natural_width
 fn	126	flux-app/src/plugins/ui/conversation/view/implementations/pictures.rs	render_picture
 fn	126	flux-app/src/plugins/ui/form/implementations/form_dialog.rs	<FormDialog as Render>::render
 fn	125	flux-app/src/plugins/ui/form/implementations/form_dialog.rs	FormDialog::render_field
