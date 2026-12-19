@@ -1,26 +1,15 @@
 //! The editor view: connects a document from the core with the window, keyboard, mouse, and IME.
 
-/// The enums, one per file.
-mod enums {
-    pub(super) mod autoscroll;
-}
 /// The structs, one per file.
 mod structs {
     pub(super) mod editor;
-    pub(super) mod glide;
-    pub(super) mod search_highlights;
-    pub(super) mod status_info;
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
     pub(super) mod editor;
     pub(super) mod editor_keys;
-    pub(super) mod file_reload;
-    pub(super) mod glide;
-    pub(super) mod search_highlights;
 }
 
-pub use enums::autoscroll::Autoscroll;
 pub use implementations::editor_keys::AddCursorAbove;
 pub use implementations::editor_keys::AddCursorBelow;
 pub use implementations::editor_keys::Backspace;
@@ -60,12 +49,11 @@ pub use implementations::editor_keys::SelectWordRight;
 pub use implementations::editor_keys::Tab;
 pub use implementations::editor_keys::Undo;
 pub use implementations::editor_keys::bind_keys;
-pub(crate) use implementations::file_reload::file_mtime;
 pub use structs::editor::Editor;
-pub(crate) use structs::glide::Glide;
-pub use structs::search_highlights::SearchHighlights;
-pub(crate) use structs::status_info::StatusInfo;
 
-use implementations::file_reload::reloaded_position;
+use crate::editor::model::view::{
+    Autoscroll, Glide, SearchHighlights, StatusInfo, reloaded_position,
+};
+use crate::editor::services::view::file_mtime;
 
 pub(crate) use crate::editor::api::EditorEvent;

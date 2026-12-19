@@ -1,10 +1,10 @@
 use flux_core::{Assoc, ChangeSet};
 
-use crate::editor::ui::view::SearchHighlights;
+use crate::editor::model::view::SearchHighlights;
 
 impl SearchHighlights {
     /// Shifts the matches by an edit; those that collapse to empty are removed.
-    pub(in crate::editor::ui::view) fn map(&mut self, changes: &ChangeSet) {
+    pub(in crate::editor) fn map(&mut self, changes: &ChangeSet) {
         let positions = self
             .matches
             .iter()

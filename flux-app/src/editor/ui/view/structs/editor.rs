@@ -5,7 +5,7 @@ use gpui::{FocusHandle, Point, SharedString, Subscription, Task};
 
 use crate::editor::element::LayoutCache;
 use crate::editor::highlighter::Highlighter;
-use crate::editor::ui::view::{Autoscroll, Glide, SearchHighlights};
+use crate::editor::model::view::{Autoscroll, Glide, SearchHighlights};
 use crate::frame::editor_menu;
 
 /// A view of a single document: its own scroll, selection, and IME state.

@@ -3,7 +3,8 @@
 //!
 //! By layers: what other domains get (`api`), the actions with fields (`actions`), state and decisions without a
 //! window (`model`), the views and elements (`ui`), and hover requests, navigation paths, a merged file's path, code
-//! actions' edits of files, the files the language servers watch and the scenarios' scrollbar setting (`services`).
+//! actions' edits of files, the files the language servers watch, a file's modification time and the scenarios'
+//! scrollbar setting (`services`).
 
 /// The language servers' actions with fields: Configure, Restart, Stop and Show Log of a server.
 pub(crate) mod actions;
@@ -11,7 +12,8 @@ pub(crate) mod actions;
 pub(crate) mod api;
 /// State and decisions: blame labels and lines, code action rows, completion items, their filter and accepting,
 /// diagnostics, highlighting, hover targets and documentation, locations, the merge's blocks and texts, navigation,
-/// the scrollbar's marks and thumbs, soft wrap, the language servers.
+/// the scrollbar's marks and thumbs, the editor view's scroll, glide, matches and status, soft wrap, the language
+/// servers.
 mod model {
     pub(crate) mod blame;
     pub(crate) mod code_actions;
@@ -27,6 +29,7 @@ mod model {
     pub(crate) mod merge;
     pub(crate) mod navigation;
     pub(crate) mod scrollbar;
+    pub(crate) mod view;
     pub(crate) mod wrap;
 }
 /// Views and elements: the editor and its drawing, annotations, navigation, popups, gutters, diff, merge, Markdown preview,
@@ -52,7 +55,7 @@ mod ui {
     pub(crate) mod view;
 }
 /// The disk (navigation paths, a merged file's path, the files the language servers watch, code actions' edits of
-/// files), hover requests to those servers, and the scenarios' scrollbar setting.
+/// files, a file's modification time), hover requests to those servers, and the scenarios' scrollbar setting.
 mod services {
     pub(crate) mod code_actions;
     pub(crate) mod hover;
@@ -63,6 +66,7 @@ mod services {
     pub(crate) mod navigation;
     #[cfg(feature = "scenario")]
     pub(crate) mod scrollbar;
+    pub(crate) mod view;
 }
 
 /// Git annotations and the history of the selected lines.
@@ -129,7 +133,9 @@ pub(crate) mod navigation {
     };
 }
 
+pub(crate) use model::view::{Autoscroll, Glide};
 pub(crate) use model::{diagnostics, highlighter, locations, wrap};
+pub(crate) use services::view::file_mtime;
 pub(crate) use ui::view::*;
 pub(crate) use ui::{
     diff as diff_view, element, git_gutter, go_to_line, markdown_preview, rename,

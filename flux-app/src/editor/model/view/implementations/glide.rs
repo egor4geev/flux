@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use crate::base::motion;
-use crate::editor::ui::view::Glide;
+use crate::editor::model::view::Glide;
 
 impl Glide {
     /// A glide from `from` to `to`; `None` if there is nowhere to go. A way longer than `limit`
