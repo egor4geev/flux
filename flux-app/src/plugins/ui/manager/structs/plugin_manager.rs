@@ -4,7 +4,8 @@ use gpui::{Entity, FocusHandle, SharedString, Subscription, UniformListScrollHan
 use crate::base::input::TextInput;
 use crate::plugins::PluginStore;
 use crate::plugins::catalog::PluginCatalog;
-use crate::plugins::ui::manager::{OpenMenu, Page, Tab};
+use crate::plugins::model::manager::{Page, Tab};
+use crate::plugins::ui::manager::OpenMenu;
 use crate::workspace::Workspace;
 
 /// The Plugins page of Settings.

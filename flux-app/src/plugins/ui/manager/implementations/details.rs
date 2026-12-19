@@ -5,7 +5,8 @@ use gpui::{Div, div, px};
 use crate::base::icons::IconName;
 use crate::base::theme::{self, UiColors};
 use crate::i18n::tr;
-use crate::plugins::ui::manager::{manifest_lines, permission_row};
+use crate::plugins::model::manager::manifest_lines;
+use crate::plugins::ui::manager::permission_row;
 
 /// What a plugin may do beyond the API, in plain words, and what the sandbox keeps from it: the
 /// Permissions tab of the Installed and of the Marketplace.

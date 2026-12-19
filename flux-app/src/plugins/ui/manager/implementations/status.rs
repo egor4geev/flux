@@ -1,4 +1,3 @@
-use flux_plugin::registry::PluginEntry;
 use gpui::prelude::*;
 use gpui::{AnyElement, Div, Hsla, SharedString, div, px, svg};
 
@@ -7,7 +6,7 @@ use crate::base::icons::{self, IconName, icon};
 use crate::base::theme::{self, UiColors};
 use crate::i18n::{tr, trf};
 use crate::plugins::PluginStatus;
-use crate::plugins::ui::manager::Shown;
+use crate::plugins::model::manager::{Shown, unavailable_reason};
 
 /// What a plugin is doing, as its row says it, and the color.
 pub(in crate::plugins::ui::manager) fn status_line(
@@ -22,29 +21,6 @@ pub(in crate::plugins::ui::manager) fn status_line(
             (unavailable_reason(&plugin.entry, reason).into(), ui.warning)
         }
         PluginStatus::Disabled => (tr("Disabled").into(), ui.dim),
-    }
-}
-
-/// Why a plugin can't run, in the interface language: the registry's reasons are English.
-pub(in crate::plugins::ui::manager) fn unavailable_reason(
-    entry: &PluginEntry,
-    reason: &str,
-) -> String {
-    let manifest = &entry.manifest;
-    if !flux_plugin::supports_api(&manifest.api) {
-        return trf(
-            "Built for plugin API {0}; this Flux runs {1}",
-            &[
-                &manifest.api,
-                &flux_plugin::SUPPORTED_API_VERSIONS.join(", "),
-            ],
-        );
-    }
-    match &manifest.wasm {
-        Some(wasm) if reason == format!("The component {wasm} is missing") => {
-            trf("The component {0} is missing", &[wasm])
-        }
-        _ => reason.to_string(),
     }
 }
 

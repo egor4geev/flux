@@ -16,18 +16,10 @@
 //! a plugin brings, and what of them couldn't be read. Flux Themes is part of Flux: it can't be
 //! turned off (Flux needs a theme).
 
-/// The enums, one per file.
-mod enums {
-    pub(super) mod page;
-    pub(super) mod tab;
-}
 /// The structs, one per file.
 mod structs {
-    pub(super) mod contribution_names;
     pub(super) mod open_menu;
-    pub(super) mod permission_line;
     pub(super) mod plugin_manager;
-    pub(super) mod shown;
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
@@ -37,32 +29,20 @@ mod implementations {
     pub(super) mod installation;
     pub(super) mod log;
     pub(super) mod navigation;
-    mod page;
-    pub(super) mod permissions;
     mod plugin_manager;
-    mod shown;
     pub(super) mod status;
-    mod tab;
 }
 
 pub(crate) use crate::plugins::api::PluginManagerEvent;
-pub use enums::page::Page;
-use enums::tab::Tab;
 use implementations::contributions::{contribution_row, contribution_section};
 pub(crate) use implementations::contributions::{contribution_sections, contributions_list};
 pub(crate) use implementations::details::permissions_view;
-use implementations::groups::{broken_row, group_label, is_on};
+use implementations::groups::broken_row;
 pub use implementations::installation::*;
 use implementations::log::log_line;
 pub(crate) use implementations::navigation::{SelectNext, SelectPrevious};
 pub use implementations::navigation::{init, open};
-#[cfg(test)]
-use implementations::permissions::permission_lines;
-use implementations::permissions::{manifest_lines, translated};
 pub(crate) use implementations::status::{code_text, dot_separated, facts_view};
-use implementations::status::{permission_row, plugin_icon, status_line, unavailable_reason};
-pub(crate) use structs::contribution_names::ContributionNames;
+use implementations::status::{permission_row, plugin_icon, status_line};
 use structs::open_menu::OpenMenu;
-use structs::permission_line::PermissionLine;
 pub use structs::plugin_manager::PluginManager;
-use structs::shown::Shown;

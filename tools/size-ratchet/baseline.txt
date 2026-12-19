@@ -352,11 +352,11 @@ fn	154	flux-app/src/plugins/ui/conversation/view/implementations/conversation.rs
 fn	126	flux-app/src/plugins/ui/conversation/view/implementations/pictures.rs	render_picture
 fn	126	flux-app/src/plugins/ui/form/implementations/form_dialog.rs	<FormDialog as Render>::render
 fn	125	flux-app/src/plugins/ui/form/implementations/form_dialog.rs	FormDialog::render_field
-fn	168	flux-app/src/plugins/ui/manager/implementations/contributions.rs	contribution_sections
-file	1450	flux-app/src/plugins/ui/manager/implementations/plugin_manager.rs
+fn	147	flux-app/src/plugins/ui/manager/implementations/contributions.rs	contribution_sections
+file	1386	flux-app/src/plugins/ui/manager/implementations/plugin_manager.rs
 fn	105	flux-app/src/plugins/ui/manager/implementations/plugin_manager.rs	PluginManager::render_buttons
 fn	121	flux-app/src/plugins/ui/manager/implementations/plugin_manager.rs	PluginManager::render_details
-fn	161	flux-app/src/plugins/ui/manager/implementations/plugin_manager.rs	PluginManager::render_list
+fn	158	flux-app/src/plugins/ui/manager/implementations/plugin_manager.rs	PluginManager::render_list
 file	1814	flux-app/src/plugins/ui/settings/implementations/plugin_settings_page.rs
 fn	112	flux-app/src/plugins/ui/settings/implementations/plugin_settings_page.rs	<PluginSettingsPage as Render>::render
 fn	129	flux-app/src/plugins/ui/settings/implementations/plugin_settings_page.rs	PluginSettingsPage::render_field

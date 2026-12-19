@@ -1,20 +1,10 @@
-use flux_plugin::registry::{PluginSource, ScanError};
+use flux_plugin::registry::ScanError;
 use gpui::prelude::*;
 use gpui::{SharedString, div, px};
 
 use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, UiColors};
-use crate::i18n::tr;
-use crate::plugins::PluginStatus;
-
-pub(in crate::plugins::ui::manager) fn is_on(status: &PluginStatus) -> bool {
-    matches!(
-        status,
-        PluginStatus::Running | PluginStatus::Starting | PluginStatus::Stopped { .. }
-    )
-}
-
 /// A folder that looks like a plugin but can't be read: its name, why, the full path on hover.
 pub(in crate::plugins::ui::manager) fn broken_row(
     index: usize,
@@ -50,12 +40,4 @@ pub(in crate::plugins::ui::manager) fn broken_row(
                         .child(error.message),
                 ),
         )
-}
-
-pub(in crate::plugins::ui::manager) fn group_label(source: PluginSource) -> &'static str {
-    match source {
-        PluginSource::Dev => tr("Development"),
-        PluginSource::Installed => tr("Downloaded"),
-        PluginSource::Bundled => tr("Bundled"),
-    }
 }

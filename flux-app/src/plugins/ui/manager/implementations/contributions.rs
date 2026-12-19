@@ -1,4 +1,4 @@
-use flux_plugin::manifest::{GrammarSourceSpec, InstallSpec, Manifest, MenuLocation};
+use flux_plugin::manifest::{Manifest, MenuLocation};
 use gpui::prelude::*;
 use gpui::{AnyElement, Div, Keystroke, SharedString, div, px};
 
@@ -6,7 +6,7 @@ use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::UiColors;
 use crate::i18n::{tr, trf, trn};
-use crate::plugins::ui::manager::ContributionNames;
+use crate::plugins::model::manager::{ContributionNames, install_label, language_label};
 use crate::search::command_palette::keystroke_label;
 
 /// What a plugin adds, from its manifest (the Contributions tab of the Installed and of the
@@ -76,28 +76,7 @@ pub(crate) fn contribution_sections(
     }
     if !manifest.languages.is_empty() {
         let rows = manifest.languages.iter().map(|language| {
-            let mut files: Vec<String> = language
-                .extensions
-                .iter()
-                .map(|extension| format!(".{extension}"))
-                .collect();
-            files.extend(language.file_names.iter().cloned());
-            files.extend(language.file_patterns.iter().cloned());
-            let grammar = match manifest
-                .grammar(&language.grammar)
-                .map(|grammar| &grammar.source)
-            {
-                Some(GrammarSourceSpec::Builtin(_)) => tr("grammar built into Flux"),
-                Some(GrammarSourceSpec::Wasm { .. }) => tr("WebAssembly grammar"),
-                None => "",
-            };
-            let mut text = translate(&language.name);
-            if !files.is_empty() {
-                text = format!("{text} · {}", files.join(", "));
-            }
-            if !grammar.is_empty() {
-                text = format!("{text} · {grammar}");
-            }
+            let text = language_label(manifest, language, translate);
             contribution_row(IconName::File, text, None, ui)
         });
         sections.push(contribution_section(tr("Languages"), rows, ui));
@@ -190,16 +169,6 @@ pub(crate) fn contributions_list(sections: Vec<AnyElement>, ui: UiColors) -> Div
             .child(tr("The plugin adds nothing to the window."));
     }
     div().flex().flex_col().gap_4().children(sections)
-}
-
-/// How Flux installs a language server, in a few words.
-fn install_label(install: &InstallSpec) -> String {
-    match install {
-        InstallSpec::Npm { packages, .. } => trf("installs with npm: {0}", &[&packages.join(", ")]),
-        InstallSpec::GitHub { repo, .. } => trf("installs from GitHub: {0}", &[repo]),
-        InstallSpec::Go { package, .. } => trf("installs with go install: {0}", &[package]),
-        InstallSpec::Rustup { component, .. } => trf("installs with rustup: {0}", &[component]),
-    }
 }
 
 /// A group of the Contributions tab: a label over its rows.

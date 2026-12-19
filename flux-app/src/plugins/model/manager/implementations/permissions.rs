@@ -3,7 +3,7 @@ use flux_plugin::registry::PluginEntry;
 
 use crate::base::icons::IconName;
 use crate::i18n::{lang_code, tr, trf};
-use crate::plugins::ui::manager::PermissionLine;
+use crate::plugins::model::manager::PermissionLine;
 
 /// Programs that run any other program: a plugin allowed one of them may run anything.
 const SHELLS: &[&str] = &[
@@ -138,7 +138,7 @@ pub(in super::super) fn permission_lines(permissions: &Permissions) -> Vec<Permi
 /// drawn in the warning tone), its service, the tasks it gives, its actions in the pult, its tools
 /// for Claude. `translate` gives the plugin's strings
 /// (the tools' titles) in the interface language.
-pub(in crate::plugins::ui::manager) fn manifest_lines(
+pub(in crate::plugins) fn manifest_lines(
     manifest: &Manifest,
     translate: &dyn Fn(&str) -> String,
 ) -> Vec<PermissionLine> {
@@ -228,9 +228,6 @@ fn url_host(url: &str) -> &str {
 }
 
 /// A string of the plugin's manifest in the interface language.
-pub(in crate::plugins::ui::manager) fn translated<'a>(
-    entry: &'a PluginEntry,
-    text: &'a str,
-) -> &'a str {
+pub(in crate::plugins) fn translated<'a>(entry: &'a PluginEntry, text: &'a str) -> &'a str {
     entry.translate(lang_code(), text)
 }

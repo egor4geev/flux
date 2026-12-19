@@ -1,5 +1,4 @@
-use std::time::{SystemTime, UNIX_EPOCH};
-
+use crate::plugins::model::manager::clock;
 use flux_plugin::log::{Level, LogLine};
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
@@ -38,18 +37,4 @@ pub(in crate::plugins::ui::manager) fn log_line(line: &LogLine, ui: UiColors) ->
                 .child(line.text.clone()),
         )
         .into_any_element()
-}
-
-/// "14:03:27" in the local time zone.
-fn clock(time: SystemTime) -> String {
-    let seconds = time
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs() as i64);
-    let local = (seconds + crate::git::log::local_offset(seconds)).rem_euclid(86_400);
-    format!(
-        "{:02}:{:02}:{:02}",
-        local / 3600,
-        local % 3600 / 60,
-        local % 60
-    )
 }

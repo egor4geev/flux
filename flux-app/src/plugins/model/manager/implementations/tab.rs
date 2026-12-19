@@ -1,15 +1,15 @@
 use crate::i18n::tr;
-use crate::plugins::ui::manager::Tab;
+use crate::plugins::model::manager::Tab;
 
 impl Tab {
-    pub(in crate::plugins::ui::manager) const ALL: [Tab; 4] = [
+    pub(in crate::plugins) const ALL: [Tab; 4] = [
         Tab::Overview,
         Tab::Permissions,
         Tab::Contributions,
         Tab::Log,
     ];
 
-    pub(in crate::plugins::ui::manager) fn label(self) -> &'static str {
+    pub(in crate::plugins) fn label(self) -> &'static str {
         match self {
             Tab::Overview => tr("Overview"),
             Tab::Permissions => tr("Permissions"),

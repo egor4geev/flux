@@ -9,7 +9,8 @@ use gpui::{
 use crate::base::dialog::Dialog;
 use crate::frame::settings_view;
 use crate::i18n::{tr, trf};
-use crate::plugins::ui::manager::{PluginManager, manifest_lines, translated};
+use crate::plugins::model::manager::{manifest_lines, translated};
+use crate::plugins::ui::manager::PluginManager;
 use crate::workspace::Workspace;
 
 /// «Install Plugin from Disk…»: picks a folder or an archive, asks about the plugin's
@@ -34,8 +35,7 @@ pub(in crate::plugins::ui::manager) fn run_install(
 ) {
     // A scenario can't drive the system file panel: it names the plugin in the environment.
     #[cfg(feature = "scenario")]
-    if let Some(path) = std::env::var_os("FLUX_SCENARIO_INSTALL_PATH") {
-        let path = PathBuf::from(path);
+    if let Some(path) = crate::plugins::services::manager::scenario_install_path() {
         window
             .spawn(cx, async move |cx| {
                 install_path(path, workspace, manager, cx).await
@@ -131,14 +131,6 @@ async fn install_path(
 /// The index of Install in [`install_question`].
 pub(crate) const INSTALL: usize = 0;
 
-/// Bundled plugins that are part of Flux: they can't be turned off (Flux needs a theme).
-pub(crate) const ESSENTIAL: &[&str] = &["flux.themes"];
-
-/// Whether the plugin is part of Flux ([`ESSENTIAL`]).
-pub(crate) fn is_essential(id: &str) -> bool {
-    ESSENTIAL.contains(&id)
-}
-
 /// The question before installing: who made the plugin and what it will be able to do. A plugin
 /// with a broad permission (any server, any program, terminals, Claude Code sessions, a whole home
 /// folder) is asked about as a warning, and those lines are in the warning tone.
@@ -178,73 +170,7 @@ pub(crate) fn install_question(candidate: &Candidate) -> Dialog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plugins::PluginStatus;
-    use crate::plugins::ui::manager::{Shown, permission_lines};
-    use flux_plugin::log::PluginLog;
-    use flux_plugin::manifest::Manifest;
-    use flux_plugin::registry::{PluginEntry, PluginFiles, PluginSource};
-    use std::sync::Arc;
-
-    fn candidate(manifest: &str, kind: CandidateKind) -> Candidate {
-        let manifest = Manifest::parse(manifest).unwrap();
-        Candidate {
-            entry: PluginEntry {
-                manifest,
-                files: PluginFiles::Embedded(&[]),
-                source: PluginSource::Installed,
-                locales: Default::default(),
-                problem: None,
-            },
-            path: PathBuf::from("/tmp/hello"),
-            kind,
-        }
-    }
-
-    #[test]
-    fn the_service_helpers_and_tools_read_in_plain_words() {
-        let platform = flux_plugin::manifest::helper_platform().unwrap_or("macos-aarch64");
-        let manifest = Manifest::parse(&format!(
-            "id = \"someone.chat\"\nname = \"Chat\"\nversion = \"1.0.0\"\napi = \"0.5\"\n\
-             service = true\n\n[[helpers]]\nname = \"chat-helper\"\n\
-             [helpers.platforms.{platform}]\nurl = \"https://github.com/someone/chat/x.gz\"\n\
-             sha256 = \"{}\"\n\n[[tools]]\nname = \"read_chat\"\ntitle = \"Read a chat\"\n\
-             description = \"Reads.\"\n\n[[tools]]\nname = \"reply\"\ntitle = \"Reply\"\n\
-             description = \"Replies.\"\nwrite = true\n",
-            "a".repeat(64)
-        ))
-        .unwrap();
-        let lines: Vec<(String, bool)> = manifest_lines(&manifest, &|text| text.to_string())
-            .into_iter()
-            .map(|line| (line.text, line.broad))
-            .collect();
-        let expected = |text: &str, broad| (text.to_string(), broad);
-        if flux_plugin::manifest::helper_platform().is_some() {
-            assert_eq!(
-                lines[0],
-                expected(
-                    "Download and run its own program chat-helper (github.com)",
-                    true
-                )
-            );
-        }
-        let rest = &lines[lines.len() - 3..];
-        assert_eq!(
-            rest,
-            [
-                expected("Keep working in the background while Flux is open", false),
-                expected("Give agents tools: Read a chat", false),
-                expected("Give agents tools that ask you before acting: Reply", false),
-            ]
-        );
-    }
-
-    const HELLO: &str = r#"
-id = "someone.hello"
-name = "Hello"
-version = "1.2.0"
-api = "0.2"
-authors = ["Someone", "Another"]
-"#;
+    use crate::plugins::model::manager::{HELLO, candidate, lines};
 
     #[test]
     fn the_question_lists_who_and_what() {
@@ -268,46 +194,6 @@ authors = ["Someone", "Another"]
         assert!(!dev.points[0].warning);
         assert_eq!(dev.level, gpui::PromptLevel::Info);
         assert_eq!(dev.buttons[INSTALL].label.as_ref(), "Install");
-    }
-
-    fn lines(permissions: &str) -> Vec<(String, bool)> {
-        let manifest =
-            Manifest::parse(&format!("{HELLO}\n[permissions]\n{permissions}\n")).unwrap();
-        permission_lines(&manifest.permissions)
-            .into_iter()
-            .map(|line| (line.text, line.broad))
-            .collect()
-    }
-
-    #[test]
-    fn permissions_read_in_plain_words() {
-        // Worded for the system: Windows says "this computer".
-        let server = if cfg!(windows) {
-            "Accept connections from programs on this computer"
-        } else {
-            "Accept connections from programs on this Mac"
-        };
-        assert_eq!(
-            lines(
-                "project = \"write\"\nnetwork = [\"api.tracker.yandex.net\", \"*.yandex.ru\"]\n\
-                 server = true\nprocesses = [\"git\", \"gh\"]\n\
-                 folders = [{ path = \"~/.config/gh\" }, { path = \"/tmp/x\", access = \"write\" }]"
-            ),
-            [
-                (
-                    "Read, search and change the files of the project".into(),
-                    false
-                ),
-                (
-                    "Connect to api.tracker.yandex.net, *.yandex.ru".into(),
-                    false
-                ),
-                (server.into(), false),
-                ("Run programs: git, gh".into(), false),
-                ("Read the folder ~/.config/gh".into(), false),
-                ("Read and change the folder /tmp/x".into(), false),
-            ]
-        );
     }
 
     #[test]
@@ -338,22 +224,5 @@ authors = ["Someone", "Another"]
         let question = install_question(&candidate(&broad, CandidateKind::Archive));
         assert_eq!(question.level, gpui::PromptLevel::Warning);
         assert!(question.points[0].warning);
-    }
-
-    #[test]
-    fn search_finds_names_ids_and_authors() {
-        let entry = candidate(HELLO, CandidateKind::Archive).entry;
-        let shown = Shown {
-            id: "someone.hello".into(),
-            entry: Arc::new(entry),
-            status: PluginStatus::Disabled,
-            log: PluginLog::memory(),
-        };
-        assert!(shown.matches(""));
-        assert!(shown.matches("hel"));
-        assert!(shown.matches("SOMEONE.H"));
-        assert!(shown.matches("another"));
-        assert!(!shown.matches("todo"));
-        assert!(!shown.on());
     }
 }

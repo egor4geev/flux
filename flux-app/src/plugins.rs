@@ -9,7 +9,7 @@
 pub(crate) mod actions;
 /// The events of the plugins, their status, tool window keys, palette entries, menu targets, Claude's tools.
 pub(crate) mod api;
-/// State and decisions: the store, Claude's tools, the context menus, the emoji, a message's markup and feed layout, conversation media playback, plugin view state and layout.
+/// State and decisions: the store, Claude's tools, the context menus, the emoji, a message's markup and feed layout, conversation media playback, plugin view state and layout, manager rows and labels.
 mod model {
     pub(crate) mod conversation {
         pub(crate) mod markup;
@@ -17,6 +17,7 @@ mod model {
         pub(in crate::plugins) mod view;
     }
     pub(crate) mod emoji;
+    pub(in crate::plugins) mod manager;
     pub(crate) mod menus;
     pub(crate) mod store;
     pub(crate) mod tools;
@@ -47,7 +48,7 @@ mod ui {
     pub(crate) mod suggestions;
     pub(crate) mod view;
 }
-/// The host's side: the plugins' calls, processes, services, Git, tasks, terminals, updates, images, agents, conversation files, media decoding and playback, the store's file checks.
+/// The host's side: the plugins' calls, processes, services, Git, tasks, terminals, updates, images, agents, conversation files, media decoding and playback, the store's file checks, manager logs and scenario inputs.
 mod services {
     pub(in crate::plugins) mod conversation {
         pub(in crate::plugins) mod media;
@@ -58,6 +59,7 @@ mod services {
     pub(crate) mod calls;
     pub(crate) mod git;
     pub(crate) mod images;
+    pub(in crate::plugins) mod manager;
     pub(crate) mod plugin_services;
     pub(crate) mod review;
     pub(in crate::plugins) mod store;
@@ -84,6 +86,16 @@ pub(crate) mod view {
     };
 }
 
+/// The plugin manager page and the details shared with the catalog.
+pub(crate) mod manager {
+    pub(crate) use super::model::manager::ContributionNames;
+    pub(crate) use super::ui::manager::{
+        INSTALL, PluginManager, PluginManagerEvent, code_text, contribution_sections,
+        contributions_list, dot_separated, facts_view, init, install_from_disk, install_question,
+        open, permissions_view,
+    };
+}
+
 pub(crate) use model::store::*;
 pub(crate) use model::{emoji, menus, tools};
 pub(crate) use services::agent_sessions as claude;
@@ -91,4 +103,4 @@ pub(crate) use services::{
     bundled, calls, git, images, plugin_services, review, tasks, terminals, updates,
 };
 pub(crate) use ui::store::*;
-pub(crate) use ui::{catalog, dialog, form, gallery, manager, picker, qr, settings, suggestions};
+pub(crate) use ui::{catalog, dialog, form, gallery, picker, qr, settings, suggestions};

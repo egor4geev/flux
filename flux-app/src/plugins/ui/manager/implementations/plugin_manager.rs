@@ -1,8 +1,6 @@
 use std::ops::Range;
 
 use flux_plugin::catalog::IndexEntry;
-#[cfg(feature = "scenario")]
-use flux_plugin::log::Level;
 use flux_plugin::registry::{PluginSource, ScanError};
 use gpui::prelude::*;
 use gpui::{
@@ -21,11 +19,17 @@ use crate::base::{components as ui, settings};
 use crate::i18n::{tr, trf, trn};
 use crate::plugins::api::PluginManagerEvent;
 use crate::plugins::catalog::{self, PluginCatalog};
+use crate::plugins::model::manager::{
+    ContributionNames, GROUPS, Page, Shown, Tab, dev_ids, group_label, icon_theme_names,
+    is_essential, listed, members, next_index, shown, theme_names, translated, unavailable_reason,
+};
+use crate::plugins::services::manager::existing_log;
+#[cfg(feature = "scenario")]
+use crate::plugins::services::manager::{sample_log, scenario_install_path, scenario_options};
 use crate::plugins::ui::manager::{
-    ContributionNames, OpenMenu, Page, PluginManager, SelectNext, SelectPrevious, Shown, Tab,
-    broken_row, code_text, contribution_row, contribution_section, contribution_sections,
-    contributions_list, dot_separated, facts_view, group_label, is_essential, log_line,
-    permissions_view, plugin_icon, run_install, status_line, translated, unavailable_reason,
+    OpenMenu, PluginManager, SelectNext, SelectPrevious, broken_row, code_text, contribution_row,
+    contribution_section, contribution_sections, contributions_list, dot_separated, facts_view,
+    log_line, permissions_view, plugin_icon, run_install, status_line,
 };
 use crate::plugins::{self, PluginStatus, PluginStore};
 use crate::workspace::Workspace;
@@ -40,13 +44,6 @@ const DETAILS_ICON: f32 = 30.;
 
 /// The tabs of the details, as the tool window tabs of JetBrains IDEs.
 const TABS_HEIGHT: f32 = 34.;
-
-/// The groups of the list, in its order: what the author works on first.
-const GROUPS: [PluginSource; 3] = [
-    PluginSource::Dev,
-    PluginSource::Installed,
-    PluginSource::Bundled,
-];
 
 impl EventEmitter<PluginManagerEvent> for PluginManager {}
 
@@ -179,23 +176,7 @@ impl PluginManager {
     /// The plugins of the store, in the order of the list (groups, then the store's order).
     fn shown(&self, cx: &App) -> Vec<Shown> {
         let store = self.plugins.read(cx);
-        let mut shown: Vec<Shown> = store
-            .plugins()
-            .iter()
-            .map(|plugin| Shown {
-                id: plugin.id().to_string().into(),
-                entry: plugin.entry.clone(),
-                status: plugin.status.clone(),
-                log: plugin.log.clone(),
-            })
-            .collect();
-        shown.sort_by_key(|plugin| {
-            GROUPS
-                .iter()
-                .position(|group| *group == plugin.entry.source)
-                .unwrap_or(GROUPS.len())
-        });
-        shown
+        shown(store.plugins())
     }
 
     fn query(&self, cx: &App) -> String {
@@ -205,10 +186,7 @@ impl PluginManager {
     /// The plugins the list shows: those the search finds.
     fn listed(&self, cx: &App) -> Vec<Shown> {
         let query = self.query(cx);
-        self.shown(cx)
-            .into_iter()
-            .filter(|plugin| plugin.matches(&query))
-            .collect()
+        listed(self.shown(cx), query)
     }
 
     /// The store changed: icons for the new plugins, and a selection that still exists.
@@ -258,14 +236,7 @@ impl PluginManager {
         if listed.is_empty() {
             return;
         }
-        let current = self
-            .selected
-            .as_ref()
-            .and_then(|id| listed.iter().position(|plugin| &plugin.id == id));
-        let next = match current {
-            Some(index) => (index as isize + step).clamp(0, listed.len() as isize - 1) as usize,
-            None => 0,
-        };
+        let next = next_index(&listed, self.selected.as_ref(), step);
         self.select(listed[next].id.clone(), cx);
     }
 
@@ -294,12 +265,7 @@ impl PluginManager {
 
     /// «Reload Development Plugins»: every plugin under development is rebuilt and reloaded.
     fn reload_dev(&mut self, cx: &mut Context<Self>) {
-        let dev: Vec<SharedString> = self
-            .shown(cx)
-            .into_iter()
-            .filter(|plugin| plugin.entry.source == PluginSource::Dev && plugin.on())
-            .map(|plugin| plugin.id)
-            .collect();
+        let dev = dev_ids(self.shown(cx));
         self.plugins.update(cx, |store, cx| {
             for id in &dev {
                 store.reload(id, cx);
@@ -417,16 +383,17 @@ impl PluginManager {
     /// `FLUX_SCENARIO_INSTALL_PATH` starts installing that path.
     #[cfg(feature = "scenario")]
     fn scenario_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Ok(id) = std::env::var("FLUX_SCENARIO_PLUGIN") {
+        let [id, page, tab] = scenario_options();
+        if let Ok(id) = id {
             self.selected = Some(id.into());
             self.page = Page::Installed;
         }
-        match std::env::var("FLUX_SCENARIO_PLUGINS_PAGE").as_deref() {
+        match page.as_deref() {
             Ok("installed") => self.page = Page::Installed,
             Ok("marketplace") => self.page = Page::Marketplace,
             _ => {}
         }
-        if let Ok(tab) = std::env::var("FLUX_SCENARIO_PLUGIN_TAB") {
+        if let Ok(tab) = tab {
             self.tab = match tab.as_str() {
                 "permissions" => Tab::Permissions,
                 "contributions" => Tab::Contributions,
@@ -440,19 +407,10 @@ impl PluginManager {
                     .as_ref()
                     .and_then(|id| self.shown(cx).into_iter().find(|p| &p.id == id))
             {
-                for index in 0..40 {
-                    let level = [Level::Info, Level::Debug, Level::Warn, Level::Info][index % 4];
-                    plugin
-                        .log
-                        .write(level, &format!("line {index}: scanned 12 files"));
-                }
-                plugin.log.write(
-                    Level::Error,
-                    "panicked at src/lib.rs:42: index out of bounds",
-                );
+                sample_log(&plugin);
             }
         }
-        if std::env::var_os("FLUX_SCENARIO_INSTALL_PATH").is_some() {
+        if scenario_install_path().is_some() {
             self.page = Page::Installed;
             let manager = cx.weak_entity();
             let workspace = self.workspace.clone();
@@ -591,10 +549,7 @@ impl PluginManager {
             );
         }
         for group in GROUPS {
-            let members: Vec<&Shown> = listed
-                .iter()
-                .filter(|plugin| plugin.entry.source == group)
-                .collect();
+            let members = members(listed, group);
             if members.is_empty() {
                 continue;
             }
@@ -1235,27 +1190,8 @@ impl PluginManager {
         let manifest = plugin.manifest();
         let entry = plugin.entry.clone();
         let names = ContributionNames {
-            themes: crate::base::theme::available(cx)
-                .into_iter()
-                .filter(|theme| {
-                    theme
-                        .plugin
-                        .as_ref()
-                        .is_some_and(|owner| owner.as_ref() == plugin.id.as_ref())
-                })
-                .map(|theme| {
-                    let appearance = match theme.appearance {
-                        crate::base::theme::Appearance::Light => "light",
-                        crate::base::theme::Appearance::Dark => "dark",
-                    };
-                    (theme.name.to_string(), appearance.to_string())
-                })
-                .collect(),
-            icon_themes: crate::base::icon_themes::available()
-                .into_iter()
-                .filter(|icons| icons.plugin == plugin.id)
-                .map(|icons| icons.name.to_string())
-                .collect(),
+            themes: theme_names(plugin, crate::base::theme::available(cx)),
+            icon_themes: icon_theme_names(plugin, crate::base::icon_themes::available()),
             problems: crate::base::contributions::problems(&plugin.id, cx),
         };
         let default_agent = crate::base::agent_registry::default_agent_name(cx);
@@ -1336,7 +1272,7 @@ impl PluginManager {
                     },
                 )),
             )
-            .children(path.filter(|path| path.exists()).map(|path| {
+            .children(existing_log(path).map(|path| {
                 ui::text_button("plugin-log-reveal", tr("Show in Finder"), false, ui)
                     .on_click(move |_, _, cx| cx.reveal_path(&path))
             }));
