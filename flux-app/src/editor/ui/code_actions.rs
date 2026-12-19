@@ -20,27 +20,18 @@
 //!
 //! [`apply_edit`]: crate::editor::ui::code_actions::implementations::applying::apply_edit
 
-/// The enums, one per file.
-mod enums {
-    pub(super) mod group;
-    pub(super) mod row_action;
-}
 /// The structs, one per file.
 mod structs {
     pub(super) mod context_actions;
-    pub(super) mod row;
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
     pub(super) mod applying;
     pub(super) mod code_action_keys;
     pub(super) mod context_actions;
-    pub(super) mod group;
-    pub(super) mod rows;
     pub(super) mod server_questions;
 }
 
-pub(crate) use enums::group::Group;
 pub(crate) use implementations::applying::apply_server_edit;
 pub use implementations::code_action_keys::Confirm;
 pub use implementations::code_action_keys::Dismiss;
@@ -51,11 +42,7 @@ pub use implementations::code_action_keys::actions;
 pub use implementations::code_action_keys::init;
 pub use implementations::code_action_keys::render;
 pub use implementations::code_action_keys::workspace_actions;
-pub(crate) use implementations::rows::matches;
 pub(crate) use structs::context_actions::ContextActions;
 
-use enums::row_action::RowAction;
 use implementations::applying::run_action;
-use implementations::rows::{is_divided, rows_of, sort_rows};
-use implementations::server_questions::{resolves_code_actions, show};
-use structs::row::Row;
+use implementations::server_questions::show;

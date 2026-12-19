@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use gpui::{FocusHandle, SharedString, Task, WeakEntity};
 
-use crate::editor::ui::code_actions::Row;
+use crate::editor::model::code_actions::Row;
 use crate::workspace::Workspace;
 
 // --- The popup ---

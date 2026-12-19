@@ -2,17 +2,18 @@
 //! annotations. Also includes the Markdown preview, the diff and merge views, and the editor settings.
 //!
 //! By layers: what other domains get (`api`), the actions with fields (`actions`), state and decisions without a
-//! window (`model`), the views and elements (`ui`), and hover requests, navigation paths and the files the language
-//! servers watch (`services`).
+//! window (`model`), the views and elements (`ui`), and hover requests, navigation paths, code actions' edits of
+//! files and the files the language servers watch (`services`).
 
 /// The language servers' actions with fields: Configure, Restart, Stop and Show Log of a server.
 pub(crate) mod actions;
 /// The events of an editor, the diff, merge and servers, a comparison's sides, plugin proposals, places, problem files.
 pub(crate) mod api;
-/// State and decisions: blame labels and lines, diagnostics, highlighting, hover targets and documentation, locations,
-/// navigation, soft wrap, the language servers.
+/// State and decisions: blame labels and lines, code action rows, diagnostics, highlighting, hover targets and
+/// documentation, locations, navigation, soft wrap, the language servers.
 mod model {
     pub(crate) mod blame;
+    pub(crate) mod code_actions;
     pub(crate) mod diagnostics;
     pub(crate) mod highlighter;
     pub(crate) mod hover;
@@ -46,8 +47,10 @@ mod ui {
     pub(crate) mod settings_page;
     pub(crate) mod view;
 }
-/// The disk (navigation paths and the files the language servers watch) and hover requests to those servers.
+/// The disk (navigation paths, the files the language servers watch, code actions' edits of files) and hover
+/// requests to those servers.
 mod services {
+    pub(crate) mod code_actions;
     pub(crate) mod hover;
     pub(crate) mod lsp {
         pub(crate) mod watch;
@@ -61,6 +64,13 @@ pub(crate) mod blame {
     pub(crate) use super::ui::blame::{
         BlameState, CloseAnnotations, actions, head_moved, mouse_down, mouse_moved, path_changed,
         render, secondary_click, text_changed, workspace_actions,
+    };
+}
+
+/// ⌥↵ context actions: the rows and their order, the popup at the caret, the edits applied on disk.
+pub(crate) mod code_actions {
+    pub(crate) use super::ui::code_actions::{
+        ShowContextActions, actions, apply_server_edit, init, render, workspace_actions,
     };
 }
 
@@ -98,6 +108,6 @@ pub(crate) mod navigation {
 pub(crate) use model::{diagnostics, highlighter, locations, wrap};
 pub(crate) use ui::view::*;
 pub(crate) use ui::{
-    code_actions, completion, diff as diff_view, element, git_gutter, go_to_line, markdown_preview,
+    completion, diff as diff_view, element, git_gutter, go_to_line, markdown_preview,
     merge as merge_view, rename, scrollbar, settings_page as settings,
 };

@@ -10,9 +10,9 @@ use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, Theme};
 use crate::base::{motion, popup};
+use crate::editor::model::code_actions::{Group, Row, RowAction, is_divided, matches, sort_rows};
 use crate::editor::ui::code_actions::{
-    Confirm, ContextActions, Dismiss, Group, Row, RowAction, SelectNext, SelectPrevious,
-    is_divided, matches, run_action, sort_rows,
+    Confirm, ContextActions, Dismiss, SelectNext, SelectPrevious, run_action,
 };
 use crate::i18n::{tr, trf};
 

@@ -4,10 +4,10 @@ use flux_lsp::LanguageServer;
 use flux_lsp::lsp_types::CodeActionOrCommand;
 use gpui::SharedString;
 
-use crate::editor::ui::code_actions::{Group, Row, RowAction};
+use crate::editor::model::code_actions::{Group, Row, RowAction};
 
 /// The rows of one server's answer, in its order.
-pub(in crate::editor::ui::code_actions) fn rows_of(
+pub(in crate::editor) fn rows_of(
     server: &LanguageServer,
     items: Vec<CodeActionOrCommand>,
 ) -> Vec<Row> {
@@ -43,7 +43,7 @@ pub(in crate::editor::ui::code_actions) fn rows_of(
 
 /// Rows by group, the servers' order within a group (a stable sort); disabled ones after the
 /// enabled ones of their group. Returns where each row was: `order[new] == old`.
-pub(in crate::editor::ui::code_actions) fn sort_rows(rows: &mut Vec<Row>) -> Vec<usize> {
+pub(in crate::editor) fn sort_rows(rows: &mut Vec<Row>) -> Vec<usize> {
     let mut order: Vec<usize> = (0..rows.len()).collect();
     order.sort_by(|&a, &b| {
         let (a, b) = (&rows[a], &rows[b]);
@@ -71,7 +71,7 @@ pub(crate) fn matches(title: &str, query: &str) -> bool {
 }
 
 /// A line goes between Claude's rows and the servers'.
-pub(in crate::editor::ui::code_actions) fn is_divided(above: Group, below: Group) -> bool {
+pub(in crate::editor) fn is_divided(above: Group, below: Group) -> bool {
     (above == Group::Claude) != (below == Group::Claude)
 }
 
@@ -84,7 +84,7 @@ fn titles(rows: &[Row]) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::ui::code_actions::ShowContextActions;
+    use crate::editor::code_actions::ShowContextActions;
 
     #[test]
     fn fixes_come_first_disabled_last_in_their_group() {

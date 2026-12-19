@@ -1,6 +1,6 @@
 use flux_lsp::lsp_types::CodeActionKind;
 
-use crate::editor::ui::code_actions::Group;
+use crate::editor::model::code_actions::Group;
 
 impl Group {
     /// The group of a code action by its kind (`quickfix`, `refactor.extract`, `source.fixAll`…).
