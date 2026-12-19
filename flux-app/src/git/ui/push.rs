@@ -11,7 +11,6 @@
 
 /// The structs, one per file.
 mod structs {
-    pub(super) mod loaded;
     pub(super) mod push_dialog;
     pub(super) mod push_repo;
     pub(super) mod pushed;
@@ -21,14 +20,11 @@ mod implementations {
     pub(super) mod push_dialog;
     pub(super) mod push_elements;
     pub(super) mod push_keys;
-    pub(super) mod push_reading;
     pub(super) mod push_repo;
     pub(super) mod pushing;
 }
 
-pub(crate) use implementations::push_elements::age;
 pub(crate) use implementations::push_elements::note;
-pub(crate) use implementations::push_elements::now_seconds;
 pub use implementations::push_keys::Confirm;
 pub use implementations::push_keys::ConfirmTarget;
 pub use implementations::push_keys::Dismiss;
@@ -39,10 +35,6 @@ pub use implementations::push_keys::open;
 pub use implementations::push_keys::open_for_branch;
 pub use structs::push_dialog::PushDialog;
 
-use implementations::push_reading::read_repo;
-#[cfg(test)]
-use implementations::pushing::is_rejected;
 use implementations::pushing::push_and_report;
-use structs::loaded::Loaded;
 use structs::push_repo::PushRepo;
 use structs::pushed::Pushed;

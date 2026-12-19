@@ -6,6 +6,7 @@ use gpui::{App, AsyncWindowContext, Entity, Window};
 use crate::base::dialog::Dialog;
 use crate::base::notifications::Notification;
 use crate::base::settings::{self, UpdatePreference};
+use crate::git::model::push::is_rejected;
 use crate::git::{self, GitStore};
 use crate::i18n::{tr, trf};
 
@@ -131,18 +132,4 @@ fn report_push(
         Err(err) => git.notify_error(tr("Push failed"), err, cx),
     })
     .ok();
-}
-
-/// A push the remote refused because it has commits the branch doesn't (not a permission or a
-/// hook problem): the crate puts the porcelain `[rejected] (fetch first)` line into the error, and
-/// git's hints from stderr follow ("Updates were rejected because the remote contains work…").
-pub(in crate::git::ui::push) fn is_rejected(error: &GitError) -> bool {
-    // Hints wrap: "…the tip of your current branch is behind\nhint: its remote counterpart."
-    let text = error.details().unwrap_or_default().replace("\nhint: ", " ");
-    let refused = text.contains("[rejected]") || text.contains("Updates were rejected");
-    refused
-        && (text.contains("fetch first")
-            || text.contains("non-fast-forward")
-            || text.contains("remote contains work")
-            || text.contains("behind its remote"))
 }

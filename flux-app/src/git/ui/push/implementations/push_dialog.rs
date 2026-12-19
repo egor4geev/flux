@@ -13,9 +13,11 @@ use crate::base::dialog::Dialog;
 use crate::base::icons::{IconName, file_icon, icon};
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::theme::{self, Theme};
+use crate::git::model::push::{Loaded, age, now_seconds};
+use crate::git::services::push::read_repo;
 use crate::git::ui::push::{
-    Confirm, ConfirmTarget, Dismiss, Loaded, PushDialog, PushRepo, Pushed, SelectNext,
-    SelectPrevious, age, note, now_seconds, push_and_report, read_repo,
+    Confirm, ConfirmTarget, Dismiss, PushDialog, PushRepo, Pushed, SelectNext, SelectPrevious,
+    note, push_and_report,
 };
 use crate::git::{self, CheckState, GitStore};
 use crate::i18n::tr;

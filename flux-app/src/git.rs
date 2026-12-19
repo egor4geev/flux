@@ -9,9 +9,10 @@
 pub(crate) mod actions;
 /// The events the store, the commit window and the Git window hand the workspace.
 pub(crate) mod api;
-/// State and decisions: the repositories' store and the log's graph.
+/// State and decisions: the repositories' store, the log's graph and the push dialog's logic.
 mod model {
     pub(crate) mod graph;
+    pub(crate) mod push;
     pub(crate) mod store;
 }
 /// Views and dialogs: commit, log, branches, stash, push, rebase, compare, conflicts, sync, the Git window, the
@@ -40,8 +41,9 @@ mod ui {
     pub(crate) mod window;
 }
 /// Outside the window: the bodies of the store's background jobs, the branch read from `.git/HEAD`, the
-/// favorites file.
+/// favorites file, what a push would send.
 mod services {
+    pub(crate) mod push;
     pub(crate) mod repo_jobs;
 }
 
@@ -52,8 +54,13 @@ pub(crate) use ui::commit::{details as commit_details, panel as commit_panel};
 pub(crate) use ui::compare as compare_dialog;
 pub(crate) use ui::conflicts as conflicts_dialog;
 pub(crate) use ui::log::{commit_actions as log_actions, view as log};
-pub(crate) use ui::push as push_dialog;
 pub(crate) use ui::rebase as rebase_dialog;
 pub(crate) use ui::stash as stash_panel;
 pub(crate) use ui::status_item::status_item;
 pub(crate) use ui::{sync, vcs_menu, window};
+
+/// The push dialog at its old path `git::push_dialog`: its logic and its view.
+pub(crate) mod push_dialog {
+    pub(crate) use super::model::push::{age, now_seconds};
+    pub(crate) use super::ui::push::{init, note, open, open_for_branch};
+}

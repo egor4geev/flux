@@ -1,13 +1,14 @@
-//! What a push would send: the repository's branch, its upstream, the outgoing commits.
+//! What a push would send: the repository's branch, its upstream, the outgoing commits — read with
+//! git in the dialog's background tasks.
 
-use flux_git::{CommitInfo, GitError, Remote, Repo};
+use flux_git::{CommitInfo, GitError, Repo};
 
-use crate::git::ui::push::Loaded;
+use crate::git::model::push::{Loaded, split_upstream};
 
 /// Reads a repository for the dialog: remotes, the chosen remote (asked for, otherwise the
 /// upstream's, otherwise `origin`, otherwise the first), the target branch (asked for, otherwise
 /// the upstream's, otherwise the local branch's name), whether the remote has it, and the commits.
-pub(in crate::git::ui::push) fn read_repo(
+pub(in crate::git) fn read_repo(
     repo: &Repo,
     branch: &str,
     local_rev: &str,
@@ -82,15 +83,6 @@ pub(in crate::git::ui::push) fn read_repo(
     }
 }
 
-/// `origin/feature/x` → (`origin`, `feature/x`), by the remotes that exist (a remote's name may
-/// not contain `/`, but a branch's may).
-fn split_upstream(upstream: &str, remotes: &[Remote]) -> Option<(String, String)> {
-    remotes.iter().find_map(|remote| {
-        let branch = upstream.strip_prefix(&remote.name)?.strip_prefix('/')?;
-        Some((remote.name.clone(), branch.to_string()))
-    })
-}
-
 /// The commits a push of `local_rev` (a branch that isn't checked out) to `remote/remote_branch`
 /// would send, newest first — as `flux_git::outgoing` does for HEAD.
 fn outgoing_from(
@@ -129,56 +121,4 @@ fn outgoing_from(
             time: chunk[4].trim().parse().unwrap_or(0),
         })
         .collect())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::git::ui::push::is_rejected;
-
-    fn remote(name: &str) -> Remote {
-        Remote {
-            name: name.into(),
-            url: String::new(),
-        }
-    }
-
-    #[test]
-    fn upstreams_split_by_the_remotes_that_exist() {
-        let remotes = vec![remote("origin"), remote("my-fork")];
-        assert_eq!(
-            split_upstream("origin/feature/x", &remotes),
-            Some(("origin".into(), "feature/x".into()))
-        );
-        assert_eq!(
-            split_upstream("my-fork/main", &remotes),
-            Some(("my-fork".into(), "main".into()))
-        );
-        assert_eq!(split_upstream("gone/main", &remotes), None);
-    }
-
-    #[test]
-    fn rejected_pushes_are_told_from_other_failures() {
-        let error = |message: &str| GitError::Failed {
-            command: "git push".into(),
-            message: message.into(),
-        };
-        assert!(is_rejected(&error(
-            "To ../remote.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs"
-        )));
-        assert!(is_rejected(&error(
-            " ! [rejected]        main -> main (non-fast-forward)"
-        )));
-        // git push --porcelain: the hints of stderr.
-        assert!(is_rejected(&error(
-            "error: failed to push some refs to '../remote.git'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally."
-        )));
-        assert!(is_rejected(&error(
-            "hint: Updates were rejected because the tip of your current branch is behind\nhint: its remote counterpart."
-        )));
-        assert!(!is_rejected(&error(
-            " ! [remote rejected] main -> main (pre-receive hook declined)"
-        )));
-        assert!(!is_rejected(&error("fatal: Authentication failed")));
-    }
 }
