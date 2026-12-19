@@ -14,9 +14,12 @@ use crate::agents::console::SessionRef;
 use crate::agents::history::{self, ConsoleState, OpenSessions, SessionPlace};
 use crate::agents::model::store::{
     Activity, AgentRuntimeState, ClaudeStore, CliState, ConsoleItem, LatestLimits,
-    last_turn_failed, latest_limits_for, load_probe_cache, note_ready, open_agent, probe_agent,
-    report_limits_for, save_probe_state, seed_cached_limits, session_effort, take_agent_sessions,
-    with_pending,
+    last_turn_failed, latest_limits_for, note_ready, open_agent, report_limits_for,
+    seed_cached_limits, session_effort, take_agent_sessions, with_pending,
+};
+use crate::agents::services::store::{
+    list_for_restore, list_history, load_probe_cache, probe_agent, save_probe_state, session_cwd,
+    stale_cache_entry,
 };
 use crate::agents::session::{ClaudeSession, SessionEvent};
 use crate::base::{agent_registry, region_guard, settings};
@@ -552,7 +555,7 @@ impl ClaudeStore {
             let Some(entry) = cache.agents.get(&id) else {
                 continue;
             };
-            if entry.configured_path != configured_path || !entry.executable.exists() {
+            if stale_cache_entry(entry, configured_path.as_deref()) {
                 continue;
             }
             let runtime = entry.to_runtime_state();
@@ -979,11 +982,7 @@ impl ClaudeStore {
     fn start_options_for(&self, factory: &Arc<dyn AgentFactory>, cx: &App) -> SessionStartOptions {
         let agent_settings =
             crate::base::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
-        let cwd = self
-            .root
-            .clone()
-            .or_else(flux_platform::paths::home)
-            .unwrap_or_else(|| PathBuf::from("/"));
+        let cwd = session_cwd(self.root.clone());
         let report_problems = agent_settings
             .custom
             .get("report_problems")
@@ -1027,17 +1026,7 @@ impl ClaudeStore {
                     (factory, s)
                 })
                 .collect();
-        cx.background_spawn(async move {
-            let mut all = Vec::new();
-            for (factory, agent_settings) in targets {
-                if let Ok(mut list) = factory.list_sessions(&agent_settings, &root) {
-                    all.append(&mut list);
-                }
-            }
-            history::apply_custom_titles(&mut all);
-            all.sort_by_key(|a| std::cmp::Reverse(a.modified));
-            all
-        })
+        cx.background_spawn(async move { list_history(targets, root) })
     }
 
     /// A saved session back in a tab (the history, Flux restarting): the open one when it is
@@ -1240,11 +1229,8 @@ impl ClaudeStore {
         };
         let agent_settings = crate::base::agent_registry::agent_settings(agent_id, cx);
         let root = root.to_path_buf();
-        let list = cx.background_spawn(async move {
-            let mut listed = factory.list_sessions(&agent_settings, &root)?;
-            history::apply_custom_titles(&mut listed);
-            Ok(listed)
-        });
+        let list =
+            cx.background_spawn(async move { list_for_restore(factory, agent_settings, root) });
         let id = agent_id.to_string();
         let task = cx.spawn(async move |this, cx| {
             let listed = list.await;

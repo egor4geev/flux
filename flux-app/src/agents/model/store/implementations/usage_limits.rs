@@ -3,7 +3,8 @@ use std::time::{Duration, Instant};
 use flux_agent::{AgentId, RateLimits};
 use gpui::App;
 
-use crate::agents::model::store::{LatestLimits, save_cached_limits};
+use crate::agents::model::store::LatestLimits;
+use crate::agents::services::store::save_cached_limits;
 
 /// Newest limits for a specific agent.
 #[allow(dead_code)]

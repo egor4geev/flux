@@ -1,7 +1,7 @@
 use crate::agents::model::store::{AgentRuntimeState, CachedAgent, CliState};
 
 impl CachedAgent {
-    pub(in crate::agents::model::store) fn to_runtime_state(&self) -> AgentRuntimeState {
+    pub(in crate::agents) fn to_runtime_state(&self) -> AgentRuntimeState {
         AgentRuntimeState {
             cli: CliState::Ready {
                 executable: self.executable.clone(),

@@ -3,10 +3,10 @@ use std::path::PathBuf;
 use flux_agent::{EffortOption, ModeOption, ModelOption, RateLimits, SlashCommand};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub(in crate::agents::model::store) struct CachedAgent {
+pub(in crate::agents) struct CachedAgent {
     #[serde(default)]
-    pub(in crate::agents::model::store) configured_path: Option<PathBuf>,
-    pub(in crate::agents::model::store) executable: PathBuf,
+    pub(in crate::agents) configured_path: Option<PathBuf>,
+    pub(in crate::agents) executable: PathBuf,
     pub(in crate::agents::model::store) version: String,
     #[serde(default)]
     pub(in crate::agents::model::store) account: Option<String>,
@@ -23,5 +23,5 @@ pub(in crate::agents::model::store) struct CachedAgent {
     #[serde(default)]
     pub(in crate::agents::model::store) default_model: Option<String>,
     #[serde(default)]
-    pub(in crate::agents::model::store) limits: Option<RateLimits>,
+    pub(in crate::agents) limits: Option<RateLimits>,
 }

@@ -35,13 +35,15 @@ mod ui {
     pub(crate) mod transcript;
     pub(crate) mod turns;
 }
-/// Outside the window: the history's files, the remote-work hub (and its stand-in for scenarios), Flux's MCP
+/// Outside the window: agent probes, the store's cache and session listings, the history's files,
+/// the remote-work hub (and its stand-in for scenarios), Flux's MCP
 /// tools running in the window and on language servers, the system's notifications.
 mod services {
     pub(crate) mod history;
     pub(crate) mod hub;
     #[cfg(feature = "scenario")]
     pub(crate) mod hub_fake;
+    pub(crate) mod store;
     pub(crate) mod system_notify;
     pub(crate) mod tools;
 }
@@ -75,6 +77,7 @@ pub(crate) mod history {
 
 #[cfg(feature = "scenario")]
 pub(crate) use services::hub_fake;
+pub(crate) use services::store::{cached_agent_state, probe_agent};
 pub(crate) use services::{hub, system_notify};
 pub(crate) use ui::proposal_diff as diff;
 pub(crate) use ui::{

@@ -1,61 +1,14 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
+#[cfg(test)]
 use flux_agent::RateLimits;
 
 use crate::agents::model::store::{AgentRuntimeState, CachedAgent, CliState, ProbeCache};
 
-fn probe_cache_path() -> Option<PathBuf> {
-    if let Some(custom) = std::env::var_os("FLUX_AGENT_CACHE").filter(|v| !v.is_empty()) {
-        return Some(PathBuf::from(custom));
-    }
-    if std::env::var_os("FLUX_SCENARIO").is_some() {
-        return None;
-    }
-    let home = flux_platform::paths::home()?;
-    Some(flux_platform::paths::support_dir_in(&home).join("agent-probe-cache.json"))
-}
-
-pub(in crate::agents::model::store) fn load_probe_cache() -> ProbeCache {
-    let Some(path) = probe_cache_path() else {
-        return ProbeCache::default();
-    };
-    std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
-}
-
-fn write_probe_cache(cache: &ProbeCache) {
-    let Some(path) = probe_cache_path() else {
-        return;
-    };
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    if let Ok(json) = serde_json::to_string_pretty(cache) {
-        let tmp = path.with_extension("json.tmp");
-        if std::fs::write(&tmp, json).is_ok() {
-            let _ = std::fs::rename(&tmp, &path);
-        }
-    }
-}
-
-/// Keeps the probe cache in step with a finished probe of `agent_id`.
-pub(in crate::agents::model::store) fn save_probe_state(
-    agent_id: &str,
-    configured_path: Option<PathBuf>,
-    state: &AgentRuntimeState,
-) {
-    let mut cache = load_probe_cache();
-    if update_probe_cache(&mut cache, agent_id, configured_path, state) {
-        write_probe_cache(&cache);
-    }
-}
-
 /// A ready agent is remembered (its last limits kept); one found missing, signed out or failing is
 /// forgotten — else the next start would show it ready from the cache, ask it for its limits and
 /// tell plugins it is ready. A probe still running changes nothing. True when the cache changed.
-fn update_probe_cache(
+pub(in crate::agents) fn update_probe_cache(
     cache: &mut ProbeCache,
     agent_id: &str,
     configured_path: Option<PathBuf>,
@@ -92,28 +45,6 @@ fn update_probe_cache(
         }
         _ => cache.agents.remove(agent_id).is_some(),
     }
-}
-
-pub(in crate::agents::model::store) fn save_cached_limits(agent_id: &str, limits: &RateLimits) {
-    let mut cache = load_probe_cache();
-    if let Some(entry) = cache.agents.get_mut(agent_id) {
-        entry.limits = Some(limits.clone());
-        write_probe_cache(&cache);
-    }
-}
-
-/// Returns the cached runtime state for `agent_id` if its configured path matches and the binary
-/// still exists on disk.
-pub(crate) fn cached_agent_state(
-    agent_id: &str,
-    configured_path: Option<&Path>,
-) -> Option<AgentRuntimeState> {
-    let cache = load_probe_cache();
-    let entry = cache.agents.get(agent_id)?;
-    if entry.configured_path.as_deref() != configured_path || !entry.executable.exists() {
-        return None;
-    }
-    Some(entry.to_runtime_state())
 }
 
 #[cfg(test)]

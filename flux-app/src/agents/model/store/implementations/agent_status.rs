@@ -1,7 +1,6 @@
-use flux_agent::{AgentFactory, AgentSettings, AgentStatus, EntryKind, PendingKind};
+use flux_agent::{EntryKind, PendingKind};
 use gpui::{App, Entity};
 
-use crate::agents::model::store::{AgentRuntimeState, CliState};
 use crate::agents::session::ClaudeSession;
 use crate::i18n::{tr, trf};
 
@@ -28,42 +27,6 @@ pub fn git_bash_note() -> &'static str {
     tr(
         "On Windows, Claude Code runs its commands in Git Bash, which comes with Git for Windows. Install it from git-scm.com, then check again.",
     )
-}
-
-/// Probes an agent factory on a background thread and returns its full [`AgentRuntimeState`].
-pub(crate) fn probe_agent(
-    factory: &dyn AgentFactory,
-    settings: &AgentSettings,
-) -> AgentRuntimeState {
-    #[cfg(feature = "scenario")]
-    if std::env::var_os("FLUX_SCENARIO_CLAUDE_MISSING").is_some()
-        && factory.descriptor().id.as_str() == "claude"
-    {
-        return AgentRuntimeState {
-            cli: CliState::Missing,
-            ..AgentRuntimeState::default()
-        };
-    }
-    let status = factory.probe(settings);
-    let (tier, models, modes, efforts) = match &status {
-        AgentStatus::Ready {
-            tier,
-            models,
-            modes,
-            efforts,
-            ..
-        } => (tier.clone(), models.clone(), modes.clone(), efforts.clone()),
-        _ => (None, Vec::new(), Vec::new(), Vec::new()),
-    };
-    AgentRuntimeState {
-        cli: CliState::from_status(status),
-        tier,
-        models,
-        modes,
-        efforts,
-        commands: Vec::new(),
-        default_model: None,
-    }
 }
 
 /// What a question for the user is, for its notification's title, with the session's agent name.
