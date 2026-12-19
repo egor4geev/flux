@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "flux-app"]
 # gpui with Flux's patch (`vendor/gpui`, see its FLUX-PATCH.md): a dependency, not a member.
 exclude = ["vendor"]
 

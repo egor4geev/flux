@@ -222,6 +222,11 @@ impl DispatchTree {
         self.focusable_node_ids.insert(focus_id, node_id);
     }
 
+    /// Flux patch: whether the view is part of this frame (drawn, or reused from the last one).
+    pub(crate) fn contains_view(&self, view_id: EntityId) -> bool {
+        self.view_node_ids.contains_key(&view_id)
+    }
+
     pub fn set_view_id(&mut self, view_id: EntityId) {
         if self.view_stack.last().copied() != Some(view_id) {
             let node_id = *self.node_stack.last().unwrap();

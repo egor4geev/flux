@@ -1,7 +1,7 @@
 import AppKit
 // App icon: a dark glass tile on the macOS icon grid (body 824 of 1024, corner radius ~22.5%),
 // a highlight, a shadow and the colour logo. Writes an .iconset for `iconutil -c icns`.
-//   swift scripts/app-icon.swift crates/flux-app/assets/brand/logo.svg target/release/flux.iconset
+//   swift scripts/app-icon.swift flux-app/assets/brand/logo.svg target/release/flux.iconset
 let args = CommandLine.arguments
 guard args.count == 3, let logo = NSImage(contentsOfFile: args[1]) else {
     FileHandle.standardError.write("usage: app-icon.swift <logo.svg> <out.iconset>\n".data(using: .utf8)!)

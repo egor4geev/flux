@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""The emoji table of Flux (`crates/flux-app/src/emoji/data.rs`, FluxGram part 4): Unicode's emoji by
+"""The emoji table of Flux (`flux-app/src/plugins/emoji/data.rs`, FluxGram part 4): Unicode's emoji by
 category in the standard's order, with their English and Russian names and keywords for the search
 and their skin tones. Run it again for a new version of the data (bump the pins below):
 
-    python3 scripts/gen-emoji.py crates/flux-app/src/emoji/data.rs [cache folder]
+    python3 scripts/gen-emoji.py flux-app/src/plugins/emoji/data.rs [cache folder]
 
 Sources, pinned and checked by SHA-256 (downloaded with curl into the cache folder, a temporary one
 by default):

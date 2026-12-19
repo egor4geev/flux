@@ -8,23 +8,34 @@
 //! Pure helpers for the UI: [`keys`] turns keystrokes into the bytes a terminal program expects,
 //! [`mouse`] encodes mouse reports, [`links`] finds URLs and file locations in a line of output.
 
-pub mod content;
-pub mod keys;
-pub mod links;
-pub mod mouse;
-mod process;
-mod search;
-mod shell;
-mod terminal;
+/// Contracts: the types the UI hands a terminal and gets back from it.
+mod api;
+/// Data and decisions without I/O: the screen snapshot, keys, mouse reports, links, search.
+mod model {
+    pub mod content;
+    pub mod keys;
+    pub mod links;
+    pub mod mouse;
+    pub(crate) mod search;
+}
+/// The outside world: the PTY and its I/O thread, processes, the shell, paths on disk.
+mod services {
+    pub mod paths;
+    pub(crate) mod process;
+    pub(crate) mod shell;
+    pub(crate) mod terminal;
+}
 
-pub use content::{
+pub use api::{
+    ProcessInfo, ScrollDelta, SelectionKind, Side, TermSize, TerminalEvent, TerminalOptions,
+};
+pub use model::content::{
     CellFlags, Content, Cursor, CursorShape, GridPoint, MouseMode, Palette, RenderCell, Rgb,
     SelectionBounds, TermMode, Underline,
 };
-pub use links::{Link, LinkTarget};
-pub use search::{SearchError, SearchMatch, SearchOptions, SearchResults};
-pub use shell::login_shell;
-pub use terminal::{
-    ProcessInfo, ScrollDelta, SelectionKind, Side, TermSize, Terminal, TerminalEvent,
-    TerminalEvents, TerminalOptions,
-};
+pub use model::links::{Link, LinkTarget};
+pub use model::search::{SearchError, SearchMatch, SearchOptions, SearchResults};
+pub use model::{content, keys, links, mouse};
+pub use services::paths;
+pub use services::shell::login_shell;
+pub use services::terminal::{Terminal, TerminalEvents};

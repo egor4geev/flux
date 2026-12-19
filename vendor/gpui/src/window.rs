@@ -876,6 +876,10 @@ pub struct Window {
     pub(crate) image_cache_stack: Vec<AnyImageCache>,
     pub(crate) rendered_frame: Frame,
     pub(crate) next_frame: Frame,
+    /// Flux patch: the image assets the frame being drawn fetched, in order (a cached view keeps
+    /// its share to replay it, `view.rs`), and those of the frame on screen (`asset_cache.rs`).
+    pub(crate) image_assets_drawn: Vec<crate::asset_cache::AssetId>,
+    pub(crate) image_assets_on_screen: FxHashSet<crate::asset_cache::AssetId>,
     next_hitbox_id: HitboxId,
     pub(crate) next_tooltip_id: TooltipId,
     pub(crate) tooltip_bounds: Option<TooltipBounds>,
@@ -1418,6 +1422,8 @@ impl Window {
             requested_autoscroll: None,
             rendered_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
             next_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
+            image_assets_drawn: Vec::new(),
+            image_assets_on_screen: FxHashSet::default(),
             next_frame_callbacks,
             next_hitbox_id: HitboxId(0),
             next_tooltip_id: TooltipId::default(),
@@ -2163,6 +2169,8 @@ impl Window {
         debug_assert!(self.rendered_entity_stack.is_empty());
         self.invalidator.set_dirty(false);
         self.requested_autoscroll = None;
+        // Flux patch: the pictures this frame draws (`asset_cache.rs`).
+        self.image_assets_drawn.clear();
 
         // Restore the previously-used input handler.
         if let Some(input_handler) = self.platform_window.take_input_handler() {
@@ -2187,6 +2195,10 @@ impl Window {
         let previous_window_active = self.rendered_frame.window_active;
         mem::swap(&mut self.rendered_frame, &mut self.next_frame);
         self.next_frame.clear();
+        // Flux patch: the pictures on screen now.
+        self.image_assets_on_screen.clear();
+        self.image_assets_on_screen
+            .extend(self.image_assets_drawn.drain(..));
         let current_focus_path = self.rendered_frame.focus_path();
         let current_window_active = self.rendered_frame.window_active;
 
@@ -2283,6 +2295,12 @@ impl Window {
     pub fn render_to_image(&mut self, cx: &mut App) -> Option<image::RgbaImage> {
         let _ = self.headless_frame(cx);
         self.platform_window.render_to_image(&self.rendered_frame.scene)
+    }
+
+    /// Flux patch (memory report): what the window's renderer holds in the GPU's memory — its
+    /// frames, path textures, atlases and buffers — if the platform can tell.
+    pub fn graphics_memory(&self) -> Option<crate::GraphicsMemory> {
+        self.platform_window.graphics_memory()
     }
 
     fn draw_roots(&mut self, cx: &mut App) {
@@ -2996,6 +3014,7 @@ impl Window {
     /// time.
     pub fn use_asset<A: Asset>(&mut self, source: &A::Source, cx: &mut App) -> Option<A::Output> {
         let (task, is_first) = cx.fetch_asset::<A>(source);
+        self.note_image_asset_drawn::<A>(source);
         task.clone().now_or_never().or_else(|| {
             if is_first {
                 let entity_id = self.current_view();
@@ -3023,7 +3042,16 @@ impl Window {
     /// time.
     pub fn get_asset<A: Asset>(&mut self, source: &A::Source, cx: &mut App) -> Option<A::Output> {
         let (task, _) = cx.fetch_asset::<A>(source);
+        self.note_image_asset_drawn::<A>(source);
         task.now_or_never()
+    }
+
+    /// Flux patch: an image asset fetched while drawing is on screen once the frame is.
+    fn note_image_asset_drawn<A: Asset>(&mut self, source: &A::Source) {
+        if A::IMAGE {
+            self.image_assets_drawn
+                .push((TypeId::of::<A>(), crate::hash(source)));
+        }
     }
     /// Obtain the current element offset. This method should only be called during the
     /// prepaint phase of element drawing.

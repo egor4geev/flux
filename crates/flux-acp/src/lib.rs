@@ -12,13 +12,22 @@
 //! - [`usage`]: subscription quota retrieval via `agy -p /usage --output-format json`.
 //! - [`factory`]: generic [`AcpFactory`] and built-in [`AcpProfile::gemini`].
 
-pub mod cli;
-pub mod factory;
+/// Data and decisions without I/O: the ACP protocol, the translator, the factory, usage parsing.
+mod model {
+    pub mod factory;
+    pub mod protocol;
+    pub mod translate;
+    pub mod usage;
+}
+/// The outside world: the `agy` CLI and the JSON-RPC stdio process.
+mod services {
+    pub mod cli;
+    pub mod process;
+}
+
 pub use flux_agent::mcp_bridge;
-pub mod process;
-pub mod protocol;
-pub mod translate;
-pub mod usage;
+pub use model::{factory, protocol, translate, usage};
+pub use services::{cli, process};
 
 pub use cli::AGY_PATH_ENV;
 pub use factory::{AcpFactory, AcpProfile, GEMINI_AGENT_ID};

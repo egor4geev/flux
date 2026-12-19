@@ -1,0 +1,244 @@
+use std::io;
+use std::process::{Child, Command};
+
+#[cfg(windows)]
+use crate::services::process::Background;
+
+/// Ends a program Flux started, and on Windows what it started in turn: a `.cmd` (npm's
+/// `claude.cmd`, an npm language server's) runs its program as a child of `cmd.exe`, which
+/// `Child::kill` alone leaves running; the Claude CLI's own commands, too. Elsewhere `Child::kill`
+/// as always.
+pub fn kill_tree(child: &mut Child) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::process::Stdio;
+        let _ = Command::new("taskkill")
+            .background()
+            .args(["/T", "/F", "/PID", &child.id().to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    child.kill()
+}
+
+/// Spawns `command` in its own process group on Unix so [`kill_process_group`] can terminate the
+/// shell and every grandchild (e.g. `cargo`/`rustc`/test binaries) cleanly on timeout or cancel.
+pub fn spawn_process_group(command: &mut Command) -> io::Result<Child> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    command.spawn()
+}
+
+/// Terminates a child spawned with [`spawn_process_group`] together with its entire process group
+/// on Unix (`SIGKILL` to `-pgid`) or process tree on Windows (`taskkill /T /F`).
+pub fn kill_process_group(child: &mut Child) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        if let Ok(pgid) = libc::pid_t::try_from(child.id())
+            && pgid > 0
+        {
+            // SAFETY: `-pgid` signals the dedicated process group created by `spawn_process_group`.
+            unsafe {
+                libc::kill(-pgid, libc::SIGKILL);
+            }
+        }
+        child.kill()
+    }
+    #[cfg(windows)]
+    {
+        kill_tree(child)
+    }
+}
+
+/// The process is there (someone else's counts too).
+pub fn alive(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        let Ok(pid) = libc::pid_t::try_from(pid) else {
+            return false;
+        };
+        // SAFETY: signal 0 only checks that the process exists.
+        if unsafe { libc::kill(pid, 0) } == 0 {
+            return true;
+        }
+        // EPERM: it does, someone else's.
+        std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, GetLastError};
+        use windows_sys::Win32::System::Threading::{
+            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        /// `GetExitCodeProcess` of a process still running.
+        const STILL_ACTIVE: u32 = 259;
+        // SAFETY: the handle is checked before use and closed after.
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process.is_null() {
+                // Denied: it does, someone else's.
+                return GetLastError() == ERROR_ACCESS_DENIED;
+            }
+            let mut code = 0;
+            let running = GetExitCodeProcess(process, &mut code) != 0 && code == STILL_ACTIVE;
+            CloseHandle(process);
+            running
+        }
+    }
+}
+
+/// Ends a process at once. Windows has no signal asking a program to end: a console program gets
+/// Ctrl+C only from its own console, and a windowed Flux has none. Elsewhere `SIGKILL`.
+pub fn terminate(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        let Ok(pid) = libc::pid_t::try_from(pid) else {
+            return false;
+        };
+        // SAFETY: no pointers; it only sends a signal.
+        unsafe { libc::kill(pid, libc::SIGKILL) == 0 }
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_TERMINATE, TerminateProcess,
+        };
+        // SAFETY: the handle is checked before use and closed after.
+        unsafe {
+            let process = OpenProcess(PROCESS_TERMINATE, 0, pid);
+            if process.is_null() {
+                return false;
+            }
+            let ended = TerminateProcess(process, 1) != 0;
+            CloseHandle(process);
+            ended
+        }
+    }
+}
+
+/// Starts a program that must outlive Flux: the new Flux its update starts as the old one quits
+/// (flux-update's `install::folder`). On Windows it starts on its own: no console
+/// (`DETACHED_PROCESS`), a process group of its own (`CREATE_NEW_PROCESS_GROUP`), out of the job
+/// Flux may run in (`CREATE_BREAKAWAY_FROM_JOB`: a job that ends its processes as it closes would
+/// end it with Flux; one that forbids leaving refuses with `ERROR_ACCESS_DENIED`, and it starts
+/// inside then). Then it may take the foreground, which Flux has now: the system keeps the windows
+/// of a program nobody clicked behind the others (`AllowSetForegroundWindow`). Elsewhere a plain
+/// start.
+///
+/// The handles it inherits are those std's `Command` passes: its standard ones, and whatever handles
+/// are inheritable in Flux — none of Flux's own (std makes its pipes' child ends inheritable only
+/// while it starts a program).
+pub fn spawn_detached(command: &mut Command) -> io::Result<Child> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
+        use windows_sys::Win32::System::Threading::{
+            CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS,
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
+        let flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
+        let child = match command
+            .creation_flags(flags | CREATE_BREAKAWAY_FROM_JOB)
+            .spawn()
+        {
+            Err(error) if error.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) => {
+                command.creation_flags(flags).spawn()
+            }
+            started => started,
+        }?;
+        // SAFETY: no pointers; it only lets the process take the foreground.
+        unsafe { AllowSetForegroundWindow(child.id()) };
+        Ok(child)
+    }
+    #[cfg(not(windows))]
+    command.spawn()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A program started as an update starts the new Flux outlives the process that started it:
+    /// the test runs itself as that process ("parent"), which starts the test once more ("child")
+    /// and exits at once; the child waits for it to be gone, then leaves a marker.
+    #[cfg(windows)]
+    #[test]
+    fn a_detached_program_outlives_its_parent() {
+        use std::process::Stdio;
+        use std::time::{Duration, Instant};
+        const TEST: &str = "services::process::implementations::lifecycle::tests::a_detached_program_outlives_its_parent";
+        const ROLE: &str = "FLUX_TEST_DETACHED_ROLE";
+        const MARKER: &str = "FLUX_TEST_DETACHED_MARKER";
+        const PARENT: &str = "FLUX_TEST_DETACHED_PARENT";
+        let rerun = || {
+            let mut command = Command::new(std::env::current_exe().unwrap());
+            command
+                .args(["--exact", TEST, "--test-threads=1"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            command
+        };
+        match std::env::var(ROLE).as_deref() {
+            Ok("parent") => {
+                spawn_detached(
+                    rerun()
+                        .env(ROLE, "child")
+                        .env(PARENT, std::process::id().to_string()),
+                )
+                .unwrap();
+                std::process::exit(0);
+            }
+            Ok("child") => {
+                let parent: u32 = std::env::var(PARENT).unwrap().parse().unwrap();
+                let start = Instant::now();
+                while alive(parent) && start.elapsed() < Duration::from_secs(20) {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                let text = if alive(parent) {
+                    "parent alive"
+                } else {
+                    "outlived"
+                };
+                // Whole or not at all: written aside, then renamed.
+                let marker = std::env::var(MARKER).unwrap();
+                std::fs::write(format!("{marker}.tmp"), text).unwrap();
+                std::fs::rename(format!("{marker}.tmp"), marker).unwrap();
+            }
+            _ => {
+                let marker = std::env::temp_dir()
+                    .join(format!("flux-platform-detached-{}", std::process::id()));
+                let _ = std::fs::remove_file(&marker);
+                let status = rerun()
+                    .env(ROLE, "parent")
+                    .env(MARKER, &marker)
+                    .status()
+                    .unwrap();
+                assert!(status.success());
+                let start = Instant::now();
+                while !marker.exists() {
+                    assert!(
+                        start.elapsed() < Duration::from_secs(60),
+                        "the child left no marker"
+                    );
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                assert_eq!(std::fs::read_to_string(&marker).unwrap(), "outlived");
+                let _ = std::fs::remove_file(&marker);
+            }
+        }
+    }
+
+    #[test]
+    fn this_process_is_alive() {
+        assert!(alive(std::process::id()));
+        assert!(!alive(u32::MAX - 1));
+    }
+}

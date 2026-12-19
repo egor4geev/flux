@@ -1,0 +1,11 @@
+gpui::actions!(
+    claude_turns,
+    [
+        EditLastMessage,
+        RewindLastMessage,
+        ReviewLastTurn,
+        RollbackLastTurn,
+        DiffLastEdit,
+        RollbackLastEdit
+    ]
+);

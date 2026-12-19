@@ -1,0 +1,19 @@
+# The size ratchet of Flux (0.9.0, step 0): files over 1 000 lines and functions over 100 lines may
+# only shrink. See src/main.rs and "Agent Development Guide" in the wiki.
+#
+# Not a member of the Flux workspace (its own `[workspace]` and Cargo.lock): syn with `full` and
+# proc-macro2 with `span-locations` must not change the features — and the build — of the app's
+# dependencies. CI runs it with `--locked`.
+[package]
+name = "size-ratchet"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[dependencies]
+proc-macro2 = { version = "1.0.107", default-features = false, features = ["span-locations"] }
+quote = { version = "1.0.47", default-features = false }
+syn = { version = "2.0.119", default-features = false, features = ["full", "parsing", "printing", "visit"] }

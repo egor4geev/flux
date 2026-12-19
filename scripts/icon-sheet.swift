@@ -1,6 +1,6 @@
 import AppKit
 // Icon contact sheet: each SVG at 64 px (shape) and at 16/32 px (as in the tree at 1x/2x).
-//   swift scripts/icon-sheet.swift crates/flux-app/assets/icons sheet.png [name filter]
+//   swift scripts/icon-sheet.swift flux-app/assets/icons sheet.png [name filter]
 // AppKit blurs icons with <mask> (TS, JS, Rust, git); resvg in gpui renders them crisply.
 let dir = CommandLine.arguments[1]
 let out = CommandLine.arguments[2]

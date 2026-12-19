@@ -1,0 +1,69 @@
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Instant;
+
+use gpui::{Bounds, Entity, Image, Pixels, Point, SharedString, Subscription};
+
+use crate::agents::model::composer::{
+    AgentTarget, Choice, Editing, EditorContext, Sent, Suggestions,
+};
+use crate::agents::session::{Attachment, ClaudeSession};
+use crate::agents::ui::composer::{Chips, OpenMenu, Picker};
+use crate::base::context_menu::ContextMenu;
+use crate::base::motion;
+use crate::base::prompt_input::PromptInput;
+use crate::base::region_guard::Refusal;
+
+pub struct Composer {
+    pub(in crate::agents::ui::composer) session: Entity<ClaudeSession>,
+    pub(in crate::agents::ui::composer) input: Entity<PromptInput>,
+    /// The active editor's file and selection: a chip above the field, sent along as a mention.
+    pub(in crate::agents::ui::composer) editor_context: Option<EditorContext>,
+    /// The chip was removed (or sent) for this context; it comes back when the context changes.
+    pub(in crate::agents::ui::composer) context_hidden: bool,
+    /// What a plugin gave the session (part 10.3): chips, their text before the next message.
+    pub(in crate::agents::ui::composer) attachments: Vec<Attachment>,
+    pub(in crate::agents::ui::composer) images: Vec<Arc<Image>>,
+    /// Why a picture wasn't attached; goes with the next change.
+    pub(in crate::agents::ui::composer) notice: Option<SharedString>,
+    pub(in crate::agents::ui::composer) suggestions: Option<Suggestions>,
+    /// Where the token starts that the user closed the list for (Esc): it stays closed while the
+    /// word is typed on.
+    pub(in crate::agents::ui::composer) dismissed: Option<usize>,
+    /// The model picked in this session (its `id`), until the CLI reports the model anew.
+    pub(in crate::agents::ui::composer) model_choice: Option<Choice<Option<String>>>,
+    pub(in crate::agents::ui::composer) effort_choice: Option<Choice<Option<String>>>,
+    pub(in crate::agents::ui::composer) mode_choice: Option<Choice<String>>,
+    pub(in crate::agents::ui::composer) menu: Option<OpenMenu>,
+    /// The menu that closed, fading out toward its chip without input; its bottom-left corner.
+    pub(in crate::agents::ui::composer) menu_leaving:
+        Option<motion::Leaving<(Entity<ContextMenu>, Point<Pixels>)>>,
+    /// The chips that went with a sent message, fading out as their row folds away; the row's
+    /// height as last drawn.
+    pub(in crate::agents::ui::composer) chips_leaving: Option<motion::Leaving<Chips>>,
+    pub(in crate::agents::ui::composer) chips_height: Rc<Cell<f32>>,
+    /// Where the card and the pickers were drawn: the list and the menus open above them.
+    pub(in crate::agents::ui::composer) card_bounds: Option<Bounds<Pixels>>,
+    pub(in crate::agents::ui::composer) picker_bounds: HashMap<Picker, Bounds<Pixels>>,
+    /// `!` typed first in the empty field: what's typed is a shell command (part 10.2).
+    pub(in crate::agents::ui::composer) shell_mode: bool,
+    /// Which of Stop and Send the corner showed when last drawn; when that changed, and what it
+    /// showed before: the button that comes pops in.
+    pub(in crate::agents::ui::composer) buttons: Option<(bool, bool)>,
+    pub(in crate::agents::ui::composer) swapped: Option<(Instant, (bool, bool))>,
+    /// The field was empty before the last change: a `!` typed into it starts shell mode.
+    pub(in crate::agents::ui::composer) was_empty: bool,
+    /// A sent message being edited (part 10.2): sending continues the conversation from just
+    /// before it.
+    pub(in crate::agents::ui::composer) editing: Option<Editing>,
+    /// The field of a subagent's view: messages go to Claude for the agent.
+    pub(in crate::agents::ui::composer) agent: Option<AgentTarget>,
+    /// Why the country check blocks Claude, as the banner on top of the card says it; kept while
+    /// the country is checked again after a block (part «Флаг страны»).
+    pub(in crate::agents::ui::composer) region_refusal: Option<Refusal>,
+    /// The last messages sent from here, as they were written (part «Флаг страны»).
+    pub(in crate::agents::ui::composer) sent: Vec<Sent>,
+    pub(in crate::agents::ui::composer) _subscriptions: Vec<Subscription>,
+}

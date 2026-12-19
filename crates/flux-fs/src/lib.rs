@@ -12,13 +12,26 @@
 //! Directory reads and operations block the thread, so call them from the background (gpui's
 //! `background_spawn`).
 
-pub mod list;
-pub mod ops;
-pub mod rules;
-pub mod tree;
-pub mod watch;
+/// Directory entries and file change notifications.
+mod api;
+/// Project file rules and the state of the file tree.
+mod model {
+    pub mod rules;
+    pub mod tree;
+}
+/// Directory reads, file operations and watching for changes on disk.
+mod services {
+    pub mod list;
+    pub mod ops;
+    pub mod watch;
+}
 
-pub use list::{DirEntry, EntryKind, compare_names, list_dir};
-pub use ops::{copy_into, create_dir, create_file, move_into, remap, rename, trash, validate_name};
-pub use rules::{is_skipped, project_walker};
-pub use watch::{FsChange, Watcher};
+pub use api::{DirEntry, FsChange};
+pub use model::rules::{is_skipped, project_walker};
+pub use model::{rules, tree};
+pub use services::list::{EntryKind, compare_names, list_dir};
+pub use services::ops::{
+    copy_into, create_dir, create_file, move_into, remap, rename, trash, validate_name,
+};
+pub use services::watch::Watcher;
+pub use services::{list, ops, watch};

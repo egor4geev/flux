@@ -13,30 +13,28 @@
 //!
 //! Blocking calls (network, files, `ditto`, `codesign`): call them off the UI thread.
 
-pub mod check;
-pub mod download;
-mod http;
-pub mod install;
-pub mod manifest;
-pub mod signing;
-pub mod version;
-
-pub use check::{CheckError, Release, latest};
-pub use manifest::{Manifest, Platform, platform_key};
-pub use version::{Channel, Version, current_version, is_newer};
-
-/// The repository of Flux's releases.
-pub const REPOSITORY: &str = "egor4geev/flux";
-
-/// The public half of the key CI signs update archives with (Ed25519, 32 bytes, base64). A build
-/// for a manual check of updates may bring its own: `FLUX_UPDATE_PUBLIC_KEY` at build time.
-pub const PUBLIC_KEY: &str = match option_env!("FLUX_UPDATE_PUBLIC_KEY") {
-    Some(key) => key,
-    None => "8a+nn8MrB6v+8Lf2oM2Ne2RwdiUUE73Vw9dVO+8lmGI=",
-};
-
-/// The page of a release: the notes, the downloads (`notes_url` of an older manifest may be
-/// missing).
-pub fn release_page(version: &Version) -> String {
-    format!("https://github.com/{REPOSITORY}/releases/tag/v{version}")
+/// Contracts: the release a check finds and why Flux can't install it itself.
+mod api;
+/// Data and decisions without I/O: the manifest, versions and channels, signatures, the repository.
+mod model {
+    pub mod manifest;
+    pub mod repository;
+    pub mod signing;
+    pub mod version;
 }
+/// The outside world: the check and the download over the network, the install on disk.
+mod services {
+    pub mod check;
+    pub mod download;
+    pub(crate) mod http;
+    pub mod install;
+}
+
+pub use api::Release;
+pub use model::manifest::{Manifest, Platform, platform_key};
+pub use model::repository::{PUBLIC_KEY, REPOSITORY, release_page};
+pub use model::version::{Channel, Version, current_version, is_newer};
+pub use model::{manifest, signing, version};
+pub use services::check::{CheckError, latest};
+pub(crate) use services::http;
+pub use services::{check, download, install};

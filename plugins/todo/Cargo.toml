@@ -21,6 +21,6 @@ codegen-units = 1
 strip = true
 
 # A plugin is a project of its own, not a member of the editor's workspace: it is built for
-# wasm32-wasip2 (by `crates/flux-app/build.rs`, or by Flux itself when the folder is installed as a
+# wasm32-wasip2 (by `flux-app/build.rs`, or by Flux itself when the folder is installed as a
 # plugin under development).
 [workspace]

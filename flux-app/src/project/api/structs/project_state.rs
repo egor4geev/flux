@@ -1,0 +1,25 @@
+//! The saved layout and tabs of a project window.
+
+use crate::project::api::{LeftIsland, RightIsland, SavedPluginTab, SavedTab, SavedWindow};
+use crate::project::state::SavedBounds;
+
+/// A project's window as it was left.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ProjectState {
+    /// The documents open in tabs, in order (files only: diffs, terminals and chats aren't here).
+    pub tabs: Vec<SavedTab>,
+    /// The active one among `tabs`.
+    pub active: Option<usize>,
+    pub left: LeftIsland,
+    /// The plugin's window of [`LeftIsland::Plugin`].
+    pub left_plugin: Option<SavedWindow>,
+    /// The tabs of plugins' windows with tabs (API 0.5): the plugin fills them again as they come
+    /// into sight.
+    pub plugin_tabs: Vec<SavedPluginTab>,
+    /// The terminal panel was shown.
+    pub terminal: bool,
+    /// The tool window in the island on the right.
+    pub right: Option<RightIsland>,
+    /// The window's frame.
+    pub bounds: Option<SavedBounds>,
+}

@@ -3,7 +3,7 @@
 //! Pure headless execution engine with no UI or async-runtime dependencies (`std::thread` +
 //! `futures` channels, matching ADR-019):
 //! - [`model`]: declarative JSON workflow graphs (`flows/*.json`, `project-groups.json`).
-//! - [`ports`]: host trait interfaces implemented by `flux-app` (limits, country check, agents,
+//! - `api`: host trait interfaces implemented by `flux-app` (limits, country check, agents,
 //!   plugin tools, power/thermal/disk, notifications) and deterministic fakes in tests.
 //! - [`security`]: Flux-enforced foreign-text taint tracking and sandbox policies.
 //! - [`quota`]: per-agent 5h/7d reserve routing, region check, and resource budgets.
@@ -13,47 +13,56 @@
 //!   ChaCha20-Poly1305 encrypted `flow-state.bin` (ADR-042 model).
 //! - [`engine`]: [`FlowEngine`] state machine + [`FlowService`] zero-idle-CPU background service.
 
-pub mod engine;
-pub mod event;
-pub mod guards;
-pub mod model;
-pub mod ports;
-pub mod queue;
-pub mod quota;
-pub mod schedule;
-pub mod security;
-pub mod storage;
-pub mod template;
+/// Contracts: the node configurations, events, runs, snapshots and host ports others use.
+mod api;
+/// Data and decisions without I/O: the graph, guards, queue, quota, security, schedule, engine.
+pub mod model {
+    pub mod engine;
+    pub mod event;
+    pub mod graph;
+    pub mod guards;
+    pub mod queue;
+    pub mod quota;
+    pub mod schedule;
+    pub mod security;
+    pub mod template;
 
-pub use engine::{EngineConfig, EngineSnapshot, FlowEngine, FlowService, TriggerSubscription};
-pub use event::{
-    AgentStepSession, ApprovalResolution, ApprovalSummary, DigestReason, DryRunOptions,
-    DryRunReport, EventScope, EventSource, FlowNotification, IngestOutcome, MediaAttachment,
-    NotificationKind, PauseReason, RunId, RunIoSnapshot, RunLogEntry, RunStatus, StepIoRecord,
-    TraceEvent, TriggerEvent, latest_run_entries,
+    pub use self::graph::*;
+}
+/// The outside world: flow files, the run log and the encrypted state on disk.
+mod services {
+    pub mod storage;
+}
+
+pub use api::{
+    AgentDirectory, AgentNodeConfig, AgentRunRequest, AgentRunResult, AgentRunner, AgentSelection,
+    AgentStepSession, ApprovalConfig, ApprovalMode, ApprovalResolution, ApprovalSummary, Clock,
+    Condition, DigestEntry, DigestReason, DryRunOptions, DryRunReport, Edge, EngineSnapshot,
+    EventScope, EventSource, FlowNotification, FlowScope, FluxOpConfig, FluxOpRequest, FluxOpsHost,
+    GuardConfig, HostServices, IngestOutcome, LayoutPoint, LimitsProvider, MediaAttachment,
+    NodeKind, NoopFluxOps, NoopNotifier, NotificationKind, Notifier, PausePolicy, PauseReason,
+    PluginActionConfig, PluginToolCaller, PluginToolOutcome, PluginToolRequest, PowerProvider,
+    PowerState, ProjectEntry, QueuedEvent, QuotaRouterConfig, RegionProvider, RegionVerdict, RunId,
+    RunIoSnapshot, RunLogEntry, RunStatus, SandboxProfile, StepIoRecord, SystemClock, ThermalLevel,
+    TraceEvent, TriggerConfig, TriggerEvent, TriggerSubscription, WorkKind, Zone, ZoneTone,
 };
-pub use model::{
-    AgentCandidate, AgentNodeConfig, AgentSelection, ApprovalConfig, ApprovalMode, Condition, Edge,
-    EdgeId, Flow, FlowId, FlowScope, FluxOpConfig, GuardConfig, LayoutPoint, Node, NodeId,
-    NodeKind, PausePolicy, PluginActionConfig, ProjectEntry, ProjectGroup, ProjectRouteRule,
-    QuietHours, QuotaRouteBranch, QuotaRouterConfig, SandboxProfile, TriggerConfig,
-    ValidationError, WorkKind, Zone, ZoneTone,
+pub use model::engine::{EngineConfig, FlowEngine, FlowService};
+pub use model::event::latest_run_entries;
+pub use model::graph::{
+    AgentCandidate, EdgeId, Flow, FlowId, Node, NodeId, ProjectGroup, ProjectRouteRule, QuietHours,
+    QuotaRouteBranch, ValidationError,
 };
-pub use ports::{
-    AgentDirectory, AgentRunRequest, AgentRunResult, AgentRunner, Clock, FluxOpRequest,
-    FluxOpsHost, HostServices, LimitsProvider, NoopFluxOps, NoopNotifier, Notifier,
-    PluginToolCaller, PluginToolOutcome, PluginToolRequest, PowerProvider, PowerState,
-    RegionProvider, RegionVerdict, SystemClock, ThermalLevel,
-};
-pub use queue::{DigestEntry, PausedCheckpoint, QueuedEvent};
-pub use quota::ResourceBudgets;
-pub use schedule::{
+pub use model::queue::PausedCheckpoint;
+pub use model::quota::ResourceBudgets;
+pub use model::schedule::{
     CronExpr, TIMER_CRON_TRIGGER, TIMER_INTERVAL_TRIGGER, TIMER_PLUGIN_ID, interval_period_secs,
     next_timer_fire, validate_timer_settings,
 };
-pub use security::{
+pub use model::security::{
     ApprovalDecision, ApprovalReason, EffectiveAgentPolicy, RunSecurityContext,
     evaluate_agent_write_tool_call, evaluate_outbound_write, is_git_push_allowed,
     resolve_verified_action_target,
 };
-pub use storage::{FlowStorage, InFlightRun, PendingApproval, PersistedFlowState};
+pub use model::{engine, event, guards, queue, quota, schedule, security, template};
+pub use services::storage;
+pub use services::storage::{FlowStorage, InFlightRun, PendingApproval, PersistedFlowState};

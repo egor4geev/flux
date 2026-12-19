@@ -1,0 +1,3 @@
+/// Stable identifier of an agent factory: `"claude"`, `"gemini"`, …
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+pub struct AgentId(pub(in crate::model::types) String);

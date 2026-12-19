@@ -16,58 +16,24 @@
 //! player tells it of changes it didn't make (the end, another sound taking over) through
 //! `on_change`.
 
-pub mod extract;
-pub mod fxa;
-pub mod sound;
-pub mod video;
-pub mod voice;
-
-use std::fmt;
-
-/// Why a file can't be played.
-#[derive(Debug)]
-pub enum MediaError {
-    /// The file can't be read.
-    Io(std::io::Error),
-    /// The file isn't what it should be: not OGG/Opus, a broken FXA, a video without a track.
-    Format(String),
-    /// The sound device: none, or it failed.
-    Device(String),
-    /// This system can't play it: a Windows without Media Foundation (an N edition without its
-    /// media features, a server), a platform without a video backend. A format without a decoder
-    /// here (HEVC on a Windows without the system's extension) is found once the file is read: a
-    /// video's `error`.
-    Unsupported(String),
+/// Contracts: what the app hands a player and gets back from it, and the errors.
+mod api;
+/// Data and decisions without I/O: the animation file format, the voice's time stretching.
+mod model {
+    pub mod fxa;
+    pub(crate) mod stretch;
+}
+/// The outside world: the system's decoders and sound device, frame extraction, the one sound.
+mod services {
+    pub mod extract;
+    pub mod sound;
+    pub mod video;
+    pub mod voice;
 }
 
-impl fmt::Display for MediaError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            MediaError::Io(error) => write!(f, "{error}"),
-            MediaError::Format(what) => write!(f, "not a playable file: {what}"),
-            MediaError::Device(what) => write!(f, "sound device: {what}"),
-            MediaError::Unsupported(what) => write!(f, "can't be played here: {what}"),
-        }
-    }
-}
-
-impl std::error::Error for MediaError {}
-
-impl From<std::io::Error> for MediaError {
-    fn from(error: std::io::Error) -> Self {
-        MediaError::Io(error)
-    }
-}
-
-/// Where a player is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Playback {
-    Playing,
-    /// Paused: by the app, or by another sound that took over.
-    Paused,
-    /// Played to the end (a looped one never is).
-    Ended,
-}
+pub use api::{MediaError, Playback};
+pub use model::fxa;
+pub use services::{extract, sound, video, voice};
 
 #[cfg(test)]
 mod tests {

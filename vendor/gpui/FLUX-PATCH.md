@@ -347,6 +347,105 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
     `-[NSTitledFrame _handlePossibleDoubleClickWithModifiers:]` → the zoom button → `zoom:`. Checked
     in Flux itself with the same folder's `inject.m` (a double click posted into a scratch Flux,
     every `zoom:` counted with its caller).
+- **Text drawn at its final width** (2026-12-17, release 0.9.0, `crates/flux-app/src/claude_cards.rs`):
+  Claude's question card with a long question drew its options a letter wide, in a tall narrow
+  column over the composer. A text paints the lines of its last measurement, and taffy measures a
+  text several times in one layout: a block container lays its children out while measuring itself,
+  at the width of their content, and a cached result skips the later calls at the final width. The
+  lines painted were shaped for a narrower width than the text's bounds.
+  - `src/elements/text.rs`: `TextSource` keeps what shaping needs (the text and its runs, the font,
+    its size and line height, whether it wraps, the line clamp and the truncation suffix), made once
+    per `layout`. `TextLayout::prepaint` shapes the lines again at the final width when the measured
+    ones don't fit it or were wrapped or truncated for a narrower one; lines shaped for the final
+    width, the usual case, stay.
+  - In Flux the card's rows and an option's description are flex columns
+    (`claude_cards.rs`): measured as blocks, they kept the width of their content.
+  - Tests: `text::tests` (`cargo test --lib --features test-support,runtime_shaders text::tests`
+    from `vendor/gpui`).
+
+- **Graphics memory per window** (2026-12-17, release 0.9.0 — memory report part B,
+  `crates/flux-app/src/memory_report.rs`): Flux's memory report shows what each window's renderer
+  holds in the GPU's memory, so that a tester's report says which buffers grew.
+  - `src/platform.rs`: `GraphicsMemory` (the window's textures and buffers, those every window
+    shares, the frames presented, what the device allocated in all), `GraphicsTexture` (purpose,
+    size in device pixels, bytes) and `GraphicsPurpose` (frame, path atlas and its multisampled
+    copy, monochrome and polychrome atlas, instance buffer); `PlatformWindow::graphics_memory`
+    (default `None`) and `Window::graphics_memory`.
+  - macOS (`metal_renderer.rs`, `metal_atlas.rs`): the layer's drawables are counted as the
+    renderer draws into them — told apart by their texture (the layer reuses them), up to
+    `maximumDrawableCount`, forgotten on resize —; the path atlas, the sprite atlas's textures and
+    the drawables report Metal's `allocatedSize` (a memoryless multisampled texture counts 0); the
+    instance buffer pool, shared by the windows, counts the bytes of its buffers alive
+    (`live_bytes`: kept and in frames; a buffer of a failed frame goes back to the pool so it is
+    counted); `device_allocated` is `MTLDevice.currentAllocatedSize`.
+  - Windows (`directx_renderer.rs`, `directx_atlas.rs`): the swap chain's buffers, the two
+    window-sized path textures, the atlas's textures (by their allocator's size and format) and
+    each pipeline's instance buffer, by size and format; Direct3D 11 doesn't tell the device's
+    total (Flux reads the process's video memory from DXGI itself).
+  - Checked against `vmmap -w` on a 1240×821 window at 2×: the three drawables 47.5 MB = the three
+    `CAMetalLayer Display Drawable` IOSurfaces; atlases and instance buffers 7.0 of the 8.1 MB of
+    `IOAccelerator (graphics)` (the rest is Metal's own); a 256×512 path atlas 0.5 MB, in the
+    owned unmapped memory. While a window presents frame after frame (an animation, scrolling, a
+    working agent's pulse) the GPU driver holds ~41 MB more of its own (twenty 2 MB blocks of
+    owned unmapped graphics memory, outside `currentAllocatedSize`), and marks it purgeable ~2.5 s
+    after the last frame — two drawables instead of three, an opaque layer or a command queue of
+    four buffers don't change it.
+  - Tests: `graphics_memory_tests` (`cargo test --lib --features test-support,runtime_shaders
+    graphics_memory` from `vendor/gpui`).
+
+- **Picture memory** (2026-12-18, release 0.9.0 — step «heap», `crates/flux-app/src/image_view.rs`,
+  `image_memory.rs`): gpui's asset cache kept every picture it decoded for the life of the app, and
+  a window's first picture atlas took a 1024² texture for a couple of icons.
+  - `src/asset_cache.rs`: `Asset::IMAGE` (default `false`) and `Asset::render_image` (default
+    `None`), set by `img`'s loaders (`src/elements/img.rs`: `ImageAssetLoader`, `ImageDecoder`;
+    `AssetLogger` passes them on). `App::fetch_asset` (`src/app.rs`) notes when an image asset was
+    last fetched; a sweep every 10 s (a task that runs only while image assets are held) removes
+    from `loading_assets` those that no window drew in its last frame and nothing fetched for
+    `IMAGE_ASSET_IDLE` (30 s), and drops their tiles from every window's sprite atlas
+    (`App::drop_image`). A picture loading stays; a failed one is tried again when drawn again;
+    `remove_asset` forgets the use too. While a window is out for an update nothing goes.
+  - What a window draws: `Window::use_asset` / `get_asset` note an image asset in
+    `Window::image_assets_drawn`; `draw` turns the list into `image_assets_on_screen` once the frame
+    is done. A cached view (`src/view.rs`, `AnyViewState::image_assets`) keeps the pictures it drew
+    and notes them again when it replays its last frame, so a picture on screen is never let go.
+  - `App::image_asset_memory()` → `ImageAssetMemory { images, bytes }` (the frames' pixels):
+    Flux's memory report line «Interface pictures». `App::entity_drawn(entity)`: whether a window
+    drew a view in its last frame (`DispatchTree::contains_view`, `src/key_dispatch.rs`: the views
+    of the rendered frame, cached ones too — not `window_invalidators_by_entity`, which also holds
+    every entity the frame read, e.g. each tab's title) — the picture viewer lets its pictures go
+    out of sight.
+  - Atlas (`src/platform/mac/metal_atlas.rs`, `src/platform/windows/directx_atlas.rs`,
+    `push_texture`): a polychrome (picture, 4 bytes a pixel) texture starts at 512² (1 MB) instead
+    of 1024² (4 MB); a monochrome one (glyphs) stays 1024²; a larger picture still gets a texture
+    of its size, up to 16384².
+  - `ImageCache` providers (`image_cache`, `RetainAllImageCache`) are left as they are: Flux uses
+    none.
+  - Tests: `asset_cache::image_asset_tests` (`cargo test --lib --features
+    test-support,runtime_shaders image_asset` from `vendor/gpui`).
+- **Spare drawables** (2026-12-18, release 0.9.0 — memory, `src/platform/mac/metal_renderer.rs`,
+  `src/platform/mac/window.rs`): a window's `CAMetalLayer` keeps up to 3 drawables the size of the
+  window — 33 MB each for a 1800×1130 window at 2×, ~98 MB — for as long as it lives, however
+  rarely it draws.
+  - `MetalRenderer::release_spare_drawables` lets go of all but the drawable on screen (the window
+    server holds that one, and the window goes on showing it): it changes `drawableSize` to 1×1 and
+    straight back, which makes the layer drop its free drawables at once; a smaller
+    `maximumDrawableCount` doesn't (measured: `perf/memory-2026-12-17/drawables-2026-12-18`,
+    `pool-test.swift`, `window-test.swift`). The next frame makes a drawable of the same size.
+  - `release_idle_drawables`, on every tick of the display link (`step`): after 10 s without a
+    frame the window keeps one drawable; with frames only now and then — none closer than 100 ms
+    to the one before, like a blinking cursor's — two. A hidden window (minimized, on another
+    desktop, covered: `windowDidChangeOcclusionState`) lets its spare ones go as it hides.
+  - Flux's memory report counts the drawables the renderer drew into: the released ones leave the
+    list. `FLUX_LOG=gpui::platform::mac::metal_renderer=debug`: a line for each release.
+  - Instead of 2 drawables for good (≈ −33 MB, but a frame waits for the one on screen at 120 Hz,
+    and `nextDrawable` waits without a timeout).
+- **Shader check** (2026-12-18, release 0.9.0, `src/platform/windows/directx_renderer.rs`,
+  `src/platform/windows.rs`, `src/platform.rs`): with `runtime_shaders` Flux compiles the Windows
+  shaders as it starts, and nothing built them before — a mistake in the HLSL would leave a user's
+  windows without frames. `gpui::compile_all_shaders()` (Windows, `runtime_shaders`) compiles every
+  shader of the renderer and the emoji rasterizer as at run time; Flux's Windows CI calls it in the
+  test `the_windows_shaders_compile` (`crates/flux-app/src/main.rs`). It guards the path atlas for
+  Windows («Path textures cover the paths»), which is written there blind.
 
 ## Moving to a newer gpui
 
@@ -379,4 +478,6 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
    and Flux's memory in Activity
    Monitor stays flat. Paths look as before: the git gutter's wedges, the git graph, the diff's
    connectors, an agent composer's context ring and an Automations canvas's edges with their
-   gradients, also after resizing the window and scrolling them to its edges.
+   gradients, also after resizing the window and scrolling them to its edges. Claude's question
+   card with a long question that wraps shows its options across the card, with labels and
+   descriptions readable.
