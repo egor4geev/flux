@@ -3,11 +3,11 @@ use std::path::Path;
 use flux_agent::session::{Pending, PendingKind};
 use serde_json::Value;
 
-use crate::agents::ui::cards::{Choice, Row, compact_preview};
+use crate::agents::model::cards::{Choice, Row, compact_preview};
 use crate::i18n::{tr, trf};
 
 /// The rows of a permission, an edit or a plan card (Claude's questions have their options).
-pub(in crate::agents::ui::cards) fn rows(pending: &Pending, cwd: &Path) -> Vec<Row> {
+pub(in crate::agents) fn rows(pending: &Pending, cwd: &Path) -> Vec<Row> {
     let edit = matches!(pending.kind, PendingKind::Edit(_));
     match &pending.kind {
         PendingKind::Plan { .. } => vec![
@@ -190,9 +190,18 @@ pub(crate) fn short_path(path: &str, cwd: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agents::ui::cards::{new_card, space_toggles};
+    use crate::agents::model::cards::{new_card, space_toggles};
     use flux_agent::session::Question;
     use serde_json::json;
+
+    #[test]
+    fn command_title_matches_the_tool_question() {
+        let request = pending("Bash", PendingKind::Tool, vec![]);
+        assert_eq!(
+            crate::agents::model::cards::request_title_for(&request, "Claude"),
+            tr("Run a command?")
+        );
+    }
 
     fn pending(tool: &str, kind: PendingKind, suggestions: Vec<Value>) -> Pending {
         Pending {

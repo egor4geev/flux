@@ -1,7 +1,7 @@
 use gpui::{Context, Window};
 
 use crate::agents::chat::ClaudeChat;
-use crate::agents::ui::cards::task_call;
+use crate::agents::model::cards::task_call;
 
 impl ClaudeChat {
     /// A row of "In the background" (part 10.5): an agent's conversation on the chat's place, a

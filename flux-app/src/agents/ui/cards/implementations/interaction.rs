@@ -1,30 +1,20 @@
 use std::collections::HashSet;
-use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use flux_agent::Session;
-use flux_agent::session::{Pending, PendingKind};
+use flux_agent::session::PendingKind;
 use gpui::prelude::*;
-use gpui::{
-    AnyElement, ClickEvent, Context, Entity, Focusable, KeyDownEvent, Keystroke, Window, div, px,
-};
+use gpui::{AnyElement, Context, Entity, Focusable, KeyDownEvent, Window, div, px};
 
 use crate::agents::chat::ClaudeChat;
+use crate::agents::model::cards::{highlighted_blocks, new_card, settled, typed_text};
 use crate::agents::session::ClaudeSession;
 use crate::agents::ui::cards::{
-    CardState, CardsState, Choice, render_background, render_card, render_plugin_card,
-    render_tasks, rows,
+    CardsState, render_background, render_card, render_plugin_card, render_tasks,
 };
 use crate::base::theme::Theme;
 use crate::base::{components as ui, markdown};
-
-/// How long a card ignores picks (clicks on its rows and buttons, ↵, the number keys, space, Esc)
-/// after it appears, after its question changes and after it gets the keys from an answered card.
-/// A click or a key meant for what was there a moment before — the second click of a double click
-/// on an option, ↵ pressed twice, a space typed as the question pops up under the user's hands —
-/// would answer what has just taken its place (the next question, the card below).
-pub(in crate::agents::ui::cards) const SETTLE: Duration = Duration::from_millis(400);
 
 /// Focus to the newest card, if there is one: the chat calls it when a question arrives and the
 /// message field is empty (a field the user is typing in keeps the keyboard).
@@ -160,70 +150,12 @@ fn sync(
     state.seen = ids;
 }
 
-pub(in crate::agents::ui::cards) fn new_card(pending: &Pending) -> CardState {
-    let rows = rows(pending, Path::new(""));
-    let highlighted = if pending.default_to_no {
-        rows.iter()
-            .position(|row| row.choice == Choice::Deny)
-            .unwrap_or(0)
-    } else {
-        0
-    };
-    let questions = match &pending.kind {
-        PendingKind::Questions(questions) => questions.len(),
-        _ => 0,
-    };
-    CardState {
-        highlighted,
-        field: None,
-        step: 0,
-        chosen: vec![Vec::new(); questions],
-        other: vec![None; questions],
-        shown: Some(Instant::now()),
-    }
-}
-
-/// Whether a card shown at `shown` takes picks at `now`: [`SETTLE`] has passed.
-fn settled(shown: Option<Instant>, now: Instant) -> bool {
-    shown.is_none_or(|shown| now.saturating_duration_since(shown) >= SETTLE)
-}
-
 /// Whether the card `id` takes picks now.
 pub(in crate::agents::ui::cards) fn takes_picks(chat: &ClaudeChat, id: &str) -> bool {
     chat.cards
         .cards
         .get(id)
         .is_none_or(|card| settled(card.shown, Instant::now()))
-}
-
-/// The click that brings an inactive window forward (macOS hands it to the view under the
-/// mouse): it only activates the window, never answers.
-pub(in crate::agents::ui::cards) fn activating(event: &ClickEvent) -> bool {
-    event.first_focus()
-}
-
-/// Whether space ticks the highlighted row: only on a question with several answers — on one
-/// with a single answer, or on a permission, an edit or a plan, a space typed as the card appears
-/// would answer it.
-pub(in crate::agents::ui::cards) fn space_toggles(pending: &Pending, step: usize) -> bool {
-    match &pending.kind {
-        PendingKind::Questions(questions) => questions
-            .get(step.min(questions.len().saturating_sub(1)))
-            .is_some_and(|question| question.multi_select),
-        _ => false,
-    }
-}
-
-/// The text a key types, if it types any: not with ⌘, ⌃ or fn, not Tab, ⌫ or the arrows.
-fn typed_text(keystroke: &Keystroke) -> Option<&str> {
-    let modifiers = &keystroke.modifiers;
-    if modifiers.platform || modifiers.control || modifiers.function {
-        return None;
-    }
-    keystroke
-        .key_char
-        .as_deref()
-        .filter(|text| !text.is_empty() && !text.chars().any(char::is_control))
 }
 
 /// A key no binding of the rows took — a letter, a sign, in any layout: the user is writing a
@@ -250,11 +182,7 @@ fn highlight_plan(id: String, plan: String, cx: &mut Context<ClaudeChat>) {
     cx.spawn(async move |chat, cx| {
         let blocks = cx
             .background_executor()
-            .spawn(async move {
-                let mut blocks = markdown::parse(&plan);
-                markdown::highlight(&mut blocks, None, &scopes);
-                blocks
-            })
+            .spawn(async move { highlighted_blocks(plan, scopes) })
             .await;
         chat.update(cx, |chat, cx| {
             if let Some(plan) = chat.cards.plans.get_mut(&id) {
@@ -265,55 +193,4 @@ fn highlight_plan(id: String, plan: String, cx: &mut Context<ClaudeChat>) {
         .ok();
     })
     .detach();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_card_takes_picks_once_settled() {
-        let shown = Instant::now();
-        assert!(!settled(Some(shown), shown));
-        assert!(!settled(Some(shown), shown + SETTLE / 2));
-        assert!(settled(Some(shown), shown + SETTLE));
-        // A clock read before the card was shown doesn't count as settled time.
-        assert!(!settled(Some(shown + SETTLE), shown));
-        assert!(settled(None, shown));
-    }
-
-    #[test]
-    fn typed_keys_are_printable_characters() {
-        let key = |source: &str| Keystroke::parse(source).unwrap().with_simulated_ime();
-        assert_eq!(typed_text(&key("a")), Some("a"));
-        assert_eq!(typed_text(&key("shift-a")), Some("A"));
-        assert_eq!(typed_text(&key("a->п")), Some("п"));
-        assert_eq!(typed_text(&key(",")), Some(","));
-        for source in [
-            "cmd-a",
-            "ctrl-a",
-            "fn-a",
-            "tab",
-            "enter",
-            "backspace",
-            "left",
-        ] {
-            assert_eq!(typed_text(&key(source)), None, "{source}");
-        }
-    }
-
-    #[test]
-    fn the_activating_click_is_only_that() {
-        let click = |first_mouse: bool| {
-            ClickEvent::Mouse(gpui::MouseClickEvent {
-                down: gpui::MouseDownEvent {
-                    first_mouse,
-                    ..Default::default()
-                },
-                up: Default::default(),
-            })
-        };
-        assert!(activating(&click(true)));
-        assert!(!activating(&click(false)));
-    }
 }

@@ -8,9 +8,10 @@ use gpui::{
 };
 
 use crate::agents::chat::ClaudeChat;
+use crate::agents::model::cards::{CardState, Choice, Row, activating};
 use crate::agents::ui::cards::{
-    CardState, Choice, CloseField, FIELD_CONTEXT, PREVIEW_MAX_HEIGHT, Row, SubmitField, activating,
-    close_field, next_question, pending_of, submit_field, take_row, takes_picks,
+    CloseField, FIELD_CONTEXT, PREVIEW_MAX_HEIGHT, SubmitField, close_field, next_question,
+    pending_of, submit_field, take_row, takes_picks,
 };
 use crate::base::components as ui;
 use crate::base::input::TextInput;

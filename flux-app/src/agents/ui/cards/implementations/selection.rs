@@ -8,13 +8,13 @@ use gpui::{
 };
 
 use crate::agents::chat::ClaudeChat;
+use crate::agents::model::cards::{activating, rows, space_toggles};
 use crate::agents::session::ClaudeSession;
 use crate::agents::ui::cards::{
     CardsState, Confirm, Dismiss, NOTE_MAX_HEIGHT, PickRow, SelectNext, SelectPrevious, Toggle,
-    activating, confirm, dismiss, move_highlight, pending_of, render_edit_preview, render_field,
-    render_header, render_plan, render_question_footer, render_question_options,
-    render_question_text, render_rows, render_tool_details, rows, space_toggles, take_row,
-    takes_picks, type_into_message,
+    confirm, dismiss, move_highlight, pending_of, render_edit_preview, render_field, render_header,
+    render_plan, render_question_footer, render_question_options, render_question_text,
+    render_rows, render_tool_details, take_row, takes_picks, type_into_message,
 };
 use crate::base::components as ui;
 use crate::base::icons::{IconName, IconSource, icon, source_icon};

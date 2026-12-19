@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use gpui::FocusHandle;
 
-use crate::agents::ui::cards::CardState;
+use crate::agents::model::cards::CardState;
 use crate::base::markdown::Block;
 use crate::base::motion::Disclosure;
 

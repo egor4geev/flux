@@ -10,8 +10,9 @@ pub(crate) mod actions;
 /// The events of a session, the hub, a chat and the console, limits, drafts and attachments, open sessions.
 pub(crate) mod api;
 /// State and decisions: the hub of the window's sessions, a session, its status, the history, fix requests,
-/// the remote-work hub, MCP tool schemas, arguments and results.
+/// card answers and rows, the remote-work hub, MCP tool schemas, arguments and results.
 mod model {
+    pub(crate) mod cards;
     pub(crate) mod fix_request;
     pub(crate) mod history;
     pub(crate) mod hub;
@@ -54,6 +55,14 @@ mod services {
 }
 
 pub(crate) use model::store::*;
+
+/// The cards at their old path `agents::cards`.
+pub(crate) mod cards {
+    pub(crate) use super::model::cards::{
+        deny, keep_planning, question_answers, request_title_for, suggestion_label, tool_details,
+    };
+    pub use super::ui::cards::{CardsState, has_focus, init, render, take_focus};
+}
 
 /// The remote-work hub at its old path `agents::hub`.
 pub(crate) mod hub {
@@ -105,5 +114,5 @@ pub(crate) use services::store::{cached_agent_state, probe_agent};
 pub(crate) use services::system_notify;
 pub(crate) use ui::proposal_diff as diff;
 pub(crate) use ui::{
-    agent_view, cards, chat, composer, console, region_status, search, transcript, turns,
+    agent_view, chat, composer, console, region_status, search, transcript, turns,
 };

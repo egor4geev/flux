@@ -4,7 +4,7 @@ use serde_json::Value;
 
 /// What a row of a card does.
 #[derive(Debug, Clone, PartialEq)]
-pub(in crate::agents::ui::cards) enum Choice {
+pub(in crate::agents) enum Choice {
     /// Allow (accept an edit), remembering the chosen "don't ask again" suggestions.
     Allow {
         remember: Vec<Value>,
