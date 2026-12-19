@@ -9,7 +9,7 @@
 pub(crate) mod actions;
 /// The events of the plugins, their status, tool window keys, palette entries, menu targets, Claude's tools.
 pub(crate) mod api;
-/// State and decisions: the store, Claude's tools, the context menus, the emoji, a message's markup and feed layout, conversation media playback, plugin view state and layout, manager rows and labels.
+/// State and decisions: the store, Claude's tools, the context menus, the emoji, a message's markup and feed layout, conversation media playback, plugin view state and layout, manager rows and labels, settings rows and values.
 mod model {
     pub(crate) mod conversation {
         pub(crate) mod markup;
@@ -19,6 +19,7 @@ mod model {
     pub(crate) mod emoji;
     pub(in crate::plugins) mod manager;
     pub(crate) mod menus;
+    pub(in crate::plugins) mod settings;
     pub(crate) mod store;
     pub(crate) mod tools;
     pub(in crate::plugins) mod view;
@@ -96,6 +97,12 @@ pub(crate) mod manager {
     };
 }
 
+/// A plugin's settings page and the updates sent by the plugin.
+pub(crate) mod settings {
+    pub(crate) use super::model::settings::set_from_plugin;
+    pub(crate) use super::ui::settings::{PluginSettingsPage, init, open};
+}
+
 pub(crate) use model::store::*;
 pub(crate) use model::{emoji, menus, tools};
 pub(crate) use services::agent_sessions as claude;
@@ -103,4 +110,4 @@ pub(crate) use services::{
     bundled, calls, git, images, plugin_services, review, tasks, terminals, updates,
 };
 pub(crate) use ui::store::*;
-pub(crate) use ui::{catalog, dialog, form, gallery, picker, qr, settings, suggestions};
+pub(crate) use ui::{catalog, dialog, form, gallery, picker, qr, suggestions};

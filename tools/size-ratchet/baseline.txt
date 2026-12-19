@@ -357,11 +357,10 @@ file	1386	flux-app/src/plugins/ui/manager/implementations/plugin_manager.rs
 fn	105	flux-app/src/plugins/ui/manager/implementations/plugin_manager.rs	PluginManager::render_buttons
 fn	121	flux-app/src/plugins/ui/manager/implementations/plugin_manager.rs	PluginManager::render_details
 fn	158	flux-app/src/plugins/ui/manager/implementations/plugin_manager.rs	PluginManager::render_list
-file	1814	flux-app/src/plugins/ui/settings/implementations/plugin_settings_page.rs
-fn	112	flux-app/src/plugins/ui/settings/implementations/plugin_settings_page.rs	<PluginSettingsPage as Render>::render
+file	1769	flux-app/src/plugins/ui/settings/implementations/plugin_settings_page.rs
 fn	129	flux-app/src/plugins/ui/settings/implementations/plugin_settings_page.rs	PluginSettingsPage::render_field
 fn	144	flux-app/src/plugins/ui/settings/implementations/plugin_settings_page.rs	PluginSettingsPage::render_record
-fn	168	flux-app/src/plugins/ui/settings/implementations/plugin_settings_page.rs	PluginSettingsPage::render_record_field
+fn	153	flux-app/src/plugins/ui/settings/implementations/plugin_settings_page.rs	PluginSettingsPage::render_record_field
 fn	105	flux-app/src/plugins/ui/settings/implementations/plugin_settings_page.rs	PluginSettingsPage::render_tool_confirmations
 file	2865	flux-app/src/plugins/ui/view/implementations/plugin_view.rs
 fn	174	flux-app/src/plugins/ui/view/implementations/plugin_view.rs	<PluginView as Render>::render

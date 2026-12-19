@@ -47,7 +47,6 @@ mod implementations {
     mod plugin_settings_page;
     pub(super) mod records;
     mod secret;
-    pub(super) mod validation;
 }
 
 use enums::field_state::FieldState;
@@ -59,10 +58,9 @@ pub(crate) use implementations::bindings::{
 };
 use implementations::bindings::{LINES_CONTEXT, PAGE_CONTEXT, RECORD_CONTEXT};
 use implementations::controls::{busy_dot, fading_error, header, render_lines, tone_color};
+pub(crate) use implementations::open_page::open;
 use implementations::open_page::{OPEN_PAGE, with_open_page};
-pub(crate) use implementations::open_page::{open, set_from_plugin};
 use implementations::records::{input_focus, record_is_empty, record_name, records_value};
-use implementations::validation::{parse_integer, read_error, save_error};
 use structs::field::Field;
 use structs::lines::Lines;
 pub use structs::plugin_settings_page::PluginSettingsPage;

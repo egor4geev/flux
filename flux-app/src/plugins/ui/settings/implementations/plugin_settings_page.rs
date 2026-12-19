@@ -21,12 +21,15 @@ use crate::base::prompt_input::{PromptInput, PromptInputEvent};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::base::{components as ui, settings};
 use crate::i18n::{lang_code, tr, trf};
+use crate::plugins::model::settings::{
+    SettingRow, agent_options, parse_integer, read_error, record_rows, record_value, save_error,
+    setting_rows, stored_value,
+};
 use crate::plugins::ui::settings::{
     AddRecord, Field, FieldState, Lines, MoveRecordDown, MoveRecordUp, NextField, OPEN_PAGE,
     PAGE_CONTEXT, PluginSettingsPage, PreviousField, RECORD_CONTEXT, RecordCard, RecordInput,
     RemoveRecord, Row, Secret, ToggleRecord, busy_dot, fading_error, header, input_focus,
-    parse_integer, read_error, record_is_empty, record_name, records_value, render_lines,
-    save_error, tone_color,
+    record_is_empty, record_name, records_value, render_lines, tone_color,
 };
 use crate::plugins::view::PluginView;
 use crate::plugins::{CommandOrigin, PluginStore, ToolKey};
@@ -142,9 +145,7 @@ impl PluginSettingsPage {
                 FieldState::Lines(self.lines(index, value.as_str().unwrap_or(""), TEXT_ROWS, cx))
             }
             SettingKind::Records(fields) => {
-                let records: Vec<&Value> = value.as_array().into_iter().flatten().collect();
-                // A single record shows its fields at once; more — their names.
-                let expanded = records.len() == 1;
+                let (records, expanded) = record_rows(value);
                 FieldState::Records(
                     records
                         .into_iter()
@@ -189,7 +190,7 @@ impl PluginSettingsPage {
     fn store(&mut self, index: usize, value: Value, typed: bool, cx: &mut Context<Self>) {
         self.fields[index].synced = value.clone();
         let spec = &self.fields[index].spec;
-        let stored = (value != spec.default).then_some(value);
+        let stored = stored_value(value, &spec.default);
         settings::set_plugin_value(&self.plugin, &spec.key, stored, cx);
         self.tell_plugin(typed, cx);
         cx.notify();
@@ -528,10 +529,7 @@ impl PluginSettingsPage {
         let inputs = fields
             .iter()
             .map(|field| {
-                let value = record
-                    .get(&field.key)
-                    .filter(|value| field.kind.fits(value))
-                    .unwrap_or(&field.default);
+                let value = record_value(field, record);
                 let text = value.as_str().unwrap_or("");
                 match &field.kind {
                     RecordFieldKind::String => RecordInput::Line(self.row(index, text, cx)),
@@ -1262,22 +1260,7 @@ impl PluginSettingsPage {
                     .into_any_element()
             }
             (RecordInput::Choice(value), RecordFieldKind::Agent) => {
-                let default_label = match crate::base::agent_registry::default_agent_name(cx) {
-                    Some(name) => trf("Default ({0})", &[&name]),
-                    None => tr("Default agent").to_string(),
-                };
-                let mut agent_options: Vec<(String, String)> = vec![(String::new(), default_label)];
-                for factory in crate::base::agent_registry::all_factories(cx) {
-                    let desc = factory.descriptor();
-                    let id = desc.id.as_str();
-                    // A turned-off agent stays choosable, but says so: actions pinned to it fail.
-                    let label = if crate::base::agent_registry::agent_settings(id, cx).enabled {
-                        desc.name.clone()
-                    } else {
-                        trf("{0} (turned off)", &[&desc.name])
-                    };
-                    agent_options.push((id.to_string(), label));
-                }
+                let agent_options = agent_options(cx);
                 let options =
                     agent_options
                         .into_iter()
@@ -1713,45 +1696,17 @@ impl Render for PluginSettingsPage {
             .map(|entry| entry.manifest.description.trim())
             .filter(|text| !text.is_empty())
             .map(|text| self.tr(text, cx));
-        // Buttons that follow one another share a line; next to a status line (just before or
-        // just after it) they join its card.
-        let is_button = |fields: &[Field], index: usize| {
-            matches!(fields[index].spec.kind, SettingKind::Button { .. })
-        };
-        let is_status = |fields: &[Field], index: usize| {
-            fields
-                .get(index)
-                .is_some_and(|field| field.spec.kind == SettingKind::Status)
-        };
-        let mut fields: Vec<AnyElement> = Vec::new();
-        let mut index = 0;
-        while index < self.fields.len() {
-            if is_button(&self.fields, index) {
-                let start = index;
-                while index < self.fields.len() && is_button(&self.fields, index) {
-                    index += 1;
+        let kinds: Vec<_> = self.fields.iter().map(|field| &field.spec.kind).collect();
+        let fields: Vec<AnyElement> = setting_rows(&kinds)
+            .into_iter()
+            .map(|row| match row {
+                SettingRow::Status(index, buttons) => {
+                    self.render_status_with(index, &buttons, ui, cx)
                 }
-                let buttons: Vec<usize> = (start..index).collect();
-                if is_status(&self.fields, index) {
-                    fields.push(self.render_status_with(index, &buttons, ui, cx));
-                    index += 1;
-                } else {
-                    fields.push(self.render_buttons(&buttons, true, cx));
-                }
-            } else if is_status(&self.fields, index) {
-                let status = index;
-                index += 1;
-                let start = index;
-                while index < self.fields.len() && is_button(&self.fields, index) {
-                    index += 1;
-                }
-                let buttons: Vec<usize> = (start..index).collect();
-                fields.push(self.render_status_with(status, &buttons, ui, cx));
-            } else {
-                fields.push(self.render_field(index, window, cx));
-                index += 1;
-            }
-        }
+                SettingRow::Buttons(buttons) => self.render_buttons(&buttons, true, cx),
+                SettingRow::Field(index) => self.render_field(index, window, cx),
+            })
+            .collect();
         let blocks = self.blocks(cx);
         let has_blocks = !blocks.is_empty();
         let tool_confirmations =

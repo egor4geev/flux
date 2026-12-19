@@ -1,8 +1,5 @@
 use gpui::{AnyWindowHandle, App, Context, WeakEntity, Window};
-use serde_json::Value;
 
-use crate::base::settings;
-use crate::plugins::PluginStore;
 use crate::plugins::ui::settings::PluginSettingsPage;
 
 thread_local! {
@@ -30,21 +27,6 @@ pub(in crate::plugins::ui::settings) fn with_open_page(
             })
             .ok();
     });
-}
-
-/// `settings.set` (API 0.3): a plugin writes one of its settings — checked against the manifest
-/// by `flux-plugin`; none brings back the default. An open page shows it at once (it observes the
-/// store); the plugin isn't told `settings-changed` about its own write.
-pub(crate) fn set_from_plugin(
-    store: &mut PluginStore,
-    plugin: &str,
-    key: &str,
-    value: Option<Value>,
-    cx: &mut Context<PluginStore>,
-) {
-    let _ = store;
-    settings::set_plugin_value(plugin, key, value, cx);
-    cx.notify();
 }
 
 /// `system.open-settings` (API 0.3): Settings on the plugin's own page.

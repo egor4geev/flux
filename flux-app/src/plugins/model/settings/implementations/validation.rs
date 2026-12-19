@@ -3,17 +3,17 @@ use gpui::SharedString;
 use crate::i18n::{tr, trf};
 
 /// A secret that couldn't be read, as a line under its field.
-pub(in crate::plugins::ui::settings) fn read_error(error: &str) -> SharedString {
+pub(in crate::plugins) fn read_error(error: &str) -> SharedString {
     trf("Couldn't read: {0}", &[&error]).into()
 }
 
 /// A secret that couldn't be saved, as a line under its field.
-pub(in crate::plugins::ui::settings) fn save_error(error: &str) -> SharedString {
+pub(in crate::plugins) fn save_error(error: &str) -> SharedString {
     trf("Couldn't save: {0}", &[&error]).into()
 }
 
 /// A number field's text as a value: an error tells what's wrong.
-pub(in crate::plugins::ui::settings) fn parse_integer(
+pub(in crate::plugins) fn parse_integer(
     text: &str,
     min: Option<i64>,
     max: Option<i64>,
@@ -39,6 +39,12 @@ pub(in crate::plugins::ui::settings) fn parse_integer(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn secret_errors_identify_the_operation() {
+        assert_eq!(read_error("locked").as_str(), "Couldn't read: locked");
+        assert_eq!(save_error("locked").as_str(), "Couldn't save: locked");
+    }
 
     #[test]
     fn numbers_are_checked_against_their_range() {
