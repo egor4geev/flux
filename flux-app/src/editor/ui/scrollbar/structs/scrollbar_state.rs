@@ -2,7 +2,8 @@ use std::time::Instant;
 
 use gpui::{Point, Task};
 
-use crate::editor::ui::scrollbar::{Drag, Hover, LaidMarks, LineMarks, WidgetState};
+use crate::editor::model::scrollbar::{Drag, Hover, LaidMarks, LineMarks};
+use crate::editor::ui::scrollbar::WidgetState;
 
 /// What the scrollbar of one editor keeps between frames.
 #[derive(Default)]

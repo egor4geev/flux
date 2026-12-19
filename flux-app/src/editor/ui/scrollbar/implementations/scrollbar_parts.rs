@@ -6,9 +6,8 @@ use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, IntoElement, Pixels, Window, div, px};
 
 use crate::editor::Editor;
-use crate::editor::ui::scrollbar::{
-    Kind, ScrollbarElement, block_marks, marks_tooltip, problems_widget,
-};
+use crate::editor::model::scrollbar::Kind;
+use crate::editor::ui::scrollbar::{ScrollbarElement, block_marks, marks_tooltip, problems_widget};
 
 pub fn init(_cx: &mut App) {}
 

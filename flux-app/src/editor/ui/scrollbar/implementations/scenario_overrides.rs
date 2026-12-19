@@ -3,24 +3,11 @@
 use gpui::{App, Bounds, Entity, Pixels};
 
 use crate::editor::Editor;
-use crate::editor::ui::scrollbar::{PixelMark, hover_at};
+use crate::editor::model::scrollbar::PixelMark;
+use crate::editor::services::scrollbar::scenario_setting;
+use crate::editor::ui::scrollbar::hover_at;
 
 // --- Scenarios ---
-
-/// `FLUX_SCENARIO_SCROLLBAR=always`: the thumbs always show (as with legacy scroll bars), so shots
-/// have them.
-#[cfg(feature = "scenario")]
-pub(in crate::editor::ui::scrollbar) fn scenario_always() -> bool {
-    scenario_setting().is_some_and(|setting| setting.split(',').any(|part| part == "always"))
-}
-
-#[cfg(feature = "scenario")]
-fn scenario_setting() -> Option<&'static str> {
-    static SETTING: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    SETTING
-        .get_or_init(|| std::env::var("FLUX_SCENARIO_SCROLLBAR").ok())
-        .as_deref()
-}
 
 /// `FLUX_SCENARIO_SCROLLBAR=hover:<fraction>`: the mouse is taken to be over the lane at that
 /// fraction of its height (a scenario can't move the mouse): the tooltip of the marks there shows.

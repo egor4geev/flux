@@ -9,14 +9,8 @@ use gpui::{
 };
 
 use crate::editor::Editor;
-use crate::editor::ui::scrollbar::{
-    Drag, Geometry, Kind, MIN_MARK, MarkKind, PixelMark, ScrollbarState, Thumb, click_jumps,
-    hover_at, marks_at,
-};
-
-/// Marks this close to the mouse, above or below, answer a hover or a click (IntelliJ: twice the
-/// minimal mark height).
-pub(in crate::editor::ui::scrollbar) const REACH: f32 = 2. * MIN_MARK;
+use crate::editor::model::scrollbar::{Drag, Kind, MarkKind, PixelMark, Thumb, marks_at};
+use crate::editor::ui::scrollbar::{Geometry, ScrollbarState, click_jumps, hover_at};
 
 /// A press on the thumb that moves less than this is a click (a mark under the thumb is visited).
 const CLICK_SLOP: f32 = 3.;

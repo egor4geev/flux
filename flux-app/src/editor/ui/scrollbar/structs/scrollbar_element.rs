@@ -3,7 +3,7 @@ use std::rc::Rc;
 use gpui::Entity;
 
 use crate::editor::Editor;
-use crate::editor::ui::scrollbar::LineMark;
+use crate::editor::model::scrollbar::LineMark;
 
 // --- The element ---
 

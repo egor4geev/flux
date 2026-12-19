@@ -9,8 +9,9 @@ use crate::base::settings::MarkdownLayout;
 use crate::base::theme::{self, Theme, UiColors};
 use crate::editor::Editor;
 use crate::editor::diagnostics::{NextProblem, PreviousProblem, Severity};
+use crate::editor::model::scrollbar::Kind;
 use crate::editor::ui::markdown_preview;
-use crate::editor::ui::scrollbar::{Kind, LANE_WIDTH, Look, kind};
+use crate::editor::ui::scrollbar::{LANE_WIDTH, Look, kind};
 use crate::i18n::{tr, trf};
 
 /// The problems widget: its distance from the top and from what is at its right (the lane), its

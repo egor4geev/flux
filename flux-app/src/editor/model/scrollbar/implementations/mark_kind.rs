@@ -3,10 +3,10 @@ use gpui::Hsla;
 
 use crate::base::theme::UiColors;
 use crate::editor::diagnostics::Severity;
-use crate::editor::ui::scrollbar::{Column, MarkKind};
+use crate::editor::model::scrollbar::{Column, MarkKind};
 
 impl MarkKind {
-    pub(in crate::editor::ui::scrollbar) fn column(self) -> Column {
+    pub(in crate::editor) fn column(self) -> Column {
         match self {
             MarkKind::Problem(_) => Column::Problems,
             MarkKind::Match { .. } => Column::Matches,
@@ -15,7 +15,7 @@ impl MarkKind {
     }
 
     /// The color of the mark; `None` — not drawn.
-    pub(in crate::editor::ui::scrollbar) fn color(self, ui: &UiColors) -> Option<Hsla> {
+    pub(in crate::editor::model::scrollbar) fn color(self, ui: &UiColors) -> Option<Hsla> {
         Some(match self {
             MarkKind::Problem(Severity::Info) => UiColors::tint(ui.info, 0.8),
             MarkKind::Problem(severity) => severity.color(ui)?,
@@ -31,7 +31,7 @@ impl MarkKind {
 
     /// Of marks over one another, the higher layer is drawn on top (errors over warnings, the
     /// current find result over the others).
-    pub(in crate::editor::ui::scrollbar) fn layer(self) -> u8 {
+    pub(in crate::editor::model::scrollbar) fn layer(self) -> u8 {
         match self {
             MarkKind::Problem(Severity::Error) => 3,
             MarkKind::Problem(Severity::Warning) | MarkKind::Match { active: true } => 2,

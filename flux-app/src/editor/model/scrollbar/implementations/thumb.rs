@@ -1,9 +1,9 @@
-use crate::editor::ui::scrollbar::{MIN_THUMB, Thumb};
+use crate::editor::model::scrollbar::{MIN_THUMB, Thumb};
 
 impl Thumb {
     /// A view `viewport` long over content `max_scroll + viewport` long, scrolled by `scroll`;
     /// `None` when there is nothing to scroll.
-    pub(in crate::editor::ui::scrollbar) fn new(
+    pub(in crate::editor) fn new(
         track_start: f32,
         track_len: f32,
         viewport: f32,
@@ -26,12 +26,12 @@ impl Thumb {
         })
     }
 
-    pub(in crate::editor::ui::scrollbar) fn contains(&self, at: f32) -> bool {
+    pub(in crate::editor) fn contains(&self, at: f32) -> bool {
         at >= self.start && at <= self.start + self.len
     }
 
     /// The scroll that puts the thumb's start at `start`.
-    pub(in crate::editor::ui::scrollbar) fn scroll_for(&self, start: f32) -> f32 {
+    pub(in crate::editor) fn scroll_for(&self, start: f32) -> f32 {
         let room = self.track_len - self.len;
         if room <= 0. {
             return 0.;

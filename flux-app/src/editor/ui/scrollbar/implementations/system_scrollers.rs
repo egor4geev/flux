@@ -3,7 +3,7 @@
 use gpui::App;
 
 #[cfg(feature = "scenario")]
-use crate::editor::ui::scrollbar::scenario_always;
+use crate::editor::services::scrollbar::scenario_always;
 
 // --- macOS ---
 

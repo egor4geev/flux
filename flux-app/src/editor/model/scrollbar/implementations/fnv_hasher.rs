@@ -1,4 +1,4 @@
-use crate::editor::ui::scrollbar::Fnv;
+use crate::editor::model::scrollbar::Fnv;
 
 impl Default for Fnv {
     fn default() -> Self {
@@ -7,7 +7,7 @@ impl Default for Fnv {
 }
 
 impl Fnv {
-    pub(in crate::editor::ui::scrollbar) fn add(&mut self, value: usize) {
+    pub(in crate::editor) fn add(&mut self, value: usize) {
         self.0 = (self.0 ^ value as u64).wrapping_mul(0x0100_0000_01b3);
     }
 }

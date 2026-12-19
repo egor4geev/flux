@@ -8,14 +8,16 @@ use gpui::{
 };
 
 use crate::base::theme::{self, Theme, UiColors};
+use crate::editor::model::scrollbar::{
+    CARET_HEIGHT, FADE, HOLD, Kind, LaidMarks, LineMarks, MIN_MARK, RowScale, Thumb, laid_key,
+    layout_marks, mark_quads, quad_bounds, thumb_alpha,
+};
 #[cfg(feature = "scenario")]
 use crate::editor::ui::scrollbar::scenario_hover;
 use crate::editor::ui::scrollbar::{
-    BOTTOM_STRIP, BOTTOM_THUMB, CARET_HEIGHT, FADE, FIELD_STRIP, FIELD_THUMB, Frame, Geometry,
-    HOLD, Kind, LANE_WIDTH, LaidMarks, LineMarks, MIN_MARK, RowScale, ScrollbarElement,
-    THUMB_INSET, TRACK_MARGIN, Thumb, change_marks, kind, laid_key, layout_marks, line_marks_key,
-    listen, mark_quads, overlay_scrollers, problem_and_match_marks, quad_bounds, schedule_fade,
-    source_key, thumb_alpha,
+    BOTTOM_STRIP, BOTTOM_THUMB, FIELD_STRIP, FIELD_THUMB, Frame, Geometry, LANE_WIDTH,
+    ScrollbarElement, THUMB_INSET, TRACK_MARGIN, change_marks, kind, line_marks_key, listen,
+    overlay_scrollers, problem_and_match_marks, schedule_fade, source_key,
 };
 
 impl IntoElement for ScrollbarElement {

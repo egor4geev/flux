@@ -1,11 +1,11 @@
-use crate::editor::ui::scrollbar::RowScale;
+use crate::editor::model::scrollbar::RowScale;
 
 impl RowScale {
     /// The rows of a document `rows` long, `line_height` each, scrolled in a view `viewport` tall
     /// down to its last row at the top: as IntelliJ maps its error stripe — the scrollable height
     /// onto the track, never stretched (a document shorter than the track keeps its marks at their
     /// lines).
-    pub(in crate::editor::ui::scrollbar) fn new(
+    pub(in crate::editor) fn new(
         top: f32,
         len: f32,
         rows: usize,
@@ -25,7 +25,7 @@ impl RowScale {
         }
     }
 
-    pub(in crate::editor::ui::scrollbar) fn y(&self, row: usize) -> f32 {
+    pub(in crate::editor) fn y(&self, row: usize) -> f32 {
         self.top + row as f32 * self.per_row
     }
 }

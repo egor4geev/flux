@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use gpui::{Bounds, Hitbox, Pixels};
 
-use crate::editor::ui::scrollbar::{Kind, PixelMark, Thumb};
+use crate::editor::model::scrollbar::{Kind, PixelMark, Thumb};
 
 /// What the mouse handlers of a frame need.
 pub(in crate::editor::ui::scrollbar) struct Geometry {

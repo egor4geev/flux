@@ -5,7 +5,7 @@ use flux_git::HunkKind;
 use crate::editor::diagnostics::Severity;
 
 #[derive(Debug, Clone, PartialEq)]
-pub(in crate::editor::ui::scrollbar) enum HoverItem {
+pub(in crate::editor) enum HoverItem {
     Problem {
         severity: Severity,
         message: String,

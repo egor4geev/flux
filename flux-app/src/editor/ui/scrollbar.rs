@@ -17,45 +17,27 @@
 
 /// The enums, one per file.
 mod enums {
-    pub(super) mod column;
-    pub(super) mod hover_item;
-    pub(super) mod kind;
     pub(super) mod look;
-    pub(super) mod mark_kind;
 }
 /// The structs, one per file.
 mod structs {
-    pub(super) mod drag;
-    pub(super) mod fnv_hasher;
     pub(super) mod frame;
     pub(super) mod geometry;
-    pub(super) mod hover;
-    pub(super) mod laid_marks;
-    pub(super) mod line_mark;
-    pub(super) mod line_marks;
-    pub(super) mod pixel_mark;
-    pub(super) mod row_scale;
     pub(super) mod scrollbar_element;
     pub(super) mod scrollbar_state;
-    pub(super) mod thumb;
     pub(super) mod widget_state;
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
-    pub(super) mod column;
-    pub(super) mod fnv_hasher;
-    pub(super) mod mark_kind;
     pub(super) mod marks;
     pub(super) mod marks_tooltip;
     pub(super) mod mouse;
     pub(super) mod problems_widget;
-    pub(super) mod row_scale;
     #[cfg(feature = "scenario")]
     pub(super) mod scenario_overrides;
     pub(super) mod scrollbar_element;
     pub(super) mod scrollbar_parts;
     pub(super) mod system_scrollers;
-    pub(super) mod thumb;
     pub(super) mod thumbs;
     pub(super) mod widget_state;
 }
@@ -66,37 +48,21 @@ pub use implementations::scrollbar_parts::lane_width;
 pub use implementations::scrollbar_parts::render;
 pub use structs::scrollbar_state::ScrollbarState;
 
-use enums::column::Column;
-use enums::hover_item::HoverItem;
-use enums::kind::Kind;
 use enums::look::Look;
-use enums::mark_kind::MarkKind;
 use implementations::marks::{
-    CARET_HEIGHT, CHANGES, MATCHES, MIN_MARK, PROBLEMS, block_marks, change_marks, laid_key,
-    layout_marks, line_marks_key, mark_quads, marks_at, problem_and_match_marks, quad_bounds,
-    source_key,
+    block_marks, change_marks, line_marks_key, problem_and_match_marks, source_key,
 };
 use implementations::marks_tooltip::{hover_at, marks_tooltip};
-use implementations::mouse::{REACH, listen};
+use implementations::mouse::listen;
 use implementations::problems_widget::problems_widget;
 #[cfg(feature = "scenario")]
-use implementations::scenario_overrides::{scenario_always, scenario_hover};
+use implementations::scenario_overrides::scenario_hover;
 use implementations::scrollbar_parts::kind;
 use implementations::system_scrollers::{click_jumps, overlay_scrollers};
 use implementations::thumbs::{
-    BOTTOM_STRIP, BOTTOM_THUMB, FADE, FIELD_STRIP, FIELD_THUMB, HOLD, MIN_THUMB, THUMB_INSET,
-    TRACK_MARGIN, schedule_fade, thumb_alpha,
+    BOTTOM_STRIP, BOTTOM_THUMB, FIELD_STRIP, FIELD_THUMB, THUMB_INSET, TRACK_MARGIN, schedule_fade,
 };
-use structs::drag::Drag;
-use structs::fnv_hasher::Fnv;
 use structs::frame::Frame;
 use structs::geometry::Geometry;
-use structs::hover::Hover;
-use structs::laid_marks::LaidMarks;
-use structs::line_mark::LineMark;
-use structs::line_marks::LineMarks;
-use structs::pixel_mark::PixelMark;
-use structs::row_scale::RowScale;
 use structs::scrollbar_element::ScrollbarElement;
-use structs::thumb::Thumb;
 use structs::widget_state::WidgetState;

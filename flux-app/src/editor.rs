@@ -3,14 +3,15 @@
 //!
 //! By layers: what other domains get (`api`), the actions with fields (`actions`), state and decisions without a
 //! window (`model`), the views and elements (`ui`), and hover requests, navigation paths, code actions' edits of
-//! files and the files the language servers watch (`services`).
+//! files, the files the language servers watch and the scenarios' scrollbar setting (`services`).
 
 /// The language servers' actions with fields: Configure, Restart, Stop and Show Log of a server.
 pub(crate) mod actions;
 /// The events of an editor, the diff, merge and servers, a comparison's sides, plugin proposals, places, problem files.
 pub(crate) mod api;
 /// State and decisions: blame labels and lines, code action rows, completion items, their filter and accepting,
-/// diagnostics, highlighting, hover targets and documentation, locations, navigation, soft wrap, the language servers.
+/// diagnostics, highlighting, hover targets and documentation, locations, navigation, the scrollbar's marks and thumbs,
+/// soft wrap, the language servers.
 mod model {
     pub(crate) mod blame;
     pub(crate) mod code_actions;
@@ -24,6 +25,7 @@ mod model {
         pub(crate) mod store;
     }
     pub(crate) mod navigation;
+    pub(crate) mod scrollbar;
     pub(crate) mod wrap;
 }
 /// Views and elements: the editor and its drawing, annotations, navigation, popups, gutters, diff, merge, Markdown preview,
@@ -48,8 +50,8 @@ mod ui {
     pub(crate) mod settings_page;
     pub(crate) mod view;
 }
-/// The disk (navigation paths, the files the language servers watch, code actions' edits of files) and hover
-/// requests to those servers.
+/// The disk (navigation paths, the files the language servers watch, code actions' edits of files), hover requests to
+/// those servers, and the scenarios' scrollbar setting.
 mod services {
     pub(crate) mod code_actions;
     pub(crate) mod hover;
@@ -57,6 +59,8 @@ mod services {
         pub(crate) mod watch;
     }
     pub(crate) mod navigation;
+    #[cfg(feature = "scenario")]
+    pub(crate) mod scrollbar;
 }
 
 /// Git annotations and the history of the selected lines.
@@ -80,6 +84,11 @@ pub(crate) mod completion {
     pub(crate) use super::ui::completion::{
         CompletionMenu, actions, extend_key_context, init, render, text_changed, typed,
     };
+}
+
+/// The editor's scrollbar: the lane with the document's marks, the thumbs, the problems widget.
+pub(crate) mod scrollbar {
+    pub(crate) use super::ui::scrollbar::{ScrollbarState, init, lane_width, render};
 }
 
 /// The hover popup and links under the pointer.
@@ -117,5 +126,5 @@ pub(crate) use model::{diagnostics, highlighter, locations, wrap};
 pub(crate) use ui::view::*;
 pub(crate) use ui::{
     diff as diff_view, element, git_gutter, go_to_line, markdown_preview, merge as merge_view,
-    rename, scrollbar, settings_page as settings,
+    rename, settings_page as settings,
 };
