@@ -1,4 +1,4 @@
-use crate::agents::ui::composer::AgentTarget;
+use crate::agents::model::composer::AgentTarget;
 use crate::i18n::trf;
 
 impl AgentTarget {

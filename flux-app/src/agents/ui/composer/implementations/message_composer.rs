@@ -1,14 +1,11 @@
 use std::collections::HashMap;
-use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-use flux_agent::{
-    ImageAttachment, ModeOption, ModeRole, ModelOption, Priority, SlashCommand, Status, UserInput,
-};
-use flux_search::{PathMatcher, match_list, walk_files};
+use flux_agent::{ImageAttachment, ModeOption, ModeRole, ModelOption, Priority, Status, UserInput};
+use flux_search::{PathMatcher, walk_files};
 use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui::prelude::*;
@@ -18,15 +15,18 @@ use gpui::{
     canvas, deferred, div, img, point, px,
 };
 
+use crate::agents::model::composer::{
+    AgentTarget, Choice, Editing, EditorContext, FileSearch, Item, Returned, Sent, Suggestions,
+    Token, char_byte, command_rows, effort_label, effort_short, file_rows, find_model,
+    follow_block, is_resume, is_sendable, menu_modes, mode_label, mode_role, mode_role_label,
+    model_label, next_mode, parse_rename, reported_model_name, shell_words, short_tokens, token_at,
+};
+use crate::agents::services::composer::read_path;
 use crate::agents::session::{ClaudeSession, EditPoint, SessionEvent, with_attachments};
 use crate::agents::ui::composer::{
-    AgentTarget, CONTEXT, Chips, Choice, ChooseAgent, ChooseEffort, ChooseMode, ChooseModel,
-    Composer, CycleMode, Editing, EditorContext, FileSearch, Item, OpenMenu, Picker, Returned,
-    Send, SendNow, Sent, Stop, Suggestions, Token, card_ring, char_byte, context_ring,
-    effort_label, effort_short, find_model, follow_block, image_format, is_resume, is_sendable,
-    mention_path, menu_modes, mode_color, mode_label, mode_role, mode_role_label, model_label,
-    next_mode, parse_rename, place_menu, preview_images, pulse_dot, shell_words, short_tokens,
-    token_at,
+    CONTEXT, Chips, ChooseAgent, ChooseEffort, ChooseMode, ChooseModel, Composer, CycleMode,
+    OpenMenu, Picker, Send, SendNow, Stop, card_ring, context_ring, mode_color, place_menu,
+    preview_images, pulse_dot,
 };
 use crate::base::components::{self as ui, RADIUS_LG, RADIUS_SM};
 use crate::base::context_menu::ContextMenu;
@@ -41,9 +41,6 @@ use crate::i18n::{tr, trf};
 
 /// The field grows up to this many rows, then scrolls.
 const MESSAGE_ROWS: usize = 10;
-
-/// The rows of the list for `@` and `/`.
-const LIST_ROWS: usize = 8;
 
 const LIST_ROW_HEIGHT: f32 = 28.;
 
@@ -70,12 +67,6 @@ const REFRESH_INTERVAL: Duration = Duration::from_millis(16);
 /// How many sent messages the field remembers as they were written: one the country check sends
 /// back goes into the field as the user wrote it.
 const SENT_KEPT: usize = 16;
-
-/// Flux's own slash command: the history popup instead of the CLI's terminal-only `/resume`.
-pub(in crate::agents::ui::composer) const RESUME: &str = "resume";
-
-/// Flux's own slash command: renames the current session (dialog when called without arguments).
-pub(in crate::agents::ui::composer) const RENAME: &str = "rename";
 
 impl Composer {
     pub fn new(
@@ -207,23 +198,10 @@ impl Composer {
     /// `FLUX_SCENARIO_CLAUDE_CONTEXT=src/main.rs:12:20`, `FLUX_SCENARIO_CLAUDE_IMAGES=a.png:b.jpg`.
     #[cfg(feature = "scenario")]
     fn scenario_chips(&mut self) {
-        if let Ok(spec) = std::env::var("FLUX_SCENARIO_CLAUDE_CONTEXT") {
-            let mut parts = spec.split(':');
-            let path = parts.next().unwrap_or_default().to_string();
-            let first = parts.next().and_then(|line| line.parse().ok());
-            let last = parts.next().and_then(|line| line.parse().ok());
-            self.editor_context = Some(EditorContext {
-                path,
-                lines: first.map(|first| (first, last.unwrap_or(first))),
-            });
-        }
-        if let Ok(paths) = std::env::var("FLUX_SCENARIO_CLAUDE_IMAGES") {
-            for path in std::env::split_paths(&paths) {
-                if let (Some(format), Ok(bytes)) = (image_format(&path), std::fs::read(&path)) {
-                    self.images.push(Arc::new(Image::from_bytes(format, bytes)));
-                }
-            }
-        }
+        crate::agents::services::composer::scenario_chips(
+            &mut self.editor_context,
+            &mut self.images,
+        );
     }
 
     pub fn focus(&self, window: &mut Window, cx: &App) {
@@ -351,7 +329,7 @@ impl Composer {
         // UI scenarios: the chip of `FLUX_SCENARIO_CLAUDE_CONTEXT` stays — no editor is open
         // there to give it, and the window's update would take it away.
         #[cfg(feature = "scenario")]
-        if std::env::var_os("FLUX_SCENARIO_CLAUDE_CONTEXT").is_some() {
+        if crate::agents::services::composer::scenario_context_set() {
             return;
         }
         if self.editor_context != context {
@@ -404,21 +382,10 @@ impl Composer {
         let root = self.session.read(cx).model().info.cwd.clone();
         let mut mentions = Vec::new();
         for path in &paths {
-            if path.is_dir() {
-                mentions.push(crate::agents::actions::path_mention(path, Some(&root)));
-                continue;
-            }
-            match image_format(path) {
-                Some(format) => match std::fs::read(path) {
-                    Ok(bytes) => self.attach(Image::from_bytes(format, bytes), cx),
+            if let Some(result) = read_path(path, &root, &mut mentions) {
+                match result {
+                    Ok(image) => self.attach(image, cx),
                     Err(err) => self.notice = Some(err.to_string().into()),
-                },
-                None => {
-                    let shown = path
-                        .strip_prefix(&root)
-                        .map(Path::to_path_buf)
-                        .unwrap_or_else(|_| path.clone());
-                    mentions.push(format!("@{}", mention_path(&shown.to_string_lossy())));
                 }
             }
         }
@@ -897,59 +864,10 @@ impl Composer {
             return Vec::new();
         };
         match &open.token {
-            Token::Mention { .. } => {
-                let Some(files) = &mut open.files else {
-                    return Vec::new();
-                };
-                let count = files.matcher.match_count().min(LIST_ROWS);
-                (0..count)
-                    .filter_map(|index| files.matcher.get(index))
-                    .map(|found| Item::File {
-                        path: found.path.to_string(),
-                        positions: found.positions,
-                    })
-                    .collect()
-            }
+            Token::Mention { .. } => file_rows(open),
             Token::Command { query, .. } => {
                 let model = self.session.read(cx).model();
-                // Flux's `/resume` and `/rename` first, then the CLI's commands.
-                let resume = SlashCommand {
-                    name: RESUME.to_string(),
-                    description: tr("Resume a session of this project").to_string(),
-                    argument_hint: None,
-                    aliases: Vec::new(),
-                    builtin: true,
-                };
-                let rename = SlashCommand {
-                    name: RENAME.to_string(),
-                    description: tr("Rename Session").to_string(),
-                    argument_hint: Some(tr("Session name").to_string()),
-                    aliases: Vec::new(),
-                    builtin: true,
-                };
-                let commands: Vec<&SlashCommand> = [&resume, &rename]
-                    .into_iter()
-                    .chain(model.commands.iter().filter(|command| {
-                        !command.name.starts_with("__")
-                            && command.name != RESUME
-                            && command.name != RENAME
-                            && !model.info.terminal_commands.contains(&command.name)
-                    }))
-                    .collect();
-                let names: Vec<&str> = commands.iter().map(|c| c.name.as_str()).collect();
-                match_list(query, &names)
-                    .into_iter()
-                    .take(LIST_ROWS)
-                    .map(|found| {
-                        let command = commands[found.index];
-                        Item::Command {
-                            name: command.name.clone(),
-                            hint: command.argument_hint.clone(),
-                            description: command.description.clone(),
-                            positions: found.positions,
-                        }
-                    })
-                    .collect()
+                command_rows(query, model)
             }
         }
     }
@@ -1022,23 +940,7 @@ impl Composer {
             .as_ref()
             .is_some_and(|choice| choice.reported == reported);
         if !picked && let Some(id) = &reported {
-            if let Some(info) = models
-                .iter()
-                .find(|m| m.id == *id || m.resolved.as_deref() == Some(id.as_str()))
-            {
-                return if info.id == "default" {
-                    info.description
-                        .split(" · ")
-                        .next()
-                        .filter(|name| !name.is_empty() && name.len() < 24)
-                        .map(str::to_string)
-                        .unwrap_or_else(|| info.display_name.clone())
-                        .into()
-                } else {
-                    info.display_name.clone().into()
-                };
-            }
-            return model_label(id).into();
+            return reported_model_name(models, id);
         }
         match self.current_model(models, cx) {
             Some(info) if info.id == "default" => info

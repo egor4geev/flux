@@ -1,6 +1,6 @@
 /// A row of the list.
 #[derive(Debug, Clone, PartialEq)]
-pub(in crate::agents::ui::composer) enum Item {
+pub(in crate::agents) enum Item {
     File {
         path: String,
         positions: Vec<usize>,

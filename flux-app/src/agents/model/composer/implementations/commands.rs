@@ -1,7 +1,7 @@
 /// Paths for a `!` command, separated by spaces: quoted (single quotes, as Git Bash on Windows
 /// takes them too) when they hold anything a shell would split or expand — Windows' backslashes
 /// among them.
-pub(in crate::agents::ui::composer) fn shell_words(paths: &[std::path::PathBuf]) -> String {
+pub(in crate::agents) fn shell_words(paths: &[std::path::PathBuf]) -> String {
     paths
         .iter()
         .map(|path| {
@@ -20,7 +20,7 @@ pub(in crate::agents::ui::composer) fn shell_words(paths: &[std::path::PathBuf])
 }
 
 /// "28.9k".
-pub(in crate::agents::ui::composer) fn short_tokens(tokens: u64) -> String {
+pub(in crate::agents) fn short_tokens(tokens: u64) -> String {
     match tokens {
         0..1_000 => tokens.to_string(),
         1_000..1_000_000 => {

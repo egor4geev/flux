@@ -1,7 +1,7 @@
-use crate::agents::ui::composer::Token;
+use crate::agents::model::composer::Token;
 
 /// A path as a mention writes it: quoted when it has spaces.
-pub(in crate::agents::ui::composer) fn mention_path(path: &str) -> String {
+pub(in crate::agents) fn mention_path(path: &str) -> String {
     if path.chars().any(char::is_whitespace) {
         format!("\"{path}\"")
     } else {
@@ -12,7 +12,7 @@ pub(in crate::agents::ui::composer) fn mention_path(path: &str) -> String {
 /// The word at `caret` (a character index), if it is a mention or a command being typed: from its
 /// `@` (at a word's start) or its `/` (at the message's start) to the end of the word; the query
 /// is what is typed before the caret.
-pub(in crate::agents::ui::composer) fn token_at(text: &str, caret: usize) -> Option<Token> {
+pub(in crate::agents) fn token_at(text: &str, caret: usize) -> Option<Token> {
     let chars: Vec<char> = text.chars().collect();
     let caret = caret.min(chars.len());
     let mut start = caret;

@@ -1,14 +1,14 @@
-use crate::agents::ui::composer::{RENAME, RESUME};
+use crate::agents::model::composer::{RENAME, RESUME};
 
 /// The message is `/resume` (with or without words after it).
-pub(in crate::agents::ui::composer) fn is_resume(body: &str) -> bool {
+pub(in crate::agents) fn is_resume(body: &str) -> bool {
     body.strip_prefix('/')
         .and_then(|rest| rest.strip_prefix(RESUME))
         .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
 }
 
 /// The message is `/rename` (returns `Some("")` with no arguments, or `Some(title)` trimmed).
-pub(in crate::agents::ui::composer) fn parse_rename(body: &str) -> Option<&str> {
+pub(in crate::agents) fn parse_rename(body: &str) -> Option<&str> {
     let rest = body.strip_prefix('/')?.strip_prefix(RENAME)?;
     if rest.is_empty() {
         Some("")

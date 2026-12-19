@@ -29,91 +29,42 @@
 
 /// Enums, one per file.
 mod enums {
-    pub(super) mod item;
     pub(super) mod picker;
-    pub(super) mod token;
 }
 /// Structs, one per file.
 mod structs {
-    pub(super) mod agent_target;
     pub(super) mod chips;
-    pub(super) mod choice;
-    pub(super) mod editing;
-    pub(super) mod editor_context;
-    pub(super) mod file_search;
     pub(super) mod message_composer;
     pub(super) mod open_menu;
-    pub(super) mod returned;
-    pub(super) mod sent;
-    pub(super) mod suggestions;
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
-    mod agent_target;
     pub(super) mod bindings;
     mod chips;
-    mod choice;
-    pub(super) mod commands;
     pub(super) mod controls;
-    mod editor_context;
-    mod file_search;
     pub(super) mod images;
-    mod item;
     pub(super) mod labels;
     pub(super) mod layout;
-    pub(super) mod mentions;
-    pub(super) mod message_composer;
+    mod message_composer;
     mod open_menu;
-    mod returned;
-    pub(super) mod session_commands;
-    mod token;
 }
 
 pub(crate) use crate::agents::actions::{ChooseAgent, ChooseEffort, ChooseMode, ChooseModel};
-use enums::item::Item;
+#[cfg(doc)]
+use crate::agents::model::composer::AgentTarget;
 use enums::picker::Picker;
-use enums::token::Token;
 use implementations::bindings::CONTEXT;
 pub(crate) use implementations::bindings::CycleMode;
 pub(crate) use implementations::bindings::Send;
 pub(crate) use implementations::bindings::SendNow;
 pub(crate) use implementations::bindings::Stop;
 pub use implementations::bindings::init;
-use implementations::commands::shell_words;
-use implementations::commands::short_tokens;
-use implementations::controls::char_byte;
 use implementations::controls::context_ring;
-pub(crate) use implementations::controls::follow_block;
 use implementations::controls::pulse_dot;
-use implementations::images::image_format;
-use implementations::images::is_sendable;
 use implementations::images::preview_images;
-use implementations::labels::effort_label;
-pub(crate) use implementations::labels::effort_short;
-use implementations::labels::find_model;
-use implementations::labels::menu_modes;
 use implementations::labels::mode_color;
-use implementations::labels::mode_label;
-use implementations::labels::mode_role;
-pub(crate) use implementations::labels::mode_role_label;
-pub(crate) use implementations::labels::model_label;
-use implementations::labels::next_mode;
 use implementations::layout::card_ring;
 use implementations::layout::place_menu;
-use implementations::mentions::mention_path;
-use implementations::mentions::token_at;
-use implementations::message_composer::RENAME;
-use implementations::message_composer::RESUME;
-use implementations::session_commands::is_resume;
-use implementations::session_commands::parse_rename;
-pub use structs::agent_target::AgentTarget;
 use structs::chips::Chips;
-use structs::choice::Choice;
-use structs::editing::Editing;
-pub use structs::editor_context::EditorContext;
-use structs::file_search::FileSearch;
 pub use structs::message_composer::Composer;
 use structs::open_menu::OpenMenu;
-pub use structs::returned::Returned;
-use structs::sent::Sent;
-use structs::suggestions::Suggestions;

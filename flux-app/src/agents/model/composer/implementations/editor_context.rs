@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use crate::agents::ui::composer::{EditorContext, mention_path};
+use crate::agents::model::composer::{EditorContext, mention_path};
 
 impl EditorContext {
     /// The mention the CLI expands: `@path`, `@path#L12`, `@path#L12-20`.
@@ -14,7 +14,7 @@ impl EditorContext {
     }
 
     /// The chip's label: "main.rs:12–20".
-    pub(in crate::agents::ui::composer) fn label(&self) -> String {
+    pub(in crate::agents) fn label(&self) -> String {
         let name = Path::new(&self.path)
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())

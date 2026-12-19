@@ -6,10 +6,11 @@ use std::time::Instant;
 
 use gpui::{Bounds, Entity, Image, Pixels, Point, SharedString, Subscription};
 
-use crate::agents::session::{Attachment, ClaudeSession};
-use crate::agents::ui::composer::{
-    AgentTarget, Chips, Choice, Editing, EditorContext, OpenMenu, Picker, Sent, Suggestions,
+use crate::agents::model::composer::{
+    AgentTarget, Choice, Editing, EditorContext, Sent, Suggestions,
 };
+use crate::agents::session::{Attachment, ClaudeSession};
+use crate::agents::ui::composer::{Chips, OpenMenu, Picker};
 use crate::base::context_menu::ContextMenu;
 use crate::base::motion;
 use crate::base::prompt_input::PromptInput;

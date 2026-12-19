@@ -3,7 +3,7 @@ use std::sync::Arc;
 use flux_agent::UserInput;
 use gpui::{Image, ImageFormat};
 
-use crate::agents::ui::composer::Returned;
+use crate::agents::model::composer::Returned;
 
 impl Returned {
     /// A message no field remembers (an edited one): its text and pictures as they went.

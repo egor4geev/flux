@@ -133,7 +133,7 @@ fn	107	flux-app/src/agents/ui/cards/implementations/tasks.rs	render_background
 fn	133	flux-app/src/agents/ui/cards/implementations/tasks.rs	render_tasks
 fn	138	flux-app/src/agents/ui/chat/implementations/claude_chat.rs	<ClaudeChat as Render>::render
 fn	217	flux-app/src/agents/ui/chat/implementations/claude_chat.rs	ClaudeChat::render_draft
-file	2357	flux-app/src/agents/ui/composer/implementations/message_composer.rs
+file	2259	flux-app/src/agents/ui/composer/implementations/message_composer.rs
 fn	337	flux-app/src/agents/ui/composer/implementations/message_composer.rs	<Composer as Render>::render
 fn	124	flux-app/src/agents/ui/composer/implementations/message_composer.rs	Composer::new
 fn	127	flux-app/src/agents/ui/composer/implementations/message_composer.rs	Composer::open_menu

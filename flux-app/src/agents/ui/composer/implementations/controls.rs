@@ -7,24 +7,12 @@ use gpui::{
 
 use crate::base::components as ui;
 use crate::base::motion::{self, TransitionExt};
-use crate::base::region_guard::{Refusal, Verdict};
 use crate::base::theme::{self, UiColors};
 
 /// The context ring: diameter and line.
 const RING_SIZE: f32 = 14.;
 
 const RING_LINE: f32 = 2.;
-
-/// Follows the block of the country check in force (part «Флаг страны»): its refusal while Claude
-/// is blocked, kept while the country is checked again after it; `None` once Claude may go, or
-/// while a check runs that no block came before (Flux has just started).
-pub(crate) fn follow_block(kept: &mut Option<Refusal>, verdict: &Verdict) {
-    match verdict.refusal() {
-        Some(refusal) => *kept = Some(refusal),
-        None if *verdict != Verdict::Checking => *kept = None,
-        None => {}
-    }
-}
 
 /// A pulsing dot: the country is being checked. Animations off: a steady dot.
 pub(in crate::agents::ui::composer) fn pulse_dot(id: &'static str, ui: UiColors) -> AnyElement {
@@ -130,11 +118,4 @@ fn ring_canvas(fraction: f32, color: Hsla, track: Hsla) -> impl IntoElement {
     )
     .size(px(RING_SIZE))
     .flex_none()
-}
-
-/// The byte offset of character `index` in `text`.
-pub(in crate::agents::ui::composer) fn char_byte(text: &str, index: usize) -> usize {
-    text.char_indices()
-        .nth(index)
-        .map_or(text.len(), |(byte, _)| byte)
 }

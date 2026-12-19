@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use gpui::{Image, SharedString};
 
+use crate::agents::model::composer::EditorContext;
 use crate::agents::session::Attachment;
-use crate::agents::ui::composer::EditorContext;
 
 /// What the chips above the field show: the editor's file, a plugin's attachments, the pictures,
 /// a note — the field's own, or those that went with a sent message as they leave.

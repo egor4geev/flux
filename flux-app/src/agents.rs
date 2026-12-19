@@ -11,9 +11,10 @@ pub(crate) mod actions;
 pub(crate) mod api;
 /// State and decisions: the hub of the window's sessions, a session, its status, the history, fix requests,
 /// card answers and rows, console filters and session rows, the remote-work hub, MCP tool schemas,
-/// arguments and results.
+/// arguments and results, composer messages, suggestions and model choices.
 mod model {
     pub(crate) mod cards;
+    pub(crate) mod composer;
     pub(crate) mod console;
     pub(crate) mod fix_request;
     pub(crate) mod history;
@@ -44,8 +45,9 @@ mod ui {
 /// Outside the window: agent probes, the store's cache and session listings, the history's files,
 /// session files, shell commands and unload settings, the remote-work hub's transport and files (and its
 /// stand-in for scenarios), Flux's MCP tools running in the window and on language servers, the system's
-/// notifications.
+/// notifications, composer files and scenario inputs.
 mod services {
+    pub(crate) mod composer;
     pub(crate) mod history;
     pub(crate) mod hub;
     #[cfg(feature = "scenario")]
@@ -64,6 +66,16 @@ pub(crate) mod cards {
         deny, keep_planning, question_answers, request_title_for, suggestion_label, tool_details,
     };
     pub use super::ui::cards::{CardsState, has_focus, init, render, take_focus};
+}
+
+/// The message field at its old path `agents::composer`.
+pub(crate) mod composer {
+    pub use super::model::composer::{AgentTarget, EditorContext, Returned};
+    pub(crate) use super::model::composer::{
+        effort_short, follow_block, mode_role_label, model_label,
+    };
+    pub(crate) use super::ui::composer::ChooseAgent;
+    pub use super::ui::composer::{Composer, init};
 }
 
 /// The console at its old path `agents::console`.
@@ -121,4 +133,4 @@ pub(crate) use services::hub_fake;
 pub(crate) use services::store::{cached_agent_state, probe_agent};
 pub(crate) use services::system_notify;
 pub(crate) use ui::proposal_diff as diff;
-pub(crate) use ui::{agent_view, chat, composer, region_status, search, transcript, turns};
+pub(crate) use ui::{agent_view, chat, region_status, search, transcript, turns};

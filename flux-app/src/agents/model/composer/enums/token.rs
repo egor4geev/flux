@@ -1,6 +1,6 @@
 /// What the text at the caret asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::agents::ui::composer) enum Token {
+pub(in crate::agents) enum Token {
     /// `@query`: a project file.
     Mention {
         range: std::ops::Range<usize>,

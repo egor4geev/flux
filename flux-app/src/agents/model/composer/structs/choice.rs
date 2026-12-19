@@ -2,8 +2,8 @@
 /// anew: the confirmation comes with the next status or turn, an unsupported choice is never
 /// confirmed and the CLI's value wins as soon as it changes.
 #[derive(Debug, Clone, PartialEq)]
-pub(in crate::agents::ui::composer) struct Choice<T> {
-    pub(in crate::agents::ui::composer) value: T,
+pub(in crate::agents) struct Choice<T> {
+    pub(in crate::agents) value: T,
     /// What the session reported when the choice was made.
-    pub(in crate::agents::ui::composer) reported: T,
+    pub(in crate::agents) reported: T,
 }
