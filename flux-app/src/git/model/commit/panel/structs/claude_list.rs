@@ -1,6 +1,6 @@
 use gpui::EntityId;
 
-use crate::git::ui::commit::panel::ClaudeFile;
+use crate::git::model::commit::panel::ClaudeFile;
 
 /// An agent session with the files it changed: one changelist.
 #[derive(Debug, Clone, PartialEq)]

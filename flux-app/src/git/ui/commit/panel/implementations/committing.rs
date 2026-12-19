@@ -2,12 +2,12 @@
 
 use std::path::PathBuf;
 
-use flux_git::{CommitContent, CommitFile, CommitRequest};
 use gpui::Task;
 use gpui::prelude::*;
 
 use crate::git::GitEvent;
-use crate::git::ui::commit::panel::{CommitPanel, Included, partial_content};
+use crate::git::model::commit::panel::{Included, commit_requests, partial_content};
+use crate::git::ui::commit::panel::CommitPanel;
 use crate::i18n::tr;
 
 /// Saves the documents, computes the partial contents, and commits each repository. `Ok` — how
@@ -47,50 +47,8 @@ pub(in crate::git::ui::commit::panel) async fn run_commit(
             .map_err(|_| GitEvent::Message(tr("Commit canceled").into()))?;
         partial.push((path, content));
     }
-    let mut requests: Vec<(usize, CommitRequest)> = Vec::new();
     let count = included.len();
-    for item in &included {
-        let change = &item.change;
-        let mut files = vec![CommitFile {
-            path: change.relative.clone(),
-            content: match partial.iter().find(|(path, _)| *path == change.path) {
-                Some((_, content)) => CommitContent::Partial(content.clone().into_bytes()),
-                None => CommitContent::WorkTree,
-            },
-        }];
-        if let Some(orig) = &item.orig_relative {
-            files.push(CommitFile {
-                path: orig.clone(),
-                content: CommitContent::WorkTree,
-            });
-        }
-        match requests.iter_mut().find(|(repo, _)| *repo == change.repo) {
-            Some((_, request)) => request.files.extend(files),
-            None => requests.push((
-                change.repo,
-                CommitRequest {
-                    message: message.clone(),
-                    amend,
-                    files,
-                    author: None,
-                },
-            )),
-        }
-    }
-    // A merge in progress is concluded by its commit even when its result is HEAD's tree.
-    for repo in merging {
-        if !requests.iter().any(|(at, _)| *at == repo) {
-            requests.push((
-                repo,
-                CommitRequest {
-                    message: message.clone(),
-                    amend: false,
-                    files: Vec::new(),
-                    author: None,
-                },
-            ));
-        }
-    }
+    let requests = commit_requests(&included, &partial, merging, message, amend);
     let tasks = this
         .update(cx, |this, cx| {
             requests

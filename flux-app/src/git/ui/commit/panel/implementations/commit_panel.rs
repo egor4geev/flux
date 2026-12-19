@@ -30,18 +30,22 @@ use crate::editor::rename::difference;
 use crate::editor::{self, Editor};
 use crate::git::actions::UseMessage;
 use crate::git::api::CommitPanelEvent;
+use crate::git::model::commit::panel::{
+    BannerAction, ClaudeFile, ClaudeGroups, ClaudeList, ClaudeTarget, GroupKind, Included,
+    MessageFile, RepoLabel, Row, RowKey, RowKind, aggregate, banner_text, build_rows, checkable,
+    clean_message, file_name, history_label, merge_commit_problem, partial_content, places, row_id,
+    rows_under,
+};
+use crate::git::services::commit::panel::{ask_commit_message, restore_originals};
 use crate::git::stash_panel::{StashPanel, StashPanelEvent, StashSelected};
 use crate::git::ui::commit::panel::{
-    AcceptTheirs, AcceptYours, AddToGitignore, BannerAction, Cancel, ClaudeFile, ClaudeGroups,
-    ClaudeList, ClaudeTarget, Collapse, CollapseAll, CommitAndPush, CommitChanges, CommitPanel,
-    CommitTab, CopyPath, Delete, Expand, ExpandAll, FocusMessage, GenerateCommitMessage, GroupKind,
-    Included, JumpToSource, Menu, MergeFile, MessageFile, MoveToChanges, Refresh, RepoLabel,
-    Rollback, Row, RowKey, RowKind, SelectFirst, SelectLast, SelectNext, SelectPrevious,
-    ShowCommitTab, ShowContextMenu, ShowDiff, ShowDiffWithHead, ShowStashTab, StashSelectedFiles,
-    ToggleAmend, ToggleChecked, ToggleGroupByDirectory, aggregate, banner_text, build_rows,
-    checkable, chevron, clean_message, confirm_rollback, file_name, follow_rollback, history_label,
-    link, merge_commit_problem, message_prompt, open_conflict, partial_content, places,
-    restore_originals, row_id, rows_under, run_commit, selection, tab_underline,
+    AcceptTheirs, AcceptYours, AddToGitignore, Cancel, Collapse, CollapseAll, CommitAndPush,
+    CommitChanges, CommitPanel, CommitTab, CopyPath, Delete, Expand, ExpandAll, FocusMessage,
+    GenerateCommitMessage, JumpToSource, Menu, MergeFile, MoveToChanges, Refresh, Rollback,
+    SelectFirst, SelectLast, SelectNext, SelectPrevious, ShowCommitTab, ShowContextMenu, ShowDiff,
+    ShowDiffWithHead, ShowStashTab, StashSelectedFiles, ToggleAmend, ToggleChecked,
+    ToggleGroupByDirectory, chevron, confirm_rollback, follow_rollback, link, open_conflict,
+    run_commit, selection, tab_underline,
 };
 use crate::git::{self, Change, CheckState, GitEvent, GitStore};
 use crate::i18n::{tr, trf, trn};
@@ -72,12 +76,6 @@ const HISTORY_LIMIT: usize = 20;
 pub(in crate::git::ui::commit::panel) const LISTED_FILES: usize = 8;
 
 const ROW_GROUP: &str = "commit-row";
-
-/// How many recent subjects show Claude the project's style.
-const MESSAGE_EXAMPLES: usize = 10;
-
-/// The model that writes commit messages: quick and cheap.
-const MESSAGE_MODEL: &str = "haiku";
 
 /// Rows arriving together unfold one after another, this far apart, at most [`ARRIVAL_CAP`] rows'
 /// worth.
@@ -1689,12 +1687,7 @@ impl CommitPanel {
             }
             let answer = cx
                 .background_spawn(async move {
-                    let subjects =
-                        flux_git::recent_messages(&repo, MESSAGE_EXAMPLES).unwrap_or_default();
-                    let prompt = message_prompt(&files, &subjects);
-                    let model =
-                        (factory.descriptor().id.as_str() == "claude").then_some(MESSAGE_MODEL);
-                    factory.ask(&agent_settings, &repo.work_dir, &prompt, model, &stop)
+                    ask_commit_message(repo, files, factory, agent_settings, stop)
                 })
                 .await;
             this.update(cx, |this, cx| {

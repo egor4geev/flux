@@ -11,5 +11,5 @@ pub(crate) struct ClaudeGroups {
     /// `(session_id, agent_id, agent_name, title)`.
     pub sessions: Vec<(EntityId, String, String, String)>,
     /// A file (canonical, and as the agent wrote it) → its session.
-    pub(in crate::git::ui::commit::panel) owners: HashMap<PathBuf, (EntityId, SystemTime)>,
+    pub(in crate::git::model::commit::panel) owners: HashMap<PathBuf, (EntityId, SystemTime)>,
 }

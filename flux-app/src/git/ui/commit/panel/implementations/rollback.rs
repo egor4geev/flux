@@ -1,14 +1,14 @@
 //! Rolling changes back, and putting files back as they were before Claude.
 
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::PathBuf;
 
 use flux_git::FileStatus;
 use gpui::{App, AsyncApp, Entity, Window};
 
 use crate::base::dialog::Dialog;
 use crate::base::notifications::Notification;
-use crate::git::ui::commit::panel::{LISTED_FILES, file_name};
+use crate::git::model::commit::panel::file_name;
+use crate::git::ui::commit::panel::LISTED_FILES;
 use crate::git::{Change, GitStore};
 use crate::i18n::{tr, trf, trn};
 
@@ -100,54 +100,6 @@ pub(crate) fn confirm_rollback(
     .detach();
 }
 
-/// Puts the files back as they were before Claude (on a background thread): a text is written
-/// atomically, a file Claude created goes to the Trash. The errors, as lines.
-pub(crate) fn restore_originals(jobs: &[(PathBuf, Option<Arc<str>>)]) -> Vec<String> {
-    let mut errors = Vec::new();
-    let mut trash = Vec::new();
-    for (path, original) in jobs {
-        match original {
-            Some(text) => {
-                if let Err(err) = write_atomically(path, text) {
-                    errors.push(format!("{}: {err}", path.display()));
-                }
-            }
-            None if path.exists() => trash.push(path.clone()),
-            None => {}
-        }
-    }
-    if !trash.is_empty()
-        && let Err(err) = flux_fs::trash(&trash)
-    {
-        errors.push(err.to_string());
-    }
-    errors
-}
-
-/// Writes a file through a temporary one and a rename, keeping its permissions (as a document's
-/// save): a failure leaves the old file whole.
-fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
-    let target =
-        flux_platform::path_style::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let permissions = std::fs::metadata(&target)
-        .ok()
-        .map(|meta| meta.permissions());
-    let temp = target.with_file_name(format!(
-        ".{}.flux-tmp",
-        target.file_name().unwrap_or_default().to_string_lossy()
-    ));
-    let result = std::fs::write(&temp, text).and_then(|()| {
-        if let Some(permissions) = permissions {
-            std::fs::set_permissions(&temp, permissions)?;
-        }
-        std::fs::rename(&temp, &target)
-    });
-    if result.is_err() {
-        std::fs::remove_file(&temp).ok();
-    }
-    result
-}
-
 /// Open documents of rolled-back files take the content from disk (one edit, saved state); the files
 /// that are gone are returned.
 pub(in crate::git::ui::commit::panel) fn follow_rollback(
@@ -177,29 +129,4 @@ pub(in crate::git::ui::commit::panel) fn follow_rollback(
         }
     }
     removed
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_rollback_writes_the_text_before_claude() {
-        let dir = std::env::temp_dir().join(format!("flux-claude-rollback-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("a.rs");
-        std::fs::write(&path, "changed by Claude\n").unwrap();
-        let missing = dir.join("gone.rs");
-        let errors = restore_originals(&[
-            (path.clone(), Some(Arc::from("before\r\n"))),
-            // Created by Claude and already gone: nothing to do.
-            (missing.clone(), None),
-        ]);
-        assert!(errors.is_empty(), "{errors:?}");
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "before\r\n");
-        assert!(!missing.exists());
-        // No temporary file is left next to it.
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
-        std::fs::remove_dir_all(&dir).ok();
-    }
 }

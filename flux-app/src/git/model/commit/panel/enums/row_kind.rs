@@ -1,4 +1,4 @@
-use crate::git::ui::commit::panel::GroupKind;
+use crate::git::model::commit::panel::GroupKind;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RowKind {

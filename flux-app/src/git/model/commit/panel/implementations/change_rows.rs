@@ -7,16 +7,12 @@ use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
 use flux_git::{FileStatus, Hunk};
-use gpui::prelude::*;
-use gpui::{AnyElement, Div};
 
-use crate::base::motion::{self, TransitionExt};
-use crate::base::theme::UiColors;
-use crate::git::ui::commit::panel::{ClaudeGroups, DirTree, RepoLabel, Row, RowKey, RowKind};
+use crate::git::model::commit::panel::{ClaudeGroups, DirTree, RepoLabel, Row, RowKey, RowKind};
 use crate::git::{Change, CheckState};
 
 /// Whether a change can be checked for a commit: a conflicted file can't, until it is resolved.
-pub(in crate::git::ui::commit::panel) fn checkable(change: &Change) -> bool {
+pub(in crate::git) fn checkable(change: &Change) -> bool {
     change.status != FileStatus::Conflicted
 }
 
@@ -24,10 +20,7 @@ pub(in crate::git::ui::commit::panel) fn checkable(change: &Change) -> bool {
 /// after it; `None` when it is collapsed or gone.
 ///
 /// [`Disclosure::rows_changed`]: crate::base::motion::Disclosure::rows_changed
-pub(in crate::git::ui::commit::panel) fn rows_under(
-    rows: &[Row],
-    key: &RowKey,
-) -> Option<Range<usize>> {
+pub(in crate::git) fn rows_under(rows: &[Row], key: &RowKey) -> Option<Range<usize>> {
     let index = rows.iter().position(|row| row.key == *key)?;
     let node = &rows[index];
     if !node.expanded {
@@ -122,7 +115,7 @@ pub(crate) fn build_rows(
     rows
 }
 
-pub(in crate::git::ui::commit::panel) fn file_row(
+pub(in crate::git::model::commit::panel) fn file_row(
     changes: &[Change],
     index: usize,
     name: &str,
@@ -142,7 +135,7 @@ pub(in crate::git::ui::commit::panel) fn file_row(
 }
 
 /// `src/app/main.rs` → (`src/app`, `main.rs`).
-pub(in crate::git::ui::commit::panel) fn split_relative(relative: &str) -> (&str, &str) {
+pub(in crate::git::model::commit::panel) fn split_relative(relative: &str) -> (&str, &str) {
     match relative.rsplit_once('/') {
         Some((dir, name)) => (dir, name),
         None => ("", relative),
@@ -206,7 +199,7 @@ pub(crate) fn partial_content(
 
 /// Each row's key with the key of the node it is under: a file entering a changelist keeps its key
 /// but arrives under another node.
-pub(in crate::git::ui::commit::panel) fn places(rows: &[Row]) -> Vec<(RowKey, Option<RowKey>)> {
+pub(in crate::git) fn places(rows: &[Row]) -> Vec<(RowKey, Option<RowKey>)> {
     let mut ancestors: Vec<&Row> = Vec::new();
     rows.iter()
         .map(|row| {
@@ -231,33 +224,12 @@ pub(crate) fn row_id(key: &impl Hash) -> u64 {
     hasher.finish()
 }
 
-/// A row's body with the selection's backdrop: the focused list's color, or the inactive one.
-/// Keyed by the row (`id`) and its selection, the color fades when only the focus changes — the
-/// list gaining or losing it ([`motion::FADE`]); a selection moved to another row is there at once.
-/// Unselected, the body is left as it is. The stash tab's rows use it too.
-pub(crate) fn selection(
-    body: gpui::Stateful<Div>,
-    id: impl Into<gpui::ElementId>,
-    selected: bool,
-    focused: bool,
-    ui: UiColors,
-) -> AnyElement {
-    if !selected {
-        return body.into_any_element();
-    }
-    let color = if focused {
-        ui.list_selected
-    } else {
-        ui.list_selected_inactive
-    };
-    body.with_transition(id, color, motion::FADE, |body, color| body.bg(color))
-        .into_any_element()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::ui::commit::panel::{ClaudeFile, ClaudeList, GroupKind, merge_commit_problem};
+    use crate::git::model::commit::panel::{
+        ClaudeFile, ClaudeList, GroupKind, merge_commit_problem,
+    };
     use gpui::EntityId;
     use std::path::PathBuf;
     use std::time::{Duration, SystemTime};

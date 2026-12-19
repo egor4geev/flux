@@ -1,4 +1,4 @@
-use crate::git::ui::commit::panel::{RowKey, RowKind};
+use crate::git::model::commit::panel::{RowKey, RowKind};
 
 /// A visible row of the tree.
 #[derive(Debug, Clone, PartialEq, Eq)]

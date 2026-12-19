@@ -4,7 +4,7 @@ use std::path::Path;
 
 use flux_git::FileStatus;
 
-use crate::git::ui::commit::panel::MessageFile;
+use crate::git::model::commit::panel::MessageFile;
 
 /// What the commit message's request shows Claude: the diff up to this size, then only the names
 /// of the rest.
@@ -13,7 +13,7 @@ const MESSAGE_DIFF_LIMIT: usize = 40_000;
 /// Lines of context around a change in the diff Claude reads (as `git diff`).
 const DIFF_CONTEXT: u32 = 3;
 
-pub(in crate::git::ui::commit::panel) fn file_name(path: &Path) -> String {
+pub(in crate::git) fn file_name(path: &Path) -> String {
     path.file_name().map_or_else(
         || path.display().to_string(),
         |name| name.to_string_lossy().into_owned(),

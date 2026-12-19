@@ -1,10 +1,10 @@
 use flux_git::FileStatus;
 
-use crate::git::ui::commit::panel::GroupKind;
+use crate::git::model::commit::panel::GroupKind;
 use crate::i18n::tr;
 
 impl GroupKind {
-    pub(in crate::git::ui::commit::panel) fn of(status: FileStatus) -> Self {
+    pub(in crate::git::model::commit::panel) fn of(status: FileStatus) -> Self {
         match status {
             FileStatus::Conflicted => GroupKind::Conflicts,
             FileStatus::Untracked => GroupKind::Unversioned,
@@ -12,7 +12,7 @@ impl GroupKind {
         }
     }
 
-    pub(in crate::git::ui::commit::panel) fn label(self) -> &'static str {
+    pub(in crate::git) fn label(self) -> &'static str {
         match self {
             GroupKind::Conflicts => tr("Merge Conflicts"),
             GroupKind::Claude(_) => "Claude",

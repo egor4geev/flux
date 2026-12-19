@@ -10,13 +10,14 @@ pub(crate) mod actions;
 /// The events the store, the commit window and the Git window hand the workspace.
 pub(crate) mod api;
 /// State and decisions: the repositories' store, the log's graph, the logic of the log and its commit operations, of
-/// the commit pane, of the branch flows and of the push dialog.
+/// the commit pane, of the commit window's tree of changes, of the branch flows and of the push dialog.
 mod model {
     pub(crate) mod branches {
         pub(crate) mod dialogs;
     }
     pub(crate) mod commit {
         pub(crate) mod details;
+        pub(crate) mod panel;
     }
     pub(crate) mod graph;
     pub(crate) mod log {
@@ -52,14 +53,15 @@ mod ui {
     pub(crate) mod window;
 }
 /// Outside the window: the bodies of the store's background jobs, the branch read from `.git/HEAD`, the
-/// favorites file, the log's reading, the commit operations' jobs, the commit pane's reading, what a push would
-/// send, restoring a deleted remote branch.
+/// favorites file, the log's reading, the commit operations' jobs, the commit pane's reading, the commit window's
+/// files put back and its agent's message, what a push would send, restoring a deleted remote branch.
 mod services {
     pub(crate) mod branches {
         pub(crate) mod dialogs;
     }
     pub(crate) mod commit {
         pub(crate) mod details;
+        pub(crate) mod panel;
     }
     pub(crate) mod log {
         pub(crate) mod commit_actions;
@@ -72,7 +74,7 @@ mod services {
 pub(crate) use model::graph;
 pub(crate) use model::store::*;
 pub(crate) use ui::branches::{dialogs as branch_dialogs, popup as branches_popup};
-pub(crate) use ui::commit::{details as commit_details, panel as commit_panel};
+pub(crate) use ui::commit::details as commit_details;
 pub(crate) use ui::compare as compare_dialog;
 pub(crate) use ui::conflicts as conflicts_dialog;
 pub(crate) use ui::log::commit_actions as log_actions;
@@ -93,4 +95,13 @@ pub(crate) mod log {
 pub(crate) mod push_dialog {
     pub(crate) use super::model::push::{age, now_seconds};
     pub(crate) use super::ui::push::{init, note, open, open_for_branch};
+}
+
+/// The commit window at its old path `git::commit_panel`: its logic, its work outside the window and its view.
+pub(crate) mod commit_panel {
+    pub(crate) use super::model::commit::panel::{row_id, unified_diff};
+    pub(crate) use super::services::commit::panel::restore_originals;
+    pub(crate) use super::ui::commit::panel::{
+        CommitAndPush, CommitPanel, CommitPanelEvent, confirm_rollback, init, selection,
+    };
 }

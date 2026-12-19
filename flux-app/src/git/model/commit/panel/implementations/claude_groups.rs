@@ -6,7 +6,7 @@ use flux_git::FileStatus;
 use gpui::EntityId;
 
 use crate::git::Change;
-use crate::git::ui::commit::panel::{ClaudeGroups, ClaudeList, GroupKind};
+use crate::git::model::commit::panel::{ClaudeGroups, ClaudeList, GroupKind};
 
 // --- Claude's changelists (part 9.2) ---
 
@@ -64,7 +64,7 @@ impl ClaudeGroups {
     }
 
     /// The group of a change.
-    pub(in crate::git::ui::commit::panel) fn group_of(&self, change: &Change) -> GroupKind {
+    pub(in crate::git::model::commit::panel) fn group_of(&self, change: &Change) -> GroupKind {
         match self.owner(change) {
             Some(session) => GroupKind::Claude(session),
             None => GroupKind::of(change.status),
@@ -72,7 +72,7 @@ impl ClaudeGroups {
     }
 
     /// Every group, in order: the conflicts, the sessions' changelists, the rest.
-    pub(in crate::git::ui::commit::panel) fn order(&self) -> Vec<GroupKind> {
+    pub(in crate::git::model::commit::panel) fn order(&self) -> Vec<GroupKind> {
         let mut groups = vec![GroupKind::Conflicts];
         groups.extend(
             self.sessions

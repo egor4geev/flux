@@ -42,55 +42,26 @@
 
 /// The enums, one per file.
 mod enums {
-    pub(super) mod banner_action;
     pub(super) mod commit_tab;
-    pub(super) mod group_kind;
-    pub(super) mod row_key;
-    pub(super) mod row_kind;
 }
 /// The structs, one per file.
 mod structs {
-    pub(super) mod claude_file;
-    pub(super) mod claude_groups;
-    pub(super) mod claude_list;
-    pub(super) mod claude_target;
     pub(super) mod commit_panel;
-    pub(super) mod dir_tree;
-    pub(super) mod included;
     pub(super) mod menu;
-    pub(super) mod message_file;
-    pub(super) mod repo_label;
-    pub(super) mod row;
     pub(super) mod tab_places;
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
-    pub(super) mod change_rows;
-    pub(super) mod claude_groups;
     pub(super) mod commit_keys;
     pub(super) mod commit_panel;
     pub(super) mod committing;
-    pub(super) mod dir_tree;
-    pub(super) mod group_kind;
     pub(super) mod merge_commits;
-    pub(super) mod message_generation;
-    pub(super) mod message_history;
     pub(super) mod panel_elements;
     pub(super) mod rollback;
-    pub(super) mod row;
     pub(super) mod tab_places;
 }
 
-pub(crate) use enums::banner_action::BannerAction;
 pub use enums::commit_tab::CommitTab;
-pub(crate) use enums::group_kind::GroupKind;
-pub(crate) use enums::row_key::RowKey;
-pub(crate) use enums::row_kind::RowKind;
-pub(crate) use implementations::change_rows::aggregate;
-pub(crate) use implementations::change_rows::build_rows;
-pub(crate) use implementations::change_rows::partial_content;
-pub(crate) use implementations::change_rows::row_id;
-pub(crate) use implementations::change_rows::selection;
 pub use implementations::commit_keys::AcceptTheirs;
 pub use implementations::commit_keys::AcceptYours;
 pub use implementations::commit_keys::AddToGitignore;
@@ -124,32 +95,15 @@ pub use implementations::commit_keys::ToggleAmend;
 pub use implementations::commit_keys::ToggleChecked;
 pub use implementations::commit_keys::ToggleGroupByDirectory;
 pub use implementations::commit_keys::init;
-pub(crate) use implementations::merge_commits::banner_text;
-pub(crate) use implementations::merge_commits::merge_commit_problem;
-pub(crate) use implementations::message_generation::clean_message;
-pub(crate) use implementations::message_generation::message_prompt;
-pub(crate) use implementations::message_generation::unified_diff;
+pub(crate) use implementations::panel_elements::selection;
 pub(crate) use implementations::rollback::confirm_rollback;
-pub(crate) use implementations::rollback::restore_originals;
-pub(crate) use structs::claude_file::ClaudeFile;
-pub(crate) use structs::claude_groups::ClaudeGroups;
-pub(crate) use structs::claude_list::ClaudeList;
 pub use structs::commit_panel::CommitPanel;
-pub(crate) use structs::message_file::MessageFile;
-pub(crate) use structs::repo_label::RepoLabel;
-pub(crate) use structs::row::Row;
 
-use implementations::change_rows::{checkable, file_row, places, rows_under, split_relative};
 use implementations::commit_panel::{CHEVRON_WIDTH, LISTED_FILES};
 use implementations::committing::run_commit;
 use implementations::merge_commits::open_conflict;
-use implementations::message_generation::file_name;
-use implementations::message_history::history_label;
 use implementations::panel_elements::{chevron, link, tab_underline};
 use implementations::rollback::follow_rollback;
-use structs::claude_target::ClaudeTarget;
-use structs::dir_tree::DirTree;
-use structs::included::Included;
 use structs::menu::Menu;
 use structs::tab_places::TabPlaces;
 

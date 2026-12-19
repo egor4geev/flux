@@ -10,10 +10,9 @@ use crate::agents::ClaudeStore;
 use crate::base::components as ui;
 use crate::base::motion::Disclosure;
 use crate::editor::Editor;
+use crate::git::model::commit::panel::{ClaudeGroups, ClaudeList, Row, RowKey};
 use crate::git::stash_panel::StashPanel;
-use crate::git::ui::commit::panel::{
-    ClaudeGroups, ClaudeList, CommitTab, Menu, Row, RowKey, TabPlaces,
-};
+use crate::git::ui::commit::panel::{CommitTab, Menu, TabPlaces};
 use crate::git::{Change, GitStore};
 
 pub struct CommitPanel {

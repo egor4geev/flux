@@ -4,7 +4,7 @@
 const HISTORY_ITEM_CHARS: usize = 60;
 
 /// A history item: the message's first line, shortened.
-pub(in crate::git::ui::commit::panel) fn history_label(message: &str) -> String {
+pub(in crate::git) fn history_label(message: &str) -> String {
     let line = message.lines().next().unwrap_or("").trim();
     if line.chars().count() <= HISTORY_ITEM_CHARS {
         return line.to_string();

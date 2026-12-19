@@ -1,7 +1,7 @@
 use std::hash::Hash;
 use std::path::PathBuf;
 
-use crate::git::ui::commit::panel::GroupKind;
+use crate::git::model::commit::panel::GroupKind;
 
 /// What a row is, kept across refreshes: the selection and the collapsed nodes follow it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

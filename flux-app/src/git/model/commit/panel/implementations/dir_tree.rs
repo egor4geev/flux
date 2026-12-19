@@ -1,12 +1,12 @@
 use std::collections::HashSet;
 
 use crate::git::Change;
-use crate::git::ui::commit::panel::{
+use crate::git::model::commit::panel::{
     DirTree, GroupKind, Row, RowKey, RowKind, file_row, split_relative,
 };
 
 impl DirTree {
-    pub(in crate::git::ui::commit::panel) fn build(changes: &[Change], files: &[usize]) -> Self {
+    pub(in crate::git::model::commit::panel) fn build(changes: &[Change], files: &[usize]) -> Self {
         let mut root = DirTree::default();
         for &index in files {
             let mut node = &mut root;
@@ -30,7 +30,7 @@ impl DirTree {
 
     /// Rows for the directories (first, natural order) and the files of this node.
     #[allow(clippy::too_many_arguments)]
-    pub(in crate::git::ui::commit::panel) fn emit(
+    pub(in crate::git::model::commit::panel) fn emit(
         &self,
         changes: &[Change],
         repo: usize,
