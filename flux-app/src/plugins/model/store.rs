@@ -22,6 +22,8 @@
 //! servers ([`PluginStore::set_window_parts`]). A plugin that stops by itself keeps its tool windows (they say it stopped and
 //! offer a restart) and gets a notification with Restart, Disable and Details; a plugin under
 //! development is built with cargo before it starts and reloaded when its component changes.
+//!
+//! [`handle_call`]: crate::plugins::ui::store::handle_call
 
 /// The enums, one per file.
 mod enums {
@@ -32,7 +34,6 @@ mod enums {
 mod structs {
     pub(super) mod bound_keys;
     pub(super) mod command_origin;
-    pub(super) mod open_reply;
     pub(super) mod plugin_state;
     pub(super) mod plugin_store;
     pub(super) mod plugins_changed;
@@ -46,15 +47,12 @@ mod implementations {
     mod command_origin;
     pub(super) mod editor_requests;
     pub(super) mod key_bindings;
-    mod open_reply;
     pub(super) mod plugin_details;
     mod plugin_state;
     pub(super) mod plugin_store;
     mod plugins_changed;
     pub(super) mod registration;
-    pub(super) mod status_items;
     mod tool_window;
-    pub(super) mod workspace_requests;
 }
 
 pub(crate) use crate::plugins::actions::{
@@ -70,19 +68,14 @@ use implementations::changes::{changes_generation, follow};
 pub(crate) use implementations::editor_requests::*;
 use implementations::key_bindings::bind_plugin_keys;
 use implementations::plugin_details::{
-    building_view, declarative_files, plugin_notification, stopped_view, unavailable_view,
-    undeclared,
+    building_view, plugin_notification, stopped_view, unavailable_view, undeclared,
 };
 pub(crate) use implementations::plugin_details::{path_text, settings_values, tab_name};
 use implementations::plugin_store::RESTART_ELEMENT;
 pub use implementations::registration::init;
 pub(crate) use implementations::registration::{InstallFromDisk, OpenManager, ReloadDevPlugins};
-pub(crate) use implementations::status_items::status_bar_items;
-pub use implementations::workspace_requests::workspace_actions;
-pub(crate) use implementations::workspace_requests::{ask_pending, handle_call};
 use structs::bound_keys::BoundKeys;
 pub use structs::command_origin::CommandOrigin;
-use structs::open_reply::OpenReply;
 pub use structs::plugin_state::PluginState;
 pub use structs::plugin_store::PluginStore;
 use structs::plugins_changed::PluginsChanged;

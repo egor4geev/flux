@@ -86,7 +86,7 @@ pub struct PluginStore {
         HashMap<Arc<str>, Vec<(String, Option<SystemTime>)>>,
     /// Plugins under development being built.
     pub(in crate::plugins::model::store) building: HashSet<Arc<str>>,
-    pub(in crate::plugins::model::store) pending_questions: VecDeque<PendingQuestion>,
+    pub(in crate::plugins) pending_questions: VecDeque<PendingQuestion>,
     /// The last change of the plugins ([`PluginsChanged`](crate::plugins::model::store::PluginsChanged)) the store has followed.
     pub(in crate::plugins::model::store) seen_changes: u64,
     pub(in crate::plugins::model::store) _pump: Task<()>,

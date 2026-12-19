@@ -329,7 +329,7 @@ fn	177	flux-app/src/media/ui/image_view/implementations/picture_view.rs	<ImageVi
 fn	181	flux-app/src/media/ui/video_view/implementations/player.rs	VideoView::render_bar
 fn	129	flux-app/src/plugins/model/conversation/markup/implementations/parsing.rs	parse
 fn	186	flux-app/src/plugins/model/conversation/view/implementations/formatting.rs	format_marks
-file	2223	flux-app/src/plugins/model/store/implementations/plugin_store.rs
+file	2206	flux-app/src/plugins/model/store/implementations/plugin_store.rs
 fn	252	flux-app/src/plugins/model/store/implementations/plugin_store.rs	PluginStore::handle_store_call
 fn	121	flux-app/src/plugins/model/tools/implementations/tool_list.rs	list
 fn	132	flux-app/src/plugins/services/agent_sessions.rs	new_session

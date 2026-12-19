@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::time::SystemTime;
 
 use flux_plugin::api::notifications::{
     Notification as ApiNotification, NotificationKind as ApiKind,
@@ -124,25 +123,6 @@ pub(in crate::plugins::model::store) fn plugin_notification(
 }
 
 /// The content of a stopped plugin's tool window: why, and Restart.
-/// The declarative files of a plugin under development with their times of change: its manifest
-/// and the files it names (queries, grammars, themes, icon sets). A change reloads it.
-pub(in crate::plugins::model::store) fn declarative_files(
-    entry: &PluginEntry,
-) -> Vec<(String, Option<SystemTime>)> {
-    let Some(dir) = entry.files.dir() else {
-        return Vec::new();
-    };
-    std::iter::once(flux_plugin::registry::MANIFEST)
-        .chain(entry.manifest.named_files())
-        .map(|file| {
-            let modified = std::fs::metadata(dir.join(file))
-                .and_then(|meta| meta.modified())
-                .ok();
-            (file.to_string(), modified)
-        })
-        .collect()
-}
-
 pub(in crate::plugins::model::store) fn stopped_view(name: &str, error: &str) -> View {
     let span = |text: String, tone: Tone, bold: bool| Span {
         text,

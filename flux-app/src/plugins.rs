@@ -21,7 +21,7 @@ mod model {
     pub(crate) mod tools;
     pub(in crate::plugins) mod view;
 }
-/// Views and elements: a plugin's view, the manager, catalog, settings, forms, dialogs, FluxGram's conversation.
+/// Views and elements: a plugin's view, the manager, catalog, settings, forms, dialogs, store requests and status items, FluxGram's conversation.
 mod ui {
     pub(crate) mod catalog;
     pub(crate) mod conversation {
@@ -42,10 +42,11 @@ mod ui {
     pub(crate) mod picker;
     pub(crate) mod qr;
     pub(crate) mod settings;
+    pub(in crate::plugins) mod store;
     pub(crate) mod suggestions;
     pub(crate) mod view;
 }
-/// The host's side: the plugins' calls, processes, services, Git, tasks, terminals, updates, images, agents, conversation files.
+/// The host's side: the plugins' calls, processes, services, Git, tasks, terminals, updates, images, agents, conversation files, the store's file checks.
 mod services {
     pub(in crate::plugins) mod conversation {
         pub(in crate::plugins) mod view;
@@ -57,6 +58,7 @@ mod services {
     pub(crate) mod images;
     pub(crate) mod plugin_services;
     pub(crate) mod review;
+    pub(in crate::plugins) mod store;
     pub(crate) mod tasks;
     pub(crate) mod terminals;
     pub(crate) mod updates;
@@ -86,4 +88,5 @@ pub(crate) use services::agent_sessions as claude;
 pub(crate) use services::{
     bundled, calls, git, images, plugin_services, review, tasks, terminals, updates,
 };
+pub(crate) use ui::store::*;
 pub(crate) use ui::{catalog, dialog, form, gallery, manager, picker, qr, settings, suggestions};

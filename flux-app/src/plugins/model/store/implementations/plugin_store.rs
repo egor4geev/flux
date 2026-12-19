@@ -36,10 +36,11 @@ use crate::plugins::api::{
 };
 use crate::plugins::model::store::{
     CommandOrigin, Follow, PendingQuestion, PluginState, PluginStore, PluginsChanged, StatusItem,
-    ToolWindow, bind_plugin_keys, building_view, changes_generation, declarative_files,
-    editor_info, follow, path_text, plugin_notification, selections_of, settings_values,
-    stopped_view, tab_name, unavailable_view, undeclared,
+    ToolWindow, bind_plugin_keys, building_view, changes_generation, editor_info, follow,
+    path_text, plugin_notification, selections_of, settings_values, stopped_view, tab_name,
+    unavailable_view, undeclared,
 };
+use crate::plugins::services::store::{declarative_files, dev_change};
 use crate::plugins::view::{Chrome, PluginView, PluginViewEvent};
 
 /// The id of the element of a tool window's placeholder that restarts a stopped plugin.
@@ -1218,25 +1219,7 @@ impl PluginStore {
                 )
         });
         let changed: Vec<(String, &'static str)> = watched
-            .filter_map(|plugin| {
-                let now = flux_plugin::dev::component_mtime(&plugin.entry);
-                let component = now.is_some()
-                    && self
-                        .dev_components
-                        .get(plugin.id())
-                        .is_none_or(|known| *known != now);
-                // A query, a theme or the manifest edited: the plugin is read again (stage 8.3).
-                let files = self
-                    .dev_files
-                    .get(plugin.id())
-                    .is_some_and(|known| *known != declarative_files(&plugin.entry));
-                let why = match (component, files) {
-                    (true, _) => "The component changed: reloading",
-                    (false, true) => "Its files changed: reloading",
-                    (false, false) => return None,
-                };
-                Some((plugin.id().to_string(), why))
-            })
+            .filter_map(|plugin| dev_change(plugin, &self.dev_components, &self.dev_files))
             .collect();
         for (id, why) in changed {
             let Some(index) = self.index(&id) else {
@@ -2093,7 +2076,7 @@ impl PluginStore {
     }
 
     /// A line in a plugin's log.
-    pub(in crate::plugins::model::store) fn log(&self, plugin: &str, level: Level, text: &str) {
+    pub(in crate::plugins) fn log(&self, plugin: &str, level: Level, text: &str) {
         if let Some(state) = self.plugin(plugin) {
             state.log.write(level, text);
         }
@@ -2203,7 +2186,7 @@ impl PluginStore {
 
     // --- Questions ---
 
-    pub(in crate::plugins::model::store) fn has_pending_question(&self) -> bool {
+    pub(in crate::plugins) fn has_pending_question(&self) -> bool {
         !self.pending_questions.is_empty()
     }
 

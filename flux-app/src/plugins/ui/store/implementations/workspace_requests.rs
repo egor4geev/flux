@@ -15,8 +15,9 @@ use crate::base::input_dialog::InputDialog;
 use crate::i18n::{tr, trf};
 use crate::plugins::actions::{DisablePlugin, RestartPlugin, RunCommand, ShowStopDetails};
 use crate::plugins::model::store::{
-    InstallFromDisk, OpenManager, PendingQuestion, ReloadDevPlugins, editor_call,
+    InstallFromDisk, OpenManager, PendingQuestion, ReloadDevPlugins,
 };
+use crate::plugins::ui::store::editor_call;
 use crate::workspace::Workspace;
 
 // --- The window's side ---
