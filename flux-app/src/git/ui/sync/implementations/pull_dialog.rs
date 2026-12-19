@@ -12,10 +12,8 @@ use crate::base::icons::{IconName, icon};
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::theme::{self, Theme};
 use crate::git::GitStore;
-use crate::git::ui::sync::{
-    Confirm, Dismiss, PullDialog, SelectNext, SelectPrevious, default_remote, run_pull,
-    split_remote_branch,
-};
+use crate::git::model::sync::{default_remote, split_remote_branch};
+use crate::git::ui::sync::{Confirm, Dismiss, PullDialog, SelectNext, SelectPrevious, run_pull};
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;
 

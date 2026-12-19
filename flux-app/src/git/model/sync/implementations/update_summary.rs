@@ -2,11 +2,11 @@ use flux_git::{GitError, Outcome, UpdateResult};
 
 use crate::base::notifications::Notification;
 use crate::git;
-use crate::git::ui::sync::{UpdateSummary, summary_body, updated_line};
+use crate::git::model::sync::{UpdateSummary, summary_body, updated_line};
 use crate::i18n::{tr, trf};
 
 impl UpdateSummary {
-    pub(in crate::git::ui::sync) fn new(
+    pub(in crate::git) fn new(
         results: &[(String, Result<UpdateResult, GitError>)],
         several: bool,
     ) -> Self {
@@ -45,7 +45,7 @@ impl UpdateSummary {
     }
 
     /// The notification, or none (only errors happened: they are reported one by one).
-    pub(in crate::git::ui::sync) fn notification(&self, any_ok: bool) -> Option<Notification> {
+    pub(in crate::git) fn notification(&self, any_ok: bool) -> Option<Notification> {
         let body = summary_body(&self.lines);
         if self.conflicts {
             let hint = tr("Resolve the conflicts, then commit or continue");

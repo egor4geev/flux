@@ -9,7 +9,6 @@
 mod structs {
     pub(super) mod pull_dialog;
     pub(super) mod update_dialog;
-    pub(super) mod update_summary;
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
@@ -20,7 +19,6 @@ mod implementations {
     pub(super) mod sync_keys;
     pub(super) mod update_dialog;
     pub(super) mod update_project;
-    pub(super) mod update_summary;
 }
 
 pub use implementations::sync_keys::Confirm;
@@ -35,6 +33,5 @@ pub use structs::update_dialog::UpdateDialog;
 
 use implementations::branch_update::update_branch;
 use implementations::fetch::fetch_all;
-use implementations::pull::{default_remote, open_pull, pull_ref, run_pull, split_remote_branch};
-use implementations::update_project::{run_update, show_conflicts, summary_body, updated_line};
-use structs::update_summary::UpdateSummary;
+use implementations::pull::{open_pull, pull_ref, run_pull};
+use implementations::update_project::{run_update, show_conflicts};

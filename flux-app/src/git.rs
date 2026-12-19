@@ -11,7 +11,7 @@ pub(crate) mod actions;
 pub(crate) mod api;
 /// State and decisions: the repositories' store, the log's graph, the logic of the log and its commit operations, of
 /// the commit pane, of the commit window's tree of changes, of the stashes' rows, of the branch flows, of the branches
-/// popup's rows, of the push dialog, of the rebase plan and of the Conflicts dialog.
+/// popup's rows, of the push dialog, of the rebase plan, of the Conflicts dialog and of fetch, pull and Update Project.
 mod model {
     pub(crate) mod branches {
         pub(crate) mod dialogs;
@@ -31,6 +31,7 @@ mod model {
     pub(crate) mod rebase;
     pub(crate) mod stash;
     pub(crate) mod store;
+    pub(crate) mod sync;
 }
 /// Views and dialogs: commit, log, branches, stash, push, rebase, compare, conflicts, sync, the Git window, the
 /// status bar's item.

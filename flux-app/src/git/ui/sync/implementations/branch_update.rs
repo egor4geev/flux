@@ -5,6 +5,7 @@ use gpui::{Context, Window};
 
 use crate::base::notifications::Notification;
 use crate::git;
+use crate::git::model::sync::is_diverged;
 use crate::git::ui::sync::update_project;
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;
@@ -59,27 +60,4 @@ pub(in crate::git::ui::sync) fn update_branch(
         .ok();
     })
     .detach();
-}
-
-/// git refused to move a branch because it has diverged ("non-fast-forward", "rejected").
-fn is_diverged(error: &GitError) -> bool {
-    let text = error.details().unwrap_or_default().to_lowercase();
-    text.contains("non-fast-forward") || text.contains("[rejected]") || text.contains("diverged")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn diverged_branches_are_told_apart() {
-        let error = |message: &str| GitError::Failed {
-            command: "git fetch".into(),
-            message: message.into(),
-        };
-        assert!(is_diverged(&error(
-            " ! [rejected]        main       -> main  (non-fast-forward)"
-        )));
-        assert!(!is_diverged(&error("fatal: couldn't find remote ref x")));
-    }
 }
