@@ -1,12 +1,7 @@
 use flux_agent::SavedSession;
-use gpui::prelude::*;
-use gpui::{Div, div, px};
-
-use crate::base::icons::{IconName, icon};
-use crate::base::theme::{self, UiColors};
 
 /// What the search matches: the title, then the first prompt when it says more.
-pub(in crate::agents::model::history) fn haystack(session: &SavedSession) -> String {
+pub(in crate::agents) fn haystack(session: &SavedSession) -> String {
     match shown_prompt(session) {
         Some(prompt) => format!("{}{PROMPT_SEPARATOR}{prompt}", session.title),
         None => session.title.clone(),
@@ -18,7 +13,7 @@ pub(in crate::agents::model::history) fn haystack(session: &SavedSession) -> Str
 const PROMPT_SEPARATOR: &str = "  ";
 
 /// The matched positions of [`haystack`] → those of the title and those of the prompt.
-pub(in crate::agents::model::history) fn split_positions(
+pub(in crate::agents) fn split_positions(
     session: &SavedSession,
     positions: &[usize],
 ) -> (Vec<usize>, Vec<usize>) {
@@ -34,7 +29,7 @@ pub(in crate::agents::model::history) fn split_positions(
 
 /// The first prompt, on one line, unless the title is already made of it (a session without a
 /// title of its own).
-pub(crate) fn shown_prompt(session: &SavedSession) -> Option<String> {
+pub(in crate::agents) fn shown_prompt(session: &SavedSession) -> Option<String> {
     let prompt = session.prompt.as_deref()?;
     let line = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.is_empty() {
@@ -45,24 +40,6 @@ pub(crate) fn shown_prompt(session: &SavedSession) -> Option<String> {
         return None;
     }
     Some(line)
-}
-
-/// A git branch in a row: a small violet chip, as in the title bar.
-pub(in crate::agents::model::history) fn branch_chip(branch: &str, ui: UiColors) -> Div {
-    div()
-        .flex_none()
-        .max_w(px(140.))
-        .h(px(18.))
-        .px_1p5()
-        .flex()
-        .items_center()
-        .gap_1()
-        .rounded(px(9.))
-        .bg(UiColors::tint(ui.violet, 0.12))
-        .text_size(px(theme::TEXT_XS))
-        .text_color(ui.violet)
-        .child(icon(IconName::Branch, ui.violet).size(px(11.)).flex_none())
-        .child(div().min_w_0().truncate().child(branch.to_string()))
 }
 
 #[cfg(test)]

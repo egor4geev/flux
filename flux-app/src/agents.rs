@@ -17,23 +17,25 @@ mod model {
     pub(crate) mod status;
     pub(crate) mod store;
 }
-/// Views: the chat, its transcript, composer, cards and search, the console, a subagent's view, the turns'
-/// buttons, a proposed edit's diff, the country check's status.
+/// Views: the chat, its transcript, composer, cards and search, the console, the history popup, a subagent's view,
+/// the turns' buttons, a proposed edit's diff, the country check's status.
 mod ui {
     pub(crate) mod agent_view;
     pub(crate) mod cards;
     pub(crate) mod chat;
     pub(crate) mod composer;
     pub(crate) mod console;
+    pub(crate) mod history;
     pub(crate) mod proposal_diff;
     pub(crate) mod region_status;
     pub(crate) mod search;
     pub(crate) mod transcript;
     pub(crate) mod turns;
 }
-/// Outside the window: the remote-work hub (and its stand-in for scenarios), Flux's MCP tools, the system's
-/// notifications.
+/// Outside the window: the history's files, the remote-work hub (and its stand-in for scenarios), Flux's MCP
+/// tools, the system's notifications.
 mod services {
+    pub(crate) mod history;
     pub(crate) mod hub;
     #[cfg(feature = "scenario")]
     pub(crate) mod hub_fake;
@@ -42,7 +44,20 @@ mod services {
 }
 
 pub(crate) use model::store::*;
-pub(crate) use model::{history, session, status};
+pub(crate) use model::{session, status};
+
+/// The history at its old path `agents::history`: its model, its files and its popup.
+pub(crate) mod history {
+    pub(crate) use super::model::history::{
+        ConsoleState, OpenSessions, SessionPlace, now_seconds, seconds, when,
+    };
+    pub(crate) use super::services::history::{
+        apply_custom_titles, legacy_plugin_steps_path, load_console, load_open, load_session_title,
+        plugin_steps_path, save_console, save_open, save_session_title,
+    };
+    pub(crate) use super::ui::history::{init, open};
+}
+
 #[cfg(feature = "scenario")]
 pub(crate) use services::hub_fake;
 pub(crate) use services::{hub, system_notify, tools};

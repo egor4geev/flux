@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use flux_agent::SavedSession;
 use gpui::{Action, App, Context, Entity, KeyBinding, Pixels, Point, Window};
 
-use crate::agents::model::history::HistoryDelegate;
+use crate::agents::ui::history::HistoryDelegate;
 use crate::agents::{self, ClaudeStore};
 use crate::base::keymap;
 use crate::base::picker::{self, Picker};
@@ -30,7 +30,7 @@ pub fn init(cx: &mut App) {
 
 thread_local! {
     /// The row the history comes back on after a deletion (it closes for the question).
-    pub(in crate::agents::model::history) static RESELECT: Cell<Option<usize>> = const { Cell::new(None) };
+    pub(in crate::agents::ui::history) static RESELECT: Cell<Option<usize>> = const { Cell::new(None) };
 }
 
 // --- The popup ---

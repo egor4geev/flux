@@ -7,9 +7,10 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, DismissEvent, Entity, MouseButton, SharedString, Window, div, px};
 
 use crate::agents::model::history::{
-    HistoryDelegate, RESELECT, branch_chip, forget_session_title, haystack, now_seconds, resume,
-    seconds, shown_prompt, split_positions, when,
+    haystack, now_seconds, seconds, shown_prompt, split_positions, when,
 };
+use crate::agents::services::history::delete_session;
+use crate::agents::ui::history::{HistoryDelegate, RESELECT, branch_chip, resume};
 use crate::agents::{self, ClaudeStore};
 use crate::base::dialog::Dialog;
 use crate::base::icons::{IconName, icon};
@@ -23,7 +24,7 @@ use crate::i18n::{tr, trf, trn};
 const CONTEXT: &str = "Picker ClaudeHistory";
 
 impl HistoryDelegate {
-    pub(in crate::agents::model::history) fn new(
+    pub(in crate::agents::ui::history) fn new(
         store: Entity<ClaudeStore>,
         open: HashSet<String>,
     ) -> Self {
@@ -37,7 +38,7 @@ impl HistoryDelegate {
         }
     }
 
-    pub(in crate::agents::model::history) fn set_sessions(&mut self, sessions: Vec<SavedSession>) {
+    pub(in crate::agents::ui::history) fn set_sessions(&mut self, sessions: Vec<SavedSession>) {
         self.sessions = Some(sessions);
         self.refilter();
     }
@@ -257,11 +258,7 @@ impl PickerDelegate for HistoryDelegate {
                 let agent_id = saved.agent_id.clone();
                 let trashed = cx
                     .background_spawn(async move {
-                        let result = factory.delete_session(&agent_settings, &cwd, &id);
-                        if result.is_ok() {
-                            forget_session_title(agent_id.as_str(), &id);
-                        }
-                        result
+                        delete_session(factory, agent_settings, cwd, agent_id, id)
                     })
                     .await;
                 if let Err(error) = trashed {
