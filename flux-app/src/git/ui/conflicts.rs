@@ -15,21 +15,14 @@
 //! In a rebase git's "ours" is the branch being rebased onto and "theirs" the commit being
 //! replayed: the columns and buttons name the sides by what they are ("Upstream", "Yours").
 
-/// The enums, one per file.
-mod enums {
-    pub(super) mod row;
-}
 /// The structs, one per file.
 mod structs {
     pub(super) mod conflicts_dialog;
-    pub(super) mod from_dialog;
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
     pub(super) mod conflicts_dialog;
     pub(super) mod conflicts_keys;
-    pub(super) mod dialog_rows;
-    pub(super) mod from_dialog;
     pub(super) mod operation_in_progress;
 }
 
@@ -46,17 +39,8 @@ pub use implementations::conflicts_keys::show_conflicts;
 pub use implementations::conflicts_keys::workspace_actions;
 pub use implementations::operation_in_progress::abort_operation;
 pub use implementations::operation_in_progress::continue_operation;
-pub(crate) use implementations::operation_in_progress::describe;
-pub(crate) use implementations::operation_in_progress::mergeable;
 pub(crate) use implementations::operation_in_progress::notify_resolved;
-pub(crate) use implementations::operation_in_progress::opened_from_dialog;
-pub(crate) use implementations::operation_in_progress::remaining_after;
-pub(crate) use implementations::operation_in_progress::side_changes;
-pub(crate) use implementations::operation_in_progress::side_names;
 pub use implementations::operation_in_progress::skip_commit;
 pub use structs::conflicts_dialog::ConflictsDialog;
 
-use enums::row::Row;
-use implementations::dialog_rows::build_rows;
 use implementations::operation_in_progress::repo_in_progress;
-use structs::from_dialog::FromDialog;

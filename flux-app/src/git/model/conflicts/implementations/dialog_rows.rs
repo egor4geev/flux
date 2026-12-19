@@ -1,16 +1,13 @@
 //! The rows of the dialog, grouped by repository when there are several.
 
 use crate::git::Change;
-use crate::git::ui::conflicts::Row;
+use crate::git::model::conflicts::Row;
 
 // --- The dialog ---
 
 /// The rows: the conflicted files by repository and path; a header per repository when the window
 /// has several.
-pub(in crate::git::ui::conflicts) fn build_rows(
-    mut conflicts: Vec<Change>,
-    several: bool,
-) -> Vec<Row> {
+pub(in crate::git) fn build_rows(mut conflicts: Vec<Change>, several: bool) -> Vec<Row> {
     conflicts.sort_by(|a, b| (a.repo, &a.relative).cmp(&(b.repo, &b.relative)));
     let mut rows = Vec::new();
     let mut last = None;

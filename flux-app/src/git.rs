@@ -11,7 +11,7 @@ pub(crate) mod actions;
 pub(crate) mod api;
 /// State and decisions: the repositories' store, the log's graph, the logic of the log and its commit operations, of
 /// the commit pane, of the commit window's tree of changes, of the stashes' rows, of the branch flows, of the branches
-/// popup's rows, of the push dialog and of the rebase plan.
+/// popup's rows, of the push dialog, of the rebase plan and of the Conflicts dialog.
 mod model {
     pub(crate) mod branches {
         pub(crate) mod dialogs;
@@ -21,6 +21,7 @@ mod model {
         pub(crate) mod details;
         pub(crate) mod panel;
     }
+    pub(crate) mod conflicts;
     pub(crate) mod graph;
     pub(crate) mod log {
         pub(crate) mod commit_actions;
@@ -83,7 +84,6 @@ pub(crate) use model::store::*;
 pub(crate) use ui::branches::{dialogs as branch_dialogs, popup as branches_popup};
 pub(crate) use ui::commit::details as commit_details;
 pub(crate) use ui::compare as compare_dialog;
-pub(crate) use ui::conflicts as conflicts_dialog;
 pub(crate) use ui::log::commit_actions as log_actions;
 pub(crate) use ui::rebase as rebase_dialog;
 pub(crate) use ui::stash as stash_panel;
@@ -110,5 +110,13 @@ pub(crate) mod commit_panel {
     pub(crate) use super::services::commit::panel::restore_originals;
     pub(crate) use super::ui::commit::panel::{
         CommitAndPush, CommitPanel, CommitPanelEvent, confirm_rollback, init, selection,
+    };
+}
+
+/// The Conflicts dialog at its old path `git::conflicts_dialog`: its logic and its view.
+pub(crate) mod conflicts_dialog {
+    pub(crate) use super::model::conflicts::{opened_from_dialog, remaining_after};
+    pub(crate) use super::ui::conflicts::{
+        init, notify_resolved, show_conflicts, workspace_actions,
     };
 }

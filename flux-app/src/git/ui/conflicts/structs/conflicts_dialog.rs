@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use gpui::{Entity, FocusHandle, Subscription, WeakEntity};
 
 use crate::git::GitStore;
-use crate::git::ui::conflicts::Row;
+use crate::git::model::conflicts::Row;
 use crate::workspace::Workspace;
 
 pub struct ConflictsDialog {

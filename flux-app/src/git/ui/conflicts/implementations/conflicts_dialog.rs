@@ -10,10 +10,12 @@ use gpui::{
 use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::icons::{IconName, file_icon, icon};
 use crate::base::theme::{self, Theme};
+use crate::git::model::conflicts::{
+    FromDialog, Row, build_rows, describe, mergeable, side_changes, side_names,
+};
 use crate::git::ui::conflicts::{
     AcceptLeftColumn, AcceptRightColumn, ConflictsDialog, Dismiss, ExtendNext, ExtendPrevious,
-    FromDialog, MergeSelected, Row, SelectNext, SelectPrevious, abort_operation, build_rows,
-    continue_operation, describe, mergeable, side_changes, side_names,
+    MergeSelected, SelectNext, SelectPrevious, abort_operation, continue_operation,
 };
 use crate::git::{Change, GitStore};
 use crate::i18n::tr;
