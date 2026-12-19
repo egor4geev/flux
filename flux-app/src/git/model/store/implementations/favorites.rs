@@ -1,20 +1,16 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::git::model::store::Favorites;
+use crate::git::services::repo_jobs;
 
 const DEFAULT_FAVORITES: [&str; 4] = ["main", "master", "origin/main", "origin/master"];
 
 impl Favorites {
     pub(in crate::git::model::store) fn load() -> Self {
-        let explicit = std::env::var_os("FLUX_GIT_FAVORITES_FILE").filter(|file| !file.is_empty());
-        let path = match explicit {
-            Some(file) => Some(PathBuf::from(file)),
-            None if std::env::var_os("FLUX_SCENARIO").is_some() => None,
-            None => flux_platform::paths::support_dir().map(|dir| dir.join("git-favorites.json")),
-        };
+        let path = repo_jobs::favorites_path();
         let by_repo = path
             .as_deref()
-            .and_then(|path| std::fs::read_to_string(path).ok())
+            .and_then(repo_jobs::read_favorites)
             .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
             .and_then(|value| value.as_object().cloned())
             .map(|repos| {
@@ -73,12 +69,6 @@ impl Favorites {
                 .collect(),
         );
         let text = serde_json::to_string_pretty(&value).unwrap_or_default() + "\n";
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).ok();
-        }
-        let temp = path.with_extension("json.flux-tmp");
-        if std::fs::write(&temp, text).is_ok() && std::fs::rename(&temp, path).is_err() {
-            std::fs::remove_file(&temp).ok();
-        }
+        repo_jobs::write_favorites(path, text);
     }
 }

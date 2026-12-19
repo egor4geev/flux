@@ -1,26 +1,11 @@
-//! The branch of a directory read straight from `.git/HEAD`.
-
-use std::path::Path;
+//! The branch of a directory read straight from `.git/HEAD`: the text of `HEAD` → the branch (the
+//! file is read by `services::repo_jobs::read_branch`).
 
 use gpui::SharedString;
 
-/// The git branch of a directory, straight from `.git/HEAD` (before the first status): `ref:
-/// refs/heads/main` → "main"; a detached HEAD gives the first 7 characters of the hash. A linked
-/// worktree (`.git` is a file with `gitdir:`) is also read.
-pub fn read_branch(root: &Path) -> Option<SharedString> {
-    let git = root.join(".git");
-    let dir = if git.is_file() {
-        let link = std::fs::read_to_string(&git).ok()?;
-        let target = link.strip_prefix("gitdir:")?.trim();
-        root.join(target)
-    } else {
-        git
-    };
-    let head = std::fs::read_to_string(dir.join("HEAD")).ok()?;
-    branch_from_head(&head)
-}
-
-fn branch_from_head(head: &str) -> Option<SharedString> {
+/// The branch a `HEAD` file's text names: `ref: refs/heads/main` → "main"; a detached HEAD gives
+/// the first 7 characters of the hash.
+pub(in crate::git) fn branch_from_head(head: &str) -> Option<SharedString> {
     let head = head.trim();
     match head.strip_prefix("ref:") {
         Some(reference) => {

@@ -2,7 +2,8 @@
 //! graph, the branches popup and the dialogs for working with branches, remotes and conflicts.
 //!
 //! By layers: what other domains get (`api`), the actions with fields (`actions`), the store and the log's graph
-//! (`model`), and the views and dialogs (`ui`).
+//! (`model`), the views and dialogs (`ui`), and the bodies of the store's background jobs with the files it reads
+//! (`services`).
 
 /// The actions with fields: checkout, branches, rebase, push, stash, the log's filters and a commit's files.
 pub(crate) mod actions;
@@ -13,7 +14,8 @@ mod model {
     pub(crate) mod graph;
     pub(crate) mod store;
 }
-/// Views and dialogs: commit, log, branches, stash, push, rebase, compare, conflicts, sync, the Git window.
+/// Views and dialogs: commit, log, branches, stash, push, rebase, compare, conflicts, sync, the Git window, the
+/// status bar's item.
 mod ui {
     pub(crate) mod branches {
         pub(crate) mod dialogs;
@@ -32,9 +34,15 @@ mod ui {
     pub(crate) mod push;
     pub(crate) mod rebase;
     pub(crate) mod stash;
+    pub(crate) mod status_item;
     pub(crate) mod sync;
     pub(crate) mod vcs_menu;
     pub(crate) mod window;
+}
+/// Outside the window: the bodies of the store's background jobs, the branch read from `.git/HEAD`, the
+/// favorites file.
+mod services {
+    pub(crate) mod repo_jobs;
 }
 
 pub(crate) use model::graph;
@@ -47,4 +55,5 @@ pub(crate) use ui::log::{commit_actions as log_actions, view as log};
 pub(crate) use ui::push as push_dialog;
 pub(crate) use ui::rebase as rebase_dialog;
 pub(crate) use ui::stash as stash_panel;
+pub(crate) use ui::status_item::status_item;
 pub(crate) use ui::{sync, vcs_menu, window};

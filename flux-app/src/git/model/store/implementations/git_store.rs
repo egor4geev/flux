@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use flux_git::{
     BlobReader, CommitInfo, CommitRequest, CommitResult, ConflictSide, ConflictVersions,
     DeletedBranch, FetchResult, FileChange, FileStatus, GitError, Hunk, Operation, Outcome,
-    PullMode, PushProgress, PushRequest, PushResult, Refs, Repo, RepoEvent, RepoState, RepoStatus,
-    RepoWatcher, RollbackFile, Stash, StashRequest, UpdateMethod, UpdateResult,
+    PullMode, PushProgress, PushRequest, PushResult, Refs, Repo, RepoEvent, RepoState, RepoWatcher,
+    RollbackFile, Stash, StashRequest, UpdateMethod, UpdateResult,
 };
 use futures::StreamExt;
 use futures::channel::mpsc;
@@ -20,8 +20,9 @@ use crate::editor::Editor;
 use crate::git::api::GitEvent;
 use crate::git::model::store::{
     Change, CheckoutDone, CheckoutMode, CheckoutTarget, CommitTemplate, Favorites, GitRepo,
-    GitStore, Inclusion, StatusIndex, error_notification, git_missing, log, read_branch,
+    GitStore, Inclusion, StatusIndex, error_notification, git_missing, log,
 };
+use crate::git::services::repo_jobs::{self, read_branch};
 use crate::i18n::{tr, trf};
 
 /// Watcher events are coalesced for at least this long before `git status` runs; a repository whose
@@ -35,9 +36,6 @@ const IDLE_REFRESHES_BEFORE_IGNORED: u32 = 3;
 
 /// …but not more often than this.
 const IGNORED_REREAD_INTERVAL: Duration = Duration::from_secs(5);
-
-/// Larger documents get no gutter markers: their HEAD version isn't read.
-const MAX_BASE_BYTES: usize = 4 * 1024 * 1024;
 
 impl EventEmitter<GitEvent> for GitStore {}
 
@@ -267,13 +265,7 @@ impl GitStore {
         }
         entry.ignored_reading = true;
         let repo = entry.repo.clone();
-        let read = cx.background_spawn(async move {
-            let paths = flux_git::ignored_paths(&repo).unwrap_or_default();
-            paths
-                .iter()
-                .map(|path| repo.absolute(path))
-                .collect::<HashSet<PathBuf>>()
-        });
+        let read = cx.background_spawn(async move { repo_jobs::read_ignored(&repo) });
         cx.spawn(async move |this, cx| {
             let ignored = read.await;
             this.update(cx, |this, _| {
@@ -304,25 +296,7 @@ impl GitStore {
         let previous_dirs = entry.untracked_dirs.clone();
         let first = entry.status.branch == Default::default() && entry.status.entries.is_empty();
         let read = cx.background_spawn(async move {
-            let started = Instant::now();
-            let status = flux_git::status(&repo)?;
-            let operation = flux_git::operation(&repo);
-            let untracked = |status: &RepoStatus| -> Vec<String> {
-                status
-                    .entries
-                    .iter()
-                    .filter(|entry| entry.status == FileStatus::Untracked)
-                    .map(|entry| entry.path.clone())
-                    .collect()
-            };
-            // The untracked directories change only with the untracked files.
-            let dirs = if !first && untracked(&status) == untracked(&previous) {
-                previous_dirs
-            } else {
-                let dirs = flux_git::untracked_dirs(&repo).unwrap_or_default();
-                Arc::new(dirs.iter().map(|dir| repo.absolute(dir)).collect())
-            };
-            Ok::<_, GitError>((status, dirs, operation, started.elapsed()))
+            repo_jobs::read_status(&repo, previous, previous_dirs, first)
         });
         cx.spawn(async move |this, cx| {
             let result = read.await;
@@ -481,13 +455,7 @@ impl GitStore {
         let head = entry.bases_head.clone();
         let read = cx.background_spawn({
             let relative = relative.clone();
-            async move {
-                let content = blobs.read("HEAD", &relative).ok().flatten()?;
-                if content.len() > MAX_BASE_BYTES || flux_git::is_binary(&content) {
-                    return None;
-                }
-                Some(Arc::<str>::from(String::from_utf8_lossy(&content).as_ref()))
-            }
+            async move { repo_jobs::read_base(&blobs, &relative) }
         });
         cx.spawn(async move |this, cx| {
             let base = read.await;
@@ -655,12 +623,7 @@ impl GitStore {
             .filter_map(|(index, files)| Some((self.repos.get(index)?.repo.clone(), files)))
             .collect();
         self.set_activity(Some(tr("Rolling back…").into()), cx);
-        let run = cx.background_spawn(async move {
-            for (repo, files) in jobs {
-                flux_git::rollback(&repo, &files, delete_added)?;
-            }
-            Ok(())
-        });
+        let run = cx.background_spawn(async move { repo_jobs::rollback(jobs, delete_added) });
         cx.spawn(async move |this, cx| {
             let result = run.await;
             this.update(cx, |this, cx| {
@@ -1165,43 +1128,7 @@ impl GitStore {
         cx: &mut Context<Self>,
     ) -> Task<Result<CheckoutDone, GitError>> {
         self.run(repo, tr("Checking out…"), cx, move |repo| {
-            let force = mode == CheckoutMode::Force;
-            // The stash this checkout makes, popped exactly (not "the top one": another stash may
-            // come meanwhile).
-            let stashed = match mode {
-                CheckoutMode::Smart => flux_git::stash::stash_push_oid(
-                    repo,
-                    &StashRequest {
-                        message: format!(
-                            "Flux: uncommitted changes before checkout of {}",
-                            target.name()
-                        ),
-                        ..Default::default()
-                    },
-                )?,
-                _ => None,
-            };
-            let done = match &target {
-                CheckoutTarget::Local(name) | CheckoutTarget::Revision(name) => {
-                    flux_git::branch::checkout(repo, name, force)
-                }
-                CheckoutTarget::Remote {
-                    remote_branch,
-                    local,
-                } => flux_git::branch::checkout_remote(repo, remote_branch, local, force),
-            };
-            if let Err(err) = done {
-                // The checkout didn't happen: the stashed changes go back where they were.
-                if let Some(oid) = &stashed {
-                    flux_git::stash::stash_apply(repo, oid, true, true)?;
-                }
-                return Err(err);
-            }
-            let unstash = match stashed {
-                Some(oid) => Some((flux_git::stash::stash_apply(repo, &oid, true, false)?, oid)),
-                None => None,
-            };
-            Ok(CheckoutDone { unstash })
+            repo_jobs::checkout(repo, &target, mode)
         })
     }
 
@@ -1276,28 +1203,7 @@ impl GitStore {
             tr("Deleting the remote branch…"),
             None,
             cx,
-            move |repo, progress| {
-                let remotes = flux_git::remotes(repo)?;
-                let (remote, branch) = remotes
-                    .iter()
-                    .find_map(|remote| {
-                        let branch = remote_branch
-                            .strip_prefix(remote.name.as_str())?
-                            .strip_prefix('/')?;
-                        Some((remote.name.clone(), branch.to_string()))
-                    })
-                    .ok_or_else(|| GitError::Failed {
-                        command: "git push --delete".into(),
-                        message: format!("No remote for {remote_branch}"),
-                    })?;
-                flux_git::branch::delete_remote_branch(
-                    repo,
-                    &remote,
-                    &branch,
-                    progress,
-                    &flux_git::Cancel::new(),
-                )
-            },
+            move |repo, progress| repo_jobs::delete_remote_branch(repo, &remote_branch, progress),
         )
     }
 

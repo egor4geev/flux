@@ -48,17 +48,15 @@ mod implementations {
     pub(super) mod inclusion;
     pub(super) mod status_colors;
     pub(super) mod status_index;
-    pub(super) mod status_item;
     pub(super) mod store_keys;
 }
 
 pub use enums::checkout_mode::CheckoutMode;
 pub use enums::checkout_target::CheckoutTarget;
 pub(crate) use implementations::error_cards::error_notification;
-pub use implementations::head_branch::read_branch;
+pub(in crate::git) use implementations::head_branch::branch_from_head;
 pub use implementations::status_colors::file_color;
 pub use implementations::status_colors::status_color;
-pub use implementations::status_item::status_item;
 pub use implementations::store_keys::AbortOperation;
 pub use implementations::store_keys::Annotate;
 pub use implementations::store_keys::Branches;
