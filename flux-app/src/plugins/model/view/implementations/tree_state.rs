@@ -5,7 +5,7 @@ use flux_plugin::api::ui::TreeSpec;
 use gpui::UniformListScrollHandle;
 
 use crate::base::motion::{self, Disclosure};
-use crate::plugins::ui::view::{
+use crate::plugins::model::view::{
     Arrival, ROW_HEIGHT, TWO_LINE_HEIGHT, TreeMove, TreeState, Visible, card_height,
 };
 
@@ -16,7 +16,7 @@ const ARRIVAL_STEP: Duration = Duration::from_millis(16);
 const ARRIVAL_CAP: usize = 12;
 
 impl TreeState {
-    pub(in crate::plugins::ui::view) fn new() -> Self {
+    pub(in crate::plugins::model::view) fn new() -> Self {
         Self {
             rows: Vec::new(),
             children: Vec::new(),
@@ -37,7 +37,7 @@ impl TreeState {
     }
 
     /// The height of a drawn row: a list row's, or a card's with its gap.
-    pub(in crate::plugins::ui::view) fn row_height(&self) -> f32 {
+    pub(in crate::plugins) fn row_height(&self) -> f32 {
         if self.cards {
             card_height(self.has_tags, self.has_actions)
         } else if self.two_line {
@@ -49,7 +49,7 @@ impl TreeState {
 
     /// The plugin's new rows. A parent must come before its children; a row pointing elsewhere
     /// goes to the top level.
-    pub(in crate::plugins::ui::view) fn update(&mut self, spec: TreeSpec) {
+    pub(in crate::plugins::model::view) fn update(&mut self, spec: TreeSpec) {
         self.cards = spec.cards;
         self.two_line = spec.two_line && !spec.cards;
         self.rows = spec.rows;
@@ -84,7 +84,7 @@ impl TreeState {
         self.recompute();
     }
 
-    pub(in crate::plugins::ui::view) fn is_expanded(&self, row: usize) -> bool {
+    pub(in crate::plugins) fn is_expanded(&self, row: usize) -> bool {
         self.expanded
             .get(&self.rows[row].key)
             .copied()
@@ -150,9 +150,13 @@ impl TreeState {
         });
     }
 
-    /// Rows came with the view ([`came_in`](crate::plugins::ui::view::came_in): their keys and sides) — after [`TreeState::update`]:
+    /// Rows came with the view ([`came_in`](crate::plugins::model::view::came_in): their keys and sides) — after [`TreeState::update`]:
     /// they unfold or slide in from `now`, one after another.
-    pub(in crate::plugins::ui::view) fn arrive(&mut self, came: Vec<(String, f32)>, now: Instant) {
+    pub(in crate::plugins::model::view) fn arrive(
+        &mut self,
+        came: Vec<(String, f32)>,
+        now: Instant,
+    ) {
         for (index, (key, side)) in came.into_iter().enumerate() {
             let since = now + motion::stagger(index, ARRIVAL_STEP, ARRIVAL_CAP);
             self.arrivals.insert(key, Arrival { since, side });
@@ -160,7 +164,7 @@ impl TreeState {
     }
 
     /// Forgets the rows that have come and settled.
-    pub(in crate::plugins::ui::view) fn settle(&mut self) {
+    pub(in crate::plugins) fn settle(&mut self) {
         if !self.arrivals.is_empty() {
             self.arrivals.retain(|_, arrival| arrival.running());
         }
@@ -169,13 +173,13 @@ impl TreeState {
     /// The user (a click, a key) expanded or collapsed the row `key` — after
     /// [`TreeState::toggle`]: its chevron turns, the rows it shows unfold. What the plugin expands
     /// (`tree-row.expanded`) simply shows.
-    pub(in crate::plugins::ui::view) fn user_toggled(&mut self, key: String, expanded: bool) {
+    pub(in crate::plugins) fn user_toggled(&mut self, key: String, expanded: bool) {
         self.disclosure.toggled(key, expanded);
         self.disclosure_rows();
     }
 
     /// The selected row's index among the drawn ones.
-    pub(in crate::plugins::ui::view) fn selected_index(&self) -> Option<usize> {
+    pub(in crate::plugins) fn selected_index(&self) -> Option<usize> {
         let key = self.selected.as_ref()?;
         self.visible
             .iter()
@@ -183,7 +187,7 @@ impl TreeState {
     }
 
     /// Selects the drawn row at `index`; returns its key if the selection changed.
-    pub(in crate::plugins::ui::view) fn select(&mut self, index: usize) -> Option<String> {
+    pub(in crate::plugins) fn select(&mut self, index: usize) -> Option<String> {
         let key = self.rows[self.visible.get(index)?.row].key.clone();
         if self.selected.as_ref() == Some(&key) {
             return None;
@@ -193,7 +197,7 @@ impl TreeState {
     }
 
     /// Expands or collapses a row; returns whether it is expanded now.
-    pub(in crate::plugins::ui::view) fn toggle(&mut self, row: usize) -> bool {
+    pub(in crate::plugins) fn toggle(&mut self, row: usize) -> bool {
         let expanded = !self.is_expanded(row);
         self.expanded.insert(self.rows[row].key.clone(), expanded);
         self.recompute();
@@ -202,7 +206,7 @@ impl TreeState {
 
     /// →: a collapsed row with children expands; an expanded one hands the selection to its
     /// first child.
-    pub(in crate::plugins::ui::view) fn expand_selected(&mut self) -> TreeMove {
+    pub(in crate::plugins) fn expand_selected(&mut self) -> TreeMove {
         let Some(index) = self.selected_index() else {
             return TreeMove::None;
         };
@@ -221,7 +225,7 @@ impl TreeState {
     }
 
     /// ←: an expanded row collapses; otherwise the selection goes to the parent.
-    pub(in crate::plugins::ui::view) fn collapse_selected(&mut self) -> TreeMove {
+    pub(in crate::plugins) fn collapse_selected(&mut self) -> TreeMove {
         let Some(index) = self.selected_index() else {
             return TreeMove::None;
         };
@@ -246,7 +250,7 @@ impl TreeState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plugins::ui::view::{another_screen, came_in, holds_cards, holds_tree};
+    use crate::plugins::model::view::{another_screen, came_in, holds_cards, holds_tree};
     use flux_plugin::api::ui::{BadgeSpec, Element, ElementKind, Span, Tone, TreeRow, View};
 
     fn row(key: &str, parent: Option<u32>, expanded: bool) -> TreeRow {
@@ -288,6 +292,28 @@ mod tests {
             cards: false,
             two_line: false,
         }
+    }
+
+    #[test]
+    fn tree_sync_moves_rows_and_tracks_columns() {
+        use crate::plugins::model::view::{card_columns, sync_tree};
+
+        let mut trees = HashMap::new();
+        let mut cards = spec();
+        cards.cards = true;
+        sync_tree(
+            &mut trees,
+            "lane",
+            &mut cards,
+            true,
+            &HashMap::new(),
+            2,
+            Instant::now(),
+        );
+        assert!(cards.rows.is_empty());
+        assert!(cards.cards);
+        assert!(trees["lane"].arrivals.is_empty());
+        assert_eq!(card_columns(&trees)["a.rs"], 2);
     }
 
     fn keys(tree: &TreeState) -> Vec<&str> {

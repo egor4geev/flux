@@ -7,7 +7,8 @@ use gpui::{
 use crate::base::components::{self as ui, GAP, RADIUS_SM};
 use crate::base::motion::{self, TransitionExt};
 use crate::base::theme::{self, UiColors};
-use crate::plugins::ui::view::{CHEVRON_WIDTH, DraggedEdge, fit_widths, single_line, tone_color};
+use crate::plugins::model::view::{fit_widths, single_line};
+use crate::plugins::ui::view::{CHEVRON_WIDTH, DraggedEdge, tone_color};
 
 const ROW_PADDING: f32 = 6.;
 
@@ -225,22 +226,4 @@ pub(in crate::plugins::ui::view) fn fitting_tags(
         .map(|tag| tag_width(&single_line(&tag.text)))
         .collect();
     fit_widths(&widths, width, |hidden| tag_width(&format!("+{hidden}")))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn tags_that_dont_fit_leave_room_for_their_count() {
-        let more = |_| 24.;
-        // All fit: no "+N".
-        assert_eq!(fit_widths(&[40., 40.], 100., more), 2);
-        // The third doesn't fit, and "+1" needs room: two of them stay.
-        assert_eq!(fit_widths(&[40., 40., 40.], 120., more), 2);
-        // "+2" doesn't fit after the second: one of them stays.
-        assert_eq!(fit_widths(&[40., 40., 40.], 100., more), 1);
-        // Not even one fits: only "+N".
-        assert_eq!(fit_widths(&[300.], 100., more), 0);
-    }
 }

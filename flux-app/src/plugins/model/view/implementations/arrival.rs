@@ -1,8 +1,8 @@
 use crate::base::motion;
-use crate::plugins::ui::view::Arrival;
+use crate::plugins::model::view::Arrival;
 
 impl Arrival {
-    pub(in crate::plugins::ui::view) fn curve(&self) -> motion::Curve {
+    pub(in crate::plugins) fn curve(&self) -> motion::Curve {
         if self.side == 0. {
             motion::SMOOTH
         } else {
@@ -10,7 +10,7 @@ impl Arrival {
         }
     }
 
-    pub(in crate::plugins::ui::view) fn running(&self) -> bool {
+    pub(in crate::plugins::model::view) fn running(&self) -> bool {
         motion::running(self.since, self.curve())
     }
 }

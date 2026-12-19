@@ -22,7 +22,7 @@
 //! row's color crossfades as the keyboard leaves the list or comes back, while a selection moved
 //! with the keys is at its color at once. On a later view of the same screen, the rows that came
 //! unfold and a card moved to another column of a board slides in from that column's side — the
-//! times are kept by the tree's state ([`Arrival`]): a `uniform_list` recycles its rows. Another
+//! times are kept by the tree's state ([`Arrival`](crate::plugins::model::view::Arrival)): a `uniform_list` recycles its rows. Another
 //! screen (a list → a task's details) fades in as a whole.
 
 /// The enums, one per file.
@@ -31,26 +31,19 @@ mod enums {
     pub(super) mod field_input;
     pub(super) mod parent;
     pub(super) mod plugin_view_event;
-    pub(super) mod tree_move;
 }
 /// The structs, one per file.
 mod structs {
-    pub(super) mod arrival;
     pub(super) mod dragged_edge;
     pub(super) mod field;
     pub(super) mod markdown;
     pub(super) mod plugin_view;
     pub(super) mod row_motion;
     pub(super) mod rows_look;
-    pub(super) mod tree_state;
-    pub(super) mod visible;
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
-    mod arrival;
     pub(super) mod bindings;
-    pub(super) mod card_layout;
-    pub(super) mod content;
     pub(super) mod controls;
     mod dragged_edge;
     mod field_input;
@@ -58,7 +51,6 @@ mod implementations {
     pub(super) mod plugin_view;
     mod row_motion;
     pub(super) mod styling;
-    mod tree_state;
     pub(super) mod viewport;
 }
 
@@ -66,7 +58,6 @@ pub use enums::chrome::Chrome;
 use enums::field_input::FieldInput;
 use enums::parent::Parent;
 pub use enums::plugin_view_event::PluginViewEvent;
-use enums::tree_move::TreeMove;
 pub use implementations::bindings::init;
 pub(crate) use implementations::bindings::{
     Activate, CancelField, Collapse, Expand, Find, FindNext, FindPrevious, FocusNextField,
@@ -74,30 +65,18 @@ pub(crate) use implementations::bindings::{
     SelectPrevious, SelectPreviousPage, SubmitField,
 };
 use implementations::bindings::{CONTEXT, FIELD_CONTEXT, LINES_CONTEXT};
-use implementations::card_layout::{
-    CARD_DETAIL_LINE, CARD_GAP, CARD_LINE_HEIGHT, CARD_PADDING_Y, CARD_SUBTITLE_LINE,
-    CARD_TAGS_GAP, CARD_TAGS_LINE, ROW_ACTION_HEIGHT, card_height,
-};
-use implementations::content::{MAX_DEPTH, holds_cards, holds_tree};
 use implementations::controls::{
     count_pill, empty_state, fitting_tags, indent_guides, mention_mark, resize_handle,
     selection_colors, tag_badge, text_button_with_icon,
 };
-use implementations::measurement::{cut_spans, cut_to, fit_widths, label_column_width};
-use implementations::plugin_view::{
-    CHEVRON_WIDTH, PROPERTY_LABEL_MIN_WIDTH, PROPERTY_LABEL_SHARE, ROW_HEIGHT, TAG_GAP,
-    TWO_LINE_HEIGHT,
-};
+use implementations::measurement::{cut_spans, cut_to};
+use implementations::plugin_view::CHEVRON_WIDTH;
 use implementations::styling::styled;
 pub(crate) use implementations::styling::tone_color;
-pub(crate) use implementations::viewport::single_line;
-use implementations::viewport::{another_screen, came_in, in_sight, own_axis_only, record_area};
-use structs::arrival::Arrival;
+use implementations::viewport::{own_axis_only, record_area};
 use structs::dragged_edge::DraggedEdge;
 use structs::field::Field;
 use structs::markdown::Markdown;
 pub use structs::plugin_view::PluginView;
 use structs::row_motion::RowMotion;
 use structs::rows_look::RowsLook;
-use structs::tree_state::TreeState;
-use structs::visible::Visible;

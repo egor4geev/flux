@@ -9,7 +9,8 @@ use gpui::{Bounds, Entity, FocusHandle, Pixels, ScrollHandle, SharedString, Subs
 use crate::base::components as ui;
 use crate::plugins::conversation::Conversation;
 use crate::plugins::gallery::Gallery;
-use crate::plugins::ui::view::{Chrome, Field, Markdown, TreeState};
+use crate::plugins::model::view::TreeState;
+use crate::plugins::ui::view::{Chrome, Field, Markdown};
 
 pub struct PluginView {
     pub(in crate::plugins::ui::view) plugin: SharedString,
@@ -51,7 +52,7 @@ pub struct PluginView {
     /// Which elements have a tree of cards inside them: a row of them scrolls sideways.
     pub(in crate::plugins::ui::view) holds_cards: Vec<bool>,
     /// The width of each properties list's labels column (by element id), measured when the view
-    /// is drawn: the longest label, within [`PROPERTY_LABEL_SHARE`](crate::plugins::ui::view::PROPERTY_LABEL_SHARE) of the list.
+    /// is drawn: the longest label, within `PROPERTY_LABEL_SHARE` of the list.
     pub(in crate::plugins::ui::view) label_widths: HashMap<String, f32>,
     /// Each property's label and value as they fit their columns, "…" at the end of a longer
     /// one (by "<list>/<property>"): gpui's own ellipsis keeps the first measure of a line that
@@ -71,7 +72,7 @@ pub struct PluginView {
     /// A dialog's new view brought fields while none had the keyboard, or took away the one that
     /// had it: the first field takes the keyboard at the next frame.
     pub(in crate::plugins::ui::view) refocus: bool,
-    /// When the plugin last switched to another screen ([`another_screen`](crate::plugins::ui::view::another_screen)): it fades in.
+    /// When the plugin last switched to another screen ([`another_screen`](crate::plugins::model::view::another_screen)): it fades in.
     pub(in crate::plugins::ui::view) screen_since: Option<Instant>,
     /// The plugin hears API 0.5's `cancelled` (Esc in a text field); an older one's Esc stays
     /// Flux's (back to the editor).

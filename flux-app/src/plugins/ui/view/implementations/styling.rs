@@ -2,7 +2,7 @@ use flux_plugin::api::ui::{Span, Tone};
 use gpui::{FontWeight, StyledText, TextRun, font};
 
 use crate::base::theme::{self, UiColors};
-use crate::plugins::ui::view::single_line;
+use crate::plugins::model::view::single_line;
 
 pub(crate) fn tone_color(tone: Tone, ui: UiColors) -> gpui::Hsla {
     match tone {

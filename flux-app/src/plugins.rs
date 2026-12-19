@@ -9,7 +9,7 @@
 pub(crate) mod actions;
 /// The events of the plugins, their status, tool window keys, palette entries, menu targets, Claude's tools.
 pub(crate) mod api;
-/// State and decisions: the store, Claude's tools, the context menus, the emoji, a message's markup and feed layout.
+/// State and decisions: the store, Claude's tools, the context menus, the emoji, a message's markup and feed layout, plugin view state and layout.
 mod model {
     pub(crate) mod conversation {
         pub(crate) mod markup;
@@ -19,6 +19,7 @@ mod model {
     pub(crate) mod menus;
     pub(crate) mod store;
     pub(crate) mod tools;
+    pub(in crate::plugins) mod view;
 }
 /// Views and elements: a plugin's view, the manager, catalog, settings, forms, dialogs, FluxGram's conversation.
 mod ui {
@@ -71,12 +72,18 @@ pub(crate) mod conversation {
     };
 }
 
+/// A plugin's tool window and the text and colors shared with its picker.
+pub(crate) mod view {
+    pub(crate) use super::model::view::single_line;
+    pub(crate) use super::ui::view::{
+        Chrome, FocusNextField, FocusPreviousField, PluginView, PluginViewEvent, init, tone_color,
+    };
+}
+
 pub(crate) use model::store::*;
 pub(crate) use model::{emoji, menus, tools};
 pub(crate) use services::agent_sessions as claude;
 pub(crate) use services::{
     bundled, calls, git, images, plugin_services, review, tasks, terminals, updates,
 };
-pub(crate) use ui::{
-    catalog, dialog, form, gallery, manager, picker, qr, settings, suggestions, view,
-};
+pub(crate) use ui::{catalog, dialog, form, gallery, manager, picker, qr, settings, suggestions};

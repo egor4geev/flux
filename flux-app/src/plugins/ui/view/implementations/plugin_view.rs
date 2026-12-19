@@ -28,17 +28,21 @@ use crate::frame::notifications_panel::Hide;
 use crate::i18n::tr;
 use crate::plugins::conversation::{Conversation, ConversationEvent};
 use crate::plugins::gallery::{Gallery, GalleryEvent};
+use crate::plugins::model::view::{
+    CARD_DETAIL_LINE, CARD_GAP, CARD_LINE_HEIGHT, CARD_PADDING_Y, CARD_SUBTITLE_LINE,
+    CARD_TAGS_GAP, CARD_TAGS_LINE, DEFAULT_PAGE_ROWS, MAX_DEPTH, PROPERTY_LABEL_MIN_WIDTH,
+    ROW_ACTION_HEIGHT, ROW_HEIGHT, TAG_GAP, TWO_LINE_HEIGHT, TreeMove, TreeState, Visible,
+    another_screen, card_columns, holds_cards, holds_tree, in_sight, label_column_width,
+    next_field, page_rows, single_line, sync_tree,
+};
 use crate::plugins::ui::view::{
-    Activate, CARD_DETAIL_LINE, CARD_GAP, CARD_LINE_HEIGHT, CARD_PADDING_Y, CARD_SUBTITLE_LINE,
-    CARD_TAGS_GAP, CARD_TAGS_LINE, CONTEXT, CancelField, Chrome, Collapse, DraggedEdge, Expand,
-    FIELD_CONTEXT, Field, FieldInput, Find, FindNext, FindPrevious, FocusNextField,
-    FocusPreviousField, LINES_CONTEXT, MAX_DEPTH, Markdown, NewLine, Parent, PluginView,
-    PluginViewEvent, ROW_ACTION_HEIGHT, RowMotion, RowsLook, RunRowAction, SelectFirst, SelectLast,
-    SelectNext, SelectNextPage, SelectPrevious, SelectPreviousPage, SubmitField, TreeMove,
-    TreeState, Visible, another_screen, came_in, count_pill, cut_spans, cut_to, empty_state,
-    fitting_tags, holds_cards, holds_tree, in_sight, indent_guides, label_column_width,
-    mention_mark, own_axis_only, record_area, resize_handle, selection_colors, single_line, styled,
-    tag_badge, text_button_with_icon, tone_color,
+    Activate, CONTEXT, CancelField, Chrome, Collapse, DraggedEdge, Expand, FIELD_CONTEXT, Field,
+    FieldInput, Find, FindNext, FindPrevious, FocusNextField, FocusPreviousField, LINES_CONTEXT,
+    Markdown, NewLine, Parent, PluginView, PluginViewEvent, RowMotion, RowsLook, RunRowAction,
+    SelectFirst, SelectLast, SelectNext, SelectNextPage, SelectPrevious, SelectPreviousPage,
+    SubmitField, count_pill, cut_spans, cut_to, empty_state, fitting_tags, indent_guides,
+    mention_mark, own_axis_only, record_area, resize_handle, selection_colors, styled, tag_badge,
+    text_button_with_icon, tone_color,
 };
 
 /// A multi-line field grows with its text up to this many rows, then scrolls.
@@ -57,8 +61,6 @@ const PROFILE_AVATAR: f32 = 72.;
 /// A row of two lines (API 0.5, a list of chats): its avatar, its height with the gap under it.
 const TWO_LINE_AVATAR: f32 = 40.;
 
-pub(in crate::plugins::ui::view) const TWO_LINE_HEIGHT: f32 = 60.;
-
 /// An avatar in place of a list row's icon.
 const ROW_AVATAR: f32 = 18.;
 
@@ -70,10 +72,6 @@ const MENTION_SMALL: f32 = 15.;
 
 /// The text of a two-line row fades out under its buttons over this width.
 const ROW_ACTIONS_FADE: f32 = 24.;
-
-/// Rows of a tree, as in the file tree: inset from the island's edges, the highlight is a rounded
-/// box inside the row.
-pub(in crate::plugins::ui::view) const ROW_HEIGHT: f32 = 26.;
 
 const ROW_INSET: f32 = 6.;
 
@@ -123,13 +121,6 @@ const PROPERTY_COLUMN_GAP: f32 = 12.;
 
 const PROPERTY_ROW_GAP: f32 = 1.;
 
-/// The labels' column takes at most this share of the list's width; a longer label truncates.
-pub(in crate::plugins::ui::view) const PROPERTY_LABEL_SHARE: f32 = 0.4;
-
-/// The labels' column is at least this wide (a list of short labels still lines its values up
-/// with the other lists of the window).
-pub(in crate::plugins::ui::view) const PROPERTY_LABEL_MIN_WIDTH: f32 = 72.;
-
 /// A tab's content keeps this far from the editor island's edges.
 const TAB_PADDING: f32 = GAP;
 
@@ -144,8 +135,6 @@ const ROW_GROUP: &str = "plugin-tree-row";
 
 const CARD_PADDING_X: f32 = 12.;
 
-pub(in crate::plugins::ui::view) const TAG_GAP: f32 = 4.;
-
 /// A list row shows this many tags, then "+N".
 const LIST_TAGS: usize = 2;
 
@@ -156,8 +145,6 @@ const LANE_PADDING: f32 = 6.;
 
 /// A column of cards in a row of them is never narrower: the row scrolls sideways instead.
 const CARD_COLUMN_MIN_WIDTH: f32 = 220.;
-
-const DEFAULT_PAGE_ROWS: usize = 20;
 
 /// How long after a click its `activated` counts as the reason of the plugin's `editors.open`.
 const CLICK_OPEN_WINDOW: Duration = Duration::from_secs(2);
@@ -339,7 +326,7 @@ impl PluginView {
     /// its scroll.
     ///
     /// Another screen fades in as a whole. On the same one, the rows that came unfold and a card
-    /// moved to another column slides in from its side ([`Arrival`](crate::plugins::ui::view::Arrival)) — not at a tree's first rows,
+    /// moved to another column slides in from its side ([`Arrival`](crate::plugins::model::view::Arrival)) — not at a tree's first rows,
     /// not while the user types into a field of the view (a filter: nothing on the path of input
     /// animates), not in a hidden window.
     pub fn set_view(&mut self, mut view: View, cx: &mut Context<Self>) {
@@ -353,7 +340,7 @@ impl PluginView {
         }
         let arrivals = animate && !screen && self.visible && self.focused_field.is_none();
         let columns = if arrivals {
-            self.card_columns()
+            card_columns(&self.trees)
         } else {
             HashMap::new()
         };
@@ -381,30 +368,15 @@ impl PluginView {
             match &mut element.kind {
                 ElementKind::TextField(spec) => self.sync_field(&element.id, spec, cx),
                 ElementKind::Tree(spec) => {
-                    // The rows move into the tree's state: the stored view stays light.
-                    let spec = std::mem::replace(
+                    sync_tree(
+                        &mut self.trees,
+                        &element.id,
                         spec,
-                        TreeSpec {
-                            rows: Vec::new(),
-                            empty_text: spec.empty_text.clone(),
-                            cards: spec.cards,
-                            two_line: spec.two_line,
-                        },
+                        arrivals,
+                        &columns,
+                        column,
+                        now,
                     );
-                    let filled = self.trees.contains_key(&element.id);
-                    let tree = self
-                        .trees
-                        .entry(element.id.clone())
-                        .or_insert_with(TreeState::new);
-                    let came = if arrivals && filled {
-                        let moves = spec.cards.then_some((&columns, column));
-                        came_in(&tree.rows, &spec.rows, moves)
-                    } else {
-                        Vec::new()
-                    };
-                    tree.update(spec);
-                    tree.arrive(came, now);
-                    tree.column = column;
                     column += 1;
                     first_tree.get_or_insert_with(|| element.id.clone());
                 }
@@ -452,15 +424,6 @@ impl PluginView {
         self.holds_cards = holds_cards(&view.elements);
         self.view = Some(view);
         cx.notify();
-    }
-
-    /// Each card's column (its tree's place among the view's trees), as the last view had it.
-    fn card_columns(&self) -> HashMap<String, usize> {
-        self.trees
-            .values()
-            .filter(|tree| tree.cards)
-            .flat_map(|tree| tree.rows.iter().map(|row| (row.key.clone(), tree.column)))
-            .collect()
     }
 
     /// How far the screen has faded in after the plugin switched to it (1 in place), asking for
@@ -587,12 +550,7 @@ impl PluginView {
         let current = order
             .iter()
             .position(|handle| handle.contains_focused(window, cx));
-        let next = match (current, forward) {
-            (Some(index), true) => (index + 1) % order.len(),
-            (Some(index), false) => (index + order.len() - 1) % order.len(),
-            (None, true) => 0,
-            (None, false) => order.len() - 1,
-        };
+        let next = next_field(current, forward, order.len());
         window.focus(&order[next]);
         cx.notify();
     }
@@ -831,12 +789,7 @@ impl PluginView {
             return DEFAULT_PAGE_ROWS;
         };
         let height = f32::from(tree.scroll.0.borrow().base_handle.bounds().size.height);
-        if height <= 0. {
-            return DEFAULT_PAGE_ROWS;
-        }
-        ((height / tree.row_height()) as usize)
-            .saturating_sub(1)
-            .max(1)
+        page_rows(height, tree)
     }
 
     fn expand(&mut self, _: &Expand, _: &mut Window, cx: &mut Context<Self>) {
@@ -2278,7 +2231,7 @@ impl PluginView {
     }
 
     /// The labels' column of every properties list (API 0.3) — the longest label as the UI font
-    /// draws it, within [`PROPERTY_LABEL_SHARE`] of the content's width (the island's before the
+    /// draws it, within `PROPERTY_LABEL_SHARE` of the content's width (the island's before the
     /// first frame) — and every label and value cut to its column with "…".
     fn measure_properties(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.label_widths.clear();

@@ -364,7 +364,7 @@ fn	129	flux-app/src/plugins/ui/settings/implementations/plugin_settings_page.rs	
 fn	144	flux-app/src/plugins/ui/settings/implementations/plugin_settings_page.rs	PluginSettingsPage::render_record
 fn	168	flux-app/src/plugins/ui/settings/implementations/plugin_settings_page.rs	PluginSettingsPage::render_record_field
 fn	105	flux-app/src/plugins/ui/settings/implementations/plugin_settings_page.rs	PluginSettingsPage::render_tool_confirmations
-file	2912	flux-app/src/plugins/ui/view/implementations/plugin_view.rs
+file	2865	flux-app/src/plugins/ui/view/implementations/plugin_view.rs
 fn	174	flux-app/src/plugins/ui/view/implementations/plugin_view.rs	<PluginView as Render>::render
 fn	104	flux-app/src/plugins/ui/view/implementations/plugin_view.rs	PluginView::render_content
 fn	306	flux-app/src/plugins/ui/view/implementations/plugin_view.rs	PluginView::render_element
@@ -372,7 +372,6 @@ fn	108	flux-app/src/plugins/ui/view/implementations/plugin_view.rs	PluginView::r
 fn	158	flux-app/src/plugins/ui/view/implementations/plugin_view.rs	PluginView::render_tree_card
 fn	186	flux-app/src/plugins/ui/view/implementations/plugin_view.rs	PluginView::render_tree_row
 fn	215	flux-app/src/plugins/ui/view/implementations/plugin_view.rs	PluginView::render_two_line_row
-fn	111	flux-app/src/plugins/ui/view/implementations/plugin_view.rs	PluginView::set_view
 file	1996	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs
 fn	176	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	<FileTreePanel as Render>::render
 fn	148	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::render_row

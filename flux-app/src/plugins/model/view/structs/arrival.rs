@@ -4,9 +4,9 @@ use std::time::Instant;
 /// from another column of a board slides in from that column's side, with a bounce. Kept by the
 /// tree's state until it has settled: a `uniform_list` recycles its rows.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(in crate::plugins::ui::view) struct Arrival {
+pub(in crate::plugins) struct Arrival {
     /// When it starts: the rows that came together come one after another.
-    pub(in crate::plugins::ui::view) since: Instant,
+    pub(in crate::plugins) since: Instant,
     /// Where it comes from: -1 the left, 1 the right; 0 — a new row, unfolding in place.
-    pub(in crate::plugins::ui::view) side: f32,
+    pub(in crate::plugins) side: f32,
 }
