@@ -1,10 +1,10 @@
 use gpui::{App, EntityId};
 
 use crate::agents::api::SessionRef;
-use crate::agents::ui::console::{RowId, RowKey, Section};
+use crate::agents::model::console::{RowId, RowKey, Section};
 
 /// The CLI's id of a session of the console (a new one's before its first turn too).
-pub(in crate::agents::ui::console) fn session_id(item: &SessionRef, cx: &App) -> Option<String> {
+pub(in crate::agents) fn session_id(item: &SessionRef, cx: &App) -> Option<String> {
     match item {
         SessionRef::Live(session) => session.read(cx).cli_id().map(str::to_string),
         SessionRef::Saved(saved) => Some(saved.id.clone()),
@@ -13,7 +13,7 @@ pub(in crate::agents::ui::console) fn session_id(item: &SessionRef, cx: &App) ->
 
 /// Returns the updated selection when a live session's editor tab becomes active, or `None` if
 /// the selection already points to it or the session is hidden by the active filter.
-pub(in crate::agents::ui::console) fn next_selected_for_live_session(
+pub(in crate::agents) fn next_selected_for_live_session(
     current: Option<&RowKey>,
     visible_rows: &[RowKey],
     session: EntityId,

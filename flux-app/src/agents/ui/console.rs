@@ -20,8 +20,6 @@
 
 /// Enums, one per file.
 mod enums {
-    pub(super) mod row_id;
-    pub(super) mod section;
     pub(super) mod waiting;
 }
 /// Structs, one per file.
@@ -29,11 +27,7 @@ mod structs {
     pub(super) mod claude_console;
     pub(super) mod filter_agent;
     pub(super) mod menu;
-    pub(super) mod picks;
     pub(super) mod quick_permission;
-    pub(super) mod quick_question;
-    pub(super) mod row;
-    pub(super) mod row_key;
     pub(super) mod shown;
 }
 /// Methods, trait implementations and free functions.
@@ -41,17 +35,11 @@ mod implementations {
     pub(super) mod bindings;
     pub(super) mod claude_console;
     pub(super) mod indicators;
-    mod picks;
-    mod quick_question;
     pub(super) mod rows;
-    pub(super) mod selection;
     pub(super) mod timestamps;
 }
 
 pub(crate) use crate::agents::actions::{AnswerOption, PluginAction};
-pub(crate) use crate::agents::api::{ClaudeConsoleEvent, SessionRef};
-use enums::row_id::RowId;
-use enums::section::Section;
 use enums::waiting::Waiting;
 pub(crate) use implementations::bindings::ArchiveSelected;
 use implementations::bindings::CONTEXT;
@@ -71,23 +59,10 @@ use implementations::claude_console::MAX_OPTIONS;
 use implementations::indicators::hollow_dot;
 use implementations::indicators::install_option;
 use implementations::indicators::spinner_dot;
-use implementations::rows::group_history;
-use implementations::rows::matches_filter;
 use implementations::rows::row_element_id;
-use implementations::rows::row_names;
-use implementations::selection::next_selected_for_live_session;
-use implementations::selection::session_id;
-use implementations::timestamps::resets_at;
-use implementations::timestamps::seconds;
-use implementations::timestamps::short_when;
 use implementations::timestamps::under;
-use implementations::timestamps::worked_ago;
 pub use structs::claude_console::ClaudeConsole;
 use structs::filter_agent::FilterAgent;
 use structs::menu::Menu;
-use structs::picks::Picks;
 use structs::quick_permission::QuickPermission;
-use structs::quick_question::QuickQuestion;
-use structs::row::Row;
-use structs::row_key::RowKey;
 use structs::shown::Shown;

@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::time::{Instant, SystemTime};
 
-use flux_agent::{Answer, PendingKind, SavedSession};
+use flux_agent::{Answer, PendingKind};
 use gpui::prelude::*;
 use gpui::{
     Action, Animation, AnimationExt, AnyElement, App, ClickEvent, Context, DismissEvent, Entity,
@@ -11,17 +11,20 @@ use gpui::{
 };
 
 use crate::agents::api::{ClaudeConsoleEvent, SessionRef};
+use crate::agents::model::console::{
+    Picks, QuickQuestion, Row, RowId, RowKey, Section, agent_counts, group_counts,
+    next_selected_for_live_session, quick_question, resets_at, row_names, rows, seconds,
+    session_id, short_when, worked_ago,
+};
 use crate::agents::session::ClaudeSession;
 use crate::agents::status::{self, GlanceState, Tone};
 use crate::agents::ui::console::{
     AnswerOption, ArchiveSelected, CONTEXT, ClaudeConsole, CloseSelected, FilterAgent, FocusFilter,
-    Leave, Menu, NextQuestion, OpenSelected, OpenSelectedInTerminal, Picks, PluginAction,
-    QuickPermission, QuickQuestion, RenameSelected, Row, RowId, RowKey, Section, SelectNext,
-    SelectPrevious, ShowMenu, Shown, StopSelected, Waiting, group_history, hollow_dot,
-    install_option, matches_filter, next_selected_for_live_session, resets_at, row_element_id,
-    row_names, seconds, session_id, short_when, spinner_dot, under, worked_ago,
+    Leave, Menu, NextQuestion, OpenSelected, OpenSelectedInTerminal, PluginAction, QuickPermission,
+    RenameSelected, SelectNext, SelectPrevious, ShowMenu, Shown, StopSelected, Waiting, hollow_dot,
+    install_option, row_element_id, spinner_dot, under,
 };
-use crate::agents::{self, ClaudeStore, CliState, ConsoleItem, history, region_status};
+use crate::agents::{self, ClaudeStore, CliState, history, region_status};
 use crate::base::agent_registry;
 use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM};
 use crate::base::context_menu::ContextMenu;
@@ -155,92 +158,16 @@ impl ClaudeConsole {
 
     // --- The rows ---
 
-    /// Whether a session with `agent_id` passes the active agent filter chip.
-    fn matches_agent(&self, agent_id: &str) -> bool {
-        self.agent_filter
-            .as_deref()
-            .is_none_or(|wanted| wanted == agent_id)
-    }
-
-    /// Every row in its order: "Now", "Recent", "This Week", then "All" when open (filtered).
     fn rows(&self, cx: &App) -> Vec<Row> {
         let store = self.store.read(cx);
-        let now_items = store.console(cx);
-        let mut in_now: HashSet<String> = HashSet::new();
-        let mut rows: Vec<Row> = Vec::new();
-        for item in now_items {
-            match item {
-                ConsoleItem::Live(session) => {
-                    if let Some(id) = session.read(cx).session_id() {
-                        in_now.insert(id.to_string());
-                    }
-                    if !self.matches_agent(session.read(cx).agent_id().as_str()) {
-                        continue;
-                    }
-                    rows.push(Row {
-                        key: RowKey {
-                            section: Section::Now,
-                            id: RowId::Live(session.entity_id()),
-                        },
-                        item: SessionRef::Live(session),
-                    });
-                }
-                ConsoleItem::Unloaded(saved) => {
-                    in_now.insert(saved.id.clone());
-                    if !self.matches_agent(saved.agent_id.as_str()) {
-                        continue;
-                    }
-                    rows.push(Row {
-                        key: RowKey {
-                            section: Section::Now,
-                            id: RowId::Saved(saved.id.clone()),
-                        },
-                        item: SessionRef::Saved(saved),
-                    });
-                }
-            }
-        }
-        let saved = store.saved_sessions().unwrap_or_default();
-        let (recent, week) = group_history(
-            saved,
-            &in_now,
-            |id| store.is_archived(id),
-            SystemTime::now(),
-        );
-        let saved_row = |section, saved: &SavedSession| Row {
-            key: RowKey {
-                section,
-                id: RowId::Saved(saved.id.clone()),
-            },
-            item: SessionRef::Saved(saved.clone()),
-        };
-        if self.recent_open {
-            rows.extend(
-                recent
-                    .into_iter()
-                    .filter(|saved| self.matches_agent(saved.agent_id.as_str()))
-                    .map(|saved| saved_row(Section::Recent, saved)),
-            );
-        }
-        if self.week_open {
-            rows.extend(
-                week.into_iter()
-                    .filter(|saved| self.matches_agent(saved.agent_id.as_str()))
-                    .map(|saved| saved_row(Section::Week, saved)),
-            );
-        }
-        if self.all_open {
-            let query = self.filter.read(cx).text();
-            rows.extend(
-                saved
-                    .iter()
-                    .filter(|saved| self.matches_agent(saved.agent_id.as_str()))
-                    .filter(|saved| self.show_archived || !store.is_archived(&saved.id))
-                    .filter(|saved| matches_filter(saved, &query))
-                    .map(|saved| saved_row(Section::All, saved)),
-            );
-        }
-        rows
+        rows(
+            store,
+            cx,
+            self.agent_filter.as_deref(),
+            (self.recent_open, self.week_open, self.all_open),
+            self.show_archived,
+            &|| self.filter.read(cx).text(),
+        )
     }
 
     fn selected_row(&self, cx: &App) -> Option<Row> {
@@ -511,26 +438,9 @@ impl ClaudeConsole {
         });
     }
 
-    /// The session's question card as the console offers it: its questions, the current step and
-    /// what is picked on it.
     fn quick_question(&self, session: &Entity<ClaudeSession>, cx: &App) -> Option<QuickQuestion> {
         let pending = session.read(cx).model().pending.first()?;
-        let PendingKind::Questions(questions) = &pending.kind else {
-            return None;
-        };
-        if questions.is_empty() {
-            return None;
-        }
-        let picks = self.picks.get(&pending.id);
-        let step = picks.map_or(0, |picks| picks.step).min(questions.len() - 1);
-        Some(QuickQuestion {
-            request: pending.id.clone(),
-            questions: questions.clone(),
-            step,
-            chosen: picks
-                .and_then(|picks| picks.chosen.get(step).cloned())
-                .unwrap_or_default(),
-        })
+        quick_question(pending, &self.picks)
     }
 
     /// The session's waiting tool/edit permission request for inline answering in the console.
@@ -874,38 +784,7 @@ impl ClaudeConsole {
         }
         let ui = Theme::ui(cx);
         let store = self.store.read(cx);
-        // Count sessions in Now + Recent per agent (matching the mockup).
-        let now_items = store.console(cx);
-        let mut in_now: HashSet<String> = HashSet::new();
-        let mut counts: HashMap<String, usize> = HashMap::new();
-        let mut total = 0usize;
-        for item in &now_items {
-            let aid = match item {
-                ConsoleItem::Live(session) => {
-                    if let Some(id) = session.read(cx).session_id() {
-                        in_now.insert(id.to_string());
-                    }
-                    session.read(cx).agent_id().as_str().to_string()
-                }
-                ConsoleItem::Unloaded(saved) => {
-                    in_now.insert(saved.id.clone());
-                    saved.agent_id.as_str().to_string()
-                }
-            };
-            *counts.entry(aid).or_default() += 1;
-            total += 1;
-        }
-        let saved = store.saved_sessions().unwrap_or_default();
-        let (recent, _) = group_history(
-            saved,
-            &in_now,
-            |id| store.is_archived(id),
-            SystemTime::now(),
-        );
-        for s in recent {
-            *counts.entry(s.agent_id.as_str().to_string()).or_default() += 1;
-            total += 1;
-        }
+        let (counts, total) = agent_counts(store, cx);
 
         let selected = factories
             .iter()
@@ -2191,38 +2070,13 @@ impl ClaudeConsole {
         }
         list = list.child(sessions);
         // The groups' sizes, also while closed (their rows aren't listed then).
-        let (recent_count, week_count, all_count) = {
-            let store = self.store.read(cx);
-            let in_now: HashSet<String> = store
-                .console(cx)
-                .iter()
-                .filter_map(|item| match item {
-                    ConsoleItem::Live(session) => session.read(cx).session_id().map(str::to_string),
-                    ConsoleItem::Unloaded(saved) => Some(saved.id.clone()),
-                })
-                .collect();
-            let saved = store.saved_sessions().unwrap_or_default();
-            let (recent, week) = group_history(
-                saved,
-                &in_now,
-                |id| store.is_archived(id),
-                SystemTime::now(),
-            );
-            let recent_len = recent
-                .iter()
-                .filter(|s| self.matches_agent(s.agent_id.as_str()))
-                .count();
-            let week_len = week
-                .iter()
-                .filter(|s| self.matches_agent(s.agent_id.as_str()))
-                .count();
-            let all = saved
-                .iter()
-                .filter(|saved| self.matches_agent(saved.agent_id.as_str()))
-                .filter(|saved| self.show_archived || !store.is_archived(&saved.id))
-                .count();
-            (recent_len, week_len, saved_count.map(|_| all))
-        };
+        let (recent_count, week_count, all_count) = group_counts(
+            self.store.read(cx),
+            cx,
+            self.agent_filter.as_deref(),
+            self.show_archived,
+            saved_count,
+        );
         for (section, label, count) in [
             (Section::Recent, tr("Recent"), recent_count),
             (Section::Week, tr("This Week"), week_count),

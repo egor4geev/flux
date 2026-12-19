@@ -1,4 +1,5 @@
-use crate::agents::ui::console::{QuickPermission, QuickQuestion};
+use crate::agents::model::console::QuickQuestion;
+use crate::agents::ui::console::QuickPermission;
 
 /// What a live session's row shows open under it while the session waits.
 #[derive(Clone)]

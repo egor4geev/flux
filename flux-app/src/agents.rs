@@ -10,9 +10,11 @@ pub(crate) mod actions;
 /// The events of a session, the hub, a chat and the console, limits, drafts and attachments, open sessions.
 pub(crate) mod api;
 /// State and decisions: the hub of the window's sessions, a session, its status, the history, fix requests,
-/// card answers and rows, the remote-work hub, MCP tool schemas, arguments and results.
+/// card answers and rows, console filters and session rows, the remote-work hub, MCP tool schemas,
+/// arguments and results.
 mod model {
     pub(crate) mod cards;
+    pub(crate) mod console;
     pub(crate) mod fix_request;
     pub(crate) mod history;
     pub(crate) mod hub;
@@ -64,6 +66,12 @@ pub(crate) mod cards {
     pub use super::ui::cards::{CardsState, has_focus, init, render, take_focus};
 }
 
+/// The console at its old path `agents::console`.
+pub(crate) mod console {
+    pub(crate) use super::api::{ClaudeConsoleEvent, SessionRef};
+    pub use super::ui::console::{ClaudeConsole, init};
+}
+
 /// The remote-work hub at its old path `agents::hub`.
 pub(crate) mod hub {
     #[cfg(feature = "scenario")]
@@ -113,6 +121,4 @@ pub(crate) use services::hub_fake;
 pub(crate) use services::store::{cached_agent_state, probe_agent};
 pub(crate) use services::system_notify;
 pub(crate) use ui::proposal_diff as diff;
-pub(crate) use ui::{
-    agent_view, chat, composer, console, region_status, search, transcript, turns,
-};
+pub(crate) use ui::{agent_view, chat, composer, region_status, search, transcript, turns};

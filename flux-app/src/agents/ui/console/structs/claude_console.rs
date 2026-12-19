@@ -4,8 +4,9 @@ use std::time::Instant;
 use gpui::{Entity, EntityId, FocusHandle, ScrollHandle, Subscription};
 
 use crate::agents::ClaudeStore;
+use crate::agents::model::console::{Picks, RowKey, Section};
 use crate::agents::status::Tone;
-use crate::agents::ui::console::{Menu, Picks, RowKey, Section, Shown, Waiting};
+use crate::agents::ui::console::{Menu, Shown, Waiting};
 use crate::base::input::TextInput;
 use crate::base::motion::{Disclosure, Leaving};
 

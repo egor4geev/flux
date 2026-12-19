@@ -142,10 +142,9 @@ fn	209	flux-app/src/agents/ui/composer/implementations/message_composer.rs	Compo
 fn	106	flux-app/src/agents/ui/composer/implementations/message_composer.rs	Composer::render_list
 fn	135	flux-app/src/agents/ui/composer/implementations/message_composer.rs	Composer::render_send
 fn	156	flux-app/src/agents/ui/composer/implementations/message_composer.rs	Composer::send
-file	2539	flux-app/src/agents/ui/console/implementations/claude_console.rs
-fn	107	flux-app/src/agents/ui/console/implementations/claude_console.rs	ClaudeConsole::render_agent_filters
+file	2393	flux-app/src/agents/ui/console/implementations/claude_console.rs
 fn	130	flux-app/src/agents/ui/console/implementations/claude_console.rs	ClaudeConsole::render_limits
-fn	175	flux-app/src/agents/ui/console/implementations/claude_console.rs	ClaudeConsole::render_list
+fn	150	flux-app/src/agents/ui/console/implementations/claude_console.rs	ClaudeConsole::render_list
 fn	183	flux-app/src/agents/ui/console/implementations/claude_console.rs	ClaudeConsole::render_onboarding
 fn	317	flux-app/src/agents/ui/console/implementations/claude_console.rs	ClaudeConsole::render_session
 fn	245	flux-app/src/agents/ui/region_status/implementations/region_popover.rs	<RegionPopover as Render>::render
