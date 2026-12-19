@@ -36,20 +36,31 @@ mod ui {
     pub(crate) mod turns;
 }
 /// Outside the window: agent probes, the store's cache and session listings, the history's files,
-/// the remote-work hub (and its stand-in for scenarios), Flux's MCP
+/// session files, shell commands and unload settings, the remote-work hub (and its stand-in for scenarios), Flux's MCP
 /// tools running in the window and on language servers, the system's notifications.
 mod services {
     pub(crate) mod history;
     pub(crate) mod hub;
     #[cfg(feature = "scenario")]
     pub(crate) mod hub_fake;
+    pub(crate) mod session;
     pub(crate) mod store;
     pub(crate) mod system_notify;
     pub(crate) mod tools;
 }
 
-pub(crate) use model::session;
 pub(crate) use model::store::*;
+
+/// A session at its old path `agents::session`: its model and unload timeout.
+pub(crate) mod session {
+    pub(crate) use super::model::session::{
+        Attachment, ClaudeSession, EditPoint, FlowSessionPolicy, HiddenContext, SessionDraft,
+        SessionEvent, with_attachments,
+    };
+    #[cfg(doc)]
+    pub(crate) use super::model::session::{UNLOAD_AFTER, attachments_text};
+    pub(crate) use super::services::session::unload_after;
+}
 
 /// Flux's MCP tools at their old path `agents::tools`.
 pub(crate) mod tools {

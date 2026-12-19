@@ -20,6 +20,9 @@ use crate::agents::model::session::{
     ReadyTitleAction, RegionWait, RenameAction, Restart, SessionOrigin, ShellRun, TitleState,
     UnloadFacts, flow_permission_decision, is_web_tool, keep, may_unload,
 };
+use crate::agents::services::session::{
+    find_edit_point, load_session, matches_original, spawn_shell,
+};
 use crate::base::region_guard::{self, Gate, Refusal, RegionEvent};
 use crate::i18n::tr;
 use crate::plugins::tools::{CallEnd, SessionTools};
@@ -485,11 +488,8 @@ impl ClaudeSession {
         let cwd = self.options.cwd.clone();
         let settings = self.options.settings.clone();
         let session_id = self.cli_id().unwrap_or_default().to_string();
-        let read = cx.background_spawn(async move {
-            factory
-                .load_session(&settings, &cwd, &session_id)
-                .map_err(|err| (session_id, err.to_string()))
-        });
+        let read =
+            cx.background_spawn(async move { load_session(factory, settings, cwd, session_id) });
         #[cfg(feature = "scenario")]
         let since = std::time::Instant::now();
         self._load = Some(cx.spawn(async move |this, cx| {
@@ -991,14 +991,7 @@ impl ClaudeSession {
         let settings = self.options.settings.clone();
         let cwd = self.options.cwd.clone();
         cx.background_spawn(async move {
-            match factory.message_parent(&settings, &cwd, &session_id, &uuid) {
-                Ok(Some(resume_at)) => Ok(EditPoint {
-                    from: id,
-                    resume_at,
-                }),
-                Ok(None) => Err(missing),
-                Err(err) => Err(err.to_string()),
-            }
+            find_edit_point(factory, settings, cwd, session_id, uuid, id, missing)
         })
     }
 
@@ -1059,10 +1052,9 @@ impl ClaudeSession {
         let unchanged: Vec<PathBuf> = paths
             .iter()
             .filter(|path| {
-                self.model.changed_file(path).is_some_and(|file| {
-                    let disk = std::fs::read_to_string(path).ok();
-                    disk.as_deref() == file.original.as_deref()
-                })
+                self.model
+                    .changed_file(path)
+                    .is_some_and(|file| matches_original(path, file))
             })
             .cloned()
             .collect();
@@ -1109,9 +1101,7 @@ impl ClaudeSession {
             .factory
             .shell_program()
             .unwrap_or_else(shell::user_shell);
-        let started = cx.background_spawn(async move {
-            shell::spawn(&line, &cwd, &shell_program, Some(flux_plugin::login_env()))
-        });
+        let started = cx.background_spawn(async move { spawn_shell(line, cwd, shell_program) });
         let pump =
             cx.spawn(
                 async move |this: WeakEntity<Self>, cx: &mut AsyncApp| match started.await {

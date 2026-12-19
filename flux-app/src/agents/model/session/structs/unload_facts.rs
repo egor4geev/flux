@@ -1,4 +1,4 @@
-/// What decides whether a session may let its conversation go ([`may_unload`](crate::agents::session::may_unload)).
+/// What decides whether a session may let its conversation go ([`may_unload`](crate::agents::model::session::may_unload)).
 #[derive(Clone, Copy, Debug, Default)]
 pub(in crate::agents::model::session) struct UnloadFacts {
     pub(in crate::agents::model::session) in_memory: bool,

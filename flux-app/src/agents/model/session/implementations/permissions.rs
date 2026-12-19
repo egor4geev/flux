@@ -1,8 +1,7 @@
-use std::path::PathBuf;
-
 use flux_agent::{Answer, Pending, PendingKind};
 
 use crate::agents::model::session::FlowSessionPolicy;
+use crate::agents::services::session::path_stays_inside_worktree;
 use crate::plugins::tools::SessionTools;
 
 pub(in crate::agents::model::session) fn is_web_tool(name: &str) -> bool {
@@ -48,50 +47,6 @@ fn is_shell_builtin_tool(name: &str) -> bool {
         name,
         "Bash" | "bash" | "Shell" | "shell" | "run_shell_command" | "execute_command"
     )
-}
-
-fn path_stays_inside_worktree(raw: &std::path::Path, worktree_root: &std::path::Path) -> bool {
-    let Ok(canon_root) = std::fs::canonicalize(worktree_root) else {
-        return false;
-    };
-    let joined = if raw.is_absolute() {
-        raw.to_path_buf()
-    } else {
-        canon_root.join(raw)
-    };
-    let mut normalized = PathBuf::new();
-    for comp in joined.components() {
-        match comp {
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
-                if !normalized.pop() {
-                    return false;
-                }
-            }
-            other => normalized.push(other),
-        }
-    }
-    // Canonicalize the nearest existing ancestor to defeat symlink escapes.
-    let mut probe = normalized.as_path();
-    let mut tail = Vec::new();
-    let resolved = loop {
-        if let Ok(canon) = std::fs::canonicalize(probe) {
-            let mut full = canon;
-            for seg in tail.into_iter().rev() {
-                full.push(seg);
-            }
-            break full;
-        }
-        let Some(name) = probe.file_name() else {
-            return false;
-        };
-        tail.push(name.to_os_string());
-        let Some(parent) = probe.parent() else {
-            return false;
-        };
-        probe = parent;
-    };
-    resolved == canon_root || resolved.starts_with(&canon_root)
 }
 
 /// Returns true if `raw` targets `.claude/` or `.git` metadata inside the worktree (blocked for
@@ -386,6 +341,7 @@ mod tests {
     };
     use flux_agent::UserInput;
     use serde_json::Value;
+    use std::path::PathBuf;
     use std::time::Duration;
 
     fn input(text: &str) -> UserInput {

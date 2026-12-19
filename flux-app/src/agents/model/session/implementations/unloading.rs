@@ -6,18 +6,6 @@ use crate::agents::model::session::UnloadFacts;
 /// go from memory ([`ClaudeSession::unload`](crate::agents::session::ClaudeSession::unload)).
 pub(crate) const UNLOAD_AFTER: Duration = Duration::from_secs(30 * 60);
 
-/// [`UNLOAD_AFTER`], or seconds from `FLUX_CHAT_UNLOAD_SECS` in a scenario build.
-pub(crate) fn unload_after() -> Duration {
-    #[cfg(feature = "scenario")]
-    if let Some(secs) = std::env::var("FLUX_CHAT_UNLOAD_SECS")
-        .ok()
-        .and_then(|secs| secs.trim().parse::<u64>().ok())
-    {
-        return Duration::from_secs(secs);
-    }
-    UNLOAD_AFTER
-}
-
 /// A conversation goes from memory only when reading it back loses nothing a restart wouldn't:
 /// nothing runs, nothing asks, nothing waits, and the agent saved it.
 pub(in crate::agents::model::session) fn may_unload(facts: UnloadFacts) -> bool {
