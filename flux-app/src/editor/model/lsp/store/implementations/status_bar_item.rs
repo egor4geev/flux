@@ -1,22 +1,11 @@
-//! The servers' state in the status bar: the most important one, shortened.
+//! The servers' state in the status bar: the most important one.
 
 use flux_lsp::lsp_types::MessageType;
 use flux_lsp::{Health, install};
-use gpui::{
-    Div, EntityId, InteractiveElement, IntoElement, ParentElement, Stateful,
-    StatefulInteractiveElement, Styled, div, px,
-};
 
-use crate::base::components as ui;
-use crate::base::icons::{IconName, icon};
-use crate::base::theme::UiColors;
 use crate::editor::lsp::status;
-use crate::editor::model::lsp::store::{LspStore, ServerSummary, Status, StatusLine, Tone};
+use crate::editor::model::lsp::store::{ServerSummary, Status, StatusLine, Tone};
 use crate::i18n::{tr, trf};
-
-/// Longer status texts are shortened with "…": the status bar shares its width with the position,
-/// language, and line endings.
-const STATUS_MAX_CHARS: usize = 48;
 
 /// The most important state among the servers: a stopped server, then a project a server couldn't
 /// load, then a message from a server, then work in progress, then starting; otherwise the names
@@ -179,55 +168,6 @@ pub(crate) fn install_reason(reason: &str) -> String {
         install::CANCELED => tr("Installation canceled").into(),
         other => other.to_string(),
     }
-}
-
-/// Status of the active document's servers (`editor`; all servers without one) for the window
-/// status bar ("rust-analyzer · Indexing 40%", "Installing pyright… 40%"), if any; a click opens
-/// the window's servers ([`crate::editor::lsp::status`]).
-pub fn status_item(
-    store: &LspStore,
-    editor: Option<EntityId>,
-    ui: UiColors,
-) -> Option<impl IntoElement + use<>> {
-    let status = store.status(editor)?;
-    let (color, icon_name) = match status.tone {
-        Tone::Quiet => (ui.dim, None),
-        Tone::Warning => (ui.warning, Some(IconName::Warning)),
-        Tone::Error => (ui.error, Some(IconName::Error)),
-    };
-    let item: Stateful<Div> = div()
-        .id("lsp-status")
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap_1p5()
-        .whitespace_nowrap()
-        .text_color(color)
-        .children(icon_name.map(|name| icon(name, color).size(px(13.))))
-        .child(shorten(&status.text, STATUS_MAX_CHARS));
-    let item = match status.tooltip {
-        Some(tooltip) => item.tooltip(ui::tooltip(tooltip, None)),
-        None => item.tooltip(ui::tooltip(tr("Language Servers"), None)),
-    };
-    // It fades in as it comes (`crate::base::motion`).
-    Some(
-        crate::base::motion::Appear::fade().apply(
-            "lsp-status-appear",
-            div()
-                .flex_none()
-                .child(status::clickable_status(item, &store.status_ui, ui)),
-        ),
-    )
-}
-
-/// `text` cut to `max` characters with "…".
-fn shorten(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        return text.to_string();
-    }
-    let mut short: String = text.chars().take(max.saturating_sub(1)).collect();
-    short.push('…');
-    short
 }
 
 #[cfg(test)]
@@ -415,11 +355,5 @@ mod tests {
         assert_eq!(line.text, "Couldn't install pyright");
         assert_eq!(line.tone, Tone::Error);
         assert!(line.tooltip.unwrap().starts_with("no network"));
-    }
-
-    #[test]
-    fn long_status_is_shortened() {
-        assert_eq!(shorten("rust-analyzer", 20), "rust-analyzer");
-        assert_eq!(shorten("abcdef", 4), "abc…");
     }
 }

@@ -4,8 +4,8 @@
 //! By layers: what other domains get (`api`), the actions with fields (`actions`), state and decisions without a
 //! window (`model`), the views and elements (`ui`), and hover requests, navigation paths, a merged file's path, code
 //! actions' edits of files, the files the language servers watch, a file's modification time, the sizes of a
-//! Markdown file's pictures, a compared file's path and working copy and the scenarios' scrollbar setting
-//! (`services`).
+//! Markdown file's pictures, a compared file's path and working copy, installing a language server and the
+//! scenarios' scrollbar setting (`services`).
 
 /// The language servers' actions with fields: Configure, Restart, Stop and Show Log of a server.
 pub(crate) mod actions;
@@ -36,7 +36,7 @@ mod model {
     pub(crate) mod wrap;
 }
 /// Views and elements: the editor and its drawing, annotations, navigation, popups, gutters, diff, merge, Markdown preview,
-/// settings page.
+/// settings page, the language servers' status item.
 mod ui {
     pub(crate) mod blame;
     pub(crate) mod code_actions;
@@ -48,6 +48,7 @@ mod ui {
     pub(crate) mod hover;
     pub(crate) mod lsp {
         pub(crate) mod status;
+        pub(crate) mod store;
     }
     pub(crate) mod markdown_preview;
     pub(crate) mod merge;
@@ -59,12 +60,13 @@ mod ui {
 }
 /// The disk (navigation paths, a merged file's path, the files the language servers watch, code actions' edits of
 /// files, a file's modification time, the sizes of a Markdown file's pictures, a compared file's path and working
-/// copy), hover requests to those servers, and the scenarios' scrollbar setting.
+/// copy), hover requests to those servers, installing a server, and the scenarios' scrollbar setting.
 mod services {
     pub(crate) mod code_actions;
     pub(crate) mod diff;
     pub(crate) mod hover;
     pub(crate) mod lsp {
+        pub(crate) mod store;
         pub(crate) mod watch;
     }
     pub(crate) mod markdown_preview;
@@ -131,6 +133,7 @@ pub(crate) mod lsp {
     pub(crate) use super::model::lsp::store::*;
     pub(crate) use super::services::lsp::watch;
     pub(crate) use super::ui::lsp::status;
+    pub(crate) use super::ui::lsp::store::status_item;
 }
 
 /// Navigation and refactoring through the language server: go to definition (cmd-b, cmd-click),

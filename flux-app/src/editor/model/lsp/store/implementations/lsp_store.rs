@@ -1430,10 +1430,7 @@ impl LspStore {
 
     /// What the status bar shows about the servers of the active document (`editor`), or of all
     /// documents (those not installed and not installable say nothing).
-    pub(in crate::editor::model::lsp::store) fn status(
-        &self,
-        editor: Option<EntityId>,
-    ) -> Option<StatusLine> {
+    pub(in crate::editor) fn status(&self, editor: Option<EntityId>) -> Option<StatusLine> {
         let summaries: Vec<ServerSummary> = self
             .servers
             .iter()

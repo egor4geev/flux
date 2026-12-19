@@ -12,6 +12,7 @@ use futures::channel::mpsc::{self, UnboundedReceiver};
 use gpui::{AppContext, AsyncApp, WeakEntity};
 
 use crate::editor::model::lsp::store::{LspStore, Status};
+use crate::editor::services::lsp::store::install_with_progress;
 
 /// Spawns the server off the UI thread (looking for the executable takes a few file checks).
 pub(in crate::editor::model::lsp::store) async fn launch(
@@ -72,12 +73,7 @@ pub(in crate::editor::model::lsp::store) async fn install_server(
     let installed = cx.background_spawn({
         let config = config.clone();
         let cancel = cancel.clone();
-        async move {
-            let progress = move |progress: install::Progress| {
-                sender.unbounded_send(progress).ok();
-            };
-            install::install(&config, &progress, &cancel)
-        }
+        async move { install_with_progress(&config, sender, &cancel) }
     });
     // Until the install is over (the sender goes with it): of a burst of updates, the latest.
     while let Some(mut progress) = receiver.next().await {

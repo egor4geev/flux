@@ -185,7 +185,7 @@ fn	114	flux-app/src/base/ui/picker/implementations/picker.rs	<Picker<D> as Rende
 fn	108	flux-app/src/base/ui/prompt_input/field/implementations/prompt_element.rs	<PromptElement as Element>::prepaint
 fn	117	flux-app/src/base/ui/prompt_input/field/implementations/prompt_input.rs	<PromptInput as Render>::render
 fn	111	flux-app/src/editor/model/completion/implementations/accepting.rs	accept
-file	1634	flux-app/src/editor/model/lsp/store/implementations/lsp_store.rs
+file	1631	flux-app/src/editor/model/lsp/store/implementations/lsp_store.rs
 fn	112	flux-app/src/editor/model/lsp/store/implementations/lsp_store.rs	LspStore::server_event
 fn	148	flux-app/src/editor/model/lsp/store/implementations/status_bar_item.rs	status_line
 fn	110	flux-app/src/editor/model/markdown_preview/implementations/parser.rs	Parser<'a>::html

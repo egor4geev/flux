@@ -86,7 +86,6 @@ pub use implementations::documents::document_server_with;
 pub use implementations::documents::document_version;
 pub use implementations::documents::merged_servers;
 pub(crate) use implementations::status_bar_item::install_reason;
-pub use implementations::status_bar_item::status_item;
 pub use implementations::store_setup::RestartStopped;
 pub use implementations::store_setup::init;
 pub use implementations::store_setup::workspace_actions;
