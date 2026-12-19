@@ -2,32 +2,16 @@
 
 use std::collections::HashSet;
 
-use gpui::{Context, SharedString, Window};
+use gpui::{Context, Window};
 
 use crate::base::input_dialog::InputDialog;
 use crate::base::notifications::Notification;
+use crate::git::model::branches::dialogs::rename_error;
 use crate::git::ui::branches::dialogs::{notify, notify_error, titled};
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;
 
 // --- Rename ---
-
-/// What is wrong with a new name for `old`, if anything.
-pub(crate) fn rename_error(
-    name: &str,
-    old: &str,
-    existing: &HashSet<String>,
-) -> Result<(), SharedString> {
-    flux_git::check_branch_name(name)
-        .map_err(|reason| SharedString::from(tr(reason).to_string()))?;
-    if name == old {
-        return Err(tr("Enter a new name").into());
-    }
-    if existing.contains(name) {
-        return Err(trf("Branch '{0}' already exists", &[&name]).into());
-    }
-    Ok(())
-}
 
 pub(in crate::git::ui::branches::dialogs) fn rename(
     workspace: &mut Workspace,

@@ -1,11 +1,9 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use flux_git::GitError;
 use futures::channel::oneshot;
 
 use crate::git::ui::branches::dialogs::Done;
-use crate::i18n::trf;
 
 /// The waiting side of a flow: told once, then gone.
 pub(in crate::git::ui::branches::dialogs) type Waiter =
@@ -36,27 +34,5 @@ impl Done {
         if let Some(sender) = sender {
             sender.send(result).ok();
         }
-    }
-}
-
-/// Why checking out `name` can't go without asking: local changes or untracked files in the way
-/// (a sentence for the user); none for another failure.
-pub(in crate::git::ui::branches::dialogs) fn in_the_way(
-    error: &GitError,
-    name: &str,
-) -> Option<String> {
-    let blocked = flux_git::blocked_by(error)?;
-    if !blocked.local.is_empty() {
-        Some(trf(
-            "Local changes are in the way of checking out '{0}'",
-            &[&name],
-        ))
-    } else if !blocked.untracked.is_empty() {
-        Some(trf(
-            "Untracked files are in the way of checking out '{0}'",
-            &[&name],
-        ))
-    } else {
-        None
     }
 }

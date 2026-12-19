@@ -1,15 +1,13 @@
-//! Helpers of the flows: the current repository, titles, notifications.
+//! Helpers of the flows: the current repository, titles, notifications (a short hash and a list of
+//! paths are in `model::branches::dialogs`).
 
 use flux_git::GitError;
 use gpui::{App, Context};
 
 use crate::base::notifications::Notification;
 use crate::git::GitStore;
-use crate::i18n::{tr, trf};
+use crate::i18n::tr;
 use crate::workspace::Workspace;
-
-/// How many files a question lists before "and N more".
-const LISTED_FILES: usize = 8;
 
 // --- Helpers ---
 
@@ -32,10 +30,6 @@ pub(in crate::git::ui::branches::dialogs) fn current_label(git: &GitStore, repo:
         .get(repo)
         .and_then(|entry| entry.status.branch.label())
         .unwrap_or_else(|| "HEAD".into())
-}
-
-pub(in crate::git::ui::branches::dialogs) fn short(oid: &str) -> String {
-    oid.chars().take(7).collect()
 }
 
 /// A notification title that names the repository when the window has several.
@@ -74,15 +68,6 @@ pub(in crate::git::ui::branches::dialogs) fn notify_error(
     });
 }
 
-/// Paths for a question: the first few, then "and N more".
-pub(in crate::git::ui::branches::dialogs) fn listed(paths: &[String]) -> String {
-    let mut lines: Vec<String> = paths.iter().take(LISTED_FILES).cloned().collect();
-    if paths.len() > LISTED_FILES {
-        lines.push(trf("and {0} more", &[&(paths.len() - LISTED_FILES)]));
-    }
-    lines.join("\n")
-}
-
 /// "origin/feature/x" → "feature/x" (by the repository's remotes; otherwise without the first
 /// part).
 pub(in crate::git::ui::branches::dialogs) fn local_name(
@@ -108,17 +93,4 @@ pub(in crate::git::ui::branches::dialogs) fn local_name(
                 .map_or(remote_branch, |(_, rest)| rest)
                 .to_string()
         })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn long_file_lists_are_cut() {
-        let files: Vec<String> = (0..10).map(|n| format!("f{n}.rs")).collect();
-        let text = listed(&files);
-        assert_eq!(text.lines().count(), LISTED_FILES + 1);
-        assert!(text.ends_with("and 2 more"));
-    }
 }

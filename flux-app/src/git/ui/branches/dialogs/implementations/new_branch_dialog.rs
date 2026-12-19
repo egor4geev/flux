@@ -10,9 +10,8 @@ use crate::base::components::{self as ui, CheckState};
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::theme::{self, Theme};
 use crate::git::GitStore;
-use crate::git::ui::branches::dialogs::{
-    Confirm, Dismiss, Done, NewBranchDialog, common_prefixes, create_branch, new_branch_error,
-};
+use crate::git::model::branches::dialogs::{common_prefixes, new_branch_error};
+use crate::git::ui::branches::dialogs::{Confirm, Dismiss, Done, NewBranchDialog, create_branch};
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;
 

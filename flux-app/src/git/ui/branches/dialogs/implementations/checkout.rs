@@ -5,9 +5,9 @@ use gpui::{Context, Window};
 
 use crate::base::dialog::Dialog;
 use crate::base::notifications::Notification;
+use crate::git::model::branches::dialogs::{in_the_way, listed, short};
 use crate::git::ui::branches::dialogs::{
-    DECLINED, Done, Integration, Then, in_the_way, integrate, listed, local_name, notify,
-    notify_error, rebase, short, titled,
+    DECLINED, Done, Integration, Then, integrate, local_name, notify, notify_error, rebase, titled,
 };
 use crate::git::{self, CheckoutDone, CheckoutMode, CheckoutTarget};
 use crate::i18n::{tr, trf};

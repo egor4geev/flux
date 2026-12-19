@@ -9,8 +9,12 @@
 pub(crate) mod actions;
 /// The events the store, the commit window and the Git window hand the workspace.
 pub(crate) mod api;
-/// State and decisions: the repositories' store, the log's graph and the push dialog's logic.
+/// State and decisions: the repositories' store, the log's graph, the logic of the branch flows and of the push
+/// dialog.
 mod model {
+    pub(crate) mod branches {
+        pub(crate) mod dialogs;
+    }
     pub(crate) mod graph;
     pub(crate) mod push;
     pub(crate) mod store;
@@ -41,8 +45,11 @@ mod ui {
     pub(crate) mod window;
 }
 /// Outside the window: the bodies of the store's background jobs, the branch read from `.git/HEAD`, the
-/// favorites file, what a push would send.
+/// favorites file, what a push would send, restoring a deleted remote branch.
 mod services {
+    pub(crate) mod branches {
+        pub(crate) mod dialogs;
+    }
     pub(crate) mod push;
     pub(crate) mod repo_jobs;
 }

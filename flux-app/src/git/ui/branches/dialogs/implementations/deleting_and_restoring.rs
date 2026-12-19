@@ -5,6 +5,7 @@ use gpui::{Context, Task, Window};
 
 use crate::base::dialog::Dialog;
 use crate::base::notifications::Notification;
+use crate::git::services::branches::dialogs as branches_services;
 use crate::git::ui::branches::dialogs::{current_label, notify, notify_error, titled};
 use crate::git::{self, GitStore};
 use crate::i18n::{tr, trf};
@@ -281,25 +282,7 @@ impl GitStore {
     ) -> Task<Result<(), GitError>> {
         let (remote_branch, oid) = (remote_branch.to_string(), oid.to_string());
         self.run(repo, tr("Restoring the remote branch…"), cx, move |repo| {
-            let remotes = flux_git::remotes(repo)?;
-            let (remote, branch) = remotes
-                .iter()
-                .find_map(|remote| {
-                    let branch = remote_branch
-                        .strip_prefix(remote.name.as_str())?
-                        .strip_prefix('/')?;
-                    Some((remote.name.clone(), branch.to_string()))
-                })
-                .ok_or_else(|| GitError::Failed {
-                    command: "git push".into(),
-                    message: format!("No remote for {remote_branch}"),
-                })?;
-            repo.git()
-                .arg("push")
-                .arg(&remote)
-                .arg(format!("{oid}:refs/heads/{branch}"))
-                .output()
-                .map(drop)
+            branches_services::restore_remote_branch(repo, &remote_branch, &oid)
         })
     }
 }

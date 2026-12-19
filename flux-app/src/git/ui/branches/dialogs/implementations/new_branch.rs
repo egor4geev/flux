@@ -1,12 +1,12 @@
-//! New Branch: creating a branch, checking its name, the most common prefixes.
+//! New Branch: creating a branch (checking its name and the most common prefixes are in
+//! `model::branches::dialogs`).
 
-use std::collections::HashSet;
-
-use gpui::{Context, SharedString, Window};
+use gpui::{Context, Window};
 
 use crate::base::notifications::Notification;
+use crate::git::model::branches::dialogs::in_the_way;
 use crate::git::ui::branches::dialogs::{
-    Done, NewBranchDialog, Then, in_the_way, notify, notify_error, run_checkout, titled,
+    Done, NewBranchDialog, Then, notify, notify_error, run_checkout, titled,
 };
 use crate::git::{CheckoutMode, CheckoutTarget};
 use crate::i18n::{tr, trf};
@@ -126,105 +126,4 @@ fn create_then_checkout(
         .ok();
     })
     .detach();
-}
-
-/// The most common prefixes of a repository's branches ("feature/", "bugfix/"), at most `limit`.
-pub(crate) fn common_prefixes<'a>(
-    names: impl Iterator<Item = &'a str>,
-    limit: usize,
-) -> Vec<String> {
-    let mut counts: Vec<(String, usize)> = Vec::new();
-    for name in names {
-        let Some((prefix, _)) = name.split_once('/') else {
-            continue;
-        };
-        let prefix = format!("{prefix}/");
-        match counts.iter_mut().find(|(known, _)| *known == prefix) {
-            Some((_, count)) => *count += 1,
-            None => counts.push((prefix, 1)),
-        }
-    }
-    counts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    counts
-        .into_iter()
-        .take(limit)
-        .map(|(prefix, _)| prefix)
-        .collect()
-}
-
-/// What is wrong with a new branch's name, if anything: git's rules, an existing branch (fine when
-/// overwriting, but never the current one).
-pub(crate) fn new_branch_error(
-    name: &str,
-    existing: &HashSet<String>,
-    current: Option<&str>,
-    overwrite: bool,
-) -> Option<SharedString> {
-    if let Err(reason) = flux_git::check_branch_name(name) {
-        return Some(tr(reason).to_string().into());
-    }
-    if existing.contains(name) {
-        if current == Some(name) {
-            return Some(trf("'{0}' is the current branch", &[&name]).into());
-        }
-        if !overwrite {
-            return Some(trf("Branch '{0}' already exists", &[&name]).into());
-        }
-    }
-    None
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::git::ui::branches::dialogs::rename_error;
-
-    fn names(list: &[&str]) -> HashSet<String> {
-        list.iter().map(|name| name.to_string()).collect()
-    }
-
-    #[test]
-    fn new_branch_names_are_checked() {
-        let existing = names(&["main", "feature/a"]);
-        assert_eq!(
-            new_branch_error("feature/b", &existing, Some("main"), false),
-            None
-        );
-        assert!(new_branch_error("", &existing, Some("main"), false).is_some());
-        assert!(new_branch_error("a b", &existing, Some("main"), false).is_some());
-        // Taken: an error unless overwritten; the current branch never.
-        assert!(new_branch_error("feature/a", &existing, Some("main"), false).is_some());
-        assert_eq!(
-            new_branch_error("feature/a", &existing, Some("main"), true),
-            None
-        );
-        assert!(new_branch_error("main", &existing, Some("main"), true).is_some());
-    }
-
-    #[test]
-    fn renames_need_a_free_new_name() {
-        let existing = names(&["main", "dev"]);
-        assert!(rename_error("dev2", "dev", &existing).is_ok());
-        assert!(rename_error("dev", "dev", &existing).is_err());
-        assert!(rename_error("main", "dev", &existing).is_err());
-        assert!(rename_error("bad..name", "dev", &existing).is_err());
-    }
-
-    #[test]
-    fn prefixes_are_the_most_common_first() {
-        let branches = [
-            "main",
-            "feature/a",
-            "feature/b",
-            "bugfix/x",
-            "jd/2026.1",
-            "feature/c",
-            "bugfix/y",
-        ];
-        assert_eq!(
-            common_prefixes(branches.iter().copied(), 2),
-            ["feature/", "bugfix/"]
-        );
-        assert!(common_prefixes(["main", "dev"].iter().copied(), 4).is_empty());
-    }
 }

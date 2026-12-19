@@ -39,12 +39,8 @@ pub use implementations::branch_keys::init;
 pub use implementations::branch_keys::workspace_actions;
 pub use implementations::checkout::checkout_detached;
 pub(crate) use implementations::done::DECLINED;
-pub(crate) use implementations::new_branch::common_prefixes;
-pub(crate) use implementations::new_branch::new_branch_error;
 pub(crate) use implementations::plugin_branches::checkout_for_plugin;
 pub(crate) use implementations::plugin_branches::new_branch_for_plugin;
-#[cfg(test)]
-pub(crate) use implementations::renaming::rename_error;
 pub(crate) use structs::done::Done;
 pub use structs::new_branch_dialog::NewBranchDialog;
 
@@ -54,9 +50,9 @@ use implementations::checkout::{
     checkout_ref, checkout_remote, run_checkout, untracked_in_the_way,
 };
 use implementations::deleting_and_restoring::{delete_ref, restore_ref};
-use implementations::done::{Waiter, in_the_way};
+use implementations::done::Waiter;
 use implementations::helpers::{
-    current_label, current_repo, listed, local_name, notify, notify_error, short, titled,
+    current_label, current_repo, local_name, notify, notify_error, titled,
 };
 use implementations::merge_and_rebase::{checkout_and_rebase, integrate, merge, rebase};
 use implementations::new_branch::{create_branch, new_branch};
