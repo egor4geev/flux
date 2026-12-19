@@ -1,4 +1,4 @@
-use crate::git::ui::branches::popup::SubItem;
+use crate::git::model::branches::popup::SubItem;
 
 pub(in crate::git::ui::branches::popup) struct Submenu {
     /// The row it belongs to.

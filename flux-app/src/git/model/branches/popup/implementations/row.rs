@@ -1,7 +1,7 @@
-use crate::git::ui::branches::popup::{BranchRow, NodeKey, Row, RowKind};
+use crate::git::model::branches::popup::{BranchRow, NodeKey, Row, RowKind};
 
 impl Row {
-    pub(in crate::git::ui::branches::popup) fn new(
+    pub(in crate::git::model::branches::popup) fn new(
         kind: RowKind,
         depth: usize,
         label: impl Into<String>,
@@ -16,7 +16,7 @@ impl Row {
         }
     }
 
-    pub(in crate::git::ui::branches::popup) fn node(&self) -> Option<NodeKey> {
+    pub(in crate::git) fn node(&self) -> Option<NodeKey> {
         match &self.kind {
             RowKind::Repo { repo, .. } => Some(NodeKey::Repo(*repo)),
             RowKind::Section { repo, section, .. } => Some(NodeKey::Section(*repo, *section)),
@@ -29,11 +29,11 @@ impl Row {
         }
     }
 
-    pub(in crate::git::ui::branches::popup) fn selectable(&self) -> bool {
+    pub(in crate::git) fn selectable(&self) -> bool {
         !matches!(self.kind, RowKind::Note(_))
     }
 
-    pub(in crate::git::ui::branches::popup) fn branch(&self) -> Option<&BranchRow> {
+    pub(in crate::git) fn branch(&self) -> Option<&BranchRow> {
         match &self.kind {
             RowKind::Branch(branch) => Some(branch),
             _ => None,

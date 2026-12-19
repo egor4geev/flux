@@ -10,11 +10,12 @@ pub(crate) mod actions;
 /// The events the store, the commit window and the Git window hand the workspace.
 pub(crate) mod api;
 /// State and decisions: the repositories' store, the log's graph, the logic of the log and its commit operations, of
-/// the commit pane, of the commit window's tree of changes, of the stashes' rows, of the branch flows and of the push
-/// dialog.
+/// the commit pane, of the commit window's tree of changes, of the stashes' rows, of the branch flows, of the branches
+/// popup's rows and of the push dialog.
 mod model {
     pub(crate) mod branches {
         pub(crate) mod dialogs;
+        pub(crate) mod popup;
     }
     pub(crate) mod commit {
         pub(crate) mod details;

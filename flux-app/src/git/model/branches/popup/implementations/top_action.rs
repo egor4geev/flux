@@ -2,11 +2,11 @@ use gpui::Action;
 
 use crate::base::icons::IconName;
 use crate::git;
-use crate::git::ui::branches::popup::TopAction;
+use crate::git::model::branches::popup::TopAction;
 use crate::i18n::tr;
 
 impl TopAction {
-    pub(in crate::git::ui::branches::popup) const ALL: [TopAction; 5] = [
+    pub(in crate::git::model::branches::popup) const ALL: [TopAction; 5] = [
         TopAction::UpdateProject,
         TopAction::Commit,
         TopAction::Push,
@@ -14,7 +14,7 @@ impl TopAction {
         TopAction::CheckoutRevision,
     ];
 
-    pub(in crate::git::ui::branches::popup) fn label(self) -> &'static str {
+    pub(in crate::git::model::branches::popup) fn label(self) -> &'static str {
         match self {
             TopAction::UpdateProject => tr("Update Project…"),
             TopAction::Commit => tr("Commit…"),
@@ -24,7 +24,7 @@ impl TopAction {
         }
     }
 
-    pub(in crate::git::ui::branches::popup) fn icon(self) -> IconName {
+    pub(in crate::git) fn icon(self) -> IconName {
         match self {
             TopAction::UpdateProject => IconName::Update,
             TopAction::Commit => IconName::Commit,
@@ -34,7 +34,7 @@ impl TopAction {
         }
     }
 
-    pub(in crate::git::ui::branches::popup) fn action(self) -> Box<dyn Action> {
+    pub(in crate::git) fn action(self) -> Box<dyn Action> {
         match self {
             TopAction::UpdateProject => Box::new(git::UpdateProject),
             TopAction::Commit => Box::new(git::Commit),

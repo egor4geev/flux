@@ -4,7 +4,7 @@ use flux_git::RefKind;
 use gpui::Action;
 
 use crate::git;
-use crate::git::ui::branches::popup::{BranchRow, SubItem};
+use crate::git::model::branches::popup::{BranchRow, SubItem};
 use crate::i18n::{tr, trf};
 
 // --- A branch's actions ---

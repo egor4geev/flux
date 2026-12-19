@@ -13,9 +13,12 @@ use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::git;
-use crate::git::ui::branches::popup::{BranchesPopup, WIDTH};
+use crate::git::ui::branches::popup::BranchesPopup;
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;
+
+/// The popover, its parts and its rows.
+pub(in crate::git::ui::branches::popup) const WIDTH: f32 = 440.;
 
 /// Where the popover goes under the branch chip.
 const CHIP_GAP: f32 = 4.;

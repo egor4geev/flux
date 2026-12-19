@@ -1,4 +1,4 @@
-use crate::git::ui::branches::popup::{BranchRow, Section, TopAction};
+use crate::git::model::branches::popup::{BranchRow, Section, TopAction};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RowKind {

@@ -6,7 +6,8 @@ use gpui::{Entity, FocusHandle, Subscription, Task, UniformListScrollHandle};
 use crate::base::input::TextInput;
 use crate::base::motion;
 use crate::git::GitStore;
-use crate::git::ui::branches::popup::{NodeKey, Row, RowId, Submenu, SubmenuPlacement};
+use crate::git::model::branches::popup::{NodeKey, Row, RowId};
+use crate::git::ui::branches::popup::{Submenu, SubmenuPlacement};
 
 pub struct BranchesPopup {
     pub(in crate::git::ui::branches::popup) git: Entity<GitStore>,

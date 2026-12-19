@@ -1,4 +1,4 @@
-use crate::git::ui::branches::popup::Section;
+use crate::git::model::branches::popup::Section;
 
 /// A node that opens and closes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

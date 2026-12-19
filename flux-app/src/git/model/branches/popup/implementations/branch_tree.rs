@@ -2,14 +2,14 @@
 
 use std::collections::HashSet;
 
-use crate::git::ui::branches::popup::{
+use crate::git::model::branches::popup::{
     BranchRow, Dir, NodeKey, RepoInput, Row, RowId, RowKind, Section, TopAction,
 };
 use crate::i18n::{tr, trf};
 
 // --- The tree ---
 
-pub(in crate::git::ui::branches::popup) fn row_id(row: &Row) -> Option<RowId> {
+pub(in crate::git) fn row_id(row: &Row) -> Option<RowId> {
     match &row.kind {
         RowKind::Action(action) => Some(RowId::Action(*action)),
         RowKind::CreateNamed(_) => Some(RowId::Create),
@@ -320,7 +320,7 @@ fn push_matches(rows: &mut Vec<Row>, input: &RepoInput, depth: usize, query: &st
 mod tests {
     use super::*;
     use crate::git;
-    use crate::git::ui::branches::popup::{SubItem, submenu_items};
+    use crate::git::model::branches::popup::{SubItem, submenu_items};
     use flux_git::{Ref, RefKind, Refs};
     use std::sync::Arc;
 

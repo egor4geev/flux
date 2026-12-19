@@ -1,9 +1,9 @@
 use flux_git::Ref;
 
-use crate::git::ui::branches::popup::{BranchRow, Section};
+use crate::git::model::branches::popup::{BranchRow, Section};
 
 impl BranchRow {
-    pub(in crate::git::ui::branches::popup) fn of(
+    pub(in crate::git::model::branches::popup) fn of(
         repo: usize,
         section: Section,
         reference: &Ref,

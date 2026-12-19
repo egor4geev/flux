@@ -17,16 +17,15 @@ use crate::base::input::{InputEvent, TextInput};
 use crate::base::motion;
 use crate::base::picker::highlighted_text;
 use crate::base::theme::{self, Theme, UiColors};
+use crate::git::model::branches::popup::{
+    BranchRow, NodeKey, RepoInput, Row, RowKind, build_rows, row_id, submenu_items,
+};
 use crate::git::ui::branches::popup::{
-    BranchRow, BranchesPopup, Collapse, Confirm, Dismiss, Expand, NodeKey, RepoInput, Row, RowKind,
-    SelectNext, SelectNextPage, SelectPrevious, SelectPreviousPage, Submenu, ToggleFavorite,
-    build_rows, row_id, submenu_items,
+    BranchesPopup, Collapse, Confirm, Dismiss, Expand, SelectNext, SelectNextPage, SelectPrevious,
+    SelectPreviousPage, Submenu, ToggleFavorite, WIDTH,
 };
 use crate::git::{self, GitStore};
 use crate::i18n::{tr, trf};
-
-/// The popover, its parts and its rows.
-pub(in crate::git::ui::branches::popup) const WIDTH: f32 = 440.;
 
 const HEADER_HEIGHT: f32 = 44.;
 

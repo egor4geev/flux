@@ -1,4 +1,4 @@
-use crate::git::ui::branches::popup::RowKind;
+use crate::git::model::branches::popup::RowKind;
 
 /// A visible row.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,6 +1,6 @@
 use flux_git::RefKind;
 
-use crate::git::ui::branches::popup::Section;
+use crate::git::model::branches::popup::Section;
 
 /// A branch or a tag in the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
