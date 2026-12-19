@@ -18,7 +18,7 @@ mod model {
     pub(crate) mod store;
 }
 /// Views: the chat, its transcript, composer, cards and search, the console, the history popup, a subagent's view,
-/// the turns' buttons, a proposed edit's diff, the country check's status.
+/// the turns' buttons, a proposed edit's diff, the session's status indicators and tooltip, the country check's status.
 mod ui {
     pub(crate) mod agent_view;
     pub(crate) mod cards;
@@ -29,6 +29,7 @@ mod ui {
     pub(crate) mod proposal_diff;
     pub(crate) mod region_status;
     pub(crate) mod search;
+    pub(crate) mod status;
     pub(crate) mod transcript;
     pub(crate) mod turns;
 }
@@ -43,8 +44,14 @@ mod services {
     pub(crate) mod tools;
 }
 
+pub(crate) use model::session;
 pub(crate) use model::store::*;
-pub(crate) use model::{session, status};
+
+/// The session's status at its old path `agents::status`: its model, indicators and tooltip.
+pub(crate) mod status {
+    pub(crate) use super::model::status::{GlanceState, Tone, activity, glance, phrase_for};
+    pub(crate) use super::ui::status::{dot, glyph, tooltip};
+}
 
 /// The history at its old path `agents::history`: its model, its files and its popup.
 pub(crate) mod history {

@@ -117,7 +117,6 @@ file	1969	flux-app/src/agents/model/session/implementations/claude_session.rs
 fn	195	flux-app/src/agents/model/session/implementations/claude_session.rs	ClaudeSession::handle
 fn	102	flux-app/src/agents/model/session/implementations/permissions.rs	check_worktree_shell_command
 fn	277	flux-app/src/agents/model/session/implementations/permissions.rs	tests::flow_permission_decision_enforces_read_only_and_taint_isolation
-fn	118	flux-app/src/agents/model/status/implementations/status_tooltip.rs	<StatusTooltip as Render>::render
 file	1505	flux-app/src/agents/model/store/implementations/claude_store.rs
 fn	130	flux-app/src/agents/model/store/implementations/claude_store.rs	ClaudeStore::on_session_event
 file	1239	flux-app/src/agents/services/hub/implementations/claude_hub.rs
@@ -152,6 +151,7 @@ fn	183	flux-app/src/agents/ui/console/implementations/claude_console.rs	ClaudeCo
 fn	317	flux-app/src/agents/ui/console/implementations/claude_console.rs	ClaudeConsole::render_session
 fn	245	flux-app/src/agents/ui/region_status/implementations/region_popover.rs	<RegionPopover as Render>::render
 fn	123	flux-app/src/agents/ui/search/implementations/search_bar.rs	render_bar
+fn	118	flux-app/src/agents/ui/status/implementations/status_tooltip.rs	<StatusTooltip as Render>::render
 fn	120	flux-app/src/agents/ui/transcript/implementations/message_list.rs	render
 file	3238	flux-app/src/agents/ui/transcript/implementations/renderer.rs
 fn	161	flux-app/src/agents/ui/transcript/implementations/renderer.rs	Renderer<'_>::agent_card

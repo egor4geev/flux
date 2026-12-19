@@ -1,7 +1,8 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, FontWeight, Render, Window, div, px};
 
-use crate::agents::model::status::{Line, StatusTooltip, glance, lines};
+use crate::agents::model::status::{Line, glance, lines};
+use crate::agents::ui::status::StatusTooltip;
 use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::icons::{IconName, icon};
 use crate::base::motion::Appear;

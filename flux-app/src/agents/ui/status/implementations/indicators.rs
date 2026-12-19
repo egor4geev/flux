@@ -6,8 +6,9 @@ use gpui::{
     div, px,
 };
 
-use crate::agents::model::status::{Glance, GlanceState, StatusTooltip, compact_elapsed};
+use crate::agents::model::status::{Glance, GlanceState, compact_elapsed};
 use crate::agents::session::ClaudeSession;
+use crate::agents::ui::status::StatusTooltip;
 use crate::base::icons::{IconName, icon};
 use crate::base::motion::TransitionExt;
 use crate::base::theme::{self, UiColors};

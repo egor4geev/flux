@@ -117,7 +117,7 @@ pub(in crate::agents::model::status) fn clip(text: &str, max: usize) -> String {
 }
 
 /// "12 s", "3 min", "2 h": a badge's clock.
-pub fn compact_elapsed(elapsed: Duration) -> String {
+pub(in crate::agents) fn compact_elapsed(elapsed: Duration) -> String {
     let seconds = elapsed.as_secs();
     match seconds {
         0..60 => trf("{0} s", &[&seconds]),

@@ -1,6 +1,6 @@
 /// A line of the tooltip.
 #[derive(Debug, Clone, PartialEq)]
-pub(in crate::agents::model::status) enum Line {
+pub(in crate::agents) enum Line {
     Command {
         label: String,
         time: Option<String>,

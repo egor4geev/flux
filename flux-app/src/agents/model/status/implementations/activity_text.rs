@@ -164,10 +164,7 @@ pub(in crate::agents::model::status) fn host(url: &str) -> String {
         .to_string()
 }
 
-pub(in crate::agents::model::status) fn lines(
-    glance: &Glance,
-    finished: Option<Instant>,
-) -> Vec<Line> {
+pub(in crate::agents) fn lines(glance: &Glance, finished: Option<Instant>) -> Vec<Line> {
     let time = glance.since.map(|since| compact_elapsed(since.elapsed()));
     let mut lines = Vec::new();
     match glance.state {
