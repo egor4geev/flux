@@ -1,7 +1,7 @@
 //! A commit's date as the details show it.
 
 /// "2026-10-09 14:32" in the local time zone.
-pub(crate) fn format_time(seconds: i64) -> String {
+pub(in crate::git) fn format_time(seconds: i64) -> String {
     let local = seconds + crate::git::log::local_offset(seconds);
     let days = local.div_euclid(86_400);
     let secs = local.rem_euclid(86_400);

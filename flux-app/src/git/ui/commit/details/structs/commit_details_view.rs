@@ -5,7 +5,7 @@ use gpui::{Entity, FocusHandle, ScrollHandle};
 
 use crate::base::motion::Disclosure;
 use crate::git::GitStore;
-use crate::git::ui::commit::details::{Loaded, Row};
+use crate::git::model::commit::details::{Loaded, Row};
 
 pub struct CommitDetailsView {
     pub(in crate::git::ui::commit::details) git: Entity<GitStore>,

@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -15,13 +14,15 @@ use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::icons::{self, IconName, file_icon, folder_icon, icon};
 use crate::base::motion::{self, Appear, Disclosure};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::editor::diff_view::DiffSide;
 use crate::git::log::selected_bg;
 use crate::git::log_actions::OpenCommitFile;
+use crate::git::model::commit::details::{
+    ChangedFile, Details, Loaded, Row, children_rows, content_key, diff_sides, format_time,
+    row_depth, tree_rows,
+};
 use crate::git::ui::commit::details::{
-    ChangedFile, Collapse, CollapseAll, CommitDetailsView, Details, EMPTY_TREE, Expand, ExpandAll,
-    JumpToSource, Loaded, Row, SelectNext, SelectPrevious, ShowDiff, ToggleTree, children_rows,
-    format_time, row_depth, tree_rows,
+    Collapse, CollapseAll, CommitDetailsView, Expand, ExpandAll, JumpToSource, SelectNext,
+    SelectPrevious, ShowDiff, ToggleTree,
 };
 use crate::git::{self, GitStore};
 use crate::i18n::{tr, trf, trn};
@@ -328,34 +329,6 @@ impl CommitDetailsView {
             _ => {}
         }
     }
-}
-
-/// The sides of a file's diff: the file before (its old path after a rename) and after.
-fn diff_sides(file: &ChangedFile) -> (DiffSide, DiffSide) {
-    let short = |rev: &str| -> String {
-        if rev == EMPTY_TREE {
-            tr("Empty").to_string()
-        } else {
-            rev.chars().take(8).collect()
-        }
-    };
-    let left_path = file
-        .change
-        .orig_path
-        .clone()
-        .unwrap_or_else(|| file.change.path.clone());
-    (
-        DiffSide::Revision {
-            rev: file.from.clone(),
-            path: left_path,
-            label: short(&file.from),
-        },
-        DiffSide::Revision {
-            rev: file.to.clone(),
-            path: file.change.path.clone(),
-            label: short(&file.to),
-        },
-    )
 }
 
 impl Focusable for CommitDetailsView {
@@ -764,26 +737,5 @@ impl Render for CommitDetailsView {
                     .overflow_y_scroll()
                     .child(info),
             ))
-    }
-}
-
-/// What names the commits shown, for their fade in: one per repository, commits and file.
-fn content_key(shown: Option<&(usize, Vec<String>, Option<String>)>) -> u64 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    shown.hash(&mut hasher);
-    hasher.finish()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_selection_fades_in_under_its_own_name() {
-        let one = (0, vec!["c1".to_string()], None);
-        let two = (0, vec!["c1".to_string(), "c2".to_string()], None);
-        assert_eq!(content_key(Some(&one)), content_key(Some(&one.clone())));
-        assert_ne!(content_key(Some(&one)), content_key(Some(&two)));
-        assert_ne!(content_key(Some(&one)), content_key(None));
     }
 }

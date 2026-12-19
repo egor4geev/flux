@@ -3,19 +3,16 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
-use crate::git::ui::commit::details::{Node, Row};
+use crate::git::model::commit::details::{Node, Row};
 
-pub(in crate::git::ui::commit::details) fn row_depth(row: &Row) -> usize {
+pub(in crate::git) fn row_depth(row: &Row) -> usize {
     match row {
         Row::Dir { depth, .. } | Row::File { depth, .. } => *depth,
     }
 }
 
 /// The rows of a tree of paths (sorted): directories first, chains of single directories joined.
-pub(in crate::git::ui::commit::details) fn tree_rows(
-    paths: &[&str],
-    collapsed: &HashSet<String>,
-) -> Vec<Row> {
+pub(in crate::git) fn tree_rows(paths: &[&str], collapsed: &HashSet<String>) -> Vec<Row> {
     let mut root = Node::default();
     for (index, path) in paths.iter().enumerate() {
         let mut node = &mut root;
@@ -77,10 +74,7 @@ fn file_name(path: &str) -> &str {
 
 /// Where the rows under directory `dir` are (for `motion::Disclosure`): `None` when it is closed
 /// or gone.
-pub(in crate::git::ui::commit::details) fn children_rows(
-    rows: &[Row],
-    dir: &str,
-) -> Option<Range<usize>> {
+pub(in crate::git) fn children_rows(rows: &[Row], dir: &str) -> Option<Range<usize>> {
     let index = rows
         .iter()
         .position(|row| matches!(row, Row::Dir { path, .. } if path == dir))?;
