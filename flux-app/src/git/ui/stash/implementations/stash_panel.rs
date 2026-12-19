@@ -18,15 +18,17 @@ use crate::base::icons::{IconName, file_icon, icon};
 use crate::base::motion::{self, Appear, Disclosure, unfold_style};
 use crate::base::notifications::Notification;
 use crate::base::theme::{self, Theme};
-use crate::git::actions::UnstashToBranch;
 use crate::git::commit_panel::{row_id, selection};
-use crate::git::ui::stash::{
-    Apply, Cancel, Clear, Collapse, Drop, Expand, Menu, Open, Pop, Refresh, RepoStashes,
-    SelectFirst, SelectLast, SelectNext, SelectPrevious, ShowContextMenu, StashFiles, StashKey,
-    StashPanel, StashPanelEvent, StashRow, StashRowKind, UnstashAsBranch, age, build_rows, chevron,
-    confirm_drop, diff_sides, now_seconds, rows_under, stash_place, stash_title, unstash,
+use crate::git::model::stash::{
+    RepoStashes, StashFiles, StashKey, StashRow, StashRowKind, age, build_rows, diff_sides,
+    now_seconds, rows_under, stash_place, stash_title,
 };
-use crate::git::{self, GitStore};
+use crate::git::ui::stash::{
+    Apply, CHEVRON_WIDTH, Cancel, Clear, Collapse, Drop, Expand, Menu, Open, Pop, Refresh,
+    SelectFirst, SelectLast, SelectNext, SelectPrevious, ShowContextMenu, StashPanel,
+    StashPanelEvent, UnstashAsBranch, chevron, confirm_drop, unstash,
+};
+use crate::git::{self, GitStore, actions::UnstashToBranch};
 use crate::i18n::{tr, trf, trn};
 
 const ROW_HEIGHT: f32 = 26.;
@@ -37,8 +39,6 @@ const ROW_INSET: f32 = 6.;
 const ROW_PADDING: f32 = 6.;
 
 const INDENT: f32 = 14.;
-
-pub(in crate::git::ui::stash) const CHEVRON_WIDTH: f32 = 16.;
 
 const ROW_GROUP: &str = "stash-row";
 

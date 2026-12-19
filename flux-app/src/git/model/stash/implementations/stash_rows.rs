@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use crate::git::ui::stash::{RepoStashes, StashFiles, StashKey, StashRow, StashRowKind};
+use crate::git::model::stash::{RepoStashes, StashFiles, StashKey, StashRow, StashRowKind};
 use crate::i18n::tr;
 
 // --- Rows ---
@@ -13,10 +13,7 @@ use crate::i18n::tr;
 /// after it; `None` when it is closed or gone.
 ///
 /// [`Disclosure::rows_changed`]: crate::base::motion::Disclosure::rows_changed
-pub(in crate::git::ui::stash) fn rows_under(
-    rows: &[StashRow],
-    key: &StashKey,
-) -> Option<Range<usize>> {
+pub(in crate::git) fn rows_under(rows: &[StashRow], key: &StashKey) -> Option<Range<usize>> {
     let index = rows.iter().position(|row| row.key == *key)?;
     let node = &rows[index];
     if !node.expanded {
@@ -123,7 +120,7 @@ fn compare_paths(a: &str, b: &str) -> Ordering {
 mod tests {
     use super::*;
     use crate::editor::diff_view::DiffSide;
-    use crate::git::ui::stash::{diff_sides, stash_name, stash_title};
+    use crate::git::model::stash::{diff_sides, stash_name, stash_title};
     use flux_git::{FileChange, FileStatus, Stash};
 
     fn stash(index: usize, oid: &str, message: &str, branch: Option<&str>) -> Stash {

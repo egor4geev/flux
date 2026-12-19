@@ -7,7 +7,8 @@ use gpui::{Entity, FocusHandle, Subscription, UniformListScrollHandle};
 
 use crate::base::motion::Disclosure;
 use crate::git::GitStore;
-use crate::git::ui::stash::{Menu, StashFiles, StashKey, StashRow};
+use crate::git::model::stash::{StashFiles, StashKey, StashRow};
+use crate::git::ui::stash::Menu;
 
 /// The Stash tab of the commit window.
 pub struct StashPanel {

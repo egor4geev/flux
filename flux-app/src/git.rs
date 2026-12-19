@@ -10,7 +10,8 @@ pub(crate) mod actions;
 /// The events the store, the commit window and the Git window hand the workspace.
 pub(crate) mod api;
 /// State and decisions: the repositories' store, the log's graph, the logic of the log and its commit operations, of
-/// the commit pane, of the commit window's tree of changes, of the branch flows and of the push dialog.
+/// the commit pane, of the commit window's tree of changes, of the stashes' rows, of the branch flows and of the push
+/// dialog.
 mod model {
     pub(crate) mod branches {
         pub(crate) mod dialogs;
@@ -25,6 +26,7 @@ mod model {
         pub(crate) mod view;
     }
     pub(crate) mod push;
+    pub(crate) mod stash;
     pub(crate) mod store;
 }
 /// Views and dialogs: commit, log, branches, stash, push, rebase, compare, conflicts, sync, the Git window, the
@@ -54,7 +56,8 @@ mod ui {
 }
 /// Outside the window: the bodies of the store's background jobs, the branch read from `.git/HEAD`, the
 /// favorites file, the log's reading, the commit operations' jobs, the commit pane's reading, the commit window's
-/// files put back and its agent's message, what a push would send, restoring a deleted remote branch.
+/// files put back and its agent's message, the conflicted files after an unstash, what a push would send, restoring a
+/// deleted remote branch.
 mod services {
     pub(crate) mod branches {
         pub(crate) mod dialogs;
@@ -69,6 +72,7 @@ mod services {
     }
     pub(crate) mod push;
     pub(crate) mod repo_jobs;
+    pub(crate) mod stash;
 }
 
 pub(crate) use model::graph;

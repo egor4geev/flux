@@ -17,7 +17,7 @@ pub(crate) fn stash_label(stash: &Stash) -> String {
 }
 
 /// "stash@{1} · on main".
-pub(in crate::git::ui::stash) fn stash_place(stash: &Stash) -> String {
+pub(in crate::git) fn stash_place(stash: &Stash) -> String {
     match &stash.branch {
         Some(branch) => format!("{} · {}", stash_name(stash), trf("on {0}", &[branch])),
         None => stash_name(stash),

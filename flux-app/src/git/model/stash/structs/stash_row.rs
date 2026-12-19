@@ -1,4 +1,4 @@
-use crate::git::ui::stash::{StashKey, StashRowKind};
+use crate::git::model::stash::{StashKey, StashRowKind};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StashRow {

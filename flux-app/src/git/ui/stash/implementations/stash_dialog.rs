@@ -11,7 +11,8 @@ use crate::base::input::{InputEvent, TextInput};
 use crate::base::notifications::Notification;
 use crate::base::theme::{self, Theme};
 use crate::git::GitStore;
-use crate::git::ui::stash::{Confirm, DialogRepo, Dismiss, NextRepo, PreviousRepo, StashDialog};
+use crate::git::model::stash::DialogRepo;
+use crate::git::ui::stash::{Confirm, Dismiss, NextRepo, PreviousRepo, StashDialog};
 use crate::i18n::{tr, trf, trn};
 
 /// How many files a "Stash Selected Files" dialog names before "and N more".

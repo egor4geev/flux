@@ -2,7 +2,7 @@ use gpui::{Entity, Subscription};
 
 use crate::base::input::TextInput;
 use crate::git::GitStore;
-use crate::git::ui::stash::DialogRepo;
+use crate::git::model::stash::DialogRepo;
 
 /// The Stash Changes dialog, as in JetBrains IDEs: the repository (with several), the message,
 /// "Include untracked files" and "Keep index"; or only the files selected in the commit window.

@@ -7,7 +7,8 @@ use crate::base::dialog::Dialog;
 use crate::base::input_dialog::InputDialog;
 use crate::base::notifications::Notification;
 use crate::git::actions::UnstashToBranch;
-use crate::git::ui::stash::{stash_label, stash_name, stash_title};
+use crate::git::model::stash::{stash_label, stash_name, stash_title};
+use crate::git::services::stash::conflicted_names;
 use crate::git::{self, GitStore};
 use crate::i18n::{tr, trf, trn};
 use crate::workspace::Workspace;
@@ -102,14 +103,7 @@ async fn conflicted_count(
     cx: &mut AsyncWindowContext,
 ) -> Option<usize> {
     let task = git
-        .update(cx, |git, cx| {
-            git.read(repo, cx, |repo| {
-                repo.git()
-                    .read_only()
-                    .args(["diff", "--name-only", "-z", "--diff-filter=U"])
-                    .output_string()
-            })
-        })
+        .update(cx, |git, cx| git.read(repo, cx, conflicted_names))
         .ok()?;
     let output = task.await.ok()?;
     let count = output.split('\0').filter(|path| !path.is_empty()).count();
