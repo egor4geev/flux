@@ -6,7 +6,8 @@ use std::time::Duration;
 use futures::channel::mpsc;
 use gpui::{AnyWindowHandle, Bounds, Pixels, SharedString, Task};
 
-use crate::plugins::ui::conversation::media::{Playing, Sightings, Video, Voice, WaitingViewer};
+use crate::plugins::model::conversation::media::{Playing, Sightings, Video, Voice};
+use crate::plugins::ui::conversation::media::WaitingViewer;
 
 /// The players of one conversation's media.
 pub(in crate::plugins::ui::conversation) struct Media {

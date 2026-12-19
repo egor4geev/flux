@@ -6,7 +6,7 @@ use gpui::{AnyElement, Div, Hsla, ObjectFit, PathBuilder, Pixels, canvas, div, i
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, UiColors};
 use crate::i18n::tr;
-use crate::plugins::ui::conversation::media::Shown;
+use crate::plugins::model::conversation::media::Shown;
 
 /// ▶ for a button `side` across: the triangle nudged right, where its weight looks centered.
 pub(in crate::plugins::ui::conversation::media) fn play_glyph(

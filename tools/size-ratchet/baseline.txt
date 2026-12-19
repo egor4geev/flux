@@ -336,10 +336,9 @@ fn	132	flux-app/src/plugins/services/agent_sessions.rs	new_session
 fn	135	flux-app/src/plugins/services/calls.rs	window_call
 fn	154	flux-app/src/plugins/ui/catalog/implementations/plugin_catalog.rs	PluginCatalog::render_details
 fn	118	flux-app/src/plugins/ui/catalog/implementations/plugin_catalog.rs	PluginCatalog::render_row
-file	1039	flux-app/src/plugins/ui/conversation/media/implementations/conversation.rs
+file	1001	flux-app/src/plugins/ui/conversation/media/implementations/conversation.rs
 fn	190	flux-app/src/plugins/ui/conversation/media/implementations/conversation.rs	Conversation::render_playing_bar
-fn	114	flux-app/src/plugins/ui/conversation/media/implementations/media_state.rs	Media::begin_frame
-fn	206	flux-app/src/plugins/ui/conversation/media/implementations/media_state.rs	Media::render_video
+fn	197	flux-app/src/plugins/ui/conversation/media/implementations/media_state.rs	Media::render_video
 fn	183	flux-app/src/plugins/ui/conversation/media/implementations/media_state.rs	Media::render_voice
 fn	104	flux-app/src/plugins/ui/conversation/pinned/implementations/conversation.rs	Conversation::render_pinned_bar
 fn	133	flux-app/src/plugins/ui/conversation/poll/implementations/conversation.rs	Conversation::render_poll

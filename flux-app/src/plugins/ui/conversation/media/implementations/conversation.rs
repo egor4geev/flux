@@ -7,8 +7,8 @@ use flux_plugin::api::events::UiEvent;
 use flux_plugin::api::ui::{MessagePart, VideoKind};
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Bounds, ClickEvent, Context, MouseButton, MouseDownEvent, MouseMoveEvent,
-    SharedString, Window, canvas, div, fill, point, px, relative, size,
+    AnyElement, Bounds, ClickEvent, Context, MouseButton, MouseDownEvent, MouseMoveEvent, Window,
+    canvas, div, fill, point, px, relative, size,
 };
 
 use crate::base::icons::{IconName, icon};
@@ -18,9 +18,11 @@ use crate::media::image_memory::Tally;
 use crate::media::image_popup::{MediaItem, VideoItem};
 use crate::media::image_view::ImageSource;
 use crate::media::now_playing;
+use crate::plugins::model::conversation::media::{
+    VOLUME_KNOB, Video, Voice, clock, knob_at, next_speed, short_error, sound_parts, step_in, who,
+};
 use crate::plugins::ui::conversation::media::{
-    NowPlaying, Video, Voice, WaitingViewer, clock, knob_at, next_speed, pause_glyph, play_glyph,
-    short_error, speed_pill, step_in,
+    NowPlaying, WaitingViewer, pause_glyph, play_glyph, speed_pill,
 };
 use crate::plugins::ui::conversation::view::Conversation;
 
@@ -33,8 +35,6 @@ const BAR_LINE: f32 = 2.;
 
 /// The volume's slider under its icon.
 const VOLUME_WIDTH: f32 = 120.;
-
-pub(in crate::plugins::ui::conversation::media) const VOLUME_KNOB: f32 = 12.;
 
 impl Conversation {
     /// Its media's decoded frames (the memory report).
@@ -117,7 +117,7 @@ impl Conversation {
         if let Some(at) = at {
             player.seek(player.duration().mul_f32(at.clamp(0., 1.)));
         }
-        let who = self.who(message);
+        let who = who(self.title.as_ref(), &self.messages, message);
         self.media.voice = Some(Voice {
             message: message.to_string(),
             part,
@@ -129,25 +129,6 @@ impl Conversation {
             self.play_voice(cx);
         }
         self.media_changed(cx);
-    }
-
-    /// The author of what plays, as the bar and the status line name it: in a one-to-one chat
-    /// (no author on the message) the chat's name.
-    fn who(&self, message: &str) -> SharedString {
-        let unnamed = || {
-            self.title
-                .clone()
-                .unwrap_or_else(|| tr("Voice message").into())
-        };
-        match self.messages.get(message) {
-            Some(found) if found.outgoing => tr("You").into(),
-            Some(found) => found
-                .author
-                .as_ref()
-                .map(|author| SharedString::from(author.name.clone()))
-                .unwrap_or_else(unnamed),
-            None => unnamed(),
-        }
     }
 
     /// The current voice message plays; its first play since it was put goes to the plugin.
@@ -239,31 +220,12 @@ impl Conversation {
         self.media_changed(cx);
     }
 
-    /// The voice and round messages of the feed, top to bottom: what ⏮ ⏭ and the end of one go
-    /// through.
-    fn sound_parts(&self) -> Vec<(String, usize)> {
-        let mut parts = Vec::new();
-        for id in &self.order {
-            for (index, part) in self.messages[id].parts.iter().enumerate() {
-                let sound = match part {
-                    MessagePart::Voice(_) => true,
-                    MessagePart::Video(spec) => spec.kind == VideoKind::Round,
-                    _ => false,
-                };
-                if sound {
-                    parts.push((id.clone(), index));
-                }
-            }
-        }
-        parts
-    }
-
     /// ⏮ / ⏭ of the bar: the voice or round message before or after the one that plays.
     fn skip_sound(&mut self, forward: bool, cx: &mut Context<Self>) {
         let Some(now) = self.now_playing() else {
             return;
         };
-        let parts = self.sound_parts();
+        let parts = sound_parts(&self.order, &self.messages);
         if let Some((message, part)) = step_in(&parts, (&now.message, now.part), forward) {
             let (message, part) = (message.clone(), *part);
             self.play_sound_at(&message, part, cx);
@@ -272,7 +234,7 @@ impl Conversation {
 
     /// At the end of `message`'s `part`: the voice or round message below it plays.
     fn play_next(&mut self, message: &str, part: usize, cx: &mut Context<Self>) {
-        let parts = self.sound_parts();
+        let parts = sound_parts(&self.order, &self.messages);
         if let Some((next, index)) = step_in(&parts, (message, part), true) {
             let (next, index) = (next.clone(), *index);
             self.play_sound_at(&next, index, cx);
@@ -698,7 +660,7 @@ impl Conversation {
             return Some(NowPlaying {
                 message: message.clone(),
                 part: *part,
-                who: self.who(message),
+                who: who(self.title.as_ref(), &self.messages, message),
                 round: true,
                 position: video.map_or(Duration::ZERO, |video| video.player.position()),
                 duration: video
@@ -755,7 +717,7 @@ impl Conversation {
             (now.position.as_secs_f32() / now.duration.as_secs_f32().max(0.001)).clamp(0., 1.);
         let speed = now_playing::speed(cx);
         let volume = now_playing::volume(cx);
-        let parts = self.sound_parts();
+        let parts = sound_parts(&self.order, &self.messages);
         let at = (now.message.as_str(), now.part);
         let (before, after) = (
             step_in(&parts, at, false).is_some(),

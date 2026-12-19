@@ -4,14 +4,10 @@ use flux_media::video::Frame;
 use gpui::{App, RenderImage};
 
 use crate::media::image_memory::Tally;
-use crate::plugins::ui::conversation::media::{Shown, Video};
+use crate::plugins::model::conversation::media::{Shown, Video};
 
 impl Video {
-    pub(in crate::plugins::ui::conversation::media) fn set_frame(
-        &mut self,
-        frame: Frame,
-        cx: &mut App,
-    ) {
+    pub(in crate::plugins) fn set_frame(&mut self, frame: Frame, cx: &mut App) {
         let shown = match frame {
             Frame::Pixels {
                 width,
@@ -31,7 +27,7 @@ impl Video {
         }
     }
 
-    pub(in crate::plugins::ui::conversation::media) fn count_images(&self, tally: &mut Tally) {
+    pub(in crate::plugins) fn count_images(&self, tally: &mut Tally) {
         match &self.frame {
             Some(Shown::Image(image)) => tally.image(image),
             Some(Shown::Surface(frame)) => tally.frame(frame.bytes()),
@@ -40,7 +36,7 @@ impl Video {
     }
 
     /// Its picture leaves the atlases.
-    pub(in crate::plugins::ui::conversation::media) fn release(self, cx: &mut App) {
+    pub(in crate::plugins) fn release(self, cx: &mut App) {
         if let Some(Shown::Image(image)) = self.frame {
             cx.drop_image(image, None);
         }

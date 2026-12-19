@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use flux_media::Playback;
-use flux_media::video::{VideoOptions, VideoPlayer};
+use flux_media::video::VideoOptions;
 use flux_plugin::api::ui::{ImageShape, ImageSpec, VideoKind, VideoSpec, VoiceSpec};
 use futures::StreamExt;
 use futures::channel::mpsc;
@@ -20,24 +20,14 @@ use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::tr;
 use crate::media::image_memory::Tally;
 use crate::media::now_playing;
-use crate::plugins::ui::conversation::media::{
-    MIN_TICK, Media, Playing, Video, Voice, Want, clock, draw_frame, fraction_at, pause_glyph,
-    play_glyph, resample, ring,
+use crate::plugins::model::conversation::media::{
+    CROWD, MIN_TICK, Playing, Video, Voice, Want, clock, fraction_at, resample, select_players,
+    video_size,
 };
+use crate::plugins::services::conversation::media::start_video;
+use crate::plugins::ui::conversation::media::{Media, draw_frame, pause_glyph, play_glyph, ring};
 use crate::plugins::ui::conversation::view::{Conversation, render_picture, window_active};
-
-/// A round video message's side in the feed…
-pub(in crate::plugins::ui::conversation) const ROUND_SIDE: f32 = 240.;
-
-/// …and while it plays with sound.
-const ROUND_LOUD_SIDE: f32 = 320.;
-
-/// Videos without sound playing at once in a conversation (GIFs, round messages): the others
-/// show their poster.
-pub(in crate::plugins::ui::conversation::media) const MAX_VIDEOS: usize = 4;
-
-/// Animations playing at once in a conversation: the others stay on their first frame.
-pub(in crate::plugins::ui::conversation::media) const MAX_ANIMATIONS: usize = 6;
+use crate::plugins::ui::conversation::view::{PHOTO_HEIGHT, PHOTO_WIDTH};
 
 /// A voice message's ▶ / ⏸.
 const VOICE_BUTTON: f32 = 36.;
@@ -53,9 +43,6 @@ const WAVE_GAP: f32 = 2.;
 const VOICE_TICK: Duration = Duration::from_millis(250);
 
 const VOICE_TICK_UNSEEN: Duration = Duration::from_secs(1);
-
-/// From this many animations playing at once, each shows every other frame.
-pub(in crate::plugins::ui::conversation::media) const CROWD: usize = 3;
 
 impl Media {
     pub(in crate::plugins::ui::conversation) fn new(plugin: SharedString) -> Self {
@@ -167,7 +154,7 @@ impl Media {
             .loud
             .as_ref()
             .map(|(message, part)| format!("{message}/{part}"));
-        let mut wanted: Vec<(u64, String, Want)> = wants
+        let wanted: Vec<(u64, String, Want)> = wants
             .into_iter()
             .map(|(key, (order, want))| {
                 let want = match want {
@@ -182,26 +169,7 @@ impl Media {
             .filter(|(key, (_, want))| self.plays(key, want, last))
             .map(|(key, (order, want))| (order, key, want))
             .collect();
-        // The field's panel is over the feed: its items play first.
-        wanted.sort_by_key(|(order, key, _)| (!key.starts_with("panel/"), *order));
-        let (mut videos, mut animations) = (0, 0);
-        let mut keep: HashMap<String, Want> = HashMap::new();
-        for (_, key, want) in wanted {
-            let room = match &want {
-                Want::Video { loud: true, .. } => true,
-                Want::Video { .. } => {
-                    videos += 1;
-                    videos <= MAX_VIDEOS
-                }
-                Want::Animation { .. } => {
-                    animations += 1;
-                    animations <= MAX_ANIMATIONS
-                }
-            };
-            if room {
-                keep.insert(key, want);
-            }
-        }
+        let keep = select_players(wanted);
         // What isn't wanted any more goes (a video's decoder with it) — not the round message
         // with sound: it plays on out of sight (the bar's ⏭ may start one far up the feed).
         let gone: Vec<String> = self
@@ -296,14 +264,7 @@ impl Media {
             looped: !loud,
         };
         let (speed, volume) = (now_playing::speed(cx), now_playing::gain(cx));
-        let opened = VideoPlayer::open(path, options).and_then(|player| {
-            if loud {
-                player.set_speed(speed);
-                player.set_volume(volume);
-            }
-            player.play()?;
-            Ok(player)
-        });
+        let opened = start_video(path, options, loud, speed, volume);
         match opened {
             Ok(player) => {
                 let changes = self.listen(cx);
@@ -634,16 +595,7 @@ impl Media {
         let key = format!("{message}/{part}");
         let round = spec.kind == VideoKind::Round;
         let loud = self.is_loud(message, part);
-        let size = match spec.kind {
-            VideoKind::Round if loud => (ROUND_LOUD_SIDE, ROUND_LOUD_SIDE),
-            VideoKind::Round => (ROUND_SIDE, ROUND_SIDE),
-            VideoKind::Video | VideoKind::Gif => crate::plugins::ui::conversation::view::fit(
-                spec.poster.width,
-                spec.poster.height,
-                width.min(crate::plugins::ui::conversation::view::PHOTO_WIDTH),
-                crate::plugins::ui::conversation::view::PHOTO_HEIGHT,
-            ),
-        };
+        let size = video_size(spec, loud, width, PHOTO_WIDTH, PHOTO_HEIGHT);
         let path = self.allowed(spec.path.as_deref(), cx);
         let downloading = path.is_none() && spec.poster.progress.is_some();
         let plays_by_itself =
@@ -978,5 +930,71 @@ impl Media {
         for (_, playing) in &self.orphans {
             playing.count_images(tally);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugins::services::conversation::media::tests::animation_file;
+    #[test]
+    fn animations_out_of_sight_freeze_on_their_frames() {
+        let path = animation_file("frozen", 3);
+        let mut media = Media::new("flux.fluxgram".into());
+        media
+            .animations
+            .insert("m1/0".into(), Playing::first(&path, true).unwrap());
+        assert_eq!(media.animations_step(), Some(Duration::from_millis(40)));
+        media.in_sight = false;
+        assert_eq!(media.animations_step(), None, "no ticks");
+        assert!(media.animations["m1/0"].image.is_some(), "the frame stays");
+        // What is on screen keeps its player out of sight: an animation, not a video.
+        media.sightings.frame.set(1);
+        media.sightings.record("m1/0", true);
+        let animation = Want::Animation {
+            path: path.clone(),
+            looped: true,
+        };
+        let video = Want::Video {
+            path: path.clone(),
+            loud: false,
+        };
+        assert!(media.plays("m1/0", &animation, 1));
+        assert!(!media.plays("m1/0", &video, 1));
+        assert!(!media.plays("m2/0", &animation, 1), "not on screen");
+        std::fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_removed_messages_animations_wait_for_its_successor() {
+        let path = animation_file("orphans", 2);
+        let mut media = Media::new("flux.fluxgram".into());
+        for key in ["m1/0", "m1/2", "m10/0"] {
+            let playing = Playing::first(&path, false).unwrap();
+            media.animations.insert(key.into(), playing);
+        }
+        media.message_removed("m1");
+        assert_eq!(media.orphans.len(), 2);
+        assert_eq!(media.animations.keys().collect::<Vec<_>>(), vec!["m10/0"]);
+        std::fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn the_frames_playing_count_with_the_ones_read_ahead() {
+        let path = animation_file("count", 3);
+        let mut media = Media::new("flux.fluxgram".into());
+        let playing = Playing::first(&path, true).unwrap();
+        *playing.next.lock().unwrap() = Some(Ok((1, vec![0; 32])));
+        media.animations.insert("m1/0".into(), playing);
+        let orphan = Playing::first(&path, false).unwrap();
+        media.orphans.push((1, orphan));
+        let mut tally = Tally::default();
+        media.count_images(&mut tally);
+        let facts = tally
+            .facts(crate::media::image_memory::ImageCache::PluginMedia)
+            .unwrap();
+        // Two first frames of 4×2 pixels and one frame read ahead.
+        assert_eq!((facts.images, facts.bytes), (2, 32 + 32 + 32));
+        std::fs::remove_dir_all(path.parent().unwrap()).ok();
     }
 }

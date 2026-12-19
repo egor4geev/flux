@@ -9,10 +9,11 @@
 pub(crate) mod actions;
 /// The events of the plugins, their status, tool window keys, palette entries, menu targets, Claude's tools.
 pub(crate) mod api;
-/// State and decisions: the store, Claude's tools, the context menus, the emoji, a message's markup and feed layout, plugin view state and layout.
+/// State and decisions: the store, Claude's tools, the context menus, the emoji, a message's markup and feed layout, conversation media playback, plugin view state and layout.
 mod model {
     pub(crate) mod conversation {
         pub(crate) mod markup;
+        pub(in crate::plugins) mod media;
         pub(in crate::plugins) mod view;
     }
     pub(crate) mod emoji;
@@ -46,9 +47,10 @@ mod ui {
     pub(crate) mod suggestions;
     pub(crate) mod view;
 }
-/// The host's side: the plugins' calls, processes, services, Git, tasks, terminals, updates, images, agents, conversation files, the store's file checks.
+/// The host's side: the plugins' calls, processes, services, Git, tasks, terminals, updates, images, agents, conversation files, media decoding and playback, the store's file checks.
 mod services {
     pub(in crate::plugins) mod conversation {
+        pub(in crate::plugins) mod media;
         pub(in crate::plugins) mod view;
     }
     pub(crate) mod agent_sessions;

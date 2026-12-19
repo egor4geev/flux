@@ -17,14 +17,14 @@
 //!   follows the same state. One conversation plays at a time: another one starting takes the
 //!   bar.
 //! - A GIF and a round message with `autoplay`: play by themselves, looped, without sound, while
-//!   on screen in the active window — [`MAX_VIDEOS`] at a time, the others show their poster. A
+//!   on screen in the active window — `MAX_VIDEOS` at a time, the others show their poster. A
 //!   round one clicked plays with sound from the start, larger, with a ring of progress; a click
 //!   again pauses it; at its end, or when another sound takes over, it is back to the small loop.
 //!   A video: its poster with ▶ and the length; a click opens the media viewer
 //!   ([`crate::media::image_popup`]) among the feed's pictures and videos.
 //! - An animated sticker (`image-spec.animation`, an FXA file): played from its frames, the next
 //!   one read and decompressed off the window's thread (the first one as it opens: no frame without
-//!   it); only on screen, [`MAX_ANIMATIONS`] at a time, the others on their picture; frozen on
+//!   it); only on screen, `MAX_ANIMATIONS` at a time, the others on their picture; frozen on
 //!   their frame out of sight (another tab, an inactive window); once or looped as its spec says. The panel's items are drawn the same way by their keys
 //!   ([`Media::render_animation`], [`Media::render_gif`]).
 //!
@@ -34,52 +34,20 @@
 //! its decoder go). Frames are asked for by one timer at the rate of what plays — a video's,
 //! an animation's, a few times a second for a voice message — only while something plays: an
 //! idle feed draws nothing.
-//!
-//! [`MAX_VIDEOS`]: crate::plugins::ui::conversation::media::implementations::media_state::MAX_VIDEOS
-//! [`MAX_ANIMATIONS`]: crate::plugins::ui::conversation::media::implementations::media_state::MAX_ANIMATIONS
 
-/// The enums, one per file.
-mod enums {
-    pub(super) mod shown;
-    pub(super) mod want;
-}
 /// The structs, one per file.
 mod structs {
     pub(super) mod media_state;
-    pub(super) mod now_playing;
-    pub(super) mod playing;
-    pub(super) mod sightings;
-    pub(super) mod video;
-    pub(super) mod voice;
     pub(super) mod waiting_viewer;
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
     pub(super) mod controls;
-    pub(super) mod conversation;
-    pub(super) mod media_state;
-    pub(super) mod pictures;
-    pub(super) mod playback;
-    pub(super) mod playing;
-    mod sightings;
-    mod video;
+    mod conversation;
+    mod media_state;
 }
-
-use enums::shown::Shown;
-use enums::want::Want;
+pub(crate) use crate::plugins::model::conversation::media::NowPlaying;
+pub(super) use crate::plugins::model::conversation::media::ROUND_SIDE;
 use implementations::controls::{draw_frame, pause_glyph, play_glyph, ring, speed_pill};
-use implementations::conversation::VOLUME_KNOB;
-
-pub(super) use implementations::media_state::ROUND_SIDE;
-use implementations::pictures::picture;
-use implementations::playback::{
-    clock, fraction_at, knob_at, next_speed, resample, short_error, step_in,
-};
-use implementations::playing::MIN_TICK;
 pub(super) use structs::media_state::Media;
-pub(crate) use structs::now_playing::NowPlaying;
-use structs::playing::Playing;
-use structs::sightings::Sightings;
-use structs::video::Video;
-use structs::voice::Voice;
 use structs::waiting_viewer::WaitingViewer;
