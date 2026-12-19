@@ -13,19 +13,13 @@ impl NavState {
     }
 
     /// The place to go back to; `current` goes to the forward list.
-    pub(in crate::editor::model::navigation) fn back(
-        &mut self,
-        current: Option<Place>,
-    ) -> Option<Place> {
+    pub(in crate::editor) fn back(&mut self, current: Option<Place>) -> Option<Place> {
         let place = self.back.pop()?;
         self.forward.extend(current);
         Some(place)
     }
 
-    pub(in crate::editor::model::navigation) fn forward(
-        &mut self,
-        current: Option<Place>,
-    ) -> Option<Place> {
+    pub(in crate::editor) fn forward(&mut self, current: Option<Place>) -> Option<Place> {
         let place = self.forward.pop()?;
         self.back.extend(current);
         Some(place)

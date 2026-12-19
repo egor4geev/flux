@@ -9,5 +9,5 @@ pub struct NavState {
     pub(in crate::editor::model::navigation) forward: Vec<Place>,
     /// The latest request: a new one replaces it, and the dropped task drops the server request
     /// (which cancels it on the server).
-    pub(in crate::editor::model::navigation) pending: Option<Task<()>>,
+    pub(in crate::editor) pending: Option<Task<()>>,
 }

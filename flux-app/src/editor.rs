@@ -2,7 +2,8 @@
 //! annotations. Also includes the Markdown preview, the diff and merge views, and the editor settings.
 //!
 //! By layers: what other domains get (`api`), the actions with fields (`actions`), state and decisions without a
-//! window (`model`), the views and elements (`ui`), and the files the language servers watch (`services`).
+//! window (`model`), the views and elements (`ui`), and navigation paths and the files the language servers watch
+//! (`services`).
 
 /// The language servers' actions with fields: Configure, Restart, Stop and Show Log of a server.
 pub(crate) mod actions;
@@ -20,7 +21,8 @@ mod model {
     pub(crate) mod navigation;
     pub(crate) mod wrap;
 }
-/// Views and elements: the editor and its drawing, popups, gutters, diff, merge, Markdown preview, settings page.
+/// Views and elements: the editor and its drawing, navigation, popups, gutters, diff, merge, Markdown preview,
+/// settings page.
 mod ui {
     pub(crate) mod blame;
     pub(crate) mod code_actions;
@@ -35,16 +37,18 @@ mod ui {
     }
     pub(crate) mod markdown_preview;
     pub(crate) mod merge;
+    pub(crate) mod navigation;
     pub(crate) mod rename;
     pub(crate) mod scrollbar;
     pub(crate) mod settings_page;
     pub(crate) mod view;
 }
-/// The disk: the files the language servers watch.
+/// The disk: navigation paths and the files the language servers watch.
 mod services {
     pub(crate) mod lsp {
         pub(crate) mod watch;
     }
+    pub(crate) mod navigation;
 }
 
 /// Language servers in a project window, from their configuration and lifetime in `LspStore` to the status bar,
@@ -56,7 +60,21 @@ pub(crate) mod lsp {
     pub(crate) use super::ui::lsp::status;
 }
 
-pub(crate) use model::{diagnostics, highlighter, locations, navigation, wrap};
+/// Navigation and refactoring through the language server: go to definition (cmd-b, cmd-click),
+/// find usages (alt-f7), reformat (cmd-alt-l), rename (shift-f6), and back / forward along the
+/// jumps (cmd-[ / cmd-]). Handled at the Workspace level: results may be in other files.
+pub(crate) mod navigation {
+    pub(crate) use super::model::navigation::{
+        NavState, Place, Request, error_message, server_edits, word_at,
+    };
+    pub(crate) use super::services::navigation::canonical;
+    pub(crate) use super::ui::navigation::{
+        FindUsages, GoToDefinition, NavigateBack, NavigateForward, ReformatCode, RenameSymbol,
+        actions, cmd_click, init, jump,
+    };
+}
+
+pub(crate) use model::{diagnostics, highlighter, locations, wrap};
 pub(crate) use ui::view::*;
 pub(crate) use ui::{
     blame, code_actions, completion, diff as diff_view, element, git_gutter, go_to_line, hover,

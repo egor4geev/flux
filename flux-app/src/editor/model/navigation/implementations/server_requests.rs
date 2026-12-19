@@ -38,7 +38,7 @@ pub(crate) fn error_message(
     Some(trf(template, &[&reason]))
 }
 
-pub(in crate::editor::model::navigation) fn report(
+pub(in crate::editor) fn report(
     workspace: &mut Workspace,
     template: &str,
     error: &RequestError,
@@ -66,10 +66,7 @@ pub(in crate::editor::model::navigation) fn report(
 }
 
 /// The word under the cursor, for titles ("Filter usages of foo…").
-pub(in crate::editor::model::navigation) fn symbol_at(
-    editor: &Editor,
-    position: usize,
-) -> Option<String> {
+pub(in crate::editor) fn symbol_at(editor: &Editor, position: usize) -> Option<String> {
     let text = editor.document.text();
     word_at(text, position).map(|word| text.slice(word).to_string())
 }

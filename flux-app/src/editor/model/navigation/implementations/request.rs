@@ -8,7 +8,7 @@ use crate::workspace::Workspace;
 
 impl Request {
     /// The active document on its language server; otherwise the status bar says why not.
-    pub(in crate::editor::model::navigation) fn active(
+    pub(in crate::editor) fn active(
         workspace: &mut Workspace,
         cx: &mut Context<Workspace>,
     ) -> Option<Self> {
@@ -50,7 +50,7 @@ impl Request {
         }
     }
 
-    pub(in crate::editor::model::navigation) fn document(&self) -> TextDocumentIdentifier {
+    pub(in crate::editor) fn document(&self) -> TextDocumentIdentifier {
         TextDocumentIdentifier {
             uri: self.uri.clone(),
         }
