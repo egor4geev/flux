@@ -1,4 +1,3 @@
-use flux_plugin::api::ui::{Message, MessagePart, RichSpan, RowAction};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, DispatchPhase, MouseButton, MouseMoveEvent, MouseUpEvent, WeakEntity, canvas,
@@ -38,39 +37,4 @@ pub(in crate::plugins::ui::conversation::view) fn drag_listener(
     .absolute()
     .size_0()
     .into_any_element()
-}
-
-/// The message offers the conversation's action (API 0.5): its own list names it, or it has none.
-pub(in crate::plugins::ui::conversation::view) fn offers(
-    message: &Message,
-    action: &RowAction,
-) -> bool {
-    message
-        .actions
-        .as_ref()
-        .is_none_or(|ids| ids.contains(&action.id))
-}
-
-/// A message's text for Copy Text: its text, quotes and code, a part a line.
-pub(in crate::plugins::ui::conversation) fn message_text(message: &Message) -> String {
-    let spans = |spans: &[RichSpan]| {
-        spans
-            .iter()
-            .map(|span| span.text.as_str())
-            .collect::<String>()
-    };
-    message
-        .parts
-        .iter()
-        .filter_map(|part| match part {
-            MessagePart::Text(text) | MessagePart::Quote(text) | MessagePart::Notice(text) => {
-                Some(spans(text))
-            }
-            MessagePart::Code(code) => Some(code.text.clone()),
-            MessagePart::Link(link) => Some(link.url.clone()),
-            _ => None,
-        })
-        .filter(|text| !text.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n")
 }

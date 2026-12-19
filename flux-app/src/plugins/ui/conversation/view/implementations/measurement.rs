@@ -3,8 +3,9 @@ use gpui::{FontWeight, TextRun, Window, font, px};
 
 use crate::base::theme::{self, UiColors};
 use crate::i18n::trf;
+use crate::plugins::model::conversation::view::{fit, short_count};
 use crate::plugins::ui::conversation::view::{
-    BUBBLE_PADDING_X, FILE_ICON, PHOTO_HEIGHT, PHOTO_WIDTH, fit, rich_runs, short_count,
+    BUBBLE_PADDING_X, FILE_ICON, PHOTO_HEIGHT, PHOTO_WIDTH, rich_runs,
 };
 use crate::plugins::ui::conversation::{keyboard, media, poll};
 

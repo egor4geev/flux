@@ -63,17 +63,14 @@
 /// The enums, one per file.
 mod enums {
     pub(super) mod conversation_event;
-    pub(super) mod mark;
 }
 /// The structs, one per file.
 mod structs {
     pub(super) mod code;
     pub(super) mod conversation;
-    pub(super) mod field_edit;
     pub(super) mod look;
     pub(super) mod menu;
     pub(super) mod sight;
-    pub(super) mod transcript_overlay;
     pub(super) mod viewer;
 }
 /// Methods, trait implementations and free functions.
@@ -82,24 +79,16 @@ mod implementations {
     pub(super) mod bindings;
     pub(super) mod conversation;
     pub(super) mod file_access;
-    pub(super) mod formatting;
-    pub(super) mod layout;
     pub(super) mod links;
-    mod mark;
     pub(super) mod measurement;
     pub(super) mod message_labels;
     pub(super) mod message_style;
     pub(super) mod pictures;
     pub(super) mod quotes;
-    pub(super) mod selection;
-    pub(super) mod time_and_size;
-    mod transcript_overlay;
 }
 
 pub use enums::conversation_event::ConversationEvent;
-use enums::mark::Mark;
-pub(super) use implementations::attachments::message_text;
-use implementations::attachments::{drag_listener, offers};
+use implementations::attachments::drag_listener;
 pub use implementations::bindings::init;
 use implementations::bindings::{CONTEXT, FIELD_CONTEXT};
 pub(crate) use implementations::bindings::{
@@ -110,30 +99,24 @@ use implementations::conversation::{BUBBLE_PADDING_X, FILE_ICON};
 pub(super) use implementations::conversation::{
     COLUMN_PADDING, COLUMN_WIDTH, LINE_HEIGHT, PHOTO_HEIGHT, PHOTO_WIDTH, VISIBLE_EVERY,
 };
-pub(crate) use implementations::file_access::{blurred_preview, open_with_system, reveal_path};
-use implementations::file_access::{dirs_downloads, save_pasted};
-use implementations::formatting::{format_marks, link_marks};
-use implementations::layout::{code_parts_changed, layout_same, same_run};
+pub(crate) use implementations::file_access::{open_with_system, reveal_path};
 pub(super) use implementations::links::rich_runs;
-use implementations::links::{is_web_link, shown_addresses};
 pub(super) use implementations::measurement::TEXT_SIZE;
 use implementations::measurement::natural_width;
 use implementations::message_labels::{
-    day_divider, loading_pill, render_meta, render_notice, short_count, unread_divider,
+    day_divider, loading_pill, render_meta, render_notice, unread_divider,
 };
 pub(super) use implementations::message_style::window_active;
-use implementations::message_style::{is_picture, styling};
-pub(super) use implementations::pictures::{PICTURE_RADIUS, fit};
+pub(super) use implementations::pictures::PICTURE_RADIUS;
 pub use implementations::pictures::{render_avatar, render_picture};
 use implementations::quotes::{field_bar, quote_block, quote_lines};
-use implementations::selection::{quote, select_key, selectable_texts, stretch};
-pub(super) use implementations::time_and_size::{civil_date, local_seconds};
-use implementations::time_and_size::{file_size, unix_now};
 use structs::code::Code;
 pub use structs::conversation::Conversation;
-use structs::field_edit::FieldEdit;
 use structs::look::Look;
 use structs::menu::Menu;
 use structs::sight::Sight;
-use structs::transcript_overlay::TranscriptOverlay;
 use structs::viewer::Viewer;
+
+pub(super) use crate::plugins::model::conversation::view::{
+    civil_date, fit, local_seconds, message_text,
+};

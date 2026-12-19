@@ -1,6 +1,6 @@
 use crate::base::prompt_input;
 use crate::plugins::model::conversation::markup;
-use crate::plugins::ui::conversation::view::{FieldEdit, Mark};
+use crate::plugins::model::conversation::view::{FieldEdit, Mark};
 
 /// `mark` on the characters `selected` of `text` as the field shows them (its marks hidden):
 /// taken off when all of it has it already — a span reaching past the selection keeps the rest —
@@ -198,7 +198,7 @@ pub(crate) fn format_marks(text: &str, selected: std::ops::Range<usize>, mark: M
 
 /// The characters `selected` of `text` as a link to `address`: `[text](address)` — the address
 /// itself as the text when nothing is selected; the caret after it.
-pub(in crate::plugins::ui::conversation::view) fn link_marks(
+pub(in crate::plugins) fn link_marks(
     text: &str,
     selected: std::ops::Range<usize>,
     address: &str,

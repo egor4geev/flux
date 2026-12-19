@@ -1,7 +1,7 @@
 use crate::i18n::tr;
 
 /// "1,2 KB" as the file tree's sizes read.
-pub(in crate::plugins::ui::conversation::view) fn file_size(bytes: u64) -> String {
+pub(in crate::plugins) fn file_size(bytes: u64) -> String {
     const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
     let mut size = bytes as f64;
     let mut unit = 0;
@@ -17,19 +17,19 @@ pub(in crate::plugins::ui::conversation::view) fn file_size(bytes: u64) -> Strin
     format!("{number} {}", tr(UNITS[unit]))
 }
 
-pub(in crate::plugins::ui::conversation::view) fn unix_now() -> i64 {
+pub(in crate::plugins) fn unix_now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs() as i64)
 }
 
 /// Seconds since the epoch in the local time zone.
-pub(in crate::plugins::ui::conversation) fn local_seconds(utc: i64) -> i64 {
+pub(in crate::plugins) fn local_seconds(utc: i64) -> i64 {
     utc + crate::git::log::local_offset(utc)
 }
 
 /// Year, month, day of a day number since 1970-01-01 (Howard Hinnant's `civil_from_days`).
-pub(in crate::plugins::ui::conversation) fn civil_date(days: i64) -> (i64, u32, u32) {
+pub(in crate::plugins) fn civil_date(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);

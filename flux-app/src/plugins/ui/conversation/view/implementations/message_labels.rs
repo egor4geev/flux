@@ -4,8 +4,8 @@ use gpui::{AnyElement, div, px};
 
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, UiColors};
-use crate::i18n::{tr, trf};
-use crate::plugins::ui::conversation::view::{civil_date, local_seconds};
+use crate::i18n::tr;
+use crate::plugins::model::conversation::view::{day_label, message_clock, short_count};
 
 pub(in crate::plugins::ui::conversation::view) fn render_notice(
     spans: &[RichSpan],
@@ -35,8 +35,7 @@ pub(in crate::plugins::ui::conversation::view) fn render_meta(
     under_sticker: bool,
     ui: UiColors,
 ) -> AnyElement {
-    let minutes = local_seconds(message.date).rem_euclid(86_400) / 60;
-    let clock = format!("{:02}:{:02}", minutes / 60, minutes % 60);
+    let clock = message_clock(message);
     let mark = message.delivery.map(|delivery| match delivery {
         Delivery::Sending => icon(IconName::Clock, ui.dim),
         Delivery::Sent => icon(IconName::Check, ui.dim),
@@ -90,23 +89,6 @@ pub(in crate::plugins::ui::conversation::view) fn render_meta(
         .into_any_element()
 }
 
-/// A post's views as Telegram's apps write them: "950", "1.2K", "12K", "1.5M".
-pub(in crate::plugins::ui::conversation::view) fn short_count(count: u32) -> String {
-    let short = |value: f64, unit: &str| {
-        let text = if value < 10. {
-            format!("{:.1}", (value * 10.).floor() / 10.)
-        } else {
-            format!("{}", value.floor())
-        };
-        format!("{}{unit}", text.trim_end_matches(".0"))
-    };
-    match count {
-        0..1_000 => count.to_string(),
-        1_000..1_000_000 => short(f64::from(count) / 1e3, "K"),
-        _ => short(f64::from(count) / 1e6, "M"),
-    }
-}
-
 /// A day's line between days: "Today", "Yesterday", "17 November", with the year when not this
 /// one.
 pub(in crate::plugins::ui::conversation::view) fn day_divider(
@@ -114,21 +96,7 @@ pub(in crate::plugins::ui::conversation::view) fn day_divider(
     now: i64,
     ui: UiColors,
 ) -> AnyElement {
-    let (day, today) = (local.div_euclid(86_400), now.div_euclid(86_400));
-    let label = if day == today {
-        tr("Today").to_string()
-    } else if day + 1 == today {
-        tr("Yesterday").to_string()
-    } else {
-        let (year, month, date) = civil_date(day);
-        let (this_year, _, _) = civil_date(today);
-        let month = month_day(month, date);
-        if year == this_year {
-            month
-        } else {
-            format!("{month} {year}")
-        }
-    };
+    let label = day_label(local, now);
     div()
         .w_full()
         .flex()
@@ -180,39 +148,4 @@ pub(in crate::plugins::ui::conversation::view) fn loading_pill(ui: UiColors) -> 
             .text_color(ui.text_muted)
             .child(tr("Loading…")),
     )
-}
-
-/// "17 November".
-fn month_day(month: u32, day: u32) -> String {
-    let template = match month {
-        1 => "January {0}",
-        2 => "February {0}",
-        3 => "March {0}",
-        4 => "April {0}",
-        5 => "May {0}",
-        6 => "June {0}",
-        7 => "July {0}",
-        8 => "August {0}",
-        9 => "September {0}",
-        10 => "October {0}",
-        11 => "November {0}",
-        _ => "December {0}",
-    };
-    trf(template, &[&day])
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn views_read_as_short_counts() {
-        assert_eq!(short_count(0), "0");
-        assert_eq!(short_count(950), "950");
-        assert_eq!(short_count(1_000), "1K");
-        assert_eq!(short_count(1_249), "1.2K");
-        assert_eq!(short_count(12_345), "12K");
-        assert_eq!(short_count(999_999), "999K");
-        assert_eq!(short_count(1_500_000), "1.5M");
-    }
 }

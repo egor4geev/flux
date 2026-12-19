@@ -5,9 +5,9 @@ use std::time::{Duration, Instant};
 
 use flux_plugin::api::events::UiEvent;
 use flux_plugin::api::ui::{
-    Composed, ConversationChange, ConversationSpec, FileSpec, History, ImageShape, ImageSpec,
-    LinkPreview, Message, MessagePart, MessageQuote, MessageTranscript, RichSpan, RowAction,
-    TranscriptState, VideoKind,
+    Composed, ConversationChange, ConversationSpec, FileSpec, History, ImageSpec, LinkPreview,
+    Message, MessagePart, MessageQuote, MessageTranscript, RichSpan, RowAction, TranscriptState,
+    VideoKind,
 };
 use gpui::prelude::*;
 use gpui::{
@@ -32,16 +32,22 @@ use crate::plugins::actions::{
     ChooseAction, CopyText, OpenPart, RevealPart, SavePartAs, SelectMessage, SendWith,
 };
 use crate::plugins::model::conversation::markup;
+use crate::plugins::model::conversation::view::{
+    Mark, TranscriptOverlay, code_parts, code_parts_changed, file_size, fit, format_marks,
+    insertion_index, is_picture, is_web_link, layout_same, link_marks, local_seconds, message_text,
+    offers, position, quote, row_flags, select_key, selectable_texts, shown_addresses,
+    sticker_only, stretch, styling, unix_now,
+};
+use crate::plugins::services::conversation::view::{
+    blurred_preview, can_attach, copy_part, dirs_downloads, part_path, save_pasted,
+};
 use crate::plugins::ui::conversation::view::{
     CONTEXT, CancelEdit, ClearSelection, Code, Conversation, ConversationEvent, CopySelection,
     FIELD_CONTEXT, FormatBold, FormatItalic, FormatLink, FormatMonospace, FormatSpoiler,
-    FormatStrikethrough, Look, Mark, Menu, Send, ShowFieldMenu, TEXT_SIZE, TranscriptOverlay,
-    Viewer, blurred_preview, code_parts_changed, day_divider, dirs_downloads, drag_listener,
-    field_bar, file_size, fit, format_marks, is_picture, is_web_link, layout_same, link_marks,
-    loading_pill, local_seconds, message_text, natural_width, offers, open_with_system, quote,
-    quote_block, quote_lines, render_avatar, render_meta, render_notice, render_picture,
-    reveal_path, rich_runs, same_run, save_pasted, select_key, selectable_texts, shown_addresses,
-    stretch, styling, unix_now, unread_divider, window_active,
+    FormatStrikethrough, Look, Menu, Send, ShowFieldMenu, TEXT_SIZE, Viewer, day_divider,
+    drag_listener, field_bar, loading_pill, natural_width, open_with_system, quote_block,
+    quote_lines, render_avatar, render_meta, render_notice, render_picture, reveal_path, rich_runs,
+    unread_divider, window_active,
 };
 use crate::plugins::ui::conversation::{keyboard, media, panel, poll, selecting};
 
@@ -465,12 +471,7 @@ impl Conversation {
 
     /// The index of a message in the feed.
     pub(in crate::plugins::ui::conversation) fn position(&self, id: &str) -> Option<usize> {
-        let message = self.messages.get(id)?;
-        let key = (message.order, id);
-        let ix = self
-            .order
-            .partition_point(|other| (self.messages[other].order, other.as_str()) < key);
-        (self.order.get(ix).map(String::as_str) == Some(id)).then_some(ix)
+        position(&self.messages, &self.order, id)
     }
 
     /// Adds a message, or replaces the one with its id.
@@ -512,10 +513,7 @@ impl Conversation {
             }
             self.remove(&id);
         }
-        let key = (message.order, id.clone());
-        let ix = self
-            .order
-            .partition_point(|other| (self.messages[other].order, other.clone()) < key);
+        let ix = insertion_index(&self.messages, &self.order, &message, &id);
         self.messages.insert(id.clone(), message);
         self.order.insert(ix, id);
         // gpui shifts the scroll by the items put above it: what is seen stays.
@@ -747,7 +745,7 @@ impl Conversation {
     /// the message it sends with them shows the photo from wherever it was.
     fn attach(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         for path in paths {
-            if path.is_file() && !self.attachments.contains(&path) {
+            if can_attach(&path, &self.attachments) {
                 crate::plugins::images::grant(&self.plugin, &path, cx);
                 self.attachments.push(path);
             }
@@ -1060,15 +1058,7 @@ impl Conversation {
 
     /// The file of a downloaded picture or file part.
     fn part_path(&self, message: &str, part: usize) -> Option<PathBuf> {
-        let path = match self.messages.get(message)?.parts.get(part)? {
-            MessagePart::Image(spec) | MessagePart::Sticker(spec) => {
-                spec.full.as_ref().or(spec.path.as_ref())
-            }
-            MessagePart::File(file) => file.path.as_ref(),
-            _ => None,
-        }?;
-        let path = PathBuf::from(path);
-        path.exists().then_some(path)
+        part_path(&self.messages, message, part)
     }
 
     // --- The menu ---
@@ -1577,7 +1567,7 @@ impl Conversation {
             if let Ok(Ok(Some(target))) = target.await {
                 let copied = cx
                     .background_executor()
-                    .spawn(async move { std::fs::copy(&source, &target).map(|_| ()) })
+                    .spawn(async move { copy_part(&source, &target) })
                     .await;
                 if let Err(error) = copied {
                     log::warn!("couldn't save a conversation's file: {error}");
@@ -1659,15 +1649,7 @@ impl Conversation {
         };
         // Code blocks first: they need `self` mutably (only the code parts are copied for that —
         // the item is drawn each frame something in the feed plays).
-        let code_parts: Vec<(usize, flux_plugin::api::ui::CodeBlock)> = self.messages[&id]
-            .parts
-            .iter()
-            .enumerate()
-            .filter_map(|(part, kind)| match kind {
-                MessagePart::Code(code) => Some((part, code.clone())),
-                _ => None,
-            })
-            .collect();
+        let code_parts = code_parts(&self.messages[&id]);
         let codes: Vec<(usize, Vec<Block>)> = code_parts
             .into_iter()
             .map(|(part, code)| (part, self.code_blocks(&id, part, &code, cx)))
@@ -1692,18 +1674,14 @@ impl Conversation {
         };
         let now = local_seconds(unix_now());
         let local = local_seconds(message.date);
-        // An advertisement (part 5) follows the last post without a day's line of its own.
-        let new_day = message.sponsored.is_none()
-            && previous.is_none_or(|previous| {
-                local_seconds(previous.date).div_euclid(86_400) != local.div_euclid(86_400)
-            });
-        let unread_line = self.unread_from.as_deref() == Some(id.as_str());
-        let first_of_run = new_day || unread_line || previous.is_none_or(|p| !same_run(p, message));
-        let last_of_run = next.is_none_or(|next| {
-            !same_run(message, next)
-                || local_seconds(next.date).div_euclid(86_400) != local.div_euclid(86_400)
-                || self.unread_from.as_deref() == Some(next.id.as_str())
-        });
+        let (new_day, unread_line, first_of_run, last_of_run) = row_flags(
+            message,
+            previous,
+            next,
+            local,
+            self.unread_from.as_deref(),
+            &id,
+        );
         let marked = self
             .revealed
             .as_ref()
@@ -1799,15 +1777,7 @@ impl Conversation {
             };
         let bubble_width = (room * BUBBLE_SHARE).clamp(160., BUBBLE_WIDTH);
         let inner = bubble_width - 2. * BUBBLE_PADDING_X;
-        // A sticker, or a round video message, alone goes without a bubble.
-        let sticker_only = message.parts.len() == 1
-            && match &message.parts[0] {
-                MessagePart::Sticker(_) => true,
-                MessagePart::Image(spec) => spec.shape == ImageShape::Circle,
-                MessagePart::Video(spec) => spec.kind == VideoKind::Round,
-                _ => false,
-            }
-            && message.reply.is_none();
+        let sticker_only = sticker_only(message);
         let mut content: Vec<AnyElement> = Vec::new();
         // The author's name on the first of a run, in a group.
         if !message.outgoing

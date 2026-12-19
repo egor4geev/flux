@@ -9,10 +9,11 @@
 pub(crate) mod actions;
 /// The events of the plugins, their status, tool window keys, palette entries, menu targets, Claude's tools.
 pub(crate) mod api;
-/// State and decisions: the store, Claude's tools, the context menus, the emoji, a message's markup.
+/// State and decisions: the store, Claude's tools, the context menus, the emoji, a message's markup and feed layout.
 mod model {
     pub(crate) mod conversation {
         pub(crate) mod markup;
+        pub(in crate::plugins) mod view;
     }
     pub(crate) mod emoji;
     pub(crate) mod menus;
@@ -43,8 +44,11 @@ mod ui {
     pub(crate) mod suggestions;
     pub(crate) mod view;
 }
-/// The host's side: the plugins' calls, processes, services, Git, tasks, terminals, updates, images, agents.
+/// The host's side: the plugins' calls, processes, services, Git, tasks, terminals, updates, images, agents, conversation files.
 mod services {
+    pub(in crate::plugins) mod conversation {
+        pub(in crate::plugins) mod view;
+    }
     pub(crate) mod agent_sessions;
     pub(crate) mod bundled;
     pub(crate) mod calls;
@@ -60,7 +64,11 @@ mod services {
 /// A plugin's conversation (API 0.5, FluxGram part 1): the `conversation` element of a tool
 /// window — a message feed with a field, as a chat.
 pub(crate) mod conversation {
-    pub(crate) use super::ui::conversation::view::*;
+    pub(crate) use super::services::conversation::view::blurred_preview;
+    pub(crate) use super::ui::conversation::view::{
+        Conversation, ConversationEvent, init, open_with_system, render_avatar, render_picture,
+        reveal_path,
+    };
 }
 
 pub(crate) use model::store::*;

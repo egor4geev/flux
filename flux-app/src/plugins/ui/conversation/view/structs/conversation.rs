@@ -9,7 +9,8 @@ use gpui::{Bounds, Entity, FocusHandle, ListState, Pixels, SharedString, Subscri
 
 use crate::base::prompt_input::PromptInput;
 use crate::base::selection::{self, Selection};
-use crate::plugins::ui::conversation::view::{Code, Menu, Sight, TranscriptOverlay, Viewer};
+use crate::plugins::model::conversation::view::TranscriptOverlay;
+use crate::plugins::ui::conversation::view::{Code, Menu, Sight, Viewer};
 use crate::plugins::ui::conversation::{media, panel, poll, reactions, selecting, suggest};
 
 pub struct Conversation {
@@ -58,7 +59,7 @@ pub struct Conversation {
     pub(in crate::plugins::ui::conversation::view) open_spoilers: HashSet<(String, usize)>,
     pub(in crate::plugins::ui::conversation::view) code: HashMap<(String, usize), Code>,
     /// The selected part of a message's text: the message, and the selection in the texts it
-    /// draws ([`selection`], by the message's [`select_key`](crate::plugins::ui::conversation::view::select_key)).
+    /// draws ([`selection`], by the message's [`select_key`](crate::plugins::model::conversation::view::select_key)).
     pub(in crate::plugins::ui::conversation) selection: Option<(String, Selection)>,
     /// The texts of the messages drawn lately and where they were laid out: the mouse finds its
     /// place in them.

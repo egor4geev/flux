@@ -3,7 +3,7 @@ use flux_plugin::api::ui::{Message, MessagePart};
 use crate::base::selection;
 
 /// A message's key in the selection's store ([`selection`] numbers its messages).
-pub(in crate::plugins::ui::conversation::view) fn select_key(id: &str) -> u64 {
+pub(in crate::plugins) fn select_key(id: &str) -> u64 {
     use std::hash::{Hash as _, Hasher as _};
     let mut hasher = std::hash::DefaultHasher::new();
     id.hash(&mut hasher);
@@ -12,9 +12,7 @@ pub(in crate::plugins::ui::conversation::view) fn select_key(id: &str) -> u64 {
 
 /// The texts a message draws selectable, in drawing order: those of its `text`, `quote` and `code`
 /// parts (a part's spans joined, a code block's text as it came).
-pub(in crate::plugins::ui::conversation::view) fn selectable_texts(
-    message: &Message,
-) -> Vec<String> {
+pub(in crate::plugins) fn selectable_texts(message: &Message) -> Vec<String> {
     message
         .parts
         .iter()
@@ -30,7 +28,7 @@ pub(in crate::plugins::ui::conversation::view) fn selectable_texts(
 
 /// The message's text — `texts` (in drawing order) without the empty ones, a line break between
 /// two — and the bytes of it a selection from `start` to `end` (points in `texts`) covers.
-pub(in crate::plugins::ui::conversation::view) fn stretch(
+pub(in crate::plugins) fn stretch(
     texts: &[String],
     start: selection::Point,
     end: selection::Point,
@@ -62,7 +60,7 @@ pub(in crate::plugins::ui::conversation::view) fn stretch(
 
 /// The selected `range` of a message's `text` as a quote (API 0.5): without the white space around
 /// it, and where it starts in UTF-16 code units; none when nothing but white space is selected.
-pub(in crate::plugins::ui::conversation::view) fn quote(
+pub(in crate::plugins) fn quote(
     text: &str,
     range: std::ops::Range<usize>,
 ) -> Option<(String, u32)> {
@@ -78,6 +76,7 @@ pub(in crate::plugins::ui::conversation::view) fn quote(
 
 #[cfg(test)]
 mod tests {
+    use super::super::fixtures;
     use super::*;
 
     fn point(text: usize, byte: usize) -> selection::Point {
@@ -108,5 +107,12 @@ mod tests {
         // A place inside a character goes back to its start.
         let (text, range) = stretch(&texts, point(0, 7), point(0, 8));
         assert_eq!(&text[range], "в");
+    }
+
+    #[test]
+    fn selection_keys_and_texts_follow_the_message() {
+        let message = fixtures::message("a", 1, 0);
+        assert_eq!(select_key(&message.id), select_key("a"));
+        assert_eq!(selectable_texts(&message), ["one", "two"]);
     }
 }

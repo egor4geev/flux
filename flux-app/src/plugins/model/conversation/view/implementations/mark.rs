@@ -1,8 +1,8 @@
 use crate::plugins::model::conversation::markup;
-use crate::plugins::ui::conversation::view::Mark;
+use crate::plugins::model::conversation::view::Mark;
 
 impl Mark {
-    pub(in crate::plugins::ui::conversation::view) fn kind(self) -> markup::Kind {
+    pub(in crate::plugins::model::conversation::view) fn kind(self) -> markup::Kind {
         match self {
             Mark::Bold => markup::Kind::Bold,
             Mark::Italic => markup::Kind::Italic,
@@ -12,7 +12,7 @@ impl Mark {
         }
     }
 
-    pub(in crate::plugins::ui::conversation::view) fn marks(self) -> &'static str {
+    pub(in crate::plugins::model::conversation::view) fn marks(self) -> &'static str {
         match self {
             Mark::Bold => "**",
             Mark::Italic => "__",
