@@ -11,7 +11,8 @@ use crate::base::motion;
 use crate::base::popup::{POPUP_GAP, WINDOW_MARGIN};
 use crate::base::theme::{self, Theme};
 use crate::editor::Editor;
-use crate::editor::ui::blame::{CommitPopup, copy_revision, date_time, show_diff, show_in_log};
+use crate::editor::model::blame::date_time;
+use crate::editor::ui::blame::{CommitPopup, copy_revision, show_diff, show_in_log};
 use crate::i18n::{tr, trf};
 
 const POPUP_WIDTH: f32 = 460.;

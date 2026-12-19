@@ -9,8 +9,9 @@
 pub(crate) mod actions;
 /// The events of an editor, the diff, merge and servers, a comparison's sides, plugin proposals, places, problem files.
 pub(crate) mod api;
-/// State and decisions: diagnostics, highlighting, locations, navigation, soft wrap, the language servers.
+/// State and decisions: blame labels and lines, diagnostics, highlighting, locations, navigation, soft wrap, the language servers.
 mod model {
+    pub(crate) mod blame;
     pub(crate) mod diagnostics;
     pub(crate) mod highlighter;
     pub(crate) mod locations;
@@ -21,7 +22,7 @@ mod model {
     pub(crate) mod navigation;
     pub(crate) mod wrap;
 }
-/// Views and elements: the editor and its drawing, navigation, popups, gutters, diff, merge, Markdown preview,
+/// Views and elements: the editor and its drawing, annotations, navigation, popups, gutters, diff, merge, Markdown preview,
 /// settings page.
 mod ui {
     pub(crate) mod blame;
@@ -51,6 +52,15 @@ mod services {
     pub(crate) mod navigation;
 }
 
+/// Git annotations and the history of the selected lines.
+pub(crate) mod blame {
+    pub(crate) use super::model::blame::date;
+    pub(crate) use super::ui::blame::{
+        BlameState, CloseAnnotations, actions, head_moved, mouse_down, mouse_moved, path_changed,
+        render, secondary_click, text_changed, workspace_actions,
+    };
+}
+
 /// Language servers in a project window, from their configuration and lifetime in `LspStore` to the status bar,
 /// the servers popup and the files each server watches.
 pub(crate) mod lsp {
@@ -77,6 +87,6 @@ pub(crate) mod navigation {
 pub(crate) use model::{diagnostics, highlighter, locations, wrap};
 pub(crate) use ui::view::*;
 pub(crate) use ui::{
-    blame, code_actions, completion, diff as diff_view, element, git_gutter, go_to_line, hover,
+    code_actions, completion, diff as diff_view, element, git_gutter, go_to_line, hover,
     markdown_preview, merge as merge_view, rename, scrollbar, settings_page as settings,
 };

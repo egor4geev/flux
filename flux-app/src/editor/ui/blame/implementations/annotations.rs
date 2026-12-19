@@ -2,7 +2,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crate::base::motion;
-use crate::editor::ui::blame::{Annotations, date, shades, short_author};
+use crate::editor::model::blame::{date, shades, short_author};
+use crate::editor::ui::blame::Annotations;
 
 impl Annotations {
     pub(in crate::editor::ui::blame) fn set(&mut self, blame: flux_git::Blame) {

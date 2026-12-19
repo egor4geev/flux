@@ -5,12 +5,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use flux_core::transaction::Operation;
-use flux_core::{Rope, TextChange};
+use flux_core::TextChange;
 use gpui::{Context, SharedString};
 
 use crate::editor::Editor;
 use crate::editor::git_gutter::PopupMotion;
+use crate::editor::model::blame::shift_lines;
 use crate::editor::ui::blame::Annotations;
 use crate::i18n::tr;
 
@@ -144,98 +144,5 @@ pub fn path_changed(editor: &mut Editor, cx: &mut Context<Editor>) {
     if editor.blame.annotations.take().is_some() {
         editor.blame.column = None;
         cx.notify();
-    }
-}
-
-/// The commit of each line after an edit (`ops` over `old`): lines that the edit touched are not
-/// committed (until git says otherwise), inserted lines are new, deleted lines go.
-fn shift_lines(lines: &[Option<usize>], old: &Rope, ops: &[Operation]) -> Vec<Option<usize>> {
-    let mut shifted = Vec::with_capacity(lines.len() + 8);
-    let at = |line: usize| lines.get(line).copied().flatten();
-    let mut pos = 0;
-    let mut line = 0;
-    // The commit of the line being put together in the new text.
-    let mut current = at(0);
-    for op in ops {
-        match op {
-            Operation::Retain(n) => {
-                let end = (pos + n).min(old.len_chars());
-                let breaks = old.char_to_line(end) - old.char_to_line(pos);
-                for _ in 0..breaks {
-                    shifted.push(current);
-                    line += 1;
-                    current = at(line);
-                }
-                pos = end;
-            }
-            Operation::Delete(n) => {
-                let end = (pos + n).min(old.len_chars());
-                line += old.char_to_line(end) - old.char_to_line(pos);
-                // Whole lines deleted (from a line start to a line start): the line after them is
-                // untouched.
-                let at_start = |at: usize| at == 0 || old.char(at - 1) == '\n';
-                current = match at_start(pos) && at_start(end) && end < old.len_chars() {
-                    true => at(line),
-                    false => None,
-                };
-                pos = end;
-            }
-            Operation::Insert(text) => {
-                current = None;
-                for _ in text.matches('\n') {
-                    shifted.push(None);
-                }
-            }
-        }
-    }
-    // What the operations didn't cover is kept as it was.
-    let rest = old.len_chars().saturating_sub(pos);
-    if rest > 0 {
-        let breaks = old.char_to_line(old.len_chars()) - old.char_to_line(pos);
-        for _ in 0..breaks {
-            shifted.push(current);
-            line += 1;
-            current = at(line);
-        }
-    }
-    shifted.push(current);
-    shifted
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use flux_core::ChangeSet;
-
-    fn shifted(
-        lines: &[Option<usize>],
-        text: &str,
-        change: (usize, usize, Option<&str>),
-    ) -> Vec<Option<usize>> {
-        let old = Rope::from_str(text);
-        let (from, to, insert) = change;
-        let changes =
-            ChangeSet::from_changes(old.len_chars(), [(from, to, insert.map(str::to_string))]);
-        shift_lines(lines, &old, changes.ops())
-    }
-
-    #[test]
-    fn labels_follow_their_lines_through_edits() {
-        let lines = [Some(0), Some(1), Some(2)];
-        let text = "aa\nbb\ncc";
-        // A new line typed at the end of the first one: it is new, the first is touched.
-        assert_eq!(
-            shifted(&lines, text, (2, 2, Some("\nxx"))),
-            [None, None, Some(1), Some(2)]
-        );
-        // The second line deleted with its break.
-        assert_eq!(shifted(&lines, text, (3, 6, None)), [Some(0), Some(2)]);
-        // A character typed in the last line.
-        assert_eq!(
-            shifted(&lines, text, (7, 7, Some("z"))),
-            [Some(0), Some(1), None]
-        );
-        // Two lines joined.
-        assert_eq!(shifted(&lines, text, (2, 3, None)), [None, Some(2)]);
     }
 }

@@ -26,7 +26,6 @@ mod structs {
 mod implementations {
     pub(super) mod annotations;
     pub(super) mod blame_column;
-    pub(super) mod blame_labels;
     pub(super) mod blame_mouse;
     pub(super) mod blame_paint;
     pub(super) mod blame_popups;
@@ -39,7 +38,6 @@ mod implementations {
 
 pub use implementations::blame_column::column_width;
 pub use implementations::blame_column::prepaint;
-pub(crate) use implementations::blame_labels::date;
 pub use implementations::blame_mouse::mouse_down;
 pub use implementations::blame_mouse::mouse_moved;
 pub use implementations::blame_mouse::secondary_click;
@@ -58,7 +56,6 @@ pub use structs::blame_paint::BlamePaint;
 pub use structs::blame_state::BlameState;
 
 use implementations::blame_column::hit;
-use implementations::blame_labels::{OLDEST_SHADE, date_time, shades, short_author};
 use implementations::commit_commands::{copy_revision, show_diff, show_in_log};
 use structs::annotations::Annotations;
 use structs::commit_popup::CommitPopup;

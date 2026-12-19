@@ -7,6 +7,7 @@ use gpui::prelude::*;
 use gpui::{App, Context, Div, Entity};
 
 use crate::editor::Editor;
+use crate::editor::model::blame::clamp_lines;
 use crate::editor::ui::blame::toggle;
 use crate::git;
 use crate::i18n::tr;
@@ -66,26 +67,4 @@ fn selection_history(editor: &Entity<Editor>, cx: &App) -> Result<git::ShowHisto
         path,
         lines: Some((start, end)),
     })
-}
-
-/// Lines `start..=end` (1-based) cut to the file as HEAD has it (`base`; unknown — as they are);
-/// `None` — none of them is there.
-fn clamp_lines(start: u32, end: u32, base: Option<&str>) -> Option<(u32, u32)> {
-    let Some(base) = base else {
-        return Some((start, end));
-    };
-    let count = base.lines().count().max(1) as u32;
-    (start <= count).then(|| (start, end.min(count)))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn selection_history_stays_within_the_committed_file() {
-        assert_eq!(clamp_lines(2, 9, Some("a\nb\nc\n")), Some((2, 3)));
-        assert_eq!(clamp_lines(5, 9, Some("a\nb\n")), None);
-        assert_eq!(clamp_lines(5, 9, None), Some((5, 9)));
-    }
 }

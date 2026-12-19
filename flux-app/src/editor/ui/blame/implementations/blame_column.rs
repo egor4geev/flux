@@ -8,7 +8,8 @@ use crate::base::motion;
 use crate::base::theme::{self, UiColors};
 use crate::editor::Editor;
 use crate::editor::element::LayoutCache;
-use crate::editor::ui::blame::{BlamePaint, BlameState, OLDEST_SHADE, WidthGlide};
+use crate::editor::model::blame::OLDEST_SHADE;
+use crate::editor::ui::blame::{BlamePaint, BlameState, WidthGlide};
 
 /// "2026-10-09".
 const DATE_CHARS: usize = 10;
