@@ -1,10 +1,10 @@
 use serde_json::Value;
 
-use crate::agents::ui::transcript::{LineKind, PatchLine};
+use crate::agents::model::transcript::{LineKind, PatchLine};
 
 /// The lines of `structuredPatch` (`[{oldStart, newStart, lines: [" ctx", "-old", "+new"]}]`),
 /// numbered, with a gap between hunks.
-pub(crate) fn patch_lines(structured: &Value) -> Vec<PatchLine> {
+pub(in crate::agents) fn patch_lines(structured: &Value) -> Vec<PatchLine> {
     let mut lines = Vec::new();
     for (index, hunk) in structured["structuredPatch"]
         .as_array()
@@ -59,7 +59,7 @@ pub(crate) fn patch_lines(structured: &Value) -> Vec<PatchLine> {
 }
 
 /// How many lines an edit added and removed.
-pub(crate) fn patch_counts(structured: &Value) -> Option<(usize, usize)> {
+pub(in crate::agents) fn patch_counts(structured: &Value) -> Option<(usize, usize)> {
     let hunks = structured["structuredPatch"].as_array()?;
     let mut added = 0;
     let mut removed = 0;
@@ -78,7 +78,9 @@ pub(crate) fn patch_counts(structured: &Value) -> Option<(usize, usize)> {
 }
 
 /// The first line an edit changed (zero-based), to open the file there.
-pub(in crate::agents::ui::transcript) fn first_changed_line(structured: &Value) -> Option<usize> {
+pub(in crate::agents::model::transcript) fn first_changed_line(
+    structured: &Value,
+) -> Option<usize> {
     patch_lines(structured)
         .into_iter()
         .find(|line| matches!(line.kind, LineKind::Added | LineKind::Removed))

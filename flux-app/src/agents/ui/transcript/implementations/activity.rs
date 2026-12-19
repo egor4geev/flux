@@ -1,11 +1,12 @@
-use flux_agent::{Activity, EntryKind, Session, Status, ToolCall, ToolEntry, ToolState};
+use flux_agent::{EntryKind, Session, Status, ToolCall, ToolEntry, ToolState};
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 
-use crate::agents::ui::transcript::{
-    AVATAR, CARD_RADIUS, agent_progress, agent_running, clip_chars, column, first_line,
-    format_elapsed, format_tokens, pulse, tool_display_name,
+use crate::agents::model::transcript::{
+    activity_label, agent_progress, agent_running, clip_chars, format_elapsed, format_tokens,
+    tool_display_name,
 };
+use crate::agents::ui::transcript::{AVATAR, CARD_RADIUS, column, pulse};
 use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, UiColors};
@@ -168,34 +169,6 @@ pub(in crate::agents::ui::transcript) fn agent_task(tool: &ToolEntry, ui: UiColo
                 .child(clip_chars(prompt.trim(), 2000)),
         )
         .into_any_element()
-}
-
-/// What Claude does, and the tokens to show next to it.
-fn activity_label(activity: &Activity, model: &Session) -> (String, Option<u64>) {
-    match activity {
-        Activity::Thinking { tokens } => (tr("Thinking…").to_string(), Some(*tokens)),
-        Activity::Responding => (tr("Writing…").to_string(), None),
-        Activity::Tool(name) if name == "Generating image" => (tr("Generating…").into(), None),
-        // One line: the status row has the height of one, and a script would run under the box.
-        // The template ends with its own "…": a name cut short ("ls …") doesn't add another.
-        Activity::Tool(name) => {
-            let name = first_line(name);
-            let name = name.trim_end_matches('…').trim_end();
-            (trf("Running {0}…", &[&tool_display_name(name)]), None)
-        }
-        Activity::Compacting => (tr("Compacting the conversation…").to_string(), None),
-        Activity::Retrying { attempt, max } => {
-            (trf("Retrying ({0} of {1})…", &[attempt, max]), None)
-        }
-        Activity::Requesting => {
-            let label = if model.pending.is_empty() {
-                tr("Working…")
-            } else {
-                tr("Waiting for your answer")
-            };
-            (label.to_string(), None)
-        }
-    }
 }
 
 /// An empty session: what to ask, and how.

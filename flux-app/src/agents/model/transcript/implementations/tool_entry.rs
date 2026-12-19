@@ -2,7 +2,7 @@ use std::path::Path;
 
 use flux_agent::{ToolCall, ToolEntry};
 
-use crate::agents::ui::transcript::CallPath;
+use crate::agents::model::transcript::CallPath;
 
 impl CallPath for ToolEntry {
     fn call_path(&self) -> Option<&Path> {

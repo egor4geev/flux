@@ -1,11 +1,11 @@
-use crate::agents::ui::transcript::Open;
+use crate::agents::model::transcript::Open;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use flux_agent::session::UserEntry;
 use flux_agent::{Entry, EntryId, EntryKind, Session, ToolEntry};
 
-use crate::agents::ui::transcript::{Item, is_hidden, is_minor};
+use crate::agents::model::transcript::{Item, is_hidden, is_minor};
 use crate::plugins::tools::SessionTools;
 
 /// The list's items over `entries`: one per shown entry, Claude's minor steps in a row as one
@@ -82,10 +82,7 @@ pub(crate) fn items(entries: &[Entry], owner: &dyn Fn(&Entry) -> Option<Arc<str>
 }
 
 /// The plugin whose tool a step called (API 0.5), if it is one.
-pub(in crate::agents::ui::transcript) fn plugin_of(
-    entry: &Entry,
-    tools: &SessionTools,
-) -> Option<Arc<str>> {
+pub(in crate::agents) fn plugin_of(entry: &Entry, tools: &SessionTools) -> Option<Arc<str>> {
     match &entry.kind {
         EntryKind::Tool(tool) => tools.of_step(&tool.name).map(|tool| tool.plugin.clone()),
         _ => None,
@@ -93,10 +90,7 @@ pub(in crate::agents::ui::transcript) fn plugin_of(
 }
 
 /// Which item shows each entry; a subagent's entries (at any depth) go by their Agent call's.
-pub(in crate::agents::ui::transcript) fn item_index(
-    entries: &[Entry],
-    items: &[Item],
-) -> HashMap<EntryId, usize> {
+pub(in crate::agents) fn item_index(entries: &[Entry], items: &[Item]) -> HashMap<EntryId, usize> {
     fn nested(children: &[Entry], item: usize, index: &mut HashMap<EntryId, usize>) {
         for child in children {
             index.insert(child.id, item);
@@ -147,7 +141,7 @@ pub(crate) fn find_user(entries: &[Entry], id: EntryId) -> Option<&UserEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agents::ui::transcript::{
+    use crate::agents::model::transcript::{
         BackgroundRun, LineKind, background_run, command_output, first_changed_line, group_summary,
         patch_counts, patch_lines, tool_image_filename, tool_summary,
     };
@@ -545,5 +539,22 @@ mod tests {
                 Item::Entry(3)
             ]
         );
+    }
+
+    #[test]
+    fn streaming_text_keeps_its_item_and_index() {
+        let entry = |text: &str| Entry {
+            id: 7,
+            kind: EntryKind::Text {
+                text: text.into(),
+                streaming: true,
+            },
+        };
+        for text in ["", "Hello", "Hello again"] {
+            let entries = [entry(text)];
+            let rows = items(&entries, &|_| None);
+            assert_eq!(rows, [Item::Entry(0)]);
+            assert_eq!(item_index(&entries, &rows).get(&7), Some(&0));
+        }
     }
 }

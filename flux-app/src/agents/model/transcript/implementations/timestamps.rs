@@ -3,7 +3,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::i18n::trf;
 
 /// When the user sent a message: "12:41" today, "Yesterday 12:41", else the date and time.
-pub(in crate::agents::ui::transcript) fn time_label(at: SystemTime) -> String {
+pub(in crate::agents) fn time_label(at: SystemTime) -> String {
     let seconds = |time: SystemTime| {
         time.duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_secs() as i64)
@@ -25,4 +25,9 @@ fn clock_label(at: i64, now: i64) -> String {
     } else {
         format!("{} {clock}", crate::editor::blame::date(at))
     }
+}
+
+#[test]
+fn same_day_clock_omits_date_and_seconds() {
+    assert_eq!(clock_label(3661, 86399), "01:01");
 }

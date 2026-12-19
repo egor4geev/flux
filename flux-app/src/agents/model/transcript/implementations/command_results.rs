@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use flux_agent::{Entry, EntryKind, Session, ToolCall, ToolEntry};
 
-use crate::agents::ui::transcript::{BackgroundRun, thinking_label};
+use crate::agents::model::transcript::{BackgroundRun, thinking_label};
 use crate::i18n::{tr, trf, trn};
 
 /// The texts a command's card shows opened, as the search marks them: a long command whole, then
@@ -49,7 +49,7 @@ pub(crate) fn bash_body_texts(tool: &ToolEntry, command: &str) -> Vec<String> {
 /// The state of the background command of `tool` (a Bash call with `run_in_background`, whose
 /// result came): running while the session lists its task in the background; afterwards, as the
 /// task's last update says. `None` — nothing known (an old session's call).
-pub(in crate::agents::ui::transcript) fn background_run(
+pub(in crate::agents) fn background_run(
     model: &Session,
     tool: &ToolEntry,
 ) -> Option<BackgroundRun> {
@@ -81,7 +81,7 @@ fn summary_exit_code(summary: &str) -> Option<i32> {
         .ok()
 }
 
-pub(in crate::agents::ui::transcript) fn exit_code(tool: &ToolEntry) -> Option<i32> {
+pub(in crate::agents) fn exit_code(tool: &ToolEntry) -> Option<i32> {
     let result = tool.result.as_ref()?;
     let text = result.text.trim_start().trim_start_matches("Error: ");
     let rest = text.strip_prefix("Exit code ")?;

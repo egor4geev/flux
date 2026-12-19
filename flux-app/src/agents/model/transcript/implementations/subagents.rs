@@ -4,13 +4,13 @@ use flux_agent::session::TaskProgress;
 use flux_agent::{EntryKind, ToolEntry, ToolState};
 use serde_json::Value;
 
-use crate::agents::ui::transcript::{
+use crate::agents::model::transcript::{
     clip_chars, first_lines, format_duration, format_tokens, plain_text, tool_display_name,
 };
 use crate::i18n::{trf, trn};
 
 /// A subagent still works: its call runs, or it went to the background and its task isn't over.
-pub(in crate::agents::ui::transcript) fn agent_running(tool: &ToolEntry) -> bool {
+pub(in crate::agents) fn agent_running(tool: &ToolEntry) -> bool {
     matches!(tool.state, ToolState::Streaming | ToolState::Running)
         || tool.task.as_ref().is_some_and(|task| {
             task.background
@@ -22,7 +22,7 @@ pub(in crate::agents::ui::transcript) fn agent_running(tool: &ToolEntry) -> bool
 }
 
 /// A running subagent's progress: its last tool, tool calls, tokens.
-pub(in crate::agents::ui::transcript) fn agent_progress(tool: &ToolEntry) -> Option<String> {
+pub(in crate::agents) fn agent_progress(tool: &ToolEntry) -> Option<String> {
     let task: &TaskProgress = tool.task.as_ref()?;
     let mut parts = Vec::new();
     if let Some(last) = &task.last_tool {
@@ -38,7 +38,7 @@ pub(in crate::agents::ui::transcript) fn agent_progress(tool: &ToolEntry) -> Opt
 }
 
 /// A finished subagent's totals: tool calls and how long it took.
-pub(in crate::agents::ui::transcript) fn agent_totals(result: &Value) -> Option<String> {
+pub(in crate::agents) fn agent_totals(result: &Value) -> Option<String> {
     let mut parts = Vec::new();
     if let Some(uses) = result["totalToolUseCount"].as_u64() {
         parts.push(trn(uses as usize, "{n} tool use", "{n} tool uses"));
@@ -50,7 +50,7 @@ pub(in crate::agents::ui::transcript) fn agent_totals(result: &Value) -> Option<
 }
 
 /// A subagent's answer: its last text, else the summary of its task, else the call's result.
-pub(in crate::agents::ui::transcript) fn agent_answer(tool: &ToolEntry) -> Option<String> {
+pub(in crate::agents) fn agent_answer(tool: &ToolEntry) -> Option<String> {
     let last_text = tool
         .children
         .iter()
@@ -100,4 +100,13 @@ pub(crate) fn agent_card_answer(tool: &ToolEntry) -> Option<String> {
         .then(|| agent_answer(tool))
         .flatten()
         .map(|answer| clip_chars(&plain_text(&first_lines(&answer, 2)), 280))
+}
+
+#[test]
+fn totals_skip_missing_counters() {
+    assert_eq!(agent_totals(&serde_json::json!({})), None);
+    assert_eq!(
+        agent_totals(&serde_json::json!({"totalDurationMs": 3000})),
+        Some(format_duration(Duration::from_secs(3)))
+    );
 }

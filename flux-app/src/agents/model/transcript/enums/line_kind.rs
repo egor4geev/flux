@@ -1,5 +1,5 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LineKind {
+pub(in crate::agents) enum LineKind {
     Context,
     Added,
     Removed,

@@ -123,6 +123,7 @@ fn	102	flux-app/src/agents/model/session/implementations/permissions.rs	check_wo
 fn	277	flux-app/src/agents/model/session/implementations/permissions.rs	tests::flow_permission_decision_enforces_read_only_and_taint_isolation
 file	1491	flux-app/src/agents/model/store/implementations/claude_store.rs
 fn	130	flux-app/src/agents/model/store/implementations/claude_store.rs	ClaudeStore::on_session_event
+fn	200	flux-app/src/agents/model/transcript/implementations/tool_labels.rs	tool_summary
 fn	238	flux-app/src/agents/services/hub_fake/implementations/simulation.rs	handle
 fn	111	flux-app/src/agents/ui/agent_view/implementations/header.rs	render_header
 fn	114	flux-app/src/agents/ui/cards/implementations/details.rs	render_header
@@ -164,7 +165,6 @@ fn	155	flux-app/src/agents/ui/transcript/implementations/renderer.rs	Renderer<'_
 fn	181	flux-app/src/agents/ui/transcript/implementations/renderer.rs	Renderer<'_>::user
 fn	123	flux-app/src/agents/ui/transcript/implementations/renderer.rs	Renderer<'_>::user_text
 fn	160	flux-app/src/agents/ui/transcript/implementations/scrolling.rs	sync
-fn	200	flux-app/src/agents/ui/transcript/implementations/tool_labels.rs	tool_summary
 fn	108	flux-app/src/app/services/memory_report/report/implementations/memory_report.rs	tests::the_text_has_every_section
 fn	468	flux-app/src/app/services/scenario/implementations/flows_steps.rs	flows_step
 fn	176	flux-app/src/app/services/scenario/implementations/hub_steps.rs	hub_step

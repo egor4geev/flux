@@ -1,7 +1,4 @@
-use std::cell::Cell;
-use std::path::Path;
-use std::rc::Rc;
-use std::time::Duration;
+use std::{cell::Cell, path::Path, rc::Rc, time::Duration};
 
 use flux_agent::session::{ShellEntry, ShellState, TurnFile, TurnSummary, UserEntry};
 use flux_agent::{Entry, EntryId, EntryKind, Notice, ToolCall, ToolEntry, ToolState};
@@ -13,18 +10,21 @@ use gpui::{
 use serde_json::Value;
 
 use crate::agents::chat::ClaudeChatEvent;
+use crate::agents::model::transcript::{
+    AttachmentBlock, BackgroundRun, CallPath, FoldKey, LineKind, Mention, PatchLine, Segment,
+    agent_answer, agent_card_answer, agent_progress, agent_running, agent_totals, background_run,
+    clip_chars, clip_lines, command_output, edge_mentions, exit_code, first_line, fits_in_row,
+    format_duration, format_elapsed, format_tokens, group_summary, host, is_hidden,
+    leading_attachments, patch_counts, patch_lines, plugin_icon, plugin_summary,
+    preview_dimensions, relative, shell_command_chain, split_mentions, stopped, thinking_label,
+    time_label, tool_summary, turn_cost, turn_label,
+};
+use crate::agents::services::transcript::existing_image_file;
 use crate::agents::ui::transcript::{
-    AVATAR, AVATAR_GAP, AttachmentBlock, BackgroundRun, CallPath, DecodedThumb, FoldKey, LineKind,
-    Mention, NoticeAction, PatchLine, PictureJob, REVEALED_FADE, REVEALED_HOLD, Redraw, Renderer,
-    Segment, agent_answer, agent_avatar, agent_card_answer, agent_progress, agent_running,
-    agent_totals, attachment_preview, avatar, background_run, bang_badge, callout, callout_box,
-    chevron, clip_chars, clip_lines, code_box, command_output, copy_icon, counts_label,
-    edge_mentions, exit_code, first_line, fits_in_row, format_duration, format_elapsed,
-    format_tokens, group_summary, host, is_hidden, leading_attachments, note, note_copied,
-    notice_row, patch_counts, patch_lines, plugin_icon, plugin_summary, preview_dimensions, pulse,
-    relative, separator, shell_command_chain, small_button, small_button_frame, split_mentions,
-    state_mark, stopped, thinking_label, tile, time_label, tool_color, tool_summary, turn_cost,
-    turn_label, turn_mark,
+    AVATAR, AVATAR_GAP, DecodedThumb, NoticeAction, PictureJob, REVEALED_FADE, REVEALED_HOLD,
+    Redraw, Renderer, agent_avatar, attachment_preview, avatar, bang_badge, callout, callout_box,
+    chevron, code_box, copy_icon, counts_label, note, note_copied, notice_row, pulse, separator,
+    small_button, small_button_frame, state_mark, tile, tool_color, turn_mark,
 };
 use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM};
 use crate::base::icons::{IconName, IconSource, file_icon, icon, source_icon};
@@ -2216,7 +2216,7 @@ impl Renderer<'_> {
         else {
             return self.tool(id, tool, 0);
         };
-        let existing_file = saved_path.as_ref().filter(|path| path.is_file()).cloned();
+        let existing_file = existing_image_file(saved_path);
         let image_count = tool.result.as_ref().map_or(0, |result| result.images.len());
         let running = matches!(tool.state, ToolState::Streaming | ToolState::Running);
         let card = div()

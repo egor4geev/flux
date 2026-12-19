@@ -1,8 +1,8 @@
-use crate::agents::ui::transcript::{Mention, Segment, split_mentions};
+use crate::agents::model::transcript::{Mention, Segment, split_mentions};
 
 /// The mentions at the start and the end of a message, and the text between them: ⌥⌘K and "Fix
 /// with Claude" put the file and the lines first; mentions inside a sentence stay in it.
-pub(crate) fn edge_mentions(text: &str) -> (Vec<Mention<'_>>, &str) {
+pub(in crate::agents) fn edge_mentions(text: &str) -> (Vec<Mention<'_>>, &str) {
     let segments = split_mentions(text);
     let is_space =
         |segment: &Segment| matches!(segment, Segment::Text(text) if text.trim().is_empty());

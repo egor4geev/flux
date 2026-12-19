@@ -3,14 +3,17 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Instant;
 
-use flux_agent::{EntryKind, Status};
+use flux_agent::Status;
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Context, Div, Entity, ImageFormat, WeakEntity, Window, div, list, px};
+use gpui::{AnyElement, App, Context, Div, Entity, WeakEntity, Window, div, list, px};
 
 use crate::agents::chat::ClaudeChat;
+use crate::agents::model::transcript::{
+    Item, agent_running, find_tool, leads_turn, scope_entries, top_gap,
+};
 use crate::agents::ui::transcript::{
-    Item, LiveBlock, Redraw, Renderer, activity_line, agent_activity_line, agent_running,
-    agent_task, empty_state, find_tool, leads_turn, request_tick, scope_entries, top_gap,
+    LiveBlock, Redraw, Renderer, activity_line, agent_activity_line, agent_task, empty_state,
+    request_tick,
 };
 use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
@@ -29,26 +32,6 @@ pub const COLUMN_INSET: f32 = 14.;
 
 /// The size of the conversation's text.
 const CHAT_TEXT: f32 = 13.5;
-
-/// UI scenarios can't click: `FLUX_SCENARIO_CLAUDE_EXPANDED=1` shows every row expanded.
-#[cfg(feature = "scenario")]
-pub(in crate::agents::ui::transcript) fn expand_all() -> bool {
-    std::env::var_os("FLUX_SCENARIO_CLAUDE_EXPANDED").is_some_and(|value| !value.is_empty())
-}
-
-#[cfg(not(feature = "scenario"))]
-pub(in crate::agents::ui::transcript) fn expand_all() -> bool {
-    false
-}
-
-pub(crate) fn image_format(media_type: &str) -> ImageFormat {
-    match media_type {
-        "image/jpeg" | "image/jpg" => ImageFormat::Jpeg,
-        "image/gif" => ImageFormat::Gif,
-        "image/webp" => ImageFormat::Webp,
-        _ => ImageFormat::Png,
-    }
-}
 
 // --- The view ---
 
@@ -294,22 +277,4 @@ fn item_element(
         .when(last, |item| item.pb(px(12.)))
         .into_any_element();
     (element, renderer.redraw.get(), pending)
-}
-
-/// Thinking that is over with nothing to show — no text (the CLI didn't summarize it) and no
-/// known time — and an empty text: no row, the activity line said it while it lasted.
-pub(in crate::agents::ui::transcript) fn is_hidden(kind: &EntryKind) -> bool {
-    match kind {
-        EntryKind::Thinking {
-            text,
-            streaming: false,
-            duration,
-            ..
-        } => text.trim().is_empty() && duration.is_none_or(|duration| duration.as_secs() == 0),
-        EntryKind::Text {
-            text,
-            streaming: false,
-        } => text.trim().is_empty(),
-        _ => false,
-    }
 }

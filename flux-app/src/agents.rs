@@ -11,7 +11,7 @@ pub(crate) mod actions;
 pub(crate) mod api;
 /// State and decisions: the hub of the window's sessions, a session, its status, the history, fix requests,
 /// card answers and rows, console filters and session rows, the remote-work hub, MCP tool schemas,
-/// arguments and results, composer messages, suggestions and model choices.
+/// arguments and results, composer messages, suggestions and model choices, transcript rows, labels and thumbnail decoding.
 mod model {
     pub(crate) mod cards;
     pub(crate) mod composer;
@@ -23,6 +23,7 @@ mod model {
     pub(crate) mod status;
     pub(crate) mod store;
     pub(crate) mod tools;
+    pub(crate) mod transcript;
 }
 /// Views: the chat, its transcript, composer, cards and search, the console, the history popup, a subagent's view,
 /// the turns' buttons, a proposed edit's diff, the session's status indicators and tooltip, the country check's status,
@@ -45,7 +46,7 @@ mod ui {
 /// Outside the window: agent probes, the store's cache and session listings, the history's files,
 /// session files, shell commands and unload settings, the remote-work hub's transport and files (and its
 /// stand-in for scenarios), Flux's MCP tools running in the window and on language servers, the system's
-/// notifications, composer files and scenario inputs.
+/// notifications, composer files and scenario inputs, transcript scenario settings and generated image files.
 mod services {
     pub(crate) mod composer;
     pub(crate) mod history;
@@ -56,6 +57,7 @@ mod services {
     pub(crate) mod store;
     pub(crate) mod system_notify;
     pub(crate) mod tools;
+    pub(crate) mod transcript;
 }
 
 pub(crate) use model::store::*;
@@ -128,9 +130,22 @@ pub(crate) mod history {
     pub(crate) use super::ui::history::{init, open};
 }
 
+/// The conversation at its old path `agents::transcript`.
+pub(crate) mod transcript {
+    pub(crate) use super::model::transcript::{
+        Item, agent_card_answer, agent_is_running, agent_totals_label, bash_body_texts,
+        bubble_text, find_tool, find_user, first_line, format_duration, group_summary,
+        image_format, is_minor, items, scope_entries, tool_image_filename, tool_summary,
+    };
+    pub use super::ui::transcript::{
+        COLUMN_INSET, COLUMN_MAX_WIDTH, TranscriptState, column, init, render, sync,
+    };
+    pub(crate) use super::ui::transcript::{REVEALED_FADE, REVEALED_HOLD};
+}
+
 #[cfg(feature = "scenario")]
 pub(crate) use services::hub_fake;
 pub(crate) use services::store::{cached_agent_state, probe_agent};
 pub(crate) use services::system_notify;
 pub(crate) use ui::proposal_diff as diff;
-pub(crate) use ui::{agent_view, chat, region_status, search, transcript, turns};
+pub(crate) use ui::{agent_view, chat, region_status, search, turns};

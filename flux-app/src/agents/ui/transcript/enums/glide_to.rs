@@ -1,6 +1,6 @@
 use gpui::Pixels;
 
-/// Where a [`Glide`](crate::agents::transcript::Glide) of the conversation goes.
+/// Where a [`Glide`](crate::agents::ui::transcript::Glide) of the conversation goes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::agents::ui::transcript) enum GlideTo {
     /// The end: there the list follows new content again.

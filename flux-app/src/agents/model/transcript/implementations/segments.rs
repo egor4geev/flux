@@ -1,8 +1,8 @@
-use crate::agents::ui::transcript::Segment;
+use crate::agents::model::transcript::Segment;
 
 /// Splits the text at file mentions: `@` at the start or after whitespace, then the path up to
 /// whitespace, with an optional `#L3` or `#L3-9`; punctuation that ends a sentence stays text.
-pub(crate) fn split_mentions(text: &str) -> Vec<Segment<'_>> {
+pub(in crate::agents) fn split_mentions(text: &str) -> Vec<Segment<'_>> {
     let mut segments = Vec::new();
     let mut plain_start = 0;
     let mut index = 0;

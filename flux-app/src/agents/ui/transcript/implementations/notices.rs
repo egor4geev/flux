@@ -1,7 +1,8 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, FontWeight, Hsla, SharedString, div, px};
 
-use crate::agents::ui::transcript::{CLIP_LINES, ROW_HEIGHT, clip_lines, code_box};
+use crate::agents::model::transcript::clip_lines;
+use crate::agents::ui::transcript::{CLIP_LINES, ROW_HEIGHT, code_box};
 use crate::base::components::{self as ui, RADIUS_MD};
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, UiColors};

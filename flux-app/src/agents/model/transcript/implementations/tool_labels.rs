@@ -4,7 +4,7 @@ use flux_agent::{ToolCall, ToolEntry, ToolState};
 use gpui::SharedString;
 use serde_json::Value;
 
-use crate::agents::ui::transcript::{
+use crate::agents::model::transcript::{
     ToolSummary, compact_json, first_changed_line, first_line, patch_counts, relative,
 };
 use crate::base::icons::{IconName, IconSource};
@@ -229,7 +229,7 @@ fn edited_paths(tool: &ToolEntry) -> Option<Vec<&str>> {
 
 /// A plugin's step (API 0.5): the plugin's line once it answered (its tool's title until then),
 /// its detail dim on the right.
-pub(in crate::agents::ui::transcript) fn plugin_summary(
+pub(in crate::agents) fn plugin_summary(
     plugin: &crate::plugins::tools::PluginTool,
     output: Option<&crate::plugins::tools::StepOutput>,
 ) -> ToolSummary {
@@ -246,7 +246,7 @@ pub(in crate::agents::ui::transcript) fn plugin_summary(
 }
 
 /// A plugin's icon for its steps; none — the plug.
-pub(in crate::agents::ui::transcript) fn plugin_icon(
+pub(in crate::agents) fn plugin_icon(
     plugin: Option<&crate::plugins::tools::PluginTool>,
 ) -> IconSource {
     match plugin.and_then(|plugin| plugin.icon.clone()) {
@@ -256,7 +256,7 @@ pub(in crate::agents::ui::transcript) fn plugin_icon(
 }
 
 /// A tool's name as the activity line says it ("Running Bash…").
-pub(in crate::agents::ui::transcript) fn tool_display_name(name: &str) -> String {
+pub(in crate::agents) fn tool_display_name(name: &str) -> String {
     match name {
         "WebFetch" => "Fetch".into(),
         "WebSearch" => "Web Search".into(),

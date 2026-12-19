@@ -6,10 +6,12 @@ use flux_agent::{Entry, EntryId, EntryKind};
 use gpui::{App, Context, Entity, ListOffset, WeakEntity, px};
 
 use crate::agents::chat::ClaudeChat;
+use crate::agents::model::transcript::{
+    FoldKey, Item, agent_running, find_tool, item_index, items, plugin_of, scope_entries,
+};
 use crate::agents::session::ClaudeSession;
 use crate::agents::ui::transcript::{
-    FoldKey, GlideTo, Item, Parsed, Redraw, TranscriptState, agent_running, collect_texts,
-    find_tool, item_fingerprint, item_index, items, plugin_of, scope_entries, start_pictures,
+    GlideTo, Parsed, Redraw, TranscriptState, collect_texts, item_fingerprint, start_pictures,
 };
 use crate::base::markdown::{self, Block};
 use crate::base::motion;

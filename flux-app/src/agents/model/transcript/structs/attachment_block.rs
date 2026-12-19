@@ -2,7 +2,7 @@
 /// What a plugin's Claude session sends before the message (part 10.3, `claude.new-session`):
 /// `<attachment name="TRACK-142">…</attachment>` — a chip above the bubble, not text in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct AttachmentBlock<'a> {
+pub(in crate::agents) struct AttachmentBlock<'a> {
     pub label: &'a str,
     pub text: &'a str,
 }

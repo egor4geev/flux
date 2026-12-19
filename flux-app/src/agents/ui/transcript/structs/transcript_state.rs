@@ -6,8 +6,9 @@ use std::time::Instant;
 use flux_agent::EntryId;
 use gpui::{ListOffset, ListState, Pixels};
 
+use crate::agents::model::transcript::{FoldKey, Item};
 use crate::agents::search::SearchMarks;
-use crate::agents::ui::transcript::{DecodedThumb, Fold, FoldKey, Glide, Item, Parsed, PictureJob};
+use crate::agents::ui::transcript::{DecodedThumb, Fold, Glide, Parsed, PictureJob};
 use crate::base::components as ui;
 use crate::base::selection;
 
@@ -95,7 +96,7 @@ pub struct TranscriptState {
     pub(in crate::agents::ui::transcript) fold_heights: Rc<RefCell<HashMap<FoldKey, Pixels>>>,
     /// The group open while its turn runs, as of the last sync: when it closes by itself, it folds.
     pub(in crate::agents::ui::transcript) live_group: Option<EntryId>,
-    /// A redraw at the next animation tick is on its way ([`request_tick`](crate::agents::transcript::request_tick)).
+    /// A redraw at the next animation tick is on its way ([`request_tick`](crate::agents::ui::transcript::request_tick)).
     pub(in crate::agents::ui::transcript) tick_pending: Rc<Cell<bool>>,
     /// A jump gliding to its place ([`Glide`]); the wheel drops it (the list's scroll handler).
     pub(in crate::agents::ui::transcript) glide: Rc<Cell<Option<Glide>>>,

@@ -12,7 +12,7 @@ const ANSWER_IN_ROW: usize = 40;
 /// The row of a thought: "Thinking…" while it streams; then how long it took — or just
 /// "Thought" when that is unknown (it came whole: a saved conversation, a subagent) or under a
 /// second (no "0 s" or milliseconds).
-pub(in crate::agents::ui::transcript) fn thinking_label(
+pub(in crate::agents) fn thinking_label(
     streaming: bool,
     tokens: u64,
     duration: Option<Duration>,
@@ -32,7 +32,7 @@ pub(in crate::agents::ui::transcript) fn thinking_label(
 
 /// A live clock, as the CLI's: whole seconds from "0 s" ("0 s", "12 s", "1 min 5 s") — no
 /// milliseconds flickering through the first second.
-pub(crate) fn format_elapsed(elapsed: Duration) -> String {
+pub(in crate::agents) fn format_elapsed(elapsed: Duration) -> String {
     match elapsed.as_secs() {
         0 => trf("{0} s", &[&0]),
         _ => format_duration(elapsed),
@@ -60,7 +60,7 @@ pub(crate) fn format_duration(duration: Duration) -> String {
 }
 
 /// "950", "1.2k", "35k", "1.2M".
-pub(crate) fn format_tokens(tokens: u64) -> String {
+pub(in crate::agents) fn format_tokens(tokens: u64) -> String {
     match tokens {
         0..1_000 => tokens.to_string(),
         1_000..10_000 => format!("{:.1}k", tokens as f64 / 1_000.),
@@ -70,7 +70,7 @@ pub(crate) fn format_tokens(tokens: u64) -> String {
 }
 
 /// A path relative to the project root when it is inside it.
-pub(crate) fn relative(path: &Path, root: &Path) -> String {
+pub(in crate::agents) fn relative(path: &Path, root: &Path) -> String {
     let path: PathBuf = path.into();
     match path.strip_prefix(root) {
         Ok(relative) if !relative.as_os_str().is_empty() => relative.to_string_lossy().into_owned(),
@@ -79,7 +79,7 @@ pub(crate) fn relative(path: &Path, root: &Path) -> String {
 }
 
 /// At most `max` lines, and how many were left out.
-pub(crate) fn clip_lines(text: &str, max: usize) -> (&str, usize) {
+pub(in crate::agents) fn clip_lines(text: &str, max: usize) -> (&str, usize) {
     let total = text.lines().count();
     if total <= max {
         return (text, 0);
@@ -91,7 +91,7 @@ pub(crate) fn clip_lines(text: &str, max: usize) -> (&str, usize) {
     (&text[..end], total - max)
 }
 
-pub(in crate::agents::ui::transcript) fn clip_chars(text: &str, max: usize) -> String {
+pub(in crate::agents) fn clip_chars(text: &str, max: usize) -> String {
     match text.char_indices().nth(max) {
         Some((index, _)) => format!("{}…", text[..index].trim_end()),
         None => text.to_string(),
@@ -99,7 +99,7 @@ pub(in crate::agents::ui::transcript) fn clip_chars(text: &str, max: usize) -> S
 }
 
 /// Markdown as plain text: the text of its spans, without the markers (`**kiwi**` → `kiwi`).
-pub(in crate::agents::ui::transcript) fn plain_text(markdown: &str) -> String {
+pub(in crate::agents::model::transcript) fn plain_text(markdown: &str) -> String {
     markdown::parse_inline(markdown)
         .into_iter()
         .map(|span| span.text)
@@ -107,12 +107,12 @@ pub(in crate::agents::ui::transcript) fn plain_text(markdown: &str) -> String {
 }
 
 /// Whether an answer to Claude's question reads whole in its row ([`ANSWER_IN_ROW`]).
-pub(in crate::agents::ui::transcript) fn fits_in_row(answer: &str) -> bool {
+pub(in crate::agents) fn fits_in_row(answer: &str) -> bool {
     answer.chars().count() <= ANSWER_IN_ROW && !answer.contains('\n')
 }
 
 /// The first `count` lines, joined (an answer in short).
-pub(in crate::agents::ui::transcript) fn first_lines(text: &str, count: usize) -> String {
+pub(in crate::agents::model::transcript) fn first_lines(text: &str, count: usize) -> String {
     text.trim()
         .lines()
         .filter(|line| !line.trim().is_empty())
@@ -132,7 +132,7 @@ pub(crate) fn first_line(text: &str) -> String {
     }
 }
 
-pub(in crate::agents::ui::transcript) fn compact_json(value: &Value, max: usize) -> String {
+pub(in crate::agents::model::transcript) fn compact_json(value: &Value, max: usize) -> String {
     if value.is_null() {
         return String::new();
     }
@@ -140,7 +140,7 @@ pub(in crate::agents::ui::transcript) fn compact_json(value: &Value, max: usize)
 }
 
 /// "https://docs.rs/gpui/latest" → "docs.rs".
-pub(in crate::agents::ui::transcript) fn host(url: &str) -> String {
+pub(in crate::agents) fn host(url: &str) -> String {
     url.split("://")
         .nth(1)
         .unwrap_or(url)

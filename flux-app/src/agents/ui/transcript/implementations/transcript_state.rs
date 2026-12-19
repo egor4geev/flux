@@ -7,9 +7,9 @@ use flux_agent::EntryId;
 use gpui::{App, ListAlignment, ListOffset, ListState, WeakEntity, px};
 
 use crate::agents::chat::ClaudeChat;
-use crate::agents::ui::transcript::{
-    DecodedThumb, Fold, FoldKey, Glide, GlideTo, Redraw, TranscriptState, expand_all,
-};
+use crate::agents::model::transcript::FoldKey;
+use crate::agents::services::transcript::expand_all;
+use crate::agents::ui::transcript::{DecodedThumb, Fold, Glide, GlideTo, Redraw, TranscriptState};
 use crate::base::motion::{self, Curve};
 
 /// How long an entry a click brought into sight stays highlighted, then how long the highlight
