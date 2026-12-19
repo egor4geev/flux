@@ -14,9 +14,9 @@ use crate::base::icons::icon;
 use crate::base::links;
 use crate::base::markdown::{self, Align, Span, Table};
 use crate::base::theme::{Theme, UiColors};
+use crate::editor::model::markdown_preview::{Destination, DocBlock, Kind, Marker, resolve};
 use crate::editor::ui::markdown_preview::{
-    COLUMN_MAX_WIDTH, Ctx, Destination, DocBlock, INSET_BOTTOM, INSET_TOP, INSET_X, Kind, Marker,
-    Target, render_images, resolve, toggle_task,
+    COLUMN_MAX_WIDTH, Ctx, INSET_BOTTOM, INSET_TOP, INSET_X, Target, render_images, toggle_task,
 };
 
 /// Body text.

@@ -19,59 +19,33 @@
 //! the text.
 //!
 //! [`Editor`]: crate::editor::Editor
+//! [`parse_document`]: crate::editor::model::markdown_preview::parse_document
 
 /// The enums, one per file.
 mod enums {
-    pub(super) mod alert_kind;
-    pub(super) mod destination;
-    pub(super) mod dimension;
     pub(super) mod jump;
-    pub(super) mod kind;
-    pub(super) mod marker;
-    pub(super) mod open;
     pub(super) mod scroll_how;
     pub(super) mod target;
 }
 /// The structs, one per file.
 mod structs {
-    pub(super) mod doc_block;
-    pub(super) mod document;
-    pub(super) mod image;
     pub(super) mod list_glide;
     pub(super) mod markdown_state;
-    pub(super) mod parser;
     pub(super) mod render_context;
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
-    pub(super) mod alert_kind;
-    pub(super) mod anchors;
-    pub(super) mod background_work;
     pub(super) mod block_rendering;
-    pub(super) mod dimension;
-    pub(super) mod document_parsing;
-    pub(super) mod link_resolution;
     pub(super) mod markdown_state;
-    pub(super) mod parser;
     pub(super) mod pictures;
     pub(super) mod preview_keys;
     pub(super) mod preview_rendering;
     pub(super) mod preview_state;
     pub(super) mod render_context;
-    pub(super) mod scroll_sync;
     pub(super) mod scrolling;
     pub(super) mod task_boxes;
 }
 
-pub use enums::alert_kind::AlertKind;
-pub use enums::destination::Destination;
-pub use enums::dimension::Dimension;
-pub use enums::kind::Kind;
-pub use enums::marker::Marker;
-pub use implementations::document_parsing::parse_document;
-pub use implementations::link_resolution::resolve;
-#[cfg(test)]
-pub use implementations::pictures::picture_box;
 pub use implementations::preview_keys::EditorAndPreview;
 pub use implementations::preview_keys::EditorOnly;
 pub use implementations::preview_keys::PreviewOnly;
@@ -90,22 +64,12 @@ pub(crate) use implementations::preview_state::layout_actions;
 pub(crate) use implementations::preview_state::set_layout;
 pub(crate) use implementations::preview_state::text_changed;
 pub(crate) use implementations::preview_state::theme_changed;
-pub use implementations::scroll_sync::block_at_line;
-pub use structs::doc_block::DocBlock;
-pub use structs::document::Doc;
-pub use structs::image::Image;
 pub use structs::markdown_state::MarkdownState;
 
 use enums::jump::Jump;
-use enums::open::Open;
 use enums::scroll_how::ScrollHow;
 use enums::target::Target;
-use implementations::anchors::{anchors, assign_anchors};
-use implementations::background_work::{highlight, measure_images};
 use implementations::block_rendering::{TEXT_LINE, TEXT_SIZE, element_id, render_item};
-use implementations::document_parsing::{
-    images_only, inline, parse_lines, setext_level, starts_block, strip_tags, task,
-};
 use implementations::pictures::render_images;
 use implementations::preview_keys::CONTEXT;
 use implementations::preview_rendering::{COLUMN_MAX_WIDTH, INSET_BOTTOM, INSET_TOP, INSET_X};
@@ -115,5 +79,4 @@ use implementations::scrolling::{
 };
 use implementations::task_boxes::toggle_task;
 use structs::list_glide::ListGlide;
-use structs::parser::Parser;
 use structs::render_context::Ctx;

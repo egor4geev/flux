@@ -1,9 +1,8 @@
 use gpui::{App, ListOffset, Window, px};
 
 use crate::base::links;
-use crate::editor::ui::markdown_preview::{
-    COLUMN_MAX_WIDTH, Ctx, Destination, INSET_X, Jump, glide,
-};
+use crate::editor::model::markdown_preview::Destination;
+use crate::editor::ui::markdown_preview::{COLUMN_MAX_WIDTH, Ctx, INSET_X, Jump, glide};
 use crate::workspace::Workspace;
 
 impl Ctx {

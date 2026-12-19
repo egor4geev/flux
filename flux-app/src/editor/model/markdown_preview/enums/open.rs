@@ -1,6 +1,6 @@
-use crate::editor::ui::markdown_preview::Marker;
+use crate::editor::model::markdown_preview::Marker;
 
-pub(in crate::editor::ui::markdown_preview) enum Open<'a> {
+pub(in crate::editor::model::markdown_preview) enum Open<'a> {
     None,
     Paragraph {
         start: usize,

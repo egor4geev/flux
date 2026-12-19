@@ -1,4 +1,4 @@
-//! Drawing pictures: their source, their box, the placeholder.
+//! Drawing pictures: their source, the placeholder.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -14,9 +14,8 @@ use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::icons::{IconName, icon};
 use crate::base::motion;
 use crate::base::theme::{self, UiColors};
-use crate::editor::ui::markdown_preview::{
-    Ctx, Destination, Dimension, Image, element_id, resolve,
-};
+use crate::editor::model::markdown_preview::{Destination, Image, picture_box, resolve};
+use crate::editor::ui::markdown_preview::{Ctx, element_id};
 
 /// A row of pictures: a local file at its size within the column (`width` as written), a picture
 /// from the web as its description.
@@ -110,24 +109,6 @@ fn picture_source(
         }
         data
     })
-}
-
-/// The size a picture is shown at in a column `column` px wide: its `width` (pixels or a share),
-/// otherwise its own, never wider than the column; the height by its proportions (`None` while
-/// they are unknown).
-pub fn picture_box(image: &Image, column: f32) -> (f32, Option<f32>) {
-    let own = image.size;
-    let wanted = match image.width {
-        Some(Dimension::Percent(percent)) => column * percent / 100.,
-        Some(Dimension::Pixels(pixels)) => pixels,
-        None => own.map_or(column, |(width, _)| width),
-    };
-    let width = wanted.min(column).max(1.);
-    let height = match own {
-        Some((own_width, own_height)) if own_width > 0. => Some(width * own_height / own_width),
-        _ => image.height,
-    };
-    (width, height)
 }
 
 /// A picture that can't be shown (from the web, missing): its description in a quiet frame.

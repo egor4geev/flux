@@ -7,7 +7,7 @@ use std::time::Instant;
 use gpui::{ListState, WeakEntity};
 
 use crate::editor::Editor;
-use crate::editor::ui::markdown_preview::Doc;
+use crate::editor::model::markdown_preview::Doc;
 
 /// What the preview's items need to draw themselves.
 pub(in crate::editor::ui::markdown_preview) struct Ctx {

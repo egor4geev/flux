@@ -11,11 +11,11 @@ use crate::base::icons::IconName;
 use crate::base::settings::MarkdownLayout;
 use crate::base::theme::{self, Theme};
 use crate::editor::Editor;
+use crate::editor::model::markdown_preview::{anchors, block_at_line};
 use crate::editor::ui::markdown_preview::{
     CONTEXT, Ctx, EditorAndPreview, EditorOnly, PreviewOnly, SCROLL_STEP, ScrollDown, ScrollHow,
     ScrollPageDown, ScrollPageUp, ScrollToBottom, ScrollToTop, ScrollUp, TEXT_LINE, TEXT_SIZE,
-    advance_glide, anchors, arriving, block_at_line, layout_actions, render_item, reveal_text,
-    scroll, set_layout,
+    advance_glide, arriving, layout_actions, render_item, reveal_text, scroll, set_layout,
 };
 use crate::i18n::tr;
 

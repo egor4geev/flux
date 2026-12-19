@@ -9,9 +9,10 @@ use gpui::{Context, ListOffset, WeakEntity, Window, px};
 use crate::base::settings::{self, MarkdownLayout};
 use crate::base::{markdown, motion};
 use crate::editor::Editor;
+use crate::editor::model::markdown_preview::{highlight, parse_document};
+use crate::editor::services::markdown_preview::measure_images;
 use crate::editor::ui::markdown_preview::{
-    EditorAndPreview, EditorOnly, MarkdownState, PreviewOnly, highlight, is_markdown,
-    measure_images, parse_document,
+    EditorAndPreview, EditorOnly, MarkdownState, PreviewOnly, is_markdown,
 };
 
 /// The pause after an edit before the preview parses the text again.

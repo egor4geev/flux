@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use crate::editor::ui::markdown_preview::Kind;
+use crate::editor::model::markdown_preview::Kind;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct DocBlock {

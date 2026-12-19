@@ -1,7 +1,7 @@
 //! Parsing the Markdown into blocks: lines, inline text, tasks, pictures.
 
 use crate::base::markdown::{self, CodeBlock, Span, Tag};
-use crate::editor::ui::markdown_preview::{
+use crate::editor::model::markdown_preview::{
     Dimension, Doc, DocBlock, Image, Kind, Open, Parser, assign_anchors,
 };
 
@@ -37,7 +37,7 @@ pub fn parse_document(text: &str) -> Doc {
 }
 
 /// The blocks of `lines`, whose first one is line `offset` of the document.
-pub(in crate::editor::ui::markdown_preview) fn parse_lines(
+pub(in crate::editor::model::markdown_preview) fn parse_lines(
     lines: &[&str],
     offset: usize,
 ) -> Vec<DocBlock> {
@@ -54,7 +54,7 @@ pub(in crate::editor::ui::markdown_preview) fn parse_lines(
 }
 
 /// Starts of blocks: what ends a quote's lazy continuation.
-pub(in crate::editor::ui::markdown_preview) fn starts_block(trimmed: &str) -> bool {
+pub(in crate::editor::model::markdown_preview) fn starts_block(trimmed: &str) -> bool {
     markdown::fence_start(trimmed).is_some()
         || markdown::is_rule(trimmed)
         || markdown::heading_level(trimmed).is_some()
@@ -63,12 +63,12 @@ pub(in crate::editor::ui::markdown_preview) fn starts_block(trimmed: &str) -> bo
 }
 
 /// The inline markup of a document's text.
-pub(in crate::editor::ui::markdown_preview) fn inline(text: &str) -> Vec<Span> {
+pub(in crate::editor::model::markdown_preview) fn inline(text: &str) -> Vec<Span> {
     markdown::parse_inline_document(text)
 }
 
 /// `===` (a level 1 heading) or `---` (level 2) under a paragraph.
-pub(in crate::editor::ui::markdown_preview) fn setext_level(trimmed: &str) -> Option<u8> {
+pub(in crate::editor::model::markdown_preview) fn setext_level(trimmed: &str) -> Option<u8> {
     let line = trimmed.trim_end();
     if !line.is_empty() && line.chars().all(|c| c == '=') {
         Some(1)
@@ -80,7 +80,7 @@ pub(in crate::editor::ui::markdown_preview) fn setext_level(trimmed: &str) -> Op
 }
 
 /// A task item's box: `[ ] text`, `[x] text` → checked, the text.
-pub(in crate::editor::ui::markdown_preview) fn task(rest: &str) -> Option<(bool, &str)> {
+pub(in crate::editor::model::markdown_preview) fn task(rest: &str) -> Option<(bool, &str)> {
     let checked = match rest.get(..3)? {
         "[ ]" => false,
         "[x]" | "[X]" => true,
@@ -91,7 +91,7 @@ pub(in crate::editor::ui::markdown_preview) fn task(rest: &str) -> Option<(bool,
 }
 
 /// The text of HTML without its tags.
-pub(in crate::editor::ui::markdown_preview) fn strip_tags(html: &str) -> String {
+pub(in crate::editor::model::markdown_preview) fn strip_tags(html: &str) -> String {
     let chars: Vec<char> = html.chars().collect();
     let mut out = String::new();
     let mut i = 0;
@@ -110,7 +110,7 @@ pub(in crate::editor::ui::markdown_preview) fn strip_tags(html: &str) -> String 
 
 /// The pictures of a paragraph made of nothing else (`![a](x.png) ![b](y.png)`, `<img>`, linked
 /// pictures, line breaks between them).
-pub(in crate::editor::ui::markdown_preview) fn images_only(text: &str) -> Option<Vec<Image>> {
+pub(in crate::editor::model::markdown_preview) fn images_only(text: &str) -> Option<Vec<Image>> {
     let chars: Vec<char> = text.chars().collect();
     let mut images = Vec::new();
     let mut link: Option<String> = None;
@@ -194,8 +194,7 @@ fn image_of(tag: &Tag, link: Option<String>) -> Option<Image> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::base::settings::MarkdownLayout;
-    use crate::editor::ui::markdown_preview::{AlertKind, MarkdownState, Marker, block_at_line};
+    use crate::editor::model::markdown_preview::{AlertKind, Marker, block_at_line};
     use std::ops::Range;
 
     fn kinds(doc: &Doc) -> Vec<&'static str> {
@@ -371,19 +370,5 @@ mod tests {
             unreachable!()
         };
         assert!(summary.iter().all(|span| span.style.bold));
-    }
-
-    #[test]
-    fn an_edit_splices_only_the_changed_blocks() {
-        let mut state =
-            MarkdownState::new("# A\n\none\n\ntwo\n\nthree\n", None, MarkdownLayout::Split);
-        assert_eq!(state.list.item_count(), 4);
-        state.replace(parse_document(
-            "# A\n\none\n\ntwo, longer\nand more\n\nthree\n",
-        ));
-        assert_eq!(state.list.item_count(), 4);
-        assert_eq!(state.doc.blocks[3].lines, 7..8);
-        state.replace(parse_document("# A\n\none\n"));
-        assert_eq!(state.list.item_count(), 2);
     }
 }

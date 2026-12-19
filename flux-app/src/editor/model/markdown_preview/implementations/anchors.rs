@@ -2,11 +2,11 @@
 
 use std::collections::HashMap;
 
-use crate::editor::ui::markdown_preview::{Doc, DocBlock, Kind};
+use crate::editor::model::markdown_preview::{Doc, DocBlock, Kind};
 
 /// Anchors for the headings, as GitHub makes them: lowercase, punctuation dropped, spaces as
 /// hyphens; a repeated one gets `-1`, `-2`.
-pub(in crate::editor::ui::markdown_preview) fn assign_anchors(blocks: &mut [DocBlock]) {
+pub(in crate::editor::model::markdown_preview) fn assign_anchors(blocks: &mut [DocBlock]) {
     let mut seen: HashMap<String, usize> = HashMap::new();
     for block in blocks {
         if let Kind::Heading { spans, anchor, .. } = &mut block.kind {
@@ -37,7 +37,7 @@ pub fn slug(text: &str) -> String {
 }
 
 /// The anchors of a document's headings: anchor → block.
-pub(in crate::editor::ui::markdown_preview) fn anchors(doc: &Doc) -> HashMap<String, usize> {
+pub(in crate::editor) fn anchors(doc: &Doc) -> HashMap<String, usize> {
     doc.blocks
         .iter()
         .enumerate()

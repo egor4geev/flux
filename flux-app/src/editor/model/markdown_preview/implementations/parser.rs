@@ -1,13 +1,13 @@
 use std::ops::Range;
 
 use crate::base::markdown::{self, CodeBlock, Table};
-use crate::editor::ui::markdown_preview::{
+use crate::editor::model::markdown_preview::{
     AlertKind, DocBlock, Kind, Marker, Open, Parser, images_only, inline, parse_lines,
     setext_level, starts_block, strip_tags, task,
 };
 
 impl<'a> Parser<'a> {
-    pub(in crate::editor::ui::markdown_preview) fn run(&mut self) {
+    pub(in crate::editor::model::markdown_preview) fn run(&mut self) {
         let mut i = 0;
         while i < self.lines.len() {
             i = self.line(i);

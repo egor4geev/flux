@@ -6,9 +6,9 @@ use std::rc::Rc;
 use gpui::{ListAlignment, ListState, px};
 
 use crate::base::settings::MarkdownLayout;
-use crate::editor::ui::markdown_preview::{
-    COLUMN_MAX_WIDTH, Doc, DocBlock, INSET_X, MarkdownState, measure_images, parse_document,
-};
+use crate::editor::model::markdown_preview::{Doc, DocBlock, parse_document};
+use crate::editor::services::markdown_preview::measure_images;
+use crate::editor::ui::markdown_preview::{COLUMN_MAX_WIDTH, INSET_X, MarkdownState};
 
 impl MarkdownState {
     pub(in crate::editor::ui::markdown_preview) fn new(
@@ -59,5 +59,24 @@ impl MarkdownState {
         self.list.splice(old_range, count);
         self.doc = Rc::new(doc);
         self.synced.set(None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_edit_splices_only_the_changed_blocks() {
+        let mut state =
+            MarkdownState::new("# A\n\none\n\ntwo\n\nthree\n", None, MarkdownLayout::Split);
+        assert_eq!(state.list.item_count(), 4);
+        state.replace(parse_document(
+            "# A\n\none\n\ntwo, longer\nand more\n\nthree\n",
+        ));
+        assert_eq!(state.list.item_count(), 4);
+        assert_eq!(state.doc.blocks[3].lines, 7..8);
+        state.replace(parse_document("# A\n\none\n"));
+        assert_eq!(state.list.item_count(), 2);
     }
 }

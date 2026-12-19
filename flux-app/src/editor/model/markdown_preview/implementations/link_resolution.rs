@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::base::markdown;
-use crate::editor::ui::markdown_preview::Destination;
+use crate::editor::model::markdown_preview::Destination;
 
 /// A link's target relative to the document's folder `dir`: a web address, `#anchor`, a file.
 pub fn resolve(target: &str, dir: Option<&Path>) -> Option<Destination> {

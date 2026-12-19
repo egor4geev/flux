@@ -1,14 +1,13 @@
-//! Pictures measured and code highlighted off the UI thread.
+//! Pictures measured off the UI thread: their sizes read from their files.
 
 use std::path::Path;
 
-use crate::base::markdown;
-use crate::editor::ui::markdown_preview::{Destination, Doc, DocBlock, Kind, resolve};
+use crate::editor::model::markdown_preview::{Destination, Doc, DocBlock, Kind, resolve};
 
 // --- Images and code off the UI thread ---
 
 /// Reads the size of the document's local pictures from their files (only the headers).
-pub(in crate::editor::ui::markdown_preview) fn measure_images(doc: &mut Doc, dir: Option<&Path>) {
+pub(in crate::editor) fn measure_images(doc: &mut Doc, dir: Option<&Path>) {
     fn visit(blocks: &mut [DocBlock], dir: Option<&Path>) {
         for block in blocks {
             match &mut block.kind {
@@ -42,18 +41,4 @@ fn picture_size(path: &Path) -> Option<(f32, f32)> {
     }
     let (width, height) = image::image_dimensions(path).ok()?;
     (width > 0 && height > 0).then_some((width as f32, height as f32))
-}
-
-/// Highlights the document's code blocks by their fences' languages.
-pub(in crate::editor::ui::markdown_preview) fn highlight(doc: &mut Doc, scopes: &[String]) {
-    fn visit(blocks: &mut [DocBlock], scopes: &[String]) {
-        for block in blocks {
-            match &mut block.kind {
-                Kind::Code(code) => markdown::highlight_code(code, None, scopes),
-                Kind::Quote(blocks) | Kind::Alert { blocks, .. } => visit(blocks, scopes),
-                _ => {}
-            }
-        }
-    }
-    visit(&mut doc.blocks, scopes);
 }

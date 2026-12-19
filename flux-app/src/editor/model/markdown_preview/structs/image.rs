@@ -1,4 +1,4 @@
-use crate::editor::ui::markdown_preview::Dimension;
+use crate::editor::model::markdown_preview::Dimension;
 
 /// A picture: `![alt](src)`, `<img src alt width>`, maybe inside a link.
 #[derive(Debug, Clone, PartialEq)]

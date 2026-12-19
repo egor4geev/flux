@@ -1,7 +1,7 @@
-use crate::editor::ui::markdown_preview::Dimension;
+use crate::editor::model::markdown_preview::Dimension;
 
 impl Dimension {
-    pub(in crate::editor::ui::markdown_preview) fn parse(value: &str) -> Option<Self> {
+    pub(in crate::editor::model::markdown_preview) fn parse(value: &str) -> Option<Self> {
         let value = value.trim();
         if let Some(percent) = value.strip_suffix('%') {
             return percent.trim().parse().ok().map(Dimension::Percent);
@@ -18,7 +18,7 @@ impl Dimension {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::ui::markdown_preview::{Image, picture_box};
+    use crate::editor::model::markdown_preview::{Image, picture_box};
 
     #[test]
     fn pictures_fit_the_column() {

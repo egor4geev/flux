@@ -1,4 +1,4 @@
-use crate::editor::ui::markdown_preview::DocBlock;
+use crate::editor::model::markdown_preview::DocBlock;
 
 // --- The document ---
 

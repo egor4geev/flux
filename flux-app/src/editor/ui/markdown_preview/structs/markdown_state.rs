@@ -7,7 +7,8 @@ use std::time::Instant;
 use gpui::{ListState, Task};
 
 use crate::base::settings::MarkdownLayout;
-use crate::editor::ui::markdown_preview::{Doc, ListGlide};
+use crate::editor::model::markdown_preview::Doc;
+use crate::editor::ui::markdown_preview::ListGlide;
 
 // --- The state in the editor ---
 

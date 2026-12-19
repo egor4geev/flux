@@ -3,17 +3,17 @@
 //!
 //! By layers: what other domains get (`api`), the actions with fields (`actions`), state and decisions without a
 //! window (`model`), the views and elements (`ui`), and hover requests, navigation paths, a merged file's path, code
-//! actions' edits of files, the files the language servers watch, a file's modification time and the scenarios'
-//! scrollbar setting (`services`).
+//! actions' edits of files, the files the language servers watch, a file's modification time, the sizes of a
+//! Markdown file's pictures and the scenarios' scrollbar setting (`services`).
 
 /// The language servers' actions with fields: Configure, Restart, Stop and Show Log of a server.
 pub(crate) mod actions;
 /// The events of an editor, the diff, merge and servers, a comparison's sides, plugin proposals, places, problem files.
 pub(crate) mod api;
 /// State and decisions: blame labels and lines, code action rows, completion items, their filter and accepting,
-/// diagnostics, highlighting, hover targets and documentation, locations, the merge's blocks and texts, navigation,
-/// the scrollbar's marks and thumbs, the editor view's scroll, glide, matches and status, soft wrap, the language
-/// servers.
+/// diagnostics, highlighting, hover targets and documentation, locations, the Markdown preview's document, the merge's
+/// blocks and texts, navigation, the scrollbar's marks and thumbs, the editor view's scroll, glide, matches and
+/// status, soft wrap, the language servers.
 mod model {
     pub(crate) mod blame;
     pub(crate) mod code_actions;
@@ -26,6 +26,7 @@ mod model {
         pub(crate) mod settings;
         pub(crate) mod store;
     }
+    pub(crate) mod markdown_preview;
     pub(crate) mod merge;
     pub(crate) mod navigation;
     pub(crate) mod scrollbar;
@@ -55,13 +56,15 @@ mod ui {
     pub(crate) mod view;
 }
 /// The disk (navigation paths, a merged file's path, the files the language servers watch, code actions' edits of
-/// files, a file's modification time), hover requests to those servers, and the scenarios' scrollbar setting.
+/// files, a file's modification time, the sizes of a Markdown file's pictures), hover requests to those servers, and
+/// the scenarios' scrollbar setting.
 mod services {
     pub(crate) mod code_actions;
     pub(crate) mod hover;
     pub(crate) mod lsp {
         pub(crate) mod watch;
     }
+    pub(crate) mod markdown_preview;
     pub(crate) mod merge;
     pub(crate) mod navigation;
     #[cfg(feature = "scenario")]
@@ -95,6 +98,14 @@ pub(crate) mod completion {
 /// The editor's scrollbar: the lane with the document's marks, the thumbs, the problems widget.
 pub(crate) mod scrollbar {
     pub(crate) use super::ui::scrollbar::{ScrollbarState, init, lane_width, render};
+}
+
+/// The Markdown preview: the document parsed into blocks, the preview beside or instead of the text, its layouts.
+pub(crate) mod markdown_preview {
+    pub(crate) use super::ui::markdown_preview::{
+        MarkdownState, init, layout, layout_actions, render_preview_only, render_with_text,
+        text_changed, theme_changed,
+    };
 }
 
 /// The merge tool: a conflicted file's three versions in a tab.
@@ -138,6 +149,5 @@ pub(crate) use model::{diagnostics, highlighter, locations, wrap};
 pub(crate) use services::view::file_mtime;
 pub(crate) use ui::view::*;
 pub(crate) use ui::{
-    diff as diff_view, element, git_gutter, go_to_line, markdown_preview, rename,
-    settings_page as settings,
+    diff as diff_view, element, git_gutter, go_to_line, rename, settings_page as settings,
 };

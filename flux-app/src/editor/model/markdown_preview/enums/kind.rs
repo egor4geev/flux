@@ -1,5 +1,5 @@
 use crate::base::markdown::{CodeBlock, Span, Table};
-use crate::editor::ui::markdown_preview::{AlertKind, DocBlock, Image, Marker};
+use crate::editor::model::markdown_preview::{AlertKind, DocBlock, Image, Marker};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind {

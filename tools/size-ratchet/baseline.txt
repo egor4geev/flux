@@ -188,6 +188,8 @@ fn	111	flux-app/src/editor/model/completion/implementations/accepting.rs	accept
 file	1634	flux-app/src/editor/model/lsp/store/implementations/lsp_store.rs
 fn	112	flux-app/src/editor/model/lsp/store/implementations/lsp_store.rs	LspStore::server_event
 fn	148	flux-app/src/editor/model/lsp/store/implementations/status_bar_item.rs	status_line
+fn	110	flux-app/src/editor/model/markdown_preview/implementations/parser.rs	Parser<'a>::html
+fn	182	flux-app/src/editor/model/markdown_preview/implementations/parser.rs	Parser<'a>::line
 fn	129	flux-app/src/editor/ui/blame/implementations/blame_popups.rs	panel
 fn	154	flux-app/src/editor/ui/code_actions/implementations/context_actions.rs	<ContextActions as Render>::render
 fn	121	flux-app/src/editor/ui/code_actions/implementations/server_questions.rs	show
@@ -198,8 +200,6 @@ fn	130	flux-app/src/editor/ui/git_gutter/implementations/popup_display.rs	panel
 fn	102	flux-app/src/editor/ui/lsp/status/implementations/servers_popup.rs	<ServersPopup as Render>::render
 fn	200	flux-app/src/editor/ui/lsp/status/implementations/servers_popup.rs	ServersPopup::render_row
 fn	151	flux-app/src/editor/ui/markdown_preview/implementations/block_rendering.rs	render_block
-fn	110	flux-app/src/editor/ui/markdown_preview/implementations/parser.rs	Parser<'a>::html
-fn	182	flux-app/src/editor/ui/markdown_preview/implementations/parser.rs	Parser<'a>::line
 fn	106	flux-app/src/editor/ui/markdown_preview/implementations/preview_rendering.rs	render_preview
 file	1267	flux-app/src/editor/ui/merge/implementations/merge_view.rs
 fn	173	flux-app/src/editor/ui/scrollbar/implementations/problems_widget.rs	widget
