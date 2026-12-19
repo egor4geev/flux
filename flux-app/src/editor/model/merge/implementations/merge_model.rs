@@ -3,7 +3,7 @@ use std::ops::Range;
 
 use flux_core::{Assoc, Rope, TextChange};
 
-use crate::editor::ui::merge::{
+use crate::editor::model::merge::{
     Block, MergeModel, Pane, Side, Take, block_text, char_of_line, end_line, join, line_count,
     line_ranges, start_line, touches,
 };
@@ -134,7 +134,7 @@ impl MergeModel {
     }
 
     /// Moves the blocks' lines through the edits; returns the blocks the edits touched.
-    pub(in crate::editor::ui::merge) fn follow(
+    pub(in crate::editor) fn follow(
         &mut self,
         changes: &[TextChange],
         text: &Rope,
@@ -222,7 +222,7 @@ impl MergeModel {
     }
 
     /// Line pairs to scroll a side along the result: `old` — the result's lines, `new` — the side's.
-    pub(in crate::editor::ui::merge) fn hunks(&self, side: Side) -> Vec<flux_git::Hunk> {
+    pub(in crate::editor) fn hunks(&self, side: Side) -> Vec<flux_git::Hunk> {
         self.blocks
             .iter()
             .map(|block| flux_git::Hunk {

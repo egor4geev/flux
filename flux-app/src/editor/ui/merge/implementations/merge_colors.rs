@@ -4,7 +4,7 @@ use gpui::Hsla;
 
 use crate::base::motion;
 use crate::base::theme::UiColors;
-use crate::editor::ui::merge::{Block, Side, Take};
+use crate::editor::model::merge::{Block, Side, Take};
 
 /// A block's colors in a pane — a side's, or the result's (`None`): its lines' background and the
 /// line marking where the pane has none of its lines; `None` when the pane leaves it uncolored.

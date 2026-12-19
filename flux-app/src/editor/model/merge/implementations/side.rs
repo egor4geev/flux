@@ -1,16 +1,16 @@
 use flux_git::ConflictSide;
 
-use crate::editor::ui::merge::Side;
+use crate::editor::model::merge::Side;
 
 impl Side {
-    pub(in crate::editor::ui::merge) fn other(self) -> Side {
+    pub(in crate::editor) fn other(self) -> Side {
         match self {
             Side::Left => Side::Right,
             Side::Right => Side::Left,
         }
     }
 
-    pub(in crate::editor::ui::merge) fn conflict_side(self) -> ConflictSide {
+    pub(in crate::editor) fn conflict_side(self) -> ConflictSide {
         match self {
             Side::Left => ConflictSide::Ours,
             Side::Right => ConflictSide::Theirs,
@@ -21,7 +21,7 @@ impl Side {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::ui::merge::MergeModel;
+    use crate::editor::model::merge::MergeModel;
 
     #[test]
     fn non_conflicting_changes_are_applied_from_the_start() {

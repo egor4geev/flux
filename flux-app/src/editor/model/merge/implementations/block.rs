@@ -2,10 +2,10 @@ use std::ops::Range;
 
 use flux_git::{Chunk, ChunkKind};
 
-use crate::editor::ui::merge::{Block, Side, Take};
+use crate::editor::model::merge::{Block, Side, Take};
 
 impl Block {
-    pub(in crate::editor::ui::merge) fn new(chunk: Chunk, result: Range<u32>) -> Self {
+    pub(in crate::editor::model::merge) fn new(chunk: Chunk, result: Range<u32>) -> Self {
         // Non-conflicting changes are in the result from the start.
         let (left, right, order) = match chunk.kind {
             ChunkKind::Ours => (Take::Applied, Take::Ignored, vec![Side::Left]),
@@ -53,7 +53,7 @@ impl Block {
         }
     }
 
-    pub(in crate::editor::ui::merge) fn set_take(&mut self, side: Side, take: Take) {
+    pub(in crate::editor::model::merge) fn set_take(&mut self, side: Side, take: Take) {
         match side {
             Side::Left => self.left = take,
             Side::Right => self.right = take,

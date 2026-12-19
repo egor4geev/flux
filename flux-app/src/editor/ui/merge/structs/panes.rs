@@ -1,7 +1,8 @@
 use gpui::{Entity, Point};
 
 use crate::editor::Editor;
-use crate::editor::ui::merge::{Flash, LineSpans, MergeModel, Pane};
+use crate::editor::model::merge::{LineSpans, MergeModel, Pane};
+use crate::editor::ui::merge::Flash;
 
 /// The three panes and what is known about them.
 pub(in crate::editor::ui::merge) struct Panes {

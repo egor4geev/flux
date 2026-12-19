@@ -8,7 +8,7 @@ use flux_core::{ChangeSet, Rope};
 use crate::base::theme;
 
 /// `second` after `first`, on a line of its own.
-pub(in crate::editor::ui::merge) fn join(first: &str, second: &str) -> String {
+pub(in crate::editor) fn join(first: &str, second: &str) -> String {
     if !first.is_empty() && !first.ends_with('\n') && !second.is_empty() {
         format!("{first}\n{second}")
     } else {
@@ -17,14 +17,14 @@ pub(in crate::editor::ui::merge) fn join(first: &str, second: &str) -> String {
 }
 
 /// How many lines a text has (the last one may lack its line break).
-pub(in crate::editor::ui::merge) fn line_count(text: &str) -> u32 {
+pub(in crate::editor) fn line_count(text: &str) -> u32 {
     let breaks = text.matches('\n').count();
     let partial = !text.is_empty() && !text.ends_with('\n');
     (breaks + usize::from(partial)) as u32
 }
 
 /// Byte ranges of the lines, each with its line break.
-pub(in crate::editor::ui::merge) fn line_ranges(text: &str) -> Vec<Range<usize>> {
+pub(in crate::editor) fn line_ranges(text: &str) -> Vec<Range<usize>> {
     let mut ranges = Vec::new();
     let mut start = 0;
     for (at, byte) in text.bytes().enumerate() {
@@ -40,7 +40,7 @@ pub(in crate::editor::ui::merge) fn line_ranges(text: &str) -> Vec<Range<usize>>
 }
 
 /// The first character of a line; past the last line — the end of the text.
-pub(in crate::editor::ui::merge) fn char_of_line(text: &Rope, line: u32) -> usize {
+pub(in crate::editor) fn char_of_line(text: &Rope, line: u32) -> usize {
     let line = line as usize;
     if line >= text.len_lines() {
         text.len_chars()
@@ -50,13 +50,13 @@ pub(in crate::editor::ui::merge) fn char_of_line(text: &Rope, line: u32) -> usiz
 }
 
 /// The line a block starting at character `pos` starts on.
-pub(in crate::editor::ui::merge) fn start_line(text: &Rope, pos: usize) -> u32 {
+pub(in crate::editor) fn start_line(text: &Rope, pos: usize) -> u32 {
     text.char_to_line(pos.min(text.len_chars())) as u32
 }
 
 /// The line after a block ending at character `pos`: the line itself when `pos` starts it,
 /// otherwise the next one (the block takes the line it ends inside).
-pub(in crate::editor::ui::merge) fn end_line(text: &Rope, pos: usize) -> u32 {
+pub(in crate::editor) fn end_line(text: &Rope, pos: usize) -> u32 {
     let len = text.len_chars();
     if pos >= len {
         let lines = text.len_lines();
@@ -72,14 +72,14 @@ pub(in crate::editor::ui::merge) fn end_line(text: &Rope, pos: usize) -> u32 {
 }
 
 /// The text of lines `range` of a rope.
-pub(in crate::editor::ui::merge) fn block_text(text: &Rope, range: &Range<u32>) -> String {
+pub(in crate::editor) fn block_text(text: &Rope, range: &Range<u32>) -> String {
     let start = char_of_line(text, range.start);
     let end = char_of_line(text, range.end).max(start);
     text.slice(start..end).to_string()
 }
 
 /// Whether a change touches the characters `start..end` (an empty range: the point).
-pub(in crate::editor::ui::merge) fn touches(changes: &ChangeSet, start: usize, end: usize) -> bool {
+pub(in crate::editor) fn touches(changes: &ChangeSet, start: usize, end: usize) -> bool {
     let mut old = 0;
     for op in changes.ops() {
         match op {
@@ -139,7 +139,7 @@ fn map_line(hunks: &[flux_git::Hunk], line: f32, from_old: bool) -> f32 {
 
 /// Where a follower scrolls (pixels) when the leader is at `leader`: the line in the middle of the
 /// view maps through the blocks; at its top or its bottom, the leader takes the follower along.
-pub(in crate::editor::ui::merge) fn follow(
+pub(in crate::editor) fn follow(
     hunks: &[flux_git::Hunk],
     leader: f32,
     leader_max: f32,

@@ -1,7 +1,7 @@
 use std::ops::Range;
 use std::time::Instant;
 
-use crate::editor::ui::merge::Block;
+use crate::editor::model::merge::Block;
 
 /// A block just decided — a side taken or left out, the magic wand: its colors glide from how they
 /// were to how they are now ([`motion::FADE`]) instead of flipping at once, and the lines it brought

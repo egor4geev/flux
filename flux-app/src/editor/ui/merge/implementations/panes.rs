@@ -2,7 +2,8 @@ use std::ops::Range;
 use std::time::Instant;
 
 use crate::base::motion;
-use crate::editor::ui::merge::{Block, Flash, Panes};
+use crate::editor::model::merge::Block;
+use crate::editor::ui::merge::{Flash, Panes};
 
 impl Panes {
     /// Block `block`, which was `was`, has been decided; `lines` came into the result. True when

@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use flux_git::Chunk;
 
-use crate::editor::ui::merge::{Side, Take};
+use crate::editor::model::merge::{Side, Take};
 
 /// A changed region of the merge.
 #[derive(Debug, Clone, PartialEq, Eq)]

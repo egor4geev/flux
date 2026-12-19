@@ -1,0 +1,137 @@
+//! The texts of the merge: the result as the file gets it, the magic wand, changed words as columns of lines.
+
+use std::ops::Range;
+
+use flux_core::Rope;
+use flux_core::text::{line_len, line_start};
+use gpui::Hsla;
+
+use crate::editor::model::merge::line_ranges;
+
+/// Changed words are looked for only in conflicts up to this many lines a side.
+pub(in crate::editor) const WORD_DIFF_MAX_LINES: usize = 300;
+
+// --- The view ---
+
+/// Changed words of a block: (line in the block, character columns).
+pub(in crate::editor) type LineSpans = Vec<(u32, Range<usize>)>;
+
+// --- Helpers ---
+
+/// The result as the file gets it: with `\r\n` when the file's lines end so (the tool compares and
+/// edits without `\r`).
+pub(in crate::editor) fn file_text(result: &str, crlf: bool) -> String {
+    if crlf {
+        result.replace('\n', "\r\n")
+    } else {
+        result.to_string()
+    }
+}
+
+/// The magic wand's merge of one conflict: the sides' word changes merged when they don't touch.
+pub(in crate::editor) fn simple_merge(base: &str, ours: &str, theirs: &str) -> Option<String> {
+    flux_git::merge3::resolve_simple(base, ours, theirs)
+}
+
+/// Byte ranges of a block → (line in the block, character columns), split at line breaks.
+pub(in crate::editor) fn line_spans(
+    block: &str,
+    ranges: &[Range<usize>],
+) -> Vec<(u32, Range<usize>)> {
+    let lines = line_ranges(block);
+    let mut spans = Vec::new();
+    for range in ranges {
+        let first = lines.partition_point(|line| line.end <= range.start);
+        for (index, line) in lines.iter().enumerate().skip(first) {
+            if line.start >= range.end {
+                break;
+            }
+            let content_end = if block[line.clone()].ends_with('\n') {
+                line.end - 1
+            } else {
+                line.end
+            };
+            let start = range.start.max(line.start);
+            let end = range.end.min(content_end);
+            if start >= end {
+                continue;
+            }
+            let column = block[line.start..start].chars().count();
+            let width = block[start..end].chars().count();
+            spans.push((index as u32, column..column + width));
+        }
+    }
+    spans
+}
+
+/// Character ranges of a block's changed words in a document, the block starting at line `first`.
+pub(in crate::editor) fn word_ranges(
+    text: &Rope,
+    first: u32,
+    spans: &[(u32, Range<usize>)],
+    color: Hsla,
+) -> Vec<(Range<usize>, Hsla)> {
+    let lines = text.len_lines();
+    spans
+        .iter()
+        .filter_map(|(line, columns)| {
+            let line = (first + line) as usize;
+            if line >= lines {
+                return None;
+            }
+            let start = line_start(text, line);
+            let len = line_len(text, line);
+            let range = start + columns.start.min(len)..start + columns.end.min(len);
+            (!range.is_empty()).then_some((range, color))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::editor::model::merge::{MergeModel, Side};
+
+    #[test]
+    fn the_result_keeps_the_files_line_endings() {
+        // The sides come with CRLF; the tool merges them without `\r` and writes CRLF back.
+        let text = |s: &str| s.replace("\r\n", "\n");
+        let model = MergeModel::new(
+            &text("a\r\nx\r\nb\r\n"),
+            &text("a\r\nx\r\nB\r\n"),
+            &text("A\r\nx\r\nb\r\n"),
+        );
+        assert_eq!(model.initial, "A\nx\nB\n");
+        assert_eq!(file_text(&model.initial, true), "A\r\nx\r\nB\r\n");
+        assert_eq!(file_text(&model.initial, false), "A\nx\nB\n");
+    }
+
+    #[test]
+    fn the_magic_wand_merges_conflicts_of_different_words() {
+        // Both sides changed the same line, different words of it.
+        let mut model = MergeModel::new(
+            "let total = count + 1;\n",
+            "let total = amount + 1;\n",
+            "let total = count + 2;\n",
+        );
+        assert_eq!(model.unresolved(), 1);
+        let block = &model.blocks[0];
+        let merged = simple_merge(
+            model.base_text(block),
+            model.side_text(block, Side::Left),
+            model.side_text(block, Side::Right),
+        )
+        .expect("different words");
+        assert_eq!(merged, "let total = amount + 2;\n");
+        model.merged(0, merged, 0..1);
+        assert_eq!(model.unresolved(), 0);
+        // The same word changed differently stays a conflict.
+        assert_eq!(simple_merge("a = 1\n", "a = 2\n", "a = 3\n"), None);
+    }
+
+    #[test]
+    fn changed_words_become_columns_of_lines() {
+        let spans = line_spans("let a = 1;\nlet b = 2;\n", &[4..5, 15..16]);
+        assert_eq!(spans, vec![(0, 4..5), (1, 4..5)]);
+    }
+}

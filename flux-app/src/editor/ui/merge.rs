@@ -28,17 +28,12 @@
 
 /// The enums, one per file.
 mod enums {
-    pub(super) mod pane;
-    pub(super) mod side;
     pub(super) mod state;
-    pub(super) mod take;
 }
 /// The structs, one per file.
 mod structs {
     pub(super) mod band;
-    pub(super) mod block;
     pub(super) mod flash;
-    pub(super) mod merge_model;
     pub(super) mod merge_view;
     pub(super) mod panes;
 }
@@ -46,25 +41,15 @@ mod structs {
 mod implementations {
     pub(super) mod band;
     pub(super) mod band_painting;
-    pub(super) mod block;
-    pub(super) mod captions;
     pub(super) mod flash;
     pub(super) mod flash_wakeup;
     pub(super) mod merge_colors;
     pub(super) mod merge_keys;
-    pub(super) mod merge_lines;
-    pub(super) mod merge_model;
     pub(super) mod merge_view;
     pub(super) mod panes;
-    pub(super) mod side;
     pub(super) mod view_helpers;
 }
 
-pub(crate) use enums::pane::Pane;
-pub(crate) use enums::side::Side;
-pub(crate) use enums::take::Take;
-pub(crate) use implementations::captions::captions;
-pub(crate) use implementations::captions::one_sided;
 pub use implementations::merge_keys::AcceptLeftChange;
 pub use implementations::merge_keys::AcceptRightChange;
 pub use implementations::merge_keys::ApplyResult;
@@ -73,8 +58,6 @@ pub use implementations::merge_keys::NextConflict;
 pub use implementations::merge_keys::PreviousConflict;
 pub use implementations::merge_keys::ResolveSimpleConflicts;
 pub use implementations::merge_keys::init;
-pub(crate) use structs::block::Block;
-pub(crate) use structs::merge_model::MergeModel;
 pub use structs::merge_view::MergeView;
 
 use enums::state::State;
@@ -82,16 +65,18 @@ use implementations::band_painting::{button_top, paint_band, strip_button};
 use implementations::flash::FLASH_HOLD;
 use implementations::flash_wakeup::wake_after_hold;
 use implementations::merge_colors::{band_color, block_colors, glide_color, side_pending};
-use implementations::merge_lines::{
-    block_text, char_of_line, end_line, follow, join, line_count, line_ranges, start_line, touches,
-};
 use implementations::merge_view::STRIP_BUTTON;
-use implementations::view_helpers::{
-    LineSpans, WORD_DIFF_MAX_LINES, canonical, cursor_line, file_text, line_spans, max_scroll,
-    set_scroll, simple_merge, word_ranges,
-};
+use implementations::view_helpers::{cursor_line, max_scroll, set_scroll};
 use structs::band::Band;
 use structs::flash::Flash;
 use structs::panes::Panes;
+
+// `merge_view.rs` names the model's items and the merged file's path through this index: its size
+// allowance takes no new import lines.
+use crate::editor::model::merge::{
+    Block, MergeModel, Pane, Side, Take, WORD_DIFF_MAX_LINES, captions, char_of_line, file_text,
+    follow, line_count, line_spans, one_sided, simple_merge, word_ranges,
+};
+use crate::editor::services::merge::canonical;
 
 pub(crate) use crate::editor::api::MergeViewEvent;
