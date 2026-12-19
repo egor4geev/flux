@@ -1,11 +1,5 @@
-use flux_agent::{ToolOutput, ToolSpec};
-use gpui::{Context, Task, Window};
-use serde_json::{Value, json};
-
-use crate::agents::services::tools::{
-    Query, get_diagnostics, get_open_files, navigate, open_file, search_symbols,
-};
-use crate::workspace::Workspace;
+use flux_agent::ToolSpec;
+use serde_json::json;
 
 /// The tools the `flux` server lists.
 pub fn specs() -> Vec<ToolSpec> {
@@ -107,27 +101,6 @@ pub fn specs() -> Vec<ToolSpec> {
             self_confirm: false,
         },
     ]
-}
-
-/// Runs a tool Claude called ([`crate::agents::ClaudeStoreEvent::ToolCall`]).
-pub fn call(
-    workspace: &mut Workspace,
-    tool: &str,
-    input: &Value,
-    window: &mut Window,
-    cx: &mut Context<Workspace>,
-) -> Task<ToolOutput> {
-    let result = match tool {
-        "get_diagnostics" => get_diagnostics(workspace, input, cx),
-        "open_file" => open_file(workspace, input, window, cx),
-        "get_open_files" => Ok(Task::ready(ToolOutput::text(get_open_files(workspace, cx)))),
-        "find_definition" => navigate(workspace, Query::Definition, input, cx),
-        "find_usages" => navigate(workspace, Query::Usages, input, cx),
-        "symbol_info" => navigate(workspace, Query::Info, input, cx),
-        "search_symbols" => search_symbols(workspace, input, cx),
-        tool => Err(format!("Flux has no tool {tool}.")),
-    };
-    result.unwrap_or_else(|error| Task::ready(ToolOutput::error(error)))
 }
 
 #[cfg(test)]

@@ -9,13 +9,15 @@
 pub(crate) mod actions;
 /// The events of a session, the hub, a chat and the console, limits, drafts and attachments, open sessions.
 pub(crate) mod api;
-/// State and decisions: the hub of the window's sessions, a session, its status, the history, fix requests.
+/// State and decisions: the hub of the window's sessions, a session, its status, the history, fix requests,
+/// MCP tool schemas, arguments and results.
 mod model {
     pub(crate) mod fix_request;
     pub(crate) mod history;
     pub(crate) mod session;
     pub(crate) mod status;
     pub(crate) mod store;
+    pub(crate) mod tools;
 }
 /// Views: the chat, its transcript, composer, cards and search, the console, the history popup, a subagent's view,
 /// the turns' buttons, a proposed edit's diff, the session's status indicators and tooltip, the country check's status.
@@ -34,7 +36,7 @@ mod ui {
     pub(crate) mod turns;
 }
 /// Outside the window: the history's files, the remote-work hub (and its stand-in for scenarios), Flux's MCP
-/// tools, the system's notifications.
+/// tools running in the window and on language servers, the system's notifications.
 mod services {
     pub(crate) mod history;
     pub(crate) mod hub;
@@ -46,6 +48,12 @@ mod services {
 
 pub(crate) use model::session;
 pub(crate) use model::store::*;
+
+/// Flux's MCP tools at their old path `agents::tools`.
+pub(crate) mod tools {
+    pub(crate) use super::model::tools::specs;
+    pub(crate) use super::services::tools::{after_edit, call, count_errors_in_files};
+}
 
 /// The session's status at its old path `agents::status`: its model, indicators and tooltip.
 pub(crate) mod status {
@@ -67,7 +75,7 @@ pub(crate) mod history {
 
 #[cfg(feature = "scenario")]
 pub(crate) use services::hub_fake;
-pub(crate) use services::{hub, system_notify, tools};
+pub(crate) use services::{hub, system_notify};
 pub(crate) use ui::proposal_diff as diff;
 pub(crate) use ui::{
     agent_view, cards, chat, composer, console, region_status, search, transcript, turns,

@@ -1,12 +1,10 @@
 use flux_lsp::lsp_types;
 
-use crate::agents::services::tools::{Problem, cut, origin};
+use crate::agents::model::tools::{Problem, cut, origin};
 use crate::editor::diagnostics::Severity;
 
 impl Problem {
-    pub(in crate::agents::services::tools) fn from_lsp(
-        diagnostic: &lsp_types::Diagnostic,
-    ) -> Problem {
+    pub(in crate::agents) fn from_lsp(diagnostic: &lsp_types::Diagnostic) -> Problem {
         Problem {
             line: diagnostic.range.start.line as usize + 1,
             column: diagnostic.range.start.character as usize + 1,
@@ -27,7 +25,7 @@ impl Problem {
         }
     }
 
-    pub(in crate::agents::services::tools) fn line(&self) -> String {
+    pub(in crate::agents::model::tools) fn line(&self) -> String {
         let severity = match self.severity {
             Severity::Error => "error",
             Severity::Warning => "warning",
