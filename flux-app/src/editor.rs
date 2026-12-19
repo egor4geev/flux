@@ -4,8 +4,8 @@
 //! By layers: what other domains get (`api`), the actions with fields (`actions`), state and decisions without a
 //! window (`model`), the views and elements (`ui`), and hover requests, navigation paths, a merged file's path, code
 //! actions' edits of files, the files the language servers watch, a file's modification time, the sizes of a
-//! Markdown file's pictures, a compared file's path and working copy, installing a language server and the
-//! scenarios' scrollbar setting (`services`).
+//! Markdown file's pictures, a compared file's path and working copy, installing a language server, a rename's
+//! edits of files that aren't open and the scenarios' scrollbar setting (`services`).
 
 /// The language servers' actions with fields: Configure, Restart, Stop and Show Log of a server.
 pub(crate) mod actions;
@@ -13,8 +13,8 @@ pub(crate) mod actions;
 pub(crate) mod api;
 /// State and decisions: blame labels and lines, code action rows, completion items, their filter and accepting,
 /// diagnostics, the diff's texts, blocks and lines, highlighting, hover targets and documentation, locations, the
-/// Markdown preview's document, the merge's blocks and texts, navigation, the scrollbar's marks and thumbs, the editor
-/// view's scroll, glide, matches and status, soft wrap, the language servers.
+/// Markdown preview's document, the merge's blocks and texts, navigation, a rename's edits in texts, the scrollbar's
+/// marks and thumbs, the editor view's scroll, glide, matches and status, soft wrap, the language servers.
 mod model {
     pub(crate) mod blame;
     pub(crate) mod code_actions;
@@ -31,6 +31,7 @@ mod model {
     pub(crate) mod markdown_preview;
     pub(crate) mod merge;
     pub(crate) mod navigation;
+    pub(crate) mod rename;
     pub(crate) mod scrollbar;
     pub(crate) mod view;
     pub(crate) mod wrap;
@@ -60,7 +61,8 @@ mod ui {
 }
 /// The disk (navigation paths, a merged file's path, the files the language servers watch, code actions' edits of
 /// files, a file's modification time, the sizes of a Markdown file's pictures, a compared file's path and working
-/// copy), hover requests to those servers, installing a server, and the scenarios' scrollbar setting.
+/// copy, a rename's edits of files that aren't open), hover requests to those servers, installing a server, and the
+/// scenarios' scrollbar setting.
 mod services {
     pub(crate) mod code_actions;
     pub(crate) mod diff;
@@ -72,6 +74,7 @@ mod services {
     pub(crate) mod markdown_preview;
     pub(crate) mod merge;
     pub(crate) mod navigation;
+    pub(crate) mod rename;
     #[cfg(feature = "scenario")]
     pub(crate) mod scrollbar;
     pub(crate) mod view;
@@ -150,10 +153,17 @@ pub(crate) mod navigation {
     };
 }
 
+/// Rename (shift-f6): the field under the symbol, the server's edits applied in texts and on disk.
+pub(crate) mod rename {
+    pub(crate) use super::model::rename::difference;
+    pub(crate) use super::services::rename::apply_to_file;
+    pub(crate) use super::ui::rename::{init, open};
+}
+
 pub(crate) use model::view::{Autoscroll, Glide};
 pub(crate) use model::{diagnostics, highlighter, locations, wrap};
 pub(crate) use services::view::file_mtime;
 pub(crate) use ui::view::*;
 pub(crate) use ui::{
-    diff as diff_view, element, git_gutter, go_to_line, rename, settings_page as settings,
+    diff as diff_view, element, git_gutter, go_to_line, settings_page as settings,
 };

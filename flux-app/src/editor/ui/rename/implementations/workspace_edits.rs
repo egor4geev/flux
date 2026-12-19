@@ -1,10 +1,8 @@
-//! Applying a server's edits: grouped by file, in texts open or on disk, the summary.
+//! Applying a server's edits: grouped by file, in texts open, the summary.
 
 use std::io;
-use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use flux_core::{ChangeSet, Document, EditKind, Rope, Transaction};
 use flux_lsp::lsp_types::notification::DidChangeWatchedFiles;
 use flux_lsp::lsp_types::{
     DidChangeWatchedFilesParams, FileChangeType, FileEvent, TextEdit, WorkspaceEdit,
@@ -16,8 +14,10 @@ use gpui::{Context, Entity, Window};
 use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
 use crate::editor::Editor;
-use crate::editor::navigation::{canonical, server_edits};
-use crate::i18n::{tr, trf, trn};
+use crate::editor::model::rename::document_edits;
+use crate::editor::navigation::canonical;
+use crate::editor::services::rename::apply_to_file;
+use crate::i18n::{trf, trn};
 use crate::workspace::Workspace;
 
 /// Applies a workspace edit: open documents through their editors (one undo step each), other
@@ -120,68 +120,6 @@ pub(crate) fn group_by_file(
         .collect()
 }
 
-/// Edits of the original text that the batches amount to, with the document's line endings. One
-/// batch is used as it is; several are applied in turn to a copy, and the result becomes one
-/// replacement of the span that differs — still one undo step.
-pub(crate) fn document_edits(
-    text: &Rope,
-    batches: &[Vec<TextEdit>],
-    line_ending: &str,
-) -> Vec<(Range<usize>, String)> {
-    if let [batch] = batches {
-        return server_edits(text, batch, line_ending);
-    }
-    let mut result = text.clone();
-    for batch in batches {
-        let edits = server_edits(&result, batch, line_ending);
-        let changes = edits
-            .into_iter()
-            .map(|(range, new)| (range.start, range.end, Some(new)));
-        ChangeSet::from_changes(result.len_chars(), changes).apply(&mut result);
-    }
-    difference(text, &result).into_iter().collect()
-}
-
-/// The span where `new` differs from `old` (after the common start and before the common end),
-/// and what `new` has there; `None` if the texts are equal.
-pub(crate) fn difference(old: &Rope, new: &Rope) -> Option<(Range<usize>, String)> {
-    let prefix = old
-        .chars()
-        .zip(new.chars())
-        .take_while(|(a, b)| a == b)
-        .count();
-    if prefix == old.len_chars() && prefix == new.len_chars() {
-        return None;
-    }
-    let room = old.len_chars().min(new.len_chars()) - prefix;
-    let suffix = old
-        .chars_at(old.len_chars())
-        .reversed()
-        .zip(new.chars_at(new.len_chars()).reversed())
-        .take(room)
-        .take_while(|(a, b)| a == b)
-        .count();
-    let changed = new.slice(prefix..new.len_chars() - suffix).to_string();
-    Some((prefix..old.len_chars() - suffix, changed))
-}
-
-/// Applies edit batches to a file that isn't open: read, edit, atomic write.
-pub(crate) fn apply_to_file(path: &Path, batches: &[Vec<TextEdit>]) -> io::Result<()> {
-    if !path.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            tr("file not found"),
-        ));
-    }
-    let mut document = Document::open(path)?;
-    let changes = document_edits(document.text(), batches, document.line_ending())
-        .into_iter()
-        .map(|(range, text)| (range.start, range.end, Some(text)));
-    let transaction = Transaction::change(document.text(), changes);
-    document.apply(transaction, EditKind::Other);
-    document.save()
-}
-
 /// "Renamed in 3 files", with the files that couldn't be written.
 fn summary(changed: usize, written: &[(PathBuf, io::Result<()>)]) -> String {
     let renamed = trf(
@@ -211,89 +149,11 @@ mod tests {
     use super::*;
     use flux_lsp::lsp_types::{self, Position};
 
-    fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("flux-rename-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     fn edit(line: u32, from: u32, to: u32, text: &str) -> TextEdit {
         TextEdit::new(
             lsp_types::Range::new(Position::new(line, from), Position::new(line, to)),
             text.to_string(),
         )
-    }
-
-    #[test]
-    fn edits_are_written_to_files_that_are_not_open() {
-        let dir = temp_dir("write");
-        let path = dir.join("lib.rs");
-        std::fs::write(&path, "pub fn total() {}\n\nfn x() { total(); }\n").unwrap();
-        // The server's edits all refer to the original text, in any order.
-        let edits = vec![vec![edit(2, 9, 14, "sum"), edit(0, 7, 12, "sum")]];
-        apply_to_file(&path, &edits).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(&path).unwrap(),
-            "pub fn sum() {}\n\nfn x() { sum(); }\n"
-        );
-        // A missing file is an error, not a new file.
-        let missing = dir.join("missing.rs");
-        assert!(apply_to_file(&missing, &edits).is_err());
-        assert!(!missing.exists());
-        std::fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn crlf_files_keep_their_line_endings() {
-        let dir = temp_dir("crlf");
-        let path = dir.join("main.go");
-        std::fs::write(&path, "func total() {}\r\ntotal()\r\n").unwrap();
-        // The server's line breaks are `\n`: the file keeps its `\r\n`.
-        let edits = vec![vec![
-            edit(0, 5, 10, "sum"),
-            edit(0, 14, 14, "\n\treturn\n"),
-            edit(1, 0, 5, "sum"),
-        ]];
-        apply_to_file(&path, &edits).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(&path).unwrap(),
-            "func sum() {\r\n\treturn\r\n}\r\nsum()\r\n"
-        );
-        std::fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn batches_of_one_file_apply_in_turn_as_one_edit() {
-        let text = Rope::from_str("fn total() { total }\nfn other() {}\n");
-        // The second batch refers to the text after the first one.
-        let batches = vec![
-            vec![edit(0, 3, 8, "sum"), edit(0, 13, 18, "sum")],
-            vec![edit(0, 0, 0, "pub "), edit(0, 14, 14, "()")],
-        ];
-        let edits = document_edits(&text, &batches, "\n");
-        assert_eq!(edits.len(), 1);
-        let mut result = text.clone();
-        let changes = edits
-            .into_iter()
-            .map(|(range, new)| (range.start, range.end, Some(new)));
-        ChangeSet::from_changes(text.len_chars(), changes).apply(&mut result);
-        assert_eq!(
-            result.to_string(),
-            "pub fn sum() { sum() }\nfn other() {}\n"
-        );
-    }
-
-    #[test]
-    fn the_difference_is_the_changed_middle() {
-        let diff = |a: &str, b: &str| difference(&Rope::from_str(a), &Rope::from_str(b));
-        assert_eq!(diff("abc", "abc"), None);
-        assert_eq!(
-            diff("a total b", "a sum b"),
-            Some((2..7, "sum".to_string()))
-        );
-        // A repeated letter at the edge is not counted twice.
-        assert_eq!(diff("aa", "aaa"), Some((2..2, "a".to_string())));
-        assert_eq!(diff("abc", ""), Some((0..3, String::new())));
     }
 
     #[test]

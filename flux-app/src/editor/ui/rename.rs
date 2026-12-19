@@ -24,11 +24,10 @@ pub use implementations::rename_keys::Confirm;
 pub use implementations::rename_keys::Dismiss;
 pub use implementations::rename_keys::init;
 pub(crate) use implementations::rename_keys::open;
-pub(crate) use implementations::workspace_edits::apply_to_file;
 pub(crate) use implementations::workspace_edits::apply_workspace_edit;
-pub(crate) use implementations::workspace_edits::difference;
-pub(crate) use implementations::workspace_edits::document_edits;
 pub use structs::rename_field::RenameField;
 
 use enums::state::State;
 use implementations::field_placement::{WIDTH, anchor_for};
+
+pub(crate) use crate::editor::model::rename::{difference, document_edits};
