@@ -1,4 +1,5 @@
-//! The history of a file: its revisions, its lines in HEAD, the sides of a revision's diff.
+//! The history of a file: its revisions, the sides of a revision's diff (its lines in HEAD are read
+//! by `services::log::view`).
 
 use std::path::PathBuf;
 
@@ -7,7 +8,7 @@ use flux_git::{FileRevision, LogCommit};
 use crate::editor::diff_view::DiffSide;
 use crate::git::GitStore;
 
-pub(in crate::git::ui::log::view) fn split_revisions(
+pub(in crate::git) fn split_revisions(
     revisions: Vec<FileRevision>,
 ) -> (Vec<LogCommit>, Vec<FileRevision>) {
     (
@@ -19,23 +20,9 @@ pub(in crate::git::ui::log::view) fn split_revisions(
     )
 }
 
-/// How many lines a file has in HEAD (to keep `git log -L` within it).
-pub(in crate::git::ui::log::view) fn lines_in_head(
-    repo: &flux_git::Repo,
-    path: &str,
-) -> Option<u32> {
-    let text = repo
-        .git()
-        .read_only()
-        .args(["show", &format!("HEAD:{path}")])
-        .output_string()
-        .ok()?;
-    Some(text.lines().count().max(1) as u32)
-}
-
 /// A history's diff sides: the file at the commit's parent (under its old name after a rename)
 /// and at the commit.
-pub(in crate::git::ui::log::view) fn history_sides(
+pub(in crate::git) fn history_sides(
     commit: &LogCommit,
     revision: &FileRevision,
 ) -> (DiffSide, DiffSide) {

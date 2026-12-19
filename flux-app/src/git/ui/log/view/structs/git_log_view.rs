@@ -10,7 +10,8 @@ use crate::base::motion::Disclosure;
 use crate::git::GitStore;
 use crate::git::commit_details::CommitDetailsView;
 use crate::git::graph::GraphLayout;
-use crate::git::ui::log::view::{Editing, Label, LogScope, Menu, Stale};
+use crate::git::model::log::view::{Label, LogScope};
+use crate::git::ui::log::view::{Editing, Menu, Stale};
 
 pub struct GitLogView {
     pub(in crate::git::ui::log::view) git: Entity<GitStore>,

@@ -21,18 +21,19 @@
 //!
 //! Keys: ↑↓ (⇧ — extend), PageUp / PageDown, Home / End, ⌘A, ⌘C (copy hashes), ⌘F (search), ↵ / ⌘D
 //! (a history's diff), the context menu of commits (`log_actions`).
+//!
+//! [`LogScope::File`]: crate::git::model::log::view::LogScope::File
+//! [`LogScope::Lines`]: crate::git::model::log::view::LogScope::Lines
 
 /// The enums, one per file.
 mod enums {
     pub(super) mod filter_kind;
     pub(super) mod filter_menu;
-    pub(super) mod log_scope;
 }
 /// The structs, one per file.
 mod structs {
     pub(super) mod editing;
     pub(super) mod git_log_view;
-    pub(super) mod label;
     pub(super) mod log_selection;
     pub(super) mod menu;
     pub(super) mod stale;
@@ -40,20 +41,13 @@ mod structs {
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
     pub(super) mod commit_rows;
-    pub(super) mod dates;
-    pub(super) mod file_history;
     pub(super) mod git_log_view;
     pub(super) mod log_keys;
-    pub(super) mod log_scope;
     pub(super) mod ref_labels;
 }
 
 pub use enums::filter_kind::FilterKind;
-pub use enums::log_scope::LogScope;
 pub(crate) use implementations::commit_rows::selected_bg;
-pub(crate) use implementations::dates::format_time;
-pub(crate) use implementations::dates::local_offset;
-pub use implementations::file_history::relative_in_repo;
 pub use implementations::log_keys::CopyHash;
 pub use implementations::log_keys::ExtendNext;
 pub use implementations::log_keys::ExtendPrevious;
@@ -74,12 +68,9 @@ pub use structs::git_log_view::GitLogView;
 pub use structs::log_selection::LogSelection;
 
 use enums::filter_menu::FilterMenu;
-use implementations::commit_rows::{moved_rows, new_commits, summary_font};
-use implementations::dates::{format_day, parse_day};
-use implementations::file_history::{history_sides, lines_in_head, split_revisions};
-use implementations::ref_labels::{label_style, render_label, section_refs};
+use implementations::commit_rows::summary_font;
+use implementations::ref_labels::{label_style, render_label};
 use structs::editing::Editing;
-use structs::label::Label;
 use structs::menu::Menu;
 use structs::stale::Stale;
 

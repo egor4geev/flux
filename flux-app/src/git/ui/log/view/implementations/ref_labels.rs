@@ -1,22 +1,13 @@
-//! The labels of branches and tags: the refs of a section, their style.
+//! The labels of branches and tags: their style (the refs of a section are in `model::log::view`).
 
-use flux_git::{RefKind, Refs};
+use flux_git::RefKind;
 use gpui::prelude::*;
 use gpui::{FontWeight, Hsla, div, px};
 
 use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, UiColors};
-use crate::git::ui::log::view::Label;
-
-/// The refs a section of the branches pane lists.
-pub(in crate::git::ui::log::view) fn section_refs(refs: &Refs, kind: RefKind) -> &[flux_git::Ref] {
-    match kind {
-        RefKind::Local => &refs.local,
-        RefKind::Remote => &refs.remote,
-        RefKind::Tag => &refs.tags,
-    }
-}
+use crate::git::model::log::view::Label;
 
 /// A branch / tag label's icon and color: the current branch — the accent, local — green, remote —
 /// violet, tags — amber.

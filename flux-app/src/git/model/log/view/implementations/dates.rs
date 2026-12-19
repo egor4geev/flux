@@ -35,13 +35,13 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
 }
 
 /// "2025-03-14" of a local time (seconds, already shifted to the local zone).
-pub(in crate::git::ui::log::view) fn format_day(local: i64) -> String {
+pub(in crate::git) fn format_day(local: i64) -> String {
     let (y, m, d) = civil(local.div_euclid(86_400));
     format!("{y:04}-{m:02}-{d:02}")
 }
 
 /// "2025-03-14" → the start of that day as seconds (in the local zone's terms, not shifted).
-pub(in crate::git::ui::log::view) fn parse_day(text: &str) -> Option<i64> {
+pub(in crate::git) fn parse_day(text: &str) -> Option<i64> {
     let mut parts = text.split('-');
     let y: i64 = parts.next()?.trim().parse().ok()?;
     let m: u32 = parts.next()?.trim().parse().ok()?;

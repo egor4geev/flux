@@ -306,7 +306,7 @@ fn	104	flux-app/src/git/ui/commit/panel/implementations/commit_panel.rs	CommitPa
 fn	162	flux-app/src/git/ui/conflicts/implementations/conflicts_dialog.rs	<ConflictsDialog as Render>::render
 fn	149	flux-app/src/git/ui/log/commit_actions/implementations/commit_menu.rs	commit_menu
 fn	108	flux-app/src/git/ui/log/commit_actions/implementations/reset_dialog.rs	<ResetDialog as Render>::render
-file	1640	flux-app/src/git/ui/log/view/implementations/git_log_view.rs
+file	1589	flux-app/src/git/ui/log/view/implementations/git_log_view.rs
 fn	105	flux-app/src/git/ui/log/view/implementations/git_log_view.rs	<GitLogView as Render>::render
 fn	135	flux-app/src/git/ui/log/view/implementations/git_log_view.rs	GitLogView::render_branches
 fn	178	flux-app/src/git/ui/log/view/implementations/git_log_view.rs	GitLogView::render_filter_bar

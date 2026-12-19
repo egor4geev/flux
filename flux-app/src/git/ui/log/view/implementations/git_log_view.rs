@@ -20,13 +20,17 @@ use crate::base::theme::{self, Theme, UiColors};
 use crate::git::actions::{EditFilter, SetBranchFilter, SetDateFilter, SetRepo, SetUserFilter};
 use crate::git::commit_details::CommitDetailsView;
 use crate::git::graph::{self, GraphLayout};
+use crate::git::model::log::view::{
+    LogScope, commit_labels, format_day, format_time, frequent_authors, history_sides,
+    local_offset, moved_rows, new_commits, parse_day, section_refs,
+};
 use crate::git::push_dialog::now_seconds;
+use crate::git::services::log::view as log_services;
 use crate::git::ui::log::view::{
     CopyHash, Editing, ExtendNext, ExtendPrevious, FilterKind, FilterMenu, FocusSearch, GitLogView,
-    Label, LogScope, LogSelection, Menu, OpenDiff, PageDown, PageUp, Refresh, ResetFilters,
-    SelectAll, SelectFirst, SelectLast, SelectNext, SelectPrevious, Stale, ToggleBranches,
-    format_day, format_time, history_sides, label_style, lines_in_head, local_offset, moved_rows,
-    new_commits, parse_day, render_label, section_refs, selected_bg, split_revisions, summary_font,
+    LogSelection, Menu, OpenDiff, PageDown, PageUp, Refresh, ResetFilters, SelectAll, SelectFirst,
+    SelectLast, SelectNext, SelectPrevious, Stale, ToggleBranches, label_style, render_label,
+    selected_bg, summary_font,
 };
 use crate::git::{self, GitStore};
 use crate::i18n::{tr, trf};
@@ -303,23 +307,8 @@ impl GitLogView {
         let filter = self.filter.clone();
         let repo = self.repo;
         let read = self.git.update(cx, |git, cx| {
-            git.read(repo, cx, move |repo| match &scope {
-                LogScope::All => flux_git::log::log(repo, &filter, skip, limit)
-                    .map(|commits| (commits, Vec::new())),
-                LogScope::File { path } => {
-                    flux_git::log::file_history(repo, path, skip, limit).map(split_revisions)
-                }
-                LogScope::Lines { path, start, end } => {
-                    // `git log -L` reads every revision at once.
-                    if skip > 0 {
-                        return Ok((Vec::new(), Vec::new()));
-                    }
-                    let last = lines_in_head(repo, path).unwrap_or(*end);
-                    let start = (*start).min(last);
-                    let end = (*end).clamp(start, last);
-                    flux_git::log::line_history(repo, path, start, end, usize::MAX)
-                        .map(split_revisions)
-                }
+            git.read(repo, cx, move |repo| {
+                log_services::read_page(repo, &scope, &filter, skip, limit)
             })
         });
         self.load_task = Some(cx.spawn(async move |this, cx| {
@@ -481,32 +470,7 @@ impl GitLogView {
     /// The labels of commits from the repository's refs, and HEAD.
     fn read_labels(&mut self, cx: &mut Context<Self>) {
         let refs = self.git.read(cx).refs(self.repo);
-        let mut labels: HashMap<String, Vec<Label>> = HashMap::new();
-        let mut add =
-            |oid: &str, label: Label| labels.entry(oid.to_string()).or_default().push(label);
-        for reference in refs.local.iter().chain(&refs.remote).chain(&refs.tags) {
-            add(
-                &reference.oid,
-                Label {
-                    name: reference.name.clone().into(),
-                    kind: reference.kind,
-                    current: reference.current,
-                },
-            );
-        }
-        // Current branch first, then local, remote, tags.
-        for list in labels.values_mut() {
-            list.sort_by_key(|label| {
-                (
-                    !label.current,
-                    match label.kind {
-                        RefKind::Local => 0,
-                        RefKind::Remote => 1,
-                        RefKind::Tag => 2,
-                    },
-                )
-            });
-        }
+        let labels = commit_labels(&refs);
         self.head = refs.current().map(|branch| branch.oid.clone());
         self.labels = labels;
         self.refs_seen = Some(refs);
@@ -531,12 +495,7 @@ impl GitLogView {
     /// `git config user.name`, for "me" in the User filter.
     fn read_me(&mut self, cx: &mut Context<Self>) {
         let read = self.git.update(cx, |git, cx| {
-            git.read(self.repo, cx, |repo| {
-                repo.git()
-                    .read_only()
-                    .args(["config", "user.name"])
-                    .output_string()
-            })
+            git.read(self.repo, cx, log_services::read_user_name)
         });
         cx.spawn(async move |this, cx| {
             if let Ok(name) = read.await {
@@ -738,17 +697,7 @@ impl GitLogView {
 
     /// The authors of the commits read so far, the most frequent first.
     fn frequent_authors(&self) -> Vec<String> {
-        let mut counts: HashMap<&str, usize> = HashMap::new();
-        for commit in &self.commits {
-            *counts.entry(commit.author.as_str()).or_default() += 1;
-        }
-        let mut authors: Vec<(&str, usize)> = counts.into_iter().collect();
-        authors.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-        authors
-            .into_iter()
-            .take(12)
-            .map(|(author, _)| author.to_string())
-            .collect()
+        frequent_authors(&self.commits)
     }
 
     fn set_repo(&mut self, repo: usize, cx: &mut Context<Self>) {
