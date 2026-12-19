@@ -1,10 +1,4 @@
-use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
-
-use flux_plugin::catalog::{self, IndexEntry};
-use flux_plugin::install::Candidate;
-use futures::StreamExt;
-use futures::channel::mpsc::unbounded;
+use flux_plugin::catalog::IndexEntry;
 use gpui::{
     AnyWindowHandle, App, AppContext as _, AsyncApp, AsyncWindowContext, SharedString, Task,
     WeakEntity, Window,
@@ -15,7 +9,9 @@ use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
 use crate::i18n::{tr, trf};
 use crate::plugins::manager::{self, INSTALL};
-use crate::plugins::ui::catalog::{Catalog, InstallProgress, Step, peek, progress, updates};
+use crate::plugins::model::catalog::{
+    Catalog, InstallProgress, download_and_inspect, peek, updates,
+};
 use crate::workspace::Workspace;
 
 // --- Installing ---
@@ -92,13 +88,6 @@ pub fn install(
         .detach();
 }
 
-/// Cancels the download of a plugin being installed.
-pub fn cancel(id: &str, cx: &mut App) {
-    if let Some(progress) = progress(id, cx) {
-        progress.cancel();
-    }
-}
-
 /// The install itself; `Ok(false)` — cancelled or declined.
 async fn run_install(
     entry: &IndexEntry,
@@ -134,72 +123,14 @@ async fn run_install(
     Ok(true)
 }
 
-/// Downloads the package of `entry` (its progress in `progress`, the windows redraw as it goes),
-/// checks it and reads the plugin in it: the candidate to install, or `None` when the download was
-/// cancelled.
-async fn download_and_inspect(
-    entry: &IndexEntry,
-    progress: &InstallProgress,
-    cx: &mut AsyncApp,
-) -> Result<Option<Candidate>, String> {
-    let (sender, mut steps) = unbounded::<Step>();
-    {
-        let entry = entry.clone();
-        let progress = progress.clone();
-        cx.background_spawn(async move {
-            let mut last = Instant::now();
-            let result = catalog::download(&entry, &progress.cancel, &mut |done, total| {
-                progress.done.store(done, Ordering::Relaxed);
-                progress.total.store(total, Ordering::Relaxed);
-                if last.elapsed() >= Duration::from_millis(100) {
-                    last = Instant::now();
-                    let _ = sender.unbounded_send(Step::Progress);
-                }
-            });
-            let _ = sender.unbounded_send(Step::Done(result));
-        })
-        .detach();
-    }
-    let mut archive = None;
-    while let Some(step) = steps.next().await {
-        match step {
-            Step::Progress => {
-                cx.update(|cx| cx.refresh_windows()).ok();
-            }
-            Step::Done(result) => {
-                archive = Some(result);
-                break;
-            }
-        }
-    }
-    let archive = match archive.unwrap_or_else(|| Err("The download stopped".into())) {
-        Err(reason) if reason == catalog::CANCELLED => return Ok(None),
-        other => other?,
-    };
-    progress.installing.store(true, Ordering::Relaxed);
-    cx.update(|cx| cx.refresh_windows()).ok();
-    let candidate = cx
-        .background_spawn(async move { flux_plugin::install::inspect(&archive) })
-        .await?;
-    let manifest = &candidate.entry.manifest;
-    if manifest.id != entry.id || manifest.version != entry.version {
-        return Err(trf(
-            "The package holds “{0}” {1}, not the plugin the catalog describes",
-            &[&manifest.id, &manifest.version],
-        ));
-    }
-    if let Some(problem) = &candidate.entry.problem {
-        return Err(problem.clone());
-    }
-    Ok(Some(candidate))
-}
-
 /// Installs a plugin of the catalog without a window's store (part 10.7: the welcome guide, the
 /// only window on the first launch): the download with its progress in [`progress`], the checksum,
 /// the question about its permissions — only when it asks for any, in `window` — the install into
 /// the plugins folder, turned on; then every window finds it
 /// ([`crate::plugins::changed_everywhere`]). Gives `Ok(true)` once installed, `Ok(false)` when
 /// cancelled, declined, or the same plugin is being installed already.
+///
+/// [`progress`]: crate::plugins::model::catalog::progress
 pub fn install_quietly(
     entry: IndexEntry,
     window: Option<AnyWindowHandle>,

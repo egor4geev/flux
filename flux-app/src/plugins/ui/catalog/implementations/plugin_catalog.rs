@@ -12,11 +12,14 @@ use crate::base::input::{InputEvent, TextInput};
 use crate::base::theme::{self, Theme};
 use crate::base::{components as ui, notifications};
 use crate::i18n::{lang_code, tr, trf};
-use crate::plugins::ui::catalog::{
-    Catalog, Offer, PluginCatalog, Tab, broken_manifest, cancel, category_label, ensure_fresh,
-    entry_icon, error, fetch, index, install, is_loading, matches, note, offer, peek, progress,
-    readme_body, size_label,
+use crate::plugins::model::catalog::{
+    Catalog, Offer, Tab, cancel, category_label, ensure_fresh, error, fetch, filtered, index,
+    is_loading, keep_selection, language_names, next_index, offer, peek, progress, readme_body,
+    repository_label, size_label,
 };
+#[cfg(feature = "scenario")]
+use crate::plugins::services::catalog::{scenario_install, scenario_plugin, scenario_tab};
+use crate::plugins::ui::catalog::{PluginCatalog, broken_manifest, entry_icon, install, note};
 use crate::plugins::{PluginStore, manager};
 use crate::workspace::Workspace;
 
@@ -64,16 +67,16 @@ impl PluginCatalog {
             selected: None,
             tab: Tab::Overview,
             #[cfg(feature = "scenario")]
-            scenario_install: std::env::var("FLUX_SCENARIO_CATALOG_INSTALL").ok(),
+            scenario_install: scenario_install(),
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
         };
         #[cfg(feature = "scenario")]
-        if let Ok(id) = std::env::var("FLUX_SCENARIO_CATALOG_PLUGIN") {
+        if let Ok(id) = scenario_plugin() {
             catalog.selected = Some(id.into());
         }
         #[cfg(feature = "scenario")]
-        if let Ok(tab) = std::env::var("FLUX_SCENARIO_CATALOG_TAB") {
+        if let Ok(tab) = scenario_tab() {
             catalog.tab = match tab.as_str() {
                 "permissions" => Tab::Permissions,
                 "contributions" => Tab::Contributions,
@@ -93,28 +96,12 @@ impl PluginCatalog {
         let Some(index) = peek(cx) else {
             return Vec::new();
         };
-        let query = self.search.read(cx).text().trim().to_lowercase();
-        index
-            .plugins
-            .iter()
-            .filter(|entry| {
-                self.category
-                    .is_none_or(|category| entry.categories.contains(&category))
-            })
-            .filter(|entry| query.is_empty() || matches(entry, &query))
-            .cloned()
-            .collect()
+        filtered(&index, self.category, &self.search.read(cx).text())
     }
 
     fn keep_selection_listed(&mut self, cx: &mut Context<Self>) {
         let listed = self.listed(cx);
-        let kept = self
-            .selected
-            .as_ref()
-            .is_some_and(|id| listed.iter().any(|entry| entry.id == id.as_ref()));
-        if !kept {
-            self.selected = listed.first().map(|entry| entry.id.clone().into());
-        }
+        keep_selection(&mut self.selected, &listed);
     }
 
     fn select(&mut self, id: SharedString, cx: &mut Context<Self>) {
@@ -130,14 +117,7 @@ impl PluginCatalog {
         if listed.is_empty() {
             return;
         }
-        let current = self
-            .selected
-            .as_ref()
-            .and_then(|id| listed.iter().position(|entry| entry.id == id.as_ref()));
-        let next = match current {
-            Some(index) => (index as isize + step).clamp(0, listed.len() as isize - 1) as usize,
-            None => 0,
-        };
+        let next = next_index(self.selected.as_ref(), &listed, step);
         self.select(listed[next].id.clone().into(), cx);
     }
 
@@ -412,10 +392,7 @@ impl PluginCatalog {
             );
         }
         if let Some(repository) = entry.repository.clone() {
-            let shown = repository
-                .trim_start_matches("https://")
-                .trim_start_matches("http://")
-                .to_string();
+            let shown = repository_label(&repository);
             meta.push(
                 div()
                     .id("catalog-repository")
@@ -740,12 +717,7 @@ impl PluginCatalog {
             ));
         }
         if !entry.languages.is_empty() {
-            let languages = entry
-                .languages
-                .iter()
-                .map(|language| language.name.clone())
-                .collect::<Vec<_>>()
-                .join(", ");
+            let languages = language_names(entry);
             facts.push((
                 tr("Languages"),
                 div()

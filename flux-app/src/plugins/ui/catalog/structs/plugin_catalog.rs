@@ -3,7 +3,7 @@ use gpui::{Entity, FocusHandle, SharedString, Subscription, WeakEntity};
 
 use crate::base::input::TextInput;
 use crate::plugins::PluginStore;
-use crate::plugins::ui::catalog::Tab;
+use crate::plugins::model::catalog::Tab;
 use crate::workspace::Workspace;
 
 /// The Marketplace tab of Settings → Plugins.

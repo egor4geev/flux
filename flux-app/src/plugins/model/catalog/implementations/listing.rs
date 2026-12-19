@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
-use flux_plugin::catalog::{self, Index, IndexEntry};
+use flux_plugin::catalog::{self, Category, Index, IndexEntry};
 use flux_plugin::registry::PluginSource;
 use gpui::{App, AppContext as _, SharedString, Task};
 
 use crate::plugins::PluginStore;
-use crate::plugins::ui::catalog::{Catalog, InstallProgress, Offer};
+use crate::plugins::model::catalog::{Catalog, InstallProgress, Offer, matches};
 
 // --- The catalog of the process ---
 
@@ -122,4 +122,84 @@ pub fn updates(store: &PluginStore, index: &Index) -> Vec<IndexEntry> {
         .into_iter()
         .cloned()
         .collect()
+}
+
+/// Filters the index by category and search text on the window thread.
+pub(in crate::plugins) fn filtered(
+    index: &Index,
+    category: Option<Category>,
+    search: &str,
+) -> Vec<IndexEntry> {
+    let query = search.trim().to_lowercase();
+    index
+        .plugins
+        .iter()
+        .filter(|entry| category.is_none_or(|category| entry.categories.contains(&category)))
+        .filter(|entry| query.is_empty() || matches(entry, &query))
+        .cloned()
+        .collect()
+}
+
+/// Keeps a visible selection or chooses the first result on the window thread.
+pub(in crate::plugins) fn keep_selection(
+    selected: &mut Option<SharedString>,
+    listed: &[IndexEntry],
+) {
+    let kept = selected
+        .as_ref()
+        .is_some_and(|id| listed.iter().any(|entry| entry.id == id.as_ref()));
+    if !kept {
+        *selected = listed.first().map(|entry| entry.id.clone().into());
+    }
+}
+
+/// Finds the next row in a nonempty result list on the window thread.
+pub(in crate::plugins) fn next_index(
+    selected: Option<&SharedString>,
+    listed: &[IndexEntry],
+    step: isize,
+) -> usize {
+    let current = selected.and_then(|id| listed.iter().position(|entry| entry.id == id.as_ref()));
+    match current {
+        Some(index) => (index as isize + step).clamp(0, listed.len() as isize - 1) as usize,
+        None => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugins::model::catalog::language_names;
+
+    #[test]
+    fn selection_follows_the_filtered_catalog() {
+        let mut first: IndexEntry = serde_json::from_value(serde_json::json!({
+            "id": "code", "name": "Code", "version": "1.0.0", "api": flux_plugin::API_VERSION,
+            "manifest": "", "download": "", "sha256": "", "size": 0,
+            "languages": [{"id":"rs","name":"Rust"}, {"id":"go","name":"Go"}]
+        }))
+        .unwrap();
+        first.categories.push(Category::Languages);
+        assert_eq!(language_names(&first), "Rust, Go");
+        let mut second = first.clone();
+        second.id = "other".into();
+        second.categories.clear();
+        let index = Index {
+            plugins: vec![first, second],
+            ..Index::default()
+        };
+        let all = filtered(&index, None, "");
+        assert_eq!(all.len(), 2);
+        let mut selected = Some(SharedString::from("other"));
+        keep_selection(&mut selected, &all);
+        assert_eq!(selected, Some("other".into()));
+        assert_eq!(next_index(selected.as_ref(), &all, 1), 1);
+        assert_eq!(next_index(selected.as_ref(), &all, -2), 0);
+        let listed = filtered(&index, Some(Category::Languages), " RUST ");
+        assert_eq!(listed.len(), 1);
+        keep_selection(&mut selected, &listed);
+        assert_eq!(selected, Some("code".into()));
+        keep_selection(&mut selected, &filtered(&index, None, "missing"));
+        assert!(selected.is_none());
+    }
 }

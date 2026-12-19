@@ -1,5 +1,5 @@
 use gpui::Global;
 
-use crate::plugins::ui::catalog::Catalog;
+use crate::plugins::model::catalog::Catalog;
 
 impl Global for Catalog {}

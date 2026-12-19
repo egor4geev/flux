@@ -9,8 +9,9 @@
 pub(crate) mod actions;
 /// The events of the plugins, their status, tool window keys, palette entries, menu targets, Claude's tools.
 pub(crate) mod api;
-/// State and decisions: the store, Claude's tools, the context menus, the emoji, a message's markup and feed layout, conversation media playback, plugin view state and layout, manager rows and labels, settings rows and values.
+/// State and decisions: the store, Claude's tools, the context menus, the emoji, a message's markup and feed layout, conversation media playback, plugin view state and layout, manager rows and labels, settings rows and values, the catalog index and installs.
 mod model {
+    pub(crate) mod catalog;
     pub(crate) mod conversation {
         pub(crate) mod markup;
         pub(in crate::plugins) mod media;
@@ -49,8 +50,9 @@ mod ui {
     pub(crate) mod suggestions;
     pub(crate) mod view;
 }
-/// The host's side: the plugins' calls, processes, services, Git, tasks, terminals, updates, images, agents, conversation files, media decoding and playback, the store's file checks, manager logs and scenario inputs.
+/// The host's side: the plugins' calls, processes, services, Git, tasks, terminals, updates, images, agents, conversation files, media decoding and playback, the store's file checks, manager logs, catalog downloads and scenario inputs.
 mod services {
+    pub(in crate::plugins) mod catalog;
     pub(in crate::plugins) mod conversation {
         pub(in crate::plugins) mod media;
         pub(in crate::plugins) mod view;
@@ -67,6 +69,27 @@ mod services {
     pub(crate) mod tasks;
     pub(crate) mod terminals;
     pub(crate) mod updates;
+}
+
+/// The Marketplace (stage 8.3): the catalog's plugins in Settings → Plugins, as the Marketplace tab
+/// of JetBrains IDEs — search, categories, details, Install and Update.
+///
+/// The catalog's index lives in [`Catalog`] for the whole process: read from the disk cache on first
+/// use, then from the catalog ([`fetch`]) — the Marketplace, the updates at start
+/// ([`crate::plugins::updates`]) and the suggestions above the editor ([`crate::plugins::suggestions`])
+/// all look at it. Installing from the catalog ([`install`]) downloads the package, checks its
+/// SHA-256, asks the question about the plugin's permissions (an update only when it asks for
+/// more than the installed version) and installs it as a plugin from disk is installed; the
+/// progress is drawn where the install was started from.
+///
+/// [`Catalog`]: crate::plugins::model::catalog::Catalog
+/// [`fetch`]: crate::plugins::model::catalog::fetch
+/// [`install`]: crate::plugins::ui::catalog::install
+pub(crate) mod catalog {
+    pub(crate) use super::model::catalog::{
+        Catalog, cancel, ensure_fresh, error, fetch, index, is_loading, peek, progress, updates,
+    };
+    pub(crate) use super::ui::catalog::{PluginCatalog, entry_icon, install, install_quietly};
 }
 
 /// A plugin's conversation (API 0.5, FluxGram part 1): the `conversation` element of a tool
@@ -110,4 +133,4 @@ pub(crate) use services::{
     bundled, calls, git, images, plugin_services, review, tasks, terminals, updates,
 };
 pub(crate) use ui::store::*;
-pub(crate) use ui::{catalog, dialog, form, gallery, picker, qr, suggestions};
+pub(crate) use ui::{dialog, form, gallery, picker, qr, suggestions};
