@@ -7,7 +7,8 @@ use gpui::{Bounds, Entity, Hsla, PathBuilder, Pixels, TextRun, Window, canvas, f
 
 use crate::base::theme::{self, UiColors};
 use crate::editor::Editor;
-use crate::editor::ui::diff::{BandGeometry, Unified, UnifiedLine};
+use crate::editor::model::diff::{Unified, UnifiedLine};
+use crate::editor::ui::diff::BandGeometry;
 
 /// A band from a block on the left to its block on the right: S-curves along the top and the
 /// bottom, as the connectors of JetBrains' diff.

@@ -3,7 +3,7 @@
 use gpui::prelude::*;
 use gpui::{Context, Task};
 
-use crate::editor::ui::diff::RevisionText;
+use crate::editor::model::diff::RevisionText;
 use crate::git::GitStore;
 
 /// Larger files aren't compared (as the HEAD diff's limit).
@@ -12,7 +12,7 @@ const MAX_COMPARED_BYTES: usize = 4 * 1024 * 1024;
 impl GitStore {
     /// A file's content at a revision of a repository, read once (one `git cat-file`): text, or why
     /// there is none.
-    pub(in crate::editor::ui::diff) fn read_revision(
+    pub(in crate::editor) fn read_revision(
         &self,
         repo: usize,
         rev: &str,
@@ -28,7 +28,7 @@ impl GitStore {
 }
 
 /// What a read of `rev:path` gives a comparison.
-pub(in crate::editor::ui::diff) fn revision_text(content: Option<Vec<u8>>) -> RevisionText {
+pub(in crate::editor) fn revision_text(content: Option<Vec<u8>>) -> RevisionText {
     match content {
         None => RevisionText::Missing,
         Some(content) if content.len() > MAX_COMPARED_BYTES || flux_git::is_binary(&content) => {

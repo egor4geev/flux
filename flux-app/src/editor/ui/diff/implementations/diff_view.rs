@@ -23,7 +23,7 @@ use crate::editor::ui::diff::{
     Reverted, RevisionText, RightState, Side, ToggleUnified, UnifiedLine, block, block_colors,
     build_unified, canonical, char_of_line, compute_model, cursor_line, faded, follow,
     is_stash_pair, line_ranges, map_line, max_scroll, missing_note, move_cursor, normalize, note,
-    paint_band, replace_text, revision_text, set_scroll, short_label, unified_gutter, word_ranges,
+    paint_band, read_working, replace_text, set_scroll, short_label, unified_gutter, word_ranges,
 };
 use crate::editor::{self, Editor, EditorEvent};
 use crate::git::GitStore;
@@ -521,7 +521,7 @@ impl DiffView {
                 .update(cx, |git, cx| git.read_revision(repo, rev, path, cx)),
             DiffSide::WorkingCopy => {
                 let path = self.path.clone();
-                cx.background_spawn(async move { revision_text(std::fs::read(&path).ok()) })
+                cx.background_spawn(async move { read_working(&path) })
             }
             DiffSide::Text { text, .. } => Task::ready(match text {
                 Some(text) => RevisionText::Text(text.clone()),

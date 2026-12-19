@@ -2,7 +2,7 @@
 
 /// A line of the unified text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::editor::ui::diff) enum UnifiedLine {
+pub(in crate::editor) enum UnifiedLine {
     /// Unchanged: its numbers in HEAD and in the working copy.
     Context { old: u32, new: u32 },
     /// A HEAD line of block `hunk`.

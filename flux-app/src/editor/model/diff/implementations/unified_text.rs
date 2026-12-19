@@ -4,13 +4,9 @@ use std::ops::Range;
 
 use flux_git::Hunk;
 
-use crate::editor::ui::diff::{Unified, UnifiedLine, line_ranges};
+use crate::editor::model::diff::{Unified, UnifiedLine, line_ranges};
 
-pub(in crate::editor::ui::diff) fn build_unified(
-    base: &str,
-    text: &str,
-    hunks: &[Hunk],
-) -> Unified {
+pub(in crate::editor) fn build_unified(base: &str, text: &str, hunks: &[Hunk]) -> Unified {
     let old_lines = line_ranges(base);
     let new_lines = line_ranges(text);
     let content = |text: &str, range: &Range<usize>| -> String {

@@ -5,7 +5,8 @@ use std::time::Instant;
 use gpui::{Entity, FocusHandle, Point, Subscription, Task};
 
 use crate::editor::Editor;
-use crate::editor::ui::diff::{Base, Compare, DiffModel, Proposal, Reverted, Side, Unified};
+use crate::editor::model::diff::{Base, Compare, DiffModel, Reverted, Side, Unified};
+use crate::editor::ui::diff::Proposal;
 use crate::git::GitStore;
 
 /// The diff of one file: HEAD ↔ working copy.

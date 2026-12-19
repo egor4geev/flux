@@ -4,21 +4,23 @@
 //! By layers: what other domains get (`api`), the actions with fields (`actions`), state and decisions without a
 //! window (`model`), the views and elements (`ui`), and hover requests, navigation paths, a merged file's path, code
 //! actions' edits of files, the files the language servers watch, a file's modification time, the sizes of a
-//! Markdown file's pictures and the scenarios' scrollbar setting (`services`).
+//! Markdown file's pictures, a compared file's path and working copy and the scenarios' scrollbar setting
+//! (`services`).
 
 /// The language servers' actions with fields: Configure, Restart, Stop and Show Log of a server.
 pub(crate) mod actions;
 /// The events of an editor, the diff, merge and servers, a comparison's sides, plugin proposals, places, problem files.
 pub(crate) mod api;
 /// State and decisions: blame labels and lines, code action rows, completion items, their filter and accepting,
-/// diagnostics, highlighting, hover targets and documentation, locations, the Markdown preview's document, the merge's
-/// blocks and texts, navigation, the scrollbar's marks and thumbs, the editor view's scroll, glide, matches and
-/// status, soft wrap, the language servers.
+/// diagnostics, the diff's texts, blocks and lines, highlighting, hover targets and documentation, locations, the
+/// Markdown preview's document, the merge's blocks and texts, navigation, the scrollbar's marks and thumbs, the editor
+/// view's scroll, glide, matches and status, soft wrap, the language servers.
 mod model {
     pub(crate) mod blame;
     pub(crate) mod code_actions;
     pub(crate) mod completion;
     pub(crate) mod diagnostics;
+    pub(crate) mod diff;
     pub(crate) mod highlighter;
     pub(crate) mod hover;
     pub(crate) mod locations;
@@ -56,10 +58,11 @@ mod ui {
     pub(crate) mod view;
 }
 /// The disk (navigation paths, a merged file's path, the files the language servers watch, code actions' edits of
-/// files, a file's modification time, the sizes of a Markdown file's pictures), hover requests to those servers, and
-/// the scenarios' scrollbar setting.
+/// files, a file's modification time, the sizes of a Markdown file's pictures, a compared file's path and working
+/// copy), hover requests to those servers, and the scenarios' scrollbar setting.
 mod services {
     pub(crate) mod code_actions;
+    pub(crate) mod diff;
     pub(crate) mod hover;
     pub(crate) mod lsp {
         pub(crate) mod watch;

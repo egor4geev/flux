@@ -6,14 +6,14 @@ use std::sync::Arc;
 use flux_git::{Hunk, HunkKind};
 
 use crate::base::theme;
-use crate::editor::ui::diff::{BlockWords, DiffModel};
+use crate::editor::model::diff::{BlockWords, DiffModel};
 
 /// Changed words are looked for only in blocks up to this many lines a side (a rewritten file
 /// would cost a long diff every time it changes).
 const WORD_DIFF_MAX_LINES: usize = 300;
 
 /// Diffs two texts (already without `\r`): lines, then words inside modified blocks.
-pub(in crate::editor::ui::diff) fn compute_model(base: Arc<str>, text: Arc<str>) -> DiffModel {
+pub(in crate::editor) fn compute_model(base: Arc<str>, text: Arc<str>) -> DiffModel {
     let hunks = flux_git::diff_lines(&base, &text);
     let old_lines = line_ranges(&base);
     let new_lines = line_ranges(&text);
@@ -43,12 +43,12 @@ pub(in crate::editor::ui::diff) fn compute_model(base: Arc<str>, text: Arc<str>)
 }
 
 /// Text without `\r` before `\n`: the gutter, the commit and the viewer compare lines this way.
-pub(in crate::editor::ui::diff) fn normalize(text: &str) -> String {
+pub(in crate::editor) fn normalize(text: &str) -> String {
     text.replace("\r\n", "\n")
 }
 
 /// Byte ranges of the lines, each with its line break.
-pub(in crate::editor::ui::diff) fn line_ranges(text: &str) -> Vec<Range<usize>> {
+pub(in crate::editor) fn line_ranges(text: &str) -> Vec<Range<usize>> {
     let mut ranges = Vec::new();
     let mut start = 0;
     for (at, byte) in text.bytes().enumerate() {
@@ -64,7 +64,7 @@ pub(in crate::editor::ui::diff) fn line_ranges(text: &str) -> Vec<Range<usize>> 
 }
 
 /// The lines `lines` of a text, as one string slice.
-pub(in crate::editor::ui::diff) fn block<'a>(
+pub(in crate::editor) fn block<'a>(
     text: &'a str,
     ranges: &[Range<usize>],
     lines: &Range<u32>,
@@ -111,7 +111,7 @@ fn line_spans(block: &str, ranges: &[Range<usize>]) -> Vec<(u32, Range<usize>)> 
 /// The line of the other side that corresponds to (fractional) line `line` of one side: the same
 /// distance from the nearest block above; inside a block, the same share of it. `from_old` — `line`
 /// is a HEAD line.
-pub(in crate::editor::ui::diff) fn map_line(hunks: &[Hunk], line: f32, from_old: bool) -> f32 {
+pub(in crate::editor) fn map_line(hunks: &[Hunk], line: f32, from_old: bool) -> f32 {
     let mut delta = 0.;
     for hunk in hunks {
         let (from, to) = if from_old {
@@ -134,7 +134,7 @@ pub(in crate::editor::ui::diff) fn map_line(hunks: &[Hunk], line: f32, from_old:
 /// Where a follower scrolls (pixels) when the leader is at `leader`: the line in the middle of the
 /// view maps through the blocks, so a block stays in sight on both sides; at its top or its bottom,
 /// the leader takes the follower to its own top or bottom.
-pub(in crate::editor::ui::diff) fn follow(
+pub(in crate::editor) fn follow(
     hunks: &[Hunk],
     leader: f32,
     leader_max: f32,
@@ -156,7 +156,7 @@ pub(in crate::editor::ui::diff) fn follow(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::ui::diff::{UnifiedLine, build_unified};
+    use crate::editor::model::diff::{UnifiedLine, build_unified};
 
     fn hunk(old: Range<u32>, new: Range<u32>) -> Hunk {
         Hunk { old, new }

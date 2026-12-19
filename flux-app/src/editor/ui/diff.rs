@@ -43,38 +43,24 @@
 
 /// The enums, one per file.
 mod enums {
-    pub(super) mod base;
     pub(super) mod proposal_owner;
-    pub(super) mod revision_text;
-    pub(super) mod right_state;
-    pub(super) mod side;
-    pub(super) mod unified_line;
 }
 /// The structs, one per file.
 mod structs {
     pub(super) mod band_geometry;
-    pub(super) mod block_words;
-    pub(super) mod compare;
     pub(super) mod decorations;
     pub(super) mod decorations_paint;
-    pub(super) mod diff_model;
     pub(super) mod diff_view;
     pub(super) mod proposal;
-    pub(super) mod reverted;
-    pub(super) mod unified;
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
     pub(super) mod band_geometry;
     pub(super) mod band_painting;
-    pub(super) mod block_mapping;
     pub(super) mod decoration_painting;
     pub(super) mod decorations_paint;
     pub(super) mod diff_keys;
     pub(super) mod diff_view;
-    pub(super) mod git_store;
-    pub(super) mod unified;
-    pub(super) mod unified_text;
     pub(super) mod view_helpers;
 }
 
@@ -91,30 +77,21 @@ pub use structs::decorations::Decorations;
 pub use structs::decorations_paint::DecorationsPaint;
 pub use structs::diff_view::DiffView;
 
-use enums::base::Base;
 use enums::proposal_owner::ProposalOwner;
-use enums::revision_text::RevisionText;
-use enums::right_state::RightState;
-use enums::side::Side;
-use enums::unified_line::UnifiedLine;
 use implementations::band_painting::{paint_band, unified_gutter};
-use implementations::block_mapping::{
-    block, compute_model, follow, line_ranges, map_line, normalize,
-};
 use implementations::diff_view::DIVIDER_BUTTON;
-use implementations::git_store::revision_text;
-use implementations::unified_text::build_unified;
 use implementations::view_helpers::{
-    block_colors, canonical, char_of_line, cursor_line, faded, is_stash_pair, max_scroll,
-    missing_note, move_cursor, note, replace_text, set_scroll, short_label, word_ranges,
+    block_colors, cursor_line, faded, max_scroll, move_cursor, note, replace_text, set_scroll,
 };
 use structs::band_geometry::BandGeometry;
-use structs::block_words::BlockWords;
-use structs::compare::Compare;
-use structs::diff_model::DiffModel;
 use structs::proposal::Proposal;
-use structs::reverted::Reverted;
-use structs::unified::Unified;
+
+use crate::editor::model::diff::{
+    Base, Compare, DiffModel, Reverted, RevisionText, RightState, Side, UnifiedLine, block,
+    build_unified, char_of_line, compute_model, follow, is_stash_pair, line_ranges, map_line,
+    missing_note, normalize, short_label, word_ranges,
+};
+use crate::editor::services::diff::{canonical, read_working};
 
 pub(crate) use crate::editor::api::{
     DiffSide, DiffViewEvent, PluginProposal, PluginProposalAnswer,
