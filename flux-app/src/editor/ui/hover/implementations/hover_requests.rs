@@ -5,17 +5,15 @@ use std::time::Instant;
 
 use flux_core::movement;
 use flux_core::text::{CharClass, char_class};
-use flux_lsp::lsp_types::request::HoverRequest;
-use flux_lsp::lsp_types::{
-    HoverContents, HoverParams, HoverProviderCapability, MarkedString, TextDocumentIdentifier,
-    TextDocumentPositionParams,
-};
+use flux_lsp::lsp_types::HoverProviderCapability;
 use flux_syntax::language_for_path;
 use gpui::{Context, Pixels, Point, Task};
 
-use crate::base::markdown::{self, Block, CodeBlock};
+use crate::base::markdown::{self, Block};
 use crate::base::motion;
 use crate::editor::diagnostics::Diagnostic;
+use crate::editor::model::hover::prepare;
+use crate::editor::services::hover::request_hovers;
 use crate::editor::ui::hover::{Popup, Trigger, plugin_link_at, request_link_tooltip};
 use crate::editor::{Editor, lsp};
 use crate::i18n::tr;
@@ -156,21 +154,7 @@ pub(in crate::editor::ui::hover) fn request(
     }
     let text = editor.document.text().clone();
     let at = flux_lsp::position::to_lsp(&text, position);
-    let responses: Vec<_> = servers
-        .into_iter()
-        .enumerate()
-        .map(|(index, (server, uri))| {
-            let params = HoverParams {
-                text_document_position_params: TextDocumentPositionParams {
-                    text_document: TextDocumentIdentifier { uri },
-                    position: at,
-                },
-                work_done_progress_params: Default::default(),
-            };
-            let response = server.request::<HoverRequest>(params);
-            async move { (index, response.await.ok().flatten()) }
-        })
-        .collect();
+    let responses = request_hovers(servers, at);
     let language = editor.document.path().and_then(language_for_path);
     let scopes = markdown::scopes(cx);
     Some(cx.spawn(async move |this, cx| {
@@ -210,38 +194,6 @@ pub(in crate::editor::ui::hover) fn request(
         })
         .ok();
     }))
-}
-
-/// The servers' hovers so far, joined in their order ([`flux_lsp::merge::hovers`]): blocks and the
-/// range of the symbol.
-async fn prepare(
-    answers: &[(usize, Option<flux_lsp::lsp_types::Hover>)],
-    text: &flux_core::Rope,
-    language: Option<std::sync::Arc<flux_syntax::Language>>,
-    scopes: Vec<String>,
-    cx: &mut gpui::AsyncApp,
-) -> (Vec<Block>, Option<Range<usize>>) {
-    let mut ordered: Vec<_> = answers.to_vec();
-    ordered.sort_by_key(|(index, _)| *index);
-    let hover =
-        flux_lsp::merge::hovers(ordered.into_iter().filter_map(|(_, hover)| hover).collect());
-    let range = hover
-        .as_ref()
-        .and_then(|hover| hover.range)
-        .map(|range| flux_lsp::position::range_from_lsp(text, range));
-    let blocks = match hover {
-        Some(hover) => {
-            cx.background_executor()
-                .spawn(async move {
-                    let mut blocks = hover_blocks(hover.contents);
-                    markdown::highlight(&mut blocks, language, &scopes);
-                    blocks
-                })
-                .await
-        }
-        None => Vec::new(),
-    };
-    (blocks, range)
 }
 
 /// The servers' hover for the popup `id` (`last` — all of it, nothing more will come).
@@ -288,34 +240,6 @@ fn received(
     cx.notify();
 }
 
-fn hover_blocks(contents: HoverContents) -> Vec<Block> {
-    let mut blocks = match contents {
-        HoverContents::Scalar(marked) => marked_blocks(marked),
-        HoverContents::Array(items) => {
-            let mut blocks = Vec::new();
-            for marked in items {
-                blocks.push(Block::Rule);
-                blocks.extend(marked_blocks(marked));
-            }
-            blocks
-        }
-        HoverContents::Markup(content) => markdown::markup(&content),
-    };
-    markdown::tidy(&mut blocks);
-    blocks
-}
-
-fn marked_blocks(marked: MarkedString) -> Vec<Block> {
-    match marked {
-        MarkedString::String(text) => markdown::parse(&text),
-        MarkedString::LanguageString(code) => vec![Block::Code(CodeBlock {
-            language: Some(code.language.to_ascii_lowercase()),
-            text: code.value.trim_end_matches('\n').to_string(),
-            highlights: Vec::new(),
-        })],
-    }
-}
-
 /// The character under a point of the window: over the text of a row, not past its end.
 pub(in crate::editor::ui::hover) fn position_under(
     editor: &Editor,
@@ -325,74 +249,4 @@ pub(in crate::editor::ui::hover) fn position_under(
         .layout
         .as_ref()?
         .char_at_point(editor.document.text(), point)
-}
-
-/// What a pause of the mouse at `pos` is about: a plugin's link with a tooltip (all of it), else
-/// the symbol there.
-pub(in crate::editor::ui::hover) fn hover_range(
-    editor: &Editor,
-    pos: usize,
-) -> Option<Range<usize>> {
-    match plugin_link_at(editor, pos) {
-        Some((range, link)) if link.tooltip => Some(range),
-        _ => symbol_range(editor, pos),
-    }
-}
-
-/// The symbol at `pos`: its word, or the character itself if a diagnostic is there.
-fn symbol_range(editor: &Editor, pos: usize) -> Option<Range<usize>> {
-    word_at(editor, pos)
-        .or_else(|| (!editor.diagnostics.at(pos).is_empty()).then_some(pos..pos + 1))
-}
-
-pub(in crate::editor::ui::hover) fn word_at(editor: &Editor, pos: usize) -> Option<Range<usize>> {
-    let text = editor.document.text();
-    (char_class(text.char(pos)) == CharClass::Word).then(|| {
-        let word = movement::word_range_at(text, pos);
-        word.from()..word.to()
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use flux_lsp::lsp_types::{LanguageString, MarkupContent, MarkupKind};
-
-    #[test]
-    fn hover_contents_of_every_shape_become_blocks() {
-        let markup = HoverContents::Markup(MarkupContent {
-            kind: MarkupKind::Markdown,
-            value: "```rust\nfn len(&self) -> usize\n```\n\n---\n\nReturns the length.".into(),
-        });
-        let blocks = hover_blocks(markup);
-        assert_eq!(blocks.len(), 3, "{blocks:#?}");
-        assert!(matches!(&blocks[0], Block::Code(code) if code.text == "fn len(&self) -> usize"));
-        assert_eq!(blocks[1], Block::Rule);
-
-        // Old-style marked strings: a code block and Markdown, separated; no leading rule.
-        let array = HoverContents::Array(vec![
-            MarkedString::LanguageString(LanguageString {
-                language: "Go".into(),
-                value: "func Println(a ...any)\n".into(),
-            }),
-            MarkedString::String("Println formats.".into()),
-        ]);
-        let blocks = hover_blocks(array);
-        assert_eq!(blocks.len(), 3, "{blocks:#?}");
-        assert!(
-            matches!(&blocks[0], Block::Code(code) if code.language.as_deref() == Some("go")
-                && code.text == "func Println(a ...any)")
-        );
-        assert_eq!(blocks[1], Block::Rule);
-
-        let plain = HoverContents::Markup(MarkupContent {
-            kind: MarkupKind::PlainText,
-            value: "x: *int".into(),
-        });
-        assert!(
-            matches!(&hover_blocks(plain)[0], Block::Paragraph(spans) if spans[0].text == "x: *int")
-        );
-        let empty = HoverContents::Scalar(MarkedString::String("  \n".into()));
-        assert!(hover_blocks(empty).is_empty());
-    }
 }

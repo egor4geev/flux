@@ -5,8 +5,9 @@ use std::time::Duration;
 use gpui::{Context, KeyContext, MouseMoveEvent, Window};
 
 use crate::editor::Editor;
+use crate::editor::model::hover::hover_range;
 use crate::editor::ui::hover::{
-    Pending, Trigger, hover_range, is_visible, position_under, schedule_hide, show, update_link,
+    Pending, Trigger, is_visible, plugin_link_at, position_under, schedule_hide, show, update_link,
 };
 
 /// How long the mouse rests over a symbol before the popup shows.
@@ -44,7 +45,17 @@ pub fn mouse_moved(editor: &mut Editor, event: &MouseMoveEvent, cx: &mut Context
         }
         schedule_hide(editor, cx);
     }
-    let Some((position, range)) = position.and_then(|p| Some((p, hover_range(editor, p)?))) else {
+    let Some((position, range)) = position.and_then(|p| {
+        Some((
+            p,
+            hover_range(
+                editor.document.text(),
+                &editor.diagnostics,
+                plugin_link_at(editor, p),
+                p,
+            )?,
+        ))
+    }) else {
         editor.hover.pending = None;
         return;
     };

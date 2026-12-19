@@ -47,7 +47,7 @@ pub use structs::hover_state::HoverState;
 
 use enums::trigger::Trigger;
 use implementations::hiding::{is_visible, schedule_hide, watch_mouse};
-use implementations::hover_requests::{hover_range, position_under, show, show_at_cursor, word_at};
+use implementations::hover_requests::{position_under, show, show_at_cursor};
 use implementations::links::{open_link_at_caret, render_link, request_link_tooltip, update_link};
 use structs::content::Content;
 use structs::pending::Pending;

@@ -3,13 +3,12 @@
 use std::ops::Range;
 use std::time::Instant;
 
-use flux_core::text::{line_len, line_start};
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, CursorStyle, Modifiers, Window, anchored, div, point};
 
 use crate::base::theme::Theme;
 use crate::base::{links, markdown, motion, popup};
-use crate::editor::ui::hover::word_at;
+use crate::editor::model::hover::{link_in_document, word_at};
 use crate::editor::{Editor, lsp};
 
 /// Asks the plugin of the link at `position` (one with tooltips) for its tooltip: it goes to the
@@ -63,29 +62,9 @@ fn link_received(
 /// The plugins' link at character `pos` of the document (part 10.3): its characters, and the
 /// link. A very long line (a minified file) isn't searched.
 pub(crate) fn plugin_link_at(editor: &Editor, pos: usize) -> Option<(Range<usize>, links::Link)> {
-    const MAX_LINE: usize = 2000;
     let text = editor.document.text();
-    if pos >= text.len_chars() {
-        return None;
-    }
-    let line = text.char_to_line(pos);
-    let start = line_start(text, line);
-    let len = line_len(text, line);
-    if len > MAX_LINE {
-        return None;
-    }
-    let line_text = text.slice(start..start + len).to_string();
-    let byte = line_text
-        .char_indices()
-        .nth(pos - start)
-        .map_or(line_text.len(), |(byte, _)| byte);
     let store = editor.plugins.as_ref().map(|store| store.entity_id());
-    let link = links::find(store, &line_text)
-        .into_iter()
-        .find(|link| link.range.contains(&byte))?;
-    let from = start + line_text[..link.range.start].chars().count();
-    let to = from + link.text.chars().count();
-    Some((from..to, link))
+    link_in_document(text, pos, store)
 }
 
 /// The plugin's link at the caret goes to its plugin, as ⌘-click does (the keyboard's way, and the
@@ -131,7 +110,7 @@ pub(in crate::editor::ui::hover) fn update_link(
                 plugin_link = Some(link);
                 Some(range)
             }
-            None => lsp::document_server(editor).and_then(|_| word_at(editor, pos)),
+            None => lsp::document_server(editor).and_then(|_| word_at(editor.document.text(), pos)),
         }
     });
     if link != editor.hover.link || plugin_link != editor.hover.plugin_link {
