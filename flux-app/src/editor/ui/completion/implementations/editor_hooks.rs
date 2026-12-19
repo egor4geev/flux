@@ -6,11 +6,11 @@ use gpui::prelude::*;
 use gpui::{Context, Div, KeyContext, Window};
 
 use crate::editor::Editor;
+use crate::editor::model::completion::{Mode, at_cursors, invoked, is_word_char, word_start};
 use crate::editor::ui::completion::{
-    ConfirmInsert, ConfirmReplace, Dismiss, MAX_VISIBLE_ROWS, Mode, SelectNext, SelectNextPage,
-    SelectPrevious, SelectPreviousPage, ShowCompletions, at_cursors, close, confirm,
-    in_comment_or_string, invoked, is_showing, is_word_char, move_selection, session, sources,
-    start, word_start,
+    ConfirmInsert, ConfirmReplace, Dismiss, MAX_VISIBLE_ROWS, SelectNext, SelectNextPage,
+    SelectPrevious, SelectPreviousPage, ShowCompletions, close, confirm, in_comment_or_string,
+    is_showing, move_selection, session, sources, start,
 };
 
 // --- Hooks from the editor ---

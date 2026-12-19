@@ -6,14 +6,14 @@ use flux_core::text::indentation;
 use flux_core::{Assoc, ChangeSet, Range as Cursor, Rope, Selection, Transaction};
 use flux_lsp::snippet::Snippet;
 
-use crate::editor::ui::completion::{ItemEdit, Mode, Origin, Target, word_end};
+use crate::editor::model::completion::{ItemEdit, Mode, Origin, Target, word_end};
 
 /// The transaction that accepts an item. The edit replaces its range around the primary cursor
 /// (mapped to the current text; it always covers what was typed since the request); the other
 /// empty cursors get the same completion if the same text surrounds them. Additional edits that
 /// overlap a completion are dropped. The cursor goes to the first tab stop of the snippet, or after
 /// the inserted text.
-pub(in crate::editor::ui::completion) fn accept(
+pub(in crate::editor) fn accept(
     edit: &ItemEdit,
     snippet: Option<Snippet>,
     additional: &[(Range<usize>, String)],
@@ -127,7 +127,7 @@ pub(in crate::editor::ui::completion) fn accept(
 
 /// Additional edits that arrived after the item was accepted, mapped to the current text; `None`
 /// if nothing is left to change.
-pub(in crate::editor::ui::completion) fn additional_transaction(
+pub(in crate::editor) fn additional_transaction(
     text: &Rope,
     edits: &[(Range<usize>, String)],
     origin: &Origin,

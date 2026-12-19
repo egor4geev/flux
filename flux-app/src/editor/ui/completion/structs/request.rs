@@ -1,7 +1,7 @@
 use flux_lsp::lsp_types::CompletionResponse;
 use gpui::Task;
 
-use crate::editor::ui::completion::Origin;
+use crate::editor::model::completion::Origin;
 
 pub(in crate::editor::ui::completion) struct Request {
     pub(in crate::editor::ui::completion) origin: Origin,

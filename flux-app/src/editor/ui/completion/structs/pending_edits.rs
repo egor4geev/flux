@@ -1,6 +1,6 @@
 use gpui::Task;
 
-use crate::editor::ui::completion::Origin;
+use crate::editor::model::completion::Origin;
 
 /// An accepted item waiting for `completionItem/resolve` to bring its additional edits.
 pub(in crate::editor::ui::completion) struct PendingEdits {

@@ -18,9 +18,8 @@ use crate::base::picker::byte_ranges;
 use crate::base::popup::{self, Anchor, POPUP_GAP, Side, WINDOW_MARGIN};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::editor::Editor;
-use crate::editor::ui::completion::{
-    Item, Match, Mode, Placement, Session, confirm, session, session_mut,
-};
+use crate::editor::model::completion::{Item, Match, Mode};
+use crate::editor::ui::completion::{Placement, Session, confirm, session, session_mut};
 
 /// Height of a menu row.
 const ROW_HEIGHT: f32 = 26.;

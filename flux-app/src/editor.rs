@@ -9,11 +9,12 @@
 pub(crate) mod actions;
 /// The events of an editor, the diff, merge and servers, a comparison's sides, plugin proposals, places, problem files.
 pub(crate) mod api;
-/// State and decisions: blame labels and lines, code action rows, diagnostics, highlighting, hover targets and
-/// documentation, locations, navigation, soft wrap, the language servers.
+/// State and decisions: blame labels and lines, code action rows, completion items, their filter and accepting,
+/// diagnostics, highlighting, hover targets and documentation, locations, navigation, soft wrap, the language servers.
 mod model {
     pub(crate) mod blame;
     pub(crate) mod code_actions;
+    pub(crate) mod completion;
     pub(crate) mod diagnostics;
     pub(crate) mod highlighter;
     pub(crate) mod hover;
@@ -74,6 +75,13 @@ pub(crate) mod code_actions {
     };
 }
 
+/// Code completion: the menu at the cursor, its sessions and keys, the items filtered and accepted.
+pub(crate) mod completion {
+    pub(crate) use super::ui::completion::{
+        CompletionMenu, actions, extend_key_context, init, render, text_changed, typed,
+    };
+}
+
 /// The hover popup and links under the pointer.
 pub(crate) mod hover {
     pub(crate) use super::ui::hover::{
@@ -108,6 +116,6 @@ pub(crate) mod navigation {
 pub(crate) use model::{diagnostics, highlighter, locations, wrap};
 pub(crate) use ui::view::*;
 pub(crate) use ui::{
-    completion, diff as diff_view, element, git_gutter, go_to_line, markdown_preview,
-    merge as merge_view, rename, scrollbar, settings_page as settings,
+    diff as diff_view, element, git_gutter, go_to_line, markdown_preview, merge as merge_view,
+    rename, scrollbar, settings_page as settings,
 };

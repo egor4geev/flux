@@ -1,6 +1,7 @@
 use gpui::UniformListScrollHandle;
 
-use crate::editor::ui::completion::{ItemList, Match, Placement};
+use crate::editor::model::completion::{ItemList, Match};
+use crate::editor::ui::completion::Placement;
 
 /// A menu that closed, as it was last drawn: kept while it fades out ([`Leaving`]).
 ///

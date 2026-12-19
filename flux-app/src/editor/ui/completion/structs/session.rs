@@ -5,7 +5,8 @@ use flux_core::Selection;
 use gpui::{Subscription, Task, UniformListScrollHandle};
 
 use crate::base::popup::Side;
-use crate::editor::ui::completion::{ItemList, Match, Placement, Request, Source};
+use crate::editor::model::completion::{ItemList, Match, Source};
+use crate::editor::ui::completion::{Placement, Request};
 
 pub(in crate::editor::ui::completion) struct Session {
     pub(in crate::editor::ui::completion) sources: Vec<Source>,

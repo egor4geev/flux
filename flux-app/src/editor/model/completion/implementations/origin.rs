@@ -1,16 +1,16 @@
 use flux_core::{Assoc, Rope};
 
-use crate::editor::ui::completion::Origin;
+use crate::editor::model::completion::Origin;
 
 impl Origin {
-    pub(in crate::editor::ui::completion) fn new(text: Rope) -> Self {
+    pub(in crate::editor) fn new(text: Rope) -> Self {
         Self {
             text,
             changes: Vec::new(),
         }
     }
 
-    pub(in crate::editor::ui::completion) fn map(&self, pos: usize, assoc: Assoc) -> usize {
+    pub(in crate::editor::model::completion) fn map(&self, pos: usize, assoc: Assoc) -> usize {
         self.changes
             .iter()
             .fold(pos, |pos, changes| changes.map_pos(pos, assoc))
@@ -20,7 +20,7 @@ impl Origin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::ui::completion::additional_transaction;
+    use crate::editor::model::completion::additional_transaction;
     use flux_core::ChangeSet;
 
     #[test]

@@ -6,13 +6,13 @@ use flux_core::text::line_start;
 use flux_core::{Assoc, Rope};
 use flux_search::match_list;
 
-use crate::editor::ui::completion::{Item, ItemList, MAX_QUERY_CHARS, Match};
+use crate::editor::model::completion::{Item, ItemList, MAX_QUERY_CHARS, Match};
 
 // --- Filtering ---
 
 /// Items grouped by where their query starts (their edit's start, or the word's): the query text
 /// of each group and its items. Almost always a single group.
-pub(in crate::editor::ui::completion) fn query_groups(
+pub(in crate::editor) fn query_groups(
     list: &ItemList,
     text: &Rope,
     cursor: usize,
@@ -41,10 +41,7 @@ pub(in crate::editor::ui::completion) fn query_groups(
 
 /// Fuzzy matches of the items against their group's query, best first: prefix matches, then by
 /// score, then the main server's before the helpers', then in the server's order.
-pub(in crate::editor::ui::completion) fn rank(
-    items: &[Item],
-    groups: &[(String, Vec<usize>)],
-) -> Vec<Match> {
+pub(in crate::editor) fn rank(items: &[Item], groups: &[(String, Vec<usize>)]) -> Vec<Match> {
     let mut matches = Vec::new();
     for (query, members) in groups {
         let pattern = escape_query(query);
@@ -106,7 +103,7 @@ fn escape_query(query: &str) -> String {
     pattern
 }
 
-pub(in crate::editor::ui::completion) fn starts_with_ignoring_case(
+pub(in crate::editor::model::completion) fn starts_with_ignoring_case(
     text: &str,
     prefix: &str,
 ) -> bool {

@@ -6,7 +6,7 @@ use crate::base::markdown::{self, Block};
 
 // --- Documentation ---
 
-pub(in crate::editor::ui::completion) fn documentation_blocks(
+pub(in crate::editor) fn documentation_blocks(
     documentation: Option<Documentation>,
     language: Option<std::sync::Arc<flux_syntax::Language>>,
     scopes: &[String],

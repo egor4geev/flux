@@ -24,39 +24,21 @@
 //! it took when it appeared); a menu that closes without an accepted item fades out where it was,
 //! taking no input. An accepted item's text takes the menu's place at once.
 
-/// The enums, one per file.
-mod enums {
-    pub(super) mod mode;
-}
 /// The structs, one per file.
 mod structs {
     pub(super) mod completion_menu;
     pub(super) mod ghost;
-    pub(super) mod item;
-    pub(super) mod item_edit;
-    pub(super) mod item_list;
-    pub(super) mod item_match;
-    pub(super) mod origin;
     pub(super) mod pending_edits;
     pub(super) mod placement;
     pub(super) mod request;
     pub(super) mod session;
-    pub(super) mod source;
-    pub(super) mod target;
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
-    pub(super) mod accepting;
     pub(super) mod completion_keys;
-    pub(super) mod documentation;
     pub(super) mod drawing;
     pub(super) mod editor_hooks;
-    pub(super) mod filtering;
-    pub(super) mod item;
-    pub(super) mod item_edit;
-    pub(super) mod origin;
     pub(super) mod sessions;
-    pub(super) mod source;
     pub(super) mod words;
 }
 
@@ -76,29 +58,13 @@ pub use implementations::editor_hooks::text_changed;
 pub use implementations::editor_hooks::typed;
 pub use structs::completion_menu::CompletionMenu;
 
-use enums::mode::Mode;
-use implementations::accepting::{accept, additional_transaction};
-use implementations::documentation::documentation_blocks;
 use implementations::drawing::MAX_VISIBLE_ROWS;
-#[cfg(test)]
-use implementations::filtering::starts_with_ignoring_case;
-use implementations::filtering::{query_groups, rank};
 use implementations::sessions::{
-    at_cursors, close, confirm, invoked, is_showing, move_selection, session, session_mut, sources,
-    start,
+    close, confirm, is_showing, move_selection, session, session_mut, sources, start,
 };
-use implementations::words::{
-    MAX_QUERY_CHARS, in_comment_or_string, is_word_char, query_at, word_end, word_start,
-};
+use implementations::words::in_comment_or_string;
 use structs::ghost::Ghost;
-use structs::item::Item;
-use structs::item_edit::ItemEdit;
-use structs::item_list::ItemList;
-use structs::item_match::Match;
-use structs::origin::Origin;
 use structs::pending_edits::PendingEdits;
 use structs::placement::Placement;
 use structs::request::Request;
 use structs::session::Session;
-use structs::source::Source;
-use structs::target::Target;

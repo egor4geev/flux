@@ -2,13 +2,10 @@ use flux_core::Rope;
 use flux_lsp::Lines;
 use flux_lsp::lsp_types::{CompletionItem, CompletionTextEdit, InsertTextFormat, InsertTextMode};
 
-use crate::editor::ui::completion::ItemEdit;
+use crate::editor::model::completion::ItemEdit;
 
 impl ItemEdit {
-    pub(in crate::editor::ui::completion) fn new(
-        item: &CompletionItem,
-        request_text: &Rope,
-    ) -> Self {
+    pub(in crate::editor) fn new(item: &CompletionItem, request_text: &Rope) -> Self {
         let lines = Lines::new(request_text);
         let (insert, replace, text) = match &item.text_edit {
             Some(CompletionTextEdit::Edit(edit)) => {
