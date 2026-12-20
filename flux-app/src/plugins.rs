@@ -26,8 +26,9 @@ mod model {
     pub(crate) mod tools;
     pub(in crate::plugins) mod view;
 }
-/// Views and elements: a plugin's view, the manager, catalog, settings, forms, dialogs, store requests and status items, FluxGram's conversation.
+/// Views and elements: a plugin's view, the manager, catalog, settings, forms, dialogs, window calls, store requests and status items, FluxGram's conversation.
 mod ui {
+    pub(in crate::plugins) mod calls;
     pub(crate) mod catalog;
     pub(crate) mod conversation {
         pub(crate) mod keyboard;
@@ -60,7 +61,7 @@ mod services {
     }
     pub(crate) mod agent_sessions;
     pub(crate) mod bundled;
-    pub(crate) mod calls;
+    pub(in crate::plugins) mod calls;
     pub(crate) mod git;
     pub(crate) mod images;
     pub(in crate::plugins) mod manager;
@@ -70,6 +71,30 @@ mod services {
     pub(crate) mod tasks;
     pub(crate) mod terminals;
     pub(crate) mod updates;
+}
+
+/// The calls of the plugin API that the window does the work of (part 8.2): Git, the problems,
+/// closing a tab, the browser and the clipboard here; terminals ([`crate::plugins::terminals`]) and
+/// proposals ([`crate::plugins::review`]) in their own modules; API 0.3 (part 10.3) — branches and
+/// the commit template ([`crate::plugins::git`]), links ([`crate::base::links`]), Claude sessions
+/// ([`crate::plugins::claude`]), contexts ([`crate::project::task_contexts`]), the settings page
+/// ([`crate::plugins::settings`]). The plugin's thread waits for the
+/// reply to the calls that return something ([`WindowReply`](flux_plugin::runtime::WindowReply)) — up to 10 s, so slow work (a diff,
+/// reading files) runs in the background and replies from there; the window checks that a
+/// terminal or a proposal is the plugin's own. Permissions are checked by `flux-plugin` before a
+/// call comes here.
+///
+/// - Git: the repositories of the project (root, branch, HEAD, operation), the changed files of all
+///   of them (absolute paths), a file's diff against HEAD (`git diff HEAD`; a file HEAD doesn't
+///   have — all of it as new).
+/// - Problems: what Flux knows ([`crate::editor::diagnostics::known_files`], shared with Flux's tools for
+///   Claude): every open document's (its servers' and plugins'), what servers published for files
+///   no editor shows, and plugins' for such files; positions are lines and character columns. A
+///   plugin's own problems are kept by [`crate::plugins::PluginStore`].
+/// - A tab closes only without unsaved changes: they are the user's to decide about.
+pub(crate) mod calls {
+    pub(crate) use super::services::calls::{git_state, to_editor_diagnostics};
+    pub(crate) use super::ui::calls::window_call;
 }
 
 /// The Marketplace (stage 8.3): the catalog's plugins in Settings → Plugins, as the Marketplace tab
@@ -131,7 +156,7 @@ pub(crate) use model::store::*;
 pub(crate) use model::{emoji, menus, tools};
 pub(crate) use services::agent_sessions as claude;
 pub(crate) use services::{
-    bundled, calls, git, images, plugin_services, review, tasks, terminals, updates,
+    bundled, git, images, plugin_services, review, tasks, terminals, updates,
 };
 pub(crate) use ui::store::*;
 pub(crate) use ui::{dialog, form, gallery, picker, qr, suggestions};

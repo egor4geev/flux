@@ -332,7 +332,7 @@ file	2206	flux-app/src/plugins/model/store/implementations/plugin_store.rs
 fn	252	flux-app/src/plugins/model/store/implementations/plugin_store.rs	PluginStore::handle_store_call
 fn	121	flux-app/src/plugins/model/tools/implementations/tool_list.rs	list
 fn	132	flux-app/src/plugins/services/agent_sessions.rs	new_session
-fn	135	flux-app/src/plugins/services/calls.rs	window_call
+fn	135	flux-app/src/plugins/ui/calls.rs	window_call
 fn	151	flux-app/src/plugins/ui/catalog/implementations/plugin_catalog.rs	PluginCatalog::render_details
 fn	118	flux-app/src/plugins/ui/catalog/implementations/plugin_catalog.rs	PluginCatalog::render_row
 file	1001	flux-app/src/plugins/ui/conversation/media/implementations/conversation.rs
