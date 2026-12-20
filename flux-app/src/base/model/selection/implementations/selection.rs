@@ -1,4 +1,4 @@
-use crate::base::ui::selection::{Point, Selection};
+use crate::base::model::selection::{Point, Selection};
 
 impl Selection {
     /// The selection's start and end, in order.
@@ -18,7 +18,7 @@ impl Selection {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::base::ui::selection::range_in;
+    use crate::base::model::selection::range_in;
 
     fn point(text: usize, byte: usize) -> Point {
         Point { text, byte }

@@ -8,5 +8,5 @@ pub struct Text {
     pub text: SharedString,
     pub joint: Joint,
     pub marker: Option<SharedString>,
-    pub(in crate::base::ui::selection) layout: Option<TextLayout>,
+    pub(in crate::base) layout: Option<TextLayout>,
 }

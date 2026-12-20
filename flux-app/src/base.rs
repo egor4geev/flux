@@ -9,7 +9,8 @@
 /// What other domains get: events, Markdown's parts, themes and icon sets to choose, a list's delegate.
 pub(crate) mod api;
 /// State and decisions: settings, theme, icons, keys, contributions, registries, notifications, the country check,
-/// Markdown parsing, highlighting and search, the prompt field's text and geometry, animation curves and timing.
+/// Markdown parsing, highlighting and search, the prompt field's text and geometry, animation curves and timing,
+/// text selection and copying.
 mod model {
     pub(crate) mod agent_registry;
     pub(crate) mod badge;
@@ -24,6 +25,7 @@ mod model {
     pub(crate) mod notification_center;
     pub(crate) mod prompt_input;
     pub(crate) mod region_guard;
+    pub(crate) mod selection;
     pub(crate) mod settings;
     pub(crate) mod theme;
     pub(crate) mod ui_scale;
@@ -62,7 +64,7 @@ pub(crate) use model::{
 pub(crate) use services::settings_file;
 pub(crate) use ui::{
     components, context_menu, dialog, find_bar, input, input_dialog, notifications, picker, popup,
-    selection, tab_strip,
+    tab_strip,
 };
 
 /// Markdown at its original path, from parsing to drawing.
@@ -117,4 +119,13 @@ pub(crate) mod region_guard {
     };
     pub(crate) use super::services::region_guard::country_name;
     pub(crate) use super::ui::region_guard::notification_for;
+}
+
+/// Message selection at its original path.
+pub(crate) mod selection {
+    pub(crate) use super::api::Joint;
+    pub(crate) use super::model::selection::{Drawn, Point, Selection, prune, text_at, word_at};
+    pub(crate) use super::ui::selection::{
+        Collect, actions, drag_listener, in_text_rows, init, mouse_down, point_at,
+    };
 }

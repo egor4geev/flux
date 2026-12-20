@@ -1,7 +1,7 @@
 use flux_agent::EntryId;
 use gpui::{AnyElement, TextLayout};
 
-use crate::base::ui::selection::Drawn;
+use crate::base::model::selection::Drawn;
 
 /// A text's element that records its layout in the store after it is laid out.
 pub(in crate::base::ui::selection) struct Registered {

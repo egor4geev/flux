@@ -3,7 +3,7 @@ use std::cell::Cell;
 use flux_agent::EntryId;
 use gpui::Hsla;
 
-use crate::base::ui::selection::{Drawn, Point};
+use crate::base::model::selection::{Drawn, Point};
 
 /// What a message's drawing needs to make its texts selectable: hands out the texts' indices,
 /// marks the selected stretches, records the layouts.

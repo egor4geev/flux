@@ -4,7 +4,8 @@ use flux_agent::EntryId;
 use gpui::{AnyElement, Hsla, IntoElement, SharedString, TextLayout, TextRun};
 
 use crate::base::api::Joint;
-use crate::base::ui::selection::{Collect, Drawn, Registered, Selection, Text, paint, range_in};
+use crate::base::model::selection::{Drawn, Selection, Text, range_in};
+use crate::base::ui::selection::{Collect, Registered, paint};
 
 impl Collect {
     pub fn new(
