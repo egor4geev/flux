@@ -28,16 +28,27 @@ mod ui {
     pub(crate) mod overlays;
     pub(crate) mod targets;
 }
-/// Processes and disk: the host adapters, project directories and the scripted builder for scenarios.
+/// Processes and disk: the host adapters, project directories, run jobs and the scripted builder for scenarios.
 mod services {
     #[cfg(feature = "scenario")]
     pub(crate) mod builder_fake;
     pub(crate) mod editor;
     pub(crate) mod host;
+    pub(crate) mod runs;
 }
 
 pub(crate) use model::model_classes as models;
-pub(crate) use model::{service, summary, templates};
+pub(crate) use model::{summary, templates};
+
+/// The automation service at its original path.
+pub(crate) mod service {
+    pub(crate) use super::model::service::{
+        FLOW_SESSION_ENV, FlowsModel, LiveNodeState, active_runs_count, digest_reason_label,
+        find_plugin_store_for_cwd, global, handle_plugin_call, has_paused_queue, init,
+        is_kill_switch_active, on_power_or_thermal_changed, open_session_tab, pause_reason_label,
+        pending_approvals_count, private_approval_title, service_started, step_session,
+    };
+}
 pub(crate) use services::host;
 
 /// Full-bleed visual Automations workspace on GPUI (ADR-045, Parts 3a & 3b — Viewing & Editing).

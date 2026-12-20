@@ -1,9 +1,6 @@
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
-use flux_flow::{EngineConfig, FlowEngine, FlowService, FlowStorage};
 use flux_plugin::automation::{self as plugin_auto, AutomationCall, AutomationReply};
 use futures::StreamExt;
 use futures::channel::mpsc::unbounded;
@@ -12,8 +9,9 @@ use gpui::{App, AppContext as _, Context, Entity};
 use crate::agents::{LatestLimits, ReadyAgents};
 use crate::base::region_guard;
 use crate::base::settings::Settings;
-use crate::flows::host::{FlowHostMirrors, HostUiCommand, build_host_services};
+use crate::flows::host::{FlowHostMirrors, HostUiCommand};
 use crate::flows::model::service::{FlowsModel, GlobalFlows, MAX_CACHED_RUNS};
+use crate::flows::services::runs;
 use crate::plugins::{PluginStore, PluginStoreEvent};
 
 // --- Public module entry points ---
@@ -21,7 +19,7 @@ use crate::plugins::{PluginStore, PluginStoreEvent};
 /// Initializes the app-wide [`FlowsModel`] entity and launches `flux-flow` in the background.
 pub(crate) fn init(cx: &mut App) {
     let model = cx.new(|cx: &mut Context<FlowsModel>| {
-        let storage_dir = flows_storage_dir();
+        let storage_dir = runs::flows_storage_dir();
         let mirrors = FlowHostMirrors::new();
         let (ui_tx, mut ui_rx) = unbounded::<HostUiCommand>();
 
@@ -100,15 +98,7 @@ pub(crate) fn init(cx: &mut App) {
         let bg_dir = storage_dir.clone();
         let bg_mirrors = mirrors;
         let start_task = cx.background_spawn(async move {
-            let storage = FlowStorage::new(bg_dir.clone());
-            let host = build_host_services(bg_dir, bg_mirrors, ui_tx);
-            let engine = Arc::new(FlowEngine::open(storage, host, EngineConfig::default())?);
-            let trace_rx = engine.subscribe_trace();
-            let snapshot = engine.snapshot();
-            let subs = engine.active_trigger_subscriptions();
-            let runs = engine.run_log(MAX_CACHED_RUNS).unwrap_or_default();
-            let service = FlowService::start(engine)?;
-            Ok::<_, String>((service, snapshot, runs, subs, trace_rx))
+            runs::start_service(bg_dir, bg_mirrors, ui_tx, MAX_CACHED_RUNS)
         });
 
         model._startup = Some(cx.spawn(async move |this, cx| {
@@ -200,18 +190,4 @@ pub(crate) fn is_kill_switch_active(cx: &App) -> bool {
 
 pub(crate) fn has_paused_queue(cx: &App) -> bool {
     global(cx).is_some_and(|m| !m.read(cx).snapshot.paused_queue.is_empty())
-}
-
-// --- Helpers & conversions ---
-
-fn flows_storage_dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os("FLUX_FLOWS_DIR") {
-        return PathBuf::from(dir);
-    }
-    #[cfg(feature = "scenario")]
-    if std::env::var_os("FLUX_SCENARIO").is_some() {
-        return std::env::temp_dir().join(format!("flux-scenario-flows-{}", std::process::id()));
-    }
-    let home = flux_platform::paths::home().unwrap_or_else(std::env::temp_dir);
-    flux_platform::paths::support_dir_in(&home).join("flows")
 }

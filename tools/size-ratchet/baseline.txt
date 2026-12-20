@@ -213,11 +213,11 @@ fn	112	flux-app/src/flows/model/ai_builder/implementations/validation.rs	tests::
 fn	256	flux-app/src/flows/model/catalog/implementations/blocks.rs	collect_block_catalog
 fn	241	flux-app/src/flows/model/catalog/implementations/catalog_template.rs	CatalogTemplate::instantiate
 fn	207	flux-app/src/flows/model/geometry/implementations/layout.rs	auto_layout_flow
-file	1645	flux-app/src/flows/model/service/implementations/flows_model.rs
+file	1621	flux-app/src/flows/model/service/implementations/flows_model.rs
 fn	154	flux-app/src/flows/model/service/implementations/flows_model.rs	FlowsModel::on_flow_session_event
 fn	255	flux-app/src/flows/model/service/implementations/flows_model.rs	FlowsModel::on_trace_event
 fn	221	flux-app/src/flows/model/service/implementations/flows_model.rs	FlowsModel::start_agent_run
-fn	132	flux-app/src/flows/model/service/implementations/lifecycle.rs	init
+fn	124	flux-app/src/flows/model/service/implementations/lifecycle.rs	init
 fn	160	flux-app/src/flows/model/templates/implementations/creation.rs	build_telegram_responder
 fn	174	flux-app/src/flows/model/templates/implementations/creation.rs	build_tracker_summon
 fn	112	flux-app/src/flows/services/host/implementations/flow_agent_runner.rs	<FlowAgentRunner as AgentRunner>::run

@@ -43,7 +43,7 @@ mod implementations {
     pub(super) mod status;
 }
 
-use enums::flow_mutation::FlowMutation;
+pub(in crate::flows) use enums::flow_mutation::FlowMutation;
 pub(crate) use enums::live_node_state::LiveNodeState;
 use enums::notification_severity::NotificationSeverity;
 use implementations::approvals::{

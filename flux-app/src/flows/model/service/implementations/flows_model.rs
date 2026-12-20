@@ -41,6 +41,7 @@ use crate::flows::model::service::{
     plugin_takes_private_approvals, private_approval_notice, send_to_plugin,
     sync_plugin_subscriptions, to_flow_event, to_plugin_approval, watcher_replay_events,
 };
+use crate::flows::services::runs;
 use crate::flows::templates::synthetic_event_for_flow;
 use crate::i18n::{tr, trf};
 use crate::workspace::Workspace;
@@ -306,10 +307,7 @@ impl FlowsModel {
         let Some(engine) = self.engine() else {
             return;
         };
-        let task = cx.background_spawn(async move {
-            engine.dismiss_digest_entry(&digest_id);
-            engine.snapshot()
-        });
+        let task = cx.background_spawn(async move { runs::dismiss_digest(engine, digest_id) });
         cx.spawn(async move |this, cx| {
             let snapshot = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -425,33 +423,15 @@ impl FlowsModel {
             plugin_auto::broadcast(event);
         }
 
-        let (mut_tx, mut mut_rx) = unbounded::<(u64, FlowMutation)>();
+        let (mut_tx, mut_rx) = unbounded::<(u64, FlowMutation)>();
         let (res_tx, mut res_rx) = unbounded::<(
             u64,
             Result<(EngineSnapshot, Vec<flux_flow::TriggerSubscription>), (String, EngineSnapshot)>,
         )>();
         self.mutation_tx = Some(mut_tx);
 
-        cx.background_spawn(async move {
-            while let Some((seq, op)) = mut_rx.next().await {
-                let res = match op {
-                    FlowMutation::Save(flow) => engine.save_flow(*flow),
-                    FlowMutation::Delete(flow_id) => engine.delete_flow(&flow_id),
-                    FlowMutation::SetEnabled(flow_id, enabled) => {
-                        engine.set_flow_enabled(&flow_id, enabled)
-                    }
-                    FlowMutation::SetProjectGroups(groups) => engine.set_project_groups(groups),
-                };
-                let outcome = match res {
-                    Ok(()) => Ok((engine.snapshot(), engine.active_trigger_subscriptions())),
-                    Err(err) => Err((err, engine.snapshot())),
-                };
-                if res_tx.unbounded_send((seq, outcome)).is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
+        cx.background_spawn(runs::run_mutations(engine, mut_rx, res_tx))
+            .detach();
 
         self._mutation_pump = Some(cx.spawn(async move |this, cx| {
             while let Some((seq, outcome)) = res_rx.next().await {
@@ -911,7 +891,7 @@ impl FlowsModel {
             });
 
         #[cfg(feature = "scenario")]
-        if std::env::var("FLUX_FLOW_FAKE_AGENT").as_deref() == Ok("1") {
+        if runs::fake_agent_enabled() {
             let entry = agents
                 .entry("claude".into())
                 .or_insert_with(|| AgentMirror {
@@ -956,7 +936,7 @@ impl FlowsModel {
             map.insert(id.to_string(), verdict);
         }
         #[cfg(feature = "scenario")]
-        if std::env::var("FLUX_FLOW_FAKE_AGENT").as_deref() == Ok("1") {
+        if runs::fake_agent_enabled() {
             map.insert("claude".into(), RegionVerdict::Allowed);
             map.insert("gemini".into(), RegionVerdict::Allowed);
         }
@@ -1540,11 +1520,7 @@ impl FlowsModel {
         self._mutation_pump = None;
         crate::app::power::set_awake("flux.flows", AwakeMode::Off, cx);
         if let Some(service) = self.service.take() {
-            // Drop FlowService off the UI thread so quit never stalls.
-            std::thread::Builder::new()
-                .name("flux-flow-quit".into())
-                .spawn(move || drop(service))
-                .ok();
+            runs::drop_service(service);
         }
     }
 
