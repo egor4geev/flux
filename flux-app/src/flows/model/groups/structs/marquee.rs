@@ -1,6 +1,6 @@
 use flux_flow::NodeId;
 
-use crate::flows::view::geometry::Pt;
+use crate::flows::model::geometry::Pt;
 
 /// A ⇧-drag marquee on the empty canvas (canvas-local screen points): `base` is the selection it
 /// adds to, `hits` the blocks it touches now.

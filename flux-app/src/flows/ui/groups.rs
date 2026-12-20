@@ -12,20 +12,15 @@
 
 /// The structs, one per file.
 mod structs {
-    pub(super) mod marquee;
     pub(super) mod zone_drag;
     pub(super) mod zone_resize;
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
     pub(super) mod flows_view;
-    mod marquee;
-    pub(super) mod zone_title;
 }
 
+pub(in crate::flows::ui) use crate::flows::model::groups::zone_title_size;
 pub(crate) use implementations::flows_view::*;
-use implementations::zone_title::zone_title_metrics;
-pub(in crate::flows::ui) use implementations::zone_title::zone_title_size;
-pub(crate) use structs::marquee::Marquee;
 pub(crate) use structs::zone_drag::ZoneDrag;
 pub(crate) use structs::zone_resize::ZoneResize;

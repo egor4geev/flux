@@ -10,13 +10,14 @@ use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::context_menu::ContextMenu;
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, Theme, UiColors};
+use crate::flows::model::groups::{self, Marquee, zone_title_metrics};
 use crate::flows::ui::canvas::{PaintedZone, zone_tone_color};
 use crate::flows::ui::editor::{self, CanvasInteraction, FlowsView, NodeDrag};
-use crate::flows::ui::groups::{Marquee, ZoneDrag, ZoneResize, zone_title_metrics};
-use crate::flows::view::geometry::{Pt, Rect, delete_node};
+use crate::flows::ui::groups::{ZoneDrag, ZoneResize};
+use crate::flows::view::geometry::{Pt, Rect};
 use crate::flows::view::zones::{
-    add_zone_around, clamp_zone_size, move_zone_with_members, next_zone_title, next_zone_tone,
-    node_world_rects, unique_zone_id, zone_member_ids, zone_rect,
+    add_zone_around, clamp_zone_size, move_zone_with_members, next_zone_title, node_world_rects,
+    zone_member_ids, zone_rect,
 };
 use crate::i18n::{tr, trn};
 
@@ -47,11 +48,6 @@ actions!(
         NewZoneHere,
     ]
 );
-
-/// Default size of a group made on the empty canvas (world px).
-const NEW_ZONE_W: f32 = 360.0;
-
-const NEW_ZONE_H: f32 = 220.0;
 
 /// The pointer travel that makes a press a drag (window px).
 const DRAG_THRESHOLD: f32 = 3.0;
@@ -88,13 +84,7 @@ impl FlowsView {
         cx: &mut Context<Self>,
     ) {
         let flow = self.current_flow(cx);
-        let mut unique: Vec<NodeId> = Vec::with_capacity(ids.len());
-        for id in ids {
-            let exists = flow.as_ref().is_some_and(|f| f.node(&id).is_some());
-            if exists && !unique.contains(&id) {
-                unique.push(id);
-            }
-        }
+        let mut unique = groups::unique_nodes(flow.as_ref(), ids);
         self.selected_zone = None;
         match unique.len() {
             0 => {
@@ -194,14 +184,7 @@ impl FlowsView {
         }
         let companions = if self.multi_selection.len() >= 2 && self.is_node_selected(&node_id) {
             let flow = self.current_flow(cx);
-            self.multi_selection
-                .iter()
-                .filter(|id| **id != node_id)
-                .filter_map(|id| {
-                    let node = flow.as_ref()?.node(id)?;
-                    Some((id.clone(), Pt::new(node.position.x, node.position.y)))
-                })
-                .collect()
+            groups::drag_companions(flow.as_ref(), &self.multi_selection, &node_id)
         } else {
             Vec::new()
         };
@@ -222,20 +205,7 @@ impl FlowsView {
         moves: Vec<(NodeId, Pt)>,
         cx: &mut Context<Self>,
     ) {
-        self.mutate_current_flow(cx, |flow| {
-            let mut changed = false;
-            for (id, pos) in &moves {
-                if let Some(node) = flow.nodes.iter_mut().find(|n| &n.id == id) {
-                    let (x, y) = (pos.x.round(), pos.y.round());
-                    if (node.position.x - x).abs() >= 0.5 || (node.position.y - y).abs() >= 0.5 {
-                        node.position.x = x;
-                        node.position.y = y;
-                        changed = true;
-                    }
-                }
-            }
-            changed
-        });
+        self.mutate_current_flow(cx, |flow| groups::move_nodes(flow, &moves));
     }
 
     /// Deletes every selected block (one undo step).
@@ -244,13 +214,7 @@ impl FlowsView {
         if ids.is_empty() {
             return;
         }
-        let deleted = self.mutate_current_flow(cx, |flow| {
-            let mut any = false;
-            for id in &ids {
-                any |= delete_node(flow, id);
-            }
-            any
-        });
+        let deleted = self.mutate_current_flow(cx, |flow| groups::delete_nodes(flow, &ids));
         if deleted {
             {
                 let mut heights = self.measured_heights.borrow_mut();
@@ -343,24 +307,12 @@ impl FlowsView {
         } else {
             let ids = self.selected_node_ids();
             let rects = self.current_node_rects(&flow, cx);
-            flow.zones
-                .iter()
-                .filter(|z| {
-                    zone_member_ids(zone_rect(z), &rects)
-                        .iter()
-                        .any(|m| ids.contains(m))
-                })
-                .map(|z| z.id.clone())
-                .collect()
+            groups::selected_zones(&flow, &ids, &rects)
         };
         if doomed.is_empty() {
             return;
         }
-        let removed = self.mutate_current_flow(cx, |flow| {
-            let before = flow.zones.len();
-            flow.zones.retain(|z| !doomed.contains(&z.id));
-            flow.zones.len() != before
-        });
+        let removed = self.mutate_current_flow(cx, |flow| groups::remove_zones(flow, &doomed));
         if removed {
             self.selected_zone = None;
             self.renaming_zone = None;
@@ -380,15 +332,7 @@ impl FlowsView {
         let Some(zone_id) = self.selected_zone.clone() else {
             return;
         };
-        self.mutate_current_flow(cx, |flow| {
-            match flow.zones.iter_mut().find(|z| z.id == zone_id) {
-                Some(zone) if zone.tone != tone => {
-                    zone.tone = tone;
-                    true
-                }
-                _ => false,
-            }
-        });
+        self.mutate_current_flow(cx, |flow| groups::set_zone_tone(flow, &zone_id, tone));
     }
 
     fn select_zone_blocks(&mut self, cx: &mut Context<Self>) {
@@ -413,17 +357,7 @@ impl FlowsView {
         let title = next_zone_title(&flow, tr("Block group"));
         let mut created = None;
         self.mutate_current_flow(cx, |flow| {
-            let id = unique_zone_id(flow);
-            let tone = next_zone_tone(flow);
-            flow.zones.push(flux_flow::Zone {
-                id: id.clone(),
-                title: title.clone(),
-                tone,
-                x: at.x.round(),
-                y: at.y.round(),
-                width: NEW_ZONE_W,
-                height: NEW_ZONE_H,
-            });
+            let id = groups::add_empty_zone(flow, title, at);
             created = Some(id);
             true
         });
@@ -553,16 +487,7 @@ impl FlowsView {
     ) {
         if resize.moved {
             let (w, h) = resize.size;
-            self.mutate_current_flow(cx, |flow| {
-                match flow.zones.iter_mut().find(|z| z.id == resize.zone_id) {
-                    Some(zone) if zone.width != w || zone.height != h => {
-                        zone.width = w;
-                        zone.height = h;
-                        true
-                    }
-                    _ => false,
-                }
-            });
+            self.mutate_current_flow(cx, |flow| groups::resize_zone(flow, &resize.zone_id, w, h));
         }
         cx.notify();
     }
@@ -585,27 +510,7 @@ impl FlowsView {
         let Some(CanvasInteraction::Marquee(marquee)) = &mut self.interaction else {
             return false;
         };
-        marquee.current = local;
-        let screen = marquee.rect();
-        let world = Rect {
-            min_x: camera
-                .screen_to_world(Pt::new(screen.min_x, screen.min_y))
-                .x,
-            min_y: camera
-                .screen_to_world(Pt::new(screen.min_x, screen.min_y))
-                .y,
-            max_x: camera
-                .screen_to_world(Pt::new(screen.max_x, screen.max_y))
-                .x,
-            max_y: camera
-                .screen_to_world(Pt::new(screen.max_x, screen.max_y))
-                .y,
-        };
-        marquee.hits = rects
-            .iter()
-            .filter(|(_, r)| r.intersects(world))
-            .map(|(id, _)| id.clone())
-            .collect();
+        groups::update_marquee_hits(marquee, local, camera, &rects);
         true
     }
 
@@ -658,15 +563,7 @@ impl FlowsView {
         self.zone_rename_focus_out = None;
         let title = self.zone_title_input.read(cx).text().trim().to_string();
         if !title.is_empty() {
-            self.mutate_current_flow(cx, |flow| {
-                match flow.zones.iter_mut().find(|z| z.id == zone_id) {
-                    Some(zone) if zone.title != title => {
-                        zone.title = title.clone();
-                        true
-                    }
-                    _ => false,
-                }
-            });
+            self.mutate_current_flow(cx, |flow| groups::rename_zone(flow, &zone_id, title));
         }
         cx.notify();
     }

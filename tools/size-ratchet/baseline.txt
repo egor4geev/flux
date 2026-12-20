@@ -237,7 +237,6 @@ fn	260	flux-app/src/flows/ui/editor/implementations/flows_view.rs	FlowsView::bui
 fn	203	flux-app/src/flows/ui/editor/implementations/flows_view.rs	FlowsView::load_selected_node_into_inspector
 fn	241	flux-app/src/flows/ui/editor/implementations/flows_view.rs	FlowsView::new
 fn	120	flux-app/src/flows/ui/editor/implementations/flows_view.rs	FlowsView::resolve_trace
-file	1044	flux-app/src/flows/ui/groups/implementations/flows_view.rs
 file	3074	flux-app/src/flows/ui/inspector/implementations/flows_view.rs
 fn	426	flux-app/src/flows/ui/inspector/implementations/flows_view.rs	FlowsView::render_agent_inspector
 fn	102	flux-app/src/flows/ui/inspector/implementations/flows_view.rs	FlowsView::render_approval_trust_section

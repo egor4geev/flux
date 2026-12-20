@@ -5,12 +5,13 @@
 //! adapters with processes and disk (`services`).
 
 /// The service and decisions without a window: the flows model, model classes, run summaries, templates, the AI
-/// builder, the block catalog, editor logic, canvas geometry, zones, host commands and mirrors.
+/// builder, the block catalog, editor logic, canvas geometry, groups, zones, host commands and mirrors.
 mod model {
     pub(crate) mod ai_builder;
     pub(crate) mod catalog;
     pub(crate) mod editor;
     pub(crate) mod geometry;
+    pub(crate) mod groups;
     pub(crate) mod host;
     pub(crate) mod model_classes;
     pub(crate) mod service;
@@ -78,5 +79,14 @@ pub(crate) mod view {
     pub(in crate::flows) use super::services::builder_fake;
     pub(in crate::flows) use super::ui::canvas as canvas_view;
     pub(crate) use super::ui::editor::*;
-    pub(in crate::flows) use super::ui::{builder_chat, groups, inspector, list_menu, targets};
+    pub(in crate::flows) use super::ui::{builder_chat, inspector, list_menu, targets};
+
+    /// Canvas group actions and selection data at their original path.
+    pub(in crate::flows) mod groups {
+        pub(in crate::flows) use super::super::model::groups::Marquee;
+        pub(in crate::flows) use super::super::ui::groups::{
+            CancelZoneRename, ConfirmZoneRename, GroupSelection, SelectAllNodes, Ungroup, ZoneDrag,
+            ZoneResize,
+        };
+    }
 }
