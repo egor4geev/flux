@@ -2,7 +2,8 @@ use std::f32::consts::TAU;
 use std::time::Duration;
 
 use crate::base::api::Easing;
-use crate::base::ui::motion::{Curve, ease_out_cubic, enabled, slow_motion};
+use crate::base::model::motion::{Curve, ease_out_cubic, enabled};
+use crate::base::services::motion::slow_motion;
 
 /// A spring counts as settled when it is this close to its target.
 const SETTLED: f32 = 0.002;

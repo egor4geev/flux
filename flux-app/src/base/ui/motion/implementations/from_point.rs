@@ -6,7 +6,9 @@ use gpui::{
     LayoutId, Pixels, Styled, Window,
 };
 
-use crate::base::ui::motion::{Appear, EXIT_SCALE, FromPoint, Look, lerp, slow_motion};
+use crate::base::model::motion::{EXIT_SCALE, lerp};
+use crate::base::services::motion::slow_motion;
+use crate::base::ui::motion::{Appear, FromPoint, Look};
 
 impl<E: Styled + IntoElement + 'static> IntoElement for FromPoint<E> {
     type Element = Self;

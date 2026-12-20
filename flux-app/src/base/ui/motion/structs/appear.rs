@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use crate::base::ui::motion::Curve;
+use crate::base::model::motion::Curve;
 
 // --- Appearing ---
 
@@ -10,7 +10,7 @@ use crate::base::ui::motion::Curve;
 /// Off: it simply appears.
 ///
 /// Inside a list that recycles its rows (`uniform_list`, `list`), a row scrolled back into view
-/// would appear again — drive those from the model's timestamps instead ([`progress`](crate::base::ui::motion::implementations::timing::progress)).
+/// would appear again — drive those from the model's timestamps instead ([`progress`](crate::base::model::motion::progress)).
 #[derive(Clone, Copy, Debug)]
 pub struct Appear {
     pub(in crate::base::ui::motion) curve: Curve,

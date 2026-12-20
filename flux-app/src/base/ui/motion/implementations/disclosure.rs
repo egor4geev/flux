@@ -2,10 +2,9 @@ use std::time::{Duration, Instant};
 
 use gpui::{Styled, Window, px};
 
-use crate::base::ui::motion::{
-    Disclosure, SMOOTH, Turn, Unfold, animate, enabled, lerp, progress, running, slow_motion,
-    stagger,
-};
+use crate::base::model::motion::{SMOOTH, enabled, lerp, progress, running, stagger};
+use crate::base::services::motion::slow_motion;
+use crate::base::ui::motion::{Disclosure, Turn, Unfold, animate};
 
 // --- lists ---
 

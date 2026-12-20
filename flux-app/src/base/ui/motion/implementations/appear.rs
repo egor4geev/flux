@@ -2,10 +2,11 @@ use std::time::Duration;
 
 use gpui::{AnimationExt, AnyElement, ElementId, IntoElement, Pixels, Styled, px};
 
-use crate::base::ui::motion::{
-    Appear, BOUNCE, Curve, DIALOG_SCALE, FADE, FromPoint, Look, POP, POP_SCALE, enabled, lerp,
-    slow_motion,
+use crate::base::model::motion::{
+    BOUNCE, Curve, DIALOG_SCALE, FADE, POP, POP_SCALE, enabled, lerp,
 };
+use crate::base::services::motion::slow_motion;
+use crate::base::ui::motion::{Appear, FromPoint, Look};
 
 impl Appear {
     /// A popover or a menu: grows out of its anchor (`origin`, e.g. `(0., 0.)` under a click at its

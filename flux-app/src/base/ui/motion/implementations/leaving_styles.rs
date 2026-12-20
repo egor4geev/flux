@@ -2,7 +2,8 @@
 
 use gpui::{AnyElement, IntoElement, Pixels, Styled};
 
-use crate::base::ui::motion::{EXIT_SCALE, FromPoint, Look, lerp};
+use crate::base::model::motion::{EXIT_SCALE, lerp};
+use crate::base::ui::motion::{FromPoint, Look};
 
 /// `element` as something leaving at `progress` (0 → 1): fading out and shrinking a little
 /// toward `origin` (fractions of its size).

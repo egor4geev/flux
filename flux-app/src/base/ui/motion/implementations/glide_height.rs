@@ -5,11 +5,12 @@ use gpui::{
     LayoutId, Pixels, Window, px,
 };
 
-use crate::base::ui::motion::{GlideHeight, HeightGlide, enabled};
+use crate::base::model::motion::{HeightGlide, enabled};
+use crate::base::ui::motion::GlideHeight;
 
 // --- A height that glides ---
 
-/// A box whose height glides ([`SMOOTH`](crate::base::ui::motion::implementations::motion_tokens::SMOOTH)) to its content's whenever that changes: a dialog whose
+/// A box whose height glides ([`SMOOTH`](crate::base::model::motion::SMOOTH)) to its content's whenever that changes: a dialog whose
 /// rows come and go (a validation error, "Loading…") grows and shrinks instead of snapping — let
 /// the rows that come fade in ([`Appear::fade`](crate::base::ui::motion::structs::appear::Appear::fade)). The content keeps its natural height and is
 /// measured as it is drawn; the box follows from the next frame, clipping the content to its

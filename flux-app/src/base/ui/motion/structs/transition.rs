@@ -1,6 +1,6 @@
 use gpui::ElementId;
 
-use crate::base::ui::motion::{Animatable, Curve};
+use crate::base::model::motion::{Animatable, Curve};
 
 pub struct Transition<E, T: Animatable> {
     pub(in crate::base::ui::motion) id: ElementId,

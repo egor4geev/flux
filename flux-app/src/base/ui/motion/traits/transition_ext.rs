@@ -1,6 +1,7 @@
 use gpui::{ElementId, IntoElement};
 
-use crate::base::ui::motion::{Animatable, Curve, Transition};
+use crate::base::model::motion::{Animatable, Curve};
+use crate::base::ui::motion::Transition;
 
 /// Glides a value to its target whenever the target changes — an implicit animation. The first
 /// frame shows the target (or glides from [`TransitionExt::with_transition_from`]'s start);

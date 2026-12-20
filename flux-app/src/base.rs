@@ -4,12 +4,12 @@
 //! 0.9.0, step 3), so it must not import another domain.
 //!
 //! By layers: what other domains get (`api`), state and decisions without a window (`model`), the design system's
-//! components and views (`ui`), and the settings file on disk (`services`).
+//! components and views (`ui`), and the settings file on disk and system motion preferences (`services`).
 
 /// What other domains get: events, Markdown's parts, themes and icon sets to choose, a list's delegate.
 pub(crate) mod api;
 /// State and decisions: settings, theme, icons, keys, contributions, registries, notifications, the country check,
-/// Markdown parsing, highlighting and search, the prompt field’s text and geometry.
+/// Markdown parsing, highlighting and search, the prompt field's text and geometry, animation curves and timing.
 mod model {
     pub(crate) mod agent_registry;
     pub(crate) mod badge;
@@ -20,6 +20,7 @@ mod model {
     pub(crate) mod keymap;
     pub(crate) mod links;
     pub(crate) mod markdown;
+    pub(crate) mod motion;
     pub(crate) mod notification_center;
     pub(crate) mod prompt_input;
     pub(crate) mod region_guard;
@@ -44,8 +45,9 @@ mod ui {
     pub(crate) mod selection;
     pub(crate) mod tab_strip;
 }
-/// The disk: reading and watching the settings file.
+/// Reading and watching the settings file, system motion preferences and the scenario speed override.
 mod services {
+    pub(crate) mod motion;
     pub(crate) mod settings_file;
 }
 
@@ -55,8 +57,8 @@ pub(crate) use model::{
 };
 pub(crate) use services::settings_file;
 pub(crate) use ui::{
-    components, context_menu, dialog, find_bar, input, input_dialog, motion, notifications, picker,
-    popup, selection, tab_strip,
+    components, context_menu, dialog, find_bar, input, input_dialog, notifications, picker, popup,
+    selection, tab_strip,
 };
 
 /// Markdown at its original path, from parsing to drawing.
@@ -82,5 +84,18 @@ pub(crate) mod prompt_input {
     pub(crate) use super::ui::prompt_input::{
         Copy, Cut, MenuAccept, MenuDismiss, MenuNext, MenuPrevious, Paste, PromptInput, SelectAll,
         init,
+    };
+}
+
+/// Motion at the original path, from the curves to animated elements.
+pub(crate) mod motion {
+    pub(crate) use super::api::Easing;
+    pub(crate) use super::model::motion::{
+        Animatable, BOUNCE, Curve, EXIT, FADE, POP, SCROLL, SLIDE, SMOOTH, apply, enabled, lerp,
+        mix, progress, reduce_motion, running, stagger,
+    };
+    pub(crate) use super::ui::motion::{
+        Appear, Disclosure, Leaving, Transition, TransitionExt, UNFOLD_DROP, animate, glide_height,
+        inert, leaving_from, leaving_style, press, unfold_style,
     };
 }

@@ -2,7 +2,8 @@ use std::time::Instant;
 
 use gpui::Window;
 
-use crate::base::ui::motion::{EXIT, Leaving, animate, running};
+use crate::base::model::motion::{EXIT, running};
+use crate::base::ui::motion::{Leaving, animate};
 
 impl<T> Leaving<T> {
     pub fn new(value: T) -> Self {

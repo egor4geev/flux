@@ -6,7 +6,8 @@ use gpui::{
     LayoutId, Pixels, Styled, Window,
 };
 
-use crate::base::ui::motion::{Animatable, Transition, TransitionState};
+use crate::base::model::motion::{Animatable, TransitionState};
+use crate::base::ui::motion::Transition;
 
 impl<E: IntoElement + 'static, T: Animatable> IntoElement for Transition<E, T> {
     type Element = Self;

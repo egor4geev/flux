@@ -1,6 +1,6 @@
 use gpui::Hsla;
 
-use crate::base::ui::motion::{Animatable, lerp};
+use crate::base::model::motion::{Animatable, lerp};
 
 impl Animatable for f32 {
     fn lerp(from: Self, to: Self, t: f32) -> Self {
