@@ -1,7 +1,7 @@
 use flux_agent::AgentId;
 use flux_flow::{RegionProvider, RegionVerdict};
 
-use crate::flows::services::host::FlowRegionProvider;
+use crate::flows::model::host::FlowRegionProvider;
 
 impl RegionProvider for FlowRegionProvider {
     fn verdict_for(&self, agent_id: &AgentId) -> RegionVerdict {

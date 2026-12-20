@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use flux_agent::{AgentId, RateLimits};
 use flux_flow::RegionVerdict;
 
-use crate::flows::services::host::{AgentMirror, FlowHostMirrors};
+use crate::flows::model::host::{AgentMirror, FlowHostMirrors};
 
 /// Limits older than this trigger a non-blocking background probe before starting an agent turn.
 const LIMITS_STALE_AFTER: Duration = Duration::from_secs(5 * 60);
@@ -85,7 +85,7 @@ impl FlowHostMirrors {
     }
 
     /// The agent's limits are old (or unknown) and it is enabled and ready to run.
-    pub(in crate::flows::services::host) fn limits_wanted(&self, agent_id: &str) -> bool {
+    pub(in crate::flows) fn limits_wanted(&self, agent_id: &str) -> bool {
         let ready = {
             let state = self.inner.read().unwrap_or_else(|p| p.into_inner());
             state
@@ -96,7 +96,7 @@ impl FlowHostMirrors {
         ready && self.limits_stale_for(agent_id)
     }
 
-    pub(in crate::flows::services::host) fn limits_stale_for(&self, agent_id: &str) -> bool {
+    pub(in crate::flows) fn limits_stale_for(&self, agent_id: &str) -> bool {
         let state = self.inner.read().unwrap_or_else(|p| p.into_inner());
         let supports = state
             .agents

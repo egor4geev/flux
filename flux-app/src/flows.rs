@@ -5,12 +5,13 @@
 //! adapters with processes and disk (`services`).
 
 /// The service and decisions without a window: the flows model, model classes, run summaries, templates, the AI
-/// builder, the block catalog, editor logic, canvas geometry and zones.
+/// builder, the block catalog, editor logic, canvas geometry, zones, host commands and mirrors.
 mod model {
     pub(crate) mod ai_builder;
     pub(crate) mod catalog;
     pub(crate) mod editor;
     pub(crate) mod geometry;
+    pub(crate) mod host;
     pub(crate) mod model_classes;
     pub(crate) mod service;
     pub(crate) mod summary;
@@ -49,7 +50,13 @@ pub(crate) mod service {
         pending_approvals_count, private_approval_title, service_started, step_session,
     };
 }
-pub(crate) use services::host;
+
+/// Host state and agent messages at their original path.
+pub(crate) mod host {
+    pub(crate) use super::model::host::{
+        AgentMirror, FlowHostMirrors, HostUiCommand, build_agent_prompt, parse_agent_output,
+    };
+}
 
 /// Full-bleed visual Automations workspace on GPUI (ADR-045, Parts 3a & 3b — Viewing & Editing).
 ///

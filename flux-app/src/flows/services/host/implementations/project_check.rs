@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use flux_platform::process::{Background as _, kill_process_group, spawn_process_group};
 use serde_json::{Value, json};
 
+use crate::flows::model::host::is_safe_tainted_check_env_var;
 use crate::flows::services::host::CANCEL_POLL;
 
 /// Maximum bytes kept from stdout/stderr of a `ProjectCheck` command so logs and RAM stay bounded.
@@ -32,34 +33,6 @@ fn read_bounded_tail<R: Read>(mut reader: R, max_bytes: usize) -> String {
         buf.drain(..drop_n);
     }
     String::from_utf8_lossy(&buf).into_owned()
-}
-
-fn is_safe_tainted_check_env_var(key: &str) -> bool {
-    let upper = key.to_ascii_uppercase();
-    matches!(
-        upper.as_str(),
-        "PATH"
-            | "HOME"
-            | "USER"
-            | "LOGNAME"
-            | "SHELL"
-            | "LANG"
-            | "TMPDIR"
-            | "TEMP"
-            | "TMP"
-            | "TERM"
-            | "CARGO_HOME"
-            | "RUSTUP_HOME"
-            | "CARGO_TARGET_DIR"
-            | "SYSTEMROOT"
-            | "COMSPEC"
-            | "APPDATA"
-            | "LOCALAPPDATA"
-            | "USERPROFILE"
-            | "PATHEXT"
-            | "WINDIR"
-            | "NODE_ENV"
-    ) || upper.starts_with("LC_")
 }
 
 pub(in crate::flows::services::host) fn run_project_check(

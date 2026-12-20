@@ -8,7 +8,7 @@ use flux_agent::AgentId;
 use flux_flow::{AgentRunRequest, AgentRunResult, AgentRunner, RunId};
 
 #[cfg(feature = "scenario")]
-use crate::flows::services::host::parse_agent_output;
+use crate::flows::model::host::parse_agent_output;
 use crate::flows::services::host::{
     FlowAgentRunner, HostUiCommand, build_cache_dir_for_worktree, is_inside_worktrees_root,
     sandbox_dir_for_flow,

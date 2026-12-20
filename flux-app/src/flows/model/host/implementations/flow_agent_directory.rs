@@ -1,7 +1,7 @@
 use flux_agent::{AgentId, Capabilities};
 use flux_flow::AgentDirectory;
 
-use crate::flows::services::host::FlowAgentDirectory;
+use crate::flows::model::host::FlowAgentDirectory;
 
 impl AgentDirectory for FlowAgentDirectory {
     fn is_enabled(&self, agent_id: &AgentId) -> bool {

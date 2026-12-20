@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use crate::flows::model::host::{fnv1a64, worktrees_root};
+
 pub(in crate::flows::services::host) fn is_missing_path_inside_worktrees_root(
     storage_dir: &Path,
     candidate: &Path,
@@ -42,11 +44,10 @@ pub(in crate::flows::services::host) fn is_missing_path_inside_worktrees_root(
     resolved != canon_root && resolved.starts_with(&canon_root)
 }
 
-pub(crate) fn worktrees_root(storage_dir: &Path) -> PathBuf {
-    storage_dir.join("worktrees")
-}
-
-pub(crate) fn is_inside_worktrees_root(storage_dir: &Path, candidate: &Path) -> bool {
+pub(in crate::flows::services::host) fn is_inside_worktrees_root(
+    storage_dir: &Path,
+    candidate: &Path,
+) -> bool {
     let root = worktrees_root(storage_dir);
     let Ok(canon_root) = std::fs::canonicalize(&root) else {
         return false;
@@ -57,35 +58,7 @@ pub(crate) fn is_inside_worktrees_root(storage_dir: &Path, candidate: &Path) -> 
     canon_candidate != canon_root && canon_candidate.starts_with(&canon_root)
 }
 
-pub(in crate::flows::services::host) fn sanitize_path_segment(raw: &str) -> String {
-    let cleaned: String = raw
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
-                c
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    let trimmed = cleaned.trim_matches('-');
-    if trimmed.is_empty() {
-        "run".to_string()
-    } else {
-        trimmed.chars().take(64).collect()
-    }
-}
-
-fn fnv1a64(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for &b in bytes {
-        hash ^= u64::from(b);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    hash
-}
-
-pub(crate) fn build_cache_dir_for_worktree(
+pub(in crate::flows::services::host) fn build_cache_dir_for_worktree(
     storage_dir: &Path,
     worktree_path: &Path,
 ) -> Result<PathBuf, String> {
