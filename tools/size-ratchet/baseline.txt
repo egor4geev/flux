@@ -3,9 +3,8 @@
 #   check:  cargo run --locked --manifest-path tools/size-ratchet/Cargo.toml
 #   update: cargo run --locked --manifest-path tools/size-ratchet/Cargo.toml -- update
 # file<TAB>LINES<TAB>PATH | fn<TAB>LINES<TAB>PATH<TAB>NAME
-fn	169	crates/flux-acp/src/model/factory/implementations/acp_factory.rs	<AcpFactory as AgentFactory>::ask
 fn	179	crates/flux-acp/src/model/factory/implementations/acp_factory.rs	<AcpFactory as AgentFactory>::start_session
-fn	139	crates/flux-acp/src/model/factory/implementations/session_handshake.rs	run_handshake
+fn	117	crates/flux-acp/src/model/factory/implementations/session_handshake.rs	run_handshake
 fn	155	crates/flux-acp/src/model/protocol/implementations/response_parsers.rs	parse_session_config
 file	1060	crates/flux-acp/src/model/translate/implementations/acp_translator.rs
 fn	113	crates/flux-acp/src/model/translate/implementations/acp_translator.rs	AcpTranslator::translate_update

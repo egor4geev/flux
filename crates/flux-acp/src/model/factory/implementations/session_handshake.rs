@@ -10,14 +10,11 @@ use flux_agent::types::MessageLifecycle;
 use futures::channel::mpsc as async_mpsc;
 
 use crate::model::factory::{
-    ConnectionState, INIT_TIMEOUT, LOAD_TIMEOUT, QueuedCommand, RPC_TIMEOUT,
-    dispatch_config_option, dispatch_prompt, spawn_limits_fetch,
+    ConnectionState, QueuedCommand, dispatch_config_option, dispatch_prompt, spawn_limits_fetch,
 };
 use crate::process::{AcpProcess, lock};
-use crate::protocol::{
-    McpServerEntry, initialize_params, parse_initialize, parse_session_result, session_load_params,
-    session_new_params, session_resume_params, set_config_option_params,
-};
+use crate::protocol::{McpServerEntry, set_config_option_params};
+use crate::services::factory::open_session;
 
 #[allow(clippy::too_many_arguments)]
 pub(in crate::model::factory) fn run_handshake(
@@ -36,38 +33,16 @@ pub(in crate::model::factory) fn run_handshake(
     desired_mode: Option<&str>,
     system_prompt_append: Option<&str>,
 ) {
-    let init = match process.request_sync(
-        "initialize",
-        initialize_params(env!("CARGO_PKG_VERSION")),
-        INIT_TIMEOUT,
+    let (init, parsed) = match open_session(
+        process,
+        cwd,
+        resume_id,
+        mcp_servers,
+        additional_dirs,
+        system_prompt_append,
     ) {
-        Ok(Ok(value)) => parse_initialize(&value),
-        Ok(Err(rpc)) => return fail_handshake(state, events_tx, rpc.to_string()),
-        Err(err) => return fail_handshake(state, events_tx, err.to_string()),
-    };
-
-    let session_res = match resume_id {
-        Some(id) if init.resume_session => process.request_sync(
-            "session/resume",
-            session_resume_params(id, cwd, mcp_servers),
-            RPC_TIMEOUT,
-        ),
-        Some(id) if init.load_session => process.request_sync(
-            "session/load",
-            session_load_params(id, cwd, mcp_servers),
-            LOAD_TIMEOUT,
-        ),
-        _ => process.request_sync(
-            "session/new",
-            session_new_params(cwd, mcp_servers, additional_dirs, system_prompt_append),
-            RPC_TIMEOUT,
-        ),
-    };
-
-    let parsed = match session_res {
-        Ok(Ok(value)) => parse_session_result(&value),
-        Ok(Err(rpc)) => return fail_handshake(state, events_tx, rpc.to_string()),
-        Err(err) => return fail_handshake(state, events_tx, err.to_string()),
+        Ok(pair) => pair,
+        Err(message) => return fail_handshake(state, events_tx, message),
     };
 
     let session_id = parsed.session_id.clone();

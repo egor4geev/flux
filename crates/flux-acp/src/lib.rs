@@ -19,9 +19,10 @@ mod model {
     pub mod translate;
     pub mod usage;
 }
-/// The outside world: the `agy` CLI and the JSON-RPC stdio process.
+/// The outside world: the `agy` CLI, the JSON-RPC stdio process and the factory’s ACP exchanges.
 mod services {
     pub mod cli;
+    pub(crate) mod factory;
     pub mod process;
 }
 
