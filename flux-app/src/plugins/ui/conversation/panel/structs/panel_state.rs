@@ -8,7 +8,7 @@ use gpui::{Bounds, Entity, ListState, Pixels, Subscription, Task};
 use crate::base::components as ui;
 use crate::base::input::TextInput;
 use crate::plugins::emoji::{Emoji, Tone};
-use crate::plugins::ui::conversation::panel::{EmojiSection, Row};
+use crate::plugins::model::conversation::panel::{EmojiSection, Row};
 
 /// The panel's state: open or not, the tab, the plugin's content by tab, the rows of the tab shown.
 pub(in crate::plugins::ui::conversation) struct Panel {

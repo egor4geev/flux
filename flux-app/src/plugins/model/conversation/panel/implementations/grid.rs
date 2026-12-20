@@ -1,34 +1,40 @@
 use flux_plugin::api::ui::{History, PanelContent, PanelItem, PanelTab};
 
-use crate::plugins::ui::conversation::panel::{EmojiSection, INSET, Row, WIDTH};
+use crate::plugins::model::conversation::panel::{EmojiSection, Row};
+
+/// The panel's size.
+pub(in crate::plugins) const WIDTH: f32 = 360.;
+
+/// The grid's inset from the panel's sides.
+pub(in crate::plugins) const INSET: f32 = 8.;
 
 /// The grid's width: the panel's less its border and the insets.
-pub(in crate::plugins::ui::conversation::panel) const GRID: f32 = WIDTH - 2. - 2. * INSET;
+const GRID: f32 = WIDTH - 2. - 2. * INSET;
 
 /// Emoji: a square cell each, this many to a row.
 const EMOJI_COLUMNS: usize = 9;
 
-pub(in crate::plugins::ui::conversation::panel) const EMOJI_CELL: f32 = GRID / EMOJI_COLUMNS as f32;
+pub(in crate::plugins) const EMOJI_CELL: f32 = GRID / EMOJI_COLUMNS as f32;
 
 /// Stickers: fit into a square of [`STICKER_SIZE`] in a cell, this many to a row.
-pub(in crate::plugins::ui::conversation::panel) const STICKER_COLUMNS: usize = 4;
+const STICKER_COLUMNS: usize = 4;
 
-pub(in crate::plugins::ui::conversation::panel) const STICKER_ROW: f32 = 80.;
+pub(in crate::plugins) const STICKER_ROW: f32 = 80.;
 
-pub(in crate::plugins::ui::conversation::panel) const STICKER_SIZE: f32 = 72.;
+pub(in crate::plugins) const STICKER_SIZE: f32 = 72.;
+
+pub(in crate::plugins) const STICKER_CELL: f32 = GRID / STICKER_COLUMNS as f32;
 
 /// GIFs: rows about this tall, filled edge to edge.
 const GIF_HEIGHT: f32 = 96.;
 
-pub(in crate::plugins::ui::conversation::panel) const GIF_GAP: f32 = 4.;
+pub(in crate::plugins) const GIF_GAP: f32 = 4.;
 
 /// A GIF's proportions are kept within these.
 const GIF_ASPECT: (f32, f32) = (0.5, 2.5);
 
 /// The emoji tab's rows: each section's heading and its emoji, [`EMOJI_COLUMNS`] to a row.
-pub(in crate::plugins::ui::conversation::panel) fn emoji_rows(
-    sections: &[EmojiSection],
-) -> Vec<Row> {
+pub(in crate::plugins) fn emoji_rows(sections: &[EmojiSection]) -> Vec<Row> {
     let mut rows = Vec::new();
     for (index, section) in sections.iter().enumerate() {
         if !section.title.is_empty() {
@@ -51,10 +57,7 @@ pub(in crate::plugins::ui::conversation::panel) fn emoji_rows(
 
 /// A plugin tab's rows: each section's heading (if it has a title) and its items — stickers
 /// [`STICKER_COLUMNS`] to a row, GIFs in rows of their proportions; a spinner while more loads.
-pub(in crate::plugins::ui::conversation::panel) fn plugin_rows(
-    content: &PanelContent,
-    tab: PanelTab,
-) -> Vec<Row> {
+pub(in crate::plugins) fn plugin_rows(content: &PanelContent, tab: PanelTab) -> Vec<Row> {
     let mut rows = Vec::new();
     for (index, section) in content.sections.iter().enumerate() {
         if section.items.is_empty() {
@@ -98,7 +101,7 @@ pub(in crate::plugins::ui::conversation::panel) fn plugin_rows(
 
 /// A GIF's width to its height, from its poster's size (unknown — a square), within
 /// [`GIF_ASPECT`].
-pub(in crate::plugins::ui::conversation::panel) fn gif_aspect(item: &PanelItem) -> f32 {
+fn gif_aspect(item: &PanelItem) -> f32 {
     let (width, height) = (item.image.width, item.image.height);
     if width == 0 || height == 0 {
         return 1.;
@@ -125,6 +128,30 @@ fn justify(aspects: &[f32], width: f32, height: f32, gap: f32) -> Vec<(usize, us
         rows.push((start, aspects.len(), height));
     }
     rows
+}
+
+/// A full row of GIFs: their widths fill it; the last row keeps their own.
+/// Compute the proportions and available width before drawing the row.
+pub(in crate::plugins) fn gif_layout(items: &[PanelItem], height: f32) -> (f32, f32, bool) {
+    let total: f32 = items.iter().map(gif_aspect).sum();
+    let room = GRID - GIF_GAP * items.len().saturating_sub(1) as f32;
+    let full = (total * height - room).abs() < height;
+    (total, room, full)
+}
+
+/// The width of one GIF as its cell is drawn.
+pub(in crate::plugins) fn gif_width(
+    item: &PanelItem,
+    height: f32,
+    total: f32,
+    room: f32,
+    full: bool,
+) -> f32 {
+    if full {
+        room * gif_aspect(item) / total
+    } else {
+        (gif_aspect(item) * height).floor()
+    }
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use flux_plugin::api::events::UiEvent;
-use flux_plugin::api::ui::{History, PanelTab};
+use flux_plugin::api::ui::PanelTab;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, ClickEvent, Context, Corner, ElementId, Focusable, ListOffset, MouseDownEvent,
@@ -14,16 +14,13 @@ use crate::base::theme::{self, Theme, UiColors};
 use crate::base::{components as ui, motion};
 use crate::i18n::tr;
 use crate::plugins::emoji::{self, Emoji, Recent, Tone};
-use crate::plugins::ui::conversation::panel::{
-    EMOJI_CELL, GIF_GAP, GRID, Row, STICKER_COLUMNS, STICKER_ROW, STICKER_SIZE, gif_aspect,
-    search_placeholder, slot, tab_title,
+use crate::plugins::model::conversation::panel::{
+    EMOJI_CELL, GIF_GAP, INSET, Row, STICKER_CELL, STICKER_ROW, STICKER_SIZE, WIDTH, gif_layout,
+    gif_width, row_of, search_placeholder, section_of, slot, tab_title, visible_items,
 };
 use crate::plugins::ui::conversation::view::{
     ClearSelection, Conversation, VISIBLE_EVERY, fit, render_picture,
 };
-
-/// The panel's size.
-pub(in crate::plugins::ui::conversation::panel) const WIDTH: f32 = 360.;
 
 const HEIGHT: f32 = 420.;
 
@@ -36,14 +33,9 @@ const SEARCH_HEIGHT: f32 = 34.;
 
 const STRIP_HEIGHT: f32 = 40.;
 
-/// The grid's inset from the panel's sides.
-pub(in crate::plugins::ui::conversation::panel) const INSET: f32 = 8.;
-
 const HEADING_HEIGHT: f32 = 30.;
 
 const EMOJI_SIZE: f32 = 24.;
-
-const STICKER_CELL: f32 = GRID / STICKER_COLUMNS as f32;
 
 /// A spinner's row, an empty tab's.
 const LOADING_HEIGHT: f32 = 56.;
@@ -53,9 +45,6 @@ const EMPTY_HEIGHT: f32 = 120.;
 /// `panel-searched` goes out this long after the typing stops.
 pub(in crate::plugins::ui::conversation::panel) const SEARCH_DELAY: Duration =
     Duration::from_millis(300);
-
-/// `panel-load-more` goes out with this many rows or fewer below the screen.
-const MORE_WITHIN: usize = 4;
 
 const STRIP_BUTTON: f32 = 30.;
 
@@ -241,7 +230,7 @@ impl Conversation {
 
     /// The strip's section chosen: the list scrolls to it.
     fn scroll_to_section(&mut self, section: usize, cx: &mut Context<Self>) {
-        if let Some(row) = self.panel.row_of(section) {
+        if let Some(row) = row_of(&self.panel.rows, section) {
             self.panel.list.scroll_to(ListOffset {
                 item_ix: row,
                 offset_in_item: px(0.),
@@ -269,7 +258,7 @@ impl Conversation {
         {
             last += 1;
         }
-        let current = panel.section_of(first);
+        let current = section_of(&panel.rows, first);
         if current != panel.current {
             self.panel.current = current;
             cx.notify();
@@ -278,29 +267,13 @@ impl Conversation {
         let Some(content) = self.panel.content(tab) else {
             return;
         };
-        // The keys of the first and the last item on screen.
-        let key = |row: &Row, first: bool| match row {
-            Row::Items {
-                section,
-                start,
-                end,
-                ..
-            } => {
-                let items = &content.sections[*section].items;
-                items
-                    .get(if first { *start } else { end - 1 })
-                    .map(|item| item.key.clone())
-            }
-            _ => None,
-        };
-        let rows = &self.panel.rows[first..=last.min(self.panel.rows.len() - 1)];
-        let range = rows
-            .iter()
-            .find_map(|row| key(row, true))
-            .zip(rows.iter().rev().find_map(|row| key(row, false)));
-        let more = content.more == History::More
-            && last + MORE_WITHIN + 1 >= self.panel.rows.len()
-            && !self.panel.asked_more[slot(tab)];
+        let (range, more) = visible_items(
+            content,
+            &self.panel.rows,
+            first,
+            last,
+            self.panel.asked_more[slot(tab)],
+        );
         if more {
             self.panel.asked_more[slot(tab)] = true;
             self.emit(UiEvent::PanelLoadMore(tab), cx);
@@ -750,10 +723,7 @@ impl Conversation {
             return div().into_any_element();
         };
         let gifs = tab == PanelTab::Gifs;
-        // A full row of GIFs: their widths fill it; the last row keeps their own.
-        let total: f32 = items.iter().map(gif_aspect).sum();
-        let room = GRID - GIF_GAP * items.len().saturating_sub(1) as f32;
-        let full = (total * height - room).abs() < height;
+        let (total, room, full) = gif_layout(items, height);
         let cells: Vec<AnyElement> = items
             .iter()
             .enumerate()
@@ -762,11 +732,7 @@ impl Conversation {
                 let media_key = format!("panel/{}", item.key);
                 let id = ElementId::from(("fg-panel-item", (section << 16) | (range.start + at)));
                 let cell = if gifs {
-                    let width = if full {
-                        room * gif_aspect(item) / total
-                    } else {
-                        (gif_aspect(item) * height).floor()
-                    };
+                    let width = gif_width(item, height, total, room, full);
                     let gif = self.media.render_gif(
                         &media_key,
                         item.video.as_deref(),

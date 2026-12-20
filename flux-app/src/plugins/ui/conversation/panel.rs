@@ -27,31 +27,15 @@
 //! [`SEARCH_DELAY`]: crate::plugins::ui::conversation::panel::implementations::conversation::SEARCH_DELAY
 //! [`VISIBLE_EVERY`]: super::view::VISIBLE_EVERY
 
-/// The enums, one per file.
-mod enums {
-    pub(super) mod row;
-}
 /// The structs, one per file.
 mod structs {
-    pub(super) mod emoji_section;
     pub(super) mod panel_state;
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
     pub(super) mod conversation;
     pub(super) mod escape;
-    pub(super) mod grid;
     mod panel_state;
-    pub(super) mod tabs;
 }
-
-use enums::row::Row;
-use implementations::conversation::{INSET, WIDTH};
 pub(super) use implementations::escape::field_escape;
-use implementations::grid::{
-    EMOJI_CELL, GIF_GAP, GRID, STICKER_COLUMNS, STICKER_ROW, STICKER_SIZE, emoji_rows, gif_aspect,
-    plugin_rows,
-};
-use implementations::tabs::{search_placeholder, slot, tab_title};
-use structs::emoji_section::EmojiSection;
 pub(super) use structs::panel_state::Panel;

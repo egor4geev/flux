@@ -9,12 +9,13 @@
 pub(crate) mod actions;
 /// The events of the plugins, their status, tool window keys, palette entries, menu targets, Claude's tools.
 pub(crate) mod api;
-/// State and decisions: the store, Claude's tools, the context menus, the emoji, a message's markup and feed layout, conversation media playback, plugin view state and layout, manager rows and labels, settings rows and values, the catalog index and installs.
+/// State and decisions: the store, Claude's tools, the context menus, the emoji, a message's markup and feed layout, conversation media playback, panel sections and grid, plugin view state and layout, manager rows and labels, settings rows and values, the catalog index and installs.
 mod model {
     pub(crate) mod catalog;
     pub(crate) mod conversation {
         pub(crate) mod markup;
         pub(in crate::plugins) mod media;
+        pub(in crate::plugins) mod panel;
         pub(in crate::plugins) mod view;
     }
     pub(crate) mod emoji;

@@ -3,10 +3,10 @@ use std::rc::Rc;
 use flux_plugin::api::ui::{PanelContent, PanelItem, PanelTab};
 use gpui::{ListAlignment, ListState, px};
 
-use crate::plugins::emoji;
-use crate::plugins::ui::conversation::panel::{
-    EmojiSection, Panel, Row, emoji_rows, plugin_rows, slot,
+use crate::plugins::model::conversation::panel::{
+    Row, emoji_rows, emoji_sections, plugin_rows, replace_items, slot,
 };
+use crate::plugins::ui::conversation::panel::Panel;
 
 /// The list lays out this much above and below what is seen.
 const OVERDRAW: f32 = 200.;
@@ -73,15 +73,7 @@ impl Panel {
         let Some(content) = self.content_mut(tab).as_mut() else {
             return;
         };
-        for item in items {
-            for section in &mut content.sections {
-                for old in &mut section.items {
-                    if old.key == item.key {
-                        *old = item.clone();
-                    }
-                }
-            }
-        }
+        replace_items(content, items);
         // A GIF's size may have come with it: its rows follow.
         if self.open && self.tab == tab {
             self.rebuild(false);
@@ -110,37 +102,12 @@ impl Panel {
         }
     }
 
-    /// The emoji tab's sections: the recent ones and the categories, or what the search found.
-    fn emoji_sections(&self) -> Vec<EmojiSection> {
-        let query = self.queries[slot(PanelTab::Emoji)].trim();
-        if !query.is_empty() {
-            return vec![EmojiSection {
-                title: "",
-                icon: None,
-                items: emoji::search(query),
-            }];
-        }
-        let recent = (!self.recent.is_empty()).then(|| EmojiSection {
-            title: "Recent",
-            icon: None,
-            items: self.recent.clone(),
-        });
-        recent
-            .into_iter()
-            .chain(emoji::categories().iter().map(|category| EmojiSection {
-                title: category.title,
-                icon: Some(category.icon),
-                items: category.emoji().iter().collect(),
-            }))
-            .collect()
-    }
-
     /// The rows of the tab shown, again; `top` — the list starts over at the top, otherwise the
     /// rows that stayed keep their place.
     pub(in crate::plugins::ui::conversation::panel) fn rebuild(&mut self, top: bool) {
         let rows = match self.tab {
             PanelTab::Emoji => {
-                self.emoji = self.emoji_sections();
+                self.emoji = emoji_sections(&self.queries, &self.recent);
                 emoji_rows(&self.emoji)
             }
             tab => match self.content(tab) {
@@ -163,28 +130,5 @@ impl Panel {
         if same < old.len() || same < self.rows.len() {
             self.list.splice(same..old.len(), self.rows.len() - same);
         }
-    }
-
-    /// The section a row belongs to.
-    pub(in crate::plugins::ui::conversation::panel) fn section_of(&self, row: usize) -> usize {
-        self.rows[..=row.min(self.rows.len().saturating_sub(1))]
-            .iter()
-            .rev()
-            .find_map(|row| match row {
-                Row::Heading(section) | Row::Items { section, .. } => Some(*section),
-                _ => None,
-            })
-            .unwrap_or(0)
-    }
-
-    /// The row of a section's heading (or its first row).
-    pub(in crate::plugins::ui::conversation::panel) fn row_of(
-        &self,
-        section: usize,
-    ) -> Option<usize> {
-        self.rows.iter().position(|row| match row {
-            Row::Heading(at) | Row::Items { section: at, .. } => *at == section,
-            _ => false,
-        })
     }
 }

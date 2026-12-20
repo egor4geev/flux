@@ -1,6 +1,6 @@
 /// A row of a tab's list.
 #[derive(Clone, Debug, PartialEq)]
-pub(in crate::plugins::ui::conversation::panel) enum Row {
+pub(in crate::plugins) enum Row {
     /// A section's heading (by the section's index).
     Heading(usize),
     /// A section's items `start..end`, in a row `height` tall.
