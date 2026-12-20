@@ -8,7 +8,8 @@ use gpui::{ClipboardItem, Entity, FocusHandle, Subscription, Task, UniformListSc
 
 use crate::base::components as ui;
 use crate::base::motion;
-use crate::project::ui::file_tree::{Clipboard, Edit, Glow, Menu, Reflow};
+use crate::project::model::file_tree::Clipboard;
+use crate::project::ui::file_tree::{Edit, Glow, Menu, Reflow};
 
 /// File tree panel: one per window; it lives as long as the window keeps the same project root.
 pub struct FileTreePanel {

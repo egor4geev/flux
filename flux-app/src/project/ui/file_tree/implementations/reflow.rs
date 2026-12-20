@@ -8,7 +8,8 @@ use flux_fs::tree::Row;
 use gpui::Window;
 
 use crate::base::motion;
-use crate::project::ui::file_tree::{Gone, Reflow, reflow, renamed_on_disk, renamed_to};
+use crate::project::model::file_tree::{reflow, renamed_on_disk, renamed_to};
+use crate::project::ui::file_tree::{Gone, Reflow};
 
 impl Reflow {
     /// The rows went from `old` to `new`: what moved glides from where it is drawn now (at most

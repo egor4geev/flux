@@ -3,11 +3,11 @@ use std::path::Path;
 
 use flux_fs::validate_name;
 
-use crate::project::ui::file_tree::EditTarget;
+use crate::project::model::file_tree::EditTarget;
 
 // --- Pure logic ---
 
-pub(in crate::project::ui::file_tree) fn display_name(path: &Path) -> String {
+pub(in crate::project) fn display_name(path: &Path) -> String {
     path.file_name().map_or_else(
         || path.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
@@ -16,7 +16,7 @@ pub(in crate::project::ui::file_tree) fn display_name(path: &Path) -> String {
 
 /// What to select when renaming: the name without its extension (as in Finder); for a directory, or
 /// for a name that starts with a dot (`.gitignore`), the whole name. In characters.
-pub(in crate::project::ui::file_tree) fn stem_range(name: &str, is_dir: bool) -> Range<usize> {
+pub(in crate::project) fn stem_range(name: &str, is_dir: bool) -> Range<usize> {
     let len = name.chars().count();
     match name.rfind('.') {
         Some(dot) if dot > 0 && !is_dir => 0..name[..dot].chars().count(),
@@ -26,10 +26,7 @@ pub(in crate::project::ui::file_tree) fn stem_range(name: &str, is_dir: bool) ->
 
 /// Validates a name before the operation. The new name may be a path: `src/new/mod.rs` also creates
 /// the directories, so every part is checked.
-pub(in crate::project::ui::file_tree) fn check_name(
-    target: &EditTarget,
-    name: &str,
-) -> Result<(), String> {
+pub(in crate::project) fn check_name(target: &EditTarget, name: &str) -> Result<(), String> {
     let check = |part: &str| validate_name(part).map_err(|error| error.to_string());
     match target {
         EditTarget::Rename { .. } => check(name),
@@ -45,7 +42,7 @@ pub(in crate::project::ui::file_tree) fn check_name(
 }
 
 /// Path relative to the root, with `/` separators; the root itself is `.`.
-pub(in crate::project::ui::file_tree) fn relative_path(root: &Path, path: &Path) -> String {
+pub(in crate::project) fn relative_path(root: &Path, path: &Path) -> String {
     match path.strip_prefix(root) {
         Ok(rest) if rest.as_os_str().is_empty() => ".".into(),
         Ok(rest) => rest
@@ -62,6 +59,12 @@ mod tests {
     use super::*;
     use flux_fs::EntryKind;
     use std::path::PathBuf;
+
+    #[test]
+    fn display_name_uses_the_last_component_or_the_whole_path() {
+        assert_eq!(display_name(Path::new("/p/main.rs")), "main.rs");
+        assert_eq!(display_name(Path::new("/")), "/");
+    }
 
     #[test]
     fn rename_selects_the_name_without_extension() {

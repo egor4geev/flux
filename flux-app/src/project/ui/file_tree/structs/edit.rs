@@ -1,7 +1,7 @@
 use gpui::{Entity, SharedString, Subscription};
 
 use crate::base::input::TextInput;
-use crate::project::ui::file_tree::EditTarget;
+use crate::project::model::file_tree::EditTarget;
 
 /// In-place name editing: a new file or directory, or a rename.
 pub(in crate::project::ui::file_tree) struct Edit {

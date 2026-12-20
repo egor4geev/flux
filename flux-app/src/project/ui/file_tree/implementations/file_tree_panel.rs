@@ -1,14 +1,11 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use flux_fs::tree::{FileTree, Row};
-use flux_fs::{
-    DirEntry, EntryKind, FsChange, Watcher, copy_into, create_dir, create_file, list_dir,
-    move_into, remap, rename, trash,
-};
+use flux_fs::{DirEntry, EntryKind, FsChange, Watcher, copy_into, list_dir, move_into, trash};
 use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui::prelude::*;
@@ -28,15 +25,20 @@ use crate::base::motion::{self, TransitionExt};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::{tr, trf};
 use crate::project::api::FileTreeEvent;
+use crate::project::model::file_tree::{
+    Clipboard, EditTarget, NAME_GAP, ROW_INSET, ROW_PADDING, can_drop_into, changed_paths,
+    check_name, children_rows, display_name, drop_band, drop_dir, files_drop_dir,
+    keep_selection_visible, list_index, list_row, moved, name_offset, new_entry_slot, paste_source,
+    relative_path, removed, row_index, stem_range,
+};
+use crate::project::services::file_tree::{apply_edit, paste_paths};
 use crate::project::ui::file_tree::{
-    Cancel, CancelEdit, Clipboard, Collapse, CollapseAll, ConfirmEdit, Copy, CopyPath,
-    CopyRelativePath, Cut, DraggedEntry, Duplicate, Edit, EditTarget, Expand, FileTreePanel, Glow,
-    MUTED_ICON_ALPHA, Menu, MoveToTrash, NAME_GAP, NewFile, NewFolder, Open, OpenKeepFocus, Paste,
-    ROW_GROUP, ROW_HEIGHT, ROW_INSET, ROW_PADDING, Reflow, Rename, RevealInFinder, SelectFirst,
-    SelectLast, SelectNext, SelectNextPage, SelectPrevious, SelectPreviousPage, ShowContextMenu,
-    can_drop_into, check_name, children_rows, display_name, drop_band, drop_dir, drop_overlay,
-    files_drag_exit, files_drop_dir, folder_icon_turning, name_offset, paste_source, reflow_style,
-    relative_path, row_body, row_shell, stem_range,
+    Cancel, CancelEdit, Collapse, CollapseAll, ConfirmEdit, Copy, CopyPath, CopyRelativePath, Cut,
+    DraggedEntry, Duplicate, Edit, Expand, FileTreePanel, Glow, MUTED_ICON_ALPHA, Menu,
+    MoveToTrash, NewFile, NewFolder, Open, OpenKeepFocus, Paste, ROW_GROUP, ROW_HEIGHT, Reflow,
+    Rename, RevealInFinder, SelectFirst, SelectLast, SelectNext, SelectNextPage, SelectPrevious,
+    SelectPreviousPage, ShowContextMenu, drop_overlay, files_drag_exit, folder_icon_turning,
+    reflow_style, row_body, row_shell,
 };
 
 /// Title bar: the project label and icon buttons.
@@ -242,9 +244,9 @@ impl FileTreePanel {
             self.revealing = false;
             return;
         };
-        if let Some(index) = self.row_index(target) {
+        if let Some(index) = row_index(&self.rows, target) {
             self.selected = Some(target.clone());
-            let index = self.list_index(index);
+            let index = list_index(self.new_entry_slot(), index);
             self.scroll.scroll_to_item(index, ScrollStrategy::Center);
             self.reveal_target = None;
         } else if self.reads.is_empty() {
@@ -319,15 +321,7 @@ impl FileTreePanel {
                 let refreshed = this.update(cx, |this, cx| {
                     let plan = this.tree.refresh_plan(&batch);
                     this.reread(plan, cx);
-                    let mut paths = Vec::new();
-                    let mut rescan = false;
-                    for change in &batch {
-                        match change {
-                            FsChange::Paths(changed) => paths.extend(changed.iter().cloned()),
-                            FsChange::Rescan => rescan = true,
-                        }
-                    }
-                    cx.emit(FileTreeEvent::DiskChanged((!rescan).then_some(paths)));
+                    cx.emit(FileTreeEvent::DiskChanged(changed_paths(&batch)));
                 });
                 if refreshed.is_err() {
                     break;
@@ -338,14 +332,10 @@ impl FileTreePanel {
 
     // --- Selection and navigation ---
 
-    fn row_index(&self, path: &Path) -> Option<usize> {
-        self.rows.iter().position(|row| row.path == path)
-    }
-
     fn selected_index(&self) -> Option<usize> {
         self.selected
             .as_deref()
-            .and_then(|path| self.row_index(path))
+            .and_then(|path| row_index(&self.rows, path))
     }
 
     /// The new-file field row: its position in the list, nesting depth and kind.
@@ -357,19 +347,7 @@ impl FileTreePanel {
         else {
             return None;
         };
-        if *dir == self.root {
-            return Some((0, 0, *kind));
-        }
-        let index = self.row_index(dir)?;
-        Some((index + 1, self.rows[index].depth + 1, *kind))
-    }
-
-    /// List index for a tree row: the new-file field shifts the rows after it.
-    fn list_index(&self, row: usize) -> usize {
-        match self.new_entry_slot() {
-            Some((at, ..)) if row >= at => row + 1,
-            _ => row,
-        }
+        new_entry_slot(&self.rows, &self.root, dir, *kind)
     }
 
     fn select_row(&mut self, index: usize, strategy: ScrollStrategy, cx: &mut Context<Self>) {
@@ -378,7 +356,8 @@ impl FileTreePanel {
         };
         self.selected = Some(row.path.clone());
         self.reveal_target = None;
-        self.scroll.scroll_to_item(self.list_index(index), strategy);
+        self.scroll
+            .scroll_to_item(list_index(self.new_entry_slot(), index), strategy);
         cx.notify();
     }
 
@@ -446,7 +425,10 @@ impl FileTreePanel {
             self.disclosure.toggled(path, false);
             return self.changed(cx);
         }
-        let parent = row.path.parent().and_then(|parent| self.row_index(parent));
+        let parent = row
+            .path
+            .parent()
+            .and_then(|parent| row_index(&self.rows, parent));
         if let Some(parent) = parent {
             self.select_row(parent, ScrollStrategy::Top, cx);
         }
@@ -458,33 +440,16 @@ impl FileTreePanel {
             self.tree.toggle(&path);
             let open = self.tree.is_expanded(&path);
             self.disclosure.toggled(path, open);
-            self.keep_selection_visible();
+            keep_selection_visible(&self.tree, &mut self.selected);
             self.changed(cx);
         } else {
             cx.emit(FileTreeEvent::Open { path, focus });
         }
     }
 
-    /// The selected row got hidden inside a collapsed directory: select the nearest visible
-    /// directory above it.
-    fn keep_selection_visible(&mut self) {
-        let Some(selected) = &self.selected else {
-            return;
-        };
-        let rows = self.tree.rows();
-        if rows.iter().any(|row| &row.path == selected) {
-            return;
-        }
-        self.selected = selected
-            .ancestors()
-            .skip(1)
-            .find(|dir| rows.iter().any(|row| row.path == *dir))
-            .map(Path::to_path_buf);
-    }
-
     fn collapse_all(&mut self, _: &CollapseAll, _: &mut Window, cx: &mut Context<Self>) {
         self.tree.collapse_all();
-        self.keep_selection_visible();
+        keep_selection_visible(&self.tree, &mut self.selected);
         self.changed_quietly(true, cx);
     }
 
@@ -569,7 +534,9 @@ impl FileTreePanel {
         self.changed(cx);
         let index = match self.new_entry_slot() {
             Some((at, ..)) => Some(at),
-            None => self.selected_index().map(|row| self.list_index(row)),
+            None => self
+                .selected_index()
+                .map(|row| list_index(self.new_entry_slot(), row)),
         };
         if let Some(index) = index {
             self.scroll.scroll_to_item(index, ScrollStrategy::Center);
@@ -609,17 +576,7 @@ impl FileTreePanel {
         edit.pending = true;
         let op = target.clone();
         self.run(
-            move || match op {
-                EditTarget::New {
-                    dir,
-                    kind: EntryKind::File,
-                } => create_file(&dir, &name),
-                EditTarget::New {
-                    dir,
-                    kind: EntryKind::Dir,
-                } => create_dir(&dir, &name),
-                EditTarget::Rename { path } => rename(&path, &name),
-            },
+            move || apply_edit(op, name),
             window,
             cx,
             |this, result, window, cx| this.finish_edit(target, result, window, cx),
@@ -677,18 +634,13 @@ impl FileTreePanel {
         if from == to {
             return self.select_when_shown(to.to_path_buf());
         }
-        self.tree.rename(from, to);
-        self.renamed.push((from.to_path_buf(), to.to_path_buf()));
-        if let Some(clipboard) = &mut self.clipboard
-            && let Some(path) = remap(&clipboard.path, from, to)
-        {
-            clipboard.path = path;
-        }
-        let dirs: BTreeSet<PathBuf> = [from.parent(), to.parent()]
-            .into_iter()
-            .flatten()
-            .map(Path::to_path_buf)
-            .collect();
+        let dirs = moved(
+            &mut self.tree,
+            &mut self.renamed,
+            &mut self.clipboard,
+            from,
+            to,
+        );
         self.reread(dirs, cx);
         self.select_when_shown(to.to_path_buf());
         cx.emit(FileTreeEvent::Moved {
@@ -756,26 +708,13 @@ impl FileTreePanel {
                 body: err.to_string().into(),
             });
         }
-        // The selection moves to a neighbor: the next row, or the previous one for the last row.
-        let index = self.row_index(&path);
-        self.tree.remove(&path);
-        if self
-            .selected
-            .as_ref()
-            .is_some_and(|selected| selected.starts_with(&path))
-        {
-            let rows = self.tree.rows();
-            self.selected = index
-                .and_then(|index| rows.get(index.min(rows.len().saturating_sub(1))))
-                .map(|row| row.path.clone());
-        }
-        if self
-            .clipboard
-            .as_ref()
-            .is_some_and(|c| c.path.starts_with(&path))
-        {
-            self.clipboard = None;
-        }
+        removed(
+            &mut self.tree,
+            &self.rows,
+            &mut self.selected,
+            &mut self.clipboard,
+            &path,
+        );
         self.reread(path.parent().map(Path::to_path_buf), cx);
         cx.emit(FileTreeEvent::Removed { paths: vec![path] });
         self.changed(cx);
@@ -850,22 +789,7 @@ impl FileTreePanel {
         }
         let target = dir.clone();
         self.run(
-            move || {
-                let paste = |path: &PathBuf| {
-                    if cut {
-                        move_into(path, &dir)
-                    } else {
-                        copy_into(path, &dir)
-                    }
-                };
-                Ok(paths
-                    .into_iter()
-                    .map(|path| {
-                        let result = paste(&path);
-                        (path, result)
-                    })
-                    .collect::<Vec<_>>())
-            },
+            move || paste_paths(paths, dir, cut),
             window,
             cx,
             move |this, results, _, cx| {
@@ -985,7 +909,7 @@ impl FileTreePanel {
 
     /// Renaming the copy: its row will appear after the directory is re-read.
     fn rename_when_shown(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        if self.row_index(&path).is_some() {
+        if row_index(&self.rows, &path).is_some() {
             return self.start_rename(path, window, cx);
         }
         cx.spawn_in(window, async move |this, cx| {
@@ -996,7 +920,7 @@ impl FileTreePanel {
                     .await;
                 let shown = this
                     .update_in(cx, |this, window, cx| {
-                        let shown = this.row_index(&path).is_some();
+                        let shown = row_index(&this.rows, &path).is_some();
                         if shown && this.edit.is_none() {
                             this.start_rename(path.clone(), window, cx);
                         }
@@ -1219,7 +1143,7 @@ impl FileTreePanel {
         };
         let row = self
             .selected_index()
-            .map(|index| (self.list_index(index), &self.rows[index]));
+            .map(|index| (list_index(self.new_entry_slot(), index), &self.rows[index]));
         let (top, depth) = match row {
             Some((index, row)) => (index as f32 + 1., row.depth),
             None => (0., 0),
@@ -1279,7 +1203,7 @@ impl FileTreePanel {
         let target = event.bounds.contains(&position).then(|| {
             let over = self
                 .list_index_at(position)
-                .and_then(|index| self.list_row(index))
+                .and_then(|index| list_row(&self.rows, self.new_entry_slot(), index))
                 .map(|row| row.path.clone());
             drop_dir(&self.tree, &dragged, over.as_deref())
         });
@@ -1301,7 +1225,7 @@ impl FileTreePanel {
         let target = event.bounds.contains(&position).then(|| {
             let over = self
                 .list_index_at(position)
-                .and_then(|index| self.list_row(index))
+                .and_then(|index| list_row(&self.rows, self.new_entry_slot(), index))
                 .map(|row| row.path.clone());
             files_drop_dir(&self.tree, event.drag(cx).paths(), over.as_deref())
         });
@@ -1322,15 +1246,6 @@ impl FileTreePanel {
             .cloned()
             .collect();
         self.paste_paths(paths, dir, false, None, window, cx);
-    }
-
-    /// The tree row at a list index; for the new-file field row, `None`.
-    fn list_row(&self, index: usize) -> Option<&Row> {
-        match self.new_entry_slot() {
-            Some((at, ..)) if index == at => None,
-            Some((at, ..)) if index > at => self.rows.get(index - 1),
-            _ => self.rows.get(index),
-        }
     }
 
     // --- Rendering ---

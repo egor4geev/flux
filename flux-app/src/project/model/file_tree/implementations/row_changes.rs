@@ -1,9 +1,12 @@
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use flux_fs::tree::Row;
+use flux_fs::tree::{FileTree, Row};
+use flux_fs::{FsChange, remap};
+
+use crate::project::model::file_tree::{Clipboard, row_index};
 
 /// What happened to the rows from `old` to `new` ([`reflow`]).
 type Moves = (
@@ -16,7 +19,7 @@ type Moves = (
 /// `new`), for the rows in `near` (indices of either — the list keeps its scroll offset): the ones
 /// that moved (index in `new`, index in `old`), the ones that came (index in `new`), the ones that
 /// went (index in `old`, with the indices in `old` of the rows above and below it that stayed).
-pub(in crate::project::ui::file_tree) fn reflow(
+pub(in crate::project) fn reflow(
     old: &[&Path],
     new: &[&Path],
     after: &HashMap<&Path, usize>,
@@ -60,7 +63,7 @@ pub(in crate::project::ui::file_tree) fn reflow(
 
 /// Where `path` is after `renamed` (each `(from, to)`): moved with the renamed row it is or lies
 /// in, or where it was.
-pub(in crate::project::ui::file_tree) fn renamed_to<'a>(
+pub(in crate::project) fn renamed_to<'a>(
     path: &'a Path,
     renamed: &[(PathBuf, PathBuf)],
 ) -> Cow<'a, Path> {
@@ -78,10 +81,7 @@ pub(in crate::project::ui::file_tree) fn renamed_to<'a>(
 
 /// Rows another program renamed (Claude, a checkout), as far as the rows tell: in a directory
 /// where exactly one row went and one came, of a kind, it is the same row under a new name.
-pub(in crate::project::ui::file_tree) fn renamed_on_disk(
-    old: &[Row],
-    new: &[Row],
-) -> Vec<(PathBuf, PathBuf)> {
+pub(in crate::project) fn renamed_on_disk(old: &[Row], new: &[Row]) -> Vec<(PathBuf, PathBuf)> {
     let before: HashSet<&Path> = old.iter().map(|row| row.path.as_path()).collect();
     let after: HashSet<&Path> = new.iter().map(|row| row.path.as_path()).collect();
     // By directory: the rows that went, the rows that came.
@@ -110,11 +110,102 @@ pub(in crate::project::ui::file_tree) fn renamed_on_disk(
         .collect()
 }
 
+/// Collects paths on the UI thread after a watcher batch, unless a full rescan is needed.
+pub(in crate::project) fn changed_paths(batch: &[FsChange]) -> Option<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    let mut rescan = false;
+    for change in batch {
+        match change {
+            FsChange::Paths(changed) => paths.extend(changed.iter().cloned()),
+            FsChange::Rescan => rescan = true,
+        }
+    }
+    (!rescan).then_some(paths)
+}
+
+/// Updates the tree and clipboard on the UI thread and returns the directories to reread.
+pub(in crate::project) fn moved(
+    tree: &mut FileTree,
+    renamed: &mut Vec<(PathBuf, PathBuf)>,
+    clipboard: &mut Option<Clipboard>,
+    from: &Path,
+    to: &Path,
+) -> BTreeSet<PathBuf> {
+    tree.rename(from, to);
+    renamed.push((from.to_path_buf(), to.to_path_buf()));
+    if let Some(clipboard) = clipboard
+        && let Some(path) = remap(&clipboard.path, from, to)
+    {
+        clipboard.path = path;
+    }
+    [from.parent(), to.parent()]
+        .into_iter()
+        .flatten()
+        .map(Path::to_path_buf)
+        .collect()
+}
+
+/// Updates the tree, selection and clipboard on the UI thread after a successful deletion.
+pub(in crate::project) fn removed(
+    tree: &mut FileTree,
+    rows: &[Row],
+    selected: &mut Option<PathBuf>,
+    clipboard: &mut Option<Clipboard>,
+    path: &Path,
+) {
+    // The selection moves to a neighbor: the next row, or the previous one for the last row.
+    let index = row_index(rows, path);
+    tree.remove(path);
+    if selected
+        .as_ref()
+        .is_some_and(|selected| selected.starts_with(path))
+    {
+        let rows = tree.rows();
+        *selected = index
+            .and_then(|index| rows.get(index.min(rows.len().saturating_sub(1))))
+            .map(|row| row.path.clone());
+    }
+    if clipboard.as_ref().is_some_and(|c| c.path.starts_with(path)) {
+        *clipboard = None;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project::ui::file_tree::implementations::file_transfer::tests::tree;
+    use crate::project::model::file_tree::implementations::file_transfer::tests::tree;
     use flux_fs::EntryKind;
+
+    #[test]
+    fn rescan_overrides_paths_in_a_batch() {
+        let paths = vec![PathBuf::from("/p/a.rs")];
+        let changes = [FsChange::Paths(paths.clone()), FsChange::Rescan];
+        assert_eq!(changed_paths(&changes[..1]), Some(paths));
+        assert_eq!(changed_paths(&changes), None);
+    }
+
+    #[test]
+    fn moves_follow_the_clipboard_and_removal_selects_a_neighbor() {
+        let mut tree = tree();
+        let from = Path::new("/p/src");
+        let to = Path::new("/p/lib");
+        let path = from.join("main.rs");
+        let mut clipboard = Some(Clipboard {
+            item: gpui::ClipboardItem::new_paths([path.clone()]),
+            path,
+            cut: true,
+        });
+        let mut renamed = Vec::new();
+        let dirs = moved(&mut tree, &mut renamed, &mut clipboard, from, to);
+        assert_eq!(dirs, BTreeSet::from([PathBuf::from("/p")]));
+        assert_eq!(renamed, [(from.to_path_buf(), to.to_path_buf())]);
+        assert_eq!(clipboard.as_ref().unwrap().path, to.join("main.rs"));
+        let mut selected = Some(to.join("main.rs"));
+        let rows = tree.rows();
+        removed(&mut tree, &rows, &mut selected, &mut clipboard, to);
+        assert!(clipboard.is_none());
+        assert_eq!(selected, Some(PathBuf::from("/p/a.rs")));
+    }
 
     #[test]
     fn a_renamed_row_is_the_same_row_under_its_new_path() {

@@ -369,7 +369,7 @@ fn	108	flux-app/src/plugins/ui/view/implementations/plugin_view.rs	PluginView::r
 fn	158	flux-app/src/plugins/ui/view/implementations/plugin_view.rs	PluginView::render_tree_card
 fn	186	flux-app/src/plugins/ui/view/implementations/plugin_view.rs	PluginView::render_tree_row
 fn	215	flux-app/src/plugins/ui/view/implementations/plugin_view.rs	PluginView::render_two_line_row
-file	1996	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs
+file	1911	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs
 fn	176	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	<FileTreePanel as Render>::render
 fn	148	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::render_row
 fn	107	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::secondary_click

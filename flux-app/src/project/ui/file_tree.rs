@@ -14,7 +14,7 @@
 //!
 //! The system clipboard and Finder or Explorer: ⌘C and ⌘X also put the item there as a file, so
 //! Finder and Explorer paste it; ⌘V pastes the files they copied or cut, and files dragged from
-//! them drop into the folder under the pointer ([`paste_source`]).
+//! them drop into the folder under the pointer ([`paste_source`](crate::project::model::file_tree::paste_source)).
 //!
 //! Motion (`crate::base::motion`): a directory the user opens turns its chevron, crossfades its icon and
 //! unfolds its rows, one closed turns it back; whenever the rows change under the eye (a directory
@@ -25,13 +25,8 @@
 //! from one directory to the next. The rows are recycled, so all of it is kept here, by path and
 //! time, not by the rows. A reveal and Collapse All simply happen.
 
-/// The enums, one per file.
-mod enums {
-    pub(super) mod edit_target;
-}
 /// The structs, one per file.
 mod structs {
-    pub(super) mod clipboard;
     pub(super) mod dragged_entry;
     pub(super) mod edit;
     pub(super) mod file_tree_panel;
@@ -43,22 +38,15 @@ mod structs {
 /// Methods and trait implementations by type, free functions by purpose.
 mod implementations {
     mod dragged_entry;
-    pub(super) mod file_names;
     pub(super) mod file_transfer;
     pub(super) mod file_tree_panel;
     pub(super) mod key_bindings;
     mod reflow;
-    pub(super) mod row_changes;
     pub(super) mod row_layout;
 }
 
 pub(crate) use crate::project::api::FileTreeEvent;
-use enums::edit_target::EditTarget;
-use implementations::file_names::{check_name, display_name, relative_path, stem_range};
-use implementations::file_transfer::{
-    can_drop_into, children_rows, drop_band, drop_dir, files_drag_exit, files_drop_dir,
-    paste_source,
-};
+use implementations::file_transfer::files_drag_exit;
 use implementations::file_tree_panel::TEXT_SIZE;
 pub(crate) use implementations::key_bindings::ToggleFocus;
 pub(crate) use implementations::key_bindings::ToggleOpen;
@@ -71,12 +59,10 @@ use implementations::key_bindings::{
 use implementations::key_bindings::{
     CopyPath, CopyRelativePath, MoveToTrash, NewFile, NewFolder, Open,
 };
-use implementations::row_changes::{reflow, renamed_on_disk, renamed_to};
 use implementations::row_layout::{
-    MUTED_ICON_ALPHA, NAME_GAP, ROW_GROUP, ROW_HEIGHT, ROW_INSET, ROW_PADDING, drop_overlay,
-    folder_icon_turning, name_offset, reflow_style, row_body, row_shell,
+    MUTED_ICON_ALPHA, ROW_GROUP, ROW_HEIGHT, drop_overlay, folder_icon_turning, reflow_style,
+    row_body, row_shell,
 };
-use structs::clipboard::Clipboard;
 pub(crate) use structs::dragged_entry::DraggedEntry;
 use structs::edit::Edit;
 pub(crate) use structs::file_tree_panel::FileTreePanel;
