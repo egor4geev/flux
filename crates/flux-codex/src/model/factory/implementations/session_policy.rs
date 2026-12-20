@@ -60,7 +60,7 @@ impl SessionPolicy {
         match mode_role_from_id(mode_id) {
             ModeRole::Plan => ("read-only", "untrusted"),
             ModeRole::BypassPermissions if !self.strip_user_extra_args => {
-                (&self.configured_sandbox, "never")
+                ("danger-full-access", "never")
             }
             // "Ask before edits" in a chat is Codex's own Read Only preset: it reads and runs the
             // commands that only read; an edit, or a command that writes, waits for the user's
@@ -135,6 +135,39 @@ mod tests {
         assert_eq!(
             interactive.effective_sandbox_and_approval("accept-edits"),
             ("danger-full-access", "never")
+        );
+    }
+
+    #[test]
+    fn bypass_is_full_access_only_for_the_selected_chat_mode() {
+        let chat = SessionPolicy::from_options(&SessionStartOptions::default());
+        let bypass = chat.effective_sandbox_and_approval("bypass-permissions");
+        assert_eq!(bypass, ("danger-full-access", "never"));
+        assert_eq!(
+            crate::protocol::sandbox_policy_json(bypass.0, &["/project".into()]),
+            json!({"type": "dangerFullAccess"})
+        );
+        assert_eq!(
+            chat.effective_sandbox_and_approval("accept-edits"),
+            ("workspace-write", "on-request")
+        );
+        assert_eq!(
+            chat.effective_sandbox_and_approval("default"),
+            ("read-only", "on-request")
+        );
+        assert_eq!(
+            chat.effective_sandbox_and_approval("plan"),
+            ("read-only", "untrusted")
+        );
+
+        let flow = SessionPolicy::from_options(&SessionStartOptions {
+            strip_user_extra_args: true,
+            builtin_tools: Some(vec!["Edit".into()]),
+            ..SessionStartOptions::default()
+        });
+        assert_eq!(
+            flow.effective_sandbox_and_approval("bypass-permissions"),
+            ("workspace-write", "on-request")
         );
     }
 

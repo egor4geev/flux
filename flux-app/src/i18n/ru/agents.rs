@@ -435,8 +435,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     // --- ChatGPT (Codex CLI) settings, modes, auth and image generation ---
     ("Sandbox mode", "Режим песочницы"),
     (
-        "Controls what Codex commands can access on disk.",
-        "Определяет, к чему на диске имеют доступ команды Codex.",
+        "Bypass permissions grants full access.",
+        "В режиме «Без проверок» действуют полные права доступа к диску и сети.",
     ),
     ("Read only", "Только чтение"),
     ("Workspace write", "Запись в проект"),
@@ -470,8 +470,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Планирование только для чтения перед внесением изменений.",
     ),
     (
-        "Approve edits and commands automatically without asking.",
-        "Автоматически одобрять правки и команды без подтверждения.",
+        "Allow full disk and network access without asking for approval.",
+        "Разрешать полный доступ к диску и сети без подтверждения.",
     ),
     ("OpenAI API Key", "Ключ API OpenAI"),
     (

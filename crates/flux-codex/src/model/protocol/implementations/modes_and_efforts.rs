@@ -3,8 +3,8 @@
 
 use flux_agent::{EffortOption, ModeOption, ModeRole, ModelOption};
 
-/// Mode ID for full autopilot inside Flux (applied per-turn as `approvalPolicy: "never"`, never
-/// baked into process startup flags so toggling back immediately restores approvals).
+/// Full access in an interactive chat. Apply both sandbox and approval policy per turn so
+/// leaving this mode restores the selected restrictions without restarting the process.
 pub const BYPASS_PERMISSIONS_MODE_ID: &str = "bypass-permissions";
 
 pub fn format_effort_name(id: &str) -> String {
@@ -82,7 +82,7 @@ pub fn codex_default_modes() -> Vec<ModeOption> {
         ModeOption {
             id: BYPASS_PERMISSIONS_MODE_ID.into(),
             name: "Bypass permissions".into(),
-            description: "Approve edits and commands automatically without asking.".into(),
+            description: "Allow full disk and network access without asking for approval.".into(),
             role: ModeRole::BypassPermissions,
         },
     ]

@@ -98,7 +98,7 @@ impl CodexFactory {
                 SettingField {
                     key: "sandbox".into(),
                     label: "Sandbox mode".into(),
-                    description: Some("Controls what Codex commands can access on disk.".into()),
+                    description: Some("Bypass permissions grants full access.".into()),
                     kind: SettingKind::Select {
                         default: "workspace-write".into(),
                         options: vec![

@@ -35,8 +35,8 @@ fn	149	crates/flux-codex/src/model/translate/implementations/codex_translator.rs
 fn	109	crates/flux-codex/src/model/translate/implementations/codex_translator.rs	CodexTranslator::translate_subagent_activity
 fn	158	crates/flux-codex/src/model/translate/implementations/codex_translator.rs	tests::replays_allowed_inline_question_flux_tool_dynamic_tool_history_and_turn_fixtures
 fn	118	crates/flux-codex/src/services/process/implementations/app_server_process.rs	AppServerProcess::spawn
-file	1120	crates/flux-codex/tests/factory.rs
-fn	199	crates/flux-codex/tests/factory.rs	command_permissions_questions_plan_images_subagents_and_modes
+file	1116	crates/flux-codex/tests/factory.rs
+fn	195	crates/flux-codex/tests/factory.rs	command_permissions_questions_plan_images_subagents_and_modes
 fn	146	crates/flux-codex/tests/factory.rs	file_change_approvals_reconstruct_all_four_diffs_and_ignore_declined
 fn	103	crates/flux-codex/tests/factory.rs	hidden_session_keeps_state_in_a_private_dir_removed_on_close
 fn	138	crates/flux-codex/tests/factory.rs	live_session_streams_vision_renames_and_replays_paginated_history
