@@ -4,7 +4,8 @@
 //! 0.9.0, step 3), so it must not import another domain.
 //!
 //! By layers: what other domains get (`api`), state and decisions without a window (`model`), the design system's
-//! components and views (`ui`), the settings file on disk, system motion preferences and country checks (`services`).
+//! components and views (`ui`), the settings file on disk, system motion preferences, country checks and scenario URL
+//! recording (`services`).
 
 /// What other domains get: events, Markdown's parts, themes and icon sets to choose, a list's delegate.
 pub(crate) mod api;
@@ -31,7 +32,7 @@ mod model {
     pub(crate) mod ui_scale;
 }
 /// Views and elements: the components, motion, dialogs, inputs, lists, menus, notifications, Markdown, selection,
-/// the country check notification.
+/// the country check notification, clickable links and their tooltips.
 mod ui {
     pub(crate) mod components;
     pub(crate) mod context_menu;
@@ -39,6 +40,7 @@ mod ui {
     pub(crate) mod find_bar;
     pub(crate) mod input;
     pub(crate) mod input_dialog;
+    pub(crate) mod links;
     pub(crate) mod markdown;
     pub(crate) mod motion;
     pub(crate) mod notifications;
@@ -50,16 +52,18 @@ mod ui {
     pub(crate) mod tab_strip;
 }
 /// Reading and watching the settings file, system motion preferences and the scenario speed override,
-/// country checks, network interfaces, system country names and agent processes.
+/// country checks, network interfaces, system country names, agent processes and scenario URL recording.
 mod services {
+    #[cfg(feature = "scenario")]
+    pub(crate) mod links;
     pub(crate) mod motion;
     pub(crate) mod region_guard;
     pub(crate) mod settings_file;
 }
 
 pub(crate) use model::{
-    agent_registry, badge, contributions, display, icon_themes, icons, keymap, links,
-    notification_center, settings, theme, ui_scale,
+    agent_registry, badge, contributions, display, icon_themes, icons, keymap, notification_center,
+    settings, theme, ui_scale,
 };
 pub(crate) use services::settings_file;
 pub(crate) use ui::{
@@ -127,5 +131,17 @@ pub(crate) mod selection {
     pub(crate) use super::model::selection::{Drawn, Point, Selection, prune, text_at, word_at};
     pub(crate) use super::ui::selection::{
         Collect, actions, drag_listener, in_text_rows, init, mouse_down, point_at,
+    };
+}
+
+/// Link patterns, clickable text and tooltips at the original path.
+pub(crate) mod links {
+    pub(crate) use super::model::links::{
+        Link, Target, activate, describe, find, forget, plugin_targets, request_tooltip,
+        set_patterns, web_links,
+    };
+    pub(crate) use super::ui::links::{
+        clickable_text, clickable_text_laid, link_runs, linked_plain, open_url, store_of,
+        tooltip_view, url_tooltip,
     };
 }

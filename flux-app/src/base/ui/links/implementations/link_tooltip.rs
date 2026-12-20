@@ -2,8 +2,8 @@ use gpui::prelude::*;
 use gpui::{Context, IntoElement, Render, Window, div, px};
 
 use crate::base::markdown;
-use crate::base::model::links::{LinkTooltip, TOOLTIP_WIDTH};
 use crate::base::theme::{self, Theme};
+use crate::base::ui::links::{LinkTooltip, TOOLTIP_WIDTH};
 
 /// A link's tooltip grows from this scale, as the other tooltips (`ui::tooltip`).
 const TOOLTIP_SCALE: f32 = 0.94;

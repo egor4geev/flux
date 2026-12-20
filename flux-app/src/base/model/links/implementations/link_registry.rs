@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use flux_plugin::api::links::LinkPattern;
-use gpui::{App, Entity, EntityId, Window};
+use gpui::{App, Entity, EntityId};
 use regex::Regex;
 
 use crate::base::model::links::{Link, Pattern, Registry};
@@ -85,12 +85,6 @@ pub(crate) fn describe(plugin: &str, request: u64, markdown: Option<String>, cx:
     if let Some(answer) = answer {
         answer(markdown.filter(|text| !text.trim().is_empty()), cx);
     }
-}
-
-/// The plugin hub of a window: its links are the ones the window shows.
-pub(crate) fn store_of(window: &Window, cx: &App) -> Option<EntityId> {
-    let workspace = window.root::<Workspace>().flatten()?;
-    Some(workspace.read(cx).plugins.entity_id())
 }
 
 /// The links in `text` by the patterns of the window's hub `store` (none — every window's, the

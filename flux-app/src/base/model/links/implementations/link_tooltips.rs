@@ -3,16 +3,12 @@
 use std::time::Duration;
 
 use flux_plugin::api::events::Event;
-use gpui::prelude::*;
-use gpui::{AnyView, App, EntityId};
+use gpui::{App, EntityId};
 
-use crate::base::markdown::{self, Block};
-use crate::base::model::links::{Link, LinkTooltip, REGISTRY, target};
+use crate::base::model::links::{Link, REGISTRY, target};
 
 /// How long a hovered link waits for its plugin's tooltip.
 pub(in crate::base::model::links) const TOOLTIP_TIMEOUT: Duration = Duration::from_secs(3);
-
-pub(in crate::base::model::links) const TOOLTIP_WIDTH: f32 = 420.;
 
 /// Asks the link's plugin for a tooltip: `answer` gets its Markdown (none — nothing to show, or
 /// no answer in [`TOOLTIP_TIMEOUT`]). False when the pattern has no tooltips or its plugin is gone.
@@ -54,30 +50,4 @@ pub(crate) fn request_tooltip(
     })
     .detach();
     true
-}
-
-/// A link's tooltip view for gpui's tooltips (`InteractiveText::tooltip`): asks the plugin now.
-pub(crate) fn tooltip_view(link: &Link, store: Option<EntityId>, cx: &mut App) -> Option<AnyView> {
-    if !link.tooltip {
-        return None;
-    }
-    let view = cx.new(|_| LinkTooltip { blocks: None });
-    let weak = view.downgrade();
-    let asked = request_tooltip(link, store, cx, move |markdown, cx| {
-        weak.update(cx, |tooltip, cx| {
-            tooltip.blocks = markdown.map(|markdown| markdown::parse(&markdown));
-            cx.notify();
-        })
-        .ok();
-    });
-    asked.then(|| view.into())
-}
-
-/// A web link's tooltip: its address, as browsers show it.
-pub(crate) fn url_tooltip(url: &str, cx: &mut App) -> AnyView {
-    let blocks = vec![Block::Paragraph(vec![markdown::Span::plain(url)])];
-    cx.new(|_| LinkTooltip {
-        blocks: Some(blocks),
-    })
-    .into()
 }

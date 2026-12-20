@@ -35,21 +35,3 @@ pub(crate) fn activate(link: &Link, store: Option<EntityId>, cx: &mut App) {
         );
     }
 }
-
-/// Opens a web link of Markdown in the browser — in a scenario with `FLUX_SCENARIO_OPEN_URL`, a
-/// line in that file instead (the author's browser stays alone).
-pub(crate) fn open_url(url: &str, cx: &mut App) {
-    #[cfg(feature = "scenario")]
-    if let Some(file) = std::env::var_os("FLUX_SCENARIO_OPEN_URL") {
-        use std::io::Write as _;
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(file)
-        {
-            let _ = writeln!(file, "{url}");
-        }
-        return;
-    }
-    cx.open_url(url);
-}
