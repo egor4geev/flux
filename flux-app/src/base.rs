@@ -4,7 +4,7 @@
 //! 0.9.0, step 3), so it must not import another domain.
 //!
 //! By layers: what other domains get (`api`), state and decisions without a window (`model`), the design system's
-//! components and views (`ui`), and the settings file on disk and system motion preferences (`services`).
+//! components and views (`ui`), the settings file on disk, system motion preferences and country checks (`services`).
 
 /// What other domains get: events, Markdown's parts, themes and icon sets to choose, a list's delegate.
 pub(crate) mod api;
@@ -28,7 +28,8 @@ mod model {
     pub(crate) mod theme;
     pub(crate) mod ui_scale;
 }
-/// Views and elements: the components, motion, dialogs, inputs, lists, menus, notifications, Markdown, selection.
+/// Views and elements: the components, motion, dialogs, inputs, lists, menus, notifications, Markdown, selection,
+/// the country check notification.
 mod ui {
     pub(crate) mod components;
     pub(crate) mod context_menu;
@@ -42,18 +43,21 @@ mod ui {
     pub(crate) mod picker;
     pub(crate) mod popup;
     pub(crate) mod prompt_input;
+    pub(crate) mod region_guard;
     pub(crate) mod selection;
     pub(crate) mod tab_strip;
 }
-/// Reading and watching the settings file, system motion preferences and the scenario speed override.
+/// Reading and watching the settings file, system motion preferences and the scenario speed override,
+/// country checks, network interfaces, system country names and agent processes.
 mod services {
     pub(crate) mod motion;
+    pub(crate) mod region_guard;
     pub(crate) mod settings_file;
 }
 
 pub(crate) use model::{
     agent_registry, badge, contributions, display, icon_themes, icons, keymap, links,
-    notification_center, region_guard, settings, theme, ui_scale,
+    notification_center, settings, theme, ui_scale,
 };
 pub(crate) use services::settings_file;
 pub(crate) use ui::{
@@ -98,4 +102,19 @@ pub(crate) mod motion {
         Appear, Disclosure, Leaving, Transition, TransitionExt, UNFOLD_DROP, animate, glide_height,
         inert, leaving_from, leaving_style, press, unfold_style,
     };
+}
+
+/// Country checks at their original path.
+pub(crate) mod region_guard {
+    pub(crate) use super::api::{Gate, RegionEvent};
+    #[cfg(feature = "scenario")]
+    pub(crate) use super::model::region_guard::simulate;
+    #[cfg(test)]
+    pub(crate) use super::model::region_guard::{Check, Failure};
+    pub(crate) use super::model::region_guard::{
+        CheckCountry, Refusal, Verdict, check_again, country_label, flag, gate_for, global, init,
+        note_working_for, stop_flag_for, verdict, verdict_for, wait_for, when_allowed_for,
+    };
+    pub(crate) use super::services::region_guard::country_name;
+    pub(crate) use super::ui::region_guard::notification_for;
 }

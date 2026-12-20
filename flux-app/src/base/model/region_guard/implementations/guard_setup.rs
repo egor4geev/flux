@@ -55,7 +55,7 @@ pub fn simulate(code: &str, cx: &mut App) {
 /// The country set by a scenario's `region:` step.
 pub(in crate::base::model::region_guard) static OVERRIDE: Mutex<Option<String>> = Mutex::new(None);
 
-pub(in crate::base::model::region_guard) fn pretend(text: &str) -> Result<Location, String> {
+pub(in crate::base) fn pretend(text: &str) -> Result<Location, String> {
     let mut words = text.split_whitespace();
     let country = words
         .next()

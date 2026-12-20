@@ -4,14 +4,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use flux_agent::AgentId;
-use flux_agent::region::{self, Location, RouteKey};
+use flux_agent::region::{Location, RouteKey};
 use gpui::{AppContext as _, Context, EventEmitter};
 
 use crate::base::agent_registry;
 use crate::base::api::{Gate, RegionEvent};
 use crate::base::model::region_guard::{
     AgentGuardState, AgentRules, Check, Failure, OVERRIDE, RegionGuard, RouteOutcome, RouteState,
-    Verdict, judge_outcome, network_fingerprint, pretend, stop_agent_processes,
+    Verdict, judge_outcome, pretend,
+};
+use crate::base::services::region_guard::{
+    detect_country, network_fingerprint, stop_agent_processes,
 };
 use crate::base::settings::Settings;
 
@@ -428,12 +431,5 @@ fn locate(route: &RouteKey) -> Result<Location, String> {
     if let Some(code) = set {
         return pretend(&code);
     }
-    if let Some(path) = std::env::var_os("FLUX_REGION_FILE").filter(|path| !path.is_empty()) {
-        return pretend(&std::fs::read_to_string(&path).unwrap_or_default());
-    }
-    #[cfg(feature = "scenario")]
-    if std::env::var_os("FLUX_SCENARIO").is_some() {
-        return pretend("FI 203.0.113.7");
-    }
-    region::detect(route)
+    detect_country(route)
 }

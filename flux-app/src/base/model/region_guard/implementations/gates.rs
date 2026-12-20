@@ -6,10 +6,7 @@ use std::sync::atomic::AtomicBool;
 use gpui::{App, EntityId};
 
 use crate::base::api::Gate;
-use crate::base::model::region_guard::{CheckCountry, Refusal, default_agent_id, global};
-use crate::base::notification_center::NotificationGroup;
-use crate::base::notifications::Notification;
-use crate::i18n::{tr, trf};
+use crate::base::model::region_guard::{Refusal, default_agent_id, global};
 
 /// Whether `agent_id` may go now.
 pub fn gate_for(agent_id: &str, fresh: bool, cx: &mut App) -> Gate {
@@ -48,14 +45,6 @@ pub fn when_allowed_for(
         Gate::Refuse(refusal) => cx.defer(move |cx| then(Err(refusal), cx)),
         Gate::Wait => wait_for(agent_id, cx, then),
     }
-}
-
-/// "{agent_name} is blocked" notification with the reason and "Check Again".
-pub fn notification_for(agent_name: &str, refusal: &Refusal) -> Notification {
-    Notification::error(trf("{0} is blocked", &[&agent_name]))
-        .body(refusal.reason())
-        .action(tr("Check Again"), CheckCountry)
-        .group(NotificationGroup::Claude)
 }
 
 /// A stop flag for a one-shot `agent_id` run ([`flux_agent::AgentFactory::ask`]): set when

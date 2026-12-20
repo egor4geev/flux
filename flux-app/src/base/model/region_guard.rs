@@ -37,7 +37,6 @@ mod implementations {
     pub(super) mod gates;
     pub(super) mod global_guard;
     pub(super) mod guard_setup;
-    pub(super) mod network_fingerprint;
     pub(super) mod refusal;
     pub(super) mod region_guard;
     pub(super) mod route_state;
@@ -47,11 +46,9 @@ mod implementations {
 
 pub use enums::verdict::Verdict;
 pub use implementations::country_names::country_label;
-pub use implementations::country_names::country_name;
 pub use implementations::country_names::flag;
 pub use implementations::gates::gate_for;
 pub use implementations::gates::note_working_for;
-pub use implementations::gates::notification_for;
 pub use implementations::gates::stop_flag_for;
 pub use implementations::gates::wait_for;
 pub use implementations::gates::when_allowed_for;
@@ -70,13 +67,12 @@ pub use structs::region_guard::RegionGuard;
 
 use enums::route_outcome::RouteOutcome;
 use implementations::agent_guard_state::Waiter;
-use implementations::agent_processes::stop_agent_processes;
-use implementations::guard_setup::{OVERRIDE, pretend};
-use implementations::network_fingerprint::network_fingerprint;
+pub(in crate::base) use implementations::agent_processes::matches_agent_program;
+use implementations::guard_setup::OVERRIDE;
+pub(in crate::base) use implementations::guard_setup::pretend;
+
 use implementations::verdicts::{default_agent_id, judge_outcome};
 use structs::agent_guard_state::AgentGuardState;
 use structs::agent_rules::AgentRules;
 use structs::global_guard::GlobalGuard;
 use structs::route_state::RouteState;
-
-pub(crate) use crate::base::api::{Gate, RegionEvent};
