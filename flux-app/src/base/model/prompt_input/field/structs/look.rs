@@ -1,5 +1,5 @@
 /// How a stretch of the field's text looks: the parent's styling of what is typed
-/// ([`PromptInput::set_styling`](crate::base::ui::prompt_input::field::structs::prompt_input::PromptInput::set_styling)).
+/// (`PromptInput::set_styling`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Look {
     pub bold: bool,

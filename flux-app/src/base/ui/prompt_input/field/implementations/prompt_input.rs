@@ -12,7 +12,10 @@ use gpui::{
     div, point, px, size,
 };
 
-use crate::base::api::{Markup, PromptInputEvent};
+use crate::base::api::PromptInputEvent;
+use crate::base::model::prompt_input::field::{
+    Stretches, Styling, is_only_breaks, line_start_range, normalize, text_to_send,
+};
 use crate::base::motion;
 use crate::base::theme::{self, Theme};
 use crate::base::ui::prompt_input::field::{
@@ -20,7 +23,7 @@ use crate::base::ui::prompt_input::field::{
     MoveDown, MoveLeft, MoveLineEnd, MoveLineStart, MoveRight, MoveToEnd, MoveToStart, MoveUp,
     MoveWordLeft, MoveWordRight, Paste, PromptElement, PromptInput, Redo, SelectAll, SelectDown,
     SelectLeft, SelectLineEnd, SelectLineStart, SelectRight, SelectToEnd, SelectToStart, SelectUp,
-    SelectWordLeft, SelectWordRight, Stretches, Undo, is_only_breaks, normalize,
+    SelectWordLeft, SelectWordRight, Undo,
 };
 
 /// The message's font size and line height (the interface font).
@@ -30,9 +33,6 @@ pub const LINE_HEIGHT: f32 = 20.;
 
 /// The field grows up to this many rows, then scrolls.
 const MAX_ROWS: usize = 10;
-
-/// The parent's styling: the markup of the text.
-pub type Styling = fn(&str) -> Markup;
 
 impl EventEmitter<PromptInputEvent> for PromptInput {}
 
@@ -162,14 +162,7 @@ impl PromptInput {
         let Some(styled) = self.concealed() else {
             return text.to_string();
         };
-        let mut out = String::new();
-        let mut last = 0;
-        for (start, end, _) in styled.concealed.blank_spans(usize::MAX) {
-            out.push_str(&text.slice(last..start).to_string());
-            last = end;
-        }
-        out.push_str(&text.slice(last..).to_string());
-        out
+        text_to_send(&text, &styled)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -249,7 +242,7 @@ impl PromptInput {
     }
 
     /// Types `text` at the caret, over the selection: where the field hides marks, those the
-    /// selection crosses stay balanced ([`Concealed::delete`](crate::base::ui::prompt_input::conceal::Concealed::delete)).
+    /// selection crosses stay balanced ([`Concealed::delete`](crate::base::model::prompt_input::conceal::Concealed::delete)).
     fn type_text(&mut self, text: &str, kind: EditKind, cx: &mut Context<Self>) {
         let primary = self.document.selection().primary();
         if !primary.is_empty()
@@ -487,18 +480,7 @@ impl PromptInput {
     ) {
         let range = self.document.selection().primary();
         let text = self.document.text();
-        let from = if range.is_empty() {
-            text.line_to_char(text.char_to_line(range.head))
-        } else {
-            range.from()
-        };
-        let from = if from == range.to() && from > 0 {
-            // At the start of a line: the line break before it.
-            from - 1
-        } else {
-            from
-        };
-        let to = range.to();
+        let (from, to) = line_start_range(text, range);
         if let Some(styled) = self.concealed() {
             let (changes, caret) = styled.concealed.delete(from, to, "", from);
             let tx = Transaction::change(self.document.text(), changes)

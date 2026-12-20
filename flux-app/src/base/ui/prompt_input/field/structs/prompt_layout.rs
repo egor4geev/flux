@@ -1,6 +1,6 @@
 use gpui::{Bounds, Pixels, Point};
 
-use crate::base::ui::prompt_input::field::Geometry;
+use crate::base::model::prompt_input::field::Geometry;
 
 pub(in crate::base::ui::prompt_input::field) struct PromptLayout {
     pub(in crate::base::ui::prompt_input::field) geometry: Geometry,

@@ -9,7 +9,7 @@
 /// What other domains get: events, Markdown's parts, themes and icon sets to choose, a list's delegate.
 pub(crate) mod api;
 /// State and decisions: settings, theme, icons, keys, contributions, registries, notifications, the country check,
-/// Markdown parsing, highlighting and search.
+/// Markdown parsing, highlighting and search, the prompt field’s text and geometry.
 mod model {
     pub(crate) mod agent_registry;
     pub(crate) mod badge;
@@ -21,6 +21,7 @@ mod model {
     pub(crate) mod links;
     pub(crate) mod markdown;
     pub(crate) mod notification_center;
+    pub(crate) mod prompt_input;
     pub(crate) mod region_guard;
     pub(crate) mod settings;
     pub(crate) mod theme;
@@ -55,7 +56,7 @@ pub(crate) use model::{
 pub(crate) use services::settings_file;
 pub(crate) use ui::{
     components, context_menu, dialog, find_bar, input, input_dialog, motion, notifications, picker,
-    popup, prompt_input, selection, tab_strip,
+    popup, selection, tab_strip,
 };
 
 /// Markdown at its original path, from parsing to drawing.
@@ -70,5 +71,16 @@ pub(crate) mod markdown {
     pub(crate) use super::ui::markdown::{
         Marks, chat_code_block, column_fits, render, render_selectable, render_with_selection,
         styled_parts, table_frame,
+    };
+}
+
+/// The prompt field and its styling at the original path.
+pub(crate) mod prompt_input {
+    pub(crate) use super::api::{Markup, PromptInputEvent};
+    pub(crate) use super::model::prompt_input::conceal::Span;
+    pub(crate) use super::model::prompt_input::field::{Look, Styling};
+    pub(crate) use super::ui::prompt_input::{
+        Copy, Cut, MenuAccept, MenuDismiss, MenuNext, MenuPrevious, Paste, PromptInput, SelectAll,
+        init,
     };
 }

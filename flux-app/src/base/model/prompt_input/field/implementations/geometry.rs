@@ -1,12 +1,12 @@
 use gpui::{Bounds, Pixels, Point, point, px};
 
-use crate::base::ui::prompt_input::field::{Geometry, Row};
+use crate::base::model::prompt_input::field::{Geometry, Row};
 
 /// A selected line break shows as this much selection past the end of its line.
 const NEWLINE_WIDTH: f32 = 5.;
 
 impl Geometry {
-    pub(in crate::base::ui::prompt_input::field) fn height(&self) -> Pixels {
+    pub(in crate::base) fn height(&self) -> Pixels {
         self.line_height * self.rows.len().max(1) as f32
     }
 
@@ -20,7 +20,7 @@ impl Geometry {
     }
 
     /// The caret's top-left corner for `pos`, in the content.
-    pub(in crate::base::ui::prompt_input::field) fn caret(&self, pos: usize) -> Point<Pixels> {
+    pub(in crate::base) fn caret(&self, pos: usize) -> Point<Pixels> {
         let index = self.row_of(pos);
         let Some(row) = self.rows.get(index) else {
             return point(px(0.), px(0.));
@@ -57,7 +57,7 @@ impl Geometry {
     }
 
     /// The position for a point in the content (a click, the IME).
-    pub(in crate::base::ui::prompt_input::field) fn index_at(&self, point: Point<Pixels>) -> usize {
+    pub(in crate::base) fn index_at(&self, point: Point<Pixels>) -> usize {
         if self.rows.is_empty() {
             return 0;
         }
@@ -71,12 +71,7 @@ impl Geometry {
 
     /// `rows` rows up (negative) or down from `pos`, at `goal_x`; past the first row — the start of
     /// the text, past the last — its end.
-    pub(in crate::base::ui::prompt_input::field) fn vertical(
-        &self,
-        pos: usize,
-        goal_x: Pixels,
-        rows: isize,
-    ) -> usize {
+    pub(in crate::base) fn vertical(&self, pos: usize, goal_x: Pixels, rows: isize) -> usize {
         let Some(last) = self.rows.last() else {
             return pos;
         };
@@ -92,11 +87,7 @@ impl Geometry {
 
     /// The rectangles of the selection `from..to`, in the content: a part of every row it covers,
     /// a little past the end of a line whose break it takes.
-    pub(in crate::base::ui::prompt_input::field) fn selection_rects(
-        &self,
-        from: usize,
-        to: usize,
-    ) -> Vec<Bounds<Pixels>> {
+    pub(in crate::base) fn selection_rects(&self, from: usize, to: usize) -> Vec<Bounds<Pixels>> {
         let mut rects = Vec::new();
         if from >= to {
             return rects;

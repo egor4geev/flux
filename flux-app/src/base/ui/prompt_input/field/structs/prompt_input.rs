@@ -4,7 +4,8 @@ use std::time::Instant;
 use flux_core::Document;
 use gpui::{FocusHandle, Pixels, SharedString};
 
-use crate::base::ui::prompt_input::field::{PromptLayout, Stretches, Styling};
+use crate::base::model::prompt_input::field::{Stretches, Styling};
+use crate::base::ui::prompt_input::field::PromptLayout;
 
 pub struct PromptInput {
     pub(in crate::base::ui::prompt_input::field) document: Document,

@@ -8,43 +8,34 @@
 //! the parent shows a list for the text at the caret ([`PromptInput::set_menu_open`]: mentions,
 //! commands), ↑ ↓ ↵ ⇥ Esc become the `Menu*` actions, which bubble up to the parent.
 //!
-//! The geometry of the drawn rows ([`Geometry`]) is plain data built from gpui's shaped lines each
+//! The geometry of the drawn rows ([`Geometry`](crate::base::model::prompt_input::field::Geometry)) is plain data built from gpui's shaped lines each
 //! frame: the caret, the mouse, the selection and ↑/↓ use it, and the tests check it without gpui.
 //!
 //! The parent may style the text as it is typed ([`PromptInput::set_styling`]: a plugin
 //! conversation's Markdown — bold, italic, code, links): the stretches are computed again only
 //! when the text changed, and the rows are shaped with them, so the caret, the selection, the
 //! mouse and the wrapping follow the styled text. The styling's marks (`**`, `[`, `](address)`)
-//! are hidden, as the messengers' fields show formatting ([`conceal`](crate::base::ui::prompt_input::conceal)): the document stays the
+//! are hidden, as the messengers' fields show formatting ([`conceal`](crate::base::model::prompt_input::conceal)): the document stays the
 //! Markdown, the rows are shaped from the shown characters (a hidden mark takes no room), the
 //! motions, ⌫ ⌦, the mouse, copy and paste work on what is shown, and the caret never stops
 //! between marks. Claude's field has none.
 
 /// The structs, one per file.
 mod structs {
-    pub(super) mod drawn_line;
-    pub(super) mod geometry;
-    pub(super) mod look;
     pub(super) mod prompt_element;
     pub(super) mod prompt_input;
     pub(super) mod prompt_layout;
     pub(super) mod prompt_prepaint;
-    pub(super) mod row;
     pub(super) mod shaped_line;
-    pub(super) mod stretches;
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
-    pub(super) mod geometry;
     pub(super) mod prompt_element;
     pub(super) mod prompt_input;
     pub(super) mod prompt_keys;
-    pub(super) mod stretches;
-    pub(super) mod text_cleanup;
 }
 
 pub use implementations::prompt_input::LINE_HEIGHT;
-pub use implementations::prompt_input::Styling;
 pub use implementations::prompt_input::TEXT_SIZE;
 pub use implementations::prompt_keys::Backspace;
 pub use implementations::prompt_keys::Copy;
@@ -82,17 +73,10 @@ pub use implementations::prompt_keys::SelectWordLeft;
 pub use implementations::prompt_keys::SelectWordRight;
 pub use implementations::prompt_keys::Undo;
 pub use implementations::prompt_keys::init;
-pub use implementations::text_cleanup::normalize;
-pub use structs::look::Look;
 pub use structs::prompt_input::PromptInput;
 
 use implementations::prompt_keys::CONTEXT;
-use implementations::text_cleanup::is_only_breaks;
-use structs::drawn_line::DrawnLine;
-use structs::geometry::Geometry;
 use structs::prompt_element::PromptElement;
 use structs::prompt_layout::PromptLayout;
 use structs::prompt_prepaint::PromptPrepaint;
-use structs::row::Row;
 use structs::shaped_line::ShapedLine;
-use structs::stretches::Stretches;

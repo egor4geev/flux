@@ -1,13 +1,8 @@
 //! The prompt's text field: the field itself, which wraps and grows with its text ([`field`]), and
-//! the marks of its styling it hides ([`conceal`]).
+//! the marks of its styling it hides ([`conceal`](crate::base::model::prompt_input::conceal)).
 
-mod conceal;
 mod field;
 
-pub use conceal::Span;
 pub use field::{
-    Copy, Cut, Look, MenuAccept, MenuDismiss, MenuNext, MenuPrevious, Paste, PromptInput,
-    SelectAll, Styling, init,
+    Copy, Cut, MenuAccept, MenuDismiss, MenuNext, MenuPrevious, Paste, PromptInput, SelectAll, init,
 };
-
-pub(crate) use crate::base::api::{Markup, PromptInputEvent};

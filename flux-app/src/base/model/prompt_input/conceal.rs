@@ -17,5 +17,5 @@ mod implementations {
     pub(super) mod concealed;
 }
 
-pub(in crate::base::ui::prompt_input) use structs::concealed::Concealed;
+pub(in crate::base) use structs::concealed::Concealed;
 pub use structs::span::Span;

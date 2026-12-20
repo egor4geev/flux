@@ -3,10 +3,10 @@ use std::ops::Range;
 use flux_core::Rope;
 use flux_core::transaction::Change;
 
-use crate::base::ui::prompt_input::conceal::{Concealed, Span};
+use crate::base::model::prompt_input::conceal::{Concealed, Span};
 
 impl Concealed {
-    pub(in crate::base::ui::prompt_input) fn new(text: &Rope, mut spans: Vec<Span>) -> Self {
+    pub(in crate::base::model::prompt_input) fn new(text: &Rope, mut spans: Vec<Span>) -> Self {
         let len = text.len_chars();
         spans.retain(|span| {
             span.open.start <= span.open.end
@@ -46,18 +46,18 @@ impl Concealed {
     }
 
     /// Something is hidden: without it the places are the positions.
-    pub(in crate::base::ui::prompt_input) fn hides(&self) -> bool {
+    pub(in crate::base) fn hides(&self) -> bool {
         !self.runs.is_empty()
     }
 
     /// The character at `pos` is a hidden mark.
-    pub(in crate::base::ui::prompt_input) fn is_hidden(&self, pos: usize) -> bool {
+    pub(in crate::base::model::prompt_input) fn is_hidden(&self, pos: usize) -> bool {
         let next = self.runs.partition_point(|run| run.end <= pos);
         self.runs.get(next).is_some_and(|run| run.start <= pos)
     }
 
     /// The place of position `pos`.
-    pub(in crate::base::ui::prompt_input) fn place(&self, pos: usize) -> usize {
+    pub(in crate::base) fn place(&self, pos: usize) -> usize {
         let next = self.runs.partition_point(|run| run.start < pos);
         match next.checked_sub(1) {
             Some(last) => self.at[last] + pos - pos.min(self.runs[last].end),
@@ -67,7 +67,7 @@ impl Concealed {
 
     /// The first and the last positions of `place`: after the shown character before it and
     /// before the one at it — the hidden marks between them are one place.
-    pub(in crate::base::ui::prompt_input) fn positions(&self, place: usize) -> (usize, usize) {
+    pub(in crate::base::model::prompt_input) fn positions(&self, place: usize) -> (usize, usize) {
         let next = self.at.partition_point(|&at| at < place);
         let hidden = next
             .checked_sub(1)
@@ -82,7 +82,7 @@ impl Concealed {
     /// Where the caret rests at `place`: after the closing marks there and before the opening
     /// ones — outside the spans, so what is typed there is plain — or between the marks of a span
     /// with nothing shown in it, so what is typed goes in it.
-    pub(in crate::base::ui::prompt_input) fn rest(&self, place: usize) -> usize {
+    pub(in crate::base) fn rest(&self, place: usize) -> usize {
         let (first, last) = self.positions(place);
         if first == last {
             return first;
@@ -116,13 +116,13 @@ impl Concealed {
     }
 
     /// Where the caret rests at the place of `pos`.
-    pub(in crate::base::ui::prompt_input) fn snap(&self, pos: usize) -> usize {
+    pub(in crate::base) fn snap(&self, pos: usize) -> usize {
         self.rest(self.place(pos))
     }
 
     /// `motion` made on the shown text: the selection's head goes to the place it gives and rests
     /// there; its anchor keeps its position while its place stays.
-    pub(in crate::base::ui::prompt_input) fn moved(
+    pub(in crate::base) fn moved(
         &self,
         range: flux_core::Range,
         motion: impl Fn(&Rope, flux_core::Range) -> flux_core::Range,
@@ -144,7 +144,7 @@ impl Concealed {
     }
 
     /// The position of the shown character `index`.
-    pub(in crate::base::ui::prompt_input) fn position_of(&self, index: usize) -> usize {
+    pub(in crate::base) fn position_of(&self, index: usize) -> usize {
         self.positions(index).1
     }
 
@@ -155,7 +155,7 @@ impl Concealed {
 
     /// Spans with nothing shown in them whose marks don't hold `caret`: what ⌘B with nothing
     /// selected put at the caret, left without typing. Their marks, as changes that delete them.
-    pub(in crate::base::ui::prompt_input) fn blank_spans(&self, caret: usize) -> Vec<Change> {
+    pub(in crate::base) fn blank_spans(&self, caret: usize) -> Vec<Change> {
         let mut cuts: Vec<Range<usize>> = Vec::new();
         for span in &self.spans {
             if !self.is_blank(span) || (span.open.end..=span.close.start).contains(&caret) {
@@ -173,7 +173,7 @@ impl Concealed {
     /// hidden marks there stay unless their span is left with nothing shown — then both its marks
     /// go — so no mark loses its pair. With them, where `caret` is after them (after the inserted
     /// text when there is one).
-    pub(in crate::base::ui::prompt_input) fn delete(
+    pub(in crate::base) fn delete(
         &self,
         from: usize,
         to: usize,
@@ -237,7 +237,7 @@ impl Concealed {
     }
 
     /// The shown text of `from..to`: what a copy puts on the clipboard as plain text.
-    pub(in crate::base::ui::prompt_input) fn shown_text(&self, from: usize, to: usize) -> String {
+    pub(in crate::base) fn shown_text(&self, from: usize, to: usize) -> String {
         self.shown
             .slice(self.place(from)..self.place(to))
             .to_string()
@@ -245,12 +245,7 @@ impl Concealed {
 
     /// The Markdown of `from..to` that keeps its formatting on its own: the marks of the spans it
     /// starts or ends inside put around it.
-    pub(in crate::base::ui::prompt_input) fn markdown(
-        &self,
-        text: &Rope,
-        from: usize,
-        to: usize,
-    ) -> String {
+    pub(in crate::base) fn markdown(&self, text: &Rope, from: usize, to: usize) -> String {
         let crossing: Vec<&Span> = self
             .spans
             .iter()

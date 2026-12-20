@@ -1,6 +1,7 @@
 use gpui::{PaintQuad, Pixels, Point, WrappedLine};
 
-use crate::base::ui::prompt_input::field::{Geometry, ShapedLine};
+use crate::base::model::prompt_input::field::Geometry;
+use crate::base::ui::prompt_input::field::ShapedLine;
 
 pub(in crate::base::ui::prompt_input::field) struct PromptPrepaint {
     pub(in crate::base::ui::prompt_input::field) lines: Vec<ShapedLine>,

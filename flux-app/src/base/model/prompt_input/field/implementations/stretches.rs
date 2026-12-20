@@ -1,12 +1,12 @@
 use flux_core::Rope;
 
 use crate::base::api::Markup;
-use crate::base::ui::prompt_input::conceal::Concealed;
-use crate::base::ui::prompt_input::field::{DrawnLine, Stretches};
+use crate::base::model::prompt_input::conceal::Concealed;
+use crate::base::model::prompt_input::field::{DrawnLine, Stretches};
 
 impl Stretches {
     /// The lines of `text` with `markup`: its marks left out, its looks cut at the line breaks.
-    pub(in crate::base::ui::prompt_input::field) fn new(text: &Rope, markup: Markup) -> Self {
+    pub(in crate::base) fn new(text: &Rope, markup: Markup) -> Self {
         let concealed = Concealed::new(text, markup.spans);
         let looks = markup.looks;
         let mut lines = Vec::with_capacity(text.len_lines());
@@ -76,8 +76,8 @@ fn display_len(line: &flux_core::RopeSlice) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::base::ui::prompt_input::conceal::Span;
-    use crate::base::ui::prompt_input::field::Look;
+    use crate::base::model::prompt_input::conceal::Span;
+    use crate::base::model::prompt_input::field::Look;
 
     #[test]
     fn styled_lines_leave_the_marks_out() {
