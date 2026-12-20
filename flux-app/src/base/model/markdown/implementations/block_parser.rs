@@ -1,8 +1,8 @@
-use crate::base::ui::markdown::{Block, BlockParser, Open, join_lines, parse_inline};
+use crate::base::model::markdown::{Block, BlockParser, Open, join_lines, parse_inline};
 
 impl BlockParser<'_> {
     /// Ends the block being collected.
-    pub(in crate::base::ui::markdown) fn close(&mut self) {
+    pub(in crate::base::model::markdown) fn close(&mut self) {
         match std::mem::take(&mut self.open) {
             Open::None => {}
             Open::Paragraph(lines) => self

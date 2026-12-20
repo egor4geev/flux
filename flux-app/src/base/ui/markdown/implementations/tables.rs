@@ -5,9 +5,10 @@ use gpui::{AnyElement, Div, ElementId, FontWeight, Hsla, div, px};
 
 use crate::base::api::{Align, Table};
 use crate::base::components::RADIUS_SM;
+use crate::base::model::markdown::Span;
 use crate::base::selection::{Collect, Joint};
 use crate::base::theme::UiColors;
-use crate::base::ui::markdown::{ColumnFit, Marks, Span, TextIds, clickable, styled_parts};
+use crate::base::ui::markdown::{ColumnFit, Marks, TextIds, clickable, styled_parts};
 
 /// A word longer than this (a link, a path) breaks rather than widening its column.
 pub(in crate::base::ui::markdown) const TABLE_WORD_CAP: usize = 24;
@@ -138,7 +139,7 @@ pub(in crate::base::ui::markdown) fn render_table(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::base::ui::markdown::{Block, parse};
+    use crate::base::model::markdown::{Block, parse};
 
     #[test]
     fn table_columns_fit_their_words_and_cells() {

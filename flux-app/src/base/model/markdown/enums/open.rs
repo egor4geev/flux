@@ -1,5 +1,5 @@
 #[derive(Default)]
-pub(in crate::base::ui::markdown) enum Open<'a> {
+pub(in crate::base::model::markdown) enum Open<'a> {
     #[default]
     None,
     Paragraph(Vec<&'a str>),

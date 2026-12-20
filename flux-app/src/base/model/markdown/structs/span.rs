@@ -1,4 +1,4 @@
-use crate::base::ui::markdown::SpanStyle;
+use crate::base::model::markdown::SpanStyle;
 
 /// A piece of text with one style; a paragraph is a sequence of them.
 #[derive(Debug, Clone, PartialEq)]

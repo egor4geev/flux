@@ -8,7 +8,8 @@
 
 /// What other domains get: events, Markdown's parts, themes and icon sets to choose, a list's delegate.
 pub(crate) mod api;
-/// State and decisions: settings, theme, icons, keys, contributions, registries, notifications, the country check.
+/// State and decisions: settings, theme, icons, keys, contributions, registries, notifications, the country check,
+/// Markdown parsing, highlighting and search.
 mod model {
     pub(crate) mod agent_registry;
     pub(crate) mod badge;
@@ -18,6 +19,7 @@ mod model {
     pub(crate) mod icons;
     pub(crate) mod keymap;
     pub(crate) mod links;
+    pub(crate) mod markdown;
     pub(crate) mod notification_center;
     pub(crate) mod region_guard;
     pub(crate) mod settings;
@@ -52,6 +54,21 @@ pub(crate) use model::{
 };
 pub(crate) use services::settings_file;
 pub(crate) use ui::{
-    components, context_menu, dialog, find_bar, input, input_dialog, markdown, motion,
-    notifications, picker, popup, prompt_input, selection, tab_strip,
+    components, context_menu, dialog, find_bar, input, input_dialog, motion, notifications, picker,
+    popup, prompt_input, selection, tab_strip,
 };
+
+/// Markdown at its original path, from parsing to drawing.
+pub(crate) mod markdown {
+    pub(crate) use super::api::{Align, CodeBlock, Table};
+    pub(crate) use super::model::markdown::{
+        Block, Span, Tag, block_texts, entity, fence_start, heading_level, highlight,
+        highlight_code, indent_width, is_fence_end, is_rule, is_web_link, join_lines, link,
+        link_target, list_marker, markup, occurrences, parse, parse_inline, parse_inline_document,
+        plain, scopes, strip_indent, table_cells, table_separator, tag_at, tidy,
+    };
+    pub(crate) use super::ui::markdown::{
+        Marks, chat_code_block, column_fits, render, render_selectable, render_with_selection,
+        styled_parts, table_frame,
+    };
+}

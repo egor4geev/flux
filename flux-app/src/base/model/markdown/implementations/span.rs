@@ -1,4 +1,4 @@
-use crate::base::ui::markdown::{Span, SpanStyle};
+use crate::base::model::markdown::{Span, SpanStyle};
 
 impl Span {
     /// Text without markup.

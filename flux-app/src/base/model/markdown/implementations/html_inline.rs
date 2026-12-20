@@ -1,9 +1,9 @@
-use crate::base::ui::markdown::{HtmlInline, Span, SpanStyle, decode_entities, inline};
+use crate::base::model::markdown::{HtmlInline, Span, SpanStyle, decode_entities, inline};
 
 impl HtmlInline {
     /// Applies the element: spans for its content up to the closing tag (`<kbd>…</kbd>`), the
     /// `alt` of an image, nothing for a lone tag. Returns where the text goes on.
-    pub(in crate::base::ui::markdown) fn apply(
+    pub(in crate::base::model::markdown) fn apply(
         self,
         chars: &[char],
         style: SpanStyle,

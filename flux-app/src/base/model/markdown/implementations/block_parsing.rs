@@ -3,7 +3,7 @@
 use flux_lsp::lsp_types::{MarkupContent, MarkupKind};
 
 use crate::base::api::{Align, CodeBlock, Table};
-use crate::base::ui::markdown::{Block, BlockParser, Open, Span, SpanStyle, parse_inline};
+use crate::base::model::markdown::{Block, BlockParser, Open, Span, SpanStyle, parse_inline};
 
 /// Parses Markdown into blocks.
 pub fn parse(markdown: &str) -> Vec<Block> {
@@ -302,7 +302,7 @@ pub(crate) fn list_marker(line: &str) -> Option<(String, &str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::base::ui::markdown::{fence_language, parse_inline_document};
+    use crate::base::model::markdown::{fence_language, parse_inline_document};
 
     fn text(spans: &[Span]) -> String {
         spans.iter().map(|span| span.text.as_str()).collect()

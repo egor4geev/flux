@@ -9,11 +9,10 @@ use crate::base::api::CodeBlock;
 use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::icons;
 use crate::base::links::Target;
+use crate::base::model::markdown::{Block, Span, is_web_link};
 use crate::base::selection::{Collect, Joint};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::base::ui::markdown::{
-    Block, Marks, Span, TextIds, chat_code_block, code_block, render_table,
-};
+use crate::base::ui::markdown::{Marks, TextIds, chat_code_block, code_block, render_table};
 
 // --- Drawing ---
 
@@ -26,7 +25,7 @@ pub fn render(blocks: &[Block], color: Hsla, theme: &Theme) -> AnyElement {
 /// As [`render`], in the look of Claude's chat: a code block is a card with its language and a copy
 /// button in a header, inline code is a lighter pill. `id` keeps the buttons' ids apart from those
 /// of other blocks in the window. `marks` — the matches of a search to mark (the chat's ⌘F, part
-/// 10.2), in the texts [`block_texts`] lists, in that order. The texts are selectable with the
+/// 10.2), in the texts [`block_texts`](crate::base::model::markdown::block_texts) lists, in that order. The texts are selectable with the
 /// mouse: `select` numbers them in drawing order, marks the selection and records where they were
 /// laid out ([`crate::base::selection`]).
 pub fn render_selectable(
@@ -49,63 +48,6 @@ pub fn render_with_selection(
     select: &Collect,
 ) -> AnyElement {
     render_blocks(blocks, color, theme, None, None, Some(select))
-}
-
-/// The texts the blocks draw, in the order they are drawn (tables row by row, code blocks as their
-/// lines): what a search counts its matches in, so [`Marks`] mark the same ones.
-pub fn block_texts(blocks: &[Block]) -> Vec<String> {
-    let spans_text = |spans: &[Span]| {
-        spans
-            .iter()
-            .map(|span| span.text.as_str())
-            .collect::<String>()
-    };
-    let mut texts = Vec::new();
-    for block in blocks {
-        match block {
-            Block::Paragraph(spans) | Block::Heading(spans) | Block::Quote(spans) => {
-                texts.push(spans_text(spans))
-            }
-            Block::Item { spans, .. } => texts.push(spans_text(spans)),
-            Block::Code(code) => texts.push(code.text.clone()),
-            Block::Table(table) => {
-                for row in std::iter::once(&table.header).chain(&table.rows) {
-                    texts.extend(row.iter().map(|cell| spans_text(cell)));
-                }
-            }
-            Block::Rule => {}
-        }
-    }
-    texts
-}
-
-/// Where `needle` (lowercase chars) occurs in `text`, case-insensitively, without overlaps: byte
-/// ranges of `text`.
-pub fn occurrences(text: &str, needle: &[char]) -> Vec<Range<usize>> {
-    let mut found = Vec::new();
-    if needle.is_empty() {
-        return found;
-    }
-    let chars: Vec<(usize, char)> = text.char_indices().collect();
-    let same = |a: char, b: char| a == b || a.to_lowercase().eq(b.to_lowercase());
-    let mut index = 0;
-    while index + needle.len() <= chars.len() {
-        if needle
-            .iter()
-            .enumerate()
-            .all(|(offset, &n)| same(chars[index + offset].1, n))
-        {
-            let start = chars[index].0;
-            let end = chars
-                .get(index + needle.len())
-                .map_or(text.len(), |(byte, _)| *byte);
-            found.push(start..end);
-            index += needle.len();
-        } else {
-            index += 1;
-        }
-    }
-    found
 }
 
 fn render_blocks(
@@ -263,12 +205,6 @@ pub(in crate::base::ui::markdown) fn clickable(
     let (element, layout) =
         crate::base::links::clickable_text_laid(id, text.into(), runs, targets, ui.accent_text);
     select.wrap(index, &layout, element)
-}
-
-/// A target the browser opens.
-pub(crate) fn is_web_link(target: &str) -> bool {
-    let lower = target.to_ascii_lowercase();
-    lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:")
 }
 
 /// Spans as the text and the runs of styled text; in the chat (`chat`), inline code is a lighter,

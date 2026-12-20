@@ -1,4 +1,4 @@
-use crate::base::ui::markdown::Tag;
+use crate::base::model::markdown::Tag;
 
 impl Tag {
     /// An attribute's value (`src`, `alt`, `width`).

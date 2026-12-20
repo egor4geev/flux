@@ -2,7 +2,8 @@ use std::ops::Range;
 
 use gpui::TextRun;
 
-use crate::base::ui::markdown::{Marks, occurrences};
+use crate::base::model::markdown::occurrences;
+use crate::base::ui::markdown::Marks;
 
 impl Marks {
     /// `runs` (covering `text`) with the matches in `text` on their backgrounds.

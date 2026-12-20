@@ -1,5 +1,5 @@
 use crate::base::api::{CodeBlock, Table};
-use crate::base::ui::markdown::Span;
+use crate::base::model::markdown::Span;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Block {

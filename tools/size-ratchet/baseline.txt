@@ -171,6 +171,7 @@ fn	176	flux-app/src/app/services/scenario/implementations/hub_steps.rs	hub_step
 fn	192	flux-app/src/app/services/scenario/implementations/steps.rs	run_step
 fn	103	flux-app/src/app/ui/update_notes/implementations/release_notes.rs	ReleaseNotes::render_footer
 fn	122	flux-app/src/app/ui/update_settings/implementations/updates_settings_page.rs	<UpdatesSettingsPage as Render>::render
+fn	165	flux-app/src/base/model/markdown/implementations/inline_parsing.rs	inline
 fn	104	flux-app/src/base/model/settings/implementations/interface_settings.rs	tests::settings_round_trip_through_the_file
 fn	120	flux-app/src/base/model/settings/implementations/settings_parsing.rs	parse_value
 fn	155	flux-app/src/base/ui/context_menu/implementations/context_menu.rs	<ContextMenu as Render>::render
@@ -179,7 +180,6 @@ fn	234	flux-app/src/base/ui/find_bar/implementations/find_bar.rs	<FindBar as Ren
 fn	110	flux-app/src/base/ui/input/implementations/input_element.rs	<InputElement as Element>::prepaint
 fn	133	flux-app/src/base/ui/input/implementations/text_input.rs	<TextInput as Render>::render
 fn	104	flux-app/src/base/ui/input_dialog/implementations/input_dialog.rs	<InputDialog as Render>::render
-fn	165	flux-app/src/base/ui/markdown/implementations/inline_parsing.rs	inline
 fn	136	flux-app/src/base/ui/notifications/implementations/notifications.rs	Notifications::render_card
 fn	114	flux-app/src/base/ui/picker/implementations/picker.rs	<Picker<D> as Render>::render
 fn	108	flux-app/src/base/ui/prompt_input/field/implementations/prompt_element.rs	<PromptElement as Element>::prepaint

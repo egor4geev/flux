@@ -1,6 +1,6 @@
 //! Inline HTML: tags, entities.
 
-use crate::base::ui::markdown::{HtmlInline, Tag};
+use crate::base::model::markdown::{HtmlInline, Tag};
 
 /// Parses an HTML tag at `start` (a `<`); `None` — not a tag (`a < b`, `Vec<T>` stays text only
 /// when its name isn't HTML: see [`html_inline`]).
@@ -90,7 +90,7 @@ pub(crate) fn tag_at(chars: &[char], start: usize) -> Option<Tag> {
 }
 
 /// `&amp;` and the like in an attribute's value.
-pub(in crate::base::ui::markdown) fn decode_entities(value: &str) -> String {
+pub(in crate::base::model::markdown) fn decode_entities(value: &str) -> String {
     if !value.contains('&') {
         return value.to_string();
     }
@@ -124,7 +124,7 @@ const VOID_TAGS: &[&str] = &["img", "source", "wbr"];
 
 /// An inline HTML element at `start` the preview understands ([`INLINE_TAGS`]): written in lower
 /// case and, unless it has no content, closed — so `Option<S>` and `a <b> c` stay text.
-pub(in crate::base::ui::markdown) fn html_inline(
+pub(in crate::base::model::markdown) fn html_inline(
     chars: &[char],
     start: usize,
 ) -> Option<HtmlInline> {

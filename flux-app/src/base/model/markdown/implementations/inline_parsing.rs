@@ -1,6 +1,6 @@
 //! Inline text: emphasis, code spans, links, autolinks, breaks, strike-through.
 
-use crate::base::ui::markdown::{Span, SpanStyle, entity, html_inline};
+use crate::base::model::markdown::{Span, SpanStyle, entity, html_inline};
 
 // --- Inline markup ---
 
@@ -371,4 +371,22 @@ fn strike_end(chars: &[char], from: usize) -> Option<usize> {
         }
     }
     None
+}
+
+/// A target the browser opens.
+pub(crate) fn is_web_link(target: &str) -> bool {
+    let lower = target.to_ascii_lowercase();
+    lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn browser_targets_ignore_scheme_case() {
+        assert!(is_web_link("HTTPS://example.org"));
+        assert!(is_web_link("mailto:a@example.org"));
+        assert!(!is_web_link("docs/readme.md"));
+    }
 }
