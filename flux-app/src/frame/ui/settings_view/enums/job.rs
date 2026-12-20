@@ -1,6 +1,6 @@
 use flux_lsp::install;
 
-use crate::frame::ui::settings_view::Operation;
+use crate::frame::model::settings_view::Operation;
 
 #[derive(Debug, Clone)]
 pub(in crate::frame::ui::settings_view) enum Job {

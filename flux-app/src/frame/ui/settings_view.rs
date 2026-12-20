@@ -29,8 +29,6 @@
 /// The enums, one per file.
 mod enums {
     pub(super) mod job;
-    pub(super) mod operation;
-    pub(super) mod section;
 }
 /// The structs, one per file.
 mod structs {
@@ -49,13 +47,11 @@ mod implementations {
 }
 
 use enums::job::Job;
-use enums::operation::Operation;
-pub(crate) use enums::section::Section;
 use implementations::components::{logo_tile, plain, section_header};
 pub(crate) use implementations::key_bindings::{About, Dismiss, Toggle, init};
 use implementations::overlay::open_in_active_window;
 pub(crate) use implementations::overlay::{is_open, open, open_plugin, toggle};
-use implementations::servers::{dirs_label, server_rows};
+use implementations::servers::server_rows;
 use structs::handles::Handles;
 use structs::server_row::ServerRow;
 pub(crate) use structs::settings_view::SettingsView;

@@ -1,6 +1,9 @@
 use gpui::{App, Context, SharedString, Window};
 
-use crate::frame::ui::settings_view::{Handles, Section, SettingsView};
+use crate::frame::model::settings_view::Section;
+#[cfg(feature = "scenario")]
+use crate::frame::services::settings_view::scenario_section;
+use crate::frame::ui::settings_view::{Handles, SettingsView};
 use crate::workspace::Workspace;
 
 /// Opens Settings, or closes them if open (the gear, ⌘,).
@@ -54,30 +57,6 @@ fn show(
     workspace.toggle_dialog(window, cx, move |window, cx| {
         SettingsView::new(handles, section, plugin, window, cx)
     });
-}
-
-/// With the `scenario` feature, `FLUX_SCENARIO_SETTINGS=plugins` (or `plugin:<id>`, `system`…)
-/// opens Settings on that section: a scenario can't click the sidebar.
-#[cfg(feature = "scenario")]
-fn scenario_section() -> Option<Section> {
-    let section = std::env::var("FLUX_SCENARIO_SETTINGS").ok()?;
-    Some(match section.as_str() {
-        "theme" => Section::Theme,
-        "interface" => Section::Interface,
-        "file-icons" => Section::FileIcons,
-        "language" => Section::Language,
-        "system" => Section::System,
-        "updates" => Section::Updates,
-        "editor" => Section::Editor,
-        "language-servers" => Section::LanguageServers,
-        "plugins" => Section::Plugins,
-        "notifications" => Section::Notifications,
-        "version-control" => Section::VersionControl,
-        "claude" | "agents" => Section::Claude,
-        "about" => Section::About,
-        "memory" => Section::Memory,
-        other => Section::Plugin(other.strip_prefix("plugin:")?.to_string().into()),
-    })
 }
 
 /// «About Flux» (or Help → Memory Report) with Settings closed (or without focus in them): the

@@ -2,7 +2,7 @@ use gpui::SharedString;
 
 use crate::base::icons::IconName;
 use crate::frame::appearance_settings::Page;
-use crate::frame::ui::settings_view::Section;
+use crate::frame::model::settings_view::Section;
 use crate::i18n::tr;
 
 impl Section {

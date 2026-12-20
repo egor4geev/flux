@@ -1,7 +1,8 @@
 use gpui::{App, KeyBinding, actions};
 
 use crate::app::memory_settings::ShowMemoryReport;
-use crate::frame::ui::settings_view::{Section, open_in_active_window};
+use crate::frame::model::settings_view::Section;
+use crate::frame::ui::settings_view::open_in_active_window;
 
 actions!(settings, [Toggle, Dismiss, About]);
 

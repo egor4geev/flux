@@ -275,7 +275,7 @@ fn	124	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page
 fn	196	flux-app/src/frame/ui/appearance_settings/implementations/previews.rs	style_preview
 fn	169	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	<NotificationsPanel as Render>::render
 fn	229	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	NotificationsPanel::render_entry
-file	3124	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs
+file	3079	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs
 fn	124	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	<SettingsView as Render>::render
 fn	128	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::new
 fn	110	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_about
@@ -284,7 +284,7 @@ fn	361	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	Sett
 fn	103	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_countries_for
 fn	133	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_language_servers
 fn	149	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_notifications
-fn	176	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_server
+fn	165	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_server
 fn	151	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_sidebar
 fn	124	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_system
 fn	157	flux-app/src/git/model/branches/popup/implementations/branch_submenu.rs	submenu_items

@@ -1,4 +1,3 @@
-use flux_platform::paths::tilde;
 use gpui::{App, Entity};
 
 use crate::editor::lsp;
@@ -30,14 +29,4 @@ pub(in crate::frame::ui::settings_view) fn server_rows(
             }
         })
         .collect()
-}
-
-/// Where installed servers live, for the description.
-pub(in crate::frame::ui::settings_view) fn dirs_label() -> String {
-    std::env::var_os("FLUX_SERVERS_DIR")
-        .filter(|dir| !dir.is_empty())
-        .map(std::path::PathBuf::from)
-        .or_else(|| flux_platform::paths::support_dir().map(|dir| dir.join("servers")))
-        .map(|dir| tilde(&dir))
-        .unwrap_or_default()
 }

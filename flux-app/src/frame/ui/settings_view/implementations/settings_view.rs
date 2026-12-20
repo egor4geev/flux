@@ -1,10 +1,9 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use flux_lsp::config::ServerConfig;
-use flux_lsp::install::{self, Source};
+use flux_lsp::install::Source;
 use flux_platform::paths::tilde;
 use futures::StreamExt;
 use futures::channel::mpsc;
@@ -30,9 +29,10 @@ use crate::base::theme::{self, Theme, UiColors};
 use crate::editor::lsp;
 use crate::editor::settings::EditorSettingsPage;
 use crate::frame::appearance_settings::{AppearancePage, Page};
+use crate::frame::model::settings_view::{Operation, Section, languages, sidebar_row};
+use crate::frame::services::settings_view::{check_servers, dirs_label, run_server_job};
 use crate::frame::ui::settings_view::{
-    About, Dismiss, Handles, Job, Operation, Section, SettingsView, dirs_label, logo_tile, plain,
-    section_header, server_rows,
+    About, Dismiss, Handles, Job, SettingsView, logo_tile, plain, section_header, server_rows,
 };
 use crate::i18n::{tr, trf};
 use crate::plugins::PluginStatus;
@@ -225,15 +225,7 @@ impl SettingsView {
             .collect();
         let task = cx.spawn(async move |this, cx| {
             let found = cx
-                .background_spawn(async move {
-                    configs
-                        .iter()
-                        .map(|config| {
-                            let found = (install::source(config), install::check(config));
-                            (config.name.clone(), found)
-                        })
-                        .collect::<Vec<_>>()
-                })
+                .background_spawn(async move { check_servers(&configs) })
                 .await;
             this.update(cx, |this, cx| {
                 // By name: the rows may have changed meanwhile (a language plugin installed).
@@ -301,17 +293,7 @@ impl SettingsView {
                 .ok();
         }
         let (sender, mut receiver) = mpsc::unbounded();
-        let work = cx.background_spawn(async move {
-            let progress = move |progress: install::Progress| {
-                sender.unbounded_send(progress).ok();
-            };
-            let cancel = AtomicBool::new(false);
-            match what {
-                Operation::Install => install::install(&config, &progress, &cancel),
-                Operation::Update => install::update(&config, &progress, &cancel),
-                Operation::Delete => install::uninstall(&config),
-            }
-        });
+        let work = cx.background_spawn(async move { run_server_job(config, what, sender) });
         let task = cx.spawn(async move |this, cx| {
             while let Some(mut progress) = receiver.next().await {
                 while let Ok(newer) = receiver.try_recv() {
@@ -358,18 +340,7 @@ impl SettingsView {
         let ui = Theme::ui(cx);
         let row = &self.servers[index];
         let config = &row.config;
-        let files = config
-            .extensions
-            .iter()
-            .map(|extension| format!(".{extension}"))
-            .chain(config.file_names.iter().cloned())
-            .collect::<Vec<_>>()
-            .join(" ");
-        let languages = if files.is_empty() {
-            row.plugin.to_string()
-        } else {
-            format!("{} · {files}", row.plugin)
-        };
+        let languages = languages(&config.extensions, &config.file_names, &row.plugin);
         let file = file_icon(
             &format!("x.{}", config.extensions.first().map_or("", String::as_str)),
             &ui,
@@ -711,28 +682,12 @@ impl SettingsView {
     /// built-in sections, the plugins' pages, About.
     fn sidebar_row(&self, cx: &App) -> Option<usize> {
         let plugin_pages = self.plugin_pages_listed(cx);
-        let first_plugin = 1 + Section::APPEARANCE.len() + Section::BUILT_IN.len();
-        Section::APPEARANCE
-            .iter()
-            .position(|section| *section == self.section)
-            .map(|index| 1 + index)
-            .or_else(|| {
-                let index = Section::BUILT_IN
-                    .iter()
-                    .position(|section| *section == self.section)?;
-                Some(1 + Section::APPEARANCE.len() + index)
-            })
-            .or_else(|| {
-                let Section::Plugin(id) = &self.section else {
-                    return None;
-                };
-                let index = plugin_pages.iter().position(|page| page == id)?;
-                Some(first_plugin + index)
-            })
-            .or_else(|| (self.section == Section::About).then(|| first_plugin + plugin_pages.len()))
-            .or_else(|| {
-                (self.section == Section::Memory).then(|| first_plugin + plugin_pages.len() + 1)
-            })
+        sidebar_row(
+            &self.section,
+            &Section::APPEARANCE,
+            &Section::BUILT_IN,
+            &plugin_pages,
+        )
     }
 
     /// The list of sections on the left; the open one is highlighted. The plugins' pages are
