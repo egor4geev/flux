@@ -1,8 +1,8 @@
-use crate::search::ui::project_search::Heading;
+use crate::search::model::project_search::Heading;
 
 /// A row of the results list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::search::ui::project_search) enum Row {
+pub(in crate::search) enum Row {
     /// A group's heading, when there are files found by name: «Files» over them, «Text» over the
     /// text found.
     Heading(Heading),

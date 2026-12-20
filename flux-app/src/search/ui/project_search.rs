@@ -19,17 +19,8 @@
 //! regular expression, find no files. The project's files are walked in the background when the
 //! window opens and matched off the UI thread; the text search never waits for them.
 
-/// The enums, one per file.
-mod enums {
-    pub(super) mod heading;
-    pub(super) mod pick;
-    pub(super) mod row;
-    pub(super) mod status;
-}
 /// The structs, one per file.
 mod structs {
-    pub(super) mod file_hit;
-    pub(super) mod named_files;
     pub(super) mod preview;
     pub(super) mod search_dialog;
 }
@@ -37,34 +28,16 @@ mod structs {
 mod implementations {
     pub(super) mod activity_indicator;
     pub(super) mod bindings;
-    mod named_files;
     mod preview;
-    pub(super) mod preview_reader;
-    pub(super) mod result_labels;
-    pub(super) mod result_rows;
-    pub(super) mod search_dialog;
+    mod search_dialog;
 }
 
 pub(crate) use crate::search::api::ProjectSearchEvent;
-use enums::heading::Heading;
-use enums::pick::Pick;
-use enums::row::Row;
-use enums::status::Status;
 use implementations::activity_indicator::pulse;
 use implementations::bindings::{
     Close, FocusEditor, OpenMatch, SelectNextMatch, SelectNextPage, SelectPreviousMatch,
     SelectPreviousPage, ToggleCaseSensitive, ToggleRegex, ToggleWholeWord,
 };
 pub(crate) use implementations::bindings::{Toggle, init};
-use implementations::preview_reader::read_preview;
-use implementations::result_labels::{single_line_label, split_named, split_path, status_text};
-use implementations::result_rows::{
-    display_text, fallback_row, insert_sorted, layout, location_for, match_count, match_ordinal,
-    next_selectable_row, preview_matches, row_of_named, rows_of_file, step_rows,
-};
-#[cfg(doc)]
-use implementations::search_dialog::NAMED_FILES_EXPANDED;
-use structs::file_hit::FileHit;
-use structs::named_files::NamedFiles;
 use structs::preview::Preview;
 pub(crate) use structs::search_dialog::ProjectSearch;

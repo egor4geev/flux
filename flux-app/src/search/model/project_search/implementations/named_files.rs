@@ -1,11 +1,13 @@
-use crate::search::ui::project_search::NamedFiles;
+use crate::search::model::project_search::NamedFiles;
 
 /// Files found by name: shown at first, and at most (after «N more files»).
 const NAMED_FILES: usize = 5;
 
+pub(in crate::search) const NAMED_FILES_EXPANDED: usize = 100;
+
 impl NamedFiles {
     /// How many hits are shown.
-    pub(in crate::search::ui::project_search) fn shown(&self) -> usize {
+    pub(in crate::search) fn shown(&self) -> usize {
         if self.expanded {
             self.hits.len()
         } else {
@@ -14,11 +16,11 @@ impl NamedFiles {
     }
 
     /// The hits that «N more files» would show.
-    pub(in crate::search::ui::project_search) fn more(&self) -> usize {
+    pub(in crate::search) fn more(&self) -> usize {
         self.hits.len() - self.shown()
     }
 
-    pub(in crate::search::ui::project_search) fn clear(&mut self) {
+    pub(in crate::search) fn clear(&mut self) {
         self.hits.clear();
         self.total = 0;
         self.expanded = false;
@@ -29,7 +31,7 @@ impl NamedFiles {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::search::ui::project_search::FileHit;
+    use crate::search::model::project_search::FileHit;
 
     #[test]
     fn named_files_show_a_few_until_expanded() {

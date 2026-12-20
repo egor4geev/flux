@@ -9,7 +9,8 @@ use gpui::{Entity, Subscription, Task, UniformListScrollHandle};
 
 use crate::base::input::TextInput;
 use crate::base::motion;
-use crate::search::ui::project_search::{NamedFiles, Preview, Row, Status};
+use crate::search::model::project_search::{NamedFiles, Row, Status};
+use crate::search::ui::project_search::Preview;
 
 /// The project search window: one per Workspace; the query and results persist while it is hidden.
 pub struct ProjectSearch {

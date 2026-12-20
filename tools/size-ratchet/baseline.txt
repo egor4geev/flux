@@ -373,7 +373,7 @@ file	1911	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs
 fn	176	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	<FileTreePanel as Render>::render
 fn	148	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::render_row
 fn	107	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::secondary_click
-file	1341	flux-app/src/search/ui/project_search/implementations/search_dialog.rs
+file	1295	flux-app/src/search/ui/project_search/implementations/search_dialog.rs
 fn	115	flux-app/src/search/ui/project_search/implementations/search_dialog.rs	ProjectSearch::render_preview
 fn	216	flux-app/src/search/ui/project_search/implementations/search_dialog.rs	ProjectSearch::render_row_content
 fn	154	flux-app/src/search/ui/quick_switch/implementations/switch_popup.rs	<QuickSwitch as Render>::render

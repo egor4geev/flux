@@ -3,11 +3,11 @@ use std::path::Path;
 use gpui::SharedString;
 
 use crate::i18n::{tr, trf, trn};
-use crate::search::ui::project_search::Status;
+use crate::search::model::project_search::Status;
 
 /// A file found by name for its row: the name and the directory (without the last `/`), each with
 /// its matched characters (`positions` are `char` indices into the whole path).
-pub(in crate::search::ui::project_search) fn split_named(
+pub(in crate::search) fn split_named(
     path: &str,
     positions: &[usize],
 ) -> (String, Vec<usize>, String, Vec<usize>) {
@@ -36,7 +36,7 @@ pub(in crate::search::ui::project_search) fn split_named(
 }
 
 /// The file name and directory (relative, `/`-separated) for the header.
-pub(in crate::search::ui::project_search) fn split_path(path: &Path) -> (String, String) {
+pub(in crate::search) fn split_path(path: &Path) -> (String, String) {
     let name = path.file_name().map_or_else(
         || path.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
@@ -55,7 +55,7 @@ pub(in crate::search::ui::project_search) fn split_path(path: &Path) -> (String,
 
 /// The status text and the error flag. `found` holds the matches and files that arrived during the
 /// search.
-pub(in crate::search::ui::project_search) fn status_text(
+pub(in crate::search) fn status_text(
     status: &Status,
     found: (usize, usize),
 ) -> (SharedString, bool) {
@@ -89,7 +89,7 @@ fn results_label(matches: usize, files: usize) -> String {
 }
 
 /// The query for the explanations: a single line, shortened if it is long.
-pub(in crate::search::ui::project_search) fn single_line_label(query: &str) -> String {
+pub(in crate::search) fn single_line_label(query: &str) -> String {
     const MAX_CHARS: usize = 60;
     let line = query.lines().next().unwrap_or_default();
     if line.chars().count() <= MAX_CHARS {

@@ -1,15 +1,12 @@
 use std::collections::HashSet;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use flux_core::Document;
-use flux_search::{
-    FileMatches, GrepOptions, GrepSummary, QueryError, SearchQuery, is_name_query,
-    match_file_names, search_project, walk_files,
-};
+use flux_search::{FileMatches, GrepSummary, QueryError, is_name_query};
 use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui::prelude::*;
@@ -27,13 +24,19 @@ use crate::base::{components as ui, keymap, motion};
 use crate::editor::Editor;
 use crate::i18n::{tr, trf, trn};
 use crate::search::api::ProjectSearchEvent;
+use crate::search::model::project_search::{
+    Heading, NamedFiles, Pick, Row, Status, add_files, display_text, fallback_row, layout,
+    location_for, match_count, match_ordinal, next_selectable_row, picked, preview_matches,
+    row_of_named, row_of_pick, rows_of_file, search_query, selected_match, single_line_label,
+    split_named, split_path, status_text, step_rows,
+};
+use crate::search::services::project_search::{
+    match_names, project_paths, read_preview, run_search,
+};
 use crate::search::ui::project_search::{
-    Close, FileHit, FocusEditor, Heading, NamedFiles, OpenMatch, Pick, Preview, ProjectSearch, Row,
-    SelectNextMatch, SelectNextPage, SelectPreviousMatch, SelectPreviousPage, Status,
-    ToggleCaseSensitive, ToggleRegex, ToggleWholeWord, display_text, fallback_row, insert_sorted,
-    layout, location_for, match_count, match_ordinal, next_selectable_row, preview_matches, pulse,
-    read_preview, row_of_named, rows_of_file, single_line_label, split_named, split_path,
-    status_text, step_rows,
+    Close, FocusEditor, OpenMatch, Preview, ProjectSearch, SelectNextMatch, SelectNextPage,
+    SelectPreviousMatch, SelectPreviousPage, ToggleCaseSensitive, ToggleRegex, ToggleWholeWord,
+    pulse,
 };
 
 /// Pause after the query changes: a word typed in one go triggers a single search.
@@ -58,8 +61,6 @@ const PAGE_MATCHES: usize = 10;
 
 /// The status does not stretch any wider: long text is only partly visible.
 const STATUS_MAX_WIDTH: f32 = 420.;
-
-pub(in crate::search::ui::project_search) const NAMED_FILES_EXPANDED: usize = 100;
 
 /// The width of a file header's chevron: a file found by name keeps its icon in the same column.
 const CHEVRON_WIDTH: f32 = 12.;
@@ -206,20 +207,16 @@ impl ProjectSearch {
 
     // --- Search ---
 
-    fn search_query(&self, cx: &App) -> SearchQuery {
-        SearchQuery {
-            text: self.query.read(cx).text(),
-            case_sensitive: self.case_sensitive,
-            whole_word: self.whole_word,
-            regex: self.regex,
-        }
-    }
-
     /// The query or a toggle changed: the previous search is canceled immediately, and the new one
     /// starts after a pause.
     fn schedule_search(&mut self, cx: &mut Context<Self>) {
         self.cancel_search();
-        let query = self.search_query(cx);
+        let query = search_query(
+            self.query.read(cx).text(),
+            self.case_sensitive,
+            self.whole_word,
+            self.regex,
+        );
         self.named.expanded = false;
         let Some(root) = self.root.clone() else {
             self.named.clear();
@@ -250,11 +247,9 @@ impl ProjectSearch {
                 return;
             }
             let (sender, mut receiver) = mpsc::unbounded();
-            let search = cx.background_executor().spawn(async move {
-                search_project(&root, &query, &GrepOptions::default(), &cancel, |file| {
-                    sender.unbounded_send(file).ok();
-                })
-            });
+            let search = cx
+                .background_executor()
+                .spawn(async move { run_search(root, query, cancel, sender) });
             // The channel closes when the search finishes (the sender is dropped).
             while let Some(file) = receiver.next().await {
                 let mut batch = vec![file];
@@ -300,11 +295,7 @@ impl ProjectSearch {
     /// the same row (if the user made it) or moves to the first one.
     fn add_files(&mut self, files: Vec<FileMatches>, cx: &mut Context<Self>) {
         let pinned = self.pinned();
-        for file in files {
-            self.found.0 += match_count(&file);
-            self.found.1 += 1;
-            insert_sorted(&mut self.results, file);
-        }
+        add_files(&mut self.results, &mut self.found, files);
         self.relayout(pinned, cx);
     }
 
@@ -328,34 +319,17 @@ impl ProjectSearch {
 
     /// The row the user picked (arrows, click), to keep the selection on it when the rows change.
     fn pinned(&self) -> Option<Pick> {
-        self.picked().filter(|_| self.selection_pinned)
-    }
-
-    fn picked(&self) -> Option<Pick> {
-        match *self.rows.get(self.selected?)? {
-            Row::Line { file, line } => Some(Pick::Line(self.results[file].path.clone(), line)),
-            Row::NamedFile(hit) => Some(Pick::Named(self.named.hits[hit].path.clone())),
-            Row::MoreFiles => Some(Pick::More),
-            Row::Heading(_) | Row::TextNote | Row::File(_) => None,
-        }
-    }
-
-    fn row_of_pick(&self, pick: &Pick) -> Option<usize> {
-        self.rows.iter().position(|row| match (*row, pick) {
-            (Row::Line { file, line }, Pick::Line(path, picked)) => {
-                line == *picked && self.results[file].path == *path
-            }
-            (Row::NamedFile(hit), Pick::Named(path)) => self.named.hits[hit].path == *path,
-            (Row::MoreFiles, Pick::More) => true,
-            _ => false,
-        })
+        picked(&self.rows, self.selected, &self.results, &self.named.hits)
+            .filter(|_| self.selection_pinned)
     }
 
     /// The rows changed: the selection stays on the row the user picked, otherwise (or when it is
     /// gone) goes to the first row that can be picked — a file found by name, if there is one.
     fn relayout(&mut self, pinned: Option<Pick>, cx: &mut Context<Self>) {
         self.set_rows();
-        self.selected = match pinned.and_then(|pick| self.row_of_pick(&pick)) {
+        self.selected = match pinned
+            .and_then(|pick| row_of_pick(&self.rows, &self.results, &self.named.hits, &pick))
+        {
             Some(row) => Some(row),
             None => {
                 self.selection_pinned = false;
@@ -377,14 +351,9 @@ impl ProjectSearch {
             return;
         };
         let cancel = self.named.cancel.clone();
-        let walk = cx.background_executor().spawn(async move {
-            let paths = Mutex::new(Vec::new());
-            walk_files(&root, &cancel, |path| {
-                let path: Arc<str> = path.to_string_lossy().into();
-                paths.lock().unwrap_or_else(|e| e.into_inner()).push(path);
-            });
-            paths.into_inner().unwrap_or_else(|e| e.into_inner())
-        });
+        let walk = cx
+            .background_executor()
+            .spawn(async move { project_paths(root, cancel) });
         self.named._walk = Some(cx.spawn(async move |this, cx| {
             let paths = walk.await;
             this.update(cx, |this, cx| {
@@ -413,17 +382,9 @@ impl ProjectSearch {
             // The walk is running: it matches when it ends.
             return;
         };
-        let matching = cx.background_executor().spawn(async move {
-            let (found, total) = match_file_names(&query, &paths, NAMED_FILES_EXPANDED);
-            let hits: Vec<FileHit> = found
-                .into_iter()
-                .map(|found| FileHit {
-                    path: paths[found.index].clone(),
-                    positions: found.positions,
-                })
-                .collect();
-            (hits, total)
-        });
+        let matching = cx
+            .background_executor()
+            .spawn(async move { match_names(query, paths) });
         self.named._matching = Some(cx.spawn(async move |this, cx| {
             let (hits, total) = matching.await;
             this.update(cx, |this, cx| {
@@ -461,13 +422,6 @@ impl ProjectSearch {
 
     // --- Selection, collapsing and opening ---
 
-    fn selected_match(&self) -> Option<(usize, usize)> {
-        match self.rows.get(self.selected?)? {
-            Row::Line { file, line } => Some((*file, *line)),
-            _ => None,
-        }
-    }
-
     fn selected_row(&self) -> Option<Row> {
         self.rows.get(self.selected?).copied()
     }
@@ -503,7 +457,7 @@ impl ProjectSearch {
     /// A click on a file header: collapses or expands its rows. A selection in a collapsed file
     /// moves to the nearest visible match.
     fn toggle_file(&mut self, file: usize, cx: &mut Context<Self>) {
-        let picked = self.picked();
+        let picked = picked(&self.rows, self.selected, &self.results, &self.named.hits);
         let path = self.results[file].path.clone();
         let open = self.collapsed.remove(&path);
         if !open {
@@ -512,7 +466,7 @@ impl ProjectSearch {
         self.disclosure.toggled(path, open);
         self.set_rows();
         self.selected = picked.and_then(|pick| {
-            self.row_of_pick(&pick)
+            row_of_pick(&self.rows, &self.results, &self.named.hits, &pick)
                 .or_else(|| fallback_row(&self.rows, file))
         });
         self.sync_preview(cx);
@@ -1132,7 +1086,7 @@ impl ProjectSearch {
             return None;
         }
         let ui = Theme::ui(cx);
-        let selected = self.selected_match();
+        let selected = selected_match(&self.rows, self.selected);
         let named = match self.selected_row() {
             Some(Row::NamedFile(hit)) => Some(PathBuf::from(&*self.named.hits[hit].path)),
             _ => None,

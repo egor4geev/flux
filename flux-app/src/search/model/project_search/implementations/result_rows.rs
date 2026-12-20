@@ -6,15 +6,15 @@ use flux_search::{FileMatches, LineMatch};
 
 #[cfg(doc)]
 use crate::base::motion;
-use crate::search::ui::project_search::{Heading, Row};
+use crate::search::model::project_search::{FileHit, Heading, Pick, Row};
 use crate::workspace::Location;
 
 /// Where the rows of the matches of the file `path` are in `rows` — `None` when it is collapsed
 /// or gone ([`motion::Disclosure::rows_changed`]).
-pub(in crate::search::ui::project_search) fn rows_of_file(
+pub(in crate::search) fn rows_of_file(
     rows: &[Row],
     results: &[FileMatches],
-    path: &PathBuf,
+    path: &Path,
 ) -> Option<Range<usize>> {
     let header = rows
         .iter()
@@ -32,11 +32,21 @@ pub(in crate::search::ui::project_search) fn rows_of_file(
 
 // --- Pure logic ---
 
-/// Inserts a file in path order; returns its position.
-pub(in crate::search::ui::project_search) fn insert_sorted(
+/// Counts and inserts a batch on the UI thread before rebuilding the list.
+pub(in crate::search) fn add_files(
     results: &mut Vec<FileMatches>,
-    file: FileMatches,
-) -> usize {
+    found: &mut (usize, usize),
+    files: Vec<FileMatches>,
+) {
+    for file in files {
+        found.0 += match_count(&file);
+        found.1 += 1;
+        insert_sorted(results, file);
+    }
+}
+
+/// Inserts a file in path order; returns its position.
+fn insert_sorted(results: &mut Vec<FileMatches>, file: FileMatches) -> usize {
     let index = results.partition_point(|other| other.path < file.path);
     results.insert(index, file);
     index
@@ -63,7 +73,7 @@ fn flatten(results: &[FileMatches], collapsed: &HashSet<PathBuf>) -> Vec<Row> {
 /// The list: when files were found by name, their heading and rows (with «N more files» when there
 /// are more), then the text's heading — with a note while no text has been found — and the text
 /// found; otherwise just the text found.
-pub(in crate::search::ui::project_search) fn layout(
+pub(in crate::search) fn layout(
     named: usize,
     more: bool,
     results: &[FileMatches],
@@ -93,7 +103,7 @@ fn selectable(row: Row) -> bool {
 /// The next (`forward`) or previous row that can be selected relative to `from`; with no selection,
 /// the first one in the list. Headings, file headers and notes are skipped; at the edge of the
 /// list, `None` (the selection stays).
-pub(in crate::search::ui::project_search) fn next_selectable_row(
+pub(in crate::search) fn next_selectable_row(
     rows: &[Row],
     from: Option<usize>,
     forward: bool,
@@ -108,7 +118,7 @@ pub(in crate::search::ui::project_search) fn next_selectable_row(
 
 /// Up to `steps` steps through the rows that can be selected from `from`; at the edge of the list,
 /// the outermost one. `None` means there is nowhere to step (the selection stays).
-pub(in crate::search::ui::project_search) fn step_rows(
+pub(in crate::search) fn step_rows(
     rows: &[Row],
     from: Option<usize>,
     forward: bool,
@@ -131,37 +141,70 @@ pub(in crate::search::ui::project_search) fn step_rows(
     moved
 }
 
-/// The list row of the file found by name `hit`, if it is shown.
-pub(in crate::search::ui::project_search) fn row_of_named(
+/// Identifies the selected result on the UI thread before the rows change.
+pub(in crate::search) fn picked(
     rows: &[Row],
-    hit: usize,
+    selected: Option<usize>,
+    results: &[FileMatches],
+    hits: &[FileHit],
+) -> Option<Pick> {
+    match *rows.get(selected?)? {
+        Row::Line { file, line } => Some(Pick::Line(results[file].path.clone(), line)),
+        Row::NamedFile(hit) => Some(Pick::Named(hits[hit].path.clone())),
+        Row::MoreFiles => Some(Pick::More),
+        Row::Heading(_) | Row::TextNote | Row::File(_) => None,
+    }
+}
+
+/// Finds the picked result on the UI thread after rebuilding the rows.
+pub(in crate::search) fn row_of_pick(
+    rows: &[Row],
+    results: &[FileMatches],
+    hits: &[FileHit],
+    pick: &Pick,
 ) -> Option<usize> {
+    rows.iter().position(|row| match (*row, pick) {
+        (Row::Line { file, line }, Pick::Line(path, picked)) => {
+            line == *picked && results[file].path == *path
+        }
+        (Row::NamedFile(hit), Pick::Named(path)) => hits[hit].path == *path,
+        (Row::MoreFiles, Pick::More) => true,
+        _ => false,
+    })
+}
+
+/// Returns the selected text match for the preview header on the UI thread.
+pub(in crate::search) fn selected_match(
+    rows: &[Row],
+    selected: Option<usize>,
+) -> Option<(usize, usize)> {
+    match rows.get(selected?)? {
+        Row::Line { file, line } => Some((*file, *line)),
+        _ => None,
+    }
+}
+
+/// The list row of the file found by name `hit`, if it is shown.
+pub(in crate::search) fn row_of_named(rows: &[Row], hit: usize) -> Option<usize> {
     rows.iter().position(|row| *row == Row::NamedFile(hit))
 }
 
 /// Where the selection goes from a collapsed file `file`: to the first row after its header that
 /// can be selected, or, if there is nothing below, to the last one before it.
-pub(in crate::search::ui::project_search) fn fallback_row(
-    rows: &[Row],
-    file: usize,
-) -> Option<usize> {
+pub(in crate::search) fn fallback_row(rows: &[Row], file: usize) -> Option<usize> {
     let header = rows.iter().position(|row| *row == Row::File(file))?;
     next_selectable_row(rows, Some(header), true)
         .or_else(|| next_selectable_row(rows, Some(header), false))
 }
 
 /// The number of matches in a file.
-pub(in crate::search::ui::project_search) fn match_count(file: &FileMatches) -> usize {
+pub(in crate::search) fn match_count(file: &FileMatches) -> usize {
     file.lines.iter().map(|line| line.ranges.len().max(1)).sum()
 }
 
 /// The number (from one) of the first match in line `line` of file `file` among all those found: "3
 /// of 72" in the preview; counted the same way as the total counter (`match_count`).
-pub(in crate::search::ui::project_search) fn match_ordinal(
-    results: &[FileMatches],
-    file: usize,
-    line: usize,
-) -> usize {
+pub(in crate::search) fn match_ordinal(results: &[FileMatches], file: usize, line: usize) -> usize {
     let before_files: usize = results[..file].iter().map(match_count).sum();
     let before_lines: usize = results[file].lines[..line]
         .iter()
@@ -172,7 +215,7 @@ pub(in crate::search::ui::project_search) fn match_ordinal(
 
 /// The file's matches for the preview, in order, as (line, columns in characters of the real line),
 /// and the number of the current one: the first match in line `selected`.
-pub(in crate::search::ui::project_search) fn preview_matches(
+pub(in crate::search) fn preview_matches(
     file: &FileMatches,
     selected: usize,
 ) -> (Vec<(usize, Range<usize>)>, Option<usize>) {
@@ -192,11 +235,7 @@ pub(in crate::search::ui::project_search) fn preview_matches(
 }
 
 /// Where to jump for a match row: to the first match in it.
-pub(in crate::search::ui::project_search) fn location_for(
-    root: &Path,
-    file: &FileMatches,
-    line: usize,
-) -> Location {
+pub(in crate::search) fn location_for(root: &Path, file: &FileMatches, line: usize) -> Location {
     let found = &file.lines[line];
     let first = found.ranges.first().cloned().unwrap_or(0..0);
     Location {
@@ -209,9 +248,7 @@ pub(in crate::search::ui::project_search) fn location_for(
 
 /// The match line for display: no leading indentation, tabs replaced with spaces, and the start of
 /// the line cut off by the window prefixed with "…". Matches are byte ranges in this line.
-pub(in crate::search::ui::project_search) fn display_text(
-    found: &LineMatch,
-) -> (String, Vec<Range<usize>>) {
+pub(in crate::search) fn display_text(found: &LineMatch) -> (String, Vec<Range<usize>>) {
     let indent = found.text.chars().take_while(|c| c.is_whitespace()).count();
     // Indentation is trimmed only up to the first match: the search may have matched the spaces
     // themselves.
@@ -290,6 +327,47 @@ mod tests {
 
     fn expanded() -> HashSet<PathBuf> {
         HashSet::new()
+    }
+
+    #[test]
+    fn a_batch_preserves_the_picked_line_by_path() {
+        let mut results = vec![file("b.rs", 2)];
+        let mut found = (2, 1);
+        let rows = layout(0, false, &results, &expanded());
+        let pick = picked(&rows, Some(2), &results, &[]).unwrap();
+        add_files(
+            &mut results,
+            &mut found,
+            vec![file("c.rs", 1), file("a.rs", 2)],
+        );
+        assert_eq!(found, (5, 3));
+        let rows = layout(0, false, &results, &expanded());
+        let selected = row_of_pick(&rows, &results, &[], &pick);
+        assert_eq!(selected, Some(5));
+        assert_eq!(selected_match(&rows, selected), Some((1, 1)));
+        let path = Path::new("b.rs");
+        assert_eq!(rows_of_file(&rows, &results, path), Some(4..6));
+        let rows = layout(0, false, &results, &HashSet::from([path.to_owned()]));
+        assert_eq!(rows_of_file(&rows, &results, path), None);
+        assert_eq!(row_of_pick(&rows, &results, &[], &pick), None);
+    }
+
+    #[test]
+    fn a_named_pick_follows_the_path_and_more_disappears_on_expansion() {
+        let mut hits = ["a.rs", "b.rs"].map(|path| FileHit {
+            path: path.into(),
+            positions: Vec::new(),
+        });
+        let rows = layout(2, true, &[], &expanded());
+        assert_eq!(picked(&rows, Some(0), &[], &hits), None);
+        let pick = picked(&rows, Some(1), &[], &hits).unwrap();
+        let more = picked(&rows, Some(3), &[], &hits).unwrap();
+        assert_eq!(row_of_pick(&rows, &[], &hits, &more), Some(3));
+        hits.swap(0, 1);
+        let rows = layout(2, false, &[], &expanded());
+        assert_eq!(row_of_pick(&rows, &[], &hits, &pick), Some(2));
+        assert_eq!(row_of_pick(&rows, &[], &hits, &more), None);
+        assert_eq!(selected_match(&rows, Some(2)), None);
     }
 
     #[test]
