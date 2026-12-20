@@ -52,7 +52,7 @@ mod ui {
     pub(crate) mod suggestions;
     pub(crate) mod view;
 }
-/// The host's side: the plugins' calls, processes, services, Git, tasks, terminals, updates, images, agents, conversation files, media decoding and playback, the store's file checks, manager logs, catalog downloads and scenario inputs.
+/// The host's side: the plugins' calls, processes, services, Git, tasks, terminals, updates, images, agents, conversation files, media decoding and playback, the store's file checks, manager logs, catalog downloads, recent emoji files and scenario inputs.
 mod services {
     pub(in crate::plugins) mod catalog;
     pub(in crate::plugins) mod conversation {
@@ -62,6 +62,7 @@ mod services {
     pub(crate) mod agent_sessions;
     pub(crate) mod bundled;
     pub(in crate::plugins) mod calls;
+    pub(in crate::plugins) mod emoji;
     pub(crate) mod git;
     pub(crate) mod images;
     pub(in crate::plugins) mod manager;

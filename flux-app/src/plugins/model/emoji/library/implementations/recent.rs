@@ -1,12 +1,8 @@
-use std::ffi::OsString;
-use std::fs;
-
 use gpui::{App, Global};
 use serde_json::json;
 
-use crate::plugins::model::emoji::library::{
-    Emoji, Recent, TONES, Tone, parse, store_path_for, write,
-};
+use crate::plugins::model::emoji::library::{Emoji, Recent, TONES, Tone, parse};
+use crate::plugins::services::emoji::{load, write};
 
 /// The panel's recent emoji, at most this many.
 pub const MAX_RECENT: usize = 27;
@@ -24,16 +20,8 @@ impl Recent {
         if cx.has_global::<Recent>() {
             return;
         }
-        let path = store_path_for(
-            std::env::var_os("FLUX_EMOJI_RECENT_FILE"),
-            std::env::var_os("FLUX_SCENARIO").is_some(),
-            flux_platform::paths::home().map(OsString::from),
-        );
-        let mut recent = path
-            .as_deref()
-            .and_then(|path| fs::read_to_string(path).ok())
-            .map(|text| parse(&text))
-            .unwrap_or_default();
+        let (path, text) = load();
+        let mut recent = text.map(|text| parse(&text)).unwrap_or_default();
         recent.path = path;
         cx.set_global(recent);
     }

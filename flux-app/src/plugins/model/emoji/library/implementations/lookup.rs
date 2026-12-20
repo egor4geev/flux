@@ -102,8 +102,7 @@ pub fn search(query: &str) -> Vec<&'static Emoji> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plugins::model::emoji::library::{parse, store_path_for};
-    use std::path::PathBuf;
+    use crate::plugins::model::emoji::library::parse;
 
     fn texts(found: &[&Emoji]) -> Vec<&'static str> {
         found.iter().map(|emoji| emoji.text).collect()
@@ -176,14 +175,5 @@ mod tests {
         let broken = parse("{");
         assert!(broken.emoji.is_empty() && broken.tone == 0);
         assert_eq!(parse(r#"{"tone": 9}"#).tone, 0);
-    }
-
-    #[test]
-    fn the_memory_lives_next_to_the_other_state() {
-        let file = store_path_for(Some("/tmp/x.json".into()), true, None);
-        assert_eq!(file, Some(PathBuf::from("/tmp/x.json")));
-        assert_eq!(store_path_for(None, true, Some("/home/a".into())), None);
-        let path = store_path_for(None, false, Some("/home/a".into())).unwrap();
-        assert!(path.ends_with("emoji-recent.json"));
     }
 }

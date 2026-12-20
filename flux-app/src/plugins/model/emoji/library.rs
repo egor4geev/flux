@@ -17,7 +17,7 @@ mod implementations {
 
 pub use implementations::lookup::{TONES, categories, find, search, tone_swatch, with_tone};
 pub use implementations::recent::MAX_RECENT;
-use implementations::storage::{parse, store_path_for, write};
+use implementations::storage::parse;
 pub use structs::category::Category;
 pub use structs::emoji::{Emoji, Tone};
 pub use structs::recent::Recent;
