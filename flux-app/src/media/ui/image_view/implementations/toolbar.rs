@@ -3,7 +3,7 @@ use gpui::{App, SharedString, Window, div, px};
 
 use crate::base::components as ui;
 use crate::base::theme::{self, UiColors};
-use crate::i18n::{tr, trf};
+use crate::i18n::tr;
 
 /// Text | Preview — an SVG file's two views; `text` — which one is in sight. The SVG editor's bar
 /// in the workspace shows the same pair.
@@ -53,29 +53,4 @@ pub fn svg_switch(
                 .id(SharedString::from(format!("{id}-preview")))
                 .on_click(on_preview),
         )
-}
-
-/// "12 KB", "1.4 MB", "830 B".
-pub(in crate::media::ui::image_view) fn format_size(bytes: u64) -> String {
-    const KB: f64 = 1024.;
-    let value = bytes as f64;
-    if value < KB {
-        trf("{0} B", &[&bytes.to_string()])
-    } else if value < KB * KB {
-        trf("{0} KB", &[&format!("{:.0}", value / KB)])
-    } else {
-        trf("{0} MB", &[&format!("{:.1}", value / KB / KB)])
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sizes_read_short() {
-        assert_eq!(format_size(830), "830 B");
-        assert_eq!(format_size(12 * 1024), "12 KB");
-        assert_eq!(format_size(3 * 1024 * 1024 / 2), "1.5 MB");
-    }
 }

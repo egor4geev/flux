@@ -323,7 +323,6 @@ fn	106	flux-app/src/git/ui/sync/implementations/update_dialog.rs	<UpdateDialog a
 fn	117	flux-app/src/git/ui/vcs_menu.rs	open
 fn	102	flux-app/src/git/ui/window/implementations/git_window.rs	GitWindow::render_tab
 fn	223	flux-app/src/main.rs	main
-file	1016	flux-app/src/media/ui/image_view/implementations/picture_view.rs
 fn	177	flux-app/src/media/ui/image_view/implementations/picture_view.rs	<ImageView as Render>::render
 fn	181	flux-app/src/media/ui/video_view/implementations/player.rs	VideoView::render_bar
 fn	129	flux-app/src/plugins/model/conversation/markup/implementations/parsing.rs	parse

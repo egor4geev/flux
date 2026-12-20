@@ -7,7 +7,8 @@ use gpui::{
     FocusHandle, Pixels, RenderImage, ScrollHandle, SharedString, Size, Subscription, Task,
 };
 
-use crate::media::ui::image_view::{HandZoom, ImageSource, Load, Pan, Place, Zoom, ZoomGlide};
+use crate::media::model::image_view::{HandZoom, ImageSource, Pan};
+use crate::media::ui::image_view::{Load, Place, Zoom, ZoomGlide};
 
 pub struct ImageView {
     pub(in crate::media::ui::image_view) source: ImageSource,

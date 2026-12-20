@@ -3,16 +3,16 @@ const STEPS: &[f32] = &[
     0.05, 0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 1., 1.25, 1.5, 2., 3., 4., 6., 8., 12., 16., 24., 32.,
 ];
 
-pub(in crate::media::ui::image_view) const MIN_ZOOM: f32 = 0.02;
+pub(in crate::media) const MIN_ZOOM: f32 = 0.02;
 
 /// A zoom step goes at least this much further (a ratio): from a Fit just short of a step (67 %
 /// against 0.67), the step itself would look as if the key did nothing.
 const STEP_GAP: f32 = 1.05;
 
-pub(in crate::media::ui::image_view) const MAX_ZOOM: f32 = 32.;
+pub(in crate::media) const MAX_ZOOM: f32 = 32.;
 
 /// The zoom step after `scale`: the next larger one (`up`) or the next smaller one.
-pub(in crate::media::ui::image_view) fn zoom_step(scale: f32, up: bool) -> f32 {
+pub(in crate::media) fn zoom_step(scale: f32, up: bool) -> f32 {
     if up {
         STEPS
             .iter()
@@ -32,12 +32,12 @@ pub(in crate::media::ui::image_view) fn zoom_step(scale: f32, up: bool) -> f32 {
 /// The scale after ⌘ with the wheel moved `step` pixels (up — larger): about 10 % a line of a
 /// mouse's wheel (20 px); a trackpad's small steps, and a touchpad pinch's on Windows, zoom as
 /// little as they move. In ratio: the way back ends where it started, however it is split.
-pub(in crate::media::ui::image_view) fn wheel_zoom(scale: f32, step: f32) -> f32 {
+pub(in crate::media) fn wheel_zoom(scale: f32, step: f32) -> f32 {
     (scale * (step / 200.).exp()).clamp(MIN_ZOOM, MAX_ZOOM)
 }
 
 /// The scale after a step of a pinch that magnifies by `delta` (0.05 — 5 % larger).
-pub(in crate::media::ui::image_view) fn pinch_zoom(scale: f32, delta: f32) -> f32 {
+pub(in crate::media) fn pinch_zoom(scale: f32, delta: f32) -> f32 {
     (scale * (1. + delta).max(0.)).clamp(MIN_ZOOM, MAX_ZOOM)
 }
 

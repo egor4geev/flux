@@ -13,8 +13,6 @@
 
 /// The enums, one per file.
 mod enums {
-    pub(super) mod decoded;
-    pub(super) mod image_source;
     pub(super) mod load;
     pub(super) mod picture;
     pub(super) mod place;
@@ -22,31 +20,19 @@ mod enums {
 }
 /// The structs, one per file.
 mod structs {
-    pub(super) mod hand_zoom;
-    pub(super) mod loaded;
-    pub(super) mod pan;
     pub(super) mod picture_view;
-    pub(super) mod span;
     pub(super) mod zoom_glide;
 }
 /// Methods, trait implementations and picture loading, zoom and drawing.
 mod implementations {
     pub(super) mod background;
     pub(super) mod bindings;
-    pub(super) mod decoding;
-    pub(super) mod file_types;
     mod image_source;
-    pub(super) mod picture_view;
-    pub(super) mod save_location;
-    mod span;
+    mod picture_view;
     pub(super) mod toolbar;
     mod zoom_glide;
-    pub(super) mod zoom_steps;
 }
 
-pub(crate) use crate::media::api::ImageViewEvent;
-use enums::decoded::Decoded;
-pub(crate) use enums::image_source::ImageSource;
 use enums::load::Load;
 use enums::picture::Picture;
 pub(crate) use enums::place::Place;
@@ -57,17 +43,6 @@ pub(crate) use implementations::bindings::scenario;
 pub(crate) use implementations::bindings::{
     ActualSize, CONTEXT, FitToWindow, ShowPreview, ShowText, ZoomIn, ZoomOut, init,
 };
-use implementations::decoding::{MAX_RASTER, draw_svg, read};
-pub(crate) use implementations::file_types::{is_image, is_svg};
-#[cfg(test)]
-use implementations::picture_view::PADDING;
-pub(crate) use implementations::save_location::default_save_directory;
-use implementations::toolbar::format_size;
 pub(crate) use implementations::toolbar::svg_switch;
-use implementations::zoom_steps::{MAX_ZOOM, MIN_ZOOM, pinch_zoom, wheel_zoom, zoom_step};
-use structs::hand_zoom::HandZoom;
-use structs::loaded::Loaded;
-use structs::pan::Pan;
 pub(crate) use structs::picture_view::ImageView;
-use structs::span::Span;
 use structs::zoom_glide::ZoomGlide;

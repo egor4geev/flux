@@ -8,24 +8,25 @@ use gpui::prelude::*;
 use gpui::{
     App, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, PinchEvent, Pixels, Point,
-    RenderImage, ScrollHandle, ScrollWheelEvent, SharedString, Size, Window, canvas, div, img,
-    point, px, size,
+    RenderImage, ScrollHandle, ScrollWheelEvent, SharedString, Size, Window, canvas, div, img, px,
+    size,
 };
 
 use crate::base::icons::IconName;
 use crate::base::theme::{self, Theme, UiColors};
 use crate::base::{components as ui, motion};
-use crate::i18n::{tr, trf};
+use crate::i18n::tr;
 use crate::media::api::ImageViewEvent;
-use crate::media::ui::image_view::{
-    ActualSize, CONTEXT, Decoded, FitToWindow, HandZoom, ImageSource, ImageView, Load, Loaded,
-    MAX_RASTER, MAX_ZOOM, MIN_ZOOM, Pan, Picture, Place, ShowText, Span, Zoom, ZoomGlide, ZoomIn,
-    ZoomOut, checkerboard, draw_svg, format_size, is_svg, message, pinch_zoom, read, svg_switch,
-    wheel_zoom, zoom_step,
+use crate::media::model::image_view::{
+    Decoded, HandZoom, ImageSource, Loaded, MAX_ZOOM, MIN_ZOOM, PADDING, Pan, Span,
+    centered_offset, details, fit_scale, is_svg, middle, pan_offset, pinch_zoom, wheel_zoom,
+    zoom_offset, zoom_step,
 };
-
-/// Room around the picture inside the tab.
-pub(in crate::media::ui::image_view) const PADDING: f32 = 16.;
+use crate::media::services::image_view::{MAX_RASTER, draw_svg, modified, read};
+use crate::media::ui::image_view::{
+    ActualSize, CONTEXT, FitToWindow, ImageView, Load, Picture, Place, ShowText, Zoom, ZoomGlide,
+    ZoomIn, ZoomOut, checkerboard, message, svg_switch,
+};
 
 /// Room around the picture in the popup: the popup's toolbar and arrows sit in it.
 const POPUP_MARGIN: f32 = 64.;
@@ -151,9 +152,7 @@ impl ImageView {
         let known = self.modified;
         cx.spawn(async move |this, cx| {
             let modified = cx
-                .background_spawn(
-                    async move { std::fs::metadata(&path).and_then(|m| m.modified()) },
-                )
+                .background_spawn(async move { modified(&path) })
                 .await
                 .ok();
             if modified.is_some() && modified != known {
@@ -367,11 +366,7 @@ impl ImageView {
             return 1.;
         };
         let padding = self.padding();
-        let room_w = (f32::from(viewport.width) - 2. * padding).max(1.);
-        let room_h = (f32::from(viewport.height) - 2. * padding).max(1.);
-        (room_w / width.max(1.))
-            .min(room_h / height.max(1.))
-            .min(1.)
+        fit_scale(width, height, viewport, padding)
     }
 
     /// The zoom the toolbar shows: where a glide goes.
@@ -383,19 +378,14 @@ impl ImageView {
     fn middle(&self, scale: f32) -> (f32, f32) {
         let viewport = self.viewport.get();
         let offset = self.scroll.offset();
-        (
-            (f32::from(viewport.width) / 2. - f32::from(offset.x)) / scale,
-            (f32::from(viewport.height) / 2. - f32::from(offset.y)) / scale,
-        )
+        middle(viewport, offset, scale)
     }
 
     /// Scrolls `middle` ([`Self::middle`]) back to the middle of the view at `scale`.
     fn center(&self, middle: (f32, f32), scale: f32) {
         let viewport = self.viewport.get();
-        self.scroll.set_offset(point(
-            px(f32::from(viewport.width) / 2. - middle.0 * scale).min(px(0.)),
-            px(f32::from(viewport.height) / 2. - middle.1 * scale).min(px(0.)),
-        ));
+        self.scroll
+            .set_offset(centered_offset(viewport, middle, scale));
     }
 
     /// Zooms at once (the wheel, a pinch) to `scale`: the point of the picture under `position` (in
@@ -416,25 +406,14 @@ impl ImageView {
             padding,
         };
         let (across, down) = (span(width, viewport.width), span(height, viewport.height));
-        // The spot the last step kept, while the pointer and the picture are where it left them.
-        let near = |a: Pixels, b: Pixels| (a - b).abs() < px(0.5);
-        let spot = match &self.hand {
-            Some(hand)
-                if hand.position == position
-                    && hand.scale == old
-                    && near(hand.offset.x, offset.x)
-                    && near(hand.offset.y, offset.y) =>
-            {
-                hand.spot
-            }
-            _ => (
-                across.point_at(anchor.x.into(), offset.x.into(), old),
-                down.point_at(anchor.y.into(), offset.y.into(), old),
-            ),
-        };
-        let offset = point(
-            px(across.offset_for(spot.0, anchor.x.into(), scale)),
-            px(down.offset_for(spot.1, anchor.y.into(), scale)),
+        let (spot, offset) = zoom_offset(
+            (across, down),
+            &self.hand,
+            position,
+            anchor,
+            offset,
+            old,
+            scale,
         );
         self.zoom = Zoom::Scale(scale);
         self.scroll.set_offset(offset);
@@ -592,11 +571,7 @@ impl ImageView {
             return cx.notify();
         }
         let max = self.scroll.max_offset();
-        let offset = pan.offset + (event.position - pan.start);
-        self.scroll.set_offset(point(
-            offset.x.clamp(-max.width, px(0.)),
-            offset.y.clamp(-max.height, px(0.)),
-        ));
+        self.scroll.set_offset(pan_offset(pan, event.position, max));
         cx.notify();
     }
 
@@ -658,23 +633,7 @@ impl ImageView {
     /// What the toolbar says of the picture: its size, the file's (or the bytes') size and the
     /// format — "1280 × 800 px · 245 KB · PNG".
     pub(crate) fn details(&self) -> String {
-        let mut details: Vec<String> = Vec::new();
-        if let Some((width, height)) = self.natural_size() {
-            details.push(trf(
-                "{0} × {1} px",
-                &[
-                    &format!("{}", width.round()),
-                    &format!("{}", height.round()),
-                ],
-            ));
-        }
-        if self.bytes > 0 {
-            details.push(format_size(self.bytes));
-        }
-        if !self.format.is_empty() {
-            details.push(self.format.to_string());
-        }
-        details.join(" · ")
+        details(self.natural_size(), self.bytes, self.format)
     }
 
     /// The scale a toolbar shows when it is drawn before the picture (the popup's): where a zoom

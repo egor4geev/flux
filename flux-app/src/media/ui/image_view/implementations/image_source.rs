@@ -2,7 +2,8 @@ use std::path::Path;
 
 use gpui::{Context, Window};
 
-use crate::media::ui::image_view::{ImageSource, default_save_directory};
+use crate::media::model::image_view::ImageSource;
+use crate::media::services::image_view::{default_save_directory, save_to};
 
 impl ImageSource {
     pub(in crate::media::ui::image_view) fn name(&self) -> String {
@@ -16,17 +17,7 @@ impl ImageSource {
     }
 
     fn save_to(&self, target: &Path) -> std::io::Result<()> {
-        match self {
-            Self::Bytes { data, .. } => std::fs::write(target, data),
-            Self::File(source) => {
-                // A user can choose the original file in Save As. Copying onto itself
-                // can truncate the source on some platforms.
-                if target.exists() && source.canonicalize()? == target.canonicalize()? {
-                    return Ok(());
-                }
-                std::fs::copy(source, target).map(|_| ())
-            }
-        }
+        save_to(self, target)
     }
 
     pub(crate) fn save_as<V: 'static>(self, window: &mut Window, cx: &mut Context<V>) {

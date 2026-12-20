@@ -1,19 +1,22 @@
+//! Picture files, background decoding and SVG drawing.
+
 use std::io::Cursor;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::SystemTime;
 
 use gpui::RenderImage;
 use resvg::{tiny_skia, usvg};
 
-use crate::media::ui::image_view::{Decoded, ImageSource, Loaded, is_svg};
+use crate::media::model::image_view::{Decoded, ImageSource, Loaded, is_svg};
 
 /// The largest side of an SVG drawn for the screen: beyond it the drawing is stretched.
-pub(in crate::media::ui::image_view) const MAX_RASTER: f32 = 8192.;
+pub(in crate::media) const MAX_RASTER: f32 = 8192.;
 
 // --- Reading and decoding (background) ---
 
 /// `display`: the largest size a still raster picture is kept at (`None`: its own size).
-pub(in crate::media::ui::image_view) fn read(
+pub(in crate::media) fn read(
     source: &ImageSource,
     text: Option<String>,
     display: Option<(u32, u32)>,
@@ -21,7 +24,7 @@ pub(in crate::media::ui::image_view) fn read(
     let (bytes, modified, svg): (Vec<u8>, Option<SystemTime>, bool) = match source {
         ImageSource::File(path) => {
             let svg = is_svg(path);
-            let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+            let modified = modified(path).ok();
             let bytes = match text {
                 Some(text) if svg => text.into_bytes(),
                 _ => match std::fs::read(path) {
@@ -151,10 +154,7 @@ fn parse_svg(bytes: &[u8]) -> Result<Arc<usvg::Tree>, String> {
 
 /// The SVG drawn at `scale` device pixels per unit, as a BGRA image with straight alpha (what
 /// gpui's raster pictures are).
-pub(in crate::media::ui::image_view) fn draw_svg(
-    tree: &usvg::Tree,
-    scale: f32,
-) -> Option<Arc<RenderImage>> {
+pub(in crate::media) fn draw_svg(tree: &usvg::Tree, scale: f32) -> Option<Arc<RenderImage>> {
     let size = tree.size();
     let width = (size.width() * scale).ceil().clamp(1., MAX_RASTER) as u32;
     let height = (size.height() * scale).ceil().clamp(1., MAX_RASTER) as u32;
@@ -177,6 +177,36 @@ pub(in crate::media::ui::image_view) fn draw_svg(
     }
     let buffer = image::RgbaImage::from_raw(width, height, data)?;
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
+}
+
+/// Reads a picture file's modification time on the background executor.
+pub(in crate::media) fn modified(path: &Path) -> std::io::Result<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified())
+}
+
+/// Writes a chat picture or copies its file in the background after Save As.
+pub(in crate::media) fn save_to(source: &ImageSource, target: &Path) -> std::io::Result<()> {
+    match source {
+        ImageSource::Bytes { data, .. } => std::fs::write(target, data),
+        ImageSource::File(source) => {
+            // A user can choose the original file in Save As. Copying onto itself
+            // can truncate the source on some platforms.
+            if target.exists() && source.canonicalize()? == target.canonicalize()? {
+                return Ok(());
+            }
+            std::fs::copy(source, target).map(|_| ())
+        }
+    }
+}
+
+/// Where Save As… starts: the Downloads folder when present, else the user's home folder.
+pub(crate) fn default_save_directory() -> PathBuf {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let downloads = home.join("Downloads");
+    if downloads.is_dir() { downloads } else { home }
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-use crate::media::ui::image_view::Span;
+use crate::media::model::image_view::Span;
 
 impl Span {
     /// The scrolled content's length at `scale`, and where the picture starts in it: in the middle
@@ -11,7 +11,7 @@ impl Span {
 
     /// The point of the picture (in its own pixels) at `anchor` from the view's start, the
     /// content scrolled by `offset` (0 or less) and the picture shown at `scale`.
-    pub(in crate::media::ui::image_view) fn point_at(
+    pub(in crate::media::model::image_view) fn point_at(
         self,
         anchor: f32,
         offset: f32,
@@ -23,7 +23,7 @@ impl Span {
     /// The scroll offset that brings `spot` of the picture (in its own pixels) to `anchor` with the
     /// picture at `scale`, as far as the content lets it: a picture smaller than the view stays in
     /// its middle.
-    pub(in crate::media::ui::image_view) fn offset_for(
+    pub(in crate::media::model::image_view) fn offset_for(
         self,
         spot: f32,
         anchor: f32,
@@ -37,7 +37,7 @@ impl Span {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::media::ui::image_view::{PADDING, pinch_zoom};
+    use crate::media::model::image_view::{PADDING, pinch_zoom};
 
     #[test]
     fn the_point_under_the_fingers_stays_there() {
