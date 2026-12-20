@@ -1,13 +1,13 @@
 use flux_flow::{AgentCandidate, QuietHours};
 
-pub(in crate::flows::ui::editor) fn split_csv(text: &str) -> Vec<String> {
+pub(in crate::flows) fn split_csv(text: &str) -> Vec<String> {
     text.split(',')
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .collect()
 }
 
-pub(in crate::flows::ui::editor) fn apply_reserve_override(
+pub(in crate::flows) fn apply_reserve_override(
     agents: &mut [AgentCandidate],
     current_text: &str,
     initial_text: &str,
@@ -32,10 +32,7 @@ fn parse_hm(text: &str) -> Option<(u8, u8)> {
     (hour <= 23 && minute <= 59).then_some((hour, minute))
 }
 
-pub(in crate::flows::ui::editor) fn parse_quiet_hours(
-    start: &str,
-    end: &str,
-) -> Option<QuietHours> {
+pub(in crate::flows) fn parse_quiet_hours(start: &str, end: &str) -> Option<QuietHours> {
     let (sh, sm) = parse_hm(start)?;
     let (eh, em) = parse_hm(end)?;
     Some(QuietHours {
@@ -46,7 +43,7 @@ pub(in crate::flows::ui::editor) fn parse_quiet_hours(
     })
 }
 
-pub(in crate::flows::ui) fn has_invalid_quiet_hours(start: &str, end: &str) -> bool {
+pub(in crate::flows) fn has_invalid_quiet_hours(start: &str, end: &str) -> bool {
     let s = start.trim();
     let e = end.trim();
     if s.is_empty() && e.is_empty() {

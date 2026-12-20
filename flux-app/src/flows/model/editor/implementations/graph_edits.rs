@@ -2,12 +2,12 @@ use std::collections::HashSet;
 
 use flux_flow::{Flow, NodeId};
 
-use crate::flows::view::geometry::{NODE_WIDTH, Pt};
+use crate::flows::model::geometry::{NODE_WIDTH, Pt};
 
 /// Enforces security invariants during Undo/Redo: never changes the live `enabled` switch and
 /// never silently resurrects `FullAutonomy` without explicit re-confirmation in the safety dialog.
 /// Returns `true` if any node was downgraded back to `RequireApproval`.
-pub(in crate::flows::ui::editor) fn apply_undo_security_invariants(
+pub(in crate::flows) fn apply_undo_security_invariants(
     current: &Flow,
     restored: &mut Flow,
 ) -> bool {
@@ -18,7 +18,7 @@ pub(in crate::flows::ui::editor) fn apply_undo_security_invariants(
 }
 
 /// Finds a non-overlapping world position near `base` when clicking `+ Block` or a catalog item.
-pub(in crate::flows::ui::editor) fn non_overlapping_spawn_position(flow: &Flow, mut pos: Pt) -> Pt {
+pub(in crate::flows) fn non_overlapping_spawn_position(flow: &Flow, mut pos: Pt) -> Pt {
     for _ in 0..16 {
         let collides = flow.nodes.iter().any(|n| {
             (n.position.x - pos.x).abs() < NODE_WIDTH + 16.0 && (n.position.y - pos.y).abs() < 260.0
@@ -33,7 +33,7 @@ pub(in crate::flows::ui::editor) fn non_overlapping_spawn_position(flow: &Flow, 
 
 /// Remaps or prunes outgoing wires from an Agent node whenever its routing branches change so no
 /// dead/unreachable branch ports remain on the canvas.
-pub(in crate::flows::ui::editor) fn reconcile_agent_branch_edges(
+pub(in crate::flows) fn reconcile_agent_branch_edges(
     flow: &mut Flow,
     node_id: &NodeId,
     old_branches: &[String],

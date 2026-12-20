@@ -231,7 +231,7 @@ fn	480	flux-app/src/flows/ui/canvas/implementations/flows_view.rs	FlowsView::ren
 fn	267	flux-app/src/flows/ui/canvas/implementations/flows_view.rs	FlowsView::render_node_chips
 fn	129	flux-app/src/flows/ui/canvas/implementations/flows_view.rs	FlowsView::render_quota_node_widget
 fn	205	flux-app/src/flows/ui/canvas/implementations/scene.rs	paint_canvas_scene
-file	3323	flux-app/src/flows/ui/editor/implementations/flows_view.rs
+file	3316	flux-app/src/flows/ui/editor/implementations/flows_view.rs
 fn	283	flux-app/src/flows/ui/editor/implementations/flows_view.rs	<FlowsView as Render>::render
 fn	260	flux-app/src/flows/ui/editor/implementations/flows_view.rs	FlowsView::build_updated_flow
 fn	203	flux-app/src/flows/ui/editor/implementations/flows_view.rs	FlowsView::load_selected_node_into_inspector

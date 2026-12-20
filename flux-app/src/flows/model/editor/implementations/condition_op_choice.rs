@@ -1,8 +1,8 @@
-use crate::flows::ui::editor::ConditionOpChoice;
+use crate::flows::model::editor::ConditionOpChoice;
 use crate::i18n::tr;
 
 impl ConditionOpChoice {
-    pub(in crate::flows::ui) const ALL: &'static [Self] = &[
+    pub(in crate::flows) const ALL: &'static [Self] = &[
         Self::Contains,
         Self::Equals,
         Self::NotEquals,
@@ -10,7 +10,7 @@ impl ConditionOpChoice {
         Self::Exists,
     ];
 
-    pub(in crate::flows::ui) fn label(self) -> &'static str {
+    pub(in crate::flows) fn label(self) -> &'static str {
         match self {
             Self::Contains => tr("contains"),
             Self::Equals => tr("equals"),

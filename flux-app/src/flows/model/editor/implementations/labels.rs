@@ -4,16 +4,16 @@ use std::time::SystemTime;
 use flux_flow::{NodeKind, RunStatus};
 use gpui::App;
 
-use crate::flows::view::catalog::plugin_display_name;
+use crate::flows::model::catalog::plugin_display_name;
 use crate::i18n::{tr, trf};
 
 // --- Shared localization, condition, parameter, and formatting helpers ---
 
-pub(in crate::flows::ui) fn plugin_short_name(plugin_id: &str, cx: &App) -> String {
+pub(in crate::flows) fn plugin_short_name(plugin_id: &str, cx: &App) -> String {
     plugin_display_name(plugin_id, cx)
 }
 
-pub(in crate::flows::ui) fn trigger_label(trigger_id: &str) -> &'static str {
+pub(in crate::flows) fn trigger_label(trigger_id: &str) -> &'static str {
     match trigger_id {
         "mention" => tr("Mention"),
         "direct-message" => tr("Direct message"),
@@ -27,7 +27,7 @@ pub(in crate::flows::ui) fn trigger_label(trigger_id: &str) -> &'static str {
     }
 }
 
-pub(in crate::flows::ui) fn port_label(port_id: &str) -> String {
+pub(in crate::flows) fn port_label(port_id: &str) -> String {
     match port_id {
         "out" => tr("event").to_string(),
         "pass" => tr("pass").to_string(),
@@ -50,14 +50,14 @@ pub(in crate::flows::ui) fn port_label(port_id: &str) -> String {
 }
 
 /// Node-aware port label: `"ok"` reads as "quota ok" on `QuotaRouter` and "finished" on `FluxOp`.
-pub(in crate::flows::ui) fn port_label_for_node(kind: &NodeKind, port_id: &str) -> String {
+pub(in crate::flows) fn port_label_for_node(kind: &NodeKind, port_id: &str) -> String {
     if port_id == "ok" && !matches!(kind, NodeKind::QuotaRouter(_)) {
         return tr("finished").to_string();
     }
     port_label(port_id)
 }
 
-pub(in crate::flows::ui) fn run_status_label(status: &RunStatus) -> &'static str {
+pub(in crate::flows) fn run_status_label(status: &RunStatus) -> &'static str {
     match status {
         RunStatus::Running => tr("Running"),
         RunStatus::WaitingApproval => tr("Waiting approval"),
@@ -70,7 +70,7 @@ pub(in crate::flows::ui) fn run_status_label(status: &RunStatus) -> &'static str
     }
 }
 
-pub(in crate::flows::ui) fn format_duration_ms(ms: u64) -> String {
+pub(in crate::flows) fn format_duration_ms(ms: u64) -> String {
     if ms < 1000 {
         trf("{0} ms", &[&ms.to_string()])
     } else if ms < 60_000 {

@@ -2228,17 +2228,10 @@ impl FlowsView {
         if trimmed.is_empty() {
             return;
         }
-        let path = if let Some(rest) = trimmed.strip_prefix("~/")
-            && let Some(home) = flux_platform::paths::home()
-        {
-            home.join(rest)
-        } else {
-            PathBuf::from(trimmed)
-        };
-        if !path.is_dir() {
+        let Some(path) = crate::flows::services::editor::project_directory(trimmed) else {
             self.show_notice(tr("Folder does not exist"), true, cx);
             return;
-        }
+        };
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())

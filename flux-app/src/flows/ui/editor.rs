@@ -15,7 +15,6 @@
 mod enums {
     pub(super) mod canvas_interaction;
     pub(super) mod condition_combinator;
-    pub(super) mod condition_op_choice;
     pub(super) mod inspector_tab;
     pub(super) mod left_tab;
     pub(super) mod pause_policy_choice;
@@ -42,23 +41,27 @@ mod structs {
 /// Methods, trait implementations and free functions.
 mod implementations {
     pub(super) mod bindings;
-    mod condition_op_choice;
     pub(super) mod conditions;
     mod flows_view;
-    pub(super) mod graph_edits;
-    pub(super) mod labels;
-    pub(super) mod overlay_layout;
     mod overlay_metrics;
     mod panel_glide;
     pub(super) mod parameters;
     mod pause_policy_choice;
-    pub(super) mod settings;
     mod undo_history;
 }
 
+pub(in crate::flows::ui) use crate::flows::model::editor::{
+    ConditionOpChoice, builder_panel_width, format_duration_ms, format_param_value,
+    has_invalid_quiet_hours, plugin_short_name, port_label, port_label_for_node, run_status_label,
+    trigger_label,
+};
+use crate::flows::model::editor::{
+    apply_reserve_override, apply_undo_security_invariants, non_overlapping_spawn_position,
+    parse_leaf_conditions, parse_quiet_hours, parse_single_leaf_condition,
+    reconcile_agent_branch_edges, split_csv,
+};
 pub(in crate::flows::ui) use enums::canvas_interaction::CanvasInteraction;
 pub(in crate::flows::ui) use enums::condition_combinator::ConditionCombinator;
-pub(in crate::flows::ui) use enums::condition_op_choice::ConditionOpChoice;
 pub(in crate::flows::ui) use enums::inspector_tab::InspectorTab;
 pub(in crate::flows::ui) use enums::left_tab::LeftTab;
 pub(in crate::flows::ui) use enums::pause_policy_choice::PausePolicyChoice;
@@ -69,24 +72,8 @@ pub(crate) use implementations::bindings::{
     Cancel, DeleteSelected, DuplicateSelected, Open, PickerConfirm, PickerDown, PickerUp, Redo,
     Toggle, Undo,
 };
-use implementations::conditions::{
-    build_condition_from_editors, parse_leaf_conditions, parse_single_leaf_condition,
-};
-use implementations::graph_edits::{
-    apply_undo_security_invariants, non_overlapping_spawn_position, reconcile_agent_branch_edges,
-};
-#[cfg(feature = "scenario")]
-pub(crate) use implementations::labels::now_unix_secs;
-pub(in crate::flows::ui) use implementations::labels::{
-    format_duration_ms, plugin_short_name, port_label, port_label_for_node, run_status_label,
-    trigger_label,
-};
-pub(in crate::flows::ui) use implementations::overlay_layout::builder_panel_width;
-pub(in crate::flows::ui) use implementations::parameters::{
-    collect_params_json, format_param_value,
-};
-pub(in crate::flows::ui) use implementations::settings::has_invalid_quiet_hours;
-use implementations::settings::{apply_reserve_override, parse_quiet_hours, split_csv};
+use implementations::conditions::build_condition_from_editors;
+pub(in crate::flows::ui) use implementations::parameters::collect_params_json;
 use structs::canvas_notice::CanvasNotice;
 use structs::catalog_cache_entry::CatalogCacheEntry;
 pub(in crate::flows::ui) use structs::catalog_drag::CatalogDrag;

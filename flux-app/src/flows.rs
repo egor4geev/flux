@@ -5,10 +5,11 @@
 //! adapters with processes and disk (`services`).
 
 /// The service and decisions without a window: the flows model, model classes, run summaries, templates, the AI
-/// builder, the block catalog, canvas geometry and zones.
+/// builder, the block catalog, editor logic, canvas geometry and zones.
 mod model {
     pub(crate) mod ai_builder;
     pub(crate) mod catalog;
+    pub(crate) mod editor;
     pub(crate) mod geometry;
     pub(crate) mod model_classes;
     pub(crate) mod service;
@@ -27,10 +28,11 @@ mod ui {
     pub(crate) mod overlays;
     pub(crate) mod targets;
 }
-/// Processes and disk: the host adapters, and the scripted builder for scenarios.
+/// Processes and disk: the host adapters, project directories and the scripted builder for scenarios.
 mod services {
     #[cfg(feature = "scenario")]
     pub(crate) mod builder_fake;
+    pub(crate) mod editor;
     pub(crate) mod host;
 }
 
@@ -51,6 +53,8 @@ pub(crate) use services::host;
 ///   plugin tool/trigger JSON-schema parameters, live Data (I/O), and Duplicate / Delete actions.
 /// - Per-flow Undo/Redo (`⌘Z` / `⇧⌘Z`), grounded bottom Pulse ("Пульт"), and floating dock.
 pub(crate) mod view {
+    #[cfg(feature = "scenario")]
+    pub(crate) use super::model::editor::now_unix_secs;
     pub(in crate::flows) use super::model::{ai_builder, catalog, geometry, zones};
     #[cfg(feature = "scenario")]
     pub(in crate::flows) use super::services::builder_fake;
