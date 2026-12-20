@@ -14,17 +14,17 @@ use crate::agents::model::transcript::{
     AttachmentBlock, BackgroundRun, CallPath, FoldKey, LineKind, Mention, PatchLine, Segment,
     agent_answer, agent_card_answer, agent_progress, agent_running, agent_totals, background_run,
     clip_chars, clip_lines, command_output, edge_mentions, exit_code, first_line, fits_in_row,
-    format_duration, format_elapsed, format_tokens, group_summary, host, is_hidden,
-    leading_attachments, patch_counts, patch_lines, plugin_icon, plugin_summary,
-    preview_dimensions, relative, shell_command_chain, split_mentions, stopped, thinking_label,
-    time_label, tool_summary, turn_cost, turn_label,
+    format_duration, format_elapsed, format_tokens, host, is_hidden, leading_attachments,
+    patch_counts, patch_lines, plugin_icon, plugin_summary, preview_dimensions, relative,
+    shell_command_chain, split_mentions, stopped, thinking_label, time_label, tool_summary,
+    turn_cost, turn_label,
 };
 use crate::agents::services::transcript::existing_image_file;
 use crate::agents::ui::transcript::{
     AVATAR, AVATAR_GAP, DecodedThumb, NoticeAction, PictureJob, REVEALED_FADE, REVEALED_HOLD,
     Redraw, Renderer, agent_avatar, attachment_preview, avatar, bang_badge, callout, callout_box,
-    chevron, code_box, copy_icon, counts_label, note, note_copied, notice_row, pulse, separator,
-    small_button, small_button_frame, state_mark, tile, tool_color, turn_mark,
+    chevron, code_box, copy_icon, counts_label, group_header, note, note_copied, notice_row, pulse,
+    separator, small_button, small_button_frame, state_mark, tile, tool_color, turn_mark,
 };
 use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM};
 use crate::base::icons::{IconName, IconSource, file_icon, icon, source_icon};
@@ -1041,87 +1041,7 @@ impl Renderer<'_> {
             .filter(|entry| tool_state(entry) == Some(ToolState::Failed))
             .count();
         let open = self.state.group_open(id, live || waiting);
-        // A plugin's steps: its icon and name, how many.
-        let plugin = shown.first().and_then(|entry| match &entry.kind {
-            EntryKind::Tool(tool) => self.plugin_tools.of_step(&tool.name),
-            _ => None,
-        });
-        let leading = if live {
-            pulse(("claude-group-pulse", id), ui).into_any_element()
-        } else if plugin.is_some() {
-            source_icon(&plugin_icon(plugin), ui.dim)
-                .size(px(13.))
-                .into_any_element()
-        } else {
-            icon(IconName::Sparkle, ui.dim)
-                .size(px(13.))
-                .into_any_element()
-        };
-        // A plugin's group counts its steps, not Claude's thoughts between them.
-        let title = match plugin {
-            Some(plugin) => {
-                let steps = shown
-                    .iter()
-                    .filter(|entry| matches!(entry.kind, EntryKind::Tool(_)))
-                    .count();
-                crate::plugins::tools::group_title(&plugin.plugin_name, steps)
-            }
-            None if shown
-                .iter()
-                .filter(|entry| matches!(entry.kind, EntryKind::Tool(_)))
-                .nth(1)
-                .is_some() =>
-            {
-                tr("Call chain").to_string()
-            }
-            None => group_summary(&shown),
-        };
-        let chat = self.chat.clone();
-        let header = div()
-            .id(("claude-group", id))
-            .h(px(28.))
-            .m(px(1.))
-            .px(px(9.))
-            .rounded(px(CARD_RADIUS - 2.))
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .text_size(px(theme::TEXT_SM))
-            .text_color(ui.text_muted)
-            .cursor_pointer()
-            .hover(move |style| style.bg(ui.hover))
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(14.))
-                    .flex()
-                    .justify_center()
-                    .child(leading),
-            )
-            .child(div().flex_1().min_w_0().truncate().child(title))
-            .when(failed > 0, |row| {
-                row.child(
-                    div()
-                        .flex_none()
-                        .text_size(px(theme::TEXT_XS))
-                        .text_color(ui.error)
-                        .child(trn(failed, "{n} error", "{n} errors")),
-                )
-            })
-            .when(waiting, |row| {
-                row.children(state_mark(ToolState::Waiting, ui))
-            })
-            .child(chevron(open, ui))
-            .on_click(move |_, _, cx| {
-                chat.update(cx, |chat, cx| {
-                    let transcript = chat.shown_transcript_mut();
-                    transcript.opened.insert(id, !open);
-                    transcript.fold(FoldKey::Group(id), !open, Redraw::Frame);
-                    transcript.invalidate();
-                    cx.notify();
-                })
-                .ok();
-            });
+        let header = group_header(self, id, &shown, live, failed, waiting, open);
         let folding = self.state.folding(FoldKey::Group(id), false).is_some();
         let rows = (open || folding).then(|| {
             div()
@@ -1131,7 +1051,12 @@ impl Renderer<'_> {
                 .pb(px(5.))
                 .children(shown.iter().map(|entry| {
                     let row = match &entry.kind {
-                        EntryKind::Tool(tool) => self.tool(entry.id, tool, 1),
+                        EntryKind::Tool(tool) => match &tool.call {
+                            ToolCall::Command { command, .. } => {
+                                self.command_row(entry.id, tool, command)
+                            }
+                            _ => self.tool(entry.id, tool, 1),
+                        },
                         _ => self.entry(entry, 1),
                     };
                     if entry.id == id {
@@ -1199,6 +1124,45 @@ impl Renderer<'_> {
             .bg(background)
             .child(header)
             .children(body.map(|body| div().border_t_1().border_color(ui.divider).child(body)))
+            .into_any_element()
+    }
+
+    /// One call inside an open chain. Its statements are visible together, with a separate
+    /// disclosure for the output of this call only.
+    fn command_row(&self, id: EntryId, tool: &ToolEntry, command: &str) -> AnyElement {
+        let ui = self.ui;
+        let steps = shell_command_chain(command);
+        let script = self.command_script(id, steps.as_deref().unwrap_or(&[command]));
+        let (stdout, stderr, interrupted) = command_output(tool);
+        let has_output = !stdout.trim().is_empty() || !stderr.trim().is_empty() || interrupted;
+        let expanded = has_output && self.state.expanded(id, false);
+        let folding = has_output && self.state.folding(FoldKey::Entry(id), false).is_some();
+        let body = (expanded || folding).then(|| {
+            self.detail_box(self.command_content(id, None, (stdout, stderr, interrupted)))
+        });
+        let row = div()
+            .id(("claude-chain-command", id))
+            .flex()
+            .gap(px(6.))
+            .items_center()
+            .py(px(2.))
+            .child(div().flex_1().min_w_0().child(script))
+            .children(state_mark(tool.state, ui))
+            .when(
+                matches!(tool.state, ToolState::Streaming | ToolState::Running),
+                |row| row.child(pulse(("claude-tool-pulse", id), ui)),
+            )
+            .when(has_output, |row| {
+                row.cursor_pointer()
+                    .hover(move |style| style.bg(ui.hover))
+                    .child(chevron(expanded, ui))
+                    .on_click(self.toggle(id, expanded))
+            });
+        div()
+            .flex()
+            .flex_col()
+            .child(row)
+            .children(self.fold(id, expanded, body))
             .into_any_element()
     }
 
@@ -2105,6 +2069,23 @@ impl Renderer<'_> {
             .into_any_element()
     }
 
+    /// One plate, a row per statement behind a prompt mark: the steps read as one call.
+    fn command_script(&self, id: EntryId, steps: &[&str]) -> AnyElement {
+        let ui = self.ui;
+        code_box("", ui.foreground, ui)
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .children(steps.iter().map(|step| {
+                div()
+                    .flex()
+                    .gap(px(6.))
+                    .child(div().flex_none().text_color(ui.dim).child("$"))
+                    .child(div().min_w_0().child(self.marked(id, (*step).to_string())))
+            }))
+            .into_any_element()
+    }
+
     /// What the tool returned, as images and/or text (clipped); `None` — nothing.
     fn result_body(&self, id: EntryId, tool: &ToolEntry) -> Option<AnyElement> {
         let result = tool.result.as_ref()?;
@@ -2164,21 +2145,7 @@ impl Renderer<'_> {
             return self.result_body(id, tool);
         }
         let script = match steps {
-            // One plate, a row per statement behind a prompt mark: the steps read as one call.
-            Some(steps) => Some(
-                code_box("", ui.foreground, ui)
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .children(steps.iter().map(|step| {
-                        div()
-                            .flex()
-                            .gap(px(6.))
-                            .child(div().flex_none().text_color(ui.dim).child("$"))
-                            .child(div().min_w_0().child(self.marked(id, (*step).to_string())))
-                    }))
-                    .into_any_element(),
-            ),
+            Some(steps) => Some(self.command_script(id, steps)),
             None if long_command => Some(
                 code_box("", ui.text_muted, ui)
                     .child(self.marked(id, command.to_string()))
@@ -2186,23 +2153,31 @@ impl Renderer<'_> {
             ),
             None => None,
         };
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .children(script)
-                .when(!stdout.trim().is_empty(), |column| {
-                    column.child(self.marked_output_lines(id, stdout.trim_end(), ui.foreground))
-                })
-                .when(!stderr.trim().is_empty(), |column| {
-                    column.child(self.marked_output_lines(id, stderr.trim_end(), ui.warning))
-                })
-                .when(interrupted, |column| {
-                    column.child(note(tr("The command was interrupted"), ui.warning))
-                })
-                .into_any_element(),
-        )
+        Some(self.command_content(id, script, (stdout, stderr, interrupted)))
+    }
+
+    fn command_content(
+        &self,
+        id: EntryId,
+        script: Option<AnyElement>,
+        (stdout, stderr, interrupted): (&str, &str, bool),
+    ) -> AnyElement {
+        let ui = self.ui;
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .children(script)
+            .when(!stdout.trim().is_empty(), |column| {
+                column.child(self.marked_output_lines(id, stdout.trim_end(), ui.foreground))
+            })
+            .when(!stderr.trim().is_empty(), |column| {
+                column.child(self.marked_output_lines(id, stderr.trim_end(), ui.warning))
+            })
+            .when(interrupted, |column| {
+                column.child(note(tr("The command was interrupted"), ui.warning))
+            })
+            .into_any_element()
     }
 
     /// Generated image, its file actions, and a disclosure for the generation prompt.

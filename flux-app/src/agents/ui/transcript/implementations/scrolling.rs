@@ -7,7 +7,7 @@ use gpui::{App, Context, Entity, ListOffset, WeakEntity, px};
 
 use crate::agents::chat::ClaudeChat;
 use crate::agents::model::transcript::{
-    FoldKey, Item, agent_running, find_tool, item_index, items, plugin_of, scope_entries,
+    FoldKey, Item, agent_running, chat_items, find_tool, item_index, plugin_of, scope_entries,
 };
 use crate::agents::session::ClaudeSession;
 use crate::agents::ui::transcript::{
@@ -51,7 +51,7 @@ pub fn sync(
         let model = session.read(cx).model();
         let tools = session.read(cx).plugin_tools();
         let entries = scope_entries(model, state.scope);
-        let items = items(entries, &|entry| plugin_of(entry, tools));
+        let items = chat_items(entries, &|entry| plugin_of(entry, tools));
         state.item_of = item_index(entries, &items);
         // The entry to reveal opens the group that holds it before the items are measured.
         let reveal = state.reveal.take().and_then(|id| {

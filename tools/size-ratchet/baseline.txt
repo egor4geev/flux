@@ -152,12 +152,11 @@ fn	245	flux-app/src/agents/ui/region_status/implementations/region_popover.rs	<R
 fn	123	flux-app/src/agents/ui/search/implementations/search_bar.rs	render_bar
 fn	118	flux-app/src/agents/ui/status/implementations/status_tooltip.rs	<StatusTooltip as Render>::render
 fn	120	flux-app/src/agents/ui/transcript/implementations/message_list.rs	render
-file	3238	flux-app/src/agents/ui/transcript/implementations/renderer.rs
+file	3213	flux-app/src/agents/ui/transcript/implementations/renderer.rs
 fn	161	flux-app/src/agents/ui/transcript/implementations/renderer.rs	Renderer<'_>::agent_card
 fn	224	flux-app/src/agents/ui/transcript/implementations/renderer.rs	Renderer<'_>::details_body
 fn	142	flux-app/src/agents/ui/transcript/implementations/renderer.rs	Renderer<'_>::done_card
 fn	149	flux-app/src/agents/ui/transcript/implementations/renderer.rs	Renderer<'_>::edit_card
-fn	135	flux-app/src/agents/ui/transcript/implementations/renderer.rs	Renderer<'_>::group
 fn	183	flux-app/src/agents/ui/transcript/implementations/renderer.rs	Renderer<'_>::image_generation_card
 fn	127	flux-app/src/agents/ui/transcript/implementations/renderer.rs	Renderer<'_>::shell
 fn	146	flux-app/src/agents/ui/transcript/implementations/renderer.rs	Renderer<'_>::tool

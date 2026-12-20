@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use flux_agent::{EntryId, ToolState};
+use flux_agent::{Entry, EntryId, EntryKind, ToolCall, ToolState};
 use gpui::prelude::*;
 use gpui::{
     Animation, AnimationExt, AnyElement, BoxShadow, Context, Div, FontWeight, Hsla, Stateful, Svg,
@@ -8,11 +8,13 @@ use gpui::{
 };
 
 use crate::agents::chat::ClaudeChat;
+use crate::agents::model::transcript::{FoldKey, group_summary, plugin_icon};
+use crate::agents::ui::transcript::{CARD_RADIUS, Redraw, Renderer};
 use crate::base::components::{self as ui, RADIUS_SM};
-use crate::base::icons::{self, IconName, icon};
+use crate::base::icons::{self, IconName, icon, source_icon};
 use crate::base::motion::{self, TransitionExt};
 use crate::base::theme::{self, UiColors};
-use crate::i18n::tr;
+use crate::i18n::{tr, trn};
 
 /// Claude's avatar, and the room its side of the conversation keeps for it.
 pub(in crate::agents::ui::transcript) const AVATAR: f32 = 26.;
@@ -290,4 +292,90 @@ pub(in crate::agents::ui::transcript) fn code_box(
         .line_height(px(18.))
         .text_color(color)
         .when(!text.is_empty(), |code| code.child(text.to_string()))
+}
+
+/// The shared disclosure for a group of tools, including its error and approval indicators.
+pub(in crate::agents::ui::transcript) fn group_header(
+    renderer: &Renderer<'_>,
+    id: EntryId,
+    shown: &[&Entry],
+    live: bool,
+    failed: usize,
+    waiting: bool,
+    open: bool,
+) -> impl IntoElement {
+    let ui = renderer.ui;
+    // A plugin's steps: its icon and name, how many.
+    let plugin = shown.first().and_then(|entry| match &entry.kind {
+        EntryKind::Tool(tool) => renderer.plugin_tools.of_step(&tool.name),
+        _ => None,
+    });
+    let leading = if live {
+            pulse(("claude-group-pulse", id), ui).into_any_element()
+        } else if plugin.is_some() {
+            source_icon(&plugin_icon(plugin), ui.dim)
+                .size(px(13.))
+                .into_any_element()
+        } else if shown.iter().all(|entry| matches!(&entry.kind, EntryKind::Tool(tool) if matches!(tool.call, ToolCall::Command { .. }))) {
+            icon(IconName::Terminal, ui.success).size(px(14.)).into_any_element()
+        } else {
+            icon(IconName::Sparkle, ui.dim)
+                .size(px(13.))
+                .into_any_element()
+        };
+    let count = shown
+        .iter()
+        .filter(|entry| matches!(entry.kind, EntryKind::Tool(_)))
+        .count();
+    let title = match plugin {
+        Some(plugin) => crate::plugins::tools::group_title(&plugin.plugin_name, count),
+        None if count > 1 => format!("{} · {count}", tr("Call chain")),
+        None => group_summary(shown),
+    };
+    let chat = renderer.chat.clone();
+    div()
+        .id(("claude-group", id))
+        .h(px(28.))
+        .m(px(1.))
+        .px(px(9.))
+        .rounded(px(CARD_RADIUS - 2.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .text_size(px(theme::TEXT_SM))
+        .text_color(ui.text_muted)
+        .cursor_pointer()
+        .hover(move |style| style.bg(ui.hover))
+        .child(
+            div()
+                .flex_none()
+                .w(px(14.))
+                .flex()
+                .justify_center()
+                .child(leading),
+        )
+        .child(div().flex_1().min_w_0().truncate().child(title))
+        .when(failed > 0, |row| {
+            row.child(
+                div()
+                    .flex_none()
+                    .text_size(px(theme::TEXT_XS))
+                    .text_color(ui.error)
+                    .child(trn(failed, "{n} error", "{n} errors")),
+            )
+        })
+        .when(waiting, |row| {
+            row.children(state_mark(ToolState::Waiting, ui))
+        })
+        .child(chevron(open, ui))
+        .on_click(move |_, _, cx| {
+            chat.update(cx, |chat, cx| {
+                let transcript = chat.shown_transcript_mut();
+                transcript.opened.insert(id, !open);
+                transcript.fold(FoldKey::Group(id), !open, Redraw::Frame);
+                transcript.invalidate();
+                cx.notify();
+            })
+            .ok();
+        })
 }

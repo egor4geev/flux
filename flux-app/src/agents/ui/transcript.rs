@@ -68,6 +68,7 @@ use implementations::controls::chevron;
 use implementations::controls::code_box;
 use implementations::controls::copy_icon;
 use implementations::controls::counts_label;
+use implementations::controls::group_header;
 use implementations::controls::note_copied;
 use implementations::controls::pulse;
 use implementations::controls::small_button;

@@ -71,6 +71,7 @@ pub(in crate::agents) use implementations::formatting::host;
 use implementations::formatting::plain_text;
 pub(in crate::agents) use implementations::formatting::relative;
 pub(in crate::agents) use implementations::formatting::thinking_label;
+pub(in crate::agents) use implementations::grouping::chat_items;
 pub(crate) use implementations::grouping::find_tool;
 pub(crate) use implementations::grouping::find_user;
 pub(in crate::agents) use implementations::grouping::item_index;
