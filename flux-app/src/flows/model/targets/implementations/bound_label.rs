@@ -1,8 +1,8 @@
-use crate::flows::ui::targets::BoundLabel;
+use crate::flows::model::targets::BoundLabel;
 use crate::i18n::tr;
 
 impl BoundLabel {
-    pub(in crate::flows::ui) fn text(&self) -> String {
+    pub(in crate::flows) fn text(&self) -> String {
         match self {
             BoundLabel::Known { title, .. } => title.clone(),
             BoundLabel::Hidden => tr("Hidden chat").to_string(),
@@ -10,7 +10,7 @@ impl BoundLabel {
         }
     }
 
-    pub(in crate::flows::ui) fn is_private(&self) -> bool {
+    pub(in crate::flows) fn is_private(&self) -> bool {
         matches!(
             self,
             BoundLabel::Known { private: true, .. } | BoundLabel::Hidden

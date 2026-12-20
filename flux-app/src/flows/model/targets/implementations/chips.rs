@@ -4,12 +4,12 @@ use flux_flow::{Flow, NodeKind};
 use flux_plugin::automation::AutomationTarget;
 use gpui::App;
 
-use crate::flows::ui::targets::{bound_label, filter_ids};
-use crate::flows::view::catalog::trigger_target;
+use crate::flows::model::catalog::trigger_target;
+use crate::flows::model::targets::{bound_label, filter_ids};
 
 /// The chip of a node on the canvas: the bound targets of a trigger (the first one's title and
 /// «+N»), the picked target of an action block. `None` for «all» or a template.
-pub(in crate::flows::ui) fn node_target_chip(
+pub(in crate::flows) fn node_target_chip(
     flow: &Flow,
     kind: &NodeKind,
     targets: &HashMap<String, Vec<AutomationTarget>>,

@@ -5,7 +5,7 @@
 //! adapters with processes and disk (`services`).
 
 /// The service and decisions without a window: the flows model, model classes, run summaries, templates, the AI
-/// builder, the block catalog, editor logic, canvas geometry, groups, zones, host commands and mirrors.
+/// builder, the block catalog, editor logic, canvas geometry, groups, zones, host commands, mirrors and plugin targets.
 mod model {
     pub(crate) mod ai_builder;
     pub(crate) mod catalog;
@@ -16,6 +16,7 @@ mod model {
     pub(crate) mod model_classes;
     pub(crate) mod service;
     pub(crate) mod summary;
+    pub(crate) mod targets;
     pub(crate) mod templates;
     pub(crate) mod zones;
 }

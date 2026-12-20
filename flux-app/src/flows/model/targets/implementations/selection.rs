@@ -3,12 +3,12 @@ use flux_plugin::automation::AutomationTarget;
 use gpui::App;
 use serde_json::{Map, Value};
 
-use crate::flows::ui::targets::{BoundLabel, TargetPickerMode, TargetRow};
-use crate::flows::view::catalog::trigger_target;
+use crate::flows::model::catalog::trigger_target;
+use crate::flows::model::targets::{BoundLabel, TargetPickerMode, TargetRow};
 use crate::i18n::tr;
 
 /// The ids `settings.filter[field]` binds: a string or an array of strings.
-pub(in crate::flows::ui) fn filter_ids(settings: &Value, field: &str) -> Vec<String> {
+pub(in crate::flows) fn filter_ids(settings: &Value, field: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut push = |v: &str| {
         let v = v.trim();
@@ -26,11 +26,7 @@ pub(in crate::flows::ui) fn filter_ids(settings: &Value, field: &str) -> Vec<Str
 
 /// `settings` with `filter[field] = ids`; with no ids the key goes, and an empty `filter` with it
 /// (never an empty array: that would match nothing). Every other key stays.
-pub(in crate::flows::ui) fn with_filter_ids(
-    settings: &Value,
-    field: &str,
-    ids: &[String],
-) -> Value {
+pub(in crate::flows) fn with_filter_ids(settings: &Value, field: &str, ids: &[String]) -> Value {
     let mut root = match settings {
         Value::Object(map) => map.clone(),
         _ => Map::new(),
@@ -59,7 +55,7 @@ pub(in crate::flows::ui) fn with_filter_ids(
 }
 
 /// How `id` is shown, by the plugin's current targets and the flow's private ids.
-pub(in crate::flows::ui) fn bound_label(
+pub(in crate::flows) fn bound_label(
     id: &str,
     targets: &[AutomationTarget],
     private_ids: &[String],
@@ -79,7 +75,7 @@ pub(in crate::flows::ui) fn bound_label(
 
 /// The picker's rows for `query`: «From trigger» first (action mode), then the targets whose
 /// title or detail contain the query.
-pub(in crate::flows::ui) fn picker_rows(
+pub(in crate::flows) fn picker_rows(
     mode: &TargetPickerMode,
     targets: &[AutomationTarget],
     query: &str,
@@ -111,7 +107,7 @@ pub(in crate::flows::ui) fn picker_rows(
 
 /// The approval card's channel for a picked target: "<plugin> · <title>", «Hidden chat» for a
 /// private one (its real title never reaches the disk).
-pub(in crate::flows::ui) fn channel_for(plugin_name: &str, target: &AutomationTarget) -> String {
+pub(in crate::flows) fn channel_for(plugin_name: &str, target: &AutomationTarget) -> String {
     let title = if target.private {
         tr("Hidden chat").to_string()
     } else {
@@ -122,7 +118,7 @@ pub(in crate::flows::ui) fn channel_for(plugin_name: &str, target: &AutomationTa
 
 /// The «From trigger» template of an action block of `plugin_id`: offered when the flow's trigger
 /// is that plugin's trigger with a target field.
-pub(in crate::flows::ui) fn from_trigger_template(
+pub(in crate::flows) fn from_trigger_template(
     flow: &Flow,
     plugin_id: &str,
     cx: &App,
@@ -134,6 +130,50 @@ pub(in crate::flows::ui) fn from_trigger_template(
         }
         _ => None,
     })
+}
+
+/// Merge saved and newly picked private ids before drawing the inspector.
+pub(in crate::flows) fn private_ids(flow: &Flow, picks: &[String]) -> Vec<String> {
+    let mut ids = flow.private_targets.clone();
+    for id in picks {
+        if !ids.contains(id) {
+            ids.push(id.clone());
+        }
+    }
+    ids
+}
+
+/// Toggle a trigger binding and remember private picks when the inspector selects a row.
+pub(in crate::flows) fn toggle_target(
+    settings: &Value,
+    field: &str,
+    target: &AutomationTarget,
+    picks: &mut Vec<String>,
+) -> Vec<String> {
+    let mut ids = filter_ids(settings, field);
+    if let Some(pos) = ids.iter().position(|id| id == &target.id) {
+        ids.remove(pos);
+    } else {
+        ids.push(target.id.clone());
+        if target.private && !picks.contains(&target.id) {
+            picks.push(target.id.clone());
+        }
+    }
+    ids
+}
+
+/// Resolve the trigger labels and privacy hint before building the inspector chips.
+pub(in crate::flows) fn trigger_labels(
+    ids: &[String],
+    targets: &[AutomationTarget],
+    private_ids: &[String],
+) -> (Vec<(String, BoundLabel)>, bool) {
+    let labels: Vec<(String, BoundLabel)> = ids
+        .iter()
+        .map(|id| (id.clone(), bound_label(id, targets, private_ids)))
+        .collect();
+    let any_private = labels.iter().any(|(_, l)| l.is_private());
+    (labels, any_private)
 }
 
 #[cfg(test)]
@@ -243,5 +283,22 @@ mod tests {
             channel_for("FluxGram", &target("1:5", "Oleg", false)),
             "FluxGram · Oleg"
         );
+    }
+
+    #[test]
+    fn picking_a_private_target_twice_unbinds_it_but_keeps_its_label_hidden() {
+        let mut flow = crate::flows::templates::create_blank_flow(&[], None);
+        flow.private_targets.push("saved".into());
+        let chat = target("hidden:a", "Anna", true);
+        let mut picks = Vec::new();
+        let ids = toggle_target(&Value::Null, "chat", &chat, &mut picks);
+        assert_eq!(ids, ["hidden:a"]);
+        let settings = with_filter_ids(&Value::Null, "chat", &ids);
+        assert!(toggle_target(&settings, "chat", &chat, &mut picks).is_empty());
+        let private = private_ids(&flow, &picks);
+        assert_eq!(private, ["saved", "hidden:a"]);
+        let (labels, hidden) = trigger_labels(&ids, &[], &private);
+        assert!(hidden);
+        assert_eq!(labels, [("hidden:a".into(), BoundLabel::Hidden)]);
     }
 }

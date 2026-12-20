@@ -2,7 +2,7 @@ use flux_plugin::automation::AutomationTarget;
 
 /// A row of the picker's list.
 #[derive(Debug, Clone, PartialEq)]
-pub(in crate::flows::ui) enum TargetRow {
+pub(in crate::flows) enum TargetRow {
     /// «From trigger»: the template to write.
     FromTrigger(String),
     Target(AutomationTarget),

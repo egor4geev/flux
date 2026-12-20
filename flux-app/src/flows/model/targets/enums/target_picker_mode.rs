@@ -1,6 +1,6 @@
 /// What the open picker fills.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::flows::ui) enum TargetPickerMode {
+pub(in crate::flows) enum TargetPickerMode {
     /// The selected trigger's `settings.filter[field]`: several targets; the list stays open.
     Trigger,
     /// The selected action block's target argument: one target, or «From trigger» (the template

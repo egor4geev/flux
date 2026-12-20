@@ -4,7 +4,7 @@ use gpui::{App, FontWeight, SharedString, div, px};
 use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, UiColors};
-use crate::flows::ui::targets::BoundLabel;
+use crate::flows::model::targets::BoundLabel;
 use crate::flows::view::catalog;
 use crate::i18n::{tr, trf};
 

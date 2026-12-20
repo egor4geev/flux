@@ -13,13 +13,14 @@ use serde_json::{Map, Value};
 use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM, RADIUS_XL, RADIUS_XS};
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, UiColors};
-use crate::flows::ui::editor::{
-    FlowsView, OverlayMetrics, collect_params_json, format_param_value,
+use crate::flows::model::targets::{
+    BoundLabel, TargetPickerMode, TargetRow, action_arg, bound_label, channel_for, filter_ids,
+    from_trigger_template, picker_rows, private_ids, toggle_target, trigger_labels,
+    with_action_arg, with_filter_ids,
 };
+use crate::flows::ui::editor::{FlowsView, OverlayMetrics, collect_params_json};
 use crate::flows::ui::targets::{
-    BoundLabel, TargetPicker, TargetPickerMode, TargetRow, bound_label, channel_for, choose_button,
-    filter_ids, from_trigger_template, hidden_hint, label_text, picker_rows, target_chip,
-    target_section, with_filter_ids,
+    TargetPicker, choose_button, hidden_hint, label_text, target_chip, target_section,
 };
 use crate::flows::view::catalog::{self, TriggerTarget, tool_target_arg, trigger_target};
 use crate::i18n::{tr, trf};
@@ -65,13 +66,7 @@ impl FlowsView {
 
     /// The flow's private ids with the ones picked in the open form.
     fn form_private_ids(&self, flow: &Flow) -> Vec<String> {
-        let mut ids = flow.private_targets.clone();
-        for id in &self.form_private_picks {
-            if !ids.contains(id) {
-                ids.push(id.clone());
-            }
-        }
-        ids
+        private_ids(flow, &self.form_private_picks)
     }
 
     /// The selected trigger's settings as the form has them: its parameter fields or its JSON (the
@@ -126,15 +121,7 @@ impl FlowsView {
         cx: &mut Context<Self>,
     ) {
         let settings = self.form_trigger_settings(cx);
-        let mut ids = filter_ids(&settings, field);
-        if let Some(pos) = ids.iter().position(|id| id == &target.id) {
-            ids.remove(pos);
-        } else {
-            ids.push(target.id.clone());
-            if target.private && !self.form_private_picks.contains(&target.id) {
-                self.form_private_picks.push(target.id.clone());
-            }
-        }
+        let ids = toggle_target(&settings, field, target, &mut self.form_private_picks);
         self.set_form_trigger_settings(with_filter_ids(&settings, field, &ids), cx);
     }
 
@@ -155,8 +142,7 @@ impl FlowsView {
             return Some(param.input.read(cx).text());
         }
         let text = self.action_raw_json_input.read(cx).text();
-        let value: Value = serde_json::from_str(text.trim()).ok()?;
-        value.get(field).map(format_param_value)
+        action_arg(&text, field)
     }
 
     /// Sets the selected action block's target argument, and the approval card's target and
@@ -179,14 +165,7 @@ impl FlowsView {
         }
         // The JSON too, so switching between the fields and the JSON keeps the pick.
         let text = self.action_raw_json_input.read(cx).text();
-        let mut args = serde_json::from_str::<Value>(text.trim())
-            .ok()
-            .filter(Value::is_object)
-            .unwrap_or_else(|| Value::Object(Map::new()));
-        if let Some(map) = args.as_object_mut() {
-            map.insert(field.to_string(), Value::String(value.to_string()));
-        }
-        let text = serde_json::to_string(&args).unwrap_or_else(|_| "{}".into());
+        let text = with_action_arg(&text, field, value);
         self.action_raw_json_input
             .update(cx, |i, cx| i.set_text(&text, cx));
         self.form_action_templates = Some((Some(target_template), channel_template));
@@ -325,11 +304,7 @@ impl FlowsView {
         let ids = filter_ids(&self.form_trigger_settings(cx), &field);
         let targets = self.offered_targets(plugin, cx);
         let private_ids = self.form_private_ids(flow);
-        let labels: Vec<(String, BoundLabel)> = ids
-            .iter()
-            .map(|id| (id.clone(), bound_label(id, &targets, &private_ids)))
-            .collect();
-        let any_private = labels.iter().any(|(_, l)| l.is_private());
+        let (labels, any_private) = trigger_labels(&ids, &targets, &private_ids);
 
         let chips = labels.into_iter().enumerate().map(|(i, (id, label))| {
             let field = field.clone();
