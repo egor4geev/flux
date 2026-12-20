@@ -8,12 +8,13 @@ use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui::{AppContext as _, Context};
 
+use crate::app::model::updates::{Mode, Outcome, Phase, State, Step, describe, due, now};
+use crate::app::services::updates::download_update;
 #[cfg(feature = "scenario")]
-use crate::app::services::updates::scenario_phase;
-use crate::app::services::updates::{
-    CheckForUpdates, InstallUpdate, Mode, OpenReleasePage, Outcome, Phase, RestartToUpdate,
-    STARTUP_DELAY, State, Step, Updates, WAKE, automatic, available_card, describe, dismiss_cards,
-    due, explain_cannot_install, now, offer, open_notes,
+use crate::app::ui::updates::scenario_phase;
+use crate::app::ui::updates::{
+    CheckForUpdates, InstallUpdate, OpenReleasePage, RestartToUpdate, STARTUP_DELAY, Updates, WAKE,
+    automatic, available_card, dismiss_cards, explain_cannot_install, offer, open_notes,
 };
 use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
@@ -21,7 +22,7 @@ use crate::base::settings;
 use crate::i18n::{tr, trf};
 
 impl Updates {
-    pub(in crate::app::services::updates) fn new(cx: &mut Context<Self>) -> Self {
+    pub(in crate::app::ui::updates) fn new(cx: &mut Context<Self>) -> Self {
         let checks = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(STARTUP_DELAY).await;
             let mut launch = true;
@@ -86,7 +87,7 @@ impl Updates {
     }
 
     /// Asks GitHub for the newest release of the channel (off the UI thread).
-    pub(in crate::app::services::updates) fn check(&mut self, mode: Mode, cx: &mut Context<Self>) {
+    pub(in crate::app::ui::updates) fn check(&mut self, mode: Mode, cx: &mut Context<Self>) {
         if self.checking {
             self.mode = self.mode.max(mode);
             return;
@@ -185,7 +186,7 @@ impl Updates {
     }
 
     /// Update and Restart: download, check, then quit to install.
-    pub(in crate::app::services::updates) fn install(
+    pub(in crate::app::ui::updates) fn install(
         &mut self,
         window: Option<gpui::AnyWindowHandle>,
         cx: &mut Context<Self>,
@@ -221,23 +222,7 @@ impl Updates {
         let (sender, mut steps) = mpsc::unbounded::<Step>();
         let work = cx.background_spawn({
             let manifest = manifest.clone();
-            async move {
-                // Every per cent, not every chunk: each step redraws the windows.
-                let mut shown = None;
-                let archive =
-                    flux_update::download::download(&manifest, &cancel, &mut |done, total| {
-                        let percent = (done * 100).checked_div(total);
-                        if percent != shown || done == total {
-                            shown = percent;
-                            sender.unbounded_send(Step::Progress(done, total)).ok();
-                        }
-                    })?;
-                if cancel.load(Ordering::Relaxed) {
-                    return Err(flux_update::download::CANCELLED.to_string());
-                }
-                sender.unbounded_send(Step::Preparing).ok();
-                install::prepare(&archive, &manifest.version)
-            }
+            async move { download_update(manifest, cancel, sender) }
         });
         cx.spawn(async move |this, cx| {
             while let Some(step) = steps.next().await {
@@ -312,7 +297,7 @@ impl Updates {
     }
 
     /// Stops the download; the archive's part is dropped quietly.
-    pub(in crate::app::services::updates) fn cancel(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::app::ui::updates) fn cancel(&mut self, cx: &mut Context<Self>) {
         if let Phase::Downloading { cancel, .. } = &self.phase {
             cancel.store(true, Ordering::Relaxed);
             self.download += 1;
@@ -322,7 +307,7 @@ impl Updates {
     }
 
     /// Quits Flux the usual way to install the update; keeping Flux open leaves it ready.
-    pub(in crate::app::services::updates) fn restart(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::app::ui::updates) fn restart(&mut self, cx: &mut Context<Self>) {
         let Phase::Ready(prepared) = &self.phase else {
             return;
         };
@@ -349,7 +334,7 @@ impl Updates {
         });
     }
 
-    pub(in crate::app::services::updates) fn skip(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::app::ui::updates) fn skip(&mut self, cx: &mut Context<Self>) {
         let Some(manifest) = &self.release else {
             return;
         };

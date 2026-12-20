@@ -1,5 +1,5 @@
 use gpui::Global;
 
-use crate::app::services::updates::GlobalUpdates;
+use crate::app::ui::updates::GlobalUpdates;
 
 impl Global for GlobalUpdates {}

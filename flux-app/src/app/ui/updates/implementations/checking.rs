@@ -2,9 +2,10 @@ use std::time::Duration;
 
 use gpui::{App, AppContext as _, Context, Entity, actions};
 
-use crate::app::services::updates::{
-    GlobalUpdates, Mode, Updates, install_on_quit, install_update, open_release_page,
-    show_release_notes, skip_update,
+use crate::app::model::updates::Mode;
+use crate::app::ui::updates::{
+    GlobalUpdates, Updates, install_on_quit, install_update, open_release_page, show_release_notes,
+    skip_update,
 };
 use crate::workspace::Workspace;
 
@@ -29,18 +30,11 @@ actions!(
 );
 
 /// The first automatic check: after the windows have opened and settled.
-pub(in crate::app::services::updates) const STARTUP_DELAY: Duration = Duration::from_secs(5);
-
-/// Automatic checks come this often.
-pub(in crate::app::services::updates) const INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
-
-/// A launch checks unless the last check is younger than this: relaunching Flux a few times in a
-/// row shouldn't spend GitHub's unauthenticated request limit (60 an hour).
-pub(in crate::app::services::updates) const LAUNCH_FLOOR: Duration = Duration::from_secs(60 * 60);
+pub(in crate::app::ui::updates) const STARTUP_DELAY: Duration = Duration::from_secs(5);
 
 /// The checking loop looks at the clock and the settings at least this often (a switch turned on,
 /// a Mac waking up after a day asleep).
-pub(in crate::app::services::updates) const WAKE: Duration = Duration::from_secs(60 * 60);
+pub(in crate::app::ui::updates) const WAKE: Duration = Duration::from_secs(60 * 60);
 
 /// The updates of the app, once [`init`] has run.
 pub fn updates(cx: &App) -> Option<Entity<Updates>> {
@@ -72,7 +66,7 @@ pub fn init(cx: &mut App) {
     .detach();
 }
 
-pub(in crate::app::services::updates) fn with_updates(
+pub(in crate::app::ui::updates) fn with_updates(
     cx: &mut App,
     f: impl FnOnce(&mut Updates, &mut Context<Updates>),
 ) {

@@ -1,9 +1,8 @@
+use crate::app::model::updates::Phase;
 use gpui::prelude::*;
 use gpui::{AnyElement, ClickEvent, Context, Window, div, px, relative};
 
-use crate::app::services::updates::{
-    CancelUpdate, Phase, RestartToUpdate, ShowReleaseNotes, updates,
-};
+use crate::app::ui::updates::{CancelUpdate, RestartToUpdate, ShowReleaseNotes, updates};
 use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::icons::{IconName, icon};
 use crate::base::motion::TransitionExt;
