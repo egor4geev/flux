@@ -19,11 +19,13 @@ mod model {
     pub mod translate;
     pub mod usage;
 }
-/// The outside world: the `agy` CLI, the JSON-RPC stdio process and the factory’s ACP exchanges.
+/// The outside world: the `agy` CLI, the JSON-RPC stdio process, the factory’s ACP exchanges
+/// and the subscription quota command.
 mod services {
     pub mod cli;
     pub(crate) mod factory;
     pub mod process;
+    pub(crate) mod usage;
 }
 
 pub use flux_agent::mcp_bridge;

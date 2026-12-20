@@ -5,16 +5,13 @@
 //! conversation. **Never** run it while signed out — it blocks waiting for interactive login.
 
 use std::path::Path;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use flux_agent::types::parse_time;
 use flux_agent::{LimitGroup, LimitStatus, LimitWindow, ProxyConfig, RateLimits};
 use serde_json::Value;
 
-use crate::services::cli::run_capture;
-
-/// Hard timeout for `agy -p /usage --output-format json`.
-const USAGE_TIMEOUT: Duration = Duration::from_secs(15);
+use crate::services::usage::capture_usage;
 
 /// Fetches Gemini subscription quotas via `agy -p /usage --output-format json`.
 ///
@@ -23,12 +20,7 @@ pub fn fetch_agy_usage(
     executable: &Path,
     proxy: &ProxyConfig,
 ) -> Result<Option<RateLimits>, String> {
-    let output = run_capture(
-        executable,
-        &["-p", "/usage", "--output-format", "json"],
-        proxy,
-        USAGE_TIMEOUT,
-    )?;
+    let output = capture_usage(executable, proxy)?;
     if !output.success {
         let detail = output
             .stderr
