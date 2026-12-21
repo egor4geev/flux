@@ -1,0 +1,414 @@
+use std::sync::Arc;
+
+use flux_agent::{AgentFactory, ModeRole, SavedSession, find_mode_by_role};
+use gpui::{App, AppContext, Context, Entity};
+
+use crate::api::AgentStoreEvent;
+use crate::history::SessionPlace;
+use crate::model::mailbox::{
+    EnqueueOutcome, Envelope, MailboxAction, MailboxState, PauseReason, TargetAvailability,
+};
+use crate::model::store::AgentStore;
+use crate::session::{AgentSession, SessionEvent, SubagentPolicy};
+
+impl AgentStore {
+    /// Enqueues `envelope` into `target_session_id`'s mailbox, delivering immediately if the
+    /// session is idle in memory, queueing if busy or paused, or loading/resuming quietly first.
+    pub fn enqueue_mailbox(
+        &mut self,
+        target_session_id: &str,
+        envelope: Envelope,
+        cx: &mut Context<Self>,
+    ) -> EnqueueOutcome {
+        let availability = self.mailbox_availability(target_session_id, cx);
+        let action = self
+            .mailboxes
+            .enqueue(target_session_id, envelope, availability);
+        let outcome = match action {
+            MailboxAction::Deliver(envelope) => {
+                if let Some(session) = self.live_session(target_session_id, cx) {
+                    session.update(cx, |s, cx| s.send_mailbox_envelope(envelope, cx));
+                    EnqueueOutcome::DeliveredNow
+                } else {
+                    EnqueueOutcome::TargetUnavailable {
+                        reason: format!(
+                            "Target session \"{target_session_id}\" is no longer live."
+                        ),
+                    }
+                }
+            }
+            MailboxAction::Queue { queue_len } => EnqueueOutcome::Queued { queue_len },
+            MailboxAction::QueuePaused { queue_len, reason } => {
+                EnqueueOutcome::QueuedPaused { queue_len, reason }
+            }
+            MailboxAction::LoadThenDeliver { queue_len } => {
+                if let Some(session) = self.live_session(target_session_id, cx) {
+                    self.load_and_deliver_mailbox(target_session_id, session, cx);
+                }
+                EnqueueOutcome::Queued { queue_len }
+            }
+            MailboxAction::ResumeThenDeliver { queue_len } => {
+                self.resume_and_deliver_mailbox(target_session_id, cx);
+                EnqueueOutcome::Queued { queue_len }
+            }
+            MailboxAction::Unavailable(reason) => EnqueueOutcome::TargetUnavailable { reason },
+        };
+        cx.emit(AgentStoreEvent::Changed);
+        cx.notify();
+        outcome
+    }
+
+    /// Manually resumes a paused mailbox, resetting its exchange counter and delivering the next
+    /// queued envelope if the session can accept it.
+    pub fn resume_mailbox(&mut self, session_id: &str, cx: &mut Context<Self>) -> bool {
+        let resumed = self.mailboxes.resume_manual(session_id);
+        let pumped = self.deliver_mailbox_for(session_id, cx);
+        if resumed && !pumped {
+            cx.emit(AgentStoreEvent::Changed);
+            cx.notify();
+        }
+        resumed || pumped
+    }
+
+    /// Read-only view of `session_id`'s mailbox state, if any.
+    pub fn mailbox_state(&self, session_id: &str) -> Option<&MailboxState> {
+        self.mailboxes.state(session_id)
+    }
+
+    /// Number of envelopes currently queued for `session_id`.
+    pub fn mailbox_queue_len(&self, session_id: &str) -> usize {
+        self.mailboxes.queue_len(session_id)
+    }
+
+    /// Active pause reason for `session_id`'s mailbox, if paused.
+    pub fn mailbox_pause_reason(&self, session_id: &str) -> Option<PauseReason> {
+        self.mailboxes.pause_reason(session_id)
+    }
+
+    /// Empties queued envelopes for `session_id`.
+    pub fn clear_mailbox(&mut self, session_id: &str, cx: &mut Context<Self>) {
+        if self.mailboxes.clear(session_id) {
+            cx.emit(AgentStoreEvent::Changed);
+            cx.notify();
+        }
+    }
+
+    /// Spawns a level-2 subagent session linked to `policy.parent_session_id` without stealing
+    /// tab focus from the user. Returns `None` if no matching ready agent is enabled.
+    pub fn new_subagent_session(
+        &mut self,
+        agent_id: Option<&str>,
+        mode: Option<ModeRole>,
+        policy: SubagentPolicy,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<AgentSession>> {
+        let factory = self.resolve_ready_factory(agent_id, cx)?;
+        let mut options = self.start_options_for(&factory, cx);
+        let state = self
+            .agent_states
+            .get(factory.descriptor().id.as_str())
+            .cloned()
+            .unwrap_or_default();
+        let modes_for_role = if state.modes.is_empty() {
+            factory.default_modes()
+        } else {
+            state.modes.clone()
+        };
+        if let Some(role) = mode
+            && let Some(found) = find_mode_by_role(&modes_for_role, role)
+        {
+            options.mode = Some(found.id.clone());
+        }
+        let parent_id = policy.parent_session_id.clone();
+        let plugins = self.plugins.clone();
+        let session = cx.new(|cx| {
+            let mut s = AgentSession::new_subagent(factory, options, plugins, policy, cx);
+            s.set_initial_probe(state.models, state.modes, state.efforts);
+            s
+        });
+        self.track(session.clone(), cx);
+        self.register_subagent_session(&session, &parent_id, cx);
+        cx.emit(AgentStoreEvent::SessionRestored {
+            session: session.clone(),
+            place: SessionPlace::Editor,
+            active: false,
+        });
+        cx.emit(AgentStoreEvent::Changed);
+        cx.notify();
+        Some(session)
+    }
+
+    /// Reacts to a session event for mailbox bookkeeping and reactive parent wakeups.
+    ///
+    /// Always dispatches follow-up session updates through `cx.defer` to avoid re-entrantly
+    /// mutably borrowing the emitting `AgentSession` during `AgentSession::emit`.
+    pub(in crate::model::store) fn on_mailbox_session_event(
+        &mut self,
+        session: &Entity<AgentSession>,
+        event: &SessionEvent,
+        was_busy: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let session_id = session.read(cx).cli_id().map(str::to_string);
+        match event {
+            SessionEvent::UserSent => {
+                if let Some(sid) = session_id {
+                    let children = self.folders.children_of(&sid);
+                    if self.mailboxes.on_user_message(&sid, &children) {
+                        cx.emit(AgentStoreEvent::Changed);
+                    }
+                }
+            }
+            SessionEvent::Interrupted { by_user: true } => {
+                if let Some(sid) = session_id
+                    && self.mailboxes.pause_by_stop(&sid)
+                {
+                    cx.emit(AgentStoreEvent::Changed);
+                }
+            }
+            SessionEvent::Idle => {
+                let should_reply = was_busy && session.read(cx).has_pending_parent_reply();
+                let has_queued = session_id
+                    .as_deref()
+                    .is_some_and(|sid| self.mailboxes.queue_len(sid) > 0);
+                if !should_reply && !has_queued {
+                    return;
+                }
+                let store = cx.entity().downgrade();
+                let session = session.downgrade();
+                cx.defer(move |cx| {
+                    let reply = if should_reply {
+                        session
+                            .update(cx, |s, _| s.take_parent_reply(false))
+                            .ok()
+                            .flatten()
+                    } else {
+                        None
+                    };
+                    let _ = store.update(cx, |store, cx| {
+                        if let Some((parent_id, envelope)) = reply {
+                            let _ = store.enqueue_mailbox(&parent_id, envelope, cx);
+                        }
+                        if let Some(sid) = session_id.as_deref() {
+                            store.deliver_mailbox_for(sid, cx);
+                        }
+                    });
+                });
+            }
+            SessionEvent::Exited | SessionEvent::Unsent(_) => {
+                if !session.read(cx).has_pending_parent_reply() {
+                    return;
+                }
+                let store = cx.entity().downgrade();
+                let session = session.downgrade();
+                cx.defer(move |cx| {
+                    let reply = session
+                        .update(cx, |s, _| s.take_parent_reply(true))
+                        .ok()
+                        .flatten();
+                    if let Some((parent_id, envelope)) = reply {
+                        let _ = store.update(cx, |store, cx| {
+                            let _ = store.enqueue_mailbox(&parent_id, envelope, cx);
+                        });
+                    }
+                });
+            }
+            _ => {}
+        }
+    }
+
+    /// Pumps the next queued envelope for `session_id` if the session is ready and not paused.
+    pub(in crate::model::store) fn deliver_mailbox_for(
+        &mut self,
+        session_id: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.mailboxes.queue_len(session_id) == 0 {
+            return false;
+        }
+        let availability = self.mailbox_availability(session_id, cx);
+        let Some(action) = self.mailboxes.poll_delivery(session_id, availability) else {
+            return false;
+        };
+        let changed = match action {
+            MailboxAction::Deliver(envelope) => {
+                if let Some(session) = self.live_session(session_id, cx) {
+                    session.update(cx, |s, cx| s.send_mailbox_envelope(envelope, cx));
+                    true
+                } else {
+                    false
+                }
+            }
+            MailboxAction::LoadThenDeliver { .. } => {
+                if let Some(session) = self.live_session(session_id, cx) {
+                    self.load_and_deliver_mailbox(session_id, session, cx);
+                }
+                false
+            }
+            MailboxAction::ResumeThenDeliver { .. } => {
+                self.resume_and_deliver_mailbox(session_id, cx);
+                false
+            }
+            MailboxAction::QueuePaused { .. } => true,
+            MailboxAction::Queue { .. } | MailboxAction::Unavailable(_) => false,
+        };
+        if changed {
+            cx.emit(AgentStoreEvent::Changed);
+            cx.notify();
+        }
+        changed
+    }
+
+    fn mailbox_availability(&self, target_session_id: &str, cx: &App) -> TargetAvailability {
+        if target_session_id.trim().is_empty() {
+            return TargetAvailability::Unavailable("Target session ID is empty.".into());
+        }
+        if let Some(session) = self.live_session(target_session_id, cx) {
+            let s = session.read(cx);
+            if s.is_flow() {
+                return TargetAvailability::Unavailable(
+                    "Automation sessions cannot receive mailbox messages.".into(),
+                );
+            }
+            if s.history_failed() {
+                return TargetAvailability::Unavailable(
+                    "Target session transcript could not be loaded.".into(),
+                );
+            }
+            if s.needs_history_load_for_mailbox() {
+                return TargetAvailability::NeedsLoad;
+            }
+            if s.is_idle_for_mailbox() {
+                return TargetAvailability::ReadyNow;
+            }
+            return TargetAvailability::Busy;
+        }
+        if self.is_archived(target_session_id) {
+            return TargetAvailability::Unavailable(format!(
+                "Target session \"{target_session_id}\" is archived."
+            ));
+        }
+        if let Some(saved) = self.find_saved_for_mailbox(target_session_id) {
+            return match self.is_saved_agent_available(&saved, cx) {
+                Ok(()) => TargetAvailability::NeedsResume,
+                Err(reason) => TargetAvailability::Unavailable(reason),
+            };
+        }
+        if self.saved.is_none() && self.root.is_some() {
+            if self.is_ready(cx) {
+                return TargetAvailability::NeedsResume;
+            }
+            return TargetAvailability::Unavailable("No coding agent is ready.".into());
+        }
+        TargetAvailability::Unavailable(format!(
+            "Target session \"{target_session_id}\" was not found."
+        ))
+    }
+
+    fn find_saved_for_mailbox(&self, session_id: &str) -> Option<SavedSession> {
+        if self.is_archived(session_id) {
+            return None;
+        }
+        self.placeholders.get(session_id).cloned().or_else(|| {
+            self.saved
+                .as_deref()
+                .and_then(|list| list.iter().find(|saved| saved.id == session_id).cloned())
+        })
+    }
+
+    fn is_saved_agent_available(&self, saved: &SavedSession, cx: &App) -> Result<(), String> {
+        let agent_id = saved.agent_id.as_str();
+        let enabled = flux_base::agent_registry::factory(agent_id, cx).is_some()
+            && flux_base::agent_registry::agent_settings(agent_id, cx).enabled;
+        if !enabled {
+            return Err(format!("Agent \"{agent_id}\" is disabled or unavailable."));
+        }
+        if !self.is_agent_ready(agent_id) {
+            return Err(format!("Agent \"{agent_id}\" is not ready."));
+        }
+        Ok(())
+    }
+
+    fn load_and_deliver_mailbox(
+        &self,
+        session_id: &str,
+        session: Entity<AgentSession>,
+        cx: &mut Context<Self>,
+    ) {
+        let loaded = session.update(cx, |s, cx| s.when_loaded(cx));
+        let target_id = session_id.to_string();
+        cx.spawn(async move |this, cx| {
+            if loaded.await.is_err() {
+                return;
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.deliver_mailbox_for(&target_id, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn resume_and_deliver_mailbox(&mut self, session_id: &str, cx: &mut Context<Self>) {
+        if let Some(saved) = self.find_saved_for_mailbox(session_id) {
+            if self.is_saved_agent_available(&saved, cx).is_ok()
+                && let Some(session) = self.remote_session(None, Some(&saved), None, cx)
+            {
+                self.load_and_deliver_mailbox(session_id, session, cx);
+            }
+            return;
+        }
+        if self.saved.is_some() || self.root.is_none() {
+            return;
+        }
+        let list = self.history(cx);
+        let target_id = session_id.to_string();
+        cx.spawn(async move |this, cx| {
+            let list = list.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.saved.is_none() {
+                    this.placeholders
+                        .retain(|id, _| !list.iter().any(|saved| &saved.id == id));
+                    this.saved = Some(list);
+                }
+                if this.live_session(&target_id, cx).is_some() {
+                    this.deliver_mailbox_for(&target_id, cx);
+                    return;
+                }
+                if let Some(saved) = this.find_saved_for_mailbox(&target_id)
+                    && this.is_saved_agent_available(&saved, cx).is_ok()
+                    && let Some(session) = this.remote_session(None, Some(&saved), None, cx)
+                {
+                    this.load_and_deliver_mailbox(&target_id, session, cx);
+                } else if this.mailboxes.remove(&target_id) {
+                    cx.emit(AgentStoreEvent::Changed);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(in crate::model::store) fn resolve_ready_factory(
+        &self,
+        agent_id: Option<&str>,
+        cx: &App,
+    ) -> Option<Arc<dyn AgentFactory>> {
+        if let Some(id) = agent_id {
+            let factory = flux_base::agent_registry::factory(id, cx)?;
+            if !self.is_agent_ready(id)
+                || !flux_base::agent_registry::agent_settings(id, cx).enabled
+            {
+                return None;
+            }
+            return Some(factory);
+        }
+        let default = flux_base::agent_registry::default_enabled_factory(cx)?;
+        if self.is_agent_ready(default.descriptor().id.as_str()) {
+            Some(default)
+        } else {
+            flux_base::agent_registry::enabled_factories(cx)
+                .into_iter()
+                .find(|f| self.is_agent_ready(f.descriptor().id.as_str()))
+        }
+    }
+}

@@ -52,4 +52,10 @@ pub enum SessionEvent {
     /// The agent listed its models or slash commands (its process started, its commands changed):
     /// the store keeps them for the agent's next drafts.
     Catalog,
+    /// The human user sent a message directly into this session.
+    UserSent,
+    /// The running turn was interrupted (`by_user`: human Stop vs parent cancellation).
+    Interrupted {
+        by_user: bool,
+    },
 }

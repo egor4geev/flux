@@ -560,10 +560,14 @@ impl AgentStore {
     }
 
     pub fn forget_session(&mut self, session_id: &str, cx: &mut Context<Self>) -> bool {
-        if !self.folders.forget_session(session_id) {
+        let removed_folder = self.folders.forget_session(session_id);
+        let removed_mailbox = self.mailboxes.remove(session_id);
+        if !removed_folder && !removed_mailbox {
             return false;
         }
-        self.persist_console(cx);
+        if removed_folder {
+            self.persist_console(cx);
+        }
         cx.emit(AgentStoreEvent::Changed);
         cx.notify();
         true

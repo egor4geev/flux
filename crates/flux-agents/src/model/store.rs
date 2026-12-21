@@ -47,6 +47,7 @@ mod implementations {
     mod latest_limits;
     pub(super) mod limit_labels;
     mod limits_refresh;
+    mod mailbox;
     mod ready_agents;
     pub(super) mod registration;
     pub(super) mod usage_limits;
@@ -61,6 +62,7 @@ use enums::refresh_decision::RefreshDecision;
 pub use flux_base::actions::OpenSettings;
 pub use implementations::agent_status::attention_title_for;
 pub use implementations::agent_status::git_bash_note;
+use implementations::agent_status::last_exit_stderr;
 use implementations::agent_status::last_turn_failed;
 pub use implementations::agent_status::mention;
 pub(crate) use implementations::cache::update_probe_cache;

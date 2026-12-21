@@ -44,6 +44,7 @@ mod implementations {
     pub(super) mod attachments;
     mod flow_session_policy;
     mod limits;
+    mod mailbox;
     mod noop_session_tools;
     pub(super) mod permissions;
     mod session_history;

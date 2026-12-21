@@ -1,4 +1,4 @@
-use flux_agent::{EntryKind, PendingKind};
+use flux_agent::{EntryKind, Notice, PendingKind};
 use gpui::{App, Entity};
 
 use crate::session::AgentSession;
@@ -17,6 +17,24 @@ pub(in crate::model::store) fn last_turn_failed(session: &Entity<AgentSession>, 
             _ => None,
         })
         .unwrap_or(false)
+}
+
+/// Trailing stderr lines recorded by the session's latest exit notice, if any.
+pub(in crate::model::store) fn last_exit_stderr(
+    session: &Entity<AgentSession>,
+    cx: &App,
+) -> Vec<String> {
+    session
+        .read(cx)
+        .model()
+        .entries
+        .iter()
+        .rev()
+        .find_map(|entry| match &entry.kind {
+            EntryKind::Notice(Notice::Exited { stderr, .. }) => Some(stderr.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 /// What the Claude window and the guide say when Git Bash is missing (Windows).
