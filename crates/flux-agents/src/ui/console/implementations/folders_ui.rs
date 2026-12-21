@@ -1,7 +1,7 @@
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, ClickEvent, Context, Focusable, FontWeight, MouseButton, MouseDownEvent, Stateful,
-    Window, div, px,
+    AnyElement, ClickEvent, Context, Focusable, FontWeight, MouseButton, MouseDownEvent,
+    SharedString, Stateful, Window, div, px,
 };
 
 use crate::api::AgentConsoleEvent;
@@ -226,12 +226,79 @@ impl AgentConsole {
         )
     }
 
-    /// Shared highlight fill, hover/selection handlers, and session drop target for folder rows
-    /// and folder `History (N)` rows.
+    /// Renders each folder (header, active chats, level-2 subagents, `History (N)`, and expanded
+    /// history rows) inside one contiguous drop-target container so dragging a session anywhere
+    /// over a folder's area moves it into that folder.
+    pub(in crate::ui::console) fn render_folder_groups(
+        &mut self,
+        rows: &[ProjectedRow],
+        focused: bool,
+        now: i64,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let mut groups: Vec<(String, Vec<(usize, &ProjectedRow)>)> = Vec::new();
+        for (index, row) in rows.iter().enumerate() {
+            if !matches!(row.key.section, Section::Folders | Section::FolderHistory) {
+                continue;
+            }
+            if let ConsoleRowKind::Folder { folder_id, .. } = &row.kind {
+                groups.push((folder_id.clone(), vec![(index, row)]));
+            } else if let Some((_, items)) = groups.last_mut() {
+                items.push((index, row));
+            }
+        }
+        if groups.is_empty() {
+            return None;
+        }
+        let ui = Theme::ui(cx);
+        let mut container = div().flex().flex_col().gap(px(2.));
+        for (folder_id, items) in groups {
+            let over_fid = folder_id.clone();
+            let drop_fid = folder_id.clone();
+            let mut group = div()
+                .id(SharedString::from(format!(
+                    "claude-console-folder-group-{folder_id}"
+                )))
+                .mx(px(4.))
+                .py(px(1.))
+                .rounded(px(RADIUS_MD))
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .drag_over::<DraggedConsoleSession>(move |style, dragged, _, _| {
+                    if dragged.source_folder_id.as_deref() == Some(over_fid.as_str()) {
+                        style
+                    } else {
+                        style
+                            .bg(ui.drop_target)
+                            .border_color(UiColors::tint(ui.accent, 0.5))
+                    }
+                })
+                .on_drop(
+                    cx.listener(move |this, dragged: &DraggedConsoleSession, _, cx| {
+                        if dragged.source_folder_id.as_deref() != Some(drop_fid.as_str()) {
+                            this.store.update(cx, |store, cx| {
+                                store.move_session_to_folder(&dragged.target, Some(&drop_fid), cx);
+                            });
+                        }
+                    }),
+                );
+            for (index, row) in items {
+                group =
+                    group.child(self.render_projected_row(index, row, focused, now, window, cx));
+            }
+            container = container.child(group);
+        }
+        Some(container.into_any_element())
+    }
+
+    /// Shared highlight fill and hover/selection handlers for folder rows and `History (N)` rows.
     fn folder_interactive_shell(
         &self,
         key: &RowKey,
-        folder_id: &str,
         focused: bool,
         radius: f32,
         ui: UiColors,
@@ -243,8 +310,6 @@ impl AgentConsole {
             .unwrap_or(gpui::transparent_black());
         let hover_key = key.clone();
         let down_key = key.clone();
-        let over_fid = folder_id.to_string();
-        let drop_fid = folder_id.to_string();
         div()
             .id(row_element_id(key))
             .relative()
@@ -268,23 +333,6 @@ impl AgentConsole {
                         motion::FADE,
                         |layer, fill| layer.bg(fill),
                     ),
-            )
-            .drag_over::<DraggedConsoleSession>(move |style, dragged, _, _| {
-                if dragged.source_folder_id.as_deref() == Some(over_fid.as_str()) {
-                    style
-                } else {
-                    style
-                        .bg(ui.drop_target)
-                        .border_1()
-                        .border_color(UiColors::tint(ui.accent, 0.5))
-                }
-            })
-            .on_drop(
-                cx.listener(move |this, dragged: &DraggedConsoleSession, _, cx| {
-                    this.store.update(cx, |store, cx| {
-                        store.move_session_to_folder(&dragged.target, Some(&drop_fid), cx);
-                    });
-                }),
             )
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 if *hovered {
@@ -318,8 +366,7 @@ impl AgentConsole {
             .key_context(EDIT_CONTEXT)
             .on_action(cx.listener(Self::confirm_folder_edit))
             .on_action(cx.listener(Self::cancel_folder_edit_action))
-            .mt(px(2.))
-            .mx(px(ROW_INSET))
+            .mx(px(ROW_INSET - 5.))
             .px(px(ROW_PADDING - 2.))
             .h(px(28.))
             .rounded(px(RADIUS_MD))
@@ -373,9 +420,8 @@ impl AgentConsole {
             .flatten();
         let click_fid = folder_id.clone();
         let right_key = row.key.clone();
-        self.folder_interactive_shell(&row.key, folder_id, focused, RADIUS_MD, ui, cx)
-            .mt(px(2.))
-            .mx(px(ROW_INSET))
+        self.folder_interactive_shell(&row.key, focused, RADIUS_MD, ui, cx)
+            .mx(px(ROW_INSET - 5.))
             .px(px(ROW_PADDING - 2.))
             .h(px(28.))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -439,10 +485,9 @@ impl AgentConsole {
             .then(|| aggregate_badges(aggregate, "fhist", folder_id, ui))
             .flatten();
         let toggle_fid = folder_id.clone();
-        self.folder_interactive_shell(&row.key, folder_id, focused, RADIUS_SM, ui, cx)
-            .mt(px(2.))
-            .ml(px(ROW_INSET + FOLDER_INDENT))
-            .mr(px(ROW_INSET))
+        self.folder_interactive_shell(&row.key, focused, RADIUS_SM, ui, cx)
+            .ml(px(ROW_INSET - 5. + FOLDER_INDENT))
+            .mr(px(ROW_INSET - 5.))
             .px(px(ROW_PADDING - 4.))
             .h(px(26.))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -466,49 +511,8 @@ impl AgentConsole {
             .into_any_element()
     }
 
-    /// Slim drop zone allowing users to drag a foldered session back to root when root `Now` is
-    /// empty (and hidden while folders have active sessions).
-    pub(in crate::ui::console) fn render_root_drop_zone(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let ui = Theme::ui(cx);
-        div()
-            .id("claude-console-root-drop")
-            .mx(px(ROW_INSET))
-            .mt(px(4.))
-            .px(px(ROW_PADDING - 2.))
-            .h(px(26.))
-            .rounded(px(RADIUS_SM))
-            .border_1()
-            .border_color(ui.divider)
-            .flex()
-            .items_center()
-            .text_size(px(theme::TEXT_XS + 0.5))
-            .text_color(ui.dim)
-            .drag_over::<DraggedConsoleSession>(move |style, dragged, _, _| {
-                if dragged.source_folder_id.is_some() {
-                    style
-                        .bg(ui.drop_target)
-                        .border_color(UiColors::tint(ui.accent, 0.5))
-                        .text_color(ui.foreground)
-                } else {
-                    style
-                }
-            })
-            .on_drop(cx.listener(|this, dragged: &DraggedConsoleSession, _, cx| {
-                if dragged.source_folder_id.is_some() {
-                    this.store.update(cx, |store, cx| {
-                        store.move_session_to_folder(&dragged.target, None, cx);
-                    });
-                }
-            }))
-            .child(tr("Drop to remove from folder"))
-            .into_any_element()
-    }
-
     /// Invisible trailing drop target at the bottom of the list so dragging a foldered session
-    /// into empty space always removes it from its folder even when root `Now` is hidden.
+    /// into empty space always removes it from its folder.
     pub(in crate::ui::console) fn render_root_tail_drop_zone(
         &self,
         cx: &mut Context<Self>,

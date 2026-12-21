@@ -17,6 +17,7 @@ use crate::model::console::{
     step_vertical, worked_ago,
 };
 use crate::status::{self, GlanceState, Tone};
+use crate::ui::console::implementations::subagent_ui::combine_meta_row;
 use crate::ui::console::{
     AgentConsole, AnswerOption, ArchiveSelected, CONTEXT, CloseSelected, DraggedConsoleSession,
     FOLDER_INDENT, FilterAgent, FolderEditKind, Leave, NextQuestion, OpenSelected,
@@ -43,7 +44,20 @@ pub(in crate::ui::console) const ROW_INSET: f32 = 8.;
 pub(in crate::ui::console) const ROW_PADDING: f32 = 12.;
 
 /// The gap between the sessions of "Now" (the author asked for air between them).
-const SESSION_GAP: f32 = 6.;
+pub(in crate::ui::console) const SESSION_GAP: f32 = 6.;
+
+/// Base horizontal margin for a row, compensating for the `mx(4.)` + `border_1()` drop container
+/// around folders and "Now" so every row aligns to `ROW_INSET`.
+pub(in crate::ui::console) fn row_base_inset(section: Section) -> f32 {
+    if matches!(
+        section,
+        Section::Folders | Section::FolderHistory | Section::Now
+    ) {
+        ROW_INSET - 5.
+    } else {
+        ROW_INSET
+    }
+}
 
 /// The status column of a session: its dot, centred on the title's line.
 pub(in crate::ui::console) const STATUS_WIDTH: f32 = 16.;
@@ -98,6 +112,7 @@ impl AgentConsole {
             selected: None,
             hovered: None,
             agent_filter: None,
+            now_open: true,
             recent_open: true,
             week_open: true,
             all_open: false,
@@ -161,6 +176,7 @@ impl AgentConsole {
     fn tree_options(&self, cx: &App) -> TreeOptions {
         TreeOptions {
             agent_filter: self.agent_filter.clone(),
+            now_open: self.now_open,
             recent_open: self.recent_open,
             week_open: self.week_open,
             all_open: self.all_open,
@@ -461,7 +477,7 @@ impl AgentConsole {
             .id(row_element_id(&key))
             .relative()
             .ml(px(left_margin))
-            .mr(px(ROW_INSET))
+            .mr(px(row_base_inset(row.key.section)))
             .px(px(ROW_PADDING))
             .rounded(px(RADIUS_MD))
             .cursor_pointer()
@@ -540,8 +556,10 @@ impl AgentConsole {
         let ui = Theme::ui(cx);
         let now = SystemTime::now();
         let (in_folder, orphan_tag, sub_chip) =
-            self.session_meta_elements(index, row, false, ui, cx);
-        let left_margin = ROW_INSET + if in_folder { FOLDER_INDENT } else { 0. };
+            self.session_meta_elements(index, row, row.key.section == Section::Now, ui, cx);
+        let meta_row = combine_meta_row(orphan_tag, sub_chip);
+        let left_margin =
+            row_base_inset(row.key.section) + if in_folder { FOLDER_INDENT } else { 0. };
         let shell = self
             .row_shell(row, focused, left_margin, ui, cx)
             .py(px(10.))
@@ -566,40 +584,7 @@ impl AgentConsole {
         };
         match item {
             SessionRef::Saved(saved) => {
-                let agent_badge = agent_registry::descriptor(saved.agent_id.as_str(), cx)
-                    .map(|desc| flux_base::icons::agent_brand_icon(&desc, 13., ui));
-                shell
-                    .child(status.child(hollow_dot(ui)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(3.))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        title(saved.title.clone().into(), ui.text_muted)
-                                            .flex_1()
-                                            .min_w_0(),
-                                    )
-                                    .children(agent_badge),
-                            )
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(theme::TEXT_SM))
-                                    .text_color(ui.text_muted)
-                                    .child(worked_ago(saved.modified, now)),
-                            )
-                            .children(orphan_tag)
-                            .children(sub_chip),
-                    )
-                    .into_any_element()
+                render_unloaded_session(shell, status, saved, now, meta_row, ui, cx)
             }
             SessionRef::Live(session) => {
                 let store = self.store.read(cx);
@@ -711,12 +696,12 @@ impl AgentConsole {
                 let mut extra: Option<AnyElement> = None;
                 if let Some(quick) = quick {
                     extra = Some(
-                        self.render_options(session, &quick, ui, cx)
+                        self.render_options(index, session, &quick, ui, cx)
                             .into_any_element(),
                     );
                 } else if let Some(perm) = perm {
                     extra = Some(
-                        self.render_permission(session, &perm, ui, cx)
+                        self.render_permission(index, session, &perm, ui, cx)
                             .into_any_element(),
                     );
                 } else if plan {
@@ -729,16 +714,16 @@ impl AgentConsole {
                     let progress = leaving.progress(window);
                     let card = match &leaving.value {
                         Waiting::Question(quick) => self
-                            .render_options(session, quick, ui, cx)
+                            .render_options(index, session, quick, ui, cx)
                             .into_any_element(),
                         Waiting::Permission(perm) => self
-                            .render_permission(session, perm, ui, cx)
+                            .render_permission(index, session, perm, ui, cx)
                             .into_any_element(),
                         Waiting::Plan => self.render_plan(index, session, ui, cx),
                     };
                     main = main.child(motion::inert(motion::leaving_style(
                         div()
-                            .id("claude-console-answered")
+                            .id(("claude-console-answered", index))
                             .overflow_hidden()
                             .max_h(px(OPEN_HEIGHT * (1. - progress)))
                             .child(card),
@@ -754,7 +739,9 @@ impl AgentConsole {
                         let curve = motion::SMOOTH;
                         content
                             .with_animation(
-                                SharedString::from(format!("claude-console-open-{request}")),
+                                SharedString::from(format!(
+                                    "claude-console-open-{index}-{request}"
+                                )),
                                 Animation::new(curve.duration())
                                     .with_easing(move |t| curve.ease(t)),
                                 |content, delta| {
@@ -772,7 +759,7 @@ impl AgentConsole {
                 if done && has_changes {
                     main = main.child(self.render_done_actions(index, session, ui, cx));
                 }
-                main = main.children(orphan_tag).children(sub_chip);
+                main = main.children(meta_row);
                 // No tooltip on a waiting session: its question is in the row, and a tooltip would
                 // cover the options.
                 shell
@@ -788,7 +775,7 @@ impl AgentConsole {
                     .child(status.child(status::dot(
                         &glance,
                         done,
-                        ("claude-console-dot", id.as_u64()),
+                        SharedString::from(format!("claude-console-dot-{index}-{}", id.as_u64())),
                         ui,
                     )))
                     .child(main)
@@ -940,7 +927,8 @@ impl AgentConsole {
                     .size(px(12.))
                     .into_any_element()
             });
-        let left_margin = ROW_INSET + if in_folder { FOLDER_INDENT } else { 0. };
+        let left_margin =
+            row_base_inset(row.key.section) + if in_folder { FOLDER_INDENT } else { 0. };
         let top_line = div()
             .flex()
             .items_center()
@@ -999,13 +987,14 @@ impl AgentConsole {
         }
     }
 
-    /// Whether a history group is open.
+    /// Whether a collapsible section is open.
     fn group_open(&self, section: Section) -> bool {
         match section {
+            Section::Now => self.now_open,
             Section::Recent => self.recent_open,
             Section::Week => self.week_open,
             Section::All => self.all_open,
-            Section::Folders | Section::Now | Section::FolderHistory => true,
+            Section::Folders | Section::FolderHistory => true,
         }
     }
 
@@ -1098,7 +1087,7 @@ impl AgentConsole {
     /// those of a group just opened: they unfold); the groups' unfolding learns where their rows
     /// are; what has settled or gone is forgotten.
     fn note_rows(&mut self, rows: &[ProjectedRow], cx: &App) {
-        let open = (self.recent_open, self.week_open);
+        let open = (self.now_open, self.recent_open, self.week_open);
         // Until the history is read, "Now" lacks its unloaded sessions: they simply show.
         let history = self.store.read(cx).saved_sessions().is_some();
         let names: Vec<Vec<(Section, RowId)>> = rows.iter().map(|row| row_names(row, cx)).collect();
@@ -1110,9 +1099,9 @@ impl AgentConsole {
             let now = Instant::now();
             for (row, names) in rows.iter().zip(&names) {
                 let arrives = match row.key.section {
-                    Section::Now => true,
-                    Section::Recent => shown.open.0 == open.0,
-                    Section::Week => shown.open.1 == open.1,
+                    Section::Now => shown.open.0 == open.0,
+                    Section::Recent => shown.open.1 == open.1,
+                    Section::Week => shown.open.2 == open.2,
                     Section::Folders | Section::FolderHistory | Section::All => false,
                 };
                 if arrives && !names.iter().any(|name| shown.names.contains(name)) {
@@ -1139,7 +1128,7 @@ impl AgentConsole {
         self.waiting.retain(|id, _| live.contains(id));
         self.answered.retain(|id, _| live.contains(id));
         let groups: Vec<(Section, Option<Range<usize>>)> =
-            [Section::Recent, Section::Week, Section::All]
+            [Section::Now, Section::Recent, Section::Week, Section::All]
                 .into_iter()
                 .map(|section| {
                     let range = self.group_open(section).then(|| {
@@ -1199,7 +1188,7 @@ impl AgentConsole {
                 self.render_subagent_row(index, row, focused, now_secs, window, cx)
             }
             ConsoleRowKind::Session { is_active, .. } => {
-                if *is_active && row.key.section == Section::Now {
+                if *is_active && matches!(row.key.section, Section::Now | Section::Folders) {
                     self.render_session(index, row, focused, window, cx)
                 } else {
                     self.render_saved(index, row, focused, now_secs, cx)
@@ -1209,104 +1198,19 @@ impl AgentConsole {
         self.settle(index, &row.key, rendered, window)
     }
 
-    fn render_now_header(&self, count: usize, ui: UiColors, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .id("claude-console-now-header")
-            .flex_none()
-            .mt(px(4.))
-            .mx(px(ROW_INSET))
-            .py(px(6.))
-            .px(px(ROW_PADDING - 2.))
-            .rounded(px(RADIUS_SM))
-            .flex()
-            .items_center()
-            .gap_1p5()
-            .text_size(px(theme::TEXT_SM))
-            .text_color(ui.dim)
-            .drag_over::<DraggedConsoleSession>(move |style, dragged, _, _| {
-                if dragged.source_folder_id.is_some() {
-                    style
-                        .bg(ui.drop_target)
-                        .border_1()
-                        .border_color(UiColors::tint(ui.accent, 0.5))
-                } else {
-                    style
-                }
-            })
-            .on_drop(cx.listener(|this, dragged: &DraggedConsoleSession, _, cx| {
-                if dragged.source_folder_id.is_some() {
-                    this.store.update(cx, |store, cx| {
-                        store.move_session_to_folder(&dragged.target, None, cx);
-                    });
-                }
-            }))
-            .child(tr("Now"))
-            .when(count > 0, |c| {
-                c.child(div().text_color(ui.text_disabled).child(count.to_string()))
-            })
-            .into_any_element()
-    }
-
     fn render_list(
         &mut self,
         projection: &TreeProjection,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let ui = Theme::ui(cx);
         let focused = self.focus_handle.contains_focused(window, cx);
         let rows = &projection.rows;
         let now = history::now_seconds();
         let mut top = div().flex().flex_col();
         top = top.children(self.render_new_folder_row(cx));
-        let mut folder_block = div().flex().flex_col().gap(px(2.));
-        let mut has_folder_rows = false;
-        for (index, row) in rows.iter().enumerate() {
-            if !is_folder_tree_row(row) {
-                continue;
-            }
-            has_folder_rows = true;
-            folder_block =
-                folder_block.child(self.render_projected_row(index, row, focused, now, window, cx));
-        }
-        if has_folder_rows {
-            top = top.child(folder_block);
-        }
-        let root_now_rows: Vec<(usize, &ProjectedRow)> = rows
-            .iter()
-            .enumerate()
-            .filter(|(_, row)| row.key.section == Section::Now && !is_folder_tree_row(row))
-            .collect();
-        if projection.total_active_count == 0 {
-            top = top.child(self.render_now_header(0, ui, cx)).child(
-                div()
-                    .mx(px(ROW_INSET))
-                    .px(px(ROW_PADDING))
-                    .py(px(6.))
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .text_size(px(theme::TEXT_SM))
-                    .text_color(ui.dim)
-                    .child(div().flex_1().child(tr("No sessions")))
-                    .child(
-                        ui::text_button("claude-console-start", tr("New Session"), false, ui)
-                            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
-                                cx.emit(AgentConsoleEvent::NewSession)
-                            })),
-                    ),
-            );
-        } else if projection.root_now_count > 0 {
-            top = top.child(self.render_now_header(projection.root_now_count, ui, cx));
-            let mut sessions = div().flex().flex_col().gap(px(SESSION_GAP));
-            for (index, row) in root_now_rows {
-                sessions =
-                    sessions.child(self.render_projected_row(index, row, focused, now, window, cx));
-            }
-            top = top.child(sessions);
-        } else if projection.has_any_folders && cx.has_active_drag() {
-            top = top.child(self.render_root_drop_zone(cx));
-        }
+        top = top.children(self.render_folder_groups(rows, focused, now, window, cx));
+        top = top.child(self.render_now_section(projection, focused, now, window, cx));
         for (section, label, count) in [
             (Section::Recent, tr("Recent"), projection.root_recent_count),
             (Section::Week, tr("This Week"), projection.root_week_count),
@@ -1619,7 +1523,56 @@ fn drag_payload_for(row: &ProjectedRow, cx: &App) -> Option<DraggedConsoleSessio
         title,
         agent_id,
         source_folder_id: folder_id.clone(),
+        source_section: row.key.section,
     })
+}
+
+fn render_unloaded_session(
+    shell: gpui::Stateful<gpui::Div>,
+    status: gpui::Div,
+    saved: &flux_agent::SavedSession,
+    now: SystemTime,
+    meta_row: Option<AnyElement>,
+    ui: UiColors,
+    cx: &App,
+) -> AnyElement {
+    let agent_badge = agent_registry::descriptor(saved.agent_id.as_str(), cx)
+        .map(|desc| flux_base::icons::agent_brand_icon(&desc, 13., ui));
+    shell
+        .child(status.child(hollow_dot(ui)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(3.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(theme::TEXT_MD + 0.5))
+                                .text_color(ui.text_muted)
+                                .child(saved.title.clone()),
+                        )
+                        .children(agent_badge),
+                )
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(theme::TEXT_SM))
+                        .text_color(ui.text_muted)
+                        .child(worked_ago(saved.modified, now)),
+                )
+                .children(meta_row),
+        )
+        .into_any_element()
 }
 
 fn saved_row_fields(
@@ -1653,15 +1606,6 @@ fn saved_row_fields(
                 false,
                 None,
             )
-        }
-    }
-}
-
-fn is_folder_tree_row(row: &ProjectedRow) -> bool {
-    match &row.kind {
-        ConsoleRowKind::Folder { .. } | ConsoleRowKind::FolderHistory { .. } => true,
-        ConsoleRowKind::Session { in_folder, .. } | ConsoleRowKind::Subagent { in_folder, .. } => {
-            *in_folder
         }
     }
 }

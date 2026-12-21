@@ -55,10 +55,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Waiting for answer", "Ждёт ответа"),
     ("Working", "Работает"),
     ("Toggle subagents", "Показать или скрыть субагентов"),
-    (
-        "Drop to remove from folder",
-        "Перетащите сюда, чтобы убрать из папки",
-    ),
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[];

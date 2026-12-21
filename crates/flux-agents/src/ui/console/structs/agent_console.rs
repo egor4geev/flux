@@ -19,8 +19,9 @@ pub struct AgentConsole {
     pub(in crate::ui::console) hovered: Option<RowKey>,
     /// Active agent filter chip (`None` = All, `Some("gemini")` = Gemini only, …).
     pub(in crate::ui::console) agent_filter: Option<String>,
-    /// The history's groups that are open: "Recent" and "This Week" by default, not "All" (it can
+    /// The sections that are open: "Now", "Recent", and "This Week" by default, not "All" (it can
     /// be long).
+    pub(in crate::ui::console) now_open: bool,
     pub(in crate::ui::console) recent_open: bool,
     pub(in crate::ui::console) week_open: bool,
     pub(in crate::ui::console) all_open: bool,

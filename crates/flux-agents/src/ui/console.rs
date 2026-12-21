@@ -1,10 +1,10 @@
 //! The Claude console (part «Пульт Claude», wiki Roadmap): the left island's tool window in place
 //! of the project tree, as the commit window. It lists user folders (level 1) with active sessions,
-//! nested level-2 subagents (`↳`), and collapsible `History (N)`, followed by unfoldered "Now",
-//! "Recent" (the last 12 hours), "This Week" (older, within 7 days), "All" (every session of this
-//! project; archived ones behind "Show archived") — and the subscription limits at the bottom. A
-//! session's chat lives only in the editor's tabs; closing its tab doesn't end the session
-//! ([`crate::AgentStore::console`]).
+//! nested level-2 subagents (`↳`), and collapsible `History (N)`, followed by collapsible "Now"
+//! (all active sessions), "Recent" (the last 12 hours), "This Week" (older, within 7 days), "All"
+//! (every session of this project; archived ones behind "Show archived") — and the subscription
+//! limits at the bottom. A session's chat lives only in the editor's tabs; closing its tab doesn't
+//! end the session ([`crate::AgentStore::console`]).
 
 /// Enums, one per file.
 mod enums {

@@ -18,17 +18,23 @@ pub(crate) fn next_selected_for_live_session(
     visible_rows: &[RowKey],
     session: EntityId,
 ) -> Option<RowKey> {
-    let target = RowKey {
+    if current.is_some_and(|key| {
+        matches!(key.section, Section::Now | Section::Folders) && key.id == RowId::Live(session)
+    }) {
+        return None;
+    }
+    let in_now = RowKey {
         section: Section::Now,
         id: RowId::Live(session),
     };
-    if current == Some(&target) {
-        return None;
+    if visible_rows.contains(&in_now) {
+        return Some(in_now);
     }
-    visible_rows
-        .iter()
-        .any(|key| key == &target)
-        .then_some(target)
+    let in_folder = RowKey {
+        section: Section::Folders,
+        id: RowId::Live(session),
+    };
+    visible_rows.contains(&in_folder).then_some(in_folder)
 }
 
 #[cfg(test)]

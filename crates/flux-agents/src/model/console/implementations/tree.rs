@@ -38,7 +38,7 @@ pub(in crate::model::console) fn project_tree(
         .collect();
 
     let mut rows = Vec::new();
-    let folder_active_count = emit_folders(
+    emit_folders(
         folders,
         nodes,
         &branches,
@@ -48,15 +48,17 @@ pub(in crate::model::console) fn project_tree(
         opts,
         &mut rows,
     );
-    let (root_now_count, root_recent_count, root_week_count) = emit_root_sections(
-        nodes,
-        &branches,
-        &valid_folders,
-        &title_by_sid,
-        opts,
-        now,
-        &mut rows,
-    );
+    let (total_active_count, now_aggregate, root_recent_count, root_week_count) =
+        emit_root_sections(
+            nodes,
+            &branches,
+            &valid_folders,
+            &folder_names,
+            &title_by_sid,
+            opts,
+            now,
+            &mut rows,
+        );
     let all_count = emit_all_section(
         nodes,
         &valid_folders,
@@ -69,8 +71,8 @@ pub(in crate::model::console) fn project_tree(
     PureTree {
         rows,
         has_any_folders: !folders.is_empty(),
-        total_active_count: folder_active_count + root_now_count,
-        root_now_count,
+        total_active_count,
+        now_aggregate,
         root_recent_count,
         root_week_count,
         all_count,
@@ -315,8 +317,7 @@ fn emit_folders(
     title_by_sid: &HashMap<&str, &str>,
     opts: &TreeOptions,
     rows: &mut Vec<PureRow>,
-) -> usize {
-    let mut folder_active_count = 0usize;
+) {
     for folder in folders {
         let fid = folder.id.as_str();
         let active: Vec<&Branch> = branches
@@ -339,7 +340,6 @@ fn emit_folders(
         {
             continue;
         }
-        folder_active_count += active.len();
         let (aggregate, history_aggregate) = folder_aggregate(nodes, &active, &history);
         let fname = folder_names.get(fid).copied();
         rows.push(PureRow {
@@ -361,7 +361,7 @@ fn emit_folders(
         for branch in &active {
             emit_branch(
                 branch,
-                Section::Now,
+                Section::Folders,
                 Some(fid),
                 fname,
                 true,
@@ -403,7 +403,6 @@ fn emit_folders(
             }
         }
     }
-    folder_active_count
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -411,22 +410,21 @@ fn emit_root_sections(
     nodes: &[SessionNode],
     branches: &[Branch],
     valid_folders: &HashSet<&str>,
+    folder_names: &HashMap<&str, &str>,
     title_by_sid: &HashMap<&str, &str>,
     opts: &TreeOptions,
     now: SystemTime,
     rows: &mut Vec<PureRow>,
-) -> (usize, usize, usize) {
-    let mut root_now = Vec::new();
+) -> (usize, AggregateStatus, usize, usize) {
+    let mut all_now = Vec::new();
     let mut root_recent = Vec::new();
     let mut root_week = Vec::new();
     for branch in branches {
         let parent = &nodes[branch.0];
-        if effective_folder(parent, valid_folders).is_some() {
-            continue;
-        }
+        let fid = effective_folder(parent, valid_folders);
         if parent.in_now {
-            root_now.push(branch);
-        } else {
+            all_now.push((branch, fid));
+        } else if fid.is_none() {
             let elapsed = age(parent, now);
             if elapsed < RECENT {
                 root_recent.push(branch);
@@ -435,18 +433,23 @@ fn emit_root_sections(
             }
         }
     }
-    for branch in &root_now {
-        emit_branch(
-            branch,
-            Section::Now,
-            None,
-            None,
-            false,
-            nodes,
-            title_by_sid,
-            opts,
-            rows,
-        );
+    let now_refs: Vec<&Branch> = all_now.iter().map(|(b, _)| *b).collect();
+    let (now_aggregate, _) = folder_aggregate(nodes, &now_refs, &[]);
+    if opts.now_open {
+        for (branch, fid) in &all_now {
+            let fname = fid.and_then(|id| folder_names.get(id).copied());
+            emit_branch(
+                branch,
+                Section::Now,
+                *fid,
+                fname,
+                false,
+                nodes,
+                title_by_sid,
+                opts,
+                rows,
+            );
+        }
     }
     if opts.recent_open {
         for branch in &root_recent {
@@ -478,7 +481,12 @@ fn emit_root_sections(
             );
         }
     }
-    (root_now.len(), root_recent.len(), root_week.len())
+    (
+        all_now.len(),
+        now_aggregate,
+        root_recent.len(),
+        root_week.len(),
+    )
 }
 
 fn emit_all_section(

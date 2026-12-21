@@ -73,7 +73,7 @@ pub(crate) fn build_console_tree(
         rows,
         has_any_folders: pure.has_any_folders,
         total_active_count: pure.total_active_count,
-        root_now_count: pure.root_now_count,
+        now_aggregate: pure.now_aggregate,
         root_recent_count: pure.root_recent_count,
         root_week_count: pure.root_week_count,
         all_count: saved_opt.map(|_| pure.all_count),

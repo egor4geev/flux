@@ -271,11 +271,11 @@ mod tests {
             id: RowId::Folder("f1".into()),
         };
         let p_key = RowKey {
-            section: Section::Now,
+            section: Section::Folders,
             id: RowId::Live(EntityId::from(1)),
         };
         let sub_key = RowKey {
-            section: Section::Now,
+            section: Section::Folders,
             id: RowId::Live(EntityId::from(2)),
         };
         let fh_key = RowKey {
@@ -361,11 +361,11 @@ mod tests {
             id: RowId::Folder("f1".into()),
         };
         let p_key = RowKey {
-            section: Section::Now,
+            section: Section::Folders,
             id: RowId::Live(EntityId::from(1)),
         };
         let sub_key = RowKey {
-            section: Section::Now,
+            section: Section::Folders,
             id: RowId::Live(EntityId::from(2)),
         };
         let fh_key = RowKey {

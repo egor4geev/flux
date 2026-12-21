@@ -4,6 +4,7 @@ use std::collections::HashSet;
 #[derive(Debug, Default, Clone)]
 pub(crate) struct TreeOptions {
     pub(crate) agent_filter: Option<String>,
+    pub(crate) now_open: bool,
     pub(crate) recent_open: bool,
     pub(crate) week_open: bool,
     pub(crate) all_open: bool,

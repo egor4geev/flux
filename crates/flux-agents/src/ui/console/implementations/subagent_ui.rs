@@ -14,7 +14,9 @@ use crate::model::console::{
 };
 use crate::session::AgentSession;
 use crate::status::{self, GlanceState, Tone};
-use crate::ui::console::implementations::agent_console::{OPEN_HEIGHT, ROW_INSET, ROW_PADDING};
+use crate::ui::console::implementations::agent_console::{
+    OPEN_HEIGHT, ROW_PADDING, row_base_inset,
+};
 use crate::ui::console::implementations::folders_ui::FOLDER_INDENT;
 use crate::ui::console::{AgentConsole, Waiting, aggregate_badges, hollow_dot};
 use flux_base::agent_registry;
@@ -101,8 +103,9 @@ impl AgentConsole {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let toggle_key = parent_key.to_string();
+        let prefix = format!("sub-{index}");
         let badges = collapsed
-            .then(|| aggregate_badges(aggregate, "sub", parent_key, ui))
+            .then(|| aggregate_badges(aggregate, &prefix, parent_key, ui))
             .flatten();
         div()
             .flex_none()
@@ -208,7 +211,9 @@ impl AgentConsole {
             return div().into_any_element();
         };
         let ui = Theme::ui(cx);
-        let indent = ROW_INSET + if *in_folder { FOLDER_INDENT } else { 0. } + SUBAGENT_INDENT;
+        let indent = row_base_inset(row.key.section)
+            + if *in_folder { FOLDER_INDENT } else { 0. }
+            + SUBAGENT_INDENT;
         let inner = if *is_active {
             self.render_active_subagent(index, row, focused, indent, window, cx)
         } else {
@@ -411,7 +416,10 @@ impl AgentConsole {
                     .child(status::dot(
                         &glance,
                         done,
-                        ("claude-console-sub-dot", id.as_u64()),
+                        SharedString::from(format!(
+                            "claude-console-sub-dot-{index}-{}",
+                            id.as_u64()
+                        )),
                         ui,
                     )),
             )
@@ -442,10 +450,13 @@ impl AgentConsole {
         });
         self.note_waiting(session.entity_id(), current);
         let extra = if let Some(q) = quick {
-            Some(self.render_options(session, &q, ui, cx).into_any_element())
+            Some(
+                self.render_options(index, session, &q, ui, cx)
+                    .into_any_element(),
+            )
         } else if let Some(p) = perm {
             Some(
-                self.render_permission(session, &p, ui, cx)
+                self.render_permission(index, session, &p, ui, cx)
                     .into_any_element(),
             )
         } else if plan {
@@ -459,7 +470,7 @@ impl AgentConsole {
             let curve = motion::SMOOTH;
             content
                 .with_animation(
-                    SharedString::from(format!("claude-console-sub-open-{request}")),
+                    SharedString::from(format!("claude-console-sub-open-{index}-{request}")),
                     Animation::new(curve.duration()).with_easing(move |t| curve.ease(t)),
                     |content, delta| {
                         content
@@ -472,6 +483,27 @@ impl AgentConsole {
             content.into_any_element()
         })
     }
+}
+
+/// Combines optional context tags (folder/parent pills) and a subagent disclosure chip into a
+/// single compact horizontal row below the session's status line.
+pub(in crate::ui::console) fn combine_meta_row(
+    tags: Option<AnyElement>,
+    chip: Option<AnyElement>,
+) -> Option<AnyElement> {
+    if tags.is_none() && chip.is_none() {
+        return None;
+    }
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .flex_wrap()
+            .gap_1()
+            .children(tags)
+            .children(chip)
+            .into_any_element(),
+    )
 }
 
 fn live_subagent_phrase(

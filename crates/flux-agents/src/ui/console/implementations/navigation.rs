@@ -1,16 +1,21 @@
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Focusable, Window, div, px};
+use gpui::{AnyElement, ClickEvent, Context, Focusable, Window, div, px};
 
+use crate::api::AgentConsoleEvent;
 use crate::model::console::{
     NavOutcome, ProjectedRow, Section, TreeProjection, step_left, step_right,
 };
 use crate::ui::console::implementations::agent_console::{
-    ROW_INSET, ROW_PADDING, STATUS_GAP, STATUS_WIDTH,
+    ROW_INSET, ROW_PADDING, SESSION_GAP, STATUS_GAP, STATUS_WIDTH,
 };
-use crate::ui::console::{AgentConsole, CollapseOrParent, ExpandOrChild, FocusFilter};
+use crate::ui::console::{
+    AgentConsole, CollapseOrParent, DraggedConsoleSession, ExpandOrChild, FocusFilter,
+    aggregate_badges,
+};
+use flux_base::components::{self as ui, RADIUS_MD, RADIUS_SM};
 use flux_base::i18n::tr;
 use flux_base::motion::unfold_style;
-use flux_base::theme::{self, Theme};
+use flux_base::theme::{self, Theme, UiColors};
 
 impl AgentConsole {
     pub(in crate::ui::console) fn focus_filter(
@@ -43,6 +48,121 @@ impl AgentConsole {
             this.scroll.scroll_to_top_of_item(all_child_index);
             cx.notify();
         });
+    }
+
+    fn render_now_header(
+        &self,
+        projection: &TreeProjection,
+        ui: UiColors,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let openness = self
+            .disclosure
+            .chevron(&Section::Now, self.now_open, window);
+        let count = projection.total_active_count;
+        let badges = (!self.now_open)
+            .then(|| aggregate_badges(&projection.now_aggregate, "now", "all", ui))
+            .flatten();
+        div()
+            .id("claude-console-now-header")
+            .flex_none()
+            .mx(px(ROW_INSET - 5.))
+            .px(px(ROW_PADDING - 2.))
+            .h(px(28.))
+            .rounded(px(RADIUS_SM))
+            .flex()
+            .items_center()
+            .gap_1()
+            .cursor_pointer()
+            .hover(move |style| style.bg(ui.hover))
+            .text_size(px(theme::TEXT_SM))
+            .text_color(ui.dim)
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.now_open = !this.now_open;
+                this.disclosure.toggled(Section::Now, this.now_open);
+                cx.notify();
+            }))
+            .child(flux_base::icons::chevron(openness, ui.dim).size(px(12.)))
+            .child(tr("Now"))
+            .when(count > 0, |c| {
+                c.child(div().text_color(ui.text_disabled).child(count.to_string()))
+            })
+            .children(badges)
+            .into_any_element()
+    }
+
+    /// Always-visible collapsible "Now" section listing all active sessions (both unfoldered and
+    /// foldered) and acting as a drop target to remove a session dragged out of a folder.
+    pub(in crate::ui::console) fn render_now_section(
+        &mut self,
+        projection: &TreeProjection,
+        focused: bool,
+        now: i64,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let ui = Theme::ui(cx);
+        let count = projection.total_active_count;
+        let mut section = div()
+            .id("claude-console-now-section")
+            .mt(px(if projection.has_any_folders { 8. } else { 4. }))
+            .mx(px(4.))
+            .py(px(1.))
+            .rounded(px(RADIUS_MD))
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .flex()
+            .flex_col()
+            .drag_over::<DraggedConsoleSession>(move |style, dragged, _, _| {
+                if dragged.source_folder_id.is_some() && dragged.source_section != Section::Now {
+                    style
+                        .bg(ui.drop_target)
+                        .border_color(UiColors::tint(ui.accent, 0.5))
+                } else {
+                    style
+                }
+            })
+            .on_drop(cx.listener(|this, dragged: &DraggedConsoleSession, _, cx| {
+                if dragged.source_folder_id.is_some() && dragged.source_section != Section::Now {
+                    this.store.update(cx, |store, cx| {
+                        store.move_session_to_folder(&dragged.target, None, cx);
+                    });
+                }
+            }))
+            .child(self.render_now_header(projection, ui, window, cx));
+        if self.now_open {
+            if count == 0 {
+                section = section.child(
+                    div()
+                        .mx(px(ROW_INSET - 5.))
+                        .px(px(ROW_PADDING))
+                        .py(px(6.))
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .text_size(px(theme::TEXT_SM))
+                        .text_color(ui.dim)
+                        .child(div().flex_1().child(tr("No sessions")))
+                        .child(
+                            ui::text_button("claude-console-start", tr("New Session"), false, ui)
+                                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                                    cx.emit(AgentConsoleEvent::NewSession)
+                                })),
+                        ),
+                );
+            } else {
+                let mut sessions = div().flex().flex_col().gap(px(SESSION_GAP));
+                for (index, row) in projection.rows.iter().enumerate() {
+                    if row.key.section == Section::Now {
+                        sessions = sessions
+                            .child(self.render_projected_row(index, row, focused, now, window, cx));
+                    }
+                }
+                section = section.child(sessions);
+            }
+        }
+        section.into_any_element()
     }
 
     pub(in crate::ui::console) fn render_all_section(

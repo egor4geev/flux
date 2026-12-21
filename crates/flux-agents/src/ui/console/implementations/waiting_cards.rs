@@ -205,6 +205,7 @@ impl AgentConsole {
     /// Inline permission card right inside a waiting session row: command/target snippet + 1/2/3.
     pub(in crate::ui::console) fn render_permission(
         &self,
+        row_index: usize,
         session: &Entity<AgentSession>,
         perm: &QuickPermission,
         ui: UiColors,
@@ -218,7 +219,9 @@ impl AgentConsole {
         let option = |index: usize, label: String, primary: bool| {
             let session = session.clone();
             div()
-                .id(("claude-console-perm", index))
+                .id(SharedString::from(format!(
+                    "claude-console-perm-{row_index}-{index}"
+                )))
                 .px(px(8.))
                 .py(px(5.))
                 .rounded(px(RADIUS_SM))
@@ -328,6 +331,7 @@ impl AgentConsole {
     /// opens the chat. Several answers toggle with a check and go on with Next / Send.
     pub(in crate::ui::console) fn render_options(
         &self,
+        row_index: usize,
         session: &Entity<AgentSession>,
         quick: &QuickQuestion,
         ui: UiColors,
@@ -350,7 +354,9 @@ impl AgentConsole {
                     .into_any_element(),
             };
             div()
-                .id(("claude-console-option", index))
+                .id(SharedString::from(format!(
+                    "claude-console-option-{row_index}-{index}"
+                )))
                 .px(px(10.))
                 .py(px(6.))
                 .rounded(px(RADIUS_SM))
@@ -392,7 +398,7 @@ impl AgentConsole {
             let session = session.clone();
             div().flex().justify_end().child(
                 ui::primary_button(
-                    ("claude-console-next", quick.step),
+                    SharedString::from(format!("claude-console-next-{row_index}-{}", quick.step)),
                     if last { tr("Send") } else { tr("Next") },
                     !quick.chosen.is_empty(),
                     ui,
