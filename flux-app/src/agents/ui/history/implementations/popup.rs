@@ -2,13 +2,12 @@ use std::cell::Cell;
 use std::collections::HashSet;
 
 use flux_agent::SavedSession;
-use gpui::{Action, App, Context, Entity, KeyBinding, Pixels, Point, Window};
+use gpui::{Action, App, Context, Entity, KeyBinding, Window};
 
 use crate::agents::ui::history::HistoryDelegate;
 use crate::agents::{self, ClaudeStore};
 use crate::base::keymap;
 use crate::base::picker::{self, Picker};
-use crate::workspace::Workspace;
 
 pub fn init(cx: &mut App) {
     keymap::bind_keys(
@@ -35,42 +34,30 @@ thread_local! {
 
 // --- The popup ---
 
-/// "Resume Session…": the history popup, centered under the title bar.
-pub fn open(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
-    open_at(workspace, None, window, cx)
-}
-
-/// The history popup at `anchor`, or centered under the title bar.
-pub fn open_at(
-    workspace: &mut Workspace,
-    anchor: Option<Point<Pixels>>,
+/// Builds the "Resume Session…" history picker and kicks off loading the project's saved sessions.
+pub fn build_picker(
+    store: Entity<ClaudeStore>,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
-) {
-    let store = workspace.claude.clone();
+    cx: &mut Context<Picker<HistoryDelegate>>,
+) -> Picker<HistoryDelegate> {
     let open = open_ids(&store, cx);
     let history = store.update(cx, |store, cx| store.history(cx));
     let reselect = RESELECT.with(Cell::take);
-    workspace.toggle_modal(window, cx, move |window, cx| {
-        let picker = Picker::new(HistoryDelegate::new(store, open), window, cx);
-        cx.spawn(async move |picker, cx| {
-            let sessions = history.await;
-            picker
-                .update(cx, |picker, cx| {
-                    picker.delegate.set_sessions(sessions);
-                    if let Some(index) = reselect {
-                        picker.set_selected(index, cx);
-                    }
-                    cx.notify();
-                })
-                .ok();
-        })
-        .detach();
+    let picker = Picker::new(HistoryDelegate::new(store, open), window, cx);
+    cx.spawn(async move |picker, cx| {
+        let sessions = history.await;
         picker
-    });
-    if let Some(anchor) = anchor {
-        workspace.anchor_modal(anchor);
-    }
+            .update(cx, |picker, cx| {
+                picker.delegate.set_sessions(sessions);
+                if let Some(index) = reselect {
+                    picker.set_selected(index, cx);
+                }
+                cx.notify();
+            })
+            .ok();
+    })
+    .detach();
+    picker
 }
 
 /// The ids of the sessions open in the window.

@@ -11,14 +11,12 @@
 
 use std::path::{Path, PathBuf};
 
-use flux_agent::UserInput;
-use gpui::{Action, App, Context, Div, Entity, InteractiveElement, SharedString, Window};
+use gpui::{Action, App, SharedString};
 
 use crate::agents;
 use crate::editor::Editor;
 use crate::editor::diagnostics::Severity;
 use crate::i18n::{tr, trf};
-use crate::workspace::Workspace;
 
 pub(crate) use crate::agents::model::fix_request::{Ask, Code, Problem, Request, request};
 
@@ -182,7 +180,7 @@ pub fn problems_here(editor: &Editor) -> Vec<Problem> {
 }
 
 /// The lines a request about `editor`'s code names: the selection's, else what fits the request.
-fn lines_for(ask: Ask, editor: &Editor, problems: &[Problem]) -> Option<(usize, usize)> {
+pub(crate) fn lines_for(ask: Ask, editor: &Editor, problems: &[Problem]) -> Option<(usize, usize)> {
     if let Some(lines) = selected_lines(editor) {
         return Some(lines);
     }
@@ -199,53 +197,6 @@ fn lines_for(ask: Ask, editor: &Editor, problems: &[Problem]) -> Option<(usize, 
 
 pub fn init(_cx: &mut App) {}
 
-/// The handlers of the window (registered while Claude Code is on).
-pub fn actions(root: Div, cx: &mut Context<Workspace>) -> Div {
-    root.on_action(cx.listener(|this, _: &ExplainWithClaude, window, cx| {
-        ask_about_editor(this, Ask::Explain, window, cx)
-    }))
-    .on_action(cx.listener(|this, _: &FixWithClaude, window, cx| {
-        ask_about_editor(this, Ask::Fix, window, cx)
-    }))
-    .on_action(cx.listener(|this, _: &FindProblemsWithClaude, window, cx| {
-        ask_about_editor(this, Ask::FindProblems, window, cx)
-    }))
-    .on_action(cx.listener(|this, _: &WriteTestsWithClaude, window, cx| {
-        ask_about_editor(this, Ask::WriteTests, window, cx)
-    }))
-    .on_action(cx.listener(|this, _: &DocumentWithClaude, window, cx| {
-        ask_about_editor(this, Ask::Document, window, cx)
-    }))
-    .on_action(
-        cx.listener(|this, action: &FixProblemsWithClaude, window, cx| {
-            let root = this.root().map(Path::to_path_buf);
-            let first = action.problems.iter().map(|problem| problem.line).min();
-            let last = action.problems.iter().map(|problem| problem.line).max();
-            let code = Code {
-                path: cli_path(&action.path, root.as_deref()),
-                lines: first.zip(last),
-            };
-            if let Some(request) = request(Ask::Fix, &code, &action.problems) {
-                send(this, request, window, cx);
-            }
-        }),
-    )
-    .on_action(cx.listener(|this, action: &SendPathsToClaude, window, cx| {
-        let root = this.root().map(Path::to_path_buf);
-        let mentions = action
-            .0
-            .iter()
-            .map(|path| path_mention(path, root.as_deref()))
-            .collect();
-        this.send_mentions_to_claude(mentions, window, cx);
-    }))
-    .on_action(
-        cx.listener(|this, action: &SendSelectionToAgent, window, cx| {
-            this.send_selection_to_agent(&action.0, window, cx);
-        }),
-    )
-}
-
 /// `@src/main.rs`, `@src/ui/` (a folder), `@"My Notes/a.md"` (with spaces).
 pub fn path_mention(path: &Path, root: Option<&Path>) -> String {
     let mut shown = cli_path(path, root);
@@ -257,77 +208,6 @@ pub fn path_mention(path: &Path, root: Option<&Path>) -> String {
     } else {
         format!("@{shown}")
     }
-}
-
-/// A request about the active document's selection, in a new session.
-fn ask_about_editor(
-    workspace: &mut Workspace,
-    ask: Ask,
-    window: &mut Window,
-    cx: &mut Context<Workspace>,
-) {
-    let Some(editor) = workspace.active_editor() else {
-        return;
-    };
-    let root = workspace.root().map(Path::to_path_buf);
-    let request = {
-        let editor = editor.read(cx);
-        let Some(path) = editor.document().path() else {
-            let agent_name = crate::base::agent_registry::default_agent_name(cx)
-                .unwrap_or_else(|| tr("the agent").to_string());
-            workspace.show_message(
-                trf(
-                    "Save the file first: {0} reads it from the disk",
-                    &[&agent_name],
-                )
-                .into(),
-                cx,
-            );
-            return;
-        };
-        let problems = if ask == Ask::Fix {
-            problems_here(editor)
-        } else {
-            Vec::new()
-        };
-        if ask == Ask::Fix && problems.is_empty() {
-            workspace.show_message(tr("No problems here").into(), cx);
-            return;
-        }
-        let code = Code {
-            path: cli_path(path, root.as_deref()),
-            lines: lines_for(ask, editor, &problems),
-        };
-        request(ask, &code, &problems)
-    };
-    if let Some(request) = request {
-        send(workspace, request, window, cx);
-    }
-}
-
-/// The request goes to a new session, named after it.
-fn send(
-    workspace: &mut Workspace,
-    request: Request,
-    window: &mut Window,
-    cx: &mut Context<Workspace>,
-) {
-    let input = UserInput {
-        text: request.text,
-        images: Vec::new(),
-        priority: None,
-    };
-    if let Some(session) = workspace.ask_claude(input, window, cx) {
-        name_session(&session, request.title, cx);
-    }
-}
-
-fn name_session(
-    session: &Entity<crate::agents::session::ClaudeSession>,
-    title: String,
-    cx: &mut App,
-) {
-    session.update(cx, |session, cx| session.rename(title, cx));
 }
 
 /// Whether the Claude items of the menus are offered.

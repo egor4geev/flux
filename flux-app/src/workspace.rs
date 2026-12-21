@@ -3,6 +3,8 @@
 //! running commands.
 
 mod actions;
+mod agent_actions;
+mod agent_tools;
 mod bottom_island;
 mod chat_console;
 mod chat_mentions;
@@ -807,4 +809,4 @@ pub(crate) mod settings_file;
 
 pub(crate) use crate::base::ui_scale::TRAFFIC_LIGHTS_WIDTH;
 
-pub(crate) use bindings::{init_contributions, init_guard, init_zoom};
+pub(crate) use bindings::{init_agent_hub_host, init_contributions, init_guard, init_zoom};

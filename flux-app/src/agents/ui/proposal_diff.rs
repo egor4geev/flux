@@ -10,54 +10,38 @@ use gpui::{App, AppContext, Context, Entity, Window};
 use crate::agents::session::{ClaudeSession, SessionEvent};
 use crate::editor::api::AgentProposal;
 use crate::editor::diff_view::DiffView;
-use crate::workspace::Workspace;
+use crate::git::GitStore;
 
 pub fn init(_cx: &mut App) {}
 
-/// Opens the proposal of the CLI's request `request` in a diff tab (or goes to its tab). An edit
-/// that no longer applies isn't opened: its card says why.
-///
-/// `focus` — the keyboard goes to the diff ("Open Diff" on the card); without it the tab opens next
-/// to the active one and the keyboard stays where the user is (a proposal that arrives by itself
-/// must not take the ↵ meant for the card).
-pub fn open(
-    workspace: &mut Workspace,
+/// Builds a [`DiffView`] entity for `session`'s pending edit proposal `request`, or `None` if it
+/// is no longer pending or applicable.
+pub fn build(
     session: Entity<ClaudeSession>,
     request: String,
-    focus: bool,
+    git: Entity<GitStore>,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
-) {
-    let open = workspace
-        .diff_views()
-        .into_iter()
-        .find(|view| view.read(cx).is_proposal_of(session.entity_id(), &request));
-    if let Some(view) = open {
-        if focus {
-            workspace.activate_diff_view(&view, window, cx);
-        }
-        return;
-    }
-    let Some(pending) = session.read(cx).model().pending(&request) else {
-        return;
+    cx: &mut App,
+) -> Option<Entity<DiffView>> {
+    let (path, original, proposed) = {
+        let model = session.read(cx).model();
+        let pending = model.pending(&request)?;
+        let PendingKind::Edit(proposal) = &pending.kind else {
+            return None;
+        };
+        let Ok(proposed) = &proposal.proposed else {
+            return None;
+        };
+        (
+            proposal.path.clone(),
+            proposal.original.clone(),
+            proposed.clone(),
+        )
     };
-    let PendingKind::Edit(proposal) = &pending.kind else {
-        return;
-    };
-    let Ok(proposed) = &proposal.proposed else {
-        return;
-    };
-    let (path, original, proposed) = (
-        proposal.path.clone(),
-        proposal.original.clone(),
-        proposed.clone(),
-    );
-    let git = workspace.git().clone();
-    let view = cx.new(|cx| {
+    Some(cx.new(|cx| {
         let proposal = proposal_owner(session, request, cx);
         DiffView::proposal(path, original, proposed, proposal, git, window, cx)
-    });
-    workspace.add_diff_view_tab(view, focus, window, cx);
+    }))
 }
 
 /// A reply keeps this session alive until the tab closes. Ignore withdrawals of other requests.

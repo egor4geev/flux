@@ -1,12 +1,9 @@
-use std::path::{Path, PathBuf};
-
 use flux_agent::{LimitStatus, RateLimits};
 use flux_plugin::claude_remote::{Limits, RegionState, RemoteProject, UsageGroup};
 use gpui::App;
 
-use crate::agents::model::hub::seconds;
+use crate::agents::model::hub::{open_project_roots, recent_projects, seconds};
 use crate::base::region_guard::{self, Verdict};
-use crate::workspace::Workspace;
 
 pub(in crate::agents::model::hub) fn remote_limits(
     agent: &str,
@@ -67,18 +64,9 @@ fn verdict_to_region(verdict: Verdict, agent_name: &str) -> RegionState {
 
 /// The projects open in windows, then the recent ones.
 pub(in crate::agents::model::hub) fn projects(cx: &App) -> Vec<RemoteProject> {
-    let open: Vec<PathBuf> = cx
-        .windows()
-        .into_iter()
-        .filter_map(|window| window.downcast::<Workspace>())
-        .filter_map(|window| {
-            window
-                .read(cx)
-                .ok()
-                .and_then(|workspace| workspace.root().map(Path::to_path_buf))
-        })
-        .collect();
-    crate::agents::services::hub::projects_with_recent(open)
+    let open = open_project_roots(cx);
+    let recent = recent_projects();
+    crate::agents::services::hub::projects_with_recent(open, recent)
 }
 
 #[cfg(test)]

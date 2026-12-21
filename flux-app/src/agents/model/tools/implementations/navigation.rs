@@ -8,12 +8,12 @@ use crate::agents::model::tools::{MAX_CODE_CHARS, Query, cut, shown};
 use crate::editor::locations::NavTarget;
 
 /// The word under a position (the symbol's name for the answer).
-pub(in crate::agents) fn word_at(text: &Rope, pos: usize) -> Option<String> {
+pub fn word_at(text: &Rope, pos: usize) -> Option<String> {
     crate::editor::navigation::word_at(text, pos).map(|range| text.slice(range).to_string())
 }
 
 /// Builds the heading on the calling thread before the background lookup.
-pub(in crate::agents) fn places_heading(query: Query, name: &str, targets: &[NavTarget]) -> String {
+pub fn places_heading(query: Query, name: &str, targets: &[NavTarget]) -> String {
     match query {
         Query::Definition if targets.len() == 1 => format!("The definition of `{name}`:"),
         Query::Definition => format!("{} definitions of `{name}`:", targets.len()),
@@ -23,7 +23,7 @@ pub(in crate::agents) fn places_heading(query: Query, name: &str, targets: &[Nav
 }
 
 /// Orders the targets in the background before reading their files.
-pub(in crate::agents) fn sorted_places(targets: &[NavTarget]) -> Vec<&NavTarget> {
+pub fn sorted_places(targets: &[NavTarget]) -> Vec<&NavTarget> {
     let mut sorted: Vec<&NavTarget> = targets.iter().collect();
     sorted.sort_by(|a, b| {
         a.path
@@ -35,12 +35,7 @@ pub(in crate::agents) fn sorted_places(targets: &[NavTarget]) -> Vec<&NavTarget>
 }
 
 /// Appends a location and its code in the background lookup.
-pub(in crate::agents) fn write_place(
-    out: &mut String,
-    target: &NavTarget,
-    text: Option<Rope>,
-    root: Option<&Path>,
-) {
+pub fn write_place(out: &mut String, target: &NavTarget, text: Option<Rope>, root: Option<&Path>) {
     let line = target.range.start.line as usize;
     let code = text
         .filter(|text| line < text.len_lines())
@@ -63,7 +58,7 @@ pub(in crate::agents) fn write_place(
 }
 
 /// Hover contents as Markdown for the model.
-pub(in crate::agents) fn hover_text(contents: HoverContents) -> Option<String> {
+pub fn hover_text(contents: HoverContents) -> Option<String> {
     let marked = |marked: MarkedString| match marked {
         MarkedString::String(text) => text,
         MarkedString::LanguageString(code) => {

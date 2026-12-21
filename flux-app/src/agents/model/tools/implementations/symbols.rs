@@ -11,7 +11,7 @@ use crate::agents::model::tools::shown;
 const MAX_SYMBOLS: usize = 60;
 
 /// Validates the query on the calling thread before contacting servers.
-pub(in crate::agents) fn symbol_query(input: &Value) -> Result<String, String> {
+pub fn symbol_query(input: &Value) -> Result<String, String> {
     let Some(query) = input["query"]
         .as_str()
         .map(str::trim)
@@ -23,7 +23,7 @@ pub(in crate::agents) fn symbol_query(input: &Value) -> Result<String, String> {
 }
 
 /// Formats the combined replies in the task that requested the symbols.
-pub(in crate::agents) fn format_symbols(
+pub fn format_symbols(
     answers: Vec<Result<Option<WorkspaceSymbolResponse>, RequestError>>,
     query: &str,
     root: Option<&Path>,

@@ -1,31 +1,29 @@
-use gpui::{Action, Context};
+use gpui::{Action, App};
 
 use crate::agents as claude;
 use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
 use crate::base::region_guard::{self, CheckCountry, Refusal, RegionEvent};
 use crate::i18n::{tr, trf};
-use crate::workspace::Workspace;
 
 // --- Notifications ---
 
-/// The guard told something: a block or its end — a notification in this window.
-pub fn on_event(workspace: &mut Workspace, event: &RegionEvent, cx: &mut Context<Workspace>) {
+/// Translates a country-guard event into the `(agent_name, notification)` pair for a window to
+/// display (dismissing any prior stop notice for `agent_name`).
+pub fn event_notification(event: &RegionEvent, cx: &App) -> Option<(String, Notification)> {
     match event {
-        RegionEvent::Changed => {}
+        RegionEvent::Changed => None,
         RegionEvent::Blocked { agent_id, refusal } => {
             let name = crate::base::agent_registry::descriptor(agent_id.as_str(), cx)
                 .map(|d| d.name)
                 .unwrap_or_else(|| agent_id.as_str().to_string());
-            // Only this agent's earlier notice goes: another blocked agent's stays.
-            workspace.dismiss_notifications_where(|card| is_stop_notice_of(card, &name), cx);
-            workspace.notify(stopped(&name, refusal), cx);
+            let card = stopped(&name, refusal);
+            Some((name, card))
         }
         RegionEvent::Unblocked { agent_id } => {
             let name = crate::base::agent_registry::descriptor(agent_id.as_str(), cx)
                 .map(|d| d.name)
                 .unwrap_or_else(|| agent_id.as_str().to_string());
-            workspace.dismiss_notifications_where(|card| is_stop_notice_of(card, &name), cx);
             let verdict = region_guard::verdict_for(agent_id.as_str(), cx);
             let title = match verdict.location() {
                 Some(location) => trf(
@@ -34,18 +32,16 @@ pub fn on_event(workspace: &mut Workspace, event: &RegionEvent, cx: &mut Context
                 ),
                 None => trf("{0} is available again", &[&name]),
             };
-            workspace.notify(
-                Notification::info(title)
-                    .group(NotificationGroup::Claude)
-                    .transient(),
-                cx,
-            );
+            let card = Notification::info(title)
+                .group(NotificationGroup::Claude)
+                .transient();
+            Some((name, card))
         }
     }
 }
 
 /// Whether `card` is the notice that Flux stopped the agent named `agent_name`.
-fn is_stop_notice_of(card: &Notification, agent_name: &str) -> bool {
+pub fn is_stop_notice_of(card: &Notification, agent_name: &str) -> bool {
     card.offers(&[CheckCountry.name()])
         && card.title.as_ref() == trf("Flux stopped {0}", &[&agent_name])
 }

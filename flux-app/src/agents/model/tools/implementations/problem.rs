@@ -4,7 +4,7 @@ use crate::agents::model::tools::{Problem, cut, origin};
 use crate::editor::diagnostics::Severity;
 
 impl Problem {
-    pub(in crate::agents) fn from_lsp(diagnostic: &lsp_types::Diagnostic) -> Problem {
+    pub fn from_lsp(diagnostic: &lsp_types::Diagnostic) -> Problem {
         Problem {
             line: diagnostic.range.start.line as usize + 1,
             column: diagnostic.range.start.character as usize + 1,
@@ -23,6 +23,10 @@ impl Problem {
                 }),
             ),
         }
+    }
+
+    pub fn severity(&self) -> Severity {
+        self.severity
     }
 
     pub(in crate::agents::model::tools) fn line(&self) -> String {

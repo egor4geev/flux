@@ -6,7 +6,7 @@ use gpui::Entity;
 
 use crate::agents::ClaudeStore;
 
-pub(in crate::agents::ui::history) struct HistoryDelegate {
+pub struct HistoryDelegate {
     pub(in crate::agents::ui::history) store: Entity<ClaudeStore>,
     /// The sessions open in the window: marked.
     pub(in crate::agents::ui::history) open: HashSet<String>,

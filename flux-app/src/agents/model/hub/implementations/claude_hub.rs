@@ -14,17 +14,17 @@ use gpui::{App, AppContext, Context, Entity, EntityId, Task};
 use crate::agents::console::SessionRef;
 use crate::agents::model::hub::{
     ClaudeHub, FollowedStore, Found, PostedText, Watched, agent_display_name,
-    agents_list_from_stores, collect_generated_images, completed_generations, exit_error,
-    flux_answer, global, group_steps, last_message_at, last_text, mode_role, no_session, projects,
-    region_state, region_state_for, relative, remote_context, remote_limits, remote_mode,
-    remote_request, seconds, session_model_name, start_new, steps_event, tell_default_agent,
-    text_event, text_of, transcript_items, turn_end, turn_summary, unloaded_session,
+    agents_list_from_stores, broadcast_agents_changed, collect_generated_images,
+    completed_generations, exit_error, flux_answer, global, group_steps, last_message_at,
+    last_text, mode_role, no_session, open_project_store, projects, region_state, region_state_for,
+    relative, remote_context, remote_limits, remote_mode, remote_request, seconds,
+    session_model_name, start_new, steps_event, tell_default_agent, text_event, text_of,
+    transcript_items, turn_end, turn_summary, unloaded_session,
 };
 use crate::agents::services::hub::{self, post};
 use crate::agents::session::{ClaudeSession, SessionEvent};
 use crate::agents::{self, ClaudeStore, ClaudeStoreEvent, ConsoleItem, LatestLimits};
 use crate::base::{agent_registry, region_guard};
-use crate::workspace::Workspace;
 
 /// Claude's text and steps go out at most this often per session while they grow: about four a
 /// second.
@@ -76,16 +76,7 @@ impl ClaudeHub {
         }
         tell_default_agent(cx);
         self.agents_snapshot = now;
-        cx.defer(|cx| {
-            crate::plugins::plugin_services::broadcast_agents_changed(cx);
-            for window in cx.windows() {
-                if let Some(window) = window.downcast::<Workspace>()
-                    && let Ok(workspace) = window.read(cx)
-                {
-                    workspace.plugins.read(cx).broadcast_agents_changed();
-                }
-            }
-        });
+        cx.defer(broadcast_agents_changed);
     }
 
     // --- Following the windows ---
@@ -1066,15 +1057,7 @@ impl ClaudeHub {
             let _ = reply.send(RemoteReply::Failed("No such project folder".into()));
             return;
         };
-        let window = crate::workspace::project_window(&root, cx)
-            .or_else(|| crate::workspace::open_project_window_in_background(root, cx));
-        let store = window.and_then(|window| {
-            window
-                .read(cx)
-                .ok()
-                .map(|workspace: &Workspace| workspace.claude.clone())
-        });
-        let Some(store) = store else {
+        let Some(store) = open_project_store(root, cx) else {
             let _ = reply.send(RemoteReply::Failed("Couldn't open the project".into()));
             return;
         };

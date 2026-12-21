@@ -8,15 +8,10 @@ use crate::agents::model::tools::{line_col, shown};
 
 /// What [`open_request`] makes of a request: the line, the column, the selection's end (its line
 /// and column) and the text of the reply.
-pub(in crate::agents) type OpenRequest =
-    (Option<usize>, usize, Option<(usize, Option<usize>)>, String);
+pub type OpenRequest = (Option<usize>, usize, Option<(usize, Option<usize>)>, String);
 
 /// Parses the selection and describes it on the calling thread before opening the tab.
-pub(in crate::agents) fn open_request(
-    input: &Value,
-    path: &Path,
-    root: Option<&Path>,
-) -> OpenRequest {
+pub fn open_request(input: &Value, path: &Path, root: Option<&Path>) -> OpenRequest {
     let number = |key: &str| input[key].as_u64().map(|n| (n as usize).max(1));
     let line = number("line");
     let column = number("column").unwrap_or(1);
@@ -33,7 +28,7 @@ pub(in crate::agents) fn open_request(
 }
 
 /// Appends an open document's name and selection on the calling thread.
-pub(in crate::agents) fn write_open_file(
+pub fn write_open_file(
     out: &mut String,
     document: &Document,
     is_active: bool,

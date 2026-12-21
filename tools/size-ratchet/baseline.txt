@@ -188,7 +188,7 @@ fn	139	examples/chat-playground/src/lib.rs	Playground::history_message
 file	1353	examples/remote-playground/src/lib.rs
 fn	110	examples/remote-playground/src/lib.rs	RemotePlayground::clicked
 fn	113	examples/remote-playground/src/lib.rs	RemotePlayground::status
-file	1198	flux-app/src/agents/model/hub/implementations/claude_hub.rs
+file	1181	flux-app/src/agents/model/hub/implementations/claude_hub.rs
 fn	119	flux-app/src/agents/model/hub/implementations/claude_hub.rs	ClaudeHub::flush
 fn	115	flux-app/src/agents/model/hub/implementations/new_session.rs	start_new
 fn	120	flux-app/src/agents/model/hub/implementations/updates.rs	tests::collect_generated_images_only_forwards_completed_non_private_generations

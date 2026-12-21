@@ -30,6 +30,6 @@ pub(crate) use implementations::bindings::Dismiss;
 pub use implementations::bindings::init;
 use implementations::labels::status_bar_verdict;
 pub(crate) use implementations::labels::*;
-pub use implementations::notifications::on_event;
-pub use implementations::status_bar::status_item;
+pub use implementations::notifications::{event_notification, is_stop_notice_of};
+pub use implementations::status_bar::{ANCHOR_GAP, WIDTH, status_item};
 pub use structs::region_popover::RegionPopover;

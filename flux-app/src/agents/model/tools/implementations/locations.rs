@@ -9,7 +9,7 @@ pub(in crate::agents::model::tools) const MAX_CODE_CHARS: usize = 160;
 // --- Paths and positions ---
 
 /// Parses the path on the calling thread before the file checks.
-pub(in crate::agents) fn requested_path<'a>(
+pub fn requested_path<'a>(
     root: Option<&Path>,
     input: &'a Value,
 ) -> Result<(&'a str, PathBuf), String> {
@@ -28,7 +28,7 @@ pub(in crate::agents) fn requested_path<'a>(
 }
 
 /// `a/./b/../c` → `a/c`, without touching the disk (symlinks stay as the user sees them).
-pub(in crate::agents) fn normalized(path: &Path) -> PathBuf {
+pub fn normalized(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for part in path.components() {
         match part {
@@ -43,7 +43,7 @@ pub(in crate::agents) fn normalized(path: &Path) -> PathBuf {
 }
 
 /// A path for the model: relative to the root inside the project, else absolute.
-pub(in crate::agents) fn shown(path: &Path, root: Option<&Path>) -> String {
+pub fn shown(path: &Path, root: Option<&Path>) -> String {
     root.and_then(|root| path.strip_prefix(root).ok())
         .unwrap_or(path)
         .to_string_lossy()
@@ -51,14 +51,14 @@ pub(in crate::agents) fn shown(path: &Path, root: Option<&Path>) -> String {
 }
 
 /// 1-based line and column of a character index.
-pub(in crate::agents) fn line_col(text: &Rope, pos: usize) -> (usize, usize) {
+pub fn line_col(text: &Rope, pos: usize) -> (usize, usize) {
     let pos = pos.min(text.len_chars());
     let line = text.char_to_line(pos);
     (line + 1, pos - line_start(text, line) + 1)
 }
 
 /// The character index of `line` (1-based) and `column` or `symbol` on it.
-pub(in crate::agents) fn resolve_position(text: &Rope, input: &Value) -> Result<usize, String> {
+pub fn resolve_position(text: &Rope, input: &Value) -> Result<usize, String> {
     let lines = text.len_lines();
     let Some(line) = input["line"].as_u64().map(|line| line as usize) else {
         return Err("`line` is required (1-based).".into());
@@ -129,7 +129,7 @@ pub(in crate::agents::model::tools) fn cut(text: &str, max: usize) -> String {
 }
 
 #[cfg(test)]
-pub(in crate::agents) fn rope(text: &str) -> Rope {
+fn rope(text: &str) -> Rope {
     Rope::from_str(text)
 }
 

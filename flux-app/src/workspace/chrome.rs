@@ -303,8 +303,6 @@ impl Workspace {
 
     pub(super) fn render_status_bar(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let ui = Theme::ui(cx);
-        // The country check's flag, at the end of every kind of bar (part «Флаг страны»).
-        let region = crate::agents::region_status::status_item;
         let bar = div()
             .flex_none()
             .h(px(STATUS_BAR_HEIGHT))
@@ -322,7 +320,9 @@ impl Workspace {
                 None => {
                     let path = self.display_path(view.read(cx).path());
                     let text = div().flex_1().min_w_0().truncate().child(path.clone());
-                    return bar.child(status_text(&path, text)).children(region(cx));
+                    return bar
+                        .child(status_text(&path, text))
+                        .children(self.render_region_status(cx));
                 }
             },
             Some(TabItem::Log(_) | TabItem::Claude(_) | TabItem::Plugin(..)) => {
@@ -333,7 +333,7 @@ impl Workspace {
                         div().flex_1().min_w_0().truncate().child(left.clone()),
                     ))
                     .children(crate::git::status_item(self.git.read(cx), ui))
-                    .children(region(cx));
+                    .children(self.render_region_status(cx));
             }
             Some(TabItem::Merge(view)) => {
                 let path = self.display_path(view.read(cx).path());
@@ -347,7 +347,7 @@ impl Workspace {
                         div().flex_1().min_w_0().truncate().child(left.clone()),
                     ))
                     .children(crate::git::status_item(self.git.read(cx), ui))
-                    .children(region(cx));
+                    .children(self.render_region_status(cx));
             }
             // A picture: its file's path (a chat's picture — its name).
             Some(TabItem::Image(view)) => {
@@ -362,7 +362,7 @@ impl Workspace {
                         div().flex_1().min_w_0().truncate().child(left.clone()),
                     ))
                     .children(crate::git::status_item(self.git.read(cx), ui))
-                    .children(region(cx));
+                    .children(self.render_region_status(cx));
             }
             None => {
                 let text = match &self.root {
@@ -381,7 +381,7 @@ impl Workspace {
                             .text_color(ui.dim)
                             .child(text.clone()),
                     ))
-                    .children(region(cx));
+                    .children(self.render_region_status(cx));
             }
         };
         let editor_id = editor.entity_id();
@@ -455,7 +455,7 @@ impl Workspace {
             ui,
         ))
         .child(item(status.line_ending.to_string()).text_color(ui.dim))
-        .children(region(cx))
+        .children(self.render_region_status(cx))
     }
 
     /// The status bar under a terminal tab: a message for a few seconds, otherwise the active
@@ -467,7 +467,6 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> gpui::Div {
         let ui = Theme::ui(cx);
-        let region = crate::agents::region_status::status_item;
         if let Some(message) = &self.status_message {
             return bar
                 .child(status_text(
@@ -482,7 +481,7 @@ impl Workspace {
                         .child(icon(IconName::Info, ui.info).size(px(13.)))
                         .child(div().truncate().child(message.clone())),
                 ))
-                .children(region(cx));
+                .children(self.render_region_status(cx));
         }
         let view = group.read(cx).active_view();
         let view = view.read(cx);
@@ -505,7 +504,7 @@ impl Workspace {
                 )
                 .children(directory.map(|directory| div().truncate().child(directory))),
         ))
-        .children(region(cx))
+        .children(self.render_region_status(cx))
     }
 
     /// Display path: relative to the project root, or with `~` outside it.

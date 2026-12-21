@@ -75,8 +75,11 @@ pub(in crate::agents) fn read_transcript(
         .map_err(|err| err.to_string())
 }
 
-/// Adds recent projects to the open ones on the hub's thread.
-pub(in crate::agents) fn projects_with_recent(open: Vec<PathBuf>) -> Vec<RemoteProject> {
+/// Combines open project roots with recent projects from disk, deduplicating by canonical path.
+pub(in crate::agents) fn projects_with_recent(
+    open: Vec<PathBuf>,
+    recent: Vec<PathBuf>,
+) -> Vec<RemoteProject> {
     let project = |path: &Path, open: bool| RemoteProject {
         path: path.to_string_lossy().into_owned(),
         name: path
@@ -89,7 +92,7 @@ pub(in crate::agents) fn projects_with_recent(open: Vec<PathBuf>) -> Vec<RemoteP
         |path: &Path| flux_platform::path_style::canonicalize(path).unwrap_or(path.to_path_buf());
     let mut list: Vec<RemoteProject> = open.iter().map(|path| project(path, true)).collect();
     let mut known: Vec<PathBuf> = open.iter().map(|path| canonical(path)).collect();
-    for path in crate::project::recent::load() {
+    for path in recent {
         let path = canonical(&path);
         if !known
             .iter()

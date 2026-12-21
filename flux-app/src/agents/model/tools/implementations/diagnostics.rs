@@ -23,7 +23,7 @@ pub(in crate::agents::model::tools) fn origin(
 
 /// The problems of an open document, hints left out.
 /// Converts diagnostic ranges to positions on the calling thread.
-pub(in crate::agents) fn document_problems(text: &Rope, diagnostics: &Diagnostics) -> Vec<Problem> {
+pub fn document_problems(text: &Rope, diagnostics: &Diagnostics) -> Vec<Problem> {
     diagnostics
         .iter()
         .filter(|diagnostic| diagnostic.severity != Severity::Hint)
@@ -41,7 +41,7 @@ pub(in crate::agents) fn document_problems(text: &Rope, diagnostics: &Diagnostic
 }
 
 /// Orders the collected files and their problems on the calling thread.
-pub(in crate::agents) fn sort_problems(files: &mut [(PathBuf, Vec<Problem>)]) {
+pub fn sort_problems(files: &mut [(PathBuf, Vec<Problem>)]) {
     for (_, problems) in files.iter_mut() {
         problems.sort_by_key(|problem| (problem.severity, problem.line, problem.column));
     }
@@ -49,7 +49,7 @@ pub(in crate::agents) fn sort_problems(files: &mut [(PathBuf, Vec<Problem>)]) {
 }
 
 /// Formats the project report on the calling thread.
-pub(in crate::agents) fn diagnostics_text(
+pub fn diagnostics_text(
     files: &[(PathBuf, Vec<Problem>)],
     no_servers: bool,
     root: Option<&Path>,
@@ -114,7 +114,7 @@ fn counts(errors: usize, warnings: usize, other: usize) -> String {
     parts.join(", ")
 }
 
-pub(in crate::agents) fn one_file(
+pub fn one_file(
     shown_path: &str,
     path: &Path,
     problems: Vec<Problem>,

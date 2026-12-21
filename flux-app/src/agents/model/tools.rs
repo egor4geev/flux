@@ -23,22 +23,20 @@ mod implementations {
     pub(super) mod symbols;
 }
 
-pub(in crate::agents) use enums::query::Query;
+pub use enums::query::Query;
 use implementations::diagnostics::origin;
-pub(in crate::agents) use implementations::diagnostics::{
+pub use implementations::diagnostics::{
     diagnostics_text, document_problems, one_file, sort_problems,
 };
 pub use implementations::dispatch::specs;
-pub(in crate::agents) use implementations::edit_checks::new_errors_note;
-#[cfg(test)]
-pub(in crate::agents) use implementations::locations::rope;
+pub use implementations::edit_checks::new_errors_note;
 use implementations::locations::{MAX_CODE_CHARS, cut};
-pub(in crate::agents) use implementations::locations::{
+pub use implementations::locations::{
     line_col, normalized, requested_path, resolve_position, shown,
 };
-pub(in crate::agents) use implementations::navigation::{
+pub use implementations::navigation::{
     hover_text, places_heading, sorted_places, word_at, write_place,
 };
-pub(in crate::agents) use implementations::open_files::{open_request, write_open_file};
-pub(in crate::agents) use implementations::symbols::{format_symbols, symbol_query};
-pub(in crate::agents) use structs::problem::Problem;
+pub use implementations::open_files::{open_request, write_open_file};
+pub use implementations::symbols::{format_symbols, symbol_query};
+pub use structs::problem::Problem;

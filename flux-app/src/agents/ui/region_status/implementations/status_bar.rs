@@ -2,21 +2,18 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{
-    AnyElement, App, Bounds, Corner, FontWeight, MouseButton, Pixels, Window, div, point, px,
-};
+use gpui::{AnyElement, App, Bounds, FontWeight, MouseButton, Pixels, Window, div, px};
 
-use crate::agents::ui::region_status::{RegionPopover, mark, status_bar_verdict, tooltip_text};
+use crate::agents::ui::region_status::{mark, status_bar_verdict, tooltip_text};
 use crate::base::components as ui;
 use crate::base::region_guard::{self, Verdict};
 use crate::base::theme::{Theme, UiColors};
 use crate::i18n::{tr, trf};
-use crate::workspace::Workspace;
 
-const WIDTH: f32 = 320.;
+pub const WIDTH: f32 = 320.;
 
 /// Between the status item and the popover above it.
-const ANCHOR_GAP: f32 = 6.;
+pub const ANCHOR_GAP: f32 = 6.;
 
 /// The status item: its height and the flag's size in it.
 const ITEM_HEIGHT: f32 = 20.;
@@ -27,7 +24,11 @@ const ITEM_FLAG: f32 = 14.;
 
 /// The status bar's item: the flag, country code, and how many agents are available (mockup `01`);
 /// `None` when the check is off for all enabled agents.
-pub fn status_item(cx: &App) -> Option<AnyElement> {
+pub fn status_item(
+    is_open: impl Fn(&Window, &App) -> bool + 'static,
+    on_open: impl Fn(Option<Bounds<Pixels>>, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Option<AnyElement> {
     let factories = crate::base::agent_registry::enabled_factories(cx);
     let verdicts: Vec<(String, Verdict)> = factories
         .iter()
@@ -97,14 +98,14 @@ pub fn status_item(cx: &App) -> Option<AnyElement> {
         .tooltip(|window, cx| ui::tooltip(tooltip_text(&status_bar_verdict(cx)), None)(window, cx))
         .capture_any_mouse_down({
             let was_open = was_open.clone();
-            move |_, window, cx| was_open.set(popover_open(window, cx))
+            move |_, window, cx| was_open.set(is_open(window, cx))
         })
         .on_mouse_down(MouseButton::Left, {
             let bounds = bounds.clone();
             move |_, window, cx| {
                 cx.stop_propagation();
                 if !was_open.get() {
-                    open_popover(bounds.get(), window, cx);
+                    on_open(bounds.get(), window, cx);
                 }
             }
         })
@@ -118,30 +119,4 @@ pub fn status_item(cx: &App) -> Option<AnyElement> {
             .child(item)
             .into_any_element(),
     )
-}
-
-/// The window's popover is the country's.
-fn popover_open(window: &Window, cx: &App) -> bool {
-    window
-        .root::<Workspace>()
-        .flatten()
-        .is_some_and(|workspace| workspace.read(cx).modal_is::<RegionPopover>())
-}
-
-/// Opens the popover above the status item (`item` — where it was drawn), its right edge at the
-/// item's.
-fn open_popover(item: Option<Bounds<Pixels>>, window: &mut Window, cx: &mut App) {
-    let Some(workspace) = window.root::<Workspace>().flatten() else {
-        return;
-    };
-    workspace.update(cx, |workspace, cx| {
-        workspace.toggle_modal(window, cx, RegionPopover::new);
-        match item {
-            Some(item) => workspace.anchor_modal_at(
-                point(item.right(), item.top() - px(ANCHOR_GAP)),
-                Corner::BottomRight,
-            ),
-            None => workspace.anchor_modal(crate::base::popup::window_middle(window, WIDTH)),
-        }
-    });
 }

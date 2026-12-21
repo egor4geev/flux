@@ -76,9 +76,9 @@ impl Workspace {
             }),
         )
         .on_action(cx.listener(|this, _: &agents::ResumeSession, window, cx| {
-            crate::agents::history::open(this, window, cx)
+            this.open_claude_history(None, window, cx)
         }))
-        .map(|root| crate::agents::actions::actions(root, cx))
+        .map(|root| super::agent_actions::editor_actions(root, cx))
         .on_action(
             cx.listener(|_, action: &agents::ShowExitDetails, window, cx| {
                 // The answer doesn't matter: the dialog only shows the output.
@@ -508,7 +508,7 @@ impl Workspace {
         };
         let is_edit = matches!(pending.kind, flux_agent::PendingKind::Edit(_));
         if is_edit && crate::base::settings::claude(cx).diff_tabs {
-            crate::agents::diff::open(self, session.clone(), request.to_owned(), false, window, cx);
+            self.open_proposal_diff(session.clone(), request.to_owned(), false, window, cx);
         }
         // A session without a tab (closed while it worked) asks too.
         if self.claude_session_in_sight(session, window, cx) {
@@ -610,7 +610,7 @@ impl Workspace {
                 .unwrap_or_default()
         };
         if !changed.is_empty()
-            && let Some(errors) = crate::agents::tools::count_errors_in_files(self, &changed, cx)
+            && let Some(errors) = super::agent_tools::count_errors_in_files(self, &changed, cx)
         {
             session.update(cx, |s, cx| s.set_last_turn_lsp_errors(errors, cx));
         }
@@ -687,7 +687,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let output = crate::agents::tools::call(self, tool, input, window, cx);
+        let output = super::agent_tools::call(self, tool, input, window, cx);
         let session = session.downgrade();
         let request = request.to_owned();
         cx.spawn(async move |_, cx| {
@@ -707,7 +707,7 @@ impl Workspace {
         path: &Path,
         cx: &mut Context<Self>,
     ) {
-        let problems = crate::agents::tools::after_edit(self, path, cx);
+        let problems = super::agent_tools::after_edit(self, path, cx);
         let session = session.downgrade();
         let request = request.to_owned();
         cx.spawn(async move |_, cx| {
@@ -823,7 +823,7 @@ impl Workspace {
         match event {
             ClaudeChatEvent::OpenProposal(request) => {
                 let session = chat.read(cx).session().clone();
-                crate::agents::diff::open(self, session, request.clone(), true, window, cx);
+                self.open_proposal_diff(session, request.clone(), true, window, cx);
             }
             ClaudeChatEvent::OpenLocation(location) => {
                 self.open_location(location.clone(), true, window, cx)

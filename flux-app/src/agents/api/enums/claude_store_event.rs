@@ -37,7 +37,7 @@ pub enum ClaudeStoreEvent {
     FilesChanged(Vec<PathBuf>),
     /// The CLI's state, the limits, a session's status or title: redraw.
     Changed,
-    /// Claude calls a Flux tool: the window runs it ([`crate::agents::tools::call`]) and answers
+    /// Claude calls a Flux tool: the window runs it and answers
     /// the session ([`ClaudeSession::answer_tool`]).
     ToolCall {
         session: Entity<ClaudeSession>,
@@ -46,7 +46,7 @@ pub enum ClaudeStoreEvent {
         input: serde_json::Value,
     },
     /// An edit of Claude ran: the window tells Claude what language servers now find wrong in the
-    /// file ([`crate::agents::tools::after_edit`], [`ClaudeSession::answer_edit_hook`]).
+    /// file ([`ClaudeSession::answer_edit_hook`]).
     EditHook {
         session: Entity<ClaudeSession>,
         request: String,

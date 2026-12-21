@@ -1,6 +1,11 @@
 //! Window-specific effects installed before the first workspace opens.
-use crate::workspace::Workspace;
-use gpui::{App, Context, SharedString};
+use std::path::{Path, PathBuf};
+
+use gpui::{App, Context, Entity, SharedString};
+
+use crate::agents::ClaudeStore;
+use crate::agents::api::HubHost;
+use crate::workspace::{Workspace, open_project_window_in_background, project_window};
 
 fn show_zoom(message: SharedString, cx: &mut App) {
     // A scenario's window never comes in front: the last one opened.
@@ -27,11 +32,81 @@ pub(crate) fn init_guard(cx: &mut App) {
     cx.observe_new(move |_: &mut Workspace, _, cx: &mut Context<Workspace>| {
         cx.observe(&guard, |_, _, cx| cx.notify()).detach();
         cx.subscribe(&guard, |workspace, _, event, cx| {
-            crate::agents::region_status::on_event(workspace, event, cx)
+            if let Some((name, card)) = crate::agents::region_status::event_notification(event, cx)
+            {
+                // Only this agent's earlier notice goes: another blocked agent's stays.
+                workspace.dismiss_notifications_where(
+                    |existing| crate::agents::region_status::is_stop_notice_of(existing, &name),
+                    cx,
+                );
+                workspace.notify(card, cx);
+            }
         })
         .detach();
     })
     .detach();
+}
+
+/// Wires the remote-work hub in `agents` to workspace windows and recent projects.
+pub(crate) fn init_agent_hub_host() {
+    crate::agents::hub::register_host(HubHost {
+        open_project_roots,
+        recent_projects: crate::project::recent::load,
+        open_project_store,
+        open_agent_settings,
+        broadcast_agents_changed,
+    });
+}
+
+fn open_project_roots(cx: &App) -> Vec<PathBuf> {
+    cx.windows()
+        .into_iter()
+        .filter_map(|window| window.downcast::<Workspace>())
+        .filter_map(|window| {
+            window
+                .read(cx)
+                .ok()
+                .and_then(|workspace| workspace.root().map(Path::to_path_buf))
+        })
+        .collect()
+}
+
+fn open_project_store(root: PathBuf, cx: &mut App) -> Option<Entity<ClaudeStore>> {
+    let window =
+        project_window(&root, cx).or_else(|| open_project_window_in_background(root, cx))?;
+    window
+        .read(cx)
+        .ok()
+        .map(|workspace: &Workspace| workspace.claude.clone())
+}
+
+fn open_agent_settings(cx: &mut App) {
+    let target = cx
+        .active_window()
+        .into_iter()
+        .chain(cx.windows())
+        .find_map(|window| window.downcast::<Workspace>());
+    if let Some(window) = target {
+        let _ = window.update(cx, |_, window, cx| {
+            window.dispatch_action(
+                Box::new(crate::base::actions::OpenSettingsSection(
+                    crate::base::api::SettingsSection::Agents,
+                )),
+                cx,
+            );
+        });
+    }
+}
+
+fn broadcast_agents_changed(cx: &mut App) {
+    crate::plugins::plugin_services::broadcast_agents_changed(cx);
+    for window in cx.windows() {
+        if let Some(window) = window.downcast::<Workspace>()
+            && let Ok(workspace) = window.read(cx)
+        {
+            workspace.plugins.read(cx).broadcast_agents_changed();
+        }
+    }
 }
 
 pub(crate) fn init_contributions(cx: &mut App) {

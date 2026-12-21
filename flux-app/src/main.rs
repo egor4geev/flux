@@ -245,6 +245,7 @@ fn init_agents(cx: &mut App) {
     agents::init(cx);
     workspace::init_guard(cx);
     app::power::init(cx);
+    workspace::init_agent_hub_host();
     agents::hub::init(cx);
     agents::region_status::init(cx);
     agents::console::init(cx);

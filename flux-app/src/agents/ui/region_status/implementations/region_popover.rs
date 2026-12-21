@@ -26,10 +26,7 @@ impl Focusable for RegionPopover {
 }
 
 impl RegionPopover {
-    pub(in crate::agents::ui::region_status) fn new(
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(_: &mut Window, cx: &mut Context<Self>) -> Self {
         let subscription =
             region_guard::global(cx).map(|guard| cx.observe(&guard, |_, _, cx| cx.notify()));
         // An answer that only refreshes the time doesn't notify: the clock redraws it.

@@ -32,7 +32,8 @@ use futures::channel::oneshot;
 use gpui::{App, AsyncApp, Context, Entity, Task, Window};
 use serde_json::Value;
 
-use crate::agents::model::tools::{
+use super::Workspace;
+use crate::agents::tools::{
     Problem, Query, diagnostics_text, document_problems, format_symbols, hover_text, line_col,
     new_errors_note, normalized, one_file, open_request, places_heading, requested_path,
     resolve_position, shown, sort_problems, sorted_places, symbol_query, word_at, write_open_file,
@@ -43,10 +44,9 @@ use crate::editor::diagnostics::{KnownFile, Severity};
 use crate::editor::locations::{self, NavTarget};
 use crate::editor::lsp::{FileServers, LspStore};
 use crate::editor::navigation::canonical;
-use crate::workspace::Workspace;
 
 /// Runs a tool Claude called ([`crate::agents::ClaudeStoreEvent::ToolCall`]).
-pub fn call(
+pub(super) fn call(
     workspace: &mut Workspace,
     tool: &str,
     input: &Value,
@@ -85,7 +85,7 @@ fn all_problems(workspace: &Workspace, cx: &App) -> Vec<(PathBuf, Vec<Problem>)>
             KnownFile::Published(diagnostics) => diagnostics
                 .iter()
                 .map(Problem::from_lsp)
-                .filter(|problem| problem.severity != Severity::Hint)
+                .filter(|problem| problem.severity() != Severity::Hint)
                 .collect(),
         };
         if !problems.is_empty() {
@@ -160,7 +160,7 @@ fn get_diagnostics(
                     .filter(|(known, ..)| *known == path)
                     .flat_map(|(_, _, diagnostics)| diagnostics)
                     .map(|diagnostic| Problem::from_lsp(&diagnostic))
-                    .filter(|problem| problem.severity != Severity::Hint)
+                    .filter(|problem| problem.severity() != Severity::Hint)
                     .collect()
             })
             .unwrap_or_default();
@@ -182,11 +182,12 @@ const SETTLE_WAIT: Duration = Duration::from_millis(300);
 
 // --- After an edit ---
 
-/// After an edit of Claude to `path`: the errors its language server now reports there that weren't
-/// there before, as a note for Claude; `None` — none, no server, the document has unsaved changes of
-/// the user, or the setting is off.
 /// Counts current LSP errors across `paths` when at least one file is served by an active LSP.
-pub fn count_errors_in_files(workspace: &Workspace, paths: &[PathBuf], cx: &App) -> Option<usize> {
+pub(super) fn count_errors_in_files(
+    workspace: &Workspace,
+    paths: &[PathBuf],
+    cx: &App,
+) -> Option<usize> {
     let lsp = &workspace.lsp;
     let mut served_any = false;
     let mut errors = 0usize;
@@ -202,13 +203,16 @@ pub fn count_errors_in_files(workspace: &Workspace, paths: &[PathBuf], cx: &App)
         };
         errors += problems
             .into_iter()
-            .filter(|p| p.severity == Severity::Error)
+            .filter(|p| p.severity() == Severity::Error)
             .count();
     }
     served_any.then_some(errors)
 }
 
-pub fn after_edit(
+/// After an edit of Claude to `path`: the errors its language server now reports there that weren't
+/// there before, as a note for Claude; `None` — none, no server, the document has unsaved changes of
+/// the user, or the setting is off.
+pub(super) fn after_edit(
     workspace: &mut Workspace,
     path: &Path,
     cx: &mut Context<Workspace>,
@@ -229,7 +233,7 @@ pub fn after_edit(
         None => known_problems(&lsp, &path, cx),
     }
     .into_iter()
-    .filter(|problem| problem.severity == Severity::Error)
+    .filter(|problem| problem.severity() == Severity::Error)
     .collect();
     // The new text reaches the servers: the open document takes it now (as `sync_documents`
     // would a moment later), a background copy is told, an unopened file is opened.
@@ -274,7 +278,7 @@ pub fn after_edit(
             })
             .ok()?
             .into_iter()
-            .filter(|problem| problem.severity == Severity::Error)
+            .filter(|problem| problem.severity() == Severity::Error)
             .collect();
         new_errors_note(&shown(&path, root.as_deref()), &before, &after)
     })
@@ -358,11 +362,11 @@ fn server_problem(lsp: &LspStore, path: &Path, shown_path: &str) -> String {
     }
 }
 
-/// The main server of `path` with the file open on it: an open editor's, or the file opened in the
-/// background, waiting up to [`SERVER_WAIT`] for the server to start.
 /// A file's main server and the file's URI on it, or why there is none.
 type FileServer = Result<(LanguageServer, lsp_types::Uri), String>;
 
+/// The main server of `path` with the file open on it: an open editor's, or the file opened in the
+/// background, waiting up to [`SERVER_WAIT`] for the server to start.
 fn file_server(
     workspace: &mut Workspace,
     path: &Path,
@@ -446,7 +450,9 @@ fn navigate(
             text_document: TextDocumentIdentifier { uri },
             position: lsp_position,
         };
-        let name = symbol.clone().unwrap_or_else(|| format!("{shown_path}:{line}:{column}"));
+        let name = symbol
+            .clone()
+            .unwrap_or_else(|| format!("{shown_path}:{line}:{column}"));
         let targets = match query {
             Query::Info => {
                 let response = server
@@ -460,7 +466,9 @@ fn navigate(
                         Some(info) => ToolOutput::text(format!(
                             "`{name}` at {shown_path}:{line}:{column}:\n\n{info}"
                         )),
-                        None => ToolOutput::text(format!("The language server knows nothing about `{name}` there.")),
+                        None => ToolOutput::text(format!(
+                            "The language server knows nothing about `{name}` there."
+                        )),
                     },
                     Ok(None) => ToolOutput::text(format!(
                         "The language server knows nothing about `{name}` at {shown_path}:{line}:{column}."
@@ -494,7 +502,9 @@ fn navigate(
         };
         if targets.is_empty() {
             return ToolOutput::text(match query {
-                Query::Definition => format!("The language server found no definition of `{name}`."),
+                Query::Definition => {
+                    format!("The language server found no definition of `{name}`.")
+                }
                 _ => format!("The language server found no usages of `{name}`."),
             });
         }
@@ -653,7 +663,6 @@ fn search_symbols(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agents::model::tools::rope;
     use serde_json::json;
 
     #[test]
@@ -691,7 +700,7 @@ mod tests {
     fn places_show_their_code() {
         let texts = HashMap::from([(
             canonical(Path::new("/p/src/lib.rs")),
-            rope("pub fn total() -> u32 {\n    1\n}\n"),
+            Rope::from_str("pub fn total() -> u32 {\n    1\n}\n"),
         )]);
         let target = |line: u32, character: u32| NavTarget {
             path: PathBuf::from("/p/src/lib.rs"),

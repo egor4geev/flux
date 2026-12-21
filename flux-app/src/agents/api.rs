@@ -14,6 +14,7 @@ mod enums {
 /// The structs, one per file.
 mod structs {
     pub(super) mod attachment;
+    pub(super) mod hub_host;
     pub(super) mod open_sessions;
     pub(super) mod session_draft;
 }
@@ -25,5 +26,6 @@ pub(crate) use enums::limit_level::LimitLevel;
 pub(crate) use enums::session_event::SessionEvent;
 pub(crate) use enums::session_ref::SessionRef;
 pub(crate) use structs::attachment::Attachment;
+pub(crate) use structs::hub_host::HubHost;
 pub(crate) use structs::open_sessions::OpenSessions;
 pub(crate) use structs::session_draft::SessionDraft;

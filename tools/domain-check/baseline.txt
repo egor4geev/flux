@@ -12,12 +12,7 @@ up	agents	plugins	PluginStoreEvent
 up	agents	plugins	PluginTool
 up	agents	plugins	SessionTools
 up	agents	plugins	StepOutput
-up	agents	plugins	broadcast_agents_changed
 up	agents	plugins	group_title
-up	agents	project	load
-up	agents	workspace	Workspace
-up	agents	workspace	open_project_window_in_background
-up	agents	workspace	project_window
 up	flows	app	month_label
 up	flows	workspace	Workspace
 up	plugins	app	background

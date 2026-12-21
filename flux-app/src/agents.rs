@@ -57,7 +57,6 @@ mod services {
     pub(crate) mod session;
     pub(crate) mod store;
     pub(crate) mod system_notify;
-    pub(crate) mod tools;
     pub(crate) mod transcript;
 }
 
@@ -91,7 +90,7 @@ pub(crate) mod console {
 pub(crate) mod hub {
     #[cfg(feature = "scenario")]
     pub(crate) use super::model::hub::scenario_call;
-    pub(crate) use super::model::hub::{handle, init, refresh_limits_if_stale};
+    pub(crate) use super::model::hub::{handle, init, refresh_limits_if_stale, register_host};
     pub(crate) use super::services::hub::{post, run_action};
     pub(crate) use super::ui::hub::handle_agents;
 }
@@ -109,8 +108,12 @@ pub(crate) mod session {
 
 /// Flux's MCP tools at their old path `agents::tools`.
 pub(crate) mod tools {
-    pub(crate) use super::model::tools::specs;
-    pub(crate) use super::services::tools::{after_edit, call, count_errors_in_files};
+    pub use super::model::tools::{
+        Problem, Query, diagnostics_text, document_problems, format_symbols, hover_text, line_col,
+        new_errors_note, normalized, one_file, open_request, places_heading, requested_path,
+        resolve_position, shown, sort_problems, sorted_places, specs, symbol_query, word_at,
+        write_open_file, write_place,
+    };
 }
 
 /// The session's status at its old path `agents::status`: its model, indicators and tooltip.
@@ -128,7 +131,7 @@ pub(crate) mod history {
         apply_custom_titles, legacy_plugin_steps_path, load_console, load_open, load_session_title,
         plugin_steps_path, save_console, save_open, save_session_title,
     };
-    pub(crate) use super::ui::history::{init, open};
+    pub(crate) use super::ui::history::{build_picker, init};
 }
 
 /// The conversation at its old path `agents::transcript`.

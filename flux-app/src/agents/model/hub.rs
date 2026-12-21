@@ -36,6 +36,7 @@ mod implementations {
     pub(super) mod dispatch;
     pub(super) mod events;
     mod global_hub;
+    pub(super) mod host;
     pub(super) mod new_session;
     pub(super) mod requests;
     #[cfg(feature = "scenario")]
@@ -59,6 +60,11 @@ use implementations::dispatch::global;
 use implementations::dispatch::tell_default_agent;
 pub(crate) use implementations::dispatch::{handle, init};
 pub(crate) use implementations::events::refresh_limits_if_stale;
+pub(in crate::agents) use implementations::host::open_agent_settings;
+pub(crate) use implementations::host::register_host;
+use implementations::host::{
+    broadcast_agents_changed, open_project_roots, open_project_store, recent_projects,
+};
 use implementations::new_session::start_new;
 use implementations::requests::flux_answer;
 use implementations::requests::remote_request;

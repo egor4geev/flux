@@ -6,11 +6,7 @@ const MAX_NEW_ERRORS: usize = 20;
 
 /// The note for Claude: the errors of `after` that `before` didn't have (by message and origin,
 /// counted — positions move with the edit); `None` without new ones.
-pub(in crate::agents) fn new_errors_note(
-    shown_path: &str,
-    before: &[Problem],
-    after: &[Problem],
-) -> Option<String> {
+pub fn new_errors_note(shown_path: &str, before: &[Problem], after: &[Problem]) -> Option<String> {
     let mut old: Vec<(&str, Option<&str>)> = before
         .iter()
         .map(|problem| (problem.message.as_str(), problem.origin.as_deref()))
