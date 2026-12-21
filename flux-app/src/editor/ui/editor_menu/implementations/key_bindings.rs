@@ -1,7 +1,7 @@
 use gpui::{App, Context, Div, InteractiveElement, KeyBinding, actions};
 
 use crate::editor::Editor;
-use crate::frame::model::editor_menu::show_at_caret;
+use crate::editor::ui::editor_menu::show_at_caret;
 
 actions!(
     editor_menu,
@@ -23,7 +23,7 @@ actions!(
     ]
 );
 
-pub fn init(cx: &mut App) {
+pub(super) fn bind_keys(cx: &mut App) {
     crate::base::keymap::bind_keys(
         cx,
         [KeyBinding::new(

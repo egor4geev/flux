@@ -15,23 +15,19 @@ mod enums {
 /// The structs, one per file.
 mod structs {
     pub(super) mod facts;
-    pub(super) mod menu_state;
-    pub(super) mod open_menu;
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
     pub(super) mod clipboard;
     pub(super) mod interaction;
-    pub(super) mod key_bindings;
     pub(super) mod menu_items;
 }
 
+pub(crate) use crate::editor::editor_menu::{
+    CopyAbsolutePath, CopyFileName, CopyPathFromRoot, CopyReference, OpenInTerminal, RevealInFinder,
+};
 use enums::group::Group;
 use implementations::clipboard::{copy, reference};
-use implementations::interaction::show_at_caret;
-pub(crate) use implementations::interaction::{render, secondary_click, workspace_actions};
-pub(crate) use implementations::key_bindings::*;
+pub(crate) use implementations::interaction::{init, workspace_actions};
 use implementations::menu_items::{build, facts};
 use structs::facts::Facts;
-pub(crate) use structs::menu_state::MenuState;
-use structs::open_menu::OpenMenu;

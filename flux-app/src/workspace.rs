@@ -37,7 +37,6 @@ mod structs {
     pub(super) mod git_window_handle;
     pub(super) mod layout_key;
     pub(super) mod left_island;
-    pub(super) mod location;
     pub(super) mod modal;
     pub(super) mod open_error;
     pub(super) mod quitting;
@@ -79,6 +78,7 @@ use crate::project::state as project_state;
 use crate::search::project_search::ProjectSearch;
 use crate::terminal::{TerminalGroup, TerminalPanel};
 
+pub use crate::editor::api::Location;
 pub use actions::{ActivateTab, OpenProject};
 #[cfg(doc)]
 pub(crate) use enums::modal_kind::ModalKind;
@@ -90,7 +90,6 @@ pub(crate) use structs::dragged_editor_tab::DraggedEditorTab;
 use structs::git_window_handle::GitWindowHandle;
 use structs::layout_key::LayoutKey;
 use structs::left_island::LeftIsland;
-pub use structs::location::Location;
 use structs::modal::Modal;
 use structs::open_error::OpenError;
 use structs::tree_panel::TreePanel;

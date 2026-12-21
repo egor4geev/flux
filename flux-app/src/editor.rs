@@ -43,6 +43,7 @@ mod ui {
     pub(crate) mod code_actions;
     pub(crate) mod completion;
     pub(crate) mod diff;
+    pub(crate) mod editor_menu;
     pub(crate) mod element;
     pub(crate) mod find_bar;
     pub(crate) mod git_gutter;
@@ -170,4 +171,4 @@ pub(crate) use ui::{
     diff as diff_view, element, git_gutter, go_to_line, settings_page as settings,
 };
 
-pub(crate) use ui::{find_bar, popup};
+pub(crate) use ui::{editor_menu, find_bar, popup};

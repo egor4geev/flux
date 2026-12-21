@@ -14,6 +14,7 @@ use crate::base::dialog::Dialog;
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, Theme};
 use crate::base::{components as ui, motion};
+use crate::editor::api::Location;
 use crate::editor::api::MergeViewEvent;
 use crate::editor::diff_view::Decorations;
 use crate::editor::ui::merge::{
@@ -27,7 +28,6 @@ use crate::editor::ui::merge::{
 use crate::editor::{self, Editor, EditorEvent};
 use crate::git::{GitStore, conflicts_dialog};
 use crate::i18n::{tr, trf, trn};
-use crate::workspace::Location;
 
 /// The toolbar above the panes, the captions under it, the footer with the buttons.
 const TOOLBAR_HEIGHT: f32 = 36.;

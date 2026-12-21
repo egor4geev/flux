@@ -12,9 +12,7 @@
 use std::path::{Path, PathBuf};
 
 use flux_agent::UserInput;
-use gpui::{
-    Action, App, Context, Div, Entity, EntityId, InteractiveElement, SharedString, Window, actions,
-};
+use gpui::{Action, App, Context, Div, Entity, EntityId, InteractiveElement, SharedString, Window};
 
 use crate::agents;
 use crate::editor::Editor;
@@ -24,22 +22,11 @@ use crate::workspace::Workspace;
 
 pub(crate) use crate::agents::model::fix_request::{Ask, Code, Problem, Request, request};
 
-actions!(
-    claude,
-    [
-        /// The selection (or the file) explained, in a new session.
-        ExplainWithClaude,
-        /// The problems in the selection (or on the caret's line) fixed, in a new session.
-        FixWithClaude,
-        /// The selection (or the file) reviewed for bugs, in a new session.
-        FindProblemsWithClaude,
-        /// Tests written for the selection (or the file), in a new session.
-        WriteTestsWithClaude,
-        /// Documentation written for the selection (or the declaration on the caret's line), in a
-        /// new session.
-        DocumentWithClaude,
-    ]
-);
+pub(crate) use crate::base::actions::{
+    DocumentWithClaude, ExplainWithClaude, FindProblemsWithClaude, FixWithClaude,
+    WriteTestsWithClaude, label_for,
+};
+pub(crate) use crate::editor::actions::FixProblemsWithClaude;
 
 /// Files and folders go into the current chat's message as mentions (`@src/main.rs`,
 /// `@src/ui/`): "Send to <agent>" of the tree and the tabs.
@@ -52,15 +39,6 @@ pub struct SendPathsToClaude(pub Vec<PathBuf>);
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = claude, no_json)]
 pub struct SendSelectionToAgent(pub String);
-
-/// Problems picked in the editor (the hover, F2) fixed by the default agent, in a new session.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = claude, no_json)]
-pub struct FixProblemsWithClaude {
-    /// The file (absolute).
-    pub path: PathBuf,
-    pub problems: Vec<Problem>,
-}
 
 /// Shows a session's chat: the "Show" of its notification.
 #[derive(Clone, PartialEq, Debug, Action)]
@@ -381,18 +359,6 @@ pub fn short_label_of(ask: Ask) -> &'static str {
         Ask::FindProblems => tr("Find Problems"),
         Ask::WriteTests => tr("Write Tests"),
         Ask::Document => tr("Add Documentation"),
-    }
-}
-
-/// The menu/button label of a ready request naming `agent_name` (outside the submenu: ⌥↵, hover,
-/// command palette).
-pub fn label_for(ask: Ask, agent_name: &str) -> String {
-    match ask {
-        Ask::Explain => trf("Explain with {0}", &[&agent_name]),
-        Ask::Fix => trf("Fix with {0}", &[&agent_name]),
-        Ask::FindProblems => trf("Find Problems with {0}", &[&agent_name]),
-        Ask::WriteTests => trf("Write Tests with {0}", &[&agent_name]),
-        Ask::Document => trf("Add Documentation with {0}", &[&agent_name]),
     }
 }
 

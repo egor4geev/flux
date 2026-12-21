@@ -1,6 +1,6 @@
 //! The events of the diff viewer (`editor::diff_view`), for the workspace.
 
-use crate::workspace::Location;
+use crate::editor::api::Location;
 
 /// What the diff viewer asks the workspace to do.
 #[derive(Debug, Clone, PartialEq, Eq)]

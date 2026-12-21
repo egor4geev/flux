@@ -1,8 +1,8 @@
-use gpui::{Entity, SharedString};
+use gpui::{EntityId, SharedString};
 
-use crate::agents::session::ClaudeSession;
 use crate::base::icons::IconName;
 use crate::editor::api::PluginProposal;
+use crate::editor::api::ProposalReply;
 
 /// Who proposes an edit, and where the answer goes.
 pub(in crate::editor::ui::diff) enum ProposalOwner {
@@ -10,7 +10,8 @@ pub(in crate::editor::ui::diff) enum ProposalOwner {
     /// ("Claude", "ChatGPT"), `glyph` — its mark; the banner, the caption and the tab say who
     /// proposes.
     Claude {
-        session: Entity<ClaudeSession>,
+        session: EntityId,
+        reply: ProposalReply,
         request: String,
         agent: SharedString,
         glyph: IconName,

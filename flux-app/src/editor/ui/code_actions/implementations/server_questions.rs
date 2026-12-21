@@ -10,7 +10,7 @@ use flux_lsp::lsp_types::{
 use flux_lsp::{LanguageServer, position};
 use gpui::{Context, SharedString, WeakEntity, Window};
 
-use crate::agents::actions;
+use crate::base::actions;
 use crate::editor::Editor;
 use crate::editor::diagnostics::Severity;
 use crate::editor::model::code_actions::{
@@ -151,7 +151,7 @@ pub(crate) fn show(workspace: &mut Workspace, window: &mut Window, cx: &mut Cont
                 title: tr("Connect an agent…").into(),
                 group: Group::Claude,
                 disabled: None,
-                action: RowAction::Dispatch(Box::new(crate::agents::OpenSettings)),
+                action: RowAction::Dispatch(Box::new(actions::OpenSettings)),
                 arrived: None,
             });
         }

@@ -3,10 +3,10 @@ use std::time::Instant;
 use flux_core::{Document, TextChange};
 use gpui::{FocusHandle, Point, SharedString, Subscription, Task};
 
+use crate::editor::editor_menu;
 use crate::editor::element::LayoutCache;
 use crate::editor::highlighter::Highlighter;
 use crate::editor::model::view::{Autoscroll, Glide, SearchHighlights};
-use crate::frame::editor_menu;
 
 /// A view of a single document: its own scroll, selection, and IME state.
 pub struct Editor {
@@ -62,7 +62,7 @@ pub struct Editor {
     pub(crate) git: crate::editor::git_gutter::GitState,
     /// The window's plugins, once they know of the document: the context menu shows their items
     /// (part 8.2).
-    pub(crate) plugins: Option<gpui::WeakEntity<crate::plugins::PluginStore>>,
+    pub(in crate::editor) plugins: Option<editor_menu::PluginMenu>,
     /// Annotations (blame) in the gutter and the gutter's menu.
     pub(crate) blame: crate::editor::blame::BlameState,
     /// The context menu over the text (the right button, ⇧F10).

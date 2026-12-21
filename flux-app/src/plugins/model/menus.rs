@@ -19,6 +19,6 @@ mod implementations {
 }
 
 pub(crate) use crate::plugins::api::MenuTarget;
-pub(crate) use implementations::context_menu::append;
+pub(crate) use implementations::context_menu::{append, register_editor};
 use structs::group::Group;
 use structs::item::Item;

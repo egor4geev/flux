@@ -16,6 +16,7 @@ mod structs {
     pub(super) mod diagnostic;
     pub(super) mod diagnostics_paint;
     pub(super) mod document_diagnostics;
+    pub(super) mod problem;
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
@@ -23,6 +24,7 @@ mod implementations {
     pub(super) mod diagnostics_paint;
     pub(super) mod document_diagnostics;
     pub(super) mod plugin_owners;
+    pub(super) mod problem;
     pub(super) mod problem_keys;
     pub(super) mod problem_status;
     pub(super) mod server_diagnostics;
@@ -50,3 +52,5 @@ pub use structs::document_diagnostics::Diagnostics;
 use implementations::underline_painting::UNDERLINE_THICKNESS;
 
 pub(crate) use crate::editor::api::KnownFile;
+
+pub use structs::problem::Problem;

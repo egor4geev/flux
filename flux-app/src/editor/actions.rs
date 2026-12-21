@@ -27,3 +27,14 @@ pub struct StopServer(pub ServerKey);
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = language_server, no_json)]
 pub struct ShowServerLog(pub ServerKey);
+
+use crate::editor::diagnostics::Problem;
+use std::path::PathBuf;
+/// Problems picked in the editor (the hover, F2) fixed by the default agent, in a new session.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = claude, no_json)]
+pub struct FixProblemsWithClaude {
+    /// The file (absolute).
+    pub path: PathBuf,
+    pub problems: Vec<Problem>,
+}

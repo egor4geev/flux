@@ -1,7 +1,7 @@
 //! ⌥↵ — Show Context Actions (part 9.2), as in JetBrains IDEs: a popup at the caret with what the
 //! language servers offer there (`textDocument/codeAction`: quick fixes of the problems first,
 //! then refactorings and source actions) and, at the bottom, Claude (Fix / Explain with Claude,
-//! [`crate::agents::actions`]). A chosen action applies its edit to the open documents and the files
+//! [`crate::base::actions`]). A chosen action applies its edit to the open documents and the files
 //! on disk (one undo step per document) or runs its command on the server.
 //!
 //! - Every server of the document is asked (Python: pyright and ruff), with the problems under

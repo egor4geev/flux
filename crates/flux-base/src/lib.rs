@@ -6,6 +6,7 @@
 //! components and views (`ui`), the settings file on disk, system motion preferences, country checks and scenario URL
 //! recording (`services`).
 
+pub mod actions;
 /// What other domains get: events, Markdown's parts, themes and icon sets to choose, a list's delegate.
 pub mod api;
 /// State and decisions: settings, theme, icons, keys, contributions, registries, notifications, the country check,

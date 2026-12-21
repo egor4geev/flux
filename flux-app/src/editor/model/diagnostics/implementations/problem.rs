@@ -1,8 +1,8 @@
 //! A problem made of an editor's diagnostic.
 
-use crate::agents::model::fix_request::Problem;
 use crate::editor::Editor;
 use crate::editor::diagnostics::Diagnostic;
+use crate::editor::diagnostics::Problem;
 
 impl Problem {
     /// A diagnostic of `editor`'s document.

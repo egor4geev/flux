@@ -14,7 +14,9 @@ mod enums {
 }
 /// The structs, one per file.
 mod structs {
+    pub(super) mod agent_proposal;
     pub(super) mod diagnostics_changed;
+    pub(super) mod location;
     pub(super) mod nav_target;
     pub(super) mod plugin_proposal;
     pub(super) mod plugin_proposal_answer;
@@ -31,3 +33,7 @@ pub(crate) use structs::diagnostics_changed::DiagnosticsChanged;
 pub(crate) use structs::nav_target::NavTarget;
 pub(crate) use structs::plugin_proposal::PluginProposal;
 pub(crate) use structs::plugin_proposal_answer::PluginProposalAnswer;
+
+pub use structs::location::Location;
+
+pub use structs::agent_proposal::{AgentProposal, ProposalReply};

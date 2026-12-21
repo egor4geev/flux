@@ -48,6 +48,7 @@ pub(crate) use crate::agents::actions::{
     NewSessionWithAgent, ShowExitDetails, ShowSession, TypeInTerminal,
 };
 pub(crate) use crate::agents::api::{ClaudeStoreEvent, LimitLevel};
+pub(crate) use crate::base::actions::OpenSettings;
 pub use enums::activity::Activity;
 pub use enums::cli_state::CliState;
 pub use enums::console_item::ConsoleItem;
@@ -75,7 +76,6 @@ pub use implementations::registration::INSTALL_COMMANDS;
 pub(crate) use implementations::registration::Interrupt;
 pub(crate) use implementations::registration::NewSession;
 pub(crate) use implementations::registration::OpenInTerminal;
-pub(crate) use implementations::registration::OpenSettings;
 pub(crate) use implementations::registration::RenameSession;
 pub(crate) use implementations::registration::ResumeSession;
 pub(crate) use implementations::registration::SignIn;

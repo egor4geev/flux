@@ -107,9 +107,7 @@ pub fn cmd_click(
     // A plugin's link (part 10.3, `TRACK-142`) goes to its plugin.
     if let Some((_, link)) = crate::editor::hover::plugin_link_at(editor, position) {
         let store = editor
-            .plugins
-            .as_ref()
-            .map(|store| store.entity_id())
+            .link_store()
             .or_else(|| crate::base::links::store_of(window, cx));
         crate::base::links::activate(&link, store, cx);
         return true;

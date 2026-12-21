@@ -7,7 +7,8 @@
 use flux_agent::PendingKind;
 use gpui::{App, AppContext, Context, Entity, Window};
 
-use crate::agents::session::ClaudeSession;
+use crate::agents::session::{ClaudeSession, SessionEvent};
+use crate::editor::api::AgentProposal;
 use crate::editor::diff_view::DiffView;
 use crate::workspace::Workspace;
 
@@ -30,7 +31,7 @@ pub fn open(
     let open = workspace
         .diff_views()
         .into_iter()
-        .find(|view| view.read(cx).is_proposal_of(&session, &request));
+        .find(|view| view.read(cx).is_proposal_of(session.entity_id(), &request));
     if let Some(view) = open {
         if focus {
             workspace.activate_diff_view(&view, window, cx);
@@ -52,7 +53,54 @@ pub fn open(
         proposed.clone(),
     );
     let git = workspace.git().clone();
-    let view = cx
-        .new(|cx| DiffView::proposal(path, original, proposed, session, request, git, window, cx));
+    let view = cx.new(|cx| {
+        let proposal = proposal_owner(session, request, cx);
+        DiffView::proposal(path, original, proposed, proposal, git, window, cx)
+    });
     workspace.add_diff_view_tab(view, focus, window, cx);
+}
+
+/// A reply keeps this session alive until the tab closes. Ignore withdrawals of other requests.
+fn proposal_owner(
+    session: Entity<ClaudeSession>,
+    request: String,
+    cx: &mut Context<DiffView>,
+) -> AgentProposal {
+    let withdrawal = cx.subscribe(&session, {
+        let request = request.clone();
+        move |view, _, event: &SessionEvent, cx| {
+            if withdrawn(event, &request) {
+                view.withdraw_proposal(cx);
+            }
+        }
+    });
+    AgentProposal {
+        session: session.entity_id(),
+        agent_id: session.read(cx).agent_id().as_str().to_string(),
+        request,
+        reply: Box::new(move |request, answer, cx| {
+            session.update(cx, |session, cx| session.answer(request, answer, cx));
+        }),
+        withdrawal,
+    }
+}
+
+fn withdrawn(event: &SessionEvent, request: &str) -> bool {
+    match event {
+        SessionEvent::PendingRemoved(id) => id == request,
+        SessionEvent::Exited => true,
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_a_matching_withdrawal_or_session_exit_closes_a_proposal() {
+        let removed = SessionEvent::PendingRemoved("first".into());
+        assert!(withdrawn(&removed, "first"));
+        assert!(!withdrawn(&removed, "other"));
+        assert!(withdrawn(&SessionEvent::Exited, "other"));
+    }
 }

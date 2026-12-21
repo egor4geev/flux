@@ -12,10 +12,11 @@ use gpui::{
     Render, ScrollWheelEvent, SharedString, Task, Window, canvas, div, point, px,
 };
 
-use crate::agents::session::{ClaudeSession, SessionEvent};
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::base::{components as ui, motion};
+use crate::editor::api::AgentProposal;
+use crate::editor::api::Location;
 use crate::editor::api::{DiffSide, DiffViewEvent, PluginProposal, PluginProposalAnswer};
 use crate::editor::ui::diff::{
     AcceptProposal, BandGeometry, Base, Compare, Decorations, DiffModel, DiffView, JumpToSource,
@@ -28,7 +29,6 @@ use crate::editor::ui::diff::{
 use crate::editor::{self, Editor, EditorEvent};
 use crate::git::GitStore;
 use crate::i18n::{tr, trf};
-use crate::workspace::Location;
 
 /// The toolbar above the sides, and the captions under it.
 const TOOLBAR_HEIGHT: f32 = 36.;
@@ -171,17 +171,23 @@ impl DiffView {
         path: PathBuf,
         original: Option<String>,
         proposed: String,
-        session: Entity<ClaudeSession>,
-        request: String,
+        proposal: AgentProposal,
         git: Entity<GitStore>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let agent_id = session.read(cx).agent_id().as_str().to_string();
+        let AgentProposal {
+            session,
+            agent_id,
+            request,
+            reply,
+            withdrawal,
+        } = proposal;
         let descriptor = crate::base::agent_registry::descriptor(&agent_id, cx);
         let owner = ProposalOwner::Claude {
-            session: session.clone(),
-            request: request.clone(),
+            session,
+            request,
+            reply,
             agent: descriptor
                 .as_ref()
                 .map_or_else(|| agent_id.clone(), |d| d.name.clone())
@@ -191,20 +197,7 @@ impl DiffView {
             }),
         };
         let mut view = Self::proposal_view(path, original, proposed, owner, git, window, cx);
-        let subscription = cx.subscribe(&session, {
-            let request = request.clone();
-            move |this, _, event: &SessionEvent, cx| {
-                let gone = match event {
-                    SessionEvent::PendingRemoved(id) => *id == request,
-                    SessionEvent::Exited => true,
-                    _ => false,
-                };
-                if gone {
-                    this.close_proposal(cx);
-                }
-            }
-        });
-        view._subscriptions.push(subscription);
+        view._subscriptions.push(withdrawal);
         view
     }
 
@@ -262,10 +255,10 @@ impl DiffView {
     }
 
     /// Whether this is the proposal of the question `request` of `session`.
-    pub fn is_proposal_of(&self, session: &Entity<ClaudeSession>, request: &str) -> bool {
+    pub fn is_proposal_of(&self, session: gpui::EntityId, request: &str) -> bool {
         self.proposal.as_ref().is_some_and(|proposal| {
             matches!(&proposal.owner, ProposalOwner::Claude { session: owner, request: asked, .. }
-                if owner == session && asked == request)
+                if *owner == session && asked == request)
         })
     }
 
@@ -362,14 +355,10 @@ impl DiffView {
         if proposal.done {
             return;
         }
-        let ProposalOwner::Claude {
-            session, request, ..
-        } = &proposal.owner
-        else {
+        let ProposalOwner::Claude { reply, request, .. } = &proposal.owner else {
             return;
         };
-        let (session, request) = (session.clone(), request.clone());
-        session.update(cx, |session, cx| session.answer(&request, answer, cx));
+        reply(request, answer, cx);
         self.close_proposal(cx);
     }
 

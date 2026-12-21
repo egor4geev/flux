@@ -122,6 +122,27 @@ fn source_of(location: MenuLocation) -> CommandSource {
     }
 }
 
+/// Bind this window's plugin menu to the document without retaining the window.
+pub(crate) fn register_editor(
+    editor: &Entity<crate::editor::Editor>,
+    store: gpui::WeakEntity<PluginStore>,
+    cx: &mut App,
+) {
+    editor.update(cx, |editor, _| {
+        editor.set_plugin_menu(store.entity_id(), move |menu, path, selection, cx| {
+            let Some(store) = store.upgrade() else {
+                return menu;
+            };
+            let target = MenuTarget {
+                location: MenuLocation::Editor,
+                selection,
+                paths: path.map(Path::to_path_buf).into_iter().collect(),
+            };
+            append(menu, &store, &target, cx)
+        });
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

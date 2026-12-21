@@ -28,16 +28,7 @@ up	agents	workspace	Location
 up	agents	workspace	Workspace
 up	agents	workspace	open_project_window_in_background
 up	agents	workspace	project_window
-up	editor	agents	Ask
-up	editor	agents	ClaudeSession
-up	editor	agents	FixProblemsWithClaude
-up	editor	agents	OpenSettings
-up	editor	agents	Problem
-up	editor	agents	SessionEvent
-up	editor	agents	actions
-up	editor	agents	label_for
 up	editor	frame	Section
-up	editor	frame	editor_menu
 up	editor	frame	settings_view
 up	editor	git	GitEvent
 up	editor	git	GitStore
@@ -45,8 +36,6 @@ up	editor	git	ResolveConflicts
 up	editor	git	ShowDiff
 up	editor	git	conflicts_dialog
 up	editor	git	git
-up	editor	plugins	PluginStore
-up	editor	workspace	Location
 up	editor	workspace	Workspace
 up	flows	app	month_label
 up	flows	app	set_awake

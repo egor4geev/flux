@@ -23,8 +23,6 @@ actions!(
         SignIn,
         /// Looks for `claude` and the sign-in again (after installing or signing in).
         CheckAgain,
-        /// Settings → Claude Code.
-        OpenSettings,
         /// "Resume Session…" (the history button, `/resume`, the palette): the project's saved
         /// sessions in a popup; the chosen one comes back in a tab (part 9.2).
         ResumeSession,

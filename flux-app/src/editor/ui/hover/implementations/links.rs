@@ -22,7 +22,7 @@ pub(in crate::editor::ui::hover) fn request_link_tooltip(
     let Some((_, link)) = plugin_link_at(editor, position) else {
         return false;
     };
-    let store = editor.plugins.as_ref().map(|store| store.entity_id());
+    let store = editor.link_store();
     let entity = cx.entity().downgrade();
     links::request_tooltip(&link, store, cx, move |markdown, cx| {
         entity
@@ -63,7 +63,7 @@ fn link_received(
 /// link. A very long line (a minified file) isn't searched.
 pub(crate) fn plugin_link_at(editor: &Editor, pos: usize) -> Option<(Range<usize>, links::Link)> {
     let text = editor.document.text();
-    let store = editor.plugins.as_ref().map(|store| store.entity_id());
+    let store = editor.link_store();
     link_in_document(text, pos, store)
 }
 
@@ -83,11 +83,7 @@ pub(in crate::editor::ui::hover) fn open_link_at_caret(
     });
     match found {
         Some((_, link)) => {
-            let store = editor
-                .plugins
-                .as_ref()
-                .map(|store| store.entity_id())
-                .or_else(|| links::store_of(window, cx));
+            let store = editor.link_store().or_else(|| links::store_of(window, cx));
             links::activate(&link, store, cx);
         }
         None => cx.propagate(),

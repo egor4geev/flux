@@ -1,6 +1,6 @@
 //! The events of the merge tool (`editor::merge_view`), for the workspace.
 
-use crate::workspace::Location;
+use crate::editor::api::Location;
 
 /// What the merge tool asks the workspace to do.
 #[derive(Debug, Clone, PartialEq, Eq)]

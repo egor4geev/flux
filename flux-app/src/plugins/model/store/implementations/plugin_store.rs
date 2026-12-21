@@ -346,7 +346,7 @@ impl PluginStore {
         self.editor_handles.insert(id, editor.downgrade());
         // The editor's context menu shows the plugins' items.
         let store = cx.weak_entity();
-        editor.update(cx, |editor, _| editor.plugins = Some(store));
+        crate::plugins::menus::register_editor(editor, store, cx);
         // Problems the plugins published for the file before it was opened.
         self.apply_published(editor, cx);
         let info = editor_info(editor, cx);

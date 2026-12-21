@@ -16,6 +16,7 @@ use crate::base::motion;
 use crate::base::settings::{self, MarkdownLayout};
 use crate::base::theme::{self, Theme};
 use crate::editor::api::EditorEvent;
+use crate::editor::editor_menu;
 use crate::editor::element::EditorElement;
 use crate::editor::highlighter::{self, Highlighter, ParseMode};
 use crate::editor::ui::rename;
@@ -28,7 +29,6 @@ use crate::editor::ui::view::{
     SelectWordRight, StatusInfo, Tab, Undo, file_mtime, reloaded_position,
 };
 use crate::editor::wrap::ToggleSoftWrap;
-use crate::frame::editor_menu;
 use crate::i18n::{tr, trf};
 
 /// How long the tint of a reloaded change holds before it fades.
