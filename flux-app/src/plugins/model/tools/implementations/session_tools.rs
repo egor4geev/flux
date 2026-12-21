@@ -1,9 +1,10 @@
 use flux_agent::mcp::{self, ToolSpec};
 use flux_plugin::api::events::Event;
 use flux_plugin::api::tools::{ConfirmChoice, Confirmation, ToolCall, ToolOutput as PluginOutput};
-use gpui::{App, WeakEntity};
+use gpui::{App, Context, Subscription, WeakEntity};
 use serde_json::Value;
 
+use crate::agents::api::SessionToolHost;
 use crate::agents::session::ClaudeSession;
 use crate::plugins::api::{CallEnd, FlowToolFilter, PluginTool};
 use crate::plugins::model::tools::{
@@ -11,7 +12,7 @@ use crate::plugins::model::tools::{
     check_filter, forget_route, list, next_id, route_target, runs_plugin, send_target,
     window_running,
 };
-use crate::plugins::{PluginStore, plugin_services};
+use crate::plugins::{PluginStore, PluginStoreEvent, plugin_services};
 
 impl SessionTools {
     pub fn new(store: Option<WeakEntity<PluginStore>>) -> Self {
@@ -20,18 +21,14 @@ impl SessionTools {
             ..SessionTools::default()
         }
     }
+}
 
-    pub fn store(&self) -> Option<&WeakEntity<PluginStore>> {
-        self.store.as_ref()
-    }
-
-    pub fn set_flow_filter(&mut self, filter: Option<FlowToolFilter>) {
+impl SessionToolHost for SessionTools {
+    fn set_flow_filter(&mut self, filter: Option<FlowToolFilter>) {
         self.flow_filter = filter;
     }
 
-    /// Validates a flow session's MCP plugin tool call against [`FlowToolFilter`] before dispatch.
-    /// Returns `Ok(is_foreign_text)` when allowed, or `Err(reason)` when blocked.
-    pub fn check_flow_call(&self, name: &str, input: &Value) -> Result<bool, String> {
+    fn check_flow_call(&self, name: &str, input: &Value) -> Result<bool, String> {
         let Some(tool) = self.tool(name) else {
             return Err(format!("Flux has no tool {name}."));
         };
@@ -41,10 +38,7 @@ impl SessionTools {
         Ok(tool.foreign_text)
     }
 
-    /// The tools of the plugins running in the window (and API ≥ 0.8 tool services), for a process
-    /// about to start; the names don't clash with `taken` (Flux's own tools). Their specs join the
-    /// server.
-    pub fn refresh(&mut self, taken: &[String], cx: &mut App) -> Vec<ToolSpec> {
+    fn refresh(&mut self, taken: &[String], cx: &mut App) -> Vec<ToolSpec> {
         let store = self.store.as_ref().and_then(WeakEntity::upgrade);
         let (tools, specs) = list(
             store.as_ref().map(|s| s.read(cx)),
@@ -56,19 +50,15 @@ impl SessionTools {
         specs
     }
 
-    /// The plugin's tool behind a name of the server ("fluxgram_read_chat").
-    pub fn tool(&self, name: &str) -> Option<&PluginTool> {
+    fn tool(&self, name: &str) -> Option<&PluginTool> {
         self.tools.iter().find(|tool| tool.name == name)
     }
 
-    /// The plugin's tool behind a step of the chat (`mcp__flux__fluxgram_read_chat`).
-    pub fn of_step(&self, tool_name: &str) -> Option<&PluginTool> {
+    fn of_step(&self, tool_name: &str) -> Option<&PluginTool> {
         mcp::flux_tool(tool_name).and_then(|name| self.tool(name))
     }
 
-    /// How an answered step looks, by its tool use id: answered in this run, or kept from an
-    /// earlier one (a resumed session).
-    pub fn output(&self, tool_use_id: &str) -> Option<StepOutput> {
+    fn output(&self, tool_use_id: &str) -> Option<StepOutput> {
         if let Some(output) = self.steps.get(tool_use_id) {
             return Some(output.clone());
         }
@@ -79,8 +69,7 @@ impl SessionTools {
             .clone()
     }
 
-    /// The card of a plugin shown under this request id, with its tool.
-    pub fn card(&self, request: &str) -> Option<(&PluginTool, &Confirmation)> {
+    fn card(&self, request: &str) -> Option<(&PluginTool, &Confirmation)> {
         self.calls.values().find_map(|call| {
             (call.request == request)
                 .then_some(call.card.as_ref())
@@ -89,9 +78,7 @@ impl SessionTools {
         })
     }
 
-    /// Hands a call to the plugin's service (API ≥ 0.8) or window instance: `Err` — why it can't
-    /// run (Claude gets it at once as the tool's error).
-    pub fn start_call(
+    fn start_call(
         &mut self,
         request: &str,
         name: &str,
@@ -169,8 +156,7 @@ impl SessionTools {
         Ok(())
     }
 
-    /// The plugin answered: the call ends; the request to answer, and whether its card was up.
-    pub fn answered(&mut self, call: u64, output: &PluginOutput) -> Option<(String, bool)> {
+    fn answered(&mut self, call: u64, output: &PluginOutput) -> Option<(String, bool)> {
         let pending = self.calls.remove(&call)?;
         if let Some(id) = &pending.tool_use_id {
             self.steps.insert(id.clone(), StepOutput::of(output));
@@ -185,9 +171,7 @@ impl SessionTools {
         Some((pending.request, pending.card.is_some()))
     }
 
-    /// The plugin's card for a call: what the session asks with (`None` — the call is gone).
-    /// `Some(false)` — a card was up already and is replaced.
-    pub fn show_card(&mut self, call: u64, card: Confirmation) -> Option<CardShown> {
+    fn show_card(&mut self, call: u64, card: Confirmation) -> Option<CardShown> {
         let pending = self.calls.get_mut(&call)?;
         let replaced = pending.card.replace(card.clone()).is_some();
         Some(CardShown {
@@ -201,8 +185,7 @@ impl SessionTools {
         })
     }
 
-    /// The user's choice on the card of `request`: the plugin hears it. False — no such card.
-    pub fn choose(&mut self, request: &str, choice: ConfirmChoice, cx: &mut App) -> bool {
+    fn choose(&mut self, request: &str, choice: ConfirmChoice, cx: &mut App) -> bool {
         let Some((&id, pending)) = self
             .calls
             .iter_mut()
@@ -225,9 +208,7 @@ impl SessionTools {
         true
     }
 
-    /// Ends the calls in progress (of `plugin` only, when given): the plugin hears it unless it
-    /// stopped. The requests to answer or forget, with whether their cards were up.
-    pub fn end_calls(
+    fn end_calls(
         &mut self,
         plugin: Option<&str>,
         end: CallEnd,
@@ -255,8 +236,7 @@ impl SessionTools {
         ended
     }
 
-    /// The call of a request the CLI withdrew (`control_cancel_request`), if one is in progress.
-    pub fn withdraw(&mut self, request: &str, cx: &mut App) -> Option<bool> {
+    fn withdraw(&mut self, request: &str, cx: &mut App) -> Option<bool> {
         let id = self
             .calls
             .iter()
@@ -272,6 +252,17 @@ impl SessionTools {
             );
         }
         Some(pending.card.is_some())
+    }
+
+    fn watch_plugin_stopped(&self, cx: &mut Context<ClaudeSession>) -> Option<Subscription> {
+        let store = self.store.as_ref().and_then(WeakEntity::upgrade)?;
+        Some(
+            cx.subscribe(&store, |this, _, event: &PluginStoreEvent, cx| {
+                if let PluginStoreEvent::PluginStopped(plugin) = event {
+                    this.end_service_plugin_calls(plugin, cx);
+                }
+            }),
+        )
     }
 }
 

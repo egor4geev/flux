@@ -230,8 +230,8 @@ fn edited_paths(tool: &ToolEntry) -> Option<Vec<&str>> {
 /// A plugin's step (API 0.5): the plugin's line once it answered (its tool's title until then),
 /// its detail dim on the right.
 pub(in crate::agents) fn plugin_summary(
-    plugin: &crate::plugins::tools::PluginTool,
-    output: Option<&crate::plugins::tools::StepOutput>,
+    plugin: &crate::agents::api::PluginTool,
+    output: Option<&crate::agents::api::StepOutput>,
 ) -> ToolSummary {
     ToolSummary {
         icon: IconName::Plug,
@@ -247,12 +247,17 @@ pub(in crate::agents) fn plugin_summary(
 
 /// A plugin's icon for its steps; none — the plug.
 pub(in crate::agents) fn plugin_icon(
-    plugin: Option<&crate::plugins::tools::PluginTool>,
+    plugin: Option<&crate::agents::api::PluginTool>,
 ) -> IconSource {
     match plugin.and_then(|plugin| plugin.icon.clone()) {
         Some(path) => IconSource::Asset(path),
         None => IconSource::Builtin(IconName::Plug),
     }
+}
+
+/// The group of a plugin's steps in the chat: "FluxGram · 3 steps".
+pub(in crate::agents) fn plugin_group_title(plugin_name: &str, steps: usize) -> String {
+    format!("{plugin_name} · {}", trn(steps, "{n} step", "{n} steps"))
 }
 
 /// A tool's name as the activity line says it ("Running Bash…").

@@ -1,5 +1,5 @@
+use crate::agents::api::FlowToolFilter;
 use crate::agents::model::session::FlowSessionPolicy;
-use crate::plugins::tools::FlowToolFilter;
 
 impl FlowSessionPolicy {
     pub(in crate::agents::model::session) fn tool_filter(&self) -> FlowToolFilter {

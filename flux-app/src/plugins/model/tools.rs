@@ -29,12 +29,11 @@ mod enums {
 /// The structs, one per file.
 mod structs {
     pub(super) mod calls;
-    pub(super) mod card_shown;
     pub(super) mod pending_call;
     pub(super) mod route;
     pub(super) mod session_tools;
-    pub(super) mod step_output;
     pub(super) mod tool_source;
+    pub(super) mod window_plugin_host;
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
@@ -43,11 +42,12 @@ mod implementations {
     pub(super) mod responses;
     pub(super) mod routing;
     pub(super) mod session_tools;
-    mod step_output;
     pub(super) mod tool_list;
+    pub(super) mod window_plugin_host;
 }
 
-pub(crate) use crate::plugins::api::{CallEnd, FlowToolFilter, FlowToolReply, PluginTool};
+pub(crate) use crate::agents::api::{CardShown, StepOutput};
+pub(crate) use crate::plugins::api::FlowToolReply;
 use enums::confirm_decision::ConfirmDecision;
 use enums::route_owner::RouteOwner;
 use enums::route_target::RouteTarget;
@@ -58,12 +58,11 @@ pub(crate) use implementations::responses::{
     store_plugin_stopped,
 };
 use implementations::routing::{forget_route, next_id, route_target, send_target};
-pub(crate) use implementations::tool_list::group_title;
 use implementations::tool_list::list;
+pub(crate) use implementations::window_plugin_host::{plugin_host, window_host};
 use structs::calls::Calls;
-pub(crate) use structs::card_shown::CardShown;
 use structs::pending_call::PendingCall;
 use structs::route::Route;
 pub(crate) use structs::session_tools::SessionTools;
-pub(crate) use structs::step_output::StepOutput;
 use structs::tool_source::ToolSource;
+use structs::window_plugin_host::WindowPluginHost;

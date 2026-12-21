@@ -96,6 +96,7 @@ pub(in crate::agents) use implementations::thumbnails::decode_thumbnail;
 pub(in crate::agents) use implementations::thumbnails::preview_dimensions;
 pub(crate) use implementations::thumbnails::tool_image_filename;
 pub(in crate::agents) use implementations::timestamps::time_label;
+pub(in crate::agents) use implementations::tool_labels::plugin_group_title;
 pub(in crate::agents) use implementations::tool_labels::plugin_icon;
 pub(in crate::agents) use implementations::tool_labels::plugin_summary;
 pub(in crate::agents) use implementations::tool_labels::tool_display_name;

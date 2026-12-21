@@ -6,7 +6,6 @@ use flux_plugin::log::Level;
 use gpui::App;
 use serde_json::{Value, json};
 
-use crate::i18n::trn;
 use crate::plugins::api::{FlowToolFilter, PluginTool};
 use crate::plugins::model::tools::ToolSource;
 use crate::plugins::{PluginStatus, PluginStore, plugin_services};
@@ -191,11 +190,6 @@ fn parse_schema(file: Option<Option<std::borrow::Cow<'static, [u8]>>>) -> Result
         None if schema.is_object() => Err("it has no \"type\": \"object\"".into()),
         None => Err("not a JSON object".into()),
     }
-}
-
-/// The group of a plugin's steps in the chat: "FluxGram · 3 steps".
-pub(crate) fn group_title(plugin_name: &str, steps: usize) -> String {
-    format!("{plugin_name} · {}", trn(steps, "{n} step", "{n} steps"))
 }
 
 #[cfg(test)]

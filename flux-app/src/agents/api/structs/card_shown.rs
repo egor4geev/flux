@@ -1,7 +1,8 @@
 use serde_json::Value;
 
-/// What a card asks the session to show: a question under the call's request.
-pub(crate) struct CardShown {
+/// What a plugin's confirmation card asks the session to show: a question under the call's
+/// request.
+pub struct CardShown {
     pub request: String,
     /// Claude's name of the tool.
     pub tool_name: String,

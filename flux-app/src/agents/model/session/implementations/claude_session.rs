@@ -1,6 +1,7 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,19 +15,17 @@ use flux_plugin::api::tools::{ConfirmChoice, Confirmation, ToolImage, ToolOutput
 use futures::StreamExt;
 use gpui::{AppContext, AsyncApp, Context, EventEmitter, SharedString, Task, WeakEntity};
 
-use crate::agents::api::{SessionDraft, SessionEvent};
+use crate::agents::api::{AgentPluginHost, CallEnd, SessionDraft, SessionEvent, SessionToolHost};
 use crate::agents::model::session::{
     ClaudeSession, EditPoint, FlowSessionPolicy, HiddenContext, History, HistoryState,
-    ReadyTitleAction, RegionWait, RenameAction, Restart, SessionOrigin, ShellRun, TitleState,
-    UnloadFacts, flow_permission_decision, is_web_tool, keep, may_unload,
+    NoopSessionTools, ReadyTitleAction, RegionWait, RenameAction, Restart, SessionOrigin, ShellRun,
+    TitleState, UnloadFacts, flow_permission_decision, is_web_tool, keep, may_unload,
 };
 use crate::agents::services::session::{
     find_edit_point, load_session, matches_original, spawn_shell,
 };
 use crate::base::region_guard::{self, Gate, Refusal, RegionEvent};
 use crate::i18n::tr;
-use crate::plugins::tools::{CallEnd, SessionTools};
-use crate::plugins::{PluginStore, PluginStoreEvent};
 
 /// How long an edit hook waits for the window's language servers before answering without
 /// diagnostics (the agent blocks on the hook until answered).
@@ -44,7 +43,7 @@ impl ClaudeSession {
     pub fn new(
         factory: Arc<dyn AgentFactory>,
         mut options: SessionStartOptions,
-        plugins: Option<WeakEntity<PluginStore>>,
+        plugins: Option<Rc<dyn AgentPluginHost>>,
         cx: &mut Context<Self>,
     ) -> Self {
         if !options.resume && options.session_id.is_none() {
@@ -57,11 +56,11 @@ impl ClaudeSession {
     }
 
     /// Creates an automated flow session (`SessionOrigin::Flow`) with enforced read-only /
-    /// taint-pinning guards. Works with or without a window `PluginStore`.
+    /// taint-pinning guards. Works with or without a plugin host.
     pub(crate) fn new_flow(
         factory: Arc<dyn AgentFactory>,
         mut options: SessionStartOptions,
-        plugins: Option<WeakEntity<PluginStore>>,
+        plugins: Option<Rc<dyn AgentPluginHost>>,
         policy: FlowSessionPolicy,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -135,7 +134,7 @@ impl ClaudeSession {
     pub(crate) fn new_builder(
         factory: Arc<dyn AgentFactory>,
         options: SessionStartOptions,
-        plugins: Option<WeakEntity<PluginStore>>,
+        plugins: Option<Rc<dyn AgentPluginHost>>,
         policy: FlowSessionPolicy,
         hidden_context: HiddenContext,
         cx: &mut Context<Self>,
@@ -215,7 +214,7 @@ impl ClaudeSession {
     pub fn resumed(
         factory: Arc<dyn AgentFactory>,
         options: SessionStartOptions,
-        plugins: Option<WeakEntity<PluginStore>>,
+        plugins: Option<Rc<dyn AgentPluginHost>>,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut session = Self::idle(factory.clone(), options, plugins, false);
@@ -238,7 +237,7 @@ impl ClaudeSession {
     fn idle(
         factory: Arc<dyn AgentFactory>,
         options: SessionStartOptions,
-        plugins: Option<WeakEntity<PluginStore>>,
+        plugins: Option<Rc<dyn AgentPluginHost>>,
         draft: bool,
     ) -> Self {
         let mut model = if draft {
@@ -280,7 +279,9 @@ impl ClaudeSession {
             options,
             connection: None,
             _pump: None,
-            plugin_tools: SessionTools::new(plugins),
+            plugin_tools: plugins
+                .map(|host| host.create_session_tools())
+                .unwrap_or_else(|| Box::new(NoopSessionTools)),
             _plugin_events: None,
             history: History::new(HistoryState::InMemory),
             _load: None,
@@ -671,8 +672,8 @@ impl ClaudeSession {
 
     // --- The plugins' tools (API 0.5) ---
 
-    pub(crate) fn plugin_tools(&self) -> &SessionTools {
-        &self.plugin_tools
+    pub(crate) fn plugin_tools(&self) -> &dyn SessionToolHost {
+        self.plugin_tools.as_ref()
     }
 
     pub(crate) fn plugin_tool_answered(
@@ -812,14 +813,7 @@ impl ClaudeSession {
     }
 
     fn watch_plugins(&mut self, cx: &mut Context<Self>) {
-        let Some(store) = self.plugin_tools.store().and_then(WeakEntity::upgrade) else {
-            return;
-        };
-        self._plugin_events = Some(cx.subscribe(&store, |this, _, event, cx| {
-            if let PluginStoreEvent::PluginStopped(plugin) = event {
-                this.end_plugin_calls(Some(plugin), CallEnd::PluginStopped, cx);
-            }
-        }));
+        self._plugin_events = self.plugin_tools.watch_plugin_stopped(cx);
     }
 
     /// The window looked at the file an edit changed ([`SessionEvent::EditHook`]).
@@ -1577,7 +1571,7 @@ impl ClaudeSession {
             {
                 if let SessionOrigin::Flow(policy) = &self.origin {
                     let (answer, foreign_text) =
-                        flow_permission_decision(pending, policy, &self.plugin_tools);
+                        flow_permission_decision(pending, policy, self.plugin_tools.as_ref());
                     if foreign_text {
                         self.turn_read_foreign_text = true;
                     }

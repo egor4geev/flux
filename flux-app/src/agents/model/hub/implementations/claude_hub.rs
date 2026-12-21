@@ -293,8 +293,7 @@ impl ClaudeHub {
         let window = store
             .read(cx)
             .plugins()
-            .and_then(|plugins| plugins.upgrade())
-            .map(|plugins| plugins.read(cx).window_id());
+            .and_then(|plugins| plugins.window_id(cx));
         let root = store.read(cx).root().map(Path::to_path_buf);
         let mut list: Vec<RemoteSession> = Vec::new();
         for item in items {

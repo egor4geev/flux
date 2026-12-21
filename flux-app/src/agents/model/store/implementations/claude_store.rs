@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -7,9 +8,9 @@ use flux_agent::{
     AgentFactory, AgentId, AgentSettings, EntryKind, ModeRole, Notice, SavedSession,
     SessionCatalog, SessionStartOptions, Status, find_mode_by_role,
 };
-use gpui::{App, AppContext, Context, Entity, EntityId, EventEmitter, Task, WeakEntity};
+use gpui::{App, AppContext, Context, Entity, EntityId, EventEmitter, Task};
 
-use crate::agents::api::ClaudeStoreEvent;
+use crate::agents::api::{AgentPluginHost, ClaudeStoreEvent};
 use crate::agents::console::SessionRef;
 use crate::agents::history::{self, ConsoleState, OpenSessions, SessionPlace};
 use crate::agents::model::store::{
@@ -23,7 +24,6 @@ use crate::agents::services::store::{
 };
 use crate::agents::session::{ClaudeSession, SessionEvent};
 use crate::base::{agent_registry, region_guard, settings};
-use crate::plugins::PluginStore;
 
 /// How often the sessions' badges redraw while one works (their clocks, part 10.2).
 const BADGE_TICK: Duration = Duration::from_secs(1);
@@ -142,12 +142,12 @@ impl ClaudeStore {
 
     /// The window's plugins, whose tools the sessions offer Claude (set once the window made
     /// them).
-    pub(crate) fn set_plugins(&mut self, plugins: WeakEntity<PluginStore>) {
+    pub(crate) fn set_plugins(&mut self, plugins: Rc<dyn AgentPluginHost>) {
         self.plugins = Some(plugins);
     }
 
     /// The window's plugins (the hub of remote work names the window by their store's id).
-    pub(crate) fn plugins(&self) -> Option<&WeakEntity<PluginStore>> {
+    pub(crate) fn plugins(&self) -> Option<&Rc<dyn AgentPluginHost>> {
         self.plugins.as_ref()
     }
 

@@ -1,15 +1,16 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
 use flux_agent::{AgentFactory, ModelOption, SavedSession};
-use gpui::{Entity, EntityId, Subscription, Task, WeakEntity};
+use gpui::{Entity, EntityId, Subscription, Task};
 
+use crate::agents::api::AgentPluginHost;
 use crate::agents::history::{ConsoleState, OpenSessions};
 use crate::agents::model::store::{AgentRuntimeState, CliState};
 use crate::agents::session::ClaudeSession;
-use crate::plugins::PluginStore;
 
 pub struct ClaudeStore {
     pub(in crate::agents::model::store) factory: Arc<dyn AgentFactory>,
@@ -68,6 +69,6 @@ pub struct ClaudeStore {
     /// The console as last written for the root: `None` until it was read.
     pub(in crate::agents::model::store) saved_console: Option<ConsoleState>,
     /// The window's plugins: the tools of those running join each new session's MCP server
-    /// (API 0.5, [`crate::plugins::tools`]).
-    pub(in crate::agents::model::store) plugins: Option<WeakEntity<PluginStore>>,
+    /// (API 0.5).
+    pub(in crate::agents::model::store) plugins: Option<Rc<dyn AgentPluginHost>>,
 }

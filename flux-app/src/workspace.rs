@@ -80,7 +80,7 @@ use crate::frame::launchpad;
 use crate::frame::notifications_panel::NotificationsPanel;
 use crate::git::{GitEvent, GitStore};
 use crate::i18n::{tr, trf};
-use crate::plugins::{PluginStore, updates};
+use crate::plugins::{PluginStore, tools, updates};
 use crate::project::recent;
 use crate::project::state as project_state;
 use crate::search::project_search::ProjectSearch;
@@ -245,7 +245,7 @@ impl Workspace {
             store.set_window_parts(git.clone(), lsp.clone(), cx);
         });
         // The plugins' tools for Claude join the window's sessions (API 0.5).
-        claude.update(cx, |store, _| store.set_plugins(plugins.downgrade()));
+        claude.update(cx, |s, _| s.set_plugins(tools::window_host(&plugins)));
         if let Some(tree) = &file_tree {
             tree.panel
                 .update(cx, |panel, _| panel.set_plugins(plugins.clone()));

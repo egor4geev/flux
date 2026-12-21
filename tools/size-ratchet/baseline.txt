@@ -188,11 +188,11 @@ fn	139	examples/chat-playground/src/lib.rs	Playground::history_message
 file	1353	examples/remote-playground/src/lib.rs
 fn	110	examples/remote-playground/src/lib.rs	RemotePlayground::clicked
 fn	113	examples/remote-playground/src/lib.rs	RemotePlayground::status
-file	1181	flux-app/src/agents/model/hub/implementations/claude_hub.rs
+file	1180	flux-app/src/agents/model/hub/implementations/claude_hub.rs
 fn	119	flux-app/src/agents/model/hub/implementations/claude_hub.rs	ClaudeHub::flush
 fn	115	flux-app/src/agents/model/hub/implementations/new_session.rs	start_new
 fn	120	flux-app/src/agents/model/hub/implementations/updates.rs	tests::collect_generated_images_only_forwards_completed_non_private_generations
-file	1959	flux-app/src/agents/model/session/implementations/claude_session.rs
+file	1953	flux-app/src/agents/model/session/implementations/claude_session.rs
 fn	195	flux-app/src/agents/model/session/implementations/claude_session.rs	ClaudeSession::handle
 fn	102	flux-app/src/agents/model/session/implementations/permissions.rs	check_worktree_shell_command
 fn	277	flux-app/src/agents/model/session/implementations/permissions.rs	tests::flow_permission_decision_enforces_read_only_and_taint_isolation
@@ -218,7 +218,7 @@ fn	209	flux-app/src/agents/ui/composer/implementations/message_composer.rs	Compo
 fn	106	flux-app/src/agents/ui/composer/implementations/message_composer.rs	Composer::render_list
 fn	135	flux-app/src/agents/ui/composer/implementations/message_composer.rs	Composer::render_send
 fn	156	flux-app/src/agents/ui/composer/implementations/message_composer.rs	Composer::send
-file	2393	flux-app/src/agents/ui/console/implementations/claude_console.rs
+file	2378	flux-app/src/agents/ui/console/implementations/claude_console.rs
 fn	130	flux-app/src/agents/ui/console/implementations/claude_console.rs	ClaudeConsole::render_limits
 fn	150	flux-app/src/agents/ui/console/implementations/claude_console.rs	ClaudeConsole::render_list
 fn	183	flux-app/src/agents/ui/console/implementations/claude_console.rs	ClaudeConsole::render_onboarding

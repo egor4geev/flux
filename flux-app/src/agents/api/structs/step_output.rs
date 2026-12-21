@@ -4,7 +4,7 @@ use crate::base::markdown::Block;
 
 /// How a finished call of a plugin's tool looks in the chat (the plugin's `tool-output`).
 #[derive(Clone, Debug, Default)]
-pub(crate) struct StepOutput {
+pub struct StepOutput {
     /// The step's line instead of the tool's title.
     pub summary: Option<String>,
     /// Dim on the right of the line.

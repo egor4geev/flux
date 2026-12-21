@@ -5,8 +5,8 @@ use std::sync::Arc;
 use flux_agent::session::UserEntry;
 use flux_agent::{Entry, EntryId, EntryKind, Session, ToolCall, ToolEntry, ToolState};
 
+use crate::agents::api::SessionToolHost;
 use crate::agents::model::transcript::{Item, is_hidden, is_minor};
-use crate::plugins::tools::SessionTools;
 
 /// A foreground command can share a chain with its neighbors. Keep background tasks,
 /// approvals, errors and file changes on their own cards.
@@ -141,7 +141,7 @@ fn grouped_items(
 }
 
 /// The plugin whose tool a step called (API 0.5), if it is one.
-pub(in crate::agents) fn plugin_of(entry: &Entry, tools: &SessionTools) -> Option<Arc<str>> {
+pub(in crate::agents) fn plugin_of(entry: &Entry, tools: &dyn SessionToolHost) -> Option<Arc<str>> {
     match &entry.kind {
         EntryKind::Tool(tool) => tools.of_step(&tool.name).map(|tool| tool.plugin.clone()),
         _ => None,

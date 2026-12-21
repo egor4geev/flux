@@ -2,11 +2,11 @@ use std::rc::Rc;
 
 use flux_plugin::api::tools::ToolOutput as PluginOutput;
 
+use crate::agents::api::StepOutput;
 use crate::base::markdown;
-use crate::plugins::model::tools::StepOutput;
 
 impl StepOutput {
-    pub(in crate::plugins::model::tools) fn of(output: &PluginOutput) -> Self {
+    pub fn of(output: &PluginOutput) -> Self {
         let excerpt = output
             .excerpt
             .as_deref()

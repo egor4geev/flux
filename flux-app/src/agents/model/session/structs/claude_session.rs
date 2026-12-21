@@ -5,11 +5,10 @@ use std::sync::Arc;
 use flux_agent::{AgentConnection, AgentFactory, EntryId, Session, SessionStartOptions};
 use gpui::{App, Subscription, Task};
 
-use crate::agents::api::SessionDraft;
+use crate::agents::api::{SessionDraft, SessionToolHost};
 use crate::agents::model::session::{
     History, RegionWait, Restart, SessionOrigin, ShellRun, TitleState,
 };
-use crate::plugins::tools::SessionTools;
 
 pub struct ClaudeSession {
     pub(in crate::agents::model::session) factory: Arc<dyn AgentFactory>,
@@ -22,7 +21,7 @@ pub struct ClaudeSession {
     pub(in crate::agents::model::session) _pump: Option<Task<()>>,
     /// The tools of the window's plugins (API 0.5): those the server lists, their calls, how
     /// their steps look.
-    pub(in crate::agents::model::session) plugin_tools: SessionTools,
+    pub(in crate::agents::model::session) plugin_tools: Box<dyn SessionToolHost>,
     /// A plugin that stops ends its calls.
     pub(in crate::agents::model::session) _plugin_events: Option<Subscription>,
     /// Whether the conversation is in memory, on disk only, or being read.

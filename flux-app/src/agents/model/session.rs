@@ -29,6 +29,7 @@ mod structs {
     pub(super) mod claude_session;
     pub(super) mod edit_point;
     pub(super) mod flow_session_policy;
+    pub(super) mod noop_session_tools;
     pub(super) mod region_wait;
     pub(super) mod restart;
     pub(super) mod session_history;
@@ -41,6 +42,7 @@ mod implementations {
     pub(super) mod attachments;
     mod claude_session;
     mod flow_session_policy;
+    mod noop_session_tools;
     pub(super) mod permissions;
     mod session_history;
     pub(super) mod shell_output;
@@ -64,6 +66,7 @@ pub use structs::claude_session::ClaudeSession;
 pub(crate) use structs::claude_session::HiddenContext;
 pub use structs::edit_point::EditPoint;
 pub(crate) use structs::flow_session_policy::FlowSessionPolicy;
+use structs::noop_session_tools::NoopSessionTools;
 use structs::region_wait::RegionWait;
 use structs::restart::Restart;
 use structs::session_history::History;

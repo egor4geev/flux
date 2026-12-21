@@ -238,37 +238,22 @@ impl ClaudeConsole {
     /// The actions the window's running plugins add at a session (API 0.6): their titles in the
     /// interface language.
     fn plugin_actions(&self, cx: &App) -> Vec<(SharedString, PluginAction)> {
-        let Some(plugins) = self
-            .store
-            .read(cx)
-            .plugins()
-            .and_then(|plugins| plugins.upgrade())
-        else {
+        let Some(plugins) = self.store.read(cx).plugins() else {
             return Vec::new();
         };
-        let plugins = plugins.read(cx);
-        let mut actions = Vec::new();
-        for plugin in plugins.plugins() {
-            if !matches!(
-                plugin.status,
-                crate::plugins::PluginStatus::Running | crate::plugins::PluginStatus::Starting
-            ) {
-                continue;
-            }
-            for action in &plugin.entry.manifest.claude_actions {
-                actions.push((
-                    SharedString::from(crate::agents::actions::substitute_agent(
-                        plugin.tr(&action.title),
-                        cx,
-                    )),
+        plugins
+            .console_actions(cx)
+            .into_iter()
+            .map(|action| {
+                (
+                    action.title,
                     PluginAction {
-                        plugin: plugin.id().to_string(),
-                        action: action.id.clone(),
+                        plugin: action.plugin,
+                        action: action.action,
                     },
-                ));
-            }
-        }
-        actions
+                )
+            })
+            .collect()
     }
 
     fn stop_selected(&mut self, _: &StopSelected, _: &mut Window, cx: &mut Context<Self>) {

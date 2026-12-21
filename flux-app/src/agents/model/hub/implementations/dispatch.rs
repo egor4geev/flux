@@ -1,38 +1,21 @@
 use std::sync::mpsc::Sender;
 
 use flux_agent::AgentIcon;
-use flux_plugin::claude_remote::{AgentInfo, AwakeMode, RemoteCall, RemoteReply};
+use flux_plugin::claude_remote::{AgentInfo, RemoteCall, RemoteReply};
 use gpui::{App, AppContext, Context, Entity};
 
 use crate::agents::model::hub::{ClaudeHub, GlobalHub};
 use crate::agents::{ClaudeStore, CliState};
-use crate::plugins::{PluginStore, PluginStoreEvent};
 
 /// Starts the hub: it follows the windows' Claude stores, the country check, the power and the
 /// screen lock.
 pub(crate) fn init(cx: &mut App) {
     let hub = cx.new(ClaudeHub::new);
     cx.set_global(GlobalHub(hub.clone()));
-    cx.observe_new({
-        let hub = hub.clone();
+    cx.observe_new(
         move |_: &mut ClaudeStore, _, cx: &mut Context<ClaudeStore>| {
             let store = cx.entity();
             hub.update(cx, |hub, cx| hub.follow(store, cx));
-        }
-    })
-    .detach();
-    // A plugin that stops (turned off, removed, failed) no longer keeps the computer awake.
-    cx.observe_new(
-        move |_: &mut PluginStore, _, cx: &mut Context<PluginStore>| {
-            let plugins = cx.entity();
-            hub.update(cx, |_, cx| {
-                cx.subscribe(&plugins, |_, _, event: &PluginStoreEvent, cx| {
-                    if let PluginStoreEvent::PluginStopped(plugin) = event {
-                        crate::base::power::set_awake(plugin, AwakeMode::Off, cx);
-                    }
-                })
-                .detach()
-            });
         },
     )
     .detach();

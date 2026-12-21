@@ -8,7 +8,7 @@ use gpui::{
 };
 
 use crate::agents::chat::ClaudeChat;
-use crate::agents::model::transcript::{FoldKey, group_summary, plugin_icon};
+use crate::agents::model::transcript::{FoldKey, group_summary, plugin_group_title, plugin_icon};
 use crate::agents::ui::transcript::{CARD_RADIUS, Redraw, Renderer};
 use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::icons::{self, IconName, icon, source_icon};
@@ -328,7 +328,7 @@ pub(in crate::agents::ui::transcript) fn group_header(
         .filter(|entry| matches!(entry.kind, EntryKind::Tool(_)))
         .count();
     let title = match plugin {
-        Some(plugin) => crate::plugins::tools::group_title(&plugin.plugin_name, count),
+        Some(plugin) => plugin_group_title(&plugin.plugin_name, count),
         None if count > 1 => format!("{} · {count}", tr("Call chain")),
         None => group_summary(shown),
     };

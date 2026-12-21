@@ -1,11 +1,10 @@
 use std::collections::BTreeMap;
 
-/// Security filter applied to [`SessionTools`] when a [`ClaudeSession`] runs for a flow.
+/// Security filter applied to a session's plugin tools when a [`ClaudeSession`] runs for a flow.
 ///
-/// [`SessionTools`]: crate::plugins::tools::SessionTools
 /// [`ClaudeSession`]: crate::agents::session::ClaudeSession
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct FlowToolFilter {
+pub struct FlowToolFilter {
     /// Whether `write = true` plugin tools may be exposed or called (always `false` in Part 2).
     pub allow_write_tools: bool,
     /// When tainted by foreign text, pin plugin reads to this exact `(plugin_id, origin_target)`.

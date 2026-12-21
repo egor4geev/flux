@@ -20,6 +20,7 @@ mod implementations {
     pub(super) mod navigation;
     pub(super) mod open_files;
     mod problem;
+    mod step_output;
     pub(super) mod symbols;
 }
 

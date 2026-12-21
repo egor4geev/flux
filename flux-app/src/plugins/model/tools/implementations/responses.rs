@@ -57,8 +57,10 @@ pub(crate) fn service_stopped(plugin: &str, cx: &mut App) {
     }
 }
 
-/// Fails every in-flight flow call routed to a window plugin that just stopped.
+/// Fails every in-flight flow call routed to a window plugin that just stopped and clears any
+/// keep-awake request held by that plugin.
 pub(crate) fn store_plugin_stopped(store_id: EntityId, plugin: &str, cx: &mut App) {
+    crate::base::power::set_awake(plugin, flux_plugin::claude_remote::AwakeMode::Off, cx);
     let ids: Vec<u64> = cx
         .try_global::<Calls>()
         .map(|calls| {

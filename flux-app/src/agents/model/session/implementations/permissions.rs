@@ -1,8 +1,10 @@
 use flux_agent::{Answer, Pending, PendingKind};
 
+use crate::agents::api::SessionToolHost;
 use crate::agents::model::session::FlowSessionPolicy;
+#[cfg(test)]
+use crate::agents::model::session::NoopSessionTools;
 use crate::agents::services::session::path_stays_inside_worktree;
-use crate::plugins::tools::SessionTools;
 
 pub(in crate::agents::model::session) fn is_web_tool(name: &str) -> bool {
     matches!(
@@ -236,7 +238,7 @@ fn check_worktree_shell_command(cmd: &str, policy: &FlowSessionPolicy) -> Result
 pub(in crate::agents::model::session) fn flow_permission_decision(
     pending: &Pending,
     policy: &FlowSessionPolicy,
-    plugin_tools: &SessionTools,
+    plugin_tools: &dyn SessionToolHost,
 ) -> (Answer, bool) {
     let deny = |reason: &str| {
         (
@@ -526,7 +528,7 @@ mod tests {
             suppress_always_allow: true,
             from_agent: true,
         };
-        let tools = SessionTools::default();
+        let tools = NoopSessionTools;
         let untainted = FlowSessionPolicy {
             private: false,
             grants: Default::default(),

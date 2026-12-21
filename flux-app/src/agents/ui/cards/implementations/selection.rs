@@ -7,6 +7,7 @@ use gpui::{
     Window, div, px,
 };
 
+use crate::agents::api::PluginTool;
 use crate::agents::chat::ClaudeChat;
 use crate::agents::model::cards::{activating, rows, space_toggles};
 use crate::agents::session::ClaudeSession;
@@ -20,7 +21,6 @@ use crate::base::components as ui;
 use crate::base::icons::{IconName, IconSource, icon, source_icon};
 use crate::base::theme::{self, UiColors};
 use crate::i18n::tr;
-use crate::plugins::tools::PluginTool;
 
 /// The rows of the card with the keyboard.
 pub(in crate::agents::ui::cards) const ROWS_CONTEXT: &str = "ClaudeCardRows";

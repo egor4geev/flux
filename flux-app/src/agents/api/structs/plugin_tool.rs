@@ -4,7 +4,7 @@ use gpui::SharedString;
 
 /// A plugin's tool as a session's server lists it.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct PluginTool {
+pub struct PluginTool {
     /// The name in the server: "fluxgram_read_chat".
     pub name: String,
     pub plugin: Arc<str>,

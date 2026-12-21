@@ -1,13 +1,14 @@
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use flux_flow::{
     ApprovalMode, EventScope, EventSource, Flow, MediaAttachment, NodeKind, TriggerEvent,
 };
 use flux_plugin::automation::{self as plugin_auto, EmittedTrigger, TriggerSource, TriggerSub};
-use gpui::{App, WeakEntity};
+use gpui::App;
 
+use crate::agents::api::AgentPluginHost;
 use crate::flows::model::service::plugin_entry;
-use crate::plugins::PluginStore;
 use crate::workspace::Workspace;
 
 pub(in crate::flows::model::service) fn sync_plugin_subscriptions(
@@ -37,21 +38,23 @@ pub(in crate::flows::model::service) fn sync_plugin_subscriptions(
 pub(crate) fn find_plugin_store_for_cwd(
     cwd: &std::path::Path,
     cx: &App,
-) -> Option<WeakEntity<PluginStore>> {
+) -> Option<Rc<dyn AgentPluginHost>> {
     let mut fallback = None;
     for window in cx.active_window().into_iter().chain(cx.windows()) {
         if let Some(window) = window.downcast::<Workspace>()
             && let Ok(workspace) = window.read(cx)
         {
             if workspace.root() == Some(cwd) {
-                return Some(workspace.plugins.downgrade());
+                return Some(crate::plugins::tools::plugin_host(Some(
+                    workspace.plugins.downgrade(),
+                )));
             }
             if fallback.is_none() {
                 fallback = Some(workspace.plugins.downgrade());
             }
         }
     }
-    fallback
+    Some(crate::plugins::tools::plugin_host(fallback))
 }
 
 /// Defense-in-depth check that `plugin` declares `permissions.automations = true`.

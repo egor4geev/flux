@@ -6,12 +6,12 @@ use std::rc::Rc;
 use flux_agent::{EntryId, Session};
 use gpui::{Entity, WeakEntity};
 
+use crate::agents::api::SessionToolHost;
 use crate::agents::chat::ClaudeChat;
 use crate::agents::session::ClaudeSession;
 use crate::agents::ui::transcript::{LiveBlock, Redraw, TranscriptState};
 use crate::base::markdown::Marks;
 use crate::base::theme::{Theme, UiColors};
-use crate::plugins::tools::SessionTools;
 
 /// Draws entries; borrows what it needs for one frame.
 pub(in crate::agents::ui::transcript) struct Renderer<'a> {
@@ -24,7 +24,7 @@ pub(in crate::agents::ui::transcript) struct Renderer<'a> {
     pub(in crate::agents::ui::transcript) can_rollback: bool,
     pub(in crate::agents::ui::transcript) model: &'a Session,
     /// The window's plugins' tools in the session: their steps' titles, icons and answers.
-    pub(in crate::agents::ui::transcript) plugin_tools: &'a SessionTools,
+    pub(in crate::agents::ui::transcript) plugin_tools: &'a dyn SessionToolHost,
     pub(in crate::agents::ui::transcript) root: &'a Path,
     /// Claude's task list: a task update names its task.
     pub(in crate::agents::ui::transcript) tasks: &'a [flux_agent::TaskItem],
