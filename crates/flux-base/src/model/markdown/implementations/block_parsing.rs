@@ -1,0 +1,562 @@
+//! Blocks: paragraphs, headings, lists, quotes, fences, tables, rules.
+
+use flux_lsp::lsp_types::{MarkupContent, MarkupKind};
+
+use crate::api::{Align, CodeBlock, Table};
+use crate::model::markdown::{Block, BlockParser, Open, Span, SpanStyle, parse_inline};
+
+/// Parses Markdown into blocks.
+pub fn parse(markdown: &str) -> Vec<Block> {
+    let mut parser = BlockParser::default();
+    let mut lines = markdown.lines().peekable();
+    while let Some(line) = lines.next() {
+        let trimmed = line.trim_start();
+        let indent = indent_width(line);
+        if let Some(align) = lines
+            .peek()
+            .filter(|_| trimmed.contains('|'))
+            .and_then(|next| table_separator(next))
+            .filter(|align| align.len() == table_cells(trimmed).len())
+        {
+            parser.close();
+            lines.next();
+            let header = table_cells(trimmed);
+            let mut rows = Vec::new();
+            while let Some(row) = lines.peek().map(|line| line.trim()) {
+                if row.is_empty() || !row.contains('|') {
+                    break;
+                }
+                let mut cells = table_cells(row);
+                cells.resize(align.len(), String::new());
+                rows.push(cells.iter().map(|cell| parse_inline(cell)).collect());
+                lines.next();
+            }
+            parser.blocks.push(Block::Table(Table {
+                header: header.iter().map(|cell| parse_inline(cell)).collect(),
+                align,
+                rows,
+            }));
+        } else if let Some((fence, info)) = fence_start(trimmed) {
+            parser.close();
+            let mut code = Vec::new();
+            for line in lines.by_ref() {
+                if is_fence_end(line.trim_start(), fence) {
+                    break;
+                }
+                code.push(strip_indent(line, indent));
+            }
+            let language = info
+                .split_whitespace()
+                .next()
+                .map(|word| word.trim_matches(['{', '}', '.']).to_ascii_lowercase())
+                .filter(|word| !word.is_empty());
+            parser.blocks.push(Block::Code(CodeBlock {
+                language,
+                text: code.join("\n"),
+                highlights: Vec::new(),
+            }));
+        } else if trimmed.is_empty() {
+            parser.close();
+        } else if is_rule(trimmed) {
+            parser.close();
+            parser.blocks.push(Block::Rule);
+        } else if let Some(heading) = heading(trimmed) {
+            parser.close();
+            parser.blocks.push(Block::Heading(parse_inline(heading)));
+        } else if let Some((marker, rest)) = list_marker(trimmed) {
+            parser.close();
+            parser.open = Open::Item {
+                depth: indent / 2,
+                marker,
+                lines: vec![rest],
+            };
+        } else if let Some(rest) = trimmed.strip_prefix('>') {
+            let rest = rest.strip_prefix(' ').unwrap_or(rest);
+            match &mut parser.open {
+                Open::Quote(lines) => lines.push(rest),
+                _ => {
+                    parser.close();
+                    parser.open = Open::Quote(vec![rest]);
+                }
+            }
+        } else {
+            match &mut parser.open {
+                Open::Paragraph(lines) | Open::Quote(lines) => lines.push(line),
+                Open::Item { lines, .. } => lines.push(trimmed),
+                Open::None => parser.open = Open::Paragraph(vec![line]),
+            }
+        }
+    }
+    parser.close();
+    parser.blocks
+}
+
+/// Documentation as the server marked it up: Markdown or plain text.
+pub fn markup(content: &MarkupContent) -> Vec<Block> {
+    match content.kind {
+        MarkupKind::Markdown => parse(&content.value),
+        MarkupKind::PlainText => plain(&content.value),
+    }
+}
+
+/// Removes empty paragraphs, and rules at the edges or next to each other (a hover put together
+/// from parts often has them).
+pub fn tidy(blocks: &mut Vec<Block>) {
+    blocks.retain(|block| match block {
+        Block::Paragraph(spans) => spans.iter().any(|span| !span.text.trim().is_empty()),
+        _ => true,
+    });
+    let mut previous_rule = true;
+    blocks.retain(|block| {
+        let rule = *block == Block::Rule;
+        let keep = !(rule && previous_rule);
+        previous_rule = rule;
+        keep
+    });
+    if blocks.last() == Some(&Block::Rule) {
+        blocks.pop();
+    }
+}
+
+/// Plain text (`plaintext` documentation): paragraphs by blank lines, line breaks kept, no markup.
+pub fn plain(text: &str) -> Vec<Block> {
+    let mut blocks = Vec::new();
+    let mut paragraph: Vec<&str> = Vec::new();
+    let mut flush = |paragraph: &mut Vec<&str>| {
+        if !paragraph.is_empty() {
+            blocks.push(Block::Paragraph(vec![Span {
+                text: paragraph.join("\n"),
+                style: SpanStyle::default(),
+                target: None,
+            }]));
+            paragraph.clear();
+        }
+    };
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            flush(&mut paragraph);
+        } else {
+            paragraph.push(line.trim_end());
+        }
+    }
+    flush(&mut paragraph);
+    blocks
+}
+
+/// The lines of a paragraph as one text: a line break becomes a space, except a hard break (two
+/// spaces or a backslash at the end of the line), which stays a line break.
+pub fn join_lines(lines: &[&str]) -> String {
+    let mut text = String::new();
+    for (i, line) in lines.iter().enumerate() {
+        let line = line.trim_start();
+        let last = i + 1 == lines.len();
+        if let Some(stripped) = line.strip_suffix('\\').filter(|_| !last) {
+            text.push_str(stripped);
+            text.push('\n');
+        } else if line.ends_with("  ") && !last {
+            text.push_str(line.trim_end());
+            text.push('\n');
+        } else {
+            text.push_str(line.trim_end());
+            if !last {
+                text.push(' ');
+            }
+        }
+    }
+    text
+}
+
+/// Leading whitespace width, a tab counting as 4.
+pub fn indent_width(line: &str) -> usize {
+    line.chars()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .map(|c| if c == '\t' { 4 } else { 1 })
+        .sum()
+}
+
+/// Removes up to `indent` leading spaces (the fence's own indentation) from a code line.
+pub fn strip_indent(line: &str, indent: usize) -> &str {
+    let spaces = line.bytes().take(indent).take_while(|b| *b == b' ').count();
+    &line[spaces..]
+}
+
+/// "```rust" → the fence ("```") and the info string ("rust").
+pub fn fence_start(line: &str) -> Option<(&str, &str)> {
+    let marker = line.chars().next().filter(|c| *c == '`' || *c == '~')?;
+    let len = line.chars().take_while(|c| *c == marker).count();
+    if len < 3 {
+        return None;
+    }
+    let (fence, info) = line.split_at(len);
+    // A backtick fence's info string can't contain backticks (that is inline code).
+    if marker == '`' && info.contains('`') {
+        return None;
+    }
+    Some((fence, info.trim()))
+}
+
+pub fn is_fence_end(line: &str, fence: &str) -> bool {
+    let marker = fence.chars().next().unwrap_or('`');
+    let len = line.chars().take_while(|c| *c == marker).count();
+    len >= fence.len() && line[len..].trim().is_empty()
+}
+
+/// The cells of a table row: `| a | b |` → ["a", "b"] (the outer pipes are optional, `\|` is a
+/// pipe inside a cell).
+pub fn table_cells(line: &str) -> Vec<String> {
+    let line = line.trim();
+    let line = line.strip_prefix('|').unwrap_or(line);
+    let line = line
+        .strip_suffix('|')
+        .filter(|_| !line.ends_with("\\|"))
+        .unwrap_or(line);
+    let mut cells = vec![String::new()];
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'|') => {
+                cells.last_mut().unwrap().push('|');
+                chars.next();
+            }
+            '|' => cells.push(String::new()),
+            c => cells.last_mut().unwrap().push(c),
+        }
+    }
+    cells
+        .into_iter()
+        .map(|cell| cell.trim().to_string())
+        .collect()
+}
+
+/// A table's separator row (`|---|:---:|---:|`): the columns' alignment.
+pub fn table_separator(line: &str) -> Option<Vec<Align>> {
+    let cells = table_cells(line);
+    if cells.is_empty() || !line.contains('-') {
+        return None;
+    }
+    cells
+        .iter()
+        .map(|cell| {
+            let dashes = cell.trim_matches(':');
+            if dashes.len() < 3 || !dashes.chars().all(|c| c == '-') {
+                return None;
+            }
+            Some(match (cell.starts_with(':'), cell.ends_with(':')) {
+                (true, true) => Align::Center,
+                (false, true) => Align::Right,
+                _ => Align::Left,
+            })
+        })
+        .collect()
+}
+
+/// `---`, `***`, `___` (spaces allowed between).
+pub fn is_rule(line: &str) -> bool {
+    let mut chars = line.chars().filter(|c| !c.is_whitespace());
+    let Some(first) = chars.next().filter(|c| matches!(c, '-' | '*' | '_')) else {
+        return false;
+    };
+    let mut count = 1;
+    for c in chars {
+        if c != first {
+            return false;
+        }
+        count += 1;
+    }
+    count >= 3
+}
+
+fn heading(line: &str) -> Option<&str> {
+    heading_level(line).map(|(_, text)| text)
+}
+
+/// An ATX heading (`## Title ##`): its level (1–6) and its text.
+pub fn heading_level(line: &str) -> Option<(u8, &str)> {
+    let level = line.chars().take_while(|c| *c == '#').count();
+    if !(1..=6).contains(&level) {
+        return None;
+    }
+    let rest = &line[level..];
+    if !rest.is_empty() && !rest.starts_with(' ') {
+        return None;
+    }
+    Some((level as u8, rest.trim().trim_end_matches('#').trim_end()))
+}
+
+/// "- item", "* item", "+ item" → ("•", "item"); "1. item", "2) item" → ("1.", "item").
+pub fn list_marker(line: &str) -> Option<(String, &str)> {
+    if let Some(rest) = line
+        .strip_prefix(['-', '*', '+'])
+        .and_then(|rest| rest.strip_prefix(' '))
+    {
+        return Some(("•".to_string(), rest.trim_start()));
+    }
+    let digits = line.chars().take_while(char::is_ascii_digit).count();
+    if digits == 0 || digits > 9 {
+        return None;
+    }
+    let rest = line[digits..].strip_prefix(['.', ')'])?.strip_prefix(' ')?;
+    Some((format!("{}.", &line[..digits]), rest.trim_start()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::markdown::{fence_language, parse_inline_document};
+
+    fn text(spans: &[Span]) -> String {
+        spans.iter().map(|span| span.text.as_str()).collect()
+    }
+
+    fn span(text: &str, style: SpanStyle) -> Span {
+        Span {
+            text: text.to_string(),
+            style,
+            target: None,
+        }
+    }
+
+    const PLAIN: SpanStyle = SpanStyle {
+        code: false,
+        bold: false,
+        italic: false,
+        link: false,
+        kbd: false,
+        strike: false,
+    };
+
+    const CODE: SpanStyle = SpanStyle {
+        code: true,
+        ..PLAIN
+    };
+
+    #[test]
+    fn documents_read_inline_html_the_chat_keeps_it_as_text() {
+        let source = "Press <kbd>⌘</kbd><kbd>P</kbd>, <b>bold</b>, ~~old~~, <a href=\"https://x.dev\">site</a>, \
+                      ![logo](logo.png) and Option<S> or a <b> alone";
+        let doc = parse_inline_document(source);
+        let keys: Vec<&str> = doc
+            .iter()
+            .filter(|span| span.style.kbd)
+            .map(|span| span.text.trim_matches('\u{2009}'))
+            .collect();
+        assert_eq!(keys, ["⌘", "P"]);
+        assert!(
+            doc.iter()
+                .any(|span| span.text == "bold" && span.style.bold)
+        );
+        assert!(
+            doc.iter()
+                .any(|span| span.text == "old" && span.style.strike)
+        );
+        assert!(doc.iter().any(|span| {
+            span.text == "site"
+                && span.style.link
+                && span.target.as_deref() == Some("https://x.dev")
+        }));
+        let plain = text(&doc).replace('\u{2009}', "");
+        assert!(
+            plain.ends_with("site, logo and Option<S> or a <b> alone"),
+            "{plain}"
+        );
+        // The chat's flavor leaves all of it as it was.
+        let chat = parse_inline(source);
+        assert!(
+            chat.iter()
+                .all(|span| !span.style.kbd && !span.style.strike)
+        );
+        assert!(text(&chat).contains("<kbd>⌘</kbd>"));
+        assert!(text(&chat).contains("~~old~~"));
+    }
+
+    #[test]
+    fn rust_analyzer_hover_splits_into_code_rule_and_prose() {
+        let hover = "```rust\nstd::vec\n```\n\n```rust\npub struct Vec<T>\n```\n\n---\n\n\
+                     A contiguous growable array type, written as `Vec<T>`.\n\nSee **also** \
+                     [`VecDeque`](https://doc.rust-lang.org/std/collections/struct.VecDeque.html).";
+        let blocks = parse(hover);
+        assert_eq!(blocks.len(), 5, "{blocks:#?}");
+        let Block::Code(path) = &blocks[0] else {
+            panic!("{blocks:#?}");
+        };
+        assert_eq!(path.language.as_deref(), Some("rust"));
+        assert_eq!(path.text, "std::vec");
+        assert!(matches!(&blocks[1], Block::Code(c) if c.text == "pub struct Vec<T>"));
+        assert_eq!(blocks[2], Block::Rule);
+        let Block::Paragraph(spans) = &blocks[3] else {
+            panic!("{blocks:#?}");
+        };
+        assert_eq!(
+            spans,
+            &[
+                span("A contiguous growable array type, written as ", PLAIN),
+                span("Vec<T>", CODE),
+                span(".", PLAIN),
+            ]
+        );
+        let Block::Paragraph(spans) = &blocks[4] else {
+            panic!("{blocks:#?}");
+        };
+        assert_eq!(text(spans), "See also VecDeque.");
+        assert!(spans.iter().any(|s| s.text == "also" && s.style.bold));
+        assert!(
+            spans
+                .iter()
+                .any(|s| s.text == "VecDeque" && s.style.code && s.style.link)
+        );
+    }
+
+    #[test]
+    fn paragraph_lines_join_and_hard_breaks_stay() {
+        let blocks = parse("one\ntwo  \nthree\\\nfour");
+        assert_eq!(
+            blocks,
+            [Block::Paragraph(vec![span("one two\nthree\nfour", PLAIN)])]
+        );
+    }
+
+    #[test]
+    fn lists_headings_and_quotes() {
+        let blocks = parse("# Title\n- first\n  continued\n  - nested\n2. second\n> quoted\nlazy");
+        assert_eq!(blocks[0], Block::Heading(vec![span("Title", PLAIN)]));
+        assert_eq!(
+            blocks[1],
+            Block::Item {
+                depth: 0,
+                marker: "•".into(),
+                spans: vec![span("first continued", PLAIN)]
+            }
+        );
+        assert!(matches!(&blocks[2], Block::Item { depth: 1, .. }));
+        assert!(matches!(&blocks[3], Block::Item { marker, .. } if marker == "2."));
+        assert_eq!(blocks[4], Block::Quote(vec![span("quoted lazy", PLAIN)]));
+    }
+
+    #[test]
+    fn fences_keep_their_content_verbatim() {
+        let blocks = parse("~~~~ Python extra\n  x = 1\n```\n# not a heading\n~~~~\nafter");
+        let Block::Code(code) = &blocks[0] else {
+            panic!("{blocks:#?}");
+        };
+        assert_eq!(code.language.as_deref(), Some("python"));
+        assert_eq!(code.text, "  x = 1\n```\n# not a heading");
+        assert_eq!(blocks[1], Block::Paragraph(vec![span("after", PLAIN)]));
+        // An unclosed fence runs to the end; an indented fence loses its indentation.
+        let blocks = parse("  ```\n  let a;\n    let b;");
+        assert!(matches!(&blocks[0], Block::Code(c) if c.text == "let a;\n  let b;"));
+    }
+
+    #[test]
+    fn emphasis_needs_matching_delimiters() {
+        let spans = parse_inline("a *b* __c__ ***d*** snake_case_name 2 * 3 * 4 *open");
+        assert_eq!(text(&spans), "a b c d snake_case_name 2 * 3 * 4 *open");
+        let style_of = |t: &str| spans.iter().find(|s| s.text == t).unwrap().style;
+        assert!(style_of("b").italic && !style_of("b").bold);
+        assert!(style_of("c").bold && !style_of("c").italic);
+        assert!(style_of("d").bold && style_of("d").italic);
+        assert!(parse_inline("_x_")[0].style.italic);
+    }
+
+    #[test]
+    fn code_spans_escapes_and_entities() {
+        assert_eq!(
+            parse_inline("``a ` b`` and ` x `"),
+            vec![span("a ` b", CODE), span(" and ", PLAIN), span("x", CODE)]
+        );
+        assert_eq!(
+            text(&parse_inline("\\*not\\* &lt;T&gt; &amp; &#65;")),
+            "*not* <T> & A"
+        );
+        // An unmatched backtick stays text.
+        assert_eq!(parse_inline("a `b"), vec![span("a `b", PLAIN)]);
+    }
+
+    #[test]
+    fn links_show_their_text() {
+        let spans = parse_inline("see [the docs](https://x.y/(a)) and <https://x.y> or [ref][1]");
+        assert_eq!(text(&spans), "see the docs and https://x.y or ref");
+        assert!(spans.iter().filter(|s| s.style.link).count() == 3);
+        // Their targets, for a click (part 10.3).
+        let targets: Vec<_> = spans.iter().filter_map(|s| s.target.as_deref()).collect();
+        assert_eq!(targets, vec!["https://x.y/(a)", "https://x.y"]);
+        let spans = parse_inline("[a](https://a.b \"Title\")[b](<https://c.d>)");
+        let targets: Vec<_> = spans.iter().map(|s| s.target.as_deref()).collect();
+        assert_eq!(targets, vec![Some("https://a.b"), Some("https://c.d")]);
+        // Plain brackets are not links; brackets around code are (rustdoc).
+        assert_eq!(text(&parse_inline("[1, 2] [`Vec`]")), "[1, 2] Vec");
+        assert_eq!(text(&parse_inline("a<br>b <T>")), "a\nb <T>");
+    }
+
+    #[test]
+    fn tidy_drops_empty_paragraphs_and_stray_rules() {
+        let mut blocks = vec![
+            Block::Rule,
+            Block::Paragraph(vec![span(" ", PLAIN)]),
+            Block::Paragraph(vec![span("a", PLAIN)]),
+            Block::Rule,
+            Block::Rule,
+            Block::Paragraph(vec![span("b", PLAIN)]),
+            Block::Rule,
+        ];
+        tidy(&mut blocks);
+        assert_eq!(
+            blocks,
+            [
+                Block::Paragraph(vec![span("a", PLAIN)]),
+                Block::Rule,
+                Block::Paragraph(vec![span("b", PLAIN)]),
+            ]
+        );
+    }
+
+    #[test]
+    fn plain_text_keeps_line_breaks() {
+        assert_eq!(
+            plain("first\nsecond\n\n\nthird *not bold*"),
+            [
+                Block::Paragraph(vec![span("first\nsecond", PLAIN)]),
+                Block::Paragraph(vec![span("third *not bold*", PLAIN)]),
+            ]
+        );
+    }
+
+    #[test]
+    fn rules_and_list_markers() {
+        assert!(is_rule("---") && is_rule("* * *") && is_rule("___"));
+        assert!(!is_rule("--") && !is_rule("-*-") && !is_rule("--- x"));
+        assert_eq!(list_marker("10) x"), Some(("10.".into(), "x")));
+        assert_eq!(list_marker("-x"), None);
+        assert_eq!(list_marker("1.5 x"), None);
+    }
+
+    #[test]
+    fn fence_languages_resolve_by_name_extension_and_alias() {
+        flux_syntax::standard::register();
+        let name = |info: &str| fence_language(info).map(|l| l.name().to_string());
+        assert_eq!(name("rust").as_deref(), Some("rust"));
+        assert_eq!(name("rs").as_deref(), Some("rust"));
+        assert_eq!(name("py").as_deref(), Some("python"));
+        assert_eq!(name("golang").as_deref(), Some("go"));
+        assert_eq!(name("sh").as_deref(), Some("bash"));
+        assert_eq!(name("text"), None);
+    }
+
+    #[test]
+    fn tables_with_alignment_and_ragged_rows() {
+        let blocks = parse(
+            "Intro\n| Name | Count | Note |\n|:-----|------:|:----:|\n| a | 1 | x \\| y |\n| b |\n\nAfter",
+        );
+        assert_eq!(blocks.len(), 3, "{blocks:#?}");
+        let Block::Table(table) = &blocks[1] else {
+            panic!("{blocks:#?}");
+        };
+        assert_eq!(table.align, [Align::Left, Align::Right, Align::Center]);
+        assert_eq!(text(&table.header[1]), "Count");
+        assert_eq!(table.rows.len(), 2);
+        assert_eq!(text(&table.rows[0][2]), "x | y");
+        // A short row gets empty cells.
+        assert_eq!(table.rows[1].len(), 3);
+        // A pipe in prose without a separator row is not a table.
+        assert!(matches!(&parse("a | b\nc")[0], Block::Paragraph(_)));
+    }
+}

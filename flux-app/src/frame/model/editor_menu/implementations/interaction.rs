@@ -49,7 +49,7 @@ pub(in crate::frame::model::editor_menu) fn show_at_caret(
     cx: &mut Context<Editor>,
 ) {
     let head = editor.document.selection().primary().head;
-    let position = match crate::base::popup::anchor(editor, head) {
+    let position = match crate::editor::popup::anchor(editor, head) {
         Some(anchor) => point(anchor.x, anchor.line_bottom),
         None => match editor.layout.as_ref() {
             Some(layout) => layout.text_bounds.origin,

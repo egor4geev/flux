@@ -162,4 +162,29 @@ mod tests {
         }
         flux_syntax::unregister(owner);
     }
+
+    #[test]
+    fn the_bundled_set_has_every_icon_it_names() {
+        let bundled = super::plugins()
+            .iter()
+            .map(|plugin| load_bundled(plugin).unwrap())
+            .find(|entry| entry.id() == "flux.icons")
+            .expect("Flux Icons is bundled");
+        let file = &bundled.manifest.icon_themes[0].file;
+        let text = bundled.files.read(file).unwrap();
+        let mut set = crate::base::icon_themes::parse_icon_theme(
+            "flux.icons",
+            std::str::from_utf8(&text).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(set.name.as_ref(), "Flux Icons");
+        let missing = set.drop_missing(|path| bundled.files.read(path).is_some());
+        assert!(missing.is_empty(), "{missing:?}");
+        for (path, svg) in bundled.files.list("icons/").into_iter().map(|path| {
+            let svg = bundled.files.read(&path).unwrap();
+            (path, String::from_utf8(svg.into_owned()).unwrap())
+        }) {
+            assert!(svg.contains("viewBox=\"0 0 16 16\""), "{path}");
+        }
+    }
 }

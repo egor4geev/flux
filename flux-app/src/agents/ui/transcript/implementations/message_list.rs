@@ -11,6 +11,7 @@ use crate::agents::chat::ClaudeChat;
 use crate::agents::model::transcript::{
     Item, agent_running, find_tool, leads_turn, scope_entries, top_gap,
 };
+use crate::agents::ui::selection;
 use crate::agents::ui::transcript::{
     LiveBlock, Redraw, Renderer, activity_line, agent_activity_line, agent_task, empty_state,
     request_tick,
@@ -19,7 +20,6 @@ use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::motion::{self, Appear};
 use crate::base::region_guard::{self, Verdict};
-use crate::base::selection;
 use crate::base::theme::Theme;
 use crate::i18n::tr;
 

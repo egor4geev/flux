@@ -523,7 +523,7 @@ impl SettingsView {
         cx.emit(DismissEvent);
         window.defer(cx, move |window, cx| {
             workspace.update(cx, |workspace, cx| {
-                crate::base::settings_file::open(workspace, None, window, cx)
+                crate::workspace::Workspace::open_settings_file(workspace, None, window, cx)
             });
         });
     }

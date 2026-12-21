@@ -622,7 +622,7 @@ impl Render for ClaudeChat {
             .on_action(cx.listener(|_, action: &ChooseAgent, _, cx| {
                 cx.emit(ClaudeChatEvent::SwitchAgent(action.agent_id.to_string()));
             }));
-        let root = crate::base::selection::actions(root, cx);
+        let root = crate::agents::ui::selection::actions(root, cx);
         search::actions(root, cx)
             .children(agent_header)
             .children(search_bar)

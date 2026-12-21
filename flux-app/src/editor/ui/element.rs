@@ -7,7 +7,6 @@
 mod structs {
     pub(super) mod editor_element;
     pub(super) mod layout_cache;
-    pub(super) mod line_layout;
     pub(super) mod line_rows;
     pub(super) mod prepaint_state;
     pub(super) mod row_layout;
@@ -17,13 +16,11 @@ mod structs {
 mod implementations {
     pub(super) mod editor_element;
     pub(super) mod layout_cache;
-    pub(super) mod line_layout;
     pub(super) mod row_layout;
 }
 
 pub use structs::editor_element::EditorElement;
 pub use structs::layout_cache::LayoutCache;
-pub use structs::line_layout::LineLayout;
 pub use structs::prepaint_state::PrepaintState;
 pub use structs::row_layout::RowLayout;
 pub use structs::segment::Segment;

@@ -32,8 +32,9 @@ pub fn open(
     cx: &mut Context<Workspace>,
 ) {
     let git = workspace.git().clone();
-    let anchor = anchor
-        .unwrap_or_else(|| crate::base::popup::where_the_work_is(workspace, WIDTH, window, cx));
+    let anchor = anchor.unwrap_or_else(|| {
+        crate::workspace::Workspace::where_the_work_is(workspace, WIDTH, window, cx)
+    });
     let active = workspace.active_path(cx);
     let current_repo = git.read(cx).current_repo(active.as_deref());
     workspace.toggle_modal(window, cx, move |window, cx| {

@@ -59,13 +59,14 @@ use gpui::{
 use crate::agents::ClaudeStore;
 use crate::agents::console::ClaudeConsole;
 use crate::base::components as ui;
-use crate::base::find_bar::{self, FindBar};
+use crate::base::find_bar;
 use crate::base::keymap::KeyOs;
 use crate::base::notification_center::NotificationCenter;
 use crate::base::notifications;
 use crate::base::tab_strip::{NextTab, PrevTab};
 use crate::base::theme::{self, Theme};
 use crate::editor::diff_view::DiffView;
+use crate::editor::find_bar::FindBar;
 use crate::editor::lsp::LspStore;
 use crate::editor::{self, Editor};
 use crate::frame::launchpad;
@@ -108,9 +109,6 @@ pub(crate) use windows::{
     project_window, quit_to_update, remember_open_projects,
 };
 
-/// Space for the macOS traffic lights in the title bar (the buttons are placed by `open_window` via
-/// `traffic_light_position`, and anew at another interface scale — `crate::base::ui_scale::traffic_lights`).
-pub(crate) const TRAFFIC_LIGHTS_WIDTH: f32 = 84.;
 /// Actions that only make sense while an operation is in progress or something conflicts: the
 /// notifications offering them close when that is over.
 const OPERATION_ACTIONS: &[&str] = &[
@@ -799,3 +797,11 @@ mod tests {
         assert!(!last_window_quits(KeyOs::Mac));
     }
 }
+
+mod bindings;
+mod popup_origins;
+pub(crate) mod settings_file;
+
+pub(crate) use crate::base::ui_scale::TRAFFIC_LIGHTS_WIDTH;
+
+pub(crate) use bindings::{init_contributions, init_guard, init_zoom};

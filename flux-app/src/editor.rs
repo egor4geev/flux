@@ -44,9 +44,11 @@ mod ui {
     pub(crate) mod completion;
     pub(crate) mod diff;
     pub(crate) mod element;
+    pub(crate) mod find_bar;
     pub(crate) mod git_gutter;
     pub(crate) mod go_to_line;
     pub(crate) mod hover;
+    pub(crate) mod popup;
     pub(crate) mod lsp {
         pub(crate) mod status;
         pub(crate) mod store;
@@ -167,3 +169,5 @@ pub(crate) use ui::view::*;
 pub(crate) use ui::{
     diff as diff_view, element, git_gutter, go_to_line, settings_page as settings,
 };
+
+pub(crate) use ui::{find_bar, popup};

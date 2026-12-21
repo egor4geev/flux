@@ -80,7 +80,7 @@ fn render_open(
     if session.matches.is_empty() || !editor.focus_handle.is_focused(window) {
         return None;
     }
-    let anchor = popup::anchor(editor, session.word_start)?;
+    let anchor = crate::editor::popup::anchor(editor, session.word_start)?;
     // The scroll is about to change: the menu follows in the next frame.
     if editor.autoscroll.is_some() {
         window.request_animation_frame();

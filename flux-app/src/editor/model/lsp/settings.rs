@@ -5,7 +5,7 @@
 //! ([`configs`]): a change of `settings` reaches a running server without a restart
 //! (`workspace/didChangeConfiguration`), anything else starts it again. "Configure…" in Settings →
 //! Language Servers and in the servers' popup opens `settings.json` in a tab at the server's key
-//! ([`configure`]); saving the file applies it ([`crate::base::settings_file`]).
+//! ([`configure`]); saving the file applies it (the settings watcher).
 
 use std::path::Path;
 
@@ -19,7 +19,7 @@ use crate::workspace::Workspace;
 
 pub fn init(cx: &mut App) {
     cx.on_action(|action: &ConfigureServer, cx| {
-        let Some(window) = crate::base::settings_file::workspace_window(cx) else {
+        let Some(window) = Workspace::workspace_window(cx) else {
             return;
         };
         let name = action.name.clone();
@@ -150,7 +150,7 @@ pub fn configure(
     cx: &mut Context<Workspace>,
 ) {
     let Some(path) = settings::file_path(cx) else {
-        return crate::base::settings_file::open(workspace, None, window, cx);
+        return Workspace::open_settings_file(workspace, None, window, cx);
     };
     let tab = workspace.editors(cx).into_iter().find(|editor| {
         editor
@@ -176,7 +176,7 @@ pub fn configure(
         None => std::fs::read_to_string(&path).unwrap_or_default(),
     };
     let place = find_key(&text, &["lsp", server]).or_else(|| find_key(&text, &["lsp"]));
-    crate::base::settings_file::open(workspace, place, window, cx);
+    Workspace::open_settings_file(workspace, place, window, cx);
 }
 
 /// Whether two paths name the same file (one may come through a symbolic link, `/tmp`).

@@ -20,6 +20,7 @@ use crate::agents::model::transcript::{
     turn_cost, turn_label,
 };
 use crate::agents::services::transcript::existing_image_file;
+use crate::agents::ui::selection::{self, Collect};
 use crate::agents::ui::transcript::{
     AVATAR, AVATAR_GAP, DecodedThumb, NoticeAction, PictureJob, REVEALED_FADE, REVEALED_HOLD,
     Redraw, Renderer, agent_avatar, attachment_preview, avatar, bang_badge, callout, callout_box,
@@ -31,7 +32,6 @@ use crate::base::icons::{IconName, IconSource, file_icon, icon, source_icon};
 use crate::base::markdown::{self, Marks};
 use crate::base::motion::{self, Appear};
 use crate::base::region_guard;
-use crate::base::selection::{self, Collect};
 use crate::base::theme::{self, UiColors};
 use crate::i18n::{tr, trf, trn};
 use crate::workspace::Location;

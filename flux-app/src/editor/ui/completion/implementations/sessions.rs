@@ -12,8 +12,8 @@ use flux_lsp::{Lines, RequestError, snippet};
 use flux_syntax::language_for_path;
 use gpui::{Context, ScrollStrategy, UniformListScrollHandle, Window};
 
+use crate::base::markdown;
 use crate::base::motion::{self, Leaving};
-use crate::base::{markdown, popup};
 use crate::editor::Editor;
 use crate::editor::model::completion::{
     Item, ItemEdit, ItemList, Mode, Origin, Source, Target, accept, additional_transaction,
@@ -52,7 +52,8 @@ pub(in crate::editor::ui::completion) fn session_mut(editor: &mut Editor) -> Opt
 /// The menu is drawn: there are matches, and the word is on screen.
 pub(in crate::editor::ui::completion) fn is_showing(editor: &Editor) -> bool {
     session(editor).is_some_and(|session| {
-        !session.matches.is_empty() && popup::anchor(editor, session.word_start).is_some()
+        !session.matches.is_empty()
+            && crate::editor::popup::anchor(editor, session.word_start).is_some()
     })
 }
 

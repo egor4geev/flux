@@ -59,7 +59,7 @@ fn mac_facts() -> &'static MacFacts {
 /// store. A window that is being updated can't be read: from inside one (a click in it) take
 /// [`system_info_with`], or defer.
 pub fn system_info(cx: &App) -> SystemInfo {
-    let plugins = crate::base::settings_file::workspace_window(cx)
+    let plugins = crate::workspace::Workspace::workspace_window(cx)
         .and_then(|window| window.read(cx).ok())
         .map(|workspace| workspace.plugins.clone());
     with_plugins(plugins.as_ref(), cx)

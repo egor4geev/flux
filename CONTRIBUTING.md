@@ -72,8 +72,8 @@ The first build takes a while: tree-sitter's grammars are C code.
   wasmtime and their SDK), `flux-claude` (Claude Code), and `flux-app` — the editor itself, on
   [gpui](https://www.gpui.rs). gpui comes with a small patch of Flux's: `vendor/gpui`.
 - Code, comments and docs are in English. Every string the interface shows goes through `tr`,
-  `trf` or `trn` (`flux-app/src/i18n`) and gets its Russian translation in
-  `flux-app/src/i18n/ru/` — a test checks that none is missing.
+  `trf` or `trn` (`crates/flux-base/src/model/i18n.rs`) and gets its Russian translation in
+  `crates/flux-base/src/model/ru/implementations/` — a test checks that none is missing.
 - The code is formatted by rustfmt with its defaults: run `cargo fmt --all` before committing (CI
   fails otherwise). The commit that formatted everything at once is in `.git-blame-ignore-revs`:
   `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes `git blame` look past it.

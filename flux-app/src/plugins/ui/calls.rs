@@ -134,9 +134,9 @@ pub(crate) fn window_call(
         WindowCall::SetCommitTemplate(template) => {
             crate::plugins::git::set_commit_template(workspace, plugin, template.clone(), cx)
         }
-        WindowCall::SetLinkPatterns(patterns) => send(WindowReply::Done(
-            crate::base::links::set_patterns(workspace, plugin, patterns, cx),
-        )),
+        WindowCall::SetLinkPatterns(patterns) => send(WindowReply::Done(set_link_patterns(
+            workspace, plugin, patterns, cx,
+        ))),
         WindowCall::DescribeLink { request, markdown } => {
             crate::base::links::describe(plugin, *request, markdown.clone(), cx)
         }
@@ -275,4 +275,19 @@ fn get_diagnostics(
         reply.send(WindowReply::Diagnostics(files)).ok();
     })
     .detach();
+}
+
+fn set_link_patterns(
+    workspace: &Workspace,
+    plugin: &str,
+    patterns: &[flux_plugin::api::links::LinkPattern],
+    cx: &mut gpui::App,
+) -> Result<(), String> {
+    crate::base::links::set_patterns(
+        &workspace.plugins,
+        crate::plugins::PluginStore::send_to,
+        plugin,
+        patterns,
+        cx,
+    )
 }

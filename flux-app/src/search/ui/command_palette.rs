@@ -32,7 +32,7 @@ mod implementations {
 use enums::row::Row;
 pub(crate) use implementations::bindings::{Toggle, init, toggle};
 use implementations::key_labels::keys_label;
-pub(crate) use implementations::key_labels::{keystroke_label, keystroke_label_for};
+
 use implementations::row_groups::grouped_rows;
 use implementations::titles::{
     PLUGIN_NAMESPACE, humanize_action_name, namespace_color, own_title, own_title_for, title_case,

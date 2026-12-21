@@ -4,10 +4,10 @@ use gpui::{AnyElement, Div, Keystroke, SharedString, div, px};
 
 use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
+use crate::base::keymap::keystroke_label;
 use crate::base::theme::UiColors;
 use crate::i18n::{tr, trf, trn};
 use crate::plugins::model::manager::{ContributionNames, install_label, language_label};
-use crate::search::command_palette::keystroke_label;
 
 /// What a plugin adds, from its manifest (the Contributions tab of the Installed and of the
 /// Marketplace): commands, tool windows, context menus, status bar items, languages, language

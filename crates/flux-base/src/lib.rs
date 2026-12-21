@@ -1,0 +1,148 @@
+//! The base of the interface: the design system (theme, motion, icons, `ui` components), text inputs, lists, dialogs,
+//! menus, notifications, settings and keys, Markdown, and the registries other domains read (coding agents, what
+//! plugins contribute, link patterns, the country check). Window-specific effects are supplied by the app.
+//!
+//! By layers: what other domains get (`api`), state and decisions without a window (`model`), the design system's
+//! components and views (`ui`), the settings file on disk, system motion preferences, country checks and scenario URL
+//! recording (`services`).
+
+/// What other domains get: events, Markdown's parts, themes and icon sets to choose, a list's delegate.
+pub mod api;
+/// State and decisions: settings, theme, icons, keys, contributions, registries, notifications, the country check,
+/// Markdown parsing, highlighting and search, the prompt field's text and geometry, animation curves and timing,
+/// text selection and copying.
+mod model {
+    pub mod agent_registry;
+    pub mod badge;
+    pub mod contributions;
+    pub mod display;
+    pub mod i18n;
+    pub mod icon_themes;
+    pub mod icons;
+    pub mod keymap;
+    pub mod links;
+    pub mod markdown;
+    pub mod motion;
+    pub mod notification_center;
+    pub mod prompt_input;
+    pub mod region_guard;
+    mod ru;
+    pub mod selection;
+    pub mod settings;
+    pub mod theme;
+    pub mod ui_scale;
+    #[cfg(test)]
+    pub mod ui_sources;
+}
+/// Views and elements: the components, motion, dialogs, inputs, lists, menus, notifications, Markdown, selection,
+/// the country check notification, clickable links and their tooltips.
+mod ui {
+    pub mod components;
+    pub mod context_menu;
+    pub mod dialog;
+    pub mod find_bar;
+    pub mod input;
+    pub mod input_dialog;
+    pub mod links;
+    pub mod markdown;
+    pub mod motion;
+    pub mod notifications;
+    pub mod picker;
+    pub mod popup;
+    pub mod prompt_input;
+    pub mod region_guard;
+    pub mod selection;
+    pub mod tab_strip;
+}
+/// System motion preferences and the scenario speed override,
+/// country checks, network interfaces, system country names, agent processes and scenario URL recording.
+mod services {
+    #[cfg(feature = "scenario")]
+    pub mod links;
+    pub mod motion;
+    pub mod region_guard;
+}
+
+pub use model::{
+    agent_registry, badge, contributions, display, i18n, icon_themes, icons, keymap,
+    notification_center, settings, theme, ui_scale,
+};
+
+pub use ui::{
+    components, context_menu, dialog, find_bar, input, input_dialog, notifications, picker, popup,
+    tab_strip,
+};
+
+/// Markdown at its original path, from parsing to drawing.
+pub mod markdown {
+    pub use super::api::{Align, CodeBlock, Table};
+    pub use super::model::markdown::{
+        Block, Span, Tag, block_texts, entity, fence_start, heading_level, highlight,
+        highlight_code, indent_width, is_fence_end, is_rule, is_web_link, join_lines, link,
+        link_target, list_marker, markup, occurrences, parse, parse_inline, parse_inline_document,
+        plain, scopes, strip_indent, table_cells, table_separator, tag_at, tidy,
+    };
+    pub use super::ui::markdown::{
+        Marks, chat_code_block, column_fits, render, render_selectable, render_with_selection,
+        styled_parts, table_frame,
+    };
+}
+
+/// The prompt field and its styling at the original path.
+pub mod prompt_input {
+    pub use super::api::{Markup, PromptInputEvent};
+    pub use super::model::prompt_input::conceal::Span;
+    pub use super::model::prompt_input::field::{Look, Styling};
+    pub use super::ui::prompt_input::{
+        Copy, Cut, MenuAccept, MenuDismiss, MenuNext, MenuPrevious, Paste, PromptInput, SelectAll,
+        init,
+    };
+}
+
+/// Motion at the original path, from the curves to animated elements.
+pub mod motion {
+    pub use super::api::Easing;
+    pub use super::model::motion::{
+        Animatable, BOUNCE, Curve, EXIT, FADE, POP, SCROLL, SLIDE, SMOOTH, apply, enabled, lerp,
+        mix, progress, reduce_motion, running, stagger,
+    };
+    pub use super::ui::motion::{
+        Appear, Disclosure, Leaving, Transition, TransitionExt, UNFOLD_DROP, animate, glide_height,
+        inert, leaving_from, leaving_style, press, unfold_style,
+    };
+}
+
+/// Country checks at their original path.
+pub mod region_guard {
+    pub use super::api::{Gate, RegionEvent};
+    #[cfg(feature = "scenario")]
+    pub use super::model::region_guard::simulate;
+    pub use super::model::region_guard::{Check, Failure};
+    pub use super::model::region_guard::{
+        CheckCountry, Refusal, Verdict, check_again, country_label, flag, gate_for, global, init,
+        note_working_for, stop_flag_for, verdict, verdict_for, wait_for, when_allowed_for,
+    };
+    pub use super::services::region_guard::country_name;
+    pub use super::ui::region_guard::notification_for;
+}
+
+/// Message selection at its original path.
+pub mod selection {
+    pub use super::api::Joint;
+    pub use super::model::selection::{
+        Drawn, Point, Selection, prune, selected_text, text_at, word_at,
+    };
+    pub use super::ui::selection::{Collect, in_text_rows, point_at};
+}
+
+/// Link patterns, clickable text and tooltips at the original path.
+pub mod links {
+    pub use super::model::links::{
+        Link, Target, activate, describe, find, forget, plugin_targets, request_tooltip,
+        set_patterns, web_links,
+    };
+    pub use super::ui::links::{
+        clickable_text, clickable_text_laid, init, link_runs, linked_plain, open_url, store_of,
+        tooltip_view, url_tooltip,
+    };
+}

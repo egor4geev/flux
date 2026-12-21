@@ -7,7 +7,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, CursorStyle, Modifiers, Window, anchored, div, point};
 
 use crate::base::theme::Theme;
-use crate::base::{links, markdown, motion, popup};
+use crate::base::{links, markdown, motion};
 use crate::editor::model::hover::{link_in_document, word_at};
 use crate::editor::{Editor, lsp};
 
@@ -131,8 +131,8 @@ pub(in crate::editor::ui::hover) fn render_link(
     if !window.modifiers().secondary() {
         return None;
     }
-    let start = popup::anchor(editor, link.start)?;
-    let end = popup::anchor(editor, link.end)?;
+    let start = crate::editor::popup::anchor(editor, link.start)?;
+    let end = crate::editor::popup::anchor(editor, link.end)?;
     if start.line_top != end.line_top {
         return None;
     }

@@ -39,6 +39,7 @@ mod ui {
     pub(crate) mod proposal_diff;
     pub(crate) mod region_status;
     pub(crate) mod search;
+    pub(crate) mod selection;
     pub(crate) mod status;
     pub(crate) mod transcript;
     pub(crate) mod turns;

@@ -15,10 +15,10 @@ verified, with the numbers from the output.
 The full list with the reasons is in `Agent Development Guide.md` → «Жёсткие правила». Work that
 breaks one of them is not done, however well it runs.
 
-1. Code lives in its domain folder under `flux-app/src/`: `base/`, `terminal/`, `editor/`,
+1. Code lives in its domain folder under `flux-app/src/`: `terminal/`, `editor/`,
    `media/`, `git/`, `agents/`, `plugins/`, `flows/`, and on top `workspace/`, `frame/`, `project/`,
    `search/`, `welcome/`, `app/`. A file doesn't repeat its folder's name (`git/log.rs`, not
-   `git/git_log.rs`). Each folder becomes a crate.
+   `git/git_log.rs`). Extracted domains live in `crates/flux-base/` for the shared UI.
 2. Inside a domain or a crate, code lives in layers that its index (`terminal.rs`, a crate's
    `lib.rs`) declares inline: `api` (the contracts others use: types, events, traits), `actions.rs`
    (actions and key bindings), `model/` (state and logic, tested without a window), `ui/` (gpui
@@ -34,7 +34,7 @@ breaks one of them is not done, however well it runs.
    `crates/flux-term/`.
 4. Dependencies go one way: base → terminal → editor (with media) → git → agents → plugins → flows →
    the top. A module uses its own folder and the ones before it. To reach the other way, put an
-   action or a registry in `base/` with the handler in the owner, or emit an event the top
+   action or a registry in `flux-base` with the handler in the owner, or emit an event the top
    subscribes to. Rules 2–4 are checked in CI (`tools/domain-check`): what predates them is listed
    in its baseline, which only shrinks.
 5. No new `WeakEntity<Workspace>` outside `workspace.rs` and `workspace/`: a domain's glue with the
@@ -43,8 +43,8 @@ breaks one of them is not done, however well it runs.
    (`tools/size-ratchet`, checked in CI).
 7. One responsibility per file and function. Logic without gpui (parsing, building rows, sorting)
    is separate from views and tested without a window.
-8. No duplicates and no `utils`/`helpers`/`common` dumps: look in `base/` first; a helper two
-   domains need goes to `base/`.
+8. No duplicates and no `utils`/`helpers`/`common` dumps: look in `flux-base` first; a helper two
+   domains need goes to `flux-base`.
 9. No abstractions for the future: a shared type or trait needs two or three real cases.
 10. Minimal visibility: `pub(crate)` only for what other modules use; entity fields stay private
     (`pub(in <topic>)` when the type's code in `implementations/` needs them).
@@ -57,7 +57,7 @@ breaks one of them is not done, however well it runs.
 
 Code, comments and docs in this repository are in English. The UI is localized (English, Russian):
 user-visible strings go through `crate::i18n::tr`/`trf`/`trn`, with Russian translations in
-`flux-app/src/i18n/ru/`.
+`crates/flux-base/src/model/ru/implementations/`.
 
 Development happens on the `pre-release` branch; `main` holds the released version and takes only
 pull requests from `pre-release` and `hotfix/*` (`CONTRIBUTING.md`, `.github/rulesets/`).

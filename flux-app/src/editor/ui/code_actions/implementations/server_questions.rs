@@ -11,7 +11,6 @@ use flux_lsp::{LanguageServer, position};
 use gpui::{Context, SharedString, WeakEntity, Window};
 
 use crate::agents::actions;
-use crate::base::popup;
 use crate::editor::Editor;
 use crate::editor::diagnostics::Severity;
 use crate::editor::model::code_actions::{
@@ -157,7 +156,7 @@ pub(crate) fn show(workspace: &mut Workspace, window: &mut Window, cx: &mut Cont
             });
         }
     }
-    let anchor = popup::caret_point(workspace, window, cx);
+    let anchor = crate::workspace::Workspace::caret_point(workspace, window, cx);
     let this = cx.entity().downgrade();
     let pending = requests.len();
     workspace.toggle_modal::<ContextActions>(window, cx, move |window, cx| {

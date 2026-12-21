@@ -48,7 +48,7 @@ fn shown_popup(editor: &mut Editor, window: &Window) -> Option<(Shown, f32)> {
         return None;
     }
     let popup = editor.hover.popup.as_ref()?;
-    let anchor = popup::anchor(editor, popup.range.start)?;
+    let anchor = crate::editor::popup::anchor(editor, popup.range.start)?;
     if editor.autoscroll.is_some() {
         window.request_animation_frame();
     }

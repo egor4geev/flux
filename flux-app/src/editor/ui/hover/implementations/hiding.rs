@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use gpui::{Context, Window};
 
-use crate::base::popup;
 use crate::editor::Editor;
 use crate::editor::ui::hover::Trigger;
 
@@ -66,5 +65,5 @@ pub(in crate::editor::ui::hover) fn is_visible(editor: &Editor, window: &Window)
     (!popup.blocks.is_empty() || !popup.diagnostics.is_empty() || !popup.link_blocks.is_empty())
         && popup.selection == *editor.document.selection()
         && editor.focus_handle.is_focused(window)
-        && popup::anchor(editor, popup.range.start).is_some()
+        && crate::editor::popup::anchor(editor, popup.range.start).is_some()
 }

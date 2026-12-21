@@ -7,9 +7,9 @@ use super::Workspace;
 use super::enums::modal_kind::ModalKind;
 use super::structs::modal::Modal;
 use crate::base::components::{self as ui, GAP, STATUS_BAR_HEIGHT, TITLE_BAR_HEIGHT};
-use crate::base::find_bar::FindBar;
 use crate::base::motion::TransitionExt;
 use crate::base::theme::{Theme, UiColors};
+use crate::editor::find_bar::FindBar;
 use crate::plugins;
 use crate::search::project_search::{ProjectSearch, ProjectSearchEvent};
 

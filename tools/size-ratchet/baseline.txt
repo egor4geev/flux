@@ -16,6 +16,18 @@ file	1654	crates/flux-agent/src/model/session/implementations/conversation.rs
 fn	595	crates/flux-agent/src/model/session/implementations/conversation.rs	Session::apply_event
 fn	107	crates/flux-agent/src/services/mcp_bridge/implementations/bridge_connections.rs	start_unix
 fn	107	crates/flux-agent/src/services/mcp_bridge/implementations/mcp_bridge_server.rs	tests::bridge_handles_discover_initialize_list_and_tool_call
+fn	165	crates/flux-base/src/model/markdown/implementations/inline_parsing.rs	inline
+fn	104	crates/flux-base/src/model/settings/implementations/interface_settings.rs	tests::settings_round_trip_through_the_file
+fn	120	crates/flux-base/src/model/settings/implementations/settings_parsing.rs	parse_value
+fn	155	crates/flux-base/src/ui/context_menu/implementations/context_menu.rs	<ContextMenu as Render>::render
+fn	142	crates/flux-base/src/ui/dialog/implementations/dialog_layer.rs	DialogLayer::render_card
+fn	110	crates/flux-base/src/ui/input/implementations/input_element.rs	<InputElement as Element>::prepaint
+fn	133	crates/flux-base/src/ui/input/implementations/text_input.rs	<TextInput as Render>::render
+fn	104	crates/flux-base/src/ui/input_dialog/implementations/input_dialog.rs	<InputDialog as Render>::render
+fn	136	crates/flux-base/src/ui/notifications/implementations/notifications.rs	Notifications::render_card
+fn	114	crates/flux-base/src/ui/picker/implementations/picker.rs	<Picker<D> as Render>::render
+fn	108	crates/flux-base/src/ui/prompt_input/field/implementations/prompt_element.rs	<PromptElement as Element>::prepaint
+fn	117	crates/flux-base/src/ui/prompt_input/field/implementations/prompt_input.rs	<PromptInput as Render>::render
 fn	164	crates/flux-claude/src/model/factory/implementations/claude_factory.rs	<ClaudeFactory as AgentFactory>::start_session
 fn	103	crates/flux-claude/src/model/protocol/implementations/frame_parsing.rs	parse_system
 fn	144	crates/flux-claude/src/model/translate/implementations/claude_translator.rs	ClaudeTranslator::translate_system
@@ -169,19 +181,6 @@ fn	176	flux-app/src/app/services/scenario/implementations/hub_steps.rs	hub_step
 fn	192	flux-app/src/app/services/scenario/implementations/steps.rs	run_step
 fn	103	flux-app/src/app/ui/update_notes/implementations/release_notes.rs	ReleaseNotes::render_footer
 fn	122	flux-app/src/app/ui/update_settings/implementations/updates_settings_page.rs	<UpdatesSettingsPage as Render>::render
-fn	165	flux-app/src/base/model/markdown/implementations/inline_parsing.rs	inline
-fn	104	flux-app/src/base/model/settings/implementations/interface_settings.rs	tests::settings_round_trip_through_the_file
-fn	120	flux-app/src/base/model/settings/implementations/settings_parsing.rs	parse_value
-fn	155	flux-app/src/base/ui/context_menu/implementations/context_menu.rs	<ContextMenu as Render>::render
-fn	142	flux-app/src/base/ui/dialog/implementations/dialog_layer.rs	DialogLayer::render_card
-fn	234	flux-app/src/base/ui/find_bar/implementations/find_bar.rs	<FindBar as Render>::render
-fn	110	flux-app/src/base/ui/input/implementations/input_element.rs	<InputElement as Element>::prepaint
-fn	133	flux-app/src/base/ui/input/implementations/text_input.rs	<TextInput as Render>::render
-fn	104	flux-app/src/base/ui/input_dialog/implementations/input_dialog.rs	<InputDialog as Render>::render
-fn	136	flux-app/src/base/ui/notifications/implementations/notifications.rs	Notifications::render_card
-fn	114	flux-app/src/base/ui/picker/implementations/picker.rs	<Picker<D> as Render>::render
-fn	108	flux-app/src/base/ui/prompt_input/field/implementations/prompt_element.rs	<PromptElement as Element>::prepaint
-fn	117	flux-app/src/base/ui/prompt_input/field/implementations/prompt_input.rs	<PromptInput as Render>::render
 fn	111	flux-app/src/editor/model/completion/implementations/accepting.rs	accept
 file	1631	flux-app/src/editor/model/lsp/store/implementations/lsp_store.rs
 fn	112	flux-app/src/editor/model/lsp/store/implementations/lsp_store.rs	LspStore::server_event
@@ -194,6 +193,7 @@ fn	121	flux-app/src/editor/ui/code_actions/implementations/server_questions.rs	s
 file	1820	flux-app/src/editor/ui/diff/implementations/diff_view.rs
 fn	136	flux-app/src/editor/ui/diff/implementations/diff_view.rs	DiffView::render_divider
 fn	515	flux-app/src/editor/ui/element/implementations/editor_element.rs	<EditorElement as Element>::prepaint
+fn	234	flux-app/src/editor/ui/find_bar/implementations/find_bar.rs	<FindBar as Render>::render
 fn	130	flux-app/src/editor/ui/git_gutter/implementations/popup_display.rs	panel
 fn	102	flux-app/src/editor/ui/lsp/status/implementations/servers_popup.rs	<ServersPopup as Render>::render
 fn	200	flux-app/src/editor/ui/lsp/status/implementations/servers_popup.rs	ServersPopup::render_row
@@ -318,7 +318,7 @@ fn	111	flux-app/src/git/ui/stash/implementations/stash_panel.rs	<StashPanel as R
 fn	130	flux-app/src/git/ui/stash/implementations/stash_panel.rs	StashPanel::render_row
 fn	103	flux-app/src/git/ui/sync/implementations/pull_dialog.rs	<PullDialog as Render>::render
 fn	106	flux-app/src/git/ui/sync/implementations/update_dialog.rs	<UpdateDialog as Render>::render
-fn	117	flux-app/src/git/ui/vcs_menu.rs	open
+fn	116	flux-app/src/git/ui/vcs_menu.rs	open
 fn	102	flux-app/src/git/ui/window/implementations/git_window.rs	GitWindow::render_tab
 fn	223	flux-app/src/main.rs	main
 fn	177	flux-app/src/media/ui/image_view/implementations/picture_view.rs	<ImageView as Render>::render

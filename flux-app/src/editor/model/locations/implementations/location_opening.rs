@@ -17,7 +17,7 @@ pub(crate) fn open(
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) {
-    let anchor = crate::base::popup::caret_point(workspace, window, cx);
+    let anchor = crate::workspace::Workspace::caret_point(workspace, window, cx);
     let weak = cx.entity().downgrade();
     workspace.toggle_modal(window, cx, move |window, cx| {
         Picker::new(LocationList::new(kind, rows, weak, origin), window, cx)

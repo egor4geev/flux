@@ -4,12 +4,12 @@
 
 mod agents;
 mod app;
-mod base;
+use flux_base as base;
 mod editor;
 mod flows;
 mod frame;
 mod git;
-mod i18n;
+use flux_base::i18n;
 mod media;
 mod plugins;
 mod project;
@@ -140,7 +140,7 @@ fn main() {
         // The interface language, the theme and the icons as the settings choose them, from
         // the plugins that bring them (stage 8.3): before any window opens.
         i18n::apply_choice(base::settings::appearance(cx).language);
-        base::contributions::init(cx);
+        workspace::init_contributions(cx);
         search::quick_switch::init(cx);
         base::dialog::init(cx);
         frame::settings_view::init(cx);
@@ -175,7 +175,7 @@ fn main() {
         plugins::dialog::init(cx);
         base::agent_registry::init(cx);
         agents::init(cx);
-        base::region_guard::init(cx);
+        workspace::init_guard(cx);
         agents::hub::init(cx);
         flows::service::init(cx);
         flows::view::init(cx);
@@ -195,7 +195,7 @@ fn main() {
         plugins::manager::init(cx);
         plugins::settings::init(cx);
         project::task_contexts::init(cx);
-        base::ui_scale::init(cx);
+        workspace::init_zoom(cx);
         project::popup::init(cx);
         search::command_usage::init(cx);
         editor::markdown_preview::init(cx);
@@ -204,7 +204,7 @@ fn main() {
         editor::scrollbar::init(cx);
         editor::lsp::status::init(cx);
         editor::lsp::settings::init(cx);
-        base::settings_file::init(cx);
+        workspace::settings_file::init(cx);
         app::feedback::init(cx);
         app::log::init(cx);
         welcome::init(cx);
