@@ -114,6 +114,11 @@ fn	129	crates/flux-plugin/tests/fixtures/probe/src/processes.rs	run
 fn	198	crates/flux-syntax/src/model/injection/implementations/injector.rs	Injector::inject
 fn	153	crates/flux-syntax/src/model/standard.rs	configs
 fn	125	crates/flux-syntax/tests/bench.rs	bench
+fn	155	crates/flux-terminal/src/ui/element/implementations/terminal_element.rs	<TerminalElement as Element>::prepaint
+fn	102	crates/flux-terminal/src/ui/group/implementations/terminal_group.rs	TerminalGroup::render_pane
+fn	168	crates/flux-terminal/src/ui/panel/implementations/terminal_panel.rs	TerminalPanel::render_header
+fn	116	crates/flux-terminal/src/ui/panel/implementations/terminal_panel.rs	TerminalPanel::render_tab
+fn	170	crates/flux-terminal/src/ui/search/implementations/search_bar.rs	render_bar
 fn	106	examples/api-playground/src/api03.rs	Playground::sections_03
 file	1362	examples/api-playground/src/lib.rs
 fn	153	examples/api-playground/src/lib.rs	<Playground as Plugin>::on_event
@@ -374,11 +379,6 @@ file	1295	flux-app/src/search/ui/project_search/implementations/search_dialog.rs
 fn	115	flux-app/src/search/ui/project_search/implementations/search_dialog.rs	ProjectSearch::render_preview
 fn	216	flux-app/src/search/ui/project_search/implementations/search_dialog.rs	ProjectSearch::render_row_content
 fn	154	flux-app/src/search/ui/quick_switch/implementations/switch_popup.rs	<QuickSwitch as Render>::render
-fn	155	flux-app/src/terminal/ui/element/implementations/terminal_element.rs	<TerminalElement as Element>::prepaint
-fn	102	flux-app/src/terminal/ui/group/implementations/terminal_group.rs	TerminalGroup::render_pane
-fn	168	flux-app/src/terminal/ui/panel/implementations/terminal_panel.rs	TerminalPanel::render_header
-fn	116	flux-app/src/terminal/ui/panel/implementations/terminal_panel.rs	TerminalPanel::render_tab
-fn	170	flux-app/src/terminal/ui/search/implementations/search_bar.rs	render_bar
 fn	118	flux-app/src/welcome/ui/appearance/implementations/theme_cards.rs	theme_card
 fn	125	flux-app/src/welcome/ui/claude/implementations/claude_step.rs	<ClaudeStep as Render>::render
 fn	341	flux-app/src/welcome/ui/claude/implementations/claude_step.rs	ClaudeStep::render_agent_card

@@ -115,7 +115,9 @@ pub(crate) fn show(
 /// The plugin stopped: its terminals are no longer its (their tabs stay, the user's).
 pub(crate) fn plugin_stopped(workspace: &mut Workspace, plugin: &str, cx: &mut Context<Workspace>) {
     for view in plugin_views(workspace, plugin, cx) {
-        view.update(cx, |view, _| view.plugin = None);
+        view.update(cx, |view, _| {
+            view.take_plugin_owner();
+        });
     }
 }
 
@@ -139,18 +141,18 @@ fn watch(view: &Entity<TerminalView>, cx: &mut Context<Workspace>) {
         view,
         move |workspace, view, event: &TerminalViewEvent, cx| {
             if let TerminalViewEvent::ProcessEnded(code) = event
-                && let Some(plugin) = view.read(cx).plugin.clone()
+                && let Some(plugin) = view.read(cx).plugin_owner()
             {
                 workspace
                     .plugins
                     .read(cx)
-                    .send_to(&plugin, Event::TerminalExited((id, *code)));
+                    .send_to(plugin, Event::TerminalExited((id, *code)));
             }
         },
     )
     .detach();
     cx.observe_release(view, move |workspace, view: &mut TerminalView, cx| {
-        if let Some(plugin) = view.plugin.take() {
+        if let Some(plugin) = view.take_plugin_owner() {
             workspace
                 .plugins
                 .read(cx)
@@ -173,7 +175,7 @@ fn find(
             .views()
             .into_iter()
             .find(|view| view.entity_id().as_u64() == id)?;
-        (view.read(cx).plugin.as_deref() == Some(plugin)).then_some((group, view))
+        (view.read(cx).plugin_owner() == Some(plugin)).then_some((group, view))
     })
 }
 
@@ -183,7 +185,7 @@ fn plugin_views(workspace: &Workspace, plugin: &str, cx: &App) -> Vec<Entity<Ter
         .terminal_groups(cx)
         .into_iter()
         .flat_map(|group| group.read(cx).views())
-        .filter(|view| view.read(cx).plugin.as_deref() == Some(plugin))
+        .filter(|view| view.read(cx).plugin_owner() == Some(plugin))
         .collect()
 }
 

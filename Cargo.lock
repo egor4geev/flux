@@ -2131,6 +2131,7 @@ dependencies = [
  "flux-search",
  "flux-syntax",
  "flux-term",
+ "flux-terminal",
  "flux-update",
  "futures",
  "gpui",
@@ -2382,6 +2383,17 @@ dependencies = [
  "futures",
  "libc",
  "tempfile",
+]
+
+[[package]]
+name = "flux-terminal"
+version = "0.9.0-beta.2"
+dependencies = [
+ "flux-base",
+ "flux-platform",
+ "flux-term",
+ "futures",
+ "gpui",
 ]
 
 [[package]]

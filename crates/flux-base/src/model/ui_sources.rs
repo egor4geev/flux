@@ -2,5 +2,9 @@
 pub(super) fn roots() -> Vec<std::path::PathBuf> {
     let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let repo = here.parent().unwrap().parent().unwrap();
-    vec![here.join("src"), repo.join("flux-app/src")]
+    vec![
+        here.join("src"),
+        repo.join("crates/flux-terminal/src"),
+        repo.join("flux-app/src"),
+    ]
 }

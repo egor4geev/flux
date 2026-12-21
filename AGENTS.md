@@ -15,10 +15,10 @@ verified, with the numbers from the output.
 The full list with the reasons is in `Agent Development Guide.md` → «Жёсткие правила». Work that
 breaks one of them is not done, however well it runs.
 
-1. Code lives in its domain folder under `flux-app/src/`: `terminal/`, `editor/`,
+1. Code lives in its domain folder under `flux-app/src/`: `editor/`,
    `media/`, `git/`, `agents/`, `plugins/`, `flows/`, and on top `workspace/`, `frame/`, `project/`,
    `search/`, `welcome/`, `app/`. A file doesn't repeat its folder's name (`git/log.rs`, not
-   `git/git_log.rs`). Extracted domains live in `crates/flux-base/` for the shared UI.
+   `git/git_log.rs`). Extracted domains live in `crates/flux-base/` for the shared UI and `crates/flux-terminal/` for terminal views.
 2. Inside a domain or a crate, code lives in layers that its index (`terminal.rs`, a crate's
    `lib.rs`) declares inline: `api` (the contracts others use: types, events, traits), `actions.rs`
    (actions and key bindings), `model/` (state and logic, tested without a window), `ui/` (gpui
@@ -30,7 +30,7 @@ breaks one of them is not done, however well it runs.
    the code of that type (its `impl` blocks and trait impls), `implementations/<purpose>.rs` the
    functions without a type. A topic with only functions stays one file; tests stay next to their
    code; the actions with fields (`#[derive(Action)] struct`) live in the domain's `actions.rs`
-   with the others. The reference is the terminal: `flux-app/src/terminal/` and
+   with the others. The reference is the terminal: `crates/flux-terminal/` and
    `crates/flux-term/`.
 4. Dependencies go one way: base → terminal → editor (with media) → git → agents → plugins → flows →
    the top. A module uses its own folder and the ones before it. To reach the other way, put an

@@ -31,6 +31,7 @@ flux-plugin.workspace = true
 flux-search.workspace = true
 flux-syntax.workspace = true
 flux-term.workspace = true
+flux-terminal.workspace = true
 # Updates over the air (part 10.8): the newest release, its download and installing it.
 flux-update.workspace = true
 # Channels between the background search threads and gpui UI tasks.

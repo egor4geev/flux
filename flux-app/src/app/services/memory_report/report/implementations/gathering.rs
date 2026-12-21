@@ -91,7 +91,7 @@ fn workspace_owners(workspace: &Workspace, cx: &App) -> Vec<Owner> {
             owners.push(Owner {
                 kind: OwnerKind::Terminal,
                 label: trf("Terminal · {0}", &[&view.label()]),
-                pid: view.terminal.shell_pid(),
+                pid: view.shell_pid(),
             });
         }
     }

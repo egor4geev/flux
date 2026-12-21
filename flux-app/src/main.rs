@@ -14,7 +14,7 @@ mod media;
 mod plugins;
 mod project;
 mod search;
-mod terminal;
+use flux_terminal as terminal;
 mod welcome;
 mod workspace;
 

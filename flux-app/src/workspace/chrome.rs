@@ -485,7 +485,7 @@ impl Workspace {
         }
         let view = group.read(cx).active_view();
         let view = view.read(cx);
-        let directory = view.cwd.as_deref().map(tilde);
+        let directory = view.displayed_cwd().map(tilde);
         // A terminal's process and directory change as it works: they fade in only with the tab.
         bar.child(status_text(
             &format!("terminal-{}", group.entity_id()),

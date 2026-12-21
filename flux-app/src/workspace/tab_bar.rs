@@ -173,7 +173,12 @@ impl Workspace {
             .map(|tab| {
                 let group = tab.item.terminal()?.read(cx);
                 let view = group.active_view();
-                Some((group.title(cx), view.read(cx).cwd.clone()))
+                Some((
+                    group.title(cx),
+                    view.read(cx)
+                        .displayed_cwd()
+                        .map(std::path::Path::to_path_buf),
+                ))
             })
             .collect();
         tab_details(&paths)

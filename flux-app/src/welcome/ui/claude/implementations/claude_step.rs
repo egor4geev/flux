@@ -238,7 +238,7 @@ impl ClaudeStep {
                 _ => {}
             },
         ));
-        window.focus(&terminal.read(cx).focus_handle);
+        window.focus(&terminal.read(cx).focus_handle(cx));
         self.terminal = Some(InlineTerminal {
             agent_id: agent_id.clone(),
             header,
@@ -262,7 +262,7 @@ impl ClaudeStep {
         if terminal
             .view
             .read(cx)
-            .focus_handle
+            .focus_handle(cx)
             .contains_focused(window, cx)
             && let Some(Some(guide)) = window.root::<WelcomeGuide>()
         {
