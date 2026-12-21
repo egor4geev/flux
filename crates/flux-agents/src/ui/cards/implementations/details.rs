@@ -4,7 +4,7 @@ use flux_agent::session::{Pending, PendingKind};
 use gpui::prelude::*;
 use gpui::{AnyElement, ClickEvent, Context, FontWeight, SharedString, div, px};
 
-use crate::chat::{ClaudeChat, ClaudeChatEvent};
+use crate::chat::{AgentChat, AgentChatEvent};
 use crate::model::cards::{line_counts, request_title_for, short_path, tool_details, tool_title};
 use crate::ui::cards::PREVIEW_MAX_HEIGHT;
 use flux_base::components as ui;
@@ -20,7 +20,7 @@ pub(in crate::ui::cards) fn render_header(
     agent_name: &str,
     cwd: &Path,
     ui: UiColors,
-    cx: &mut Context<ClaudeChat>,
+    cx: &mut Context<AgentChat>,
 ) -> AnyElement {
     let (icon_name, title, detail): (IconName, String, Option<String>) = match &pending.kind {
         PendingKind::Edit(proposal) => {
@@ -67,7 +67,7 @@ pub(in crate::ui::cards) fn render_header(
                 )
                 .tooltip(ui::tooltip(tr("Open Diff"), None))
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                    cx.emit(ClaudeChatEvent::OpenProposal(id.clone()))
+                    cx.emit(AgentChatEvent::OpenProposal(id.clone()))
                 })),
             )
         }

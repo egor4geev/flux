@@ -1,6 +1,6 @@
 //! The welcome guide (part 10.7): a window of its own, slide after slide. First the setup — the
 //! interface language ([`intro`]), the look ([`appearance`]), the languages one writes in
-//! ([`languages`]), Claude Code ([`claude`]) — then five slides about working in Flux, each with a
+//! ([`languages`]), coding agents ([`agents`]) — then five slides about working in Flux, each with a
 //! picture Flux draws itself in the chosen theme and a live task: press the keys, and the picture
 //! does what Flux would ([`tour`], [`scenes`]); the keys to remember ([`shortcuts`]); and "All set"
 //! with the projects to open ([`finish`]). The dots at the bottom group the slides by chapter: Setup,
@@ -18,7 +18,7 @@
 //! [`intro`]: ui::intro
 //! [`appearance`]: ui::appearance
 //! [`languages`]: ui::languages
-//! [`claude`]: ui::claude
+//! [`agents`]: ui::agents
 //! [`tour`]: ui::tour
 //! [`scenes`]: ui::scenes
 //! [`shortcuts`]: ui::shortcuts
@@ -29,8 +29,8 @@
 pub(crate) mod actions;
 /// Views and elements: the guide's window and view, its slides and the tour's pictures.
 mod ui {
+    pub(crate) mod agents;
     pub(crate) mod appearance;
-    pub(crate) mod claude;
     pub(crate) mod finish;
     pub(crate) mod guide;
     pub(crate) mod intro;

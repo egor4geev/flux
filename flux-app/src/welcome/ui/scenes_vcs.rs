@@ -21,7 +21,7 @@ mod structs {
 /// islands, the version control show — the commit window, the refs' labels, the log — the
 /// editor, and the Claude Code show.
 mod implementations {
-    pub(super) mod claude_show;
+    pub(super) mod agent_show;
     pub(super) mod commit_window;
     pub(super) mod editor;
     pub(super) mod island_gaps;
@@ -33,7 +33,7 @@ mod implementations {
 }
 
 use enums::log_message::LogMessage;
-pub use implementations::claude_show::claude;
+pub use implementations::agent_show::claude;
 use implementations::commit_window::{COMMIT_WIDTH, commit_window};
 use implementations::editor::{TABS_HEIGHT, editor_island};
 use implementations::island_gaps::{flat, gap};

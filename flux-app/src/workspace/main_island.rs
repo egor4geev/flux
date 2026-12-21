@@ -171,7 +171,7 @@ impl Workspace {
             TabItem::Diff(view) => view.clone().into_any_element(),
             TabItem::Merge(view) => view.clone().into_any_element(),
             TabItem::Log(view) => view.clone().into_any_element(),
-            TabItem::Claude(chat) => chat.clone().into_any_element(),
+            TabItem::Agent(chat) => chat.clone().into_any_element(),
             TabItem::Image(view) => view.clone().into_any_element(),
             TabItem::Plugin(_, view) => view.clone().into_any_element(),
         }

@@ -1,6 +1,6 @@
 use gpui::{Entity, WeakEntity};
 
-use crate::agents::ClaudeStore;
+use crate::agents::AgentStore;
 use crate::editor::lsp::LspStore;
 use crate::plugins::PluginStore;
 use crate::workspace::Workspace;
@@ -12,5 +12,5 @@ pub(in crate::frame::ui::settings_view) struct Handles {
     pub(in crate::frame::ui::settings_view) workspace: WeakEntity<Workspace>,
     pub(in crate::frame::ui::settings_view) plugins: Entity<PluginStore>,
     /// The window's Claude Code: the CLI found, its version and account.
-    pub(in crate::frame::ui::settings_view) claude: Entity<ClaudeStore>,
+    pub(in crate::frame::ui::settings_view) claude: Entity<AgentStore>,
 }

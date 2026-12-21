@@ -30,18 +30,18 @@ pub enum SessionEvent {
     /// The backend process ended.
     Exited,
     /// The agent called a Flux MCP tool: the window runs it and answers with
-    /// [`ClaudeSession::answer_tool`] under `request`.
+    /// [`AgentSession::answer_tool`] under `request`.
     ///
-    /// [`ClaudeSession::answer_tool`]: crate::session::ClaudeSession::answer_tool
+    /// [`AgentSession::answer_tool`]: crate::session::AgentSession::answer_tool
     ToolCall {
         request: String,
         tool: String,
         input: Value,
     },
     /// An edit ran on this file: the window tells the agent what language servers now find wrong
-    /// in it, or nothing ([`ClaudeSession::answer_edit_hook`] under `request`).
+    /// in it, or nothing ([`AgentSession::answer_edit_hook`] under `request`).
     ///
-    /// [`ClaudeSession::answer_edit_hook`]: crate::session::ClaudeSession::answer_edit_hook
+    /// [`AgentSession::answer_edit_hook`]: crate::session::AgentSession::answer_edit_hook
     EditHook {
         request: String,
         path: PathBuf,

@@ -169,7 +169,7 @@ impl SettingsView {
             loop {
                 cx.background_executor().timer(CLOCK_TICK).await;
                 let alive = this.update(cx, |this, cx| {
-                    if this.section == Section::Claude
+                    if this.section == Section::Agents
                         && region_guard::verdict(cx).checked_at().is_some()
                     {
                         cx.notify();
@@ -540,7 +540,7 @@ impl SettingsView {
         {
             page.update(cx, |page, cx| page.set_in_sight(false, cx));
         }
-        if section == Section::Claude {
+        if section == Section::Agents {
             self.selected_agent = None;
         }
         // The memory report refreshes only while it shows.
@@ -2983,7 +2983,7 @@ impl Render for SettingsView {
             Section::LanguageServers => Some(self.render_language_servers(cx).into_any_element()),
             Section::VersionControl => Some(self.render_version_control(cx).into_any_element()),
             Section::Notifications => Some(self.render_notifications(cx).into_any_element()),
-            Section::Claude => Some(self.render_claude(cx).into_any_element()),
+            Section::Agents => Some(self.render_claude(cx).into_any_element()),
             Section::Plugins => None,
             Section::Plugin(id) => Some(match self.plugin_pages.get(&id) {
                 Some(page) => page.clone().into_any_element(),

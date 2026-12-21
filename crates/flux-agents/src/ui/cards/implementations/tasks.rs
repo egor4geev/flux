@@ -3,8 +3,8 @@ use flux_agent::session::TaskStatus;
 use gpui::prelude::*;
 use gpui::{AnyElement, ClickEvent, Context, Entity, FontWeight, SharedString, Window, div, px};
 
-use crate::chat::ClaudeChat;
-use crate::session::ClaudeSession;
+use crate::chat::AgentChat;
+use crate::session::AgentSession;
 use crate::ui::cards::CardsState;
 use flux_base::components as ui;
 use flux_base::i18n::tr;
@@ -18,7 +18,7 @@ pub(in crate::ui::cards) fn render_tasks(
     model: &Session,
     ui: UiColors,
     window: &Window,
-    cx: &mut Context<ClaudeChat>,
+    cx: &mut Context<AgentChat>,
 ) -> Option<AnyElement> {
     if model.tasks.is_empty() {
         return None;
@@ -151,10 +151,10 @@ pub(in crate::ui::cards) fn render_tasks(
 /// runs (part 10.5): an agent's live conversation on the chat's place, as Watch on its card does;
 /// a command's card in the conversation.
 pub(in crate::ui::cards) fn render_background(
-    session: &Entity<ClaudeSession>,
+    session: &Entity<AgentSession>,
     model: &Session,
     ui: UiColors,
-    cx: &mut Context<ClaudeChat>,
+    cx: &mut Context<AgentChat>,
 ) -> Option<AnyElement> {
     if model.background.is_empty() {
         return None;

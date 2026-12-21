@@ -19,7 +19,7 @@ use futures::channel::oneshot;
 use gpui::{Context, Entity, Window};
 
 use crate::agents::session::{
-    Attachment, ClaudeSession, SessionDraft, SessionEvent, with_attachments,
+    AgentSession, Attachment, SessionDraft, SessionEvent, with_attachments,
 };
 use crate::agents::{self, CliState};
 use crate::workspace::Workspace;
@@ -165,7 +165,7 @@ pub(crate) fn new_session(
 /// Waits for `session` to report its persistent agent session id (e.g. ACP `session/new` reply)
 /// or exit, then sends `WindowReply::Session`.
 fn wait_for_session_id(
-    session: &Entity<ClaudeSession>,
+    session: &Entity<AgentSession>,
     agent_name: String,
     reply: Sender<WindowReply>,
     cx: &mut Context<Workspace>,

@@ -7,7 +7,7 @@ use std::time::Instant;
 use gpui::{Bounds, Entity, Image, Pixels, Point, SharedString, Subscription};
 
 use crate::model::composer::{AgentTarget, Choice, Editing, EditorContext, Sent, Suggestions};
-use crate::session::{Attachment, ClaudeSession};
+use crate::session::{AgentSession, Attachment};
 use crate::ui::composer::{Chips, OpenMenu, Picker};
 use flux_base::context_menu::ContextMenu;
 use flux_base::motion;
@@ -15,7 +15,7 @@ use flux_base::prompt_input::PromptInput;
 use flux_base::region_guard::Refusal;
 
 pub struct Composer {
-    pub(in crate::ui::composer) session: Entity<ClaudeSession>,
+    pub(in crate::ui::composer) session: Entity<AgentSession>,
     pub(in crate::ui::composer) input: Entity<PromptInput>,
     /// The active editor's file and selection: a chip above the field, sent along as a mention.
     pub(in crate::ui::composer) editor_context: Option<EditorContext>,

@@ -5,10 +5,10 @@
 //! The backend starts with the session (or when a resumed tab comes into sight / the user writes)
 //! and restarts with `resume = true` when the user writes after it exited. Every blocking request
 //! of the agent (permissions, edits, questions, plan approval) waits for the user; Flux MCP tools
-//! wait for the window ([`SessionEvent::ToolCall`] -> [`ClaudeSession::answer_tool`]); post-edit
-//! LSP diagnostics wait for [`SessionEvent::EditHook`] -> [`ClaudeSession::answer_edit_hook`].
+//! wait for the window ([`SessionEvent::ToolCall`] -> [`AgentSession::answer_tool`]); post-edit
+//! LSP diagnostics wait for [`SessionEvent::EditHook`] -> [`AgentSession::answer_edit_hook`].
 //!
-//! `!` commands ([`ClaudeSession::run_shell`]) run in the project's root through the user's shell
+//! `!` commands ([`AgentSession::run_shell`]) run in the project's root through the user's shell
 //! with the login shell's environment; when one ends and the agent is idle, its output is handed
 //! to the agent (as quiet context when `Capabilities::shell_context_without_turn` is true).
 //!
@@ -26,7 +26,7 @@ mod enums {
 /// Structs, one per file.
 mod structs {
     pub(super) mod after_read;
-    pub(super) mod claude_session;
+    pub(super) mod agent_session;
     pub(super) mod edit_point;
     pub(super) mod flow_session_policy;
     pub(super) mod noop_session_tools;
@@ -39,8 +39,8 @@ mod structs {
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
+    mod agent_session;
     pub(super) mod attachments;
-    mod claude_session;
     mod flow_session_policy;
     mod noop_session_tools;
     pub(super) mod permissions;
@@ -62,8 +62,8 @@ use implementations::shell_output::keep;
 use implementations::unloading::may_unload;
 pub(crate) use implementations::unloading::*;
 use structs::after_read::AfterRead;
-pub use structs::claude_session::ClaudeSession;
-pub use structs::claude_session::HiddenContext;
+pub use structs::agent_session::AgentSession;
+pub use structs::agent_session::HiddenContext;
 pub use structs::edit_point::EditPoint;
 pub use structs::flow_session_policy::FlowSessionPolicy;
 use structs::noop_session_tools::NoopSessionTools;

@@ -57,7 +57,7 @@ impl Workspace {
                 trf("{0} (merge) — {1}", &[&view.read(cx).title(), &project])
             }
             Some(TabItem::Log(view)) => format!("{} — {project}", view.read(cx).title()),
-            Some(TabItem::Claude(chat)) => {
+            Some(TabItem::Agent(chat)) => {
                 format!("{} — {project}", chat.read(cx).session().read(cx).title())
             }
             Some(TabItem::Image(view)) => format!("{} — {project}", view.read(cx).title()),
@@ -325,7 +325,7 @@ impl Workspace {
                         .children(self.render_region_status(cx));
                 }
             },
-            Some(TabItem::Log(_) | TabItem::Claude(_) | TabItem::Plugin(..)) => {
+            Some(TabItem::Log(_) | TabItem::Agent(_) | TabItem::Plugin(..)) => {
                 let left: SharedString = self.status_message.clone().unwrap_or_default();
                 return bar
                     .child(status_text(

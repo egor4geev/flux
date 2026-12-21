@@ -2,7 +2,7 @@ use flux_agent::{EffortOption, ModeOption, ModelOption, SlashCommand};
 
 use crate::model::store::CliState;
 
-/// Runtime probe state cached per registered agent in [`ClaudeStore`](crate::ClaudeStore).
+/// Runtime probe state cached per registered agent in [`AgentStore`](crate::AgentStore).
 #[derive(Debug, Clone)]
 pub struct AgentRuntimeState {
     pub cli: CliState,

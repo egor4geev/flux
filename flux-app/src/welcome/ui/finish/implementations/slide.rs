@@ -9,7 +9,7 @@ use crate::frame::start_screen::{display_name, shorten_path};
 use crate::i18n::{tr, trf};
 use crate::project::popup::{branch_label, project_tile};
 use crate::search::command_palette;
-use crate::welcome::ui::claude::front_workspace;
+use crate::welcome::ui::agents::front_workspace;
 use crate::welcome::ui::finish::{Project, open_folder, open_project, open_start_window};
 use crate::welcome::ui::guide::WelcomeGuide;
 use crate::workspace;

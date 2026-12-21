@@ -5,7 +5,7 @@
 //!
 //! - The session is a flow session's sandbox ([`FlowSessionPolicy`], read-only: no edits, no
 //!   shell, plugin tools only without writes) the user writes into
-//!   ([`ClaudeSession::new_builder`]); it runs in a scratch folder, so it never shows in a
+//!   ([`AgentSession::new_builder`]); it runs in a scratch folder, so it never shows in a
 //!   project's session history, and the instructions go to the system prompt.
 //! - One chat per workflow while Flux runs: closing the panel keeps it, the workflow's deletion
 //!   ends it, an idle process closes after `IDLE_CLOSE` (the next message starts it again).
@@ -13,7 +13,7 @@
 //!   the workflow as it is now, unseen in the chat ([`BuilderLink`]).
 //!
 //! [`FlowSessionPolicy`]: flux_agents::session::FlowSessionPolicy
-//! [`ClaudeSession::new_builder`]: flux_agents::session::ClaudeSession::new_builder
+//! [`AgentSession::new_builder`]: flux_agents::session::AgentSession::new_builder
 
 /// The structs, one per file.
 mod structs {

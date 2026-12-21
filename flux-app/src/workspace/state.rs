@@ -373,7 +373,7 @@ impl Workspace {
             let close = match &self.tabs[index].item {
                 TabItem::Editor(editor) => !is_modified(editor, cx),
                 TabItem::Image(_) => true,
-                TabItem::Claude(chat) => {
+                TabItem::Agent(chat) => {
                     let session = chat.read(cx).session().clone();
                     if !session.read(cx).model().is_working() {
                         sessions.push(session);
@@ -386,7 +386,7 @@ impl Workspace {
                 self.remove_tab_at(index, window, cx);
             }
         }
-        // A chat's tab goes with its session (`ClaudeStoreEvent::SessionRemoved`).
+        // A chat's tab goes with its session (`AgentStoreEvent::SessionRemoved`).
         for session in sessions {
             self.claude
                 .update(cx, |store, cx| store.close_session(&session, cx));

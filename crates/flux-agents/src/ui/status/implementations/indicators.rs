@@ -7,7 +7,7 @@ use gpui::{
 };
 
 use crate::model::status::{Glance, GlanceState, compact_elapsed};
-use crate::session::ClaudeSession;
+use crate::session::AgentSession;
 use crate::ui::status::StatusTooltip;
 use flux_base::icons::{IconName, icon};
 use flux_base::motion::TransitionExt;
@@ -130,7 +130,7 @@ fn badge(name: IconName, text: String, accent: bool, ui: UiColors) -> AnyElement
 /// The tooltip of a session's status: its title, what runs or waits; `hint` — over the status
 /// itself, where a click on it goes. It reads the session as it draws, so the clocks go on.
 pub fn tooltip(
-    session: Entity<ClaudeSession>,
+    session: Entity<AgentSession>,
     finished: Option<Instant>,
     hint: bool,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {

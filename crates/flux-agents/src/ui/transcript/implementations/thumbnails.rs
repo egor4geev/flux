@@ -6,7 +6,7 @@ use flux_agent::EntryId;
 use gpui::Context;
 use gpui::prelude::*;
 
-use crate::chat::ClaudeChat;
+use crate::chat::AgentChat;
 use crate::model::transcript::decode_thumbnail;
 use crate::ui::transcript::{DecodedThumb, PictureJob, TranscriptState};
 
@@ -18,7 +18,7 @@ pub(in crate::ui::transcript) const THUMB_IDLE: Duration = Duration::from_secs(3
 /// every [`THUMB_IDLE`] whether the chat is still drawn — out of sight, all of them go.
 pub(in crate::ui::transcript) fn start_pictures(
     state: &mut TranscriptState,
-    cx: &mut Context<ClaudeChat>,
+    cx: &mut Context<AgentChat>,
 ) {
     let jobs: Vec<PictureJob> = state
         .wanted

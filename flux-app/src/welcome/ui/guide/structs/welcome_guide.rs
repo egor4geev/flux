@@ -2,7 +2,7 @@ use gpui::{Entity, FocusHandle, SharedString, Subscription};
 
 use crate::base::motion;
 use crate::welcome::ui::guide::{Mode, Slide};
-use crate::welcome::ui::{claude, finish, languages, tour, whats_new};
+use crate::welcome::ui::{agents, finish, languages, tour, whats_new};
 
 pub struct WelcomeGuide {
     pub(in crate::welcome::ui::guide) focus_handle: FocusHandle,
@@ -18,8 +18,8 @@ pub struct WelcomeGuide {
     pub(in crate::welcome::ui::guide) leaving: Option<motion::Leaving<Slide>>,
     /// The Languages slide: the catalog's languages, the chosen ones, their installs.
     pub(crate) languages: Entity<languages::LanguagesStep>,
-    /// The Claude Code slide: the command line tool, the sign-in.
-    pub(crate) claude: Entity<claude::ClaudeStep>,
+    /// The Agents slide: the command line tools, the sign-in.
+    pub(crate) claude: Entity<agents::AgentStep>,
     /// The tour's live tasks: done or not, the pictures' little shows.
     pub(crate) tasks: tour::Tasks,
     /// "All set": the recent projects.

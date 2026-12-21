@@ -6,7 +6,7 @@ use gpui::{
     MouseUpEvent, Styled, WeakEntity, Window, canvas,
 };
 
-use crate::chat::ClaudeChat;
+use crate::chat::AgentChat;
 use flux_base::selection::{Selection, point_at, text_at, word_at};
 
 // --- The mouse and the keys ---
@@ -14,7 +14,7 @@ use flux_base::selection::{Selection, point_at, text_at, word_at};
 /// The mouse down on a message's text: a selection starts there (a double click takes the word, a
 /// triple one the whole paragraph, ⇧ extends the selection); the chat takes the keyboard for ⌘C.
 pub fn mouse_down(
-    chat: WeakEntity<ClaudeChat>,
+    chat: WeakEntity<AgentChat>,
     entry: EntryId,
 ) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
     move |event, window, cx| {
@@ -55,7 +55,7 @@ pub fn mouse_down(
 
 /// An invisible element of the conversation that follows the mouse while a selection is dragged —
 /// over other messages and out of the list too — and ends it when the button goes up.
-pub fn drag_listener(chat: WeakEntity<ClaudeChat>) -> AnyElement {
+pub fn drag_listener(chat: WeakEntity<AgentChat>) -> AnyElement {
     canvas(
         |_, _, _| {},
         move |_, _, window, _| {

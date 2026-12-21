@@ -4,7 +4,7 @@ use gpui::{App, Context, Subscription, WeakEntity};
 use serde_json::Value;
 
 use crate::api::{CallEnd, CardShown, FlowToolFilter, PluginTool, SessionToolHost, StepOutput};
-use crate::model::session::{ClaudeSession, NoopSessionTools};
+use crate::model::session::{AgentSession, NoopSessionTools};
 
 impl SessionToolHost for NoopSessionTools {
     fn set_flow_filter(&mut self, _filter: Option<FlowToolFilter>) {}
@@ -39,7 +39,7 @@ impl SessionToolHost for NoopSessionTools {
         name: &str,
         _input: Value,
         _tool_use_id: Option<String>,
-        _session: WeakEntity<ClaudeSession>,
+        _session: WeakEntity<AgentSession>,
         _cx: &mut App,
     ) -> Result<(), String> {
         Err(format!("Flux has no tool {name}."))
@@ -70,7 +70,7 @@ impl SessionToolHost for NoopSessionTools {
         None
     }
 
-    fn watch_plugin_stopped(&self, _cx: &mut Context<ClaudeSession>) -> Option<Subscription> {
+    fn watch_plugin_stopped(&self, _cx: &mut Context<AgentSession>) -> Option<Subscription> {
         None
     }
 }

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use flux_agent::EntryId;
 use gpui::{App, ListAlignment, ListOffset, ListState, WeakEntity, px};
 
-use crate::chat::ClaudeChat;
+use crate::chat::AgentChat;
 use crate::model::transcript::FoldKey;
 use crate::services::transcript::expand_all;
 use crate::ui::transcript::{DecodedThumb, Fold, Glide, GlideTo, Redraw, TranscriptState};
@@ -22,7 +22,7 @@ pub(crate) const REVEALED_FADE: Duration = Duration::from_millis(500);
 pub(in crate::ui::transcript) const THUMB_BUDGET: u64 = 16 * 1024 * 1024;
 
 impl TranscriptState {
-    pub fn new(chat: WeakEntity<ClaudeChat>) -> Self {
+    pub fn new(chat: WeakEntity<AgentChat>) -> Self {
         let list = ListState::new(0, ListAlignment::Bottom, px(600.));
         let glide: Rc<Cell<Option<Glide>>> = Rc::default();
         // The "↓" button follows the scroll position; scrolling by hand stops a glide.
@@ -76,7 +76,7 @@ impl TranscriptState {
     }
 
     /// The conversation of the subagent of the Agent call `tool` (part 10.2).
-    pub fn scoped(chat: WeakEntity<ClaudeChat>, tool: EntryId) -> Self {
+    pub fn scoped(chat: WeakEntity<AgentChat>, tool: EntryId) -> Self {
         Self {
             scope: Some(tool),
             ..Self::new(chat)

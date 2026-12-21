@@ -28,7 +28,7 @@ impl Workspace {
                 TabItem::Terminal(_)
                 | TabItem::Merge(_)
                 | TabItem::Log(_)
-                | TabItem::Claude(_)
+                | TabItem::Agent(_)
                 | TabItem::Image(_)
                 | TabItem::Plugin(..) => None,
             };
@@ -48,7 +48,7 @@ impl Workspace {
             TabItem::Diff(view) => Some(view.read(cx).path().to_path_buf()),
             TabItem::Merge(view) => Some(view.read(cx).path().to_path_buf()),
             TabItem::Image(view) => view.read(cx).path().map(Path::to_path_buf),
-            TabItem::Terminal(_) | TabItem::Log(_) | TabItem::Claude(_) | TabItem::Plugin(..) => {
+            TabItem::Terminal(_) | TabItem::Log(_) | TabItem::Agent(_) | TabItem::Plugin(..) => {
                 None
             }
         }
@@ -118,7 +118,7 @@ impl Workspace {
         }
         self.active = index;
         // ⌘Esc from the console comes back here.
-        if let TabItem::Claude(chat) = &item {
+        if let TabItem::Agent(chat) = &item {
             self.claude_last_chat = Some(chat.downgrade());
             // Its result is seen: the console's "Done" goes.
             let session = chat.read(cx).session().entity_id();

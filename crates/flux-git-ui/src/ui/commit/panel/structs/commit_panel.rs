@@ -7,7 +7,7 @@ use std::time::Instant;
 use gpui::{Entity, EntityId, FocusHandle, Subscription, Task, UniformListScrollHandle};
 
 use crate::api::CommitAgentSource;
-use crate::model::commit::panel::{ClaudeGroups, ClaudeList, Row, RowKey};
+use crate::model::commit::panel::{AgentGroups, AgentList, Row, RowKey};
 use crate::stash_panel::StashPanel;
 use crate::ui::commit::panel::{CommitTab, Menu, TabPlaces};
 use crate::{Change, GitStore};
@@ -63,10 +63,10 @@ pub struct CommitPanel {
     pub(in crate::ui::commit::panel) history: Vec<String>,
     /// Coding agents of the window: their sessions' changelists, the commit message they write.
     pub(in crate::ui::commit::panel) claude: Box<dyn CommitAgentSource>,
-    pub(in crate::ui::commit::panel) claude_lists: Vec<ClaudeList>,
+    pub(in crate::ui::commit::panel) claude_lists: Vec<AgentList>,
     /// A restored chat being read for its changed files ([`Self::read_unread_chats`]).
     pub(in crate::ui::commit::panel) chat_read: Option<Task<()>>,
-    pub(in crate::ui::commit::panel) claude_groups: ClaudeGroups,
+    pub(in crate::ui::commit::panel) claude_groups: AgentGroups,
     /// Sessions without a process (resumed, stopped) whose files were checked against git once:
     /// those committed meanwhile left their changelist.
     pub(in crate::ui::commit::panel) claude_checked: HashSet<EntityId>,

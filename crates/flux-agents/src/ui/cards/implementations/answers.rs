@@ -5,31 +5,31 @@ use flux_agent::session::{Pending, PendingKind, Question};
 use gpui::prelude::*;
 use gpui::{App, Context, Focusable, Window};
 
-use crate::chat::ClaudeChat;
+use crate::chat::AgentChat;
 use crate::model::cards::{Choice, DECLINED, deny, keep_planning, question_answers, rows};
 use crate::ui::cards::takes_picks;
 use flux_base::i18n::{tr, trf};
 use flux_base::input::TextInput;
 
 /// Sends the answer of a card.
-fn answer(chat: &mut ClaudeChat, id: &str, answer: Answer, cx: &mut Context<ClaudeChat>) {
+fn answer(chat: &mut AgentChat, id: &str, answer: Answer, cx: &mut Context<AgentChat>) {
     let session = chat.session().clone();
     let id = id.to_string();
     session.update(cx, |session, cx| session.answer(&id, answer, cx));
 }
 
 /// The pending question of a card, read fresh from the session.
-pub(in crate::ui::cards) fn pending_of(chat: &ClaudeChat, id: &str, cx: &App) -> Option<Pending> {
+pub(in crate::ui::cards) fn pending_of(chat: &AgentChat, id: &str, cx: &App) -> Option<Pending> {
     chat.session().read(cx).model().pending(id).cloned()
 }
 
 /// What a row does when taken.
 pub(in crate::ui::cards) fn take_row(
-    chat: &mut ClaudeChat,
+    chat: &mut AgentChat,
     id: &str,
     index: usize,
     window: &mut Window,
-    cx: &mut Context<ClaudeChat>,
+    cx: &mut Context<AgentChat>,
 ) {
     if !takes_picks(chat, id) {
         return;
@@ -57,7 +57,7 @@ pub(in crate::ui::cards) fn take_row(
 }
 
 /// Opens (and focuses) the field for what Claude should do instead.
-fn open_field(chat: &mut ClaudeChat, id: &str, window: &mut Window, cx: &mut Context<ClaudeChat>) {
+fn open_field(chat: &mut AgentChat, id: &str, window: &mut Window, cx: &mut Context<AgentChat>) {
     let plan = matches!(
         pending_of(chat, id, cx).map(|pending| pending.kind),
         Some(PendingKind::Plan { .. })
@@ -83,10 +83,10 @@ fn open_field(chat: &mut ClaudeChat, id: &str, window: &mut Window, cx: &mut Con
 
 /// ↵ in a card's text field.
 pub(in crate::ui::cards) fn submit_field(
-    chat: &mut ClaudeChat,
+    chat: &mut AgentChat,
     id: &str,
     window: &mut Window,
-    cx: &mut Context<ClaudeChat>,
+    cx: &mut Context<AgentChat>,
 ) {
     let Some(pending) = pending_of(chat, id, cx) else {
         return;
@@ -110,10 +110,10 @@ pub(in crate::ui::cards) fn submit_field(
 
 /// Esc in a card's text field: the field closes, the rows get the keys.
 pub(in crate::ui::cards) fn close_field(
-    chat: &mut ClaudeChat,
+    chat: &mut AgentChat,
     id: &str,
     window: &mut Window,
-    cx: &mut Context<ClaudeChat>,
+    cx: &mut Context<AgentChat>,
 ) {
     let is_question = matches!(
         pending_of(chat, id, cx).map(|pending| pending.kind),
@@ -131,7 +131,7 @@ pub(in crate::ui::cards) fn close_field(
 }
 
 /// Esc on the rows: deny and stop, decline the questions, keep planning.
-pub(in crate::ui::cards) fn dismiss(chat: &mut ClaudeChat, id: &str, cx: &mut Context<ClaudeChat>) {
+pub(in crate::ui::cards) fn dismiss(chat: &mut AgentChat, id: &str, cx: &mut Context<AgentChat>) {
     if !takes_picks(chat, id) {
         return;
     }
@@ -152,13 +152,13 @@ pub(in crate::ui::cards) fn dismiss(chat: &mut ClaudeChat, id: &str, cx: &mut Co
 /// A number key or a click on an option of Claude's questions: one answer — taken and the next
 /// question; several answers — toggled; "Other" — its field.
 fn pick_option(
-    chat: &mut ClaudeChat,
+    chat: &mut AgentChat,
     id: &str,
     pending: &Pending,
     questions: &[Question],
     index: usize,
     window: &mut Window,
-    cx: &mut Context<ClaudeChat>,
+    cx: &mut Context<AgentChat>,
 ) {
     let Some(card) = chat.cards.cards.get_mut(id) else {
         return;
@@ -201,12 +201,12 @@ fn pick_option(
 
 /// Next (or Submit on the last question): answered when every question has an answer.
 pub(in crate::ui::cards) fn next_question(
-    chat: &mut ClaudeChat,
+    chat: &mut AgentChat,
     id: &str,
     _pending: &Pending,
     questions: &[Question],
     window: &mut Window,
-    cx: &mut Context<ClaudeChat>,
+    cx: &mut Context<AgentChat>,
 ) {
     let Some(card) = chat.cards.cards.get_mut(id) else {
         return;
@@ -246,7 +246,7 @@ pub(in crate::ui::cards) fn next_question(
 }
 
 /// The number of rows the keys move through on a card.
-fn row_count(chat: &ClaudeChat, pending: &Pending, cx: &App) -> usize {
+fn row_count(chat: &AgentChat, pending: &Pending, cx: &App) -> usize {
     match &pending.kind {
         PendingKind::Questions(questions) => {
             let step = chat
@@ -263,9 +263,9 @@ fn row_count(chat: &ClaudeChat, pending: &Pending, cx: &App) -> usize {
 }
 
 pub(in crate::ui::cards) fn move_highlight(
-    chat: &mut ClaudeChat,
+    chat: &mut AgentChat,
     step: isize,
-    cx: &mut Context<ClaudeChat>,
+    cx: &mut Context<AgentChat>,
 ) {
     let Some(id) = chat.cards.keyboard.clone() else {
         return;
@@ -285,9 +285,9 @@ pub(in crate::ui::cards) fn move_highlight(
 
 /// ↵ on the rows: the highlighted row; on a question with several answers — Next / Submit.
 pub(in crate::ui::cards) fn confirm(
-    chat: &mut ClaudeChat,
+    chat: &mut AgentChat,
     window: &mut Window,
-    cx: &mut Context<ClaudeChat>,
+    cx: &mut Context<AgentChat>,
 ) {
     let Some(id) = chat.cards.keyboard.clone() else {
         return;

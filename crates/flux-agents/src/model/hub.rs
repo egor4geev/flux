@@ -4,11 +4,11 @@
 //! ([`handle`]) with the sessions' own methods, the ones the chat and the pult use, and tells the
 //! plugins that watch what happens in the sessions ([`remote::broadcast`](flux_plugin::claude_remote::broadcast)).
 //!
-//! The hub is one for the app (a global entity). It follows every window's [`ClaudeStore`](crate::ClaudeStore) (made
+//! The hub is one for the app (a global entity). It follows every window's [`AgentStore`](crate::AgentStore) (made
 //! and gone with its window) and every session in it. What a plugin sees of a session
 //! ([`RemoteSession`](flux_plugin::claude_remote::RemoteSession)) is posted again only when it changed — compared with what was posted last,
 //! at the session's and the store's events, never per frame. Claude's text and the groups of its
-//! steps go out as they grow, at most [`TEXT_PACE`](crate::model::hub::implementations::claude_hub::TEXT_PACE) apart per session; requests, answers, turn ends
+//! steps go out as they grow, at most [`TEXT_PACE`](crate::model::hub::implementations::agent_hub::TEXT_PACE) apart per session; requests, answers, turn ends
 //! and failures at once. Nothing polls: with nothing happening the hub does nothing.
 //!
 //! Requests read as the chat's cards (their titles, «allow …» rows, the edit's diff) and answers go
@@ -23,7 +23,7 @@ mod enums {
 }
 /// Structs, one per file.
 mod structs {
-    pub(super) mod claude_hub;
+    pub(super) mod agent_hub;
     pub(super) mod followed_store;
     pub(super) mod global_hub;
     pub(super) mod posted_text;
@@ -31,8 +31,8 @@ mod structs {
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
+    pub(super) mod agent_hub;
     pub(super) mod availability;
-    pub(super) mod claude_hub;
     pub(super) mod dispatch;
     pub(super) mod events;
     mod global_hub;
@@ -90,7 +90,7 @@ use implementations::updates::collect_generated_images;
 use implementations::updates::completed_generations;
 use implementations::updates::steps_event;
 use implementations::updates::text_event;
-use structs::claude_hub::ClaudeHub;
+use structs::agent_hub::AgentHub;
 use structs::followed_store::FollowedStore;
 use structs::global_hub::GlobalHub;
 use structs::posted_text::PostedText;

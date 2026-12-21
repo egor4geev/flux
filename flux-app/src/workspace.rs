@@ -77,8 +77,8 @@ use gpui::{
     SharedString, Subscription, Window, actions, div, prelude::*, px,
 };
 
-use crate::agents::ClaudeStore;
-use crate::agents::console::ClaudeConsole;
+use crate::agents::AgentStore;
+use crate::agents::console::AgentConsole;
 use crate::base::components as ui;
 use crate::base::find_bar;
 use crate::base::keymap::KeyOs;
@@ -253,8 +253,8 @@ impl Workspace {
         let notifications_panel = cx.new(|cx| {
             NotificationsPanel::new(notification_center.clone(), right_width.clone(), cx)
         });
-        let claude = cx.new(|cx| ClaudeStore::new(root.clone(), cx));
-        let claude_console = cx.new(|cx| ClaudeConsole::new(claude.clone(), window, cx));
+        let claude = cx.new(|cx| AgentStore::new(root.clone(), cx));
+        let claude_console = cx.new(|cx| AgentConsole::new(claude.clone(), window, cx));
         let plugins = cx.new(|cx| PluginStore::new(root.clone(), right_width.clone(), cx));
         plugins.update(cx, |store, cx| {
             store.set_notification_center(notification_center.downgrade());
@@ -594,7 +594,7 @@ impl Workspace {
                 | TabItem::Diff(_)
                 | TabItem::Merge(_)
                 | TabItem::Log(_)
-                | TabItem::Claude(_)
+                | TabItem::Agent(_)
                 | TabItem::Image(_)
                 | TabItem::Plugin(..),
             ) => {

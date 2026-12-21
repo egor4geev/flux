@@ -7,7 +7,7 @@ use gpui::{
     Transformation, div, linear_color_stop, linear_gradient, point, px, radians,
 };
 
-use crate::chat::ClaudeChat;
+use crate::chat::AgentChat;
 use crate::model::transcript::{FoldKey, group_summary, plugin_group_title, plugin_icon};
 use crate::ui::transcript::{CARD_RADIUS, Redraw, Renderer};
 use flux_base::components::{self as ui, RADIUS_SM};
@@ -169,9 +169,9 @@ pub(in crate::ui::transcript) fn small_button_frame(
 /// The copy button of entry `id` was pressed: it shows its check mark for a moment
 /// ([`ui::Copied`]).
 pub(in crate::ui::transcript) fn note_copied(
-    chat: &mut ClaudeChat,
+    chat: &mut AgentChat,
     id: EntryId,
-    cx: &mut Context<ClaudeChat>,
+    cx: &mut Context<AgentChat>,
 ) {
     let mut copied = ui::Copied::default();
     copied.now(cx);

@@ -12,10 +12,10 @@ mod enums {
 }
 /// The structs, one per file.
 mod structs {
-    pub(super) mod claude_file;
-    pub(super) mod claude_groups;
-    pub(super) mod claude_list;
-    pub(super) mod claude_target;
+    pub(super) mod agent_file;
+    pub(super) mod agent_groups;
+    pub(super) mod agent_list;
+    pub(super) mod agent_target;
     pub(super) mod dir_tree;
     pub(super) mod included;
     pub(super) mod message_file;
@@ -24,8 +24,8 @@ mod structs {
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
+    pub(super) mod agent_groups;
     pub(super) mod change_rows;
-    pub(super) mod claude_groups;
     pub(super) mod committing;
     pub(super) mod dir_tree;
     pub(super) mod group_kind;
@@ -39,6 +39,8 @@ pub(crate) use enums::banner_action::BannerAction;
 pub(crate) use enums::group_kind::GroupKind;
 pub(crate) use enums::row_key::RowKey;
 pub(crate) use enums::row_kind::RowKind;
+pub(crate) use implementations::agent_groups::claude_lists_from;
+pub(crate) use implementations::agent_groups::committed_files_for_stopped;
 pub(crate) use implementations::change_rows::aggregate;
 pub(crate) use implementations::change_rows::build_rows;
 pub(crate) use implementations::change_rows::checkable;
@@ -46,8 +48,6 @@ pub(crate) use implementations::change_rows::partial_content;
 pub(crate) use implementations::change_rows::places;
 pub(crate) use implementations::change_rows::row_id;
 pub(crate) use implementations::change_rows::rows_under;
-pub(crate) use implementations::claude_groups::claude_lists_from;
-pub(crate) use implementations::claude_groups::committed_files_for_stopped;
 pub(crate) use implementations::committing::commit_requests;
 pub(crate) use implementations::merge_commits::banner_text;
 pub(crate) use implementations::merge_commits::merge_commit_problem;
@@ -56,10 +56,10 @@ pub(crate) use implementations::message_generation::file_name;
 pub(crate) use implementations::message_generation::message_prompt;
 pub use implementations::message_generation::unified_diff;
 pub(crate) use implementations::message_history::history_label;
-pub(crate) use structs::claude_file::ClaudeFile;
-pub(crate) use structs::claude_groups::ClaudeGroups;
-pub(crate) use structs::claude_list::ClaudeList;
-pub(crate) use structs::claude_target::ClaudeTarget;
+pub(crate) use structs::agent_file::AgentFile;
+pub(crate) use structs::agent_groups::AgentGroups;
+pub(crate) use structs::agent_list::AgentList;
+pub(crate) use structs::agent_target::AgentTarget;
 pub(crate) use structs::included::Included;
 pub(crate) use structs::message_file::MessageFile;
 pub(crate) use structs::repo_label::RepoLabel;

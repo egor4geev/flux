@@ -5,21 +5,18 @@ use std::sync::Arc;
 use flux_agent::AgentFactory;
 use gpui::{App, EntityId, Subscription, Task};
 
-use crate::model::store::{ClaudeStoreEvent, CommitAgents, enabled};
+use crate::model::store::{AgentStoreEvent, CommitAgents, enabled};
 use flux_git_ui::api::{AgentChangedFile, AgentChangelist, AgentSessionState, CommitAgentSource};
 
 impl CommitAgentSource for CommitAgents {
     fn subscribe(&self, on_change: Box<dyn Fn(&mut App)>, cx: &mut App) -> Subscription {
-        cx.subscribe(
-            &self.0,
-            move |_, event: &ClaudeStoreEvent, cx| match event {
-                ClaudeStoreEvent::SessionAdded(_)
-                | ClaudeStoreEvent::SessionRemoved(_)
-                | ClaudeStoreEvent::FilesChanged(_)
-                | ClaudeStoreEvent::Changed => on_change(cx),
-                _ => {}
-            },
-        )
+        cx.subscribe(&self.0, move |_, event: &AgentStoreEvent, cx| match event {
+            AgentStoreEvent::SessionAdded(_)
+            | AgentStoreEvent::SessionRemoved(_)
+            | AgentStoreEvent::FilesChanged(_)
+            | AgentStoreEvent::Changed => on_change(cx),
+            _ => {}
+        })
     }
 
     fn changelists(&self, cx: &App) -> Vec<AgentChangelist> {

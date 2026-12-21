@@ -4,8 +4,8 @@ use gpui::{
 };
 
 use super::{TabItem, Workspace, close_button, label, tab_shell};
-use crate::agents::chat::{ClaudeChat, DraggedClaudeChat};
-use crate::agents::{self, ClaudeStore};
+use crate::agents::chat::{AgentChat, DraggedAgentChat};
+use crate::agents::{self, AgentStore};
 use crate::base::components as ui;
 use crate::base::components::RADIUS_SM;
 use crate::base::motion::TransitionExt;
@@ -18,7 +18,7 @@ impl Workspace {
     /// A chat's tab dropped on the tab strip: it moves along it where the marker shows.
     pub(super) fn drop_claude(
         &mut self,
-        chat: Entity<ClaudeChat>,
+        chat: Entity<AgentChat>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -39,13 +39,13 @@ impl Workspace {
     /// in the console; an idle one is unloaded — its process stops, opening it resumes it.
     pub(super) fn close_claude_chat(
         &mut self,
-        chat: Entity<ClaudeChat>,
+        chat: Entity<AgentChat>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let session = chat.read(cx).session().clone();
         self.drop_claude_chat(&chat, window, cx);
-        if !ClaudeStore::keeps_running(session.read(cx)) {
+        if !AgentStore::keeps_running(session.read(cx)) {
             self.claude
                 .update(cx, |store, cx| store.unload(&session, cx));
         }
@@ -55,7 +55,7 @@ impl Workspace {
     /// A chat's tab and view go; its session stays.
     pub(super) fn drop_claude_chat(
         &mut self,
-        chat: &Entity<ClaudeChat>,
+        chat: &Entity<AgentChat>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -73,7 +73,7 @@ impl Workspace {
     /// Closing a chat's tab: as closing the chat.
     pub(super) fn close_claude_tab(
         &mut self,
-        chat: Entity<ClaudeChat>,
+        chat: Entity<AgentChat>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -92,7 +92,7 @@ impl Workspace {
     /// The Rename dialog for a session (the chat's, the console's F2).
     pub(super) fn rename_session(
         &mut self,
-        session: Entity<crate::agents::session::ClaudeSession>,
+        session: Entity<crate::agents::session::AgentSession>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -135,7 +135,7 @@ impl Workspace {
     /// A session goes on in the terminal CLI; its process here stops.
     pub(super) fn session_in_terminal(
         &mut self,
-        session: Entity<crate::agents::session::ClaudeSession>,
+        session: Entity<crate::agents::session::AgentSession>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -262,7 +262,7 @@ impl Workspace {
     pub(super) fn render_claude_tab(
         &self,
         index: usize,
-        chat: &Entity<ClaudeChat>,
+        chat: &Entity<AgentChat>,
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let ui = Theme::ui(cx);
@@ -280,8 +280,8 @@ impl Workspace {
         let finished = self.claude.read(cx).finished_at(session_entity.entity_id());
         let status_tooltip = crate::agents::status::tooltip(session_entity.clone(), finished, true);
         let tab_tooltip = crate::agents::status::tooltip(session_entity.clone(), finished, false);
-        let close = close_button(TabItem::Claude(chat.clone()), active, None, cx);
-        let dragged = DraggedClaudeChat {
+        let close = close_button(TabItem::Agent(chat.clone()), active, None, cx);
+        let dragged = DraggedAgentChat {
             chat: chat.clone(),
             title: title.clone(),
         };
@@ -480,8 +480,8 @@ impl Workspace {
     /// What the status bar's agent item says of its session: the state ("Working…", "Waiting for
     /// you", "Done") and how full its context is; without a session, the state of all of them.
     fn claude_status_state(
-        focus_session: Option<&Entity<crate::agents::session::ClaudeSession>>,
-        store: &ClaudeStore,
+        focus_session: Option<&Entity<crate::agents::session::AgentSession>>,
+        store: &AgentStore,
         cx: &App,
     ) -> (Option<&'static str>, Option<u32>) {
         if let Some(session) = focus_session {

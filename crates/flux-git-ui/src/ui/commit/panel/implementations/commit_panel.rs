@@ -19,10 +19,10 @@ use gpui::{
 use crate::actions::UseMessage;
 use crate::api::{CommitAgentSource, CommitPanelEvent};
 use crate::model::commit::panel::{
-    BannerAction, ClaudeGroups, ClaudeList, ClaudeTarget, GroupKind, Included, MessageFile,
-    RepoLabel, Row, RowKey, RowKind, aggregate, banner_text, build_rows, checkable,
-    claude_lists_from, clean_message, committed_files_for_stopped, file_name, history_label,
-    merge_commit_problem, partial_content, places, row_id, rows_under,
+    AgentGroups, AgentList, AgentTarget, BannerAction, GroupKind, Included, MessageFile, RepoLabel,
+    Row, RowKey, RowKind, aggregate, banner_text, build_rows, checkable, claude_lists_from,
+    clean_message, committed_files_for_stopped, file_name, history_label, merge_commit_problem,
+    partial_content, places, row_id, rows_under,
 };
 use crate::services::commit::panel::{ask_commit_message, restore_originals};
 use crate::stash_panel::{StashPanel, StashPanelEvent, StashSelected};
@@ -145,7 +145,7 @@ impl CommitPanel {
             claude,
             claude_lists: Vec::new(),
             chat_read: None,
-            claude_groups: ClaudeGroups::default(),
+            claude_groups: AgentGroups::default(),
             claude_checked: HashSet::new(),
             generating: None,
             generating_since: None,
@@ -153,7 +153,7 @@ impl CommitPanel {
             _subscriptions: subscriptions,
         };
         panel.claude_lists = panel.read_claude_lists(cx);
-        panel.claude_groups = ClaudeGroups::build(&panel.claude_lists);
+        panel.claude_groups = AgentGroups::build(&panel.claude_lists);
         panel.changes_changed(cx);
         panel
     }
@@ -305,7 +305,7 @@ impl CommitPanel {
     // --- Claude's changelists ---
 
     /// The files each session of the window changed (none while Claude Code is off).
-    fn read_claude_lists(&self, cx: &App) -> Vec<ClaudeList> {
+    fn read_claude_lists(&self, cx: &App) -> Vec<AgentList> {
         if !agent_registry::has_enabled_agent(cx) {
             return Vec::new();
         }
@@ -345,7 +345,7 @@ impl CommitPanel {
             .retain(|session| alive.contains(session));
         if lists != self.claude_lists {
             self.claude_lists = lists;
-            self.claude_groups = ClaudeGroups::build(&self.claude_lists);
+            self.claude_groups = AgentGroups::build(&self.claude_lists);
             self.changes_changed(cx);
         } else {
             // The generate button follows `claude`'s state.
@@ -755,7 +755,7 @@ impl CommitPanel {
 
     /// The selected files of a Claude changelist: each with its session, Claude's path and its
     /// text before Claude.
-    fn selected_claude_files(&self, cx: &App) -> Vec<ClaudeTarget> {
+    fn selected_claude_files(&self, cx: &App) -> Vec<AgentTarget> {
         let Some(row) = self.selected_row() else {
             return Vec::new();
         };
@@ -765,7 +765,7 @@ impl CommitPanel {
             .filter_map(|change| {
                 let (session, path) = self.claude_file(change)?;
                 let original = self.claude_original(change, cx)?;
-                Some(ClaudeTarget {
+                Some(AgentTarget {
                     change: change.clone(),
                     session,
                     path,

@@ -110,7 +110,7 @@ pub(super) fn tab_face(
             view.read(cx).title().to_string(),
             None,
         ),
-        TabItem::Claude(chat) => {
+        TabItem::Agent(chat) => {
             let session = chat.read(cx).session().read(cx);
             let desc = session.descriptor();
             let color = if active {

@@ -20,8 +20,8 @@ mod enums {
 /// Structs, one per file.
 mod structs {
     pub(super) mod agent_runtime_state;
+    pub(super) mod agent_store;
     pub(super) mod cached_agent;
-    pub(super) mod claude_store;
     pub(super) mod commit_agents;
     pub(super) mod latest_limits;
     pub(super) mod probe_cache;
@@ -31,9 +31,9 @@ mod structs {
 mod implementations {
     mod agent_runtime_state;
     pub(super) mod agent_status;
+    mod agent_store;
     pub(super) mod cache;
     mod cached_agent;
-    mod claude_store;
     mod cli_state;
     pub(super) mod commands;
     mod commit_agents;
@@ -47,7 +47,7 @@ mod implementations {
 }
 
 pub use crate::actions::{NewSessionWithAgent, ShowExitDetails, ShowSession, TypeInTerminal};
-pub use crate::api::{ClaudeStoreEvent, LimitLevel};
+pub use crate::api::{AgentStoreEvent, LimitLevel};
 pub use enums::activity::Activity;
 pub use enums::cli_state::CliState;
 pub use enums::console_item::ConsoleItem;
@@ -87,8 +87,8 @@ pub use implementations::usage_limits::limits_for;
 pub(crate) use implementations::usage_limits::report_limits_for;
 use implementations::usage_limits::seed_cached_limits;
 pub use structs::agent_runtime_state::AgentRuntimeState;
+pub use structs::agent_store::AgentStore;
 pub(crate) use structs::cached_agent::CachedAgent;
-pub use structs::claude_store::ClaudeStore;
 pub use structs::commit_agents::CommitAgents;
 pub use structs::latest_limits::LatestLimits;
 pub(crate) use structs::probe_cache::ProbeCache;

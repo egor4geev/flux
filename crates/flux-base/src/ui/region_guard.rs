@@ -10,5 +10,5 @@ pub fn notification_for(agent_name: &str, refusal: &Refusal) -> Notification {
     Notification::error(trf("{0} is blocked", &[&agent_name]))
         .body(refusal.reason())
         .action(tr("Check Again"), CheckCountry)
-        .group(NotificationGroup::Claude)
+        .group(NotificationGroup::Agents)
 }

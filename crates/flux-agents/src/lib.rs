@@ -1,4 +1,4 @@
-//! Coding agents in a project window, from the sessions managed by `ClaudeStore` to the console and chat tabs.
+//! Coding agents in a project window, from the sessions managed by `AgentStore` to the console and chat tabs.
 //! Includes the message composer, transcripts, tools, proposed edits, session history and notifications.
 //!
 //! By layers: what other domains get (`api`), the actions (`actions`), state and decisions without a window
@@ -81,8 +81,8 @@ pub mod composer {
 
 /// The console at its old path `agents::console`.
 pub mod console {
-    pub use super::api::{ClaudeConsoleEvent, SessionRef};
-    pub use super::ui::console::{ClaudeConsole, init};
+    pub use super::api::{AgentConsoleEvent, SessionRef};
+    pub use super::ui::console::{AgentConsole, init};
 }
 
 /// The remote-work hub at its old path `agents::hub`.
@@ -97,7 +97,7 @@ pub mod hub {
 /// A session at its old path `agents::session`: its model and unload timeout.
 pub mod session {
     pub use super::model::session::{
-        Attachment, ClaudeSession, EditPoint, FlowSessionPolicy, HiddenContext, SessionDraft,
+        AgentSession, Attachment, EditPoint, FlowSessionPolicy, HiddenContext, SessionDraft,
         SessionEvent, with_attachments,
     };
     #[cfg(doc)]

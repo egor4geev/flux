@@ -4,7 +4,7 @@ use gpui::{App, Context, Subscription, WeakEntity};
 use serde_json::Value;
 
 use crate::api::{CallEnd, CardShown, FlowToolFilter, PluginTool, StepOutput};
-use crate::session::ClaudeSession;
+use crate::session::AgentSession;
 
 /// Per-session contract between an agent session and plugin-provided MCP tools (API 0.5+).
 pub trait SessionToolHost {
@@ -36,7 +36,7 @@ pub trait SessionToolHost {
         name: &str,
         input: Value,
         tool_use_id: Option<String>,
-        session: WeakEntity<ClaudeSession>,
+        session: WeakEntity<AgentSession>,
         cx: &mut App,
     ) -> Result<(), String>;
 
@@ -61,5 +61,5 @@ pub trait SessionToolHost {
     fn withdraw(&mut self, request: &str, cx: &mut App) -> Option<bool>;
 
     /// Subscribes `session` to plugin-stop notifications so in-flight calls fail immediately.
-    fn watch_plugin_stopped(&self, cx: &mut Context<ClaudeSession>) -> Option<Subscription>;
+    fn watch_plugin_stopped(&self, cx: &mut Context<AgentSession>) -> Option<Subscription>;
 }

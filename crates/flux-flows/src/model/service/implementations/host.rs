@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 use gpui::{App, Entity, WeakEntity};
 
 use crate::api::FlowWorkspaceHost;
-use flux_agents::session::ClaudeSession;
+use flux_agents::session::AgentSession;
 use flux_base::notifications::Notification;
 use flux_plugins::PluginStore;
 
@@ -29,7 +29,7 @@ pub(in crate::model::service) fn plugin_stores(cx: &App) -> Vec<Entity<PluginSto
 }
 
 pub(in crate::model::service) fn open_session_tab_in_window(
-    session: Entity<ClaudeSession>,
+    session: Entity<AgentSession>,
     cx: &mut App,
 ) {
     if let Some(host) = HOST.get() {

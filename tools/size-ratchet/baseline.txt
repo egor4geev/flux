@@ -16,16 +16,16 @@ file	1654	crates/flux-agent/src/model/session/implementations/conversation.rs
 fn	595	crates/flux-agent/src/model/session/implementations/conversation.rs	Session::apply_event
 fn	107	crates/flux-agent/src/services/mcp_bridge/implementations/bridge_connections.rs	start_unix
 fn	107	crates/flux-agent/src/services/mcp_bridge/implementations/mcp_bridge_server.rs	tests::bridge_handles_discover_initialize_list_and_tool_call
-file	1180	crates/flux-agents/src/model/hub/implementations/claude_hub.rs
-fn	119	crates/flux-agents/src/model/hub/implementations/claude_hub.rs	ClaudeHub::flush
+file	1180	crates/flux-agents/src/model/hub/implementations/agent_hub.rs
+fn	119	crates/flux-agents/src/model/hub/implementations/agent_hub.rs	AgentHub::flush
 fn	115	crates/flux-agents/src/model/hub/implementations/new_session.rs	start_new
 fn	120	crates/flux-agents/src/model/hub/implementations/updates.rs	tests::collect_generated_images_only_forwards_completed_non_private_generations
-file	1937	crates/flux-agents/src/model/session/implementations/claude_session.rs
-fn	191	crates/flux-agents/src/model/session/implementations/claude_session.rs	ClaudeSession::handle
+file	1937	crates/flux-agents/src/model/session/implementations/agent_session.rs
+fn	191	crates/flux-agents/src/model/session/implementations/agent_session.rs	AgentSession::handle
 fn	102	crates/flux-agents/src/model/session/implementations/permissions.rs	check_worktree_shell_command
 fn	277	crates/flux-agents/src/model/session/implementations/permissions.rs	tests::flow_permission_decision_enforces_read_only_and_taint_isolation
-file	1486	crates/flux-agents/src/model/store/implementations/claude_store.rs
-fn	130	crates/flux-agents/src/model/store/implementations/claude_store.rs	ClaudeStore::on_session_event
+file	1486	crates/flux-agents/src/model/store/implementations/agent_store.rs
+fn	130	crates/flux-agents/src/model/store/implementations/agent_store.rs	AgentStore::on_session_event
 fn	200	crates/flux-agents/src/model/transcript/implementations/tool_labels.rs	tool_summary
 fn	238	crates/flux-agents/src/services/hub_fake/implementations/simulation.rs	handle
 fn	111	crates/flux-agents/src/ui/agent_view/implementations/header.rs	render_header
@@ -35,22 +35,22 @@ fn	138	crates/flux-agents/src/ui/cards/implementations/selection.rs	render_card
 fn	199	crates/flux-agents/src/ui/cards/implementations/selection.rs	render_plugin_card
 fn	107	crates/flux-agents/src/ui/cards/implementations/tasks.rs	render_background
 fn	133	crates/flux-agents/src/ui/cards/implementations/tasks.rs	render_tasks
-fn	132	crates/flux-agents/src/ui/chat/implementations/claude_chat.rs	<ClaudeChat as Render>::render
-fn	217	crates/flux-agents/src/ui/chat/implementations/claude_chat.rs	ClaudeChat::render_draft
-file	2256	crates/flux-agents/src/ui/composer/implementations/message_composer.rs
+fn	132	crates/flux-agents/src/ui/chat/implementations/agent_chat.rs	<AgentChat as Render>::render
+fn	217	crates/flux-agents/src/ui/chat/implementations/agent_chat.rs	AgentChat::render_draft
+file	2252	crates/flux-agents/src/ui/composer/implementations/message_composer.rs
 fn	337	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	<Composer as Render>::render
-fn	124	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::new
+fn	120	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::new
 fn	127	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::open_menu
 fn	171	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_chips
 fn	209	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_footer
 fn	106	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_list
 fn	135	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_send
 fn	156	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::send
-file	2375	crates/flux-agents/src/ui/console/implementations/claude_console.rs
-fn	130	crates/flux-agents/src/ui/console/implementations/claude_console.rs	ClaudeConsole::render_limits
-fn	150	crates/flux-agents/src/ui/console/implementations/claude_console.rs	ClaudeConsole::render_list
-fn	183	crates/flux-agents/src/ui/console/implementations/claude_console.rs	ClaudeConsole::render_onboarding
-fn	317	crates/flux-agents/src/ui/console/implementations/claude_console.rs	ClaudeConsole::render_session
+file	2375	crates/flux-agents/src/ui/console/implementations/agent_console.rs
+fn	130	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_limits
+fn	150	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_list
+fn	183	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_onboarding
+fn	317	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_session
 fn	245	crates/flux-agents/src/ui/region_status/implementations/region_popover.rs	<RegionPopover as Render>::render
 fn	123	crates/flux-agents/src/ui/search/implementations/search_bar.rs	render_bar
 fn	118	crates/flux-agents/src/ui/status/implementations/status_tooltip.rs	<StatusTooltip as Render>::render
@@ -374,13 +374,13 @@ file	1295	flux-app/src/search/ui/project_search/implementations/search_dialog.rs
 fn	115	flux-app/src/search/ui/project_search/implementations/search_dialog.rs	ProjectSearch::render_preview
 fn	216	flux-app/src/search/ui/project_search/implementations/search_dialog.rs	ProjectSearch::render_row_content
 fn	154	flux-app/src/search/ui/quick_switch/implementations/switch_popup.rs	<QuickSwitch as Render>::render
+fn	125	flux-app/src/welcome/ui/agents/implementations/agent_step.rs	<AgentStep as Render>::render
+fn	341	flux-app/src/welcome/ui/agents/implementations/agent_step.rs	AgentStep::render_agent_card
 fn	118	flux-app/src/welcome/ui/appearance/implementations/theme_cards.rs	theme_card
-fn	125	flux-app/src/welcome/ui/claude/implementations/claude_step.rs	<ClaudeStep as Render>::render
-fn	341	flux-app/src/welcome/ui/claude/implementations/claude_step.rs	ClaudeStep::render_agent_card
 fn	105	flux-app/src/welcome/ui/finish/implementations/slide.rs	render
 fn	140	flux-app/src/welcome/ui/guide/implementations/welcome_guide.rs	<WelcomeGuide as Render>::render
 fn	127	flux-app/src/welcome/ui/languages/implementations/languages_step.rs	LanguagesStep::render_tile
-fn	239	flux-app/src/welcome/ui/scenes_vcs/implementations/claude_show.rs	chat_island
+fn	239	flux-app/src/welcome/ui/scenes_vcs/implementations/agent_show.rs	chat_island
 fn	134	flux-app/src/welcome/ui/scenes_vcs/implementations/commit_window.rs	commit_window
 fn	163	flux-app/src/workspace.rs	Workspace::new
 fn	116	flux-app/src/workspace/chat_tabs.rs	Workspace::render_claude_tab
@@ -388,5 +388,5 @@ fn	156	flux-app/src/workspace/chrome.rs	Workspace::render_status_bar
 fn	132	flux-app/src/workspace/plugin_agent_sessions.rs	new_session
 fn	133	flux-app/src/workspace/plugin_calls.rs	window_call
 fn	103	flux-app/src/workspace/plugin_islands.rs	Workspace::on_plugin_store_event
-fn	120	flux-app/src/workspace/tab_bar.rs	Workspace::render_tab_bar
+fn	118	flux-app/src/workspace/tab_bar.rs	Workspace::render_tab_bar
 fn	103	tools/size-ratchet/src/ratchet.rs	functions

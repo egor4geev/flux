@@ -150,7 +150,7 @@ impl Workspace {
         input: flux_agent::UserInput,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Entity<crate::agents::session::ClaudeSession>> {
+    ) -> Option<Entity<crate::agents::session::AgentSession>> {
         let session = self.claude.update(cx, |store, cx| store.new_session(cx));
         match &session {
             Some(session) => session.update(cx, |session, cx| session.send(input, cx)),

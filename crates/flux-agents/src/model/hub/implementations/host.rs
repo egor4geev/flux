@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 
 use gpui::{App, Entity};
 
-use crate::ClaudeStore;
+use crate::AgentStore;
 use crate::api::HubHost;
 
 static HOST: OnceLock<HubHost> = OnceLock::new();
@@ -26,7 +26,7 @@ pub(in crate::model::hub) fn recent_projects() -> Vec<PathBuf> {
 pub(in crate::model::hub) fn open_project_store(
     root: PathBuf,
     cx: &mut App,
-) -> Option<Entity<ClaudeStore>> {
+) -> Option<Entity<AgentStore>> {
     HOST.get()
         .and_then(|host| (host.open_project_store)(root, cx))
 }

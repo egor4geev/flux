@@ -5,11 +5,11 @@ use std::time::Instant;
 use flux_agent::{Entry, EntryId, EntryKind};
 use gpui::{App, Context, Entity, ListOffset, WeakEntity, px};
 
-use crate::chat::ClaudeChat;
+use crate::chat::AgentChat;
 use crate::model::transcript::{
     FoldKey, Item, agent_running, chat_items, find_tool, item_index, plugin_of, scope_entries,
 };
-use crate::session::ClaudeSession;
+use crate::session::AgentSession;
 use crate::ui::transcript::{
     GlideTo, Parsed, Redraw, TranscriptState, collect_texts, item_fingerprint, start_pictures,
 };
@@ -36,8 +36,8 @@ fn returned_place(place: ListOffset, items: usize) -> Option<ListOffset> {
 
 pub fn sync(
     state: &mut TranscriptState,
-    session: &Entity<ClaudeSession>,
-    cx: &mut Context<ClaudeChat>,
+    session: &Entity<AgentSession>,
+    cx: &mut Context<AgentChat>,
 ) {
     state.step_glide();
     start_pictures(state, cx);
@@ -238,9 +238,9 @@ fn note_live_group(state: &mut TranscriptState, entries: &[Entry], items: &[Item
 }
 
 /// Draws the conversation again at the next tick of the 30 fps grid the streamed text redraws on
-/// (`ClaudeSession::redraw_on_tick`) — once, however many of its rows ask.
+/// (`AgentSession::redraw_on_tick`) — once, however many of its rows ask.
 pub(in crate::ui::transcript) fn request_tick(
-    chat: &WeakEntity<ClaudeChat>,
+    chat: &WeakEntity<AgentChat>,
     pending: &Rc<Cell<bool>>,
     cx: &mut App,
 ) {

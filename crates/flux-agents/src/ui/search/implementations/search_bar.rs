@@ -3,7 +3,7 @@ use gpui::{
     Action, AnyElement, ClickEvent, Context, FocusHandle, Focusable, Window, canvas, div, px,
 };
 
-use crate::chat::ClaudeChat;
+use crate::chat::AgentChat;
 use crate::transcript;
 use flux_base::i18n::tr;
 use flux_base::icons::IconName;
@@ -13,7 +13,7 @@ use flux_base::{components as ui, find_bar, motion};
 // --- The bar ---
 
 /// ⌘F, ⌘G and ⇧⌘G on the chat (the window's find bar actions, caught before the window's).
-pub fn actions(root: gpui::Div, cx: &mut Context<ClaudeChat>) -> gpui::Div {
+pub fn actions(root: gpui::Div, cx: &mut Context<AgentChat>) -> gpui::Div {
     root.on_action(
         cx.listener(|chat, _: &find_bar::Deploy, window, cx| chat.deploy_search(window, cx)),
     )
@@ -39,9 +39,9 @@ pub fn actions(root: gpui::Div, cx: &mut Context<ClaudeChat>) -> gpui::Div {
 /// The bar at the top of the chat while the search is open: the query, "3 / 12", the arrows,
 /// close. It slides down as it opens and back up after it closed, taking no input then.
 pub fn render_bar(
-    chat: &mut ClaudeChat,
+    chat: &mut AgentChat,
     window: &mut Window,
-    cx: &mut Context<ClaudeChat>,
+    cx: &mut Context<AgentChat>,
 ) -> Option<AnyElement> {
     let open = chat.search.is_some();
     let (t, shown) = chat.search_slide.revealed();

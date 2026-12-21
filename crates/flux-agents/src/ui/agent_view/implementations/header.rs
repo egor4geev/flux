@@ -2,7 +2,7 @@ use flux_agent::{ToolCall, ToolEntry, ToolState};
 use gpui::prelude::*;
 use gpui::{AnyElement, ClickEvent, Context, SharedString, div, px};
 
-use crate::chat::ClaudeChat;
+use crate::chat::AgentChat;
 use crate::composer::AgentTarget;
 use crate::transcript;
 use flux_base::components as ui;
@@ -12,7 +12,7 @@ use flux_base::theme::{self, Theme, UiColors};
 
 /// The bar over a subagent's conversation: the crumbs back, the subagent's kind and model, its
 /// totals, Stop while it works.
-pub fn render_header(chat: &ClaudeChat, cx: &mut Context<ClaudeChat>) -> Option<AnyElement> {
+pub fn render_header(chat: &AgentChat, cx: &mut Context<AgentChat>) -> Option<AnyElement> {
     let current = chat.agents.last()?;
     let ui = Theme::ui(cx);
     let session = chat.session().read(cx);
@@ -125,7 +125,7 @@ pub fn render_header(chat: &ClaudeChat, cx: &mut Context<ClaudeChat>) -> Option<
 }
 
 /// The line under a subagent's conversation: that Claude waits for it (or how it ended), Esc back.
-pub fn render_footer(chat: &ClaudeChat, cx: &mut Context<ClaudeChat>) -> Option<AnyElement> {
+pub fn render_footer(chat: &AgentChat, cx: &mut Context<AgentChat>) -> Option<AnyElement> {
     let current = chat.agents.last()?;
     let ui = Theme::ui(cx);
     let model = chat.session().read(cx).model();

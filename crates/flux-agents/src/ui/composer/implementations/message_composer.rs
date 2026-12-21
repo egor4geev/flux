@@ -22,7 +22,7 @@ use crate::model::composer::{
     model_label, next_mode, parse_rename, reported_model_name, shell_words, short_tokens, token_at,
 };
 use crate::services::composer::read_path;
-use crate::session::{ClaudeSession, EditPoint, SessionEvent, with_attachments};
+use crate::session::{AgentSession, EditPoint, SessionEvent, with_attachments};
 use crate::ui::composer::{
     CONTEXT, Chips, ChooseAgent, ChooseEffort, ChooseMode, ChooseModel, Composer, CycleMode,
     OpenMenu, Picker, Send, SendNow, Stop, card_ring, context_ring, mode_color, place_menu,
@@ -69,11 +69,7 @@ const REFRESH_INTERVAL: Duration = Duration::from_millis(16);
 const SENT_KEPT: usize = 16;
 
 impl Composer {
-    pub fn new(
-        session: Entity<ClaudeSession>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(session: Entity<AgentSession>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let agent_name = session.read(cx).descriptor().name.clone();
         let placeholder = trf("Ask {0}… @ for files, / for commands", &[&agent_name]);
         let input = cx.new(|cx| {

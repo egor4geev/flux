@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-/// Hardening rules enforced directly inside [`ClaudeSession`](crate::session::ClaudeSession) for automated flow turns.
+/// Hardening rules enforced directly inside [`AgentSession`](crate::session::AgentSession) for automated flow turns.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FlowSessionPolicy {
     pub read_only: bool,

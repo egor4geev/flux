@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
-/// Security filter applied to a session's plugin tools when a [`ClaudeSession`] runs for a flow.
+/// Security filter applied to a session's plugin tools when a [`AgentSession`] runs for a flow.
 ///
-/// [`ClaudeSession`]: crate::session::ClaudeSession
+/// [`AgentSession`]: crate::session::AgentSession
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FlowToolFilter {
     /// Whether `write = true` plugin tools may be exposed or called (always `false` in Part 2).

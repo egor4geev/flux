@@ -18,7 +18,7 @@ impl Tool {
     pub const ALL: [Tool; 7] = [
         Tool::Project,
         Tool::Commit,
-        Tool::Claude,
+        Tool::Agents,
         Tool::Flows,
         Tool::FindInFiles,
         Tool::Terminal,
@@ -32,7 +32,7 @@ impl Tool {
             Tool::FindInFiles => IconName::FindInFiles,
             Tool::Terminal => IconName::Terminal,
             Tool::Git => IconName::GitLog,
-            Tool::Claude => IconName::Agents,
+            Tool::Agents => IconName::Agents,
             Tool::Flows => IconName::Flows,
             Tool::Notifications => IconName::Bell,
         }
@@ -45,7 +45,7 @@ impl Tool {
             Tool::FindInFiles => tr("Find in Files"),
             Tool::Terminal => tr("Terminal"),
             Tool::Git => tr("Git"),
-            Tool::Claude => tr("Agents"),
+            Tool::Agents => tr("Agents"),
             Tool::Flows => tr("Automations"),
             Tool::Notifications => tr("Notifications"),
         }
@@ -59,7 +59,7 @@ impl Tool {
             Tool::FindInFiles => Box::new(project_search::Toggle),
             Tool::Terminal => Box::new(ToggleTerminal),
             Tool::Git => Box::new(git::ToggleGitWindow),
-            Tool::Claude => Box::new(ToggleClaude),
+            Tool::Agents => Box::new(ToggleClaude),
             Tool::Flows => Box::new(view::Toggle),
             Tool::Notifications => Box::new(notifications_panel::Toggle),
         }
@@ -70,7 +70,7 @@ impl Tool {
         match self {
             Tool::Commit => Box::new(git::ToggleCommitWindow),
             Tool::Terminal => Box::new(TogglePanel),
-            Tool::Claude => Box::new(crate::agents::ToggleClaude),
+            Tool::Agents => Box::new(crate::agents::ToggleClaude),
             tool => tool.action(),
         }
     }

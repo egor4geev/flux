@@ -9,7 +9,7 @@ use gpui::{AnyElement, Context, DismissEvent, Entity, MouseButton, SharedString,
 use crate::model::history::{haystack, now_seconds, seconds, shown_prompt, split_positions, when};
 use crate::services::history::delete_session;
 use crate::ui::history::{HistoryDelegate, RESELECT, branch_chip, resume};
-use crate::{self as agents, ClaudeStore};
+use crate::{self as agents, AgentStore};
 use flux_base::dialog::Dialog;
 use flux_base::i18n::{tr, trf, trn};
 use flux_base::icons::{IconName, icon};
@@ -22,7 +22,7 @@ use flux_base::{agent_registry, components, keymap};
 const CONTEXT: &str = "Picker ClaudeHistory";
 
 impl HistoryDelegate {
-    pub(in crate::ui::history) fn new(store: Entity<ClaudeStore>, open: HashSet<String>) -> Self {
+    pub(in crate::ui::history) fn new(store: Entity<AgentStore>, open: HashSet<String>) -> Self {
         Self {
             store,
             open,

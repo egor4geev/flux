@@ -8,14 +8,14 @@ use flux_plugin::claude_remote::{NewSession, RemoteReply};
 use futures::channel::oneshot;
 use gpui::{App, Entity};
 
-use crate::ClaudeStore;
+use crate::AgentStore;
 use crate::model::hub::{agent_display_name, mode_role};
 use crate::services::hub::read_images;
 use crate::session::{Attachment, SessionDraft, SessionEvent};
 
 /// Starts a plugin's new session in the store's window, its chat out of sight, and replies its id.
 pub(in crate::model::hub) fn start_new(
-    store: &Entity<ClaudeStore>,
+    store: &Entity<AgentStore>,
     new: NewSession,
     reply: Sender<RemoteReply>,
     cx: &mut App,

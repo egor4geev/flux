@@ -1,6 +1,6 @@
 use gpui::{App, Entity, EntityId, FocusHandle, Focusable};
 
-use crate::agents::chat::ClaudeChat;
+use crate::agents::chat::AgentChat;
 use crate::editor::Editor;
 use crate::editor::diff_view::DiffView;
 use crate::editor::merge_view::MergeView;
@@ -47,9 +47,9 @@ impl TabItem {
         }
     }
 
-    pub(in crate::workspace) fn claude(&self) -> Option<&Entity<ClaudeChat>> {
+    pub(in crate::workspace) fn claude(&self) -> Option<&Entity<AgentChat>> {
         match self {
-            TabItem::Claude(chat) => Some(chat),
+            TabItem::Agent(chat) => Some(chat),
             _ => None,
         }
     }
@@ -76,7 +76,7 @@ impl TabItem {
             TabItem::Diff(view) => view.entity_id(),
             TabItem::Merge(view) => view.entity_id(),
             TabItem::Log(view) => view.entity_id(),
-            TabItem::Claude(chat) => chat.entity_id(),
+            TabItem::Agent(chat) => chat.entity_id(),
             TabItem::Image(view) => view.entity_id(),
             TabItem::Plugin(_, view) => view.entity_id(),
         }
@@ -85,7 +85,7 @@ impl TabItem {
     pub(in crate::workspace::tabs) fn focus_handle(&self, cx: &App) -> FocusHandle {
         match self {
             TabItem::Log(view) => view.focus_handle(cx),
-            TabItem::Claude(chat) => chat.focus_handle(cx),
+            TabItem::Agent(chat) => chat.focus_handle(cx),
             TabItem::Editor(editor) => editor.focus_handle(cx),
             TabItem::Terminal(group) => group.focus_handle(cx),
             TabItem::Diff(view) => view.focus_handle(cx),
@@ -103,7 +103,7 @@ impl TabItem {
             TabItem::Merge(view) => view.read(cx).is_modified(cx),
             TabItem::Terminal(_)
             | TabItem::Log(_)
-            | TabItem::Claude(_)
+            | TabItem::Agent(_)
             | TabItem::Image(_)
             | TabItem::Plugin(..) => false,
         }

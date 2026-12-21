@@ -15,7 +15,7 @@ use crate::agents::actions::{
     WriteTestsWithClaude, cli_path, lines_for, path_mention, problems_here, request,
 };
 use crate::agents::region_status::{ANCHOR_GAP, RegionPopover, WIDTH};
-use crate::agents::session::ClaudeSession;
+use crate::agents::session::AgentSession;
 use crate::i18n::{tr, trf};
 
 /// The editor-level agent action handlers of the window (registered while agents are enabled).
@@ -128,7 +128,7 @@ fn send(
     }
 }
 
-fn name_session(session: &Entity<ClaudeSession>, title: String, cx: &mut App) {
+fn name_session(session: &Entity<AgentSession>, title: String, cx: &mut App) {
     session.update(cx, |session, cx| session.rename(title, cx));
 }
 
@@ -137,7 +137,7 @@ impl Workspace {
     /// edit that no longer applies isn't opened: its card says why.
     pub(super) fn open_proposal_diff(
         &mut self,
-        session: Entity<ClaudeSession>,
+        session: Entity<AgentSession>,
         request: String,
         focus: bool,
         window: &mut Window,

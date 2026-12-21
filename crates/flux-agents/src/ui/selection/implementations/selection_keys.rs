@@ -5,7 +5,7 @@ use gpui::{
     App, ClipboardItem, Context, KeyBinding, KeyDownEvent, MouseButton, MouseDownEvent, actions,
 };
 
-use crate::chat::ClaudeChat;
+use crate::chat::AgentChat;
 use flux_base::selection::selected_text;
 
 actions!(
@@ -31,7 +31,7 @@ pub fn init(cx: &mut App) {
 
 /// The chat's handlers: ⌘C and Esc for the selection, a click elsewhere clears it, typing while
 /// the conversation has the keyboard goes on in the message field.
-pub fn actions(root: gpui::Div, cx: &mut Context<ClaudeChat>) -> gpui::Div {
+pub fn actions(root: gpui::Div, cx: &mut Context<AgentChat>) -> gpui::Div {
     root.on_action(cx.listener(|chat, _: &CopySelection, _, cx| {
         let state = chat.shown_transcript();
         let text = state

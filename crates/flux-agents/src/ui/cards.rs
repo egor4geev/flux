@@ -22,9 +22,9 @@ mod structs {
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
+    mod agent_chat;
     pub(super) mod answers;
     pub(super) mod bindings;
-    mod claude_chat;
     pub(super) mod details;
     pub(super) mod interaction;
     pub(super) mod preview;

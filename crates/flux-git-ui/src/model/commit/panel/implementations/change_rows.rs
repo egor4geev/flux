@@ -8,7 +8,7 @@ use std::ops::Range;
 
 use flux_git::{FileStatus, Hunk};
 
-use crate::model::commit::panel::{ClaudeGroups, DirTree, RepoLabel, Row, RowKey, RowKind};
+use crate::model::commit::panel::{AgentGroups, DirTree, RepoLabel, Row, RowKey, RowKind};
 use crate::{Change, CheckState};
 
 /// Whether a change can be checked for a commit: a conflicted file can't, until it is resolved.
@@ -42,7 +42,7 @@ pub(crate) fn build_rows(
     repos: &[RepoLabel],
     by_directory: bool,
     collapsed: &HashSet<RowKey>,
-    claude: &ClaudeGroups,
+    claude: &AgentGroups,
 ) -> Vec<Row> {
     let mut rows = Vec::new();
     let several = repos.len() > 1;
@@ -227,7 +227,7 @@ pub(crate) fn row_id(key: &impl Hash) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::commit::panel::{ClaudeFile, ClaudeList, GroupKind, merge_commit_problem};
+    use crate::model::commit::panel::{AgentFile, AgentList, GroupKind, merge_commit_problem};
     use gpui::EntityId;
     use std::path::PathBuf;
     use std::time::{Duration, SystemTime};
@@ -287,7 +287,7 @@ mod tests {
             &one_repo(),
             true,
             &HashSet::new(),
-            &ClaudeGroups::default(),
+            &AgentGroups::default(),
         );
         assert_eq!(
             labels(&rows),
@@ -319,7 +319,7 @@ mod tests {
             &one_repo(),
             false,
             &HashSet::new(),
-            &ClaudeGroups::default(),
+            &AgentGroups::default(),
         );
         assert_eq!(
             labels(&rows),
@@ -344,7 +344,7 @@ mod tests {
             },
         ];
         let collapsed: HashSet<RowKey> = [RowKey::Dir(1, GroupKind::Changes, "lib".into())].into();
-        let rows = build_rows(&changes, &repos, true, &collapsed, &ClaudeGroups::default());
+        let rows = build_rows(&changes, &repos, true, &collapsed, &AgentGroups::default());
         assert_eq!(
             labels(&rows),
             vec![
@@ -358,7 +358,7 @@ mod tests {
         );
         assert!(!rows[5].expanded);
         let collapsed: HashSet<RowKey> = [RowKey::Repo(0)].into();
-        let rows = build_rows(&changes, &repos, true, &collapsed, &ClaudeGroups::default());
+        let rows = build_rows(&changes, &repos, true, &collapsed, &AgentGroups::default());
         assert_eq!(labels(&rows)[0..2], ["repo app", "repo core"]);
     }
 
@@ -375,7 +375,7 @@ mod tests {
             &one_repo(),
             true,
             &HashSet::new(),
-            &ClaudeGroups::default(),
+            &AgentGroups::default(),
         );
         assert_eq!(
             labels(&rows),
@@ -395,8 +395,8 @@ mod tests {
         assert!(!checkable(&changes[1]) && checkable(&changes[0]));
     }
 
-    fn claude_file(path: &str, seconds: u64) -> ClaudeFile {
-        ClaudeFile {
+    fn claude_file(path: &str, seconds: u64) -> AgentFile {
+        AgentFile {
             path: PathBuf::from(path),
             key: PathBuf::from(path),
             changed_at: SystemTime::UNIX_EPOCH + Duration::from_secs(seconds),
@@ -407,7 +407,7 @@ mod tests {
     fn claude_changelists_take_their_files_and_the_later_session_wins() {
         let (first, second) = (EntityId::from(1u64), EntityId::from(2u64));
         let lists = vec![
-            ClaudeList {
+            AgentList {
                 session: first,
                 agent_id: "claude".into(),
                 agent_name: "Claude".into(),
@@ -418,7 +418,7 @@ mod tests {
                     claude_file("/r0/src/parser.rs", 10),
                 ],
             },
-            ClaudeList {
+            AgentList {
                 session: second,
                 agent_id: "gemini".into(),
                 agent_name: "Gemini".into(),
@@ -431,7 +431,7 @@ mod tests {
                 ],
             },
         ];
-        let groups = ClaudeGroups::build(&lists);
+        let groups = AgentGroups::build(&lists);
         let changes = vec![
             change(0, "src/auth.rs", FileStatus::Modified),
             change(0, "src/shared.rs", FileStatus::Modified),
@@ -464,7 +464,7 @@ mod tests {
         // The Claude path and the canonical one both find the owner.
         let mut lists = lists;
         lists[1].files[0].key = PathBuf::from("/private/r0/README.md");
-        let groups = ClaudeGroups::build(&lists);
+        let groups = AgentGroups::build(&lists);
         assert_eq!(groups.owner(&changes[2]), Some(second));
     }
 

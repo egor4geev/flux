@@ -3,12 +3,12 @@
 use flux_agent::SavedSession;
 use gpui::Entity;
 
-use crate::session::ClaudeSession;
+use crate::session::AgentSession;
 
 /// A session the console acts on: a live one (its process may be running or not yet started) or
 /// a saved one (unloaded, or from the history).
 #[derive(Clone, Debug, PartialEq)]
 pub enum SessionRef {
-    Live(Entity<ClaudeSession>),
+    Live(Entity<AgentSession>),
     Saved(SavedSession),
 }

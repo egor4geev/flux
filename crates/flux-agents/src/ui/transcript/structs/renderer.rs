@@ -7,8 +7,8 @@ use flux_agent::{EntryId, Session};
 use gpui::{Entity, WeakEntity};
 
 use crate::api::SessionToolHost;
-use crate::chat::ClaudeChat;
-use crate::session::ClaudeSession;
+use crate::chat::AgentChat;
+use crate::session::AgentSession;
 use crate::ui::transcript::{LiveBlock, Redraw, TranscriptState};
 use flux_base::markdown::Marks;
 use flux_base::theme::{Theme, UiColors};
@@ -18,8 +18,8 @@ pub(in crate::ui::transcript) struct Renderer<'a> {
     pub(in crate::ui::transcript) ui: UiColors,
     pub(in crate::ui::transcript) theme: &'a Theme,
     pub(in crate::ui::transcript) state: &'a TranscriptState,
-    pub(in crate::ui::transcript) chat: WeakEntity<ClaudeChat>,
-    pub(in crate::ui::transcript) session: &'a Entity<ClaudeSession>,
+    pub(in crate::ui::transcript) chat: WeakEntity<AgentChat>,
+    pub(in crate::ui::transcript) session: &'a Entity<AgentSession>,
     pub(in crate::ui::transcript) descriptor: &'a flux_agent::AgentDescriptor,
     pub(in crate::ui::transcript) can_rollback: bool,
     pub(in crate::ui::transcript) model: &'a Session,

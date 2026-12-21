@@ -2,7 +2,7 @@ use std::path::Path;
 
 use gpui::{App, Entity, WeakEntity};
 
-use flux_agents::session::ClaudeSession;
+use flux_agents::session::AgentSession;
 use flux_base::notifications::Notification;
 use flux_plugins::PluginStore;
 
@@ -15,7 +15,7 @@ pub struct FlowWorkspaceHost {
     /// Returns every open project window's `PluginStore`.
     pub plugin_stores: fn(&App) -> Vec<Entity<PluginStore>>,
     /// Opens a flow agent step's session in an editor tab of the active (or first) window.
-    pub open_session_tab: fn(Entity<ClaudeSession>, &mut App),
+    pub open_session_tab: fn(Entity<AgentSession>, &mut App),
     /// Delivers a flow notification to the active (or first) project window.
     pub notify: fn(Notification, &mut App),
 }

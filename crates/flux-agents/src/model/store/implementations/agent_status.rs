@@ -1,11 +1,11 @@
 use flux_agent::{EntryKind, PendingKind};
 use gpui::{App, Entity};
 
-use crate::session::ClaudeSession;
+use crate::session::AgentSession;
 use flux_base::i18n::{tr, trf};
 
 /// Whether the session's last turn ended with an error.
-pub(in crate::model::store) fn last_turn_failed(session: &Entity<ClaudeSession>, cx: &App) -> bool {
+pub(in crate::model::store) fn last_turn_failed(session: &Entity<AgentSession>, cx: &App) -> bool {
     session
         .read(cx)
         .model()

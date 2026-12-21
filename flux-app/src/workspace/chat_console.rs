@@ -3,23 +3,23 @@ use std::path::Path;
 use gpui::{Context, Entity, Window};
 
 use super::Workspace;
-use crate::agents::chat::ClaudeChat;
-use crate::agents::console::{ClaudeConsole, ClaudeConsoleEvent, SessionRef};
-use crate::agents::{self, ClaudeStore};
+use crate::agents::chat::AgentChat;
+use crate::agents::console::{AgentConsole, AgentConsoleEvent, SessionRef};
+use crate::agents::{self, AgentStore};
 use crate::base::dialog::Dialog;
 use crate::i18n::{tr, trf};
 
 impl Workspace {
     pub(super) fn on_claude_console_event(
         &mut self,
-        console: &Entity<ClaudeConsole>,
-        event: &ClaudeConsoleEvent,
+        console: &Entity<AgentConsole>,
+        event: &AgentConsoleEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         // Review and Rollback act on the last turn: a conversation not in memory (restored and
         // not shown yet, or let go out of sight) is read first.
-        if let ClaudeConsoleEvent::Review(session) | ClaudeConsoleEvent::Rollback(session) = event
+        if let AgentConsoleEvent::Review(session) | AgentConsoleEvent::Rollback(session) = event
             && !session.read(cx).has_history()
         {
             let read = session.update(cx, |session, cx| session.when_loaded(cx));
@@ -36,21 +36,21 @@ impl Workspace {
             return;
         }
         match event {
-            ClaudeConsoleEvent::NewSession => self.new_claude_session(window, cx),
-            ClaudeConsoleEvent::Open(target) => self.open_session_ref(target, window, cx),
-            ClaudeConsoleEvent::Show(target) => {
-                // A saved session resumes later ([`ClaudeStoreEvent::SessionAdded`]).
+            AgentConsoleEvent::NewSession => self.new_claude_session(window, cx),
+            AgentConsoleEvent::Open(target) => self.open_session_ref(target, window, cx),
+            AgentConsoleEvent::Show(target) => {
+                // A saved session resumes later ([`AgentStoreEvent::SessionAdded`]).
                 self.claude_keep_console_focus = matches!(target, SessionRef::Saved(_));
                 self.open_session_ref(target, window, cx);
                 self.refocus_console(window, cx);
             }
-            ClaudeConsoleEvent::Close(target) => self.close_from_console(target, window, cx),
-            ClaudeConsoleEvent::Rename(target) => {
+            AgentConsoleEvent::Close(target) => self.close_from_console(target, window, cx),
+            AgentConsoleEvent::Rename(target) => {
                 if let Some(session) = self.live_session_of(target, window, cx) {
                     self.rename_session(session, window, cx);
                 }
             }
-            ClaudeConsoleEvent::OpenInTerminal(target) => match target {
+            AgentConsoleEvent::OpenInTerminal(target) => match target {
                 SessionRef::Live(session) => self.session_in_terminal(session.clone(), window, cx),
                 SessionRef::Saved(saved) => {
                     // The session's own agent resumes it, not the default one.
@@ -77,21 +77,21 @@ impl Workspace {
                     }
                 }
             },
-            ClaudeConsoleEvent::Stop(session) => {
+            AgentConsoleEvent::Stop(session) => {
                 session.update(cx, |session, cx| session.interrupt(cx));
             }
-            ClaudeConsoleEvent::Archive(target) => self.archive_session(target, window, cx),
-            ClaudeConsoleEvent::Review(session) => {
+            AgentConsoleEvent::Archive(target) => self.archive_session(target, window, cx),
+            AgentConsoleEvent::Review(session) => {
                 if let Some((chat, turn)) = self.last_turn_of(session, window, cx) {
                     chat.update(cx, |chat, cx| chat.review_turn(turn, None, window, cx));
                 }
             }
-            ClaudeConsoleEvent::Rollback(session) => {
+            AgentConsoleEvent::Rollback(session) => {
                 if let Some((chat, turn)) = self.last_turn_of(session, window, cx) {
                     chat.update(cx, |chat, cx| chat.rollback_turn(turn, None, window, cx));
                 }
             }
-            ClaudeConsoleEvent::Dismiss => self.focus_active(window, cx),
+            AgentConsoleEvent::Dismiss => self.focus_active(window, cx),
         }
     }
 
@@ -99,10 +99,10 @@ impl Workspace {
     /// console's Review and Rollback act on it as the "Done" card does.
     fn last_turn_of(
         &mut self,
-        session: &Entity<crate::agents::session::ClaudeSession>,
+        session: &Entity<crate::agents::session::AgentSession>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<(Entity<ClaudeChat>, flux_agent::EntryId)> {
+    ) -> Option<(Entity<AgentChat>, flux_agent::EntryId)> {
         let turn = session
             .read(cx)
             .model()
@@ -133,7 +133,7 @@ impl Workspace {
             }
             SessionRef::Live(session) => session.clone(),
         };
-        if !ClaudeStore::keeps_running(session.read(cx)) {
+        if !AgentStore::keeps_running(session.read(cx)) {
             return self.unload_and_archive(&session, window, cx);
         }
         let (title, agent_name) = {
@@ -175,7 +175,7 @@ impl Workspace {
             }
             SessionRef::Live(session) => session.clone(),
         };
-        if !ClaudeStore::keeps_running(session.read(cx)) {
+        if !AgentStore::keeps_running(session.read(cx)) {
             return self.end_from_console(&session, window, cx);
         }
         let (title, agent_name) = {
@@ -203,7 +203,7 @@ impl Workspace {
 
     fn end_from_console(
         &mut self,
-        session: &Entity<crate::agents::session::ClaudeSession>,
+        session: &Entity<crate::agents::session::AgentSession>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -226,7 +226,7 @@ impl Workspace {
 
     fn unload_and_archive(
         &mut self,
-        session: &Entity<crate::agents::session::ClaudeSession>,
+        session: &Entity<crate::agents::session::AgentSession>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

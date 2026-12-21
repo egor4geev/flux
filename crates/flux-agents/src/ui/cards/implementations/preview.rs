@@ -3,7 +3,7 @@ use std::sync::Arc;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, SharedString, div, px};
 
-use crate::chat::ClaudeChat;
+use crate::chat::AgentChat;
 use crate::model::cards::{PreviewKind, preview_lines, reason_text};
 use flux_base::components as ui;
 use flux_base::i18n::trf;
@@ -85,7 +85,7 @@ pub(in crate::ui::cards) fn render_plan(
     id: &str,
     blocks: &Arc<Vec<Block>>,
     ui: UiColors,
-    cx: &mut Context<ClaudeChat>,
+    cx: &mut Context<AgentChat>,
 ) -> AnyElement {
     div()
         .id(SharedString::from(format!("claude-plan-{id}")))

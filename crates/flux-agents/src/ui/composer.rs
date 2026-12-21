@@ -14,7 +14,7 @@
 //!   permissions only from the menu), the context ring, attach, Send / Stop (part 10.2, the chat's
 //!   new look).
 //! - `!` typed first in the empty field: shell mode (part 10.2) — a green `!` badge, ↵ runs the
-//!   command in the project's root ([`ClaudeSession::run_shell`](crate::session::ClaudeSession::run_shell)), its output goes to Claude; ⌫ in
+//!   command in the project's root ([`AgentSession::run_shell`](crate::session::AgentSession::run_shell)), its output goes to Claude; ⌫ in
 //!   the empty field or Esc leaves the mode.
 //! - A subagent's view has a field of its own ([`AgentTarget`]): the CLI can't take a message for a
 //!   subagent (a `parent_tool_use_id` on the host's message is ignored — `PROTOCOL.md` §10.1), so

@@ -6,11 +6,11 @@ use flux_plugin::claude_remote::{RemoteRequest, RemoteSteps};
 use gpui::{EntityId, Subscription, Task, WeakEntity};
 
 use crate::model::hub::PostedText;
-use crate::session::ClaudeSession;
+use crate::session::AgentSession;
 
 /// A session the hub follows.
 pub(in crate::model::hub) struct Watched {
-    pub(in crate::model::hub) session: WeakEntity<ClaudeSession>,
+    pub(in crate::model::hub) session: WeakEntity<AgentSession>,
     pub(in crate::model::hub) store: EntityId,
     pub(in crate::model::hub) _subscription: Subscription,
     /// Claude's message last posted (or there when the session came: not news).

@@ -111,7 +111,7 @@ impl Workspace {
                     use crate::frame::settings_view::Section;
                     let section = match &action.0 {
                         SettingsSection::LanguageServers => Section::LanguageServers,
-                        SettingsSection::Agents => Section::Claude,
+                        SettingsSection::Agents => Section::Agents,
                         SettingsSection::Plugins => Section::Plugins,
                         SettingsSection::Plugin(id) => Section::Plugin(id.clone()),
                     };

@@ -15,7 +15,7 @@ use gpui::{App, Entity, EntityId};
 
 use flux_agent::{EntryKind, Session};
 
-use crate::session::ClaudeSession;
+use crate::session::AgentSession;
 use crate::status::{self, GlanceState};
 use flux_base::i18n::tr;
 
@@ -49,7 +49,7 @@ fn show_session(session: EntityId, cx: &mut App) {
 }
 
 /// The session asks the user something (a permission, an edit, a question, its plan).
-pub fn session_waits(session: &Entity<ClaudeSession>, cx: &App) {
+pub fn session_waits(session: &Entity<AgentSession>, cx: &App) {
     let model = session.read(cx).model();
     let glance = status::glance(model);
     if glance.state != GlanceState::Waiting {
@@ -60,7 +60,7 @@ pub fn session_waits(session: &Entity<ClaudeSession>, cx: &App) {
 }
 
 /// The session finished its work (nothing runs in it any more after a turn).
-pub fn session_finished(session: &Entity<ClaudeSession>, is_error: bool, cx: &App) {
+pub fn session_finished(session: &Entity<AgentSession>, is_error: bool, cx: &App) {
     let model = session.read(cx).model();
     let subtitle = if is_error {
         tr("Stopped with an error")
@@ -80,7 +80,7 @@ pub fn withdraw(session: EntityId) {
     platform::withdraw(&identifier(session));
 }
 
-fn post(session: &Entity<ClaudeSession>, subtitle: &str, body: &str, cx: &App) {
+fn post(session: &Entity<AgentSession>, subtitle: &str, body: &str, cx: &App) {
     if !flux_base::settings::agents(cx).system_notifications || platform::app_is_active() {
         return;
     }

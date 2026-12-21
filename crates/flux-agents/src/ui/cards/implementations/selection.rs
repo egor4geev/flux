@@ -8,9 +8,9 @@ use gpui::{
 };
 
 use crate::api::PluginTool;
-use crate::chat::ClaudeChat;
+use crate::chat::AgentChat;
 use crate::model::cards::{activating, rows, space_toggles};
-use crate::session::ClaudeSession;
+use crate::session::AgentSession;
 use crate::ui::cards::{
     CardsState, Confirm, Dismiss, NOTE_MAX_HEIGHT, PickRow, SelectNext, SelectPrevious, Toggle,
     confirm, dismiss, move_highlight, pending_of, render_edit_preview, render_field, render_header,
@@ -32,14 +32,14 @@ pub(in crate::ui::cards) const PREVIEW_MAX_HEIGHT: f32 = 180.;
 #[allow(clippy::too_many_arguments)]
 pub(in crate::ui::cards) fn render_card(
     state: &mut CardsState,
-    session: &Entity<ClaudeSession>,
+    session: &Entity<AgentSession>,
     pending: &Pending,
     model: &Session,
     keyboard: bool,
     focus: &FocusHandle,
     ui: UiColors,
     window: &mut Window,
-    cx: &mut Context<ClaudeChat>,
+    cx: &mut Context<AgentChat>,
 ) -> AnyElement {
     let cwd = model.info.cwd.clone();
     let id = pending.id.clone();
@@ -170,7 +170,7 @@ pub(in crate::ui::cards) fn render_card(
 }
 
 /// The user's choice on a plugin's card: the plugin hears it.
-fn choose(chat: &mut ClaudeChat, id: &str, choice: ConfirmChoice, cx: &mut Context<ClaudeChat>) {
+fn choose(chat: &mut AgentChat, id: &str, choice: ConfirmChoice, cx: &mut Context<AgentChat>) {
     if !takes_picks(chat, id) {
         return;
     }
@@ -190,7 +190,7 @@ pub(in crate::ui::cards) fn render_plugin_card(
     focus: &FocusHandle,
     ui: UiColors,
     window: &mut Window,
-    cx: &mut Context<ClaudeChat>,
+    cx: &mut Context<AgentChat>,
 ) -> AnyElement {
     let focused = keyboard && focus.is_focused(window);
     let mark = match &tool.icon {

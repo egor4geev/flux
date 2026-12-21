@@ -6,7 +6,7 @@ use gpui::App;
 
 use crate::api::SessionRef;
 use crate::model::console::{Row, RowId, RowKey, Section};
-use crate::model::store::{ClaudeStore, ConsoleItem};
+use crate::model::store::{AgentStore, ConsoleItem};
 
 /// How long "Recent" and "This Week" reach back (the author: "Recent" — 12 hours).
 const RECENT: Duration = Duration::from_secs(12 * 60 * 60);
@@ -36,7 +36,7 @@ fn matches_agent(agent_filter: Option<&str>, agent_id: &str) -> bool {
 /// Builds the list on the app thread, reading the filter only for an open "All".
 /// Every row in its order: "Now", "Recent", "This Week", then "All" when open (filtered).
 pub(crate) fn rows(
-    store: &ClaudeStore,
+    store: &AgentStore,
     cx: &App,
     agent_filter: Option<&str>,
     open: (bool, bool, bool),
@@ -123,7 +123,7 @@ pub(crate) fn rows(
 }
 
 /// Counts sessions for the filter chips on the app thread.
-pub(crate) fn agent_counts(store: &ClaudeStore, cx: &App) -> (HashMap<String, usize>, usize) {
+pub(crate) fn agent_counts(store: &AgentStore, cx: &App) -> (HashMap<String, usize>, usize) {
     // Count sessions in Now + Recent per agent (matching the mockup).
     let now_items = store.console(cx);
     let mut in_now: HashSet<String> = HashSet::new();
@@ -162,7 +162,7 @@ pub(crate) fn agent_counts(store: &ClaudeStore, cx: &App) -> (HashMap<String, us
 /// Counts the history groups on the app thread before drawing their captions.
 /// The groups' sizes, also while closed (their rows aren't listed then).
 pub(crate) fn group_counts(
-    store: &ClaudeStore,
+    store: &AgentStore,
     cx: &App,
     agent_filter: Option<&str>,
     show_archived: bool,

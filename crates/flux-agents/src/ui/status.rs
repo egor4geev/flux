@@ -8,7 +8,7 @@ mod structs {
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
-    mod claude_chat;
+    mod agent_chat;
     pub(super) mod indicators;
     mod status_tooltip;
 }

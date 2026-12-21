@@ -215,7 +215,7 @@ impl Workspace {
 
     /// The active tab is a Claude chat: what Claude opens shouldn't cover it (part 10.2).
     pub(crate) fn chat_in_front(&self) -> bool {
-        matches!(self.active_item(), Some(TabItem::Claude(_)))
+        matches!(self.active_item(), Some(TabItem::Agent(_)))
     }
 
     /// Opens a file in a tab right behind the active one without bringing it forward (Claude's

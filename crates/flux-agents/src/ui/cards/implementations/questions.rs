@@ -7,7 +7,7 @@ use gpui::{
     div, px,
 };
 
-use crate::chat::ClaudeChat;
+use crate::chat::AgentChat;
 use crate::model::cards::{CardState, Choice, Row, activating};
 use crate::ui::cards::{
     CloseField, FIELD_CONTEXT, PREVIEW_MAX_HEIGHT, SubmitField, close_field, next_question,
@@ -26,7 +26,7 @@ pub(in crate::ui::cards) fn render_rows(
     highlighted: usize,
     keyboard: bool,
     ui: UiColors,
-    cx: &mut Context<ClaudeChat>,
+    cx: &mut Context<AgentChat>,
 ) -> AnyElement {
     div()
         .flex()
@@ -159,7 +159,7 @@ pub(in crate::ui::cards) fn render_question_options(
     questions: &[Question],
     card: &CardState,
     ui: UiColors,
-    cx: &mut Context<ClaudeChat>,
+    cx: &mut Context<AgentChat>,
 ) -> AnyElement {
     let step = card.step.min(questions.len().saturating_sub(1));
     let Some(question) = questions.get(step) else {
@@ -300,7 +300,7 @@ pub(in crate::ui::cards) fn render_question_footer(
     questions: &[Question],
     card: &CardState,
     ui: UiColors,
-    cx: &mut Context<ClaudeChat>,
+    cx: &mut Context<AgentChat>,
 ) -> AnyElement {
     let step = card.step.min(questions.len().saturating_sub(1));
     let last = step + 1 >= questions.len();
@@ -378,7 +378,7 @@ pub(in crate::ui::cards) fn render_field(
     pending: &Pending,
     card: &CardState,
     ui: UiColors,
-    cx: &mut Context<ClaudeChat>,
+    cx: &mut Context<AgentChat>,
 ) -> Option<AnyElement> {
     // The button: a refusal in the error color; keeping on planning isn't one.
     let (field, button, danger): (Entity<TextInput>, Option<SharedString>, bool) = match &pending

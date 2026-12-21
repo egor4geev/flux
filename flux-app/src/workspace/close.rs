@@ -48,7 +48,7 @@ impl Workspace {
                     self.remove_tab_at(index, window, cx);
                 }
             }
-            TabItem::Claude(chat) => self.close_claude_tab(chat, window, cx),
+            TabItem::Agent(chat) => self.close_claude_tab(chat, window, cx),
             TabItem::Image(view) => {
                 if let Some(index) = self
                     .tabs

@@ -269,7 +269,7 @@ impl Workspace {
             Tool::FindInFiles => self.project_search.read(cx).is_open(),
             Tool::Terminal => !self.flows_open && self.terminal_open && !self.git_open,
             Tool::Git => !self.flows_open && self.git_open,
-            Tool::Claude => !self.flows_open && self.left.console_open(),
+            Tool::Agents => !self.flows_open && self.left.console_open(),
             Tool::Flows => self.flows_open,
             Tool::Notifications => self.journal_open,
         }
@@ -295,7 +295,7 @@ impl Workspace {
     pub(crate) fn tool_dot(&self, tool: Tool, cx: &App) -> Option<gpui::Hsla> {
         let ui = Theme::ui(cx);
         match tool {
-            Tool::Claude => match self.claude.read(cx).activity(cx) {
+            Tool::Agents => match self.claude.read(cx).activity(cx) {
                 agents::Activity::Working => Some(ui.accent),
                 agents::Activity::Waiting => Some(ui.warning),
                 _ => None,
@@ -317,7 +317,7 @@ impl Workspace {
 
     /// Whether a launchpad tool is there: Claude only while it is on in the settings.
     pub(crate) fn tool_visible(&self, tool: Tool, cx: &App) -> bool {
-        tool != Tool::Claude || agents::enabled(cx)
+        tool != Tool::Agents || agents::enabled(cx)
     }
 
     /// The badge of a tool is an alarm (the error color): unread error notifications or pending
@@ -453,7 +453,7 @@ impl Workspace {
     /// Opens a flow run's agent session in an editor chat tab ("Chat ↗" in Pulse).
     pub(crate) fn open_flow_session_tab(
         &mut self,
-        session: Entity<crate::agents::session::ClaudeSession>,
+        session: Entity<crate::agents::session::AgentSession>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -469,7 +469,7 @@ impl Workspace {
         }
         let chat = self.new_claude_chat(&session, window, cx);
         let subscriptions = vec![cx.observe(&chat, |_, _, cx| cx.notify())];
-        self.insert_tab(TabItem::Claude(chat), subscriptions, None, window, cx);
+        self.insert_tab(TabItem::Agent(chat), subscriptions, None, window, cx);
         cx.notify();
     }
 

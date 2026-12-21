@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use gpui::{Entity, FocusHandle, ScrollHandle, SharedString, Subscription, Task, WeakEntity};
 
-use crate::agents::ClaudeStore;
+use crate::agents::AgentStore;
 use crate::app::memory_settings::MemorySettingsPage;
 use crate::app::update_settings::UpdatesSettingsPage;
 use crate::base::components as ui;
@@ -55,7 +55,7 @@ pub struct SettingsView {
     pub(in crate::frame::ui::settings_view) user_servers:
         serde_json::Map<String, serde_json::Value>,
     /// The window's agents store.
-    pub(in crate::frame::ui::settings_view) claude: Entity<ClaudeStore>,
+    pub(in crate::frame::ui::settings_view) claude: Entity<AgentStore>,
     /// Currently drilled-in agent ID inside Settings → Agents (`None` = Agents overview).
     pub(in crate::frame::ui::settings_view) selected_agent: Option<String>,
     /// Selected agent's additional CLI arguments, as the user types them.

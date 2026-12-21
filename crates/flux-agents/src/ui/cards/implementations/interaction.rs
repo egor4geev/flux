@@ -7,9 +7,9 @@ use flux_agent::session::PendingKind;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Entity, Focusable, KeyDownEvent, Window, div, px};
 
-use crate::chat::ClaudeChat;
+use crate::chat::AgentChat;
 use crate::model::cards::{highlighted_blocks, new_card, settled, typed_text};
-use crate::session::ClaudeSession;
+use crate::session::AgentSession;
 use crate::ui::cards::{
     CardsState, render_background, render_card, render_plugin_card, render_tasks,
 };
@@ -39,10 +39,10 @@ pub fn has_focus(state: &CardsState, window: &Window) -> bool {
 /// The pending questions and the task list; `None` when there is nothing.
 pub fn render(
     state: &mut CardsState,
-    session: &Entity<ClaudeSession>,
+    session: &Entity<AgentSession>,
     model: &Session,
     window: &mut Window,
-    cx: &mut Context<ClaudeChat>,
+    cx: &mut Context<AgentChat>,
 ) -> Option<AnyElement> {
     let ui = Theme::ui(cx);
     let focus = state.focus.get_or_insert_with(|| cx.focus_handle()).clone();
@@ -91,12 +91,7 @@ pub fn render(
 
 /// Keeps the per-card state in step with the session: new questions get state (and the keyboard,
 /// when the cards already had it or nothing has focus), answered ones lose it.
-fn sync(
-    state: &mut CardsState,
-    model: &Session,
-    window: &mut Window,
-    cx: &mut Context<ClaudeChat>,
-) {
+fn sync(state: &mut CardsState, model: &Session, window: &mut Window, cx: &mut Context<AgentChat>) {
     let ids: HashSet<String> = model
         .pending
         .iter()
@@ -151,7 +146,7 @@ fn sync(
 }
 
 /// Whether the card `id` takes picks now.
-pub(in crate::ui::cards) fn takes_picks(chat: &ClaudeChat, id: &str) -> bool {
+pub(in crate::ui::cards) fn takes_picks(chat: &AgentChat, id: &str) -> bool {
     chat.cards
         .cards
         .get(id)
@@ -161,10 +156,10 @@ pub(in crate::ui::cards) fn takes_picks(chat: &ClaudeChat, id: &str) -> bool {
 /// A key no binding of the rows took — a letter, a sign, in any layout: the user is writing a
 /// message, so the message field takes the keys, this one first.
 pub(in crate::ui::cards) fn type_into_message(
-    chat: &mut ClaudeChat,
+    chat: &mut AgentChat,
     event: &KeyDownEvent,
     window: &mut Window,
-    cx: &mut Context<ClaudeChat>,
+    cx: &mut Context<AgentChat>,
 ) {
     let Some(text) = typed_text(&event.keystroke).map(str::to_string) else {
         return;
@@ -177,7 +172,7 @@ pub(in crate::ui::cards) fn type_into_message(
 }
 
 /// Parses the plan's code blocks' colors off the UI thread.
-fn highlight_plan(id: String, plan: String, cx: &mut Context<ClaudeChat>) {
+fn highlight_plan(id: String, plan: String, cx: &mut Context<AgentChat>) {
     let scopes = markdown::scopes(cx);
     cx.spawn(async move |chat, cx| {
         let blocks = cx

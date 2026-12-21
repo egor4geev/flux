@@ -5,7 +5,7 @@ use gpui::{App, Context, Subscription, WeakEntity};
 use serde_json::Value;
 
 use crate::agents::api::SessionToolHost;
-use crate::agents::session::ClaudeSession;
+use crate::agents::session::AgentSession;
 use crate::api::{CallEnd, FlowToolFilter, PluginTool};
 use crate::model::tools::{
     Calls, CardShown, PendingCall, Route, RouteOwner, RouteTarget, SessionTools, StepOutput,
@@ -84,7 +84,7 @@ impl SessionToolHost for SessionTools {
         name: &str,
         input: Value,
         tool_use_id: Option<String>,
-        session: WeakEntity<ClaudeSession>,
+        session: WeakEntity<AgentSession>,
         cx: &mut App,
     ) -> Result<(), String> {
         let Some(tool) = self.tool(name).cloned() else {
@@ -254,7 +254,7 @@ impl SessionToolHost for SessionTools {
         Some(pending.card.is_some())
     }
 
-    fn watch_plugin_stopped(&self, cx: &mut Context<ClaudeSession>) -> Option<Subscription> {
+    fn watch_plugin_stopped(&self, cx: &mut Context<AgentSession>) -> Option<Subscription> {
         let store = self.store.as_ref().and_then(WeakEntity::upgrade)?;
         Some(
             cx.subscribe(&store, |this, _, event: &PluginStoreEvent, cx| {

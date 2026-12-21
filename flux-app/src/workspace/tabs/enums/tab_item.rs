@@ -1,6 +1,6 @@
 use gpui::Entity;
 
-use crate::agents::chat::ClaudeChat;
+use crate::agents::chat::AgentChat;
 use crate::editor::Editor;
 use crate::editor::diff_view::DiffView;
 use crate::editor::merge_view::MergeView;
@@ -20,8 +20,8 @@ pub(in crate::workspace) enum TabItem {
     Merge(Entity<MergeView>),
     /// A tab of the Git window (the log, a history) brought over from it.
     Log(Entity<GitLogView>),
-    /// A Claude session's chat (part «Пульт Claude»: chats live only in tabs).
-    Claude(Entity<ClaudeChat>),
+    /// An agent session's chat (chats live only in tabs).
+    Agent(Entity<AgentChat>),
     /// A picture: an image file, or Claude's picture from a chat (part 10.2).
     Image(Entity<ImageView>),
     /// A plugin's window that lives among the editor's tabs (`location = "editor"`, API 0.3): a

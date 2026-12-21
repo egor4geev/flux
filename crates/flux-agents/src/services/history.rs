@@ -2,7 +2,7 @@
 //!
 //! - The open sessions of a project ([`OpenSessions`]: the chats in the editor's tabs) are kept in `~/Library/Application Support/flux/claude-sessions.json`
 //!   (`FLUX_CLAUDE_SESSIONS_FILE`; in scenarios without it — neither read nor written), written
-//!   whenever they change ([`crate::ClaudeStore::persist`]).
+//!   whenever they change ([`crate::AgentStore::persist`]).
 //!
 //! [`OpenSessions`]: crate::api::OpenSessions
 

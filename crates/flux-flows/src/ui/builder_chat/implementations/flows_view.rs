@@ -15,8 +15,8 @@ use crate::view::ai_builder::{
     AiBuilderMode, build_builder_system_prompt, collect_agent_model_choices,
     collect_available_catalog_summary, extract_flow_block, parse_and_sanitize_ai_flow,
 };
-use flux_agents::chat::ClaudeChat;
-use flux_agents::session::{ClaudeSession, FlowSessionPolicy, HiddenContext, SessionEvent};
+use flux_agents::chat::AgentChat;
+use flux_agents::session::{AgentSession, FlowSessionPolicy, HiddenContext, SessionEvent};
 use flux_base::i18n::{tr, trf};
 
 /// How long an idle builder process lives (like a flow's session).
@@ -141,8 +141,8 @@ impl FlowsView {
             cx,
         );
         let session =
-            cx.new(|cx| ClaudeSession::new_builder(factory, options, plugins, policy, hidden, cx));
-        let chat = cx.new(|cx| ClaudeChat::new(session.clone(), window, cx));
+            cx.new(|cx| AgentSession::new_builder(factory, options, plugins, policy, hidden, cx));
+        let chat = cx.new(|cx| AgentChat::new(session.clone(), window, cx));
         let session_id = session.entity_id();
         let subscriptions = vec![cx.subscribe(&session, move |this, _, event, cx| {
             this.on_builder_session_event(session_id, event, cx);
@@ -454,7 +454,7 @@ impl FlowsView {
             .unwrap_or_default();
         let agent = flux_base::agent_registry::display_name(step.agent_id.as_str(), cx);
         let chat = crate::service::step_session(&step, cx)
-            .map(|session| cx.new(|cx| ClaudeChat::new(session, window, cx)));
+            .map(|session| cx.new(|cx| AgentChat::new(session, window, cx)));
         if self.inspector_open {
             self.close_inspector_commit(cx);
         }

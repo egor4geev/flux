@@ -20,7 +20,7 @@ use crate::welcome::ui::guide::{
     window_title,
 };
 use crate::welcome::ui::{
-    appearance, claude, finish, intro, languages, shortcuts, tour, whats_new,
+    agents, appearance, finish, intro, languages, shortcuts, tour, whats_new,
 };
 use crate::workspace::{self, Workspace};
 
@@ -40,7 +40,7 @@ impl WelcomeGuide {
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle);
         let languages = cx.new(|cx| languages::LanguagesStep::new(window, cx));
-        let claude = cx.new(|cx| claude::ClaudeStep::new(window, cx));
+        let claude = cx.new(|cx| agents::AgentStep::new(window, cx));
         // The theme, the look and the language change from this window and others: it redraws.
         let subscriptions = vec![
             cx.observe_global::<Theme>(|_, cx| cx.notify()),

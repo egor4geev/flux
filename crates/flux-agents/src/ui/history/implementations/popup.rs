@@ -5,7 +5,7 @@ use flux_agent::SavedSession;
 use gpui::{Action, App, Context, Entity, KeyBinding, Window};
 
 use crate::ui::history::HistoryDelegate;
-use crate::{self as agents, ClaudeStore};
+use crate::{self as agents, AgentStore};
 use flux_base::keymap;
 use flux_base::picker::{self, Picker};
 
@@ -36,7 +36,7 @@ thread_local! {
 
 /// Builds the "Resume Session…" history picker and kicks off loading the project's saved sessions.
 pub fn build_picker(
-    store: Entity<ClaudeStore>,
+    store: Entity<AgentStore>,
     window: &mut Window,
     cx: &mut Context<Picker<HistoryDelegate>>,
 ) -> Picker<HistoryDelegate> {
@@ -61,7 +61,7 @@ pub fn build_picker(
 }
 
 /// The ids of the sessions open in the window.
-fn open_ids(store: &Entity<ClaudeStore>, cx: &gpui::App) -> HashSet<String> {
+fn open_ids(store: &Entity<AgentStore>, cx: &gpui::App) -> HashSet<String> {
     store
         .read(cx)
         .sessions()
@@ -73,7 +73,7 @@ fn open_ids(store: &Entity<ClaudeStore>, cx: &gpui::App) -> HashSet<String> {
 /// A saved session chosen in the history: back in a tab (an open one is brought into sight where it
 /// is); while `claude` isn't ready, the console says why.
 pub fn resume(
-    store: &Entity<ClaudeStore>,
+    store: &Entity<AgentStore>,
     saved: &SavedSession,
     window: &mut Window,
     cx: &mut gpui::App,
@@ -81,7 +81,7 @@ pub fn resume(
     let was_open = open_ids(store, cx).contains(&saved.id);
     let session = store.update(cx, |store, cx| store.resume(saved, cx));
     let action: Box<dyn Action> = match session {
-        // A new one comes into sight by itself (`ClaudeStoreEvent::SessionAdded`).
+        // A new one comes into sight by itself (`AgentStoreEvent::SessionAdded`).
         Some(_) if !was_open => return,
         Some(session) => Box::new(agents::ShowSession(session.entity_id())),
         // Not ready: "New Session" shows the window, which says what to do.

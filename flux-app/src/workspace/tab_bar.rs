@@ -9,7 +9,7 @@ use super::{
     TabItem, Workspace, close_button, document_name, insertion_index, label, moved_index,
     tab_details, tab_face, tab_shell, terminal_details,
 };
-use crate::agents::chat::DraggedClaudeChat;
+use crate::agents::chat::DraggedAgentChat;
 use crate::base::components::{self as ui, GAP, RADIUS_MD};
 use crate::base::icons::{IconName, file_icon, icon};
 use crate::base::motion::TransitionExt;
@@ -66,7 +66,7 @@ impl Workspace {
                 TabItem::Diff(view) => self.render_diff_tab(index, view, cx).into_any_element(),
                 TabItem::Merge(view) => self.render_merge_tab(index, view, cx).into_any_element(),
                 TabItem::Log(view) => self.render_log_tab(index, view, cx).into_any_element(),
-                TabItem::Claude(chat) => self.render_claude_tab(index, chat, cx).into_any_element(),
+                TabItem::Agent(chat) => self.render_claude_tab(index, chat, cx).into_any_element(),
                 TabItem::Image(view) => self.render_image_tab(index, view, cx).into_any_element(),
                 TabItem::Plugin(key, view) => self
                     .render_plugin_tab(index, *key, view, cx)
@@ -115,15 +115,13 @@ impl Workspace {
                 this.drop_log(dragged.view.clone(), window, cx)
             }))
             .on_drag_move(
-                cx.listener(|this, event: &DragMoveEvent<DraggedClaudeChat>, _, cx| {
+                cx.listener(|this, event: &DragMoveEvent<DraggedAgentChat>, _, cx| {
                     this.drag_over_tabs(event.event.position, event.bounds, cx)
                 }),
             )
-            .on_drop(
-                cx.listener(|this, dragged: &DraggedClaudeChat, window, cx| {
-                    this.drop_claude(dragged.chat.clone(), window, cx)
-                }),
-            )
+            .on_drop(cx.listener(|this, dragged: &DraggedAgentChat, window, cx| {
+                this.drop_claude(dragged.chat.clone(), window, cx)
+            }))
             // The line under the tabs runs from edge to edge of the island, inset from the rounded
             // corners; a Flat panel has no corners to keep away from (part 10.4).
             .child({

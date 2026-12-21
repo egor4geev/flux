@@ -39,7 +39,7 @@ use crate::model::service::{
 use crate::services::runs;
 use crate::templates::synthetic_event_for_flow;
 use flux_agents::ReadyAgents;
-use flux_agents::session::{ClaudeSession, FlowSessionPolicy, SessionEvent};
+use flux_agents::session::{AgentSession, FlowSessionPolicy, SessionEvent};
 use flux_base::i18n::{tr, trf};
 use flux_base::notification_center::NotificationGroup;
 use flux_base::notifications::Notification;
@@ -374,8 +374,8 @@ impl FlowsModel {
         }
     }
 
-    /// Looks up a live or recently completed (shut-down) flow-owned `ClaudeSession` for "Chat ↗".
-    pub fn live_session(&self, agent_id: &str, session_id: &str) -> Option<Entity<ClaudeSession>> {
+    /// Looks up a live or recently completed (shut-down) flow-owned `AgentSession` for "Chat ↗".
+    pub fn live_session(&self, agent_id: &str, session_id: &str) -> Option<Entity<AgentSession>> {
         let key = (agent_id.to_string(), session_id.to_string());
         if let Some(session) = self.live_sessions.get(&key) {
             return Some(session.clone());
@@ -390,7 +390,7 @@ impl FlowsModel {
     fn archive_closed_session(
         &mut self,
         key: (String, String),
-        session: Entity<ClaudeSession>,
+        session: Entity<AgentSession>,
         cx: &mut Context<Self>,
     ) {
         session.update(cx, |s, _| s.shutdown());
@@ -1207,7 +1207,7 @@ impl FlowsModel {
                     );
                 }
                 let plugin_store = find_plugin_store_for_cwd(&cwd, cx);
-                cx.new(|cx| ClaudeSession::new_flow(factory, options, plugin_store, policy, cx))
+                cx.new(|cx| AgentSession::new_flow(factory, options, plugin_store, policy, cx))
             }
         };
 
@@ -1278,7 +1278,7 @@ impl FlowsModel {
         &mut self,
         run_id: &RunId,
         agent_id: &str,
-        session: Entity<ClaudeSession>,
+        session: Entity<AgentSession>,
         event: &SessionEvent,
         cx: &mut Context<Self>,
     ) {
@@ -1446,7 +1446,7 @@ impl FlowsModel {
 
     /// Shuts down a private step's session and deletes its saved conversation on disk when the
     /// agent backend does not support native ephemeral mode (e.g. Gemini).
-    fn cleanup_private_session(session: Entity<ClaudeSession>, cx: &mut App) {
+    fn cleanup_private_session(session: Entity<AgentSession>, cx: &mut App) {
         let (factory, ephemeral, settings, cwd, id) = {
             let s = session.read(cx);
             let factory = Arc::clone(s.factory());

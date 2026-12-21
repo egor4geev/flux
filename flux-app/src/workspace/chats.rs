@@ -6,10 +6,10 @@ use gpui::{
 };
 
 use super::{Tab, TabItem, Workspace};
-use crate::agents::chat::{ClaudeChat, ClaudeChatEvent};
-use crate::agents::console::{ClaudeConsole, SessionRef};
-use crate::agents::session::ClaudeSession;
-use crate::agents::{self, ClaudeStore, ClaudeStoreEvent};
+use crate::agents::chat::{AgentChat, AgentChatEvent};
+use crate::agents::console::{AgentConsole, SessionRef};
+use crate::agents::session::AgentSession;
+use crate::agents::{self, AgentStore, AgentStoreEvent};
 use crate::base::dialog::Dialog;
 use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
@@ -38,7 +38,7 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &agents::OpenSettings, window, cx| {
                 crate::frame::settings_view::open(
                     this,
-                    crate::frame::settings_view::Section::Claude,
+                    crate::frame::settings_view::Section::Agents,
                     window,
                     cx,
                 )
@@ -112,7 +112,7 @@ impl Workspace {
     }
 
     /// Every chat of the window: the editor's tabs of sessions.
-    pub(crate) fn claude_chats(&self, _cx: &App) -> Vec<Entity<ClaudeChat>> {
+    pub(crate) fn claude_chats(&self, _cx: &App) -> Vec<Entity<AgentChat>> {
         self.tabs
             .iter()
             .filter_map(|tab| tab.item.claude().cloned())
@@ -122,9 +122,9 @@ impl Workspace {
     /// The chat of a session: its editor tab, if open.
     pub(super) fn claude_chat(
         &self,
-        session: &Entity<crate::agents::session::ClaudeSession>,
+        session: &Entity<crate::agents::session::AgentSession>,
         cx: &App,
-    ) -> Option<Entity<ClaudeChat>> {
+    ) -> Option<Entity<AgentChat>> {
         self.claude_chats(cx)
             .into_iter()
             .find(|chat| chat.read(cx).session() == session)
@@ -135,7 +135,7 @@ impl Workspace {
         &self,
         window: &Window,
         cx: &App,
-    ) -> Option<Entity<ClaudeChat>> {
+    ) -> Option<Entity<AgentChat>> {
         let in_tabs = self.tabs.iter().filter_map(|tab| tab.item.claude());
         if let Some(chat) = in_tabs
             .clone()
@@ -144,24 +144,24 @@ impl Workspace {
             return Some(chat.clone());
         }
         match self.active_item() {
-            Some(TabItem::Claude(chat)) => Some(chat),
+            Some(TabItem::Agent(chat)) => Some(chat),
             _ => None,
         }
     }
 
     /// The chat is on the screen and the window is active: no notification about it is needed.
     /// Behind Automations it isn't on the screen.
-    fn claude_chat_in_sight(&self, chat: &Entity<ClaudeChat>, window: &Window, cx: &App) -> bool {
+    fn claude_chat_in_sight(&self, chat: &Entity<AgentChat>, window: &Window, cx: &App) -> bool {
         let _ = cx;
         window.is_window_active()
             && !self.flows_open
-            && matches!(self.active_item(), Some(TabItem::Claude(active)) if &active == chat)
+            && matches!(self.active_item(), Some(TabItem::Agent(active)) if &active == chat)
     }
 
     /// Whether the session's chat is on the screen (a session without a tab never is).
     fn claude_session_in_sight(
         &self,
-        session: &Entity<crate::agents::session::ClaudeSession>,
+        session: &Entity<crate::agents::session::AgentSession>,
         window: &Window,
         cx: &App,
     ) -> bool {
@@ -200,7 +200,7 @@ impl Workspace {
             self.claude.update(cx, |store, cx| store.refresh_saved(cx));
         }
         let active_chat_session = match self.active_item() {
-            Some(TabItem::Claude(chat)) => Some(chat.read(cx).session().entity_id()),
+            Some(TabItem::Agent(chat)) => Some(chat.read(cx).session().entity_id()),
             _ => None,
         };
         self.claude_console.update(cx, |console, cx| {
@@ -246,7 +246,7 @@ impl Workspace {
     fn enter_chat_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.remember_claude_return();
         self.activate(index, window, cx);
-        if let Some(TabItem::Claude(chat)) = self.active_item() {
+        if let Some(TabItem::Agent(chat)) = self.active_item() {
             chat.read(cx).focus_composer(window, cx);
         }
     }
@@ -295,10 +295,10 @@ impl Workspace {
     /// tab.
     pub(super) fn open_claude_session(
         &mut self,
-        session: &Entity<crate::agents::session::ClaudeSession>,
+        session: &Entity<crate::agents::session::AgentSession>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Entity<ClaudeChat> {
+    ) -> Entity<AgentChat> {
         if let Some(chat) = self.claude_chat(session, cx)
             && let Some(index) = self
                 .tabs
@@ -312,7 +312,7 @@ impl Workspace {
         self.remember_claude_return();
         let subscriptions = vec![cx.observe(&chat, |_, _, cx| cx.notify())];
         self.insert_tab(
-            TabItem::Claude(chat.clone()),
+            TabItem::Agent(chat.clone()),
             subscriptions,
             None,
             window,
@@ -349,7 +349,7 @@ impl Workspace {
                         self.open_claude_session(&session, window, cx);
                     }
                     // A new one comes into sight in a tab by itself
-                    // ([`ClaudeStoreEvent::SessionAdded`]).
+                    // ([`AgentStoreEvent::SessionAdded`]).
                     None => {
                         let resumed = self.claude.update(cx, |store, cx| store.resume(saved, cx));
                         if resumed.is_none() {
@@ -367,7 +367,7 @@ impl Workspace {
         target: &SessionRef,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Entity<crate::agents::session::ClaudeSession>> {
+    ) -> Option<Entity<crate::agents::session::AgentSession>> {
         match target {
             SessionRef::Live(session) => Some(session.clone()),
             SessionRef::Saved(saved) => {
@@ -382,45 +382,45 @@ impl Workspace {
 
     pub(super) fn on_claude_event(
         &mut self,
-        _: &Entity<ClaudeStore>,
-        event: &ClaudeStoreEvent,
+        _: &Entity<AgentStore>,
+        event: &AgentStoreEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         // `Break`: a card with nothing to ask, a session in sight — nothing to save.
         let flow = match event {
-            ClaudeStoreEvent::SessionAdded(session) => {
+            AgentStoreEvent::SessionAdded(session) => {
                 self.on_session_added(session, window, cx);
                 ControlFlow::Continue(())
             }
-            ClaudeStoreEvent::SessionRemoved(session) => {
+            AgentStoreEvent::SessionRemoved(session) => {
                 self.on_session_removed(session, window, cx);
                 ControlFlow::Continue(())
             }
-            ClaudeStoreEvent::Attention { session, request } => {
+            AgentStoreEvent::Attention { session, request } => {
                 self.on_session_attention(session, request, window, cx)
             }
-            ClaudeStoreEvent::Resolved { session, request } => {
+            AgentStoreEvent::Resolved { session, request } => {
                 self.on_session_resolved(session, request, cx);
                 ControlFlow::Continue(())
             }
-            ClaudeStoreEvent::Finished { session, is_error } => {
+            AgentStoreEvent::Finished { session, is_error } => {
                 self.on_session_finished(session, *is_error, window, cx)
             }
-            ClaudeStoreEvent::Failed {
+            AgentStoreEvent::Failed {
                 session,
                 code,
                 stderr,
             } => self.on_session_failed(session, *code, stderr, window, cx),
-            ClaudeStoreEvent::FilesChanged(paths) => {
+            AgentStoreEvent::FilesChanged(paths) => {
                 self.sync_documents(Some(paths.clone()), cx);
                 ControlFlow::Continue(())
             }
-            ClaudeStoreEvent::Changed => {
+            AgentStoreEvent::Changed => {
                 cx.notify();
                 ControlFlow::Continue(())
             }
-            ClaudeStoreEvent::ToolCall {
+            AgentStoreEvent::ToolCall {
                 session,
                 request,
                 tool,
@@ -429,7 +429,7 @@ impl Workspace {
                 self.on_tool_call(session, request, tool, input, window, cx);
                 ControlFlow::Continue(())
             }
-            ClaudeStoreEvent::EditHook {
+            AgentStoreEvent::EditHook {
                 session,
                 request,
                 path,
@@ -437,7 +437,7 @@ impl Workspace {
                 self.on_edit_hook(session, request, path, cx);
                 ControlFlow::Continue(())
             }
-            ClaudeStoreEvent::SessionRestored {
+            AgentStoreEvent::SessionRestored {
                 session,
                 place: _,
                 active,
@@ -456,7 +456,7 @@ impl Workspace {
     /// the console if a click there started it.
     fn on_session_added(
         &mut self,
-        session: &Entity<ClaudeSession>,
+        session: &Entity<AgentSession>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -472,7 +472,7 @@ impl Workspace {
     /// A session ended: its cards and its chat go.
     fn on_session_removed(
         &mut self,
-        session: &Entity<ClaudeSession>,
+        session: &Entity<AgentSession>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -498,7 +498,7 @@ impl Workspace {
     /// chat is in sight. `Break` — nothing to ask about, or the chat is in sight.
     fn on_session_attention(
         &mut self,
-        session: &Entity<ClaudeSession>,
+        session: &Entity<AgentSession>,
         request: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -556,7 +556,7 @@ impl Workspace {
             .body(body)
             .action(tr("Open chat"), agents::ShowSession(session.entity_id()))
             .action(tr("Configure"), agents::OpenSettings)
-            .group(NotificationGroup::Claude);
+            .group(NotificationGroup::Agents);
         // Claude waits until the user answers: the card waits too.
         notification.sticky = true;
         let id = self
@@ -570,7 +570,7 @@ impl Workspace {
     /// The question was answered: its card expires.
     fn on_session_resolved(
         &mut self,
-        session: &Entity<ClaudeSession>,
+        session: &Entity<AgentSession>,
         request: &str,
         cx: &mut Context<Self>,
     ) {
@@ -587,7 +587,7 @@ impl Workspace {
     /// (then it is seen). `Break` — the chat is in sight.
     fn on_session_finished(
         &mut self,
-        session: &Entity<ClaudeSession>,
+        session: &Entity<AgentSession>,
         is_error: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -633,7 +633,7 @@ impl Workspace {
             Notification::success(trf("{0} finished: {1}", &[&agent_name, &title]))
         }
         .action(tr("Open chat"), agents::ShowSession(session.entity_id()))
-        .group(NotificationGroup::Claude);
+        .group(NotificationGroup::Agents);
         self.notify(notification, cx);
         ControlFlow::Continue(())
     }
@@ -641,7 +641,7 @@ impl Workspace {
     /// The agent's process stopped: a card unless the chat is in sight. `Break` — it is in sight.
     fn on_session_failed(
         &mut self,
-        session: &Entity<ClaudeSession>,
+        session: &Entity<AgentSession>,
         code: Option<i32>,
         stderr: &[String],
         window: &mut Window,
@@ -661,7 +661,7 @@ impl Workspace {
         });
         let mut notification = Notification::error(title.clone())
             .body(body)
-            .group(NotificationGroup::Claude);
+            .group(NotificationGroup::Agents);
         if stderr.len() > 1 {
             notification = notification.action(
                 tr("Details"),
@@ -680,7 +680,7 @@ impl Workspace {
     /// A tool of Flux called by the agent: its answer goes back when ready.
     fn on_tool_call(
         &mut self,
-        session: &Entity<ClaudeSession>,
+        session: &Entity<AgentSession>,
         request: &str,
         tool: &str,
         input: &serde_json::Value,
@@ -702,7 +702,7 @@ impl Workspace {
     /// The agent edited a file: the problems the language server finds go back to it.
     fn on_edit_hook(
         &mut self,
-        session: &Entity<ClaudeSession>,
+        session: &Entity<AgentSession>,
         request: &str,
         path: &Path,
         cx: &mut Context<Self>,
@@ -724,11 +724,11 @@ impl Workspace {
     /// The chat of a session of the window, subscribed to.
     pub(super) fn new_claude_chat(
         &mut self,
-        session: &Entity<crate::agents::session::ClaudeSession>,
+        session: &Entity<crate::agents::session::AgentSession>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Entity<ClaudeChat> {
-        let chat = cx.new(|cx| ClaudeChat::new(session.clone(), window, cx));
+    ) -> Entity<AgentChat> {
+        let chat = cx.new(|cx| AgentChat::new(session.clone(), window, cx));
         let subscription = cx.subscribe_in(&chat, window, Self::on_claude_chat_event);
         self.claude_chat_subscriptions
             .push((chat.clone(), subscription));
@@ -739,14 +739,14 @@ impl Workspace {
     /// coming into sight (it starts its process once it is shown).
     fn restore_claude_chat(
         &mut self,
-        session: &Entity<crate::agents::session::ClaudeSession>,
+        session: &Entity<crate::agents::session::AgentSession>,
         active: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let chat = self.new_claude_chat(session, window, cx);
         let subscriptions = vec![cx.observe(&chat, |_, _, cx| cx.notify())];
-        let item = TabItem::Claude(chat);
+        let item = TabItem::Agent(chat);
         // The only tab is shown at once; otherwise the active tab of a context coming back
         // (part 10.3). A chat whose history loads for seconds (ChatGPT) may come after the user
         // opened Automations: they stay.
@@ -775,7 +775,7 @@ impl Workspace {
         };
         // A session of another project (the root changed while it ran) or a background automation
         // session isn't persisted into the project's interactive tabs.
-        let id_of = |chat: &Entity<ClaudeChat>, cx: &App| {
+        let id_of = |chat: &Entity<AgentChat>, cx: &App| {
             let session = chat.read(cx).session().read(cx);
             (!session.is_flow() && session.model().info.cwd == root)
                 .then(|| session.session_id().map(str::to_string))
@@ -815,34 +815,34 @@ impl Workspace {
 
     fn on_claude_chat_event(
         &mut self,
-        chat: &Entity<ClaudeChat>,
-        event: &ClaudeChatEvent,
+        chat: &Entity<AgentChat>,
+        event: &AgentChatEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match event {
-            ClaudeChatEvent::OpenProposal(request) => {
+            AgentChatEvent::OpenProposal(request) => {
                 let session = chat.read(cx).session().clone();
                 self.open_proposal_diff(session, request.clone(), true, window, cx);
             }
-            ClaudeChatEvent::OpenLocation(location) => {
+            AgentChatEvent::OpenLocation(location) => {
                 self.open_location(location.clone(), true, window, cx)
             }
-            ClaudeChatEvent::PreviewImages { pictures, index } => {
+            AgentChatEvent::PreviewImages { pictures, index } => {
                 super::media::open_image_popup(self, pictures.clone(), *index, window, cx)
             }
-            ClaudeChatEvent::OpenImage(source) => self.open_image(source.clone(), true, window, cx),
-            ClaudeChatEvent::OpenCompare { path, left, right } => {
+            AgentChatEvent::OpenImage(source) => self.open_image(source.clone(), true, window, cx),
+            AgentChatEvent::OpenCompare { path, left, right } => {
                 let repo = self.git.read(cx).repo_index(path).unwrap_or(0);
                 self.open_compare(path.clone(), repo, left.clone(), right.clone(), window, cx)
             }
-            ClaudeChatEvent::Notify(notification) => self.notify(
+            AgentChatEvent::Notify(notification) => self.notify(
                 notification
                     .clone()
-                    .group(crate::base::notification_center::NotificationGroup::Claude),
+                    .group(crate::base::notification_center::NotificationGroup::Agents),
                 cx,
             ),
-            ClaudeChatEvent::SwitchAgent(agent_id) => {
+            AgentChatEvent::SwitchAgent(agent_id) => {
                 let session = chat.read(cx).session().clone();
                 let switched = self.claude.update(cx, |store, cx| {
                     store.switch_draft_agent(&session, agent_id, cx)
@@ -856,8 +856,8 @@ impl Workspace {
 
     /// The sessions of the window and the console.
     pub(super) fn claude_subscriptions(
-        claude: &Entity<ClaudeStore>,
-        claude_console: &Entity<ClaudeConsole>,
+        claude: &Entity<AgentStore>,
+        claude_console: &Entity<AgentConsole>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<Subscription> {

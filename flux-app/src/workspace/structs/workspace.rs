@@ -7,9 +7,9 @@ use gpui::{
     WindowBounds,
 };
 
-use crate::agents::ClaudeStore;
-use crate::agents::chat::ClaudeChat;
-use crate::agents::console::ClaudeConsole;
+use crate::agents::AgentStore;
+use crate::agents::chat::AgentChat;
+use crate::agents::console::AgentConsole;
 use crate::base::components as ui;
 use crate::base::notification_center::NotificationCenter;
 use crate::editor::Editor;
@@ -134,13 +134,13 @@ pub struct Workspace {
     /// Per-window Automations UI observing global `FlowsModel` (created lazily on first open).
     pub(in crate::workspace) flows_view: Option<Entity<crate::flows::view::FlowsView>>,
     /// Claude Code: the window's sessions (stage 9).
-    pub(crate) claude: Entity<ClaudeStore>,
+    pub(crate) claude: Entity<AgentStore>,
     /// The Claude console: the sessions of the project, in the left island.
-    pub(in crate::workspace) claude_console: Entity<ClaudeConsole>,
+    pub(in crate::workspace) claude_console: Entity<AgentConsole>,
     /// The chat whose tab was last active: ⌘Esc from the console goes back to it.
-    pub(in crate::workspace) claude_last_chat: Option<WeakEntity<ClaudeChat>>,
+    pub(in crate::workspace) claude_last_chat: Option<WeakEntity<AgentChat>>,
     /// The chats' events, by chat (a chat goes with its session).
-    pub(in crate::workspace) claude_chat_subscriptions: Vec<(Entity<ClaudeChat>, Subscription)>,
+    pub(in crate::workspace) claude_chat_subscriptions: Vec<(Entity<AgentChat>, Subscription)>,
     /// ⌥⌘K without a chat: the mention waits for the session being started.
     pub(in crate::workspace) claude_pending_mention: Option<String>,
     /// A session resumed by a click in the console: its tab shows, the keyboard stays in the

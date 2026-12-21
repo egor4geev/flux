@@ -17,7 +17,7 @@ mod structs {
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
-    mod claude_chat;
+    mod agent_chat;
     pub(super) mod matching;
     pub(super) mod search_bar;
     mod search_slide;

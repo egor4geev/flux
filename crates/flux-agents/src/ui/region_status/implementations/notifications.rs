@@ -33,7 +33,7 @@ pub fn event_notification(event: &RegionEvent, cx: &App) -> Option<(String, Noti
                 None => trf("{0} is available again", &[&name]),
             };
             let card = Notification::info(title)
-                .group(NotificationGroup::Claude)
+                .group(NotificationGroup::Agents)
                 .transient();
             Some((name, card))
         }
@@ -62,7 +62,7 @@ fn stopped(agent_name: &str, refusal: &Refusal) -> Notification {
         .body(format!("{} {until}", refusal.reason()))
         .action(tr("Check Again"), CheckCountry)
         .action(tr("Settings…"), claude::OpenSettings)
-        .group(NotificationGroup::Claude)
+        .group(NotificationGroup::Agents)
 }
 
 #[cfg(test)]

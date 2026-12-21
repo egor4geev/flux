@@ -22,7 +22,7 @@ impl Section {
         Section::LanguageServers,
         Section::VersionControl,
         Section::Notifications,
-        Section::Claude,
+        Section::Agents,
         Section::Plugins,
     ];
 
@@ -39,7 +39,7 @@ impl Section {
             Section::VersionControl => tr("Version Control"),
             Section::Notifications => tr("Notifications"),
             Section::Plugins | Section::Plugin(_) => tr("Plugins"),
-            Section::Claude => tr("Agents"),
+            Section::Agents => tr("Agents"),
             Section::About => tr("About"),
             Section::Memory => tr("Memory"),
         }
@@ -57,7 +57,7 @@ impl Section {
             Section::VersionControl => IconName::Branch,
             Section::Notifications => IconName::Bell,
             Section::Plugins | Section::Plugin(_) => IconName::Puzzle,
-            Section::Claude => IconName::Agents,
+            Section::Agents => IconName::Agents,
             Section::About => IconName::Info,
             Section::Memory => IconName::Gauge,
         }
@@ -89,7 +89,7 @@ impl Section {
             Section::Notifications => "notifications".into(),
             Section::Plugins => "plugins".into(),
             Section::Plugin(id) => format!("plugin-{id}").into(),
-            Section::Claude => "claude".into(),
+            Section::Agents => "claude".into(),
             Section::About => "about".into(),
             Section::Memory => "memory".into(),
         }

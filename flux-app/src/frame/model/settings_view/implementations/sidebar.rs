@@ -44,7 +44,7 @@ pub(in crate::frame) fn parse_section(section: String) -> Option<Section> {
         "plugins" => Section::Plugins,
         "notifications" => Section::Notifications,
         "version-control" => Section::VersionControl,
-        "claude" | "agents" => Section::Claude,
+        "claude" | "agents" => Section::Agents,
         "about" => Section::About,
         "memory" => Section::Memory,
         other => Section::Plugin(other.strip_prefix("plugin:")?.to_string().into()),
@@ -69,8 +69,8 @@ mod tests {
 
     #[test]
     fn scenarios_accept_agent_aliases_and_plugin_ids() {
-        assert_eq!(parse_section("agents".into()), Some(Section::Claude));
-        assert_eq!(parse_section("claude".into()), Some(Section::Claude));
+        assert_eq!(parse_section("agents".into()), Some(Section::Agents));
+        assert_eq!(parse_section("claude".into()), Some(Section::Agents));
         assert_eq!(
             parse_section("plugin:abc".into()),
             Some(Section::Plugin("abc".into()))

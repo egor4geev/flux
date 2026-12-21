@@ -2,12 +2,12 @@ use flux_agent::{Activity, EntryKind, Notice, SessionStartOptions, Status};
 use gpui::{App, AppContext as _, Entity};
 
 use crate::model::service::{global, open_session_tab_in_window};
-use flux_agents::session::ClaudeSession;
+use flux_agents::session::AgentSession;
 use flux_base::i18n::tr;
 
 /// Opens an agent step's conversation in an editor tab of the active Workspace window (the
 /// step chat's «Open in a tab»). Call it outside the window's own event: it updates the window.
-pub(crate) fn open_session_tab(session: Entity<ClaudeSession>, cx: &mut App) {
+pub(crate) fn open_session_tab(session: Entity<AgentSession>, cx: &mut App) {
     open_session_tab_in_window(session, cx);
 }
 
@@ -17,7 +17,7 @@ pub(crate) fn open_session_tab(session: Entity<ClaudeSession>, cx: &mut App) {
 pub(crate) fn step_session(
     step: &flux_flow::AgentStepSession,
     cx: &mut App,
-) -> Option<Entity<ClaudeSession>> {
+) -> Option<Entity<AgentSession>> {
     if let Some(session) =
         global(cx).and_then(|m| m.read(cx).live_session(&step.agent_id, &step.session_id))
     {
@@ -32,7 +32,7 @@ pub(crate) fn step_session(
         settings: flux_base::agent_registry::agent_settings(&step.agent_id, cx),
         ..SessionStartOptions::default()
     };
-    Some(cx.new(|cx| ClaudeSession::flow_history(factory, options, cx)))
+    Some(cx.new(|cx| AgentSession::flow_history(factory, options, cx)))
 }
 
 pub(in crate::model::service) fn last_turn_assistant_text(model: &flux_agent::Session) -> String {
@@ -116,7 +116,7 @@ pub(in crate::model::service) fn last_exit_error(model: &flux_agent::Session) ->
 /// Counts assistant reasoning/tool rounds in the current turn (used for `max_turns` enforcement
 /// and reporting accurate `turns_used`).
 pub(in crate::model::service) fn compute_session_activity(
-    session: &ClaudeSession,
+    session: &AgentSession,
 ) -> (bool, String, Option<String>) {
     let session_id = session.cli_id().map(str::to_string);
     let (working, label) = match &session.model().status {

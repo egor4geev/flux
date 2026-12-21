@@ -7,7 +7,7 @@
 use flux_agent::PendingKind;
 use gpui::{App, AppContext, Context, Entity, Window};
 
-use crate::session::{ClaudeSession, SessionEvent};
+use crate::session::{AgentSession, SessionEvent};
 use flux_editor::api::AgentProposal;
 use flux_editor::diff_view::DiffView;
 use flux_git_ui::GitStore;
@@ -17,7 +17,7 @@ pub fn init(_cx: &mut App) {}
 /// Builds a [`DiffView`] entity for `session`'s pending edit proposal `request`, or `None` if it
 /// is no longer pending or applicable.
 pub fn build(
-    session: Entity<ClaudeSession>,
+    session: Entity<AgentSession>,
     request: String,
     git: Entity<GitStore>,
     window: &mut Window,
@@ -46,7 +46,7 @@ pub fn build(
 
 /// A reply keeps this session alive until the tab closes. Ignore withdrawals of other requests.
 fn proposal_owner(
-    session: Entity<ClaudeSession>,
+    session: Entity<AgentSession>,
     request: String,
     cx: &mut Context<DiffView>,
 ) -> AgentProposal {

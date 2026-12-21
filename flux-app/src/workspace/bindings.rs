@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 
 use gpui::{App, Context, Entity, SharedString, WeakEntity};
 
-use crate::agents::ClaudeStore;
+use crate::agents::AgentStore;
 use crate::agents::api::HubHost;
-use crate::agents::session::ClaudeSession;
+use crate::agents::session::AgentSession;
 use crate::base::notifications::Notification;
 use crate::flows::api::FlowWorkspaceHost;
 use crate::plugins::PluginStore;
@@ -75,7 +75,7 @@ fn open_project_roots(cx: &App) -> Vec<PathBuf> {
         .collect()
 }
 
-fn open_project_store(root: PathBuf, cx: &mut App) -> Option<Entity<ClaudeStore>> {
+fn open_project_store(root: PathBuf, cx: &mut App) -> Option<Entity<AgentStore>> {
     let window =
         project_window(&root, cx).or_else(|| open_project_window_in_background(root, cx))?;
     window
@@ -148,7 +148,7 @@ fn flow_plugin_stores(cx: &App) -> Vec<Entity<PluginStore>> {
         .collect()
 }
 
-fn flow_open_session_tab(session: Entity<ClaudeSession>, cx: &mut App) {
+fn flow_open_session_tab(session: Entity<AgentSession>, cx: &mut App) {
     let Some(window) = cx
         .active_window()
         .into_iter()

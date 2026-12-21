@@ -45,7 +45,7 @@ use crate::editor::locations::{self, NavTarget};
 use crate::editor::lsp::{FileServers, LspStore};
 use crate::editor::navigation::canonical;
 
-/// Runs a tool Claude called ([`crate::agents::ClaudeStoreEvent::ToolCall`]).
+/// Runs a tool Claude called ([`crate::agents::AgentStoreEvent::ToolCall`]).
 pub(super) fn call(
     workspace: &mut Workspace,
     tool: &str,

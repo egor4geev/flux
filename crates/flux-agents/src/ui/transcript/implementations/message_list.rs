@@ -7,7 +7,7 @@ use flux_agent::Status;
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, Div, Entity, WeakEntity, Window, div, list, px};
 
-use crate::chat::ClaudeChat;
+use crate::chat::AgentChat;
 use crate::model::transcript::{
     Item, agent_running, find_tool, leads_turn, scope_entries, top_gap,
 };
@@ -49,7 +49,7 @@ pub fn column(child: impl IntoElement) -> Div {
 
 /// The conversation filling the chat (the "↓" button over it while scrolled up), and the line of
 /// what Claude does now under it; tips in an empty session.
-pub fn render(chat: &ClaudeChat, window: &mut Window, cx: &mut Context<ClaudeChat>) -> AnyElement {
+pub fn render(chat: &AgentChat, window: &mut Window, cx: &mut Context<AgentChat>) -> AnyElement {
     let ui = Theme::ui(cx);
     let weak = cx.weak_entity();
     let state = chat.shown_transcript();
@@ -172,7 +172,7 @@ pub fn render(chat: &ClaudeChat, window: &mut Window, cx: &mut Context<ClaudeCha
 
 /// One item of the main conversation, in the column, with the space above it.
 fn render_item(
-    chat: &WeakEntity<ClaudeChat>,
+    chat: &WeakEntity<AgentChat>,
     index: usize,
     window: &mut Window,
     cx: &mut App,
@@ -204,8 +204,8 @@ fn render_item(
 
 /// [`render_item`]'s element, and how soon what moves in it wants the next frame.
 fn item_element(
-    entity: &Entity<ClaudeChat>,
-    chat: &WeakEntity<ClaudeChat>,
+    entity: &Entity<AgentChat>,
+    chat: &WeakEntity<AgentChat>,
     index: usize,
     cx: &App,
 ) -> (AnyElement, Redraw, Rc<Cell<bool>>) {

@@ -22,8 +22,8 @@ pub enum Section {
     Plugins,
     /// A plugin's settings, by its id: listed under Plugins while the plugin is on.
     Plugin(SharedString),
-    /// Claude Code: the chat and the CLI.
-    Claude,
+    /// Coding agents: the chat and the CLIs.
+    Agents,
     About,
     /// The memory report (release 0.9.0), after About.
     Memory,

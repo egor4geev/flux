@@ -4,24 +4,22 @@ use flux_agent::AgentIcon;
 use flux_plugin::claude_remote::{AgentInfo, RemoteCall, RemoteReply};
 use gpui::{App, AppContext, Context, Entity};
 
-use crate::model::hub::{ClaudeHub, GlobalHub};
-use crate::{ClaudeStore, CliState};
+use crate::model::hub::{AgentHub, GlobalHub};
+use crate::{AgentStore, CliState};
 
 /// Starts the hub: it follows the windows' Claude stores, the country check, the power and the
 /// screen lock.
 pub fn init(cx: &mut App) {
-    let hub = cx.new(ClaudeHub::new);
+    let hub = cx.new(AgentHub::new);
     cx.set_global(GlobalHub(hub.clone()));
-    cx.observe_new(
-        move |_: &mut ClaudeStore, _, cx: &mut Context<ClaudeStore>| {
-            let store = cx.entity();
-            hub.update(cx, |hub, cx| hub.follow(store, cx));
-        },
-    )
+    cx.observe_new(move |_: &mut AgentStore, _, cx: &mut Context<AgentStore>| {
+        let store = cx.entity();
+        hub.update(cx, |hub, cx| hub.follow(store, cx));
+    })
     .detach();
 }
 
-pub(in crate::model::hub) fn global(cx: &App) -> Option<Entity<ClaudeHub>> {
+pub(in crate::model::hub) fn global(cx: &App) -> Option<Entity<AgentHub>> {
     cx.try_global::<GlobalHub>().map(|global| global.0.clone())
 }
 
@@ -41,7 +39,7 @@ pub fn handle(plugin: &str, call: RemoteCall, reply: Sender<RemoteReply>, cx: &m
 
 /// Current snapshot of every registered coding agent for `agents` API 0.7.
 pub(crate) fn agents_list(cx: &App) -> Vec<AgentInfo> {
-    let stores: Vec<Entity<ClaudeStore>> = global(cx)
+    let stores: Vec<Entity<AgentStore>> = global(cx)
         .map(|hub| hub.read(cx).live_stores())
         .unwrap_or_default();
     agents_list_from_stores(&stores, cx)
@@ -59,7 +57,7 @@ pub(in crate::model::hub) fn tell_default_agent(cx: &App) {
 }
 
 pub(in crate::model::hub) fn agents_list_from_stores(
-    stores: &[Entity<ClaudeStore>],
+    stores: &[Entity<AgentStore>],
     cx: &App,
 ) -> Vec<AgentInfo> {
     let default_id = flux_base::agent_registry::default_enabled_factory(cx)

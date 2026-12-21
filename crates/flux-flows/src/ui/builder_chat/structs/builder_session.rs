@@ -6,13 +6,13 @@ use gpui::{Entity, Subscription, Task};
 
 use crate::ui::builder_chat::BuilderLink;
 use crate::view::ai_builder::AgentModelChoices;
-use flux_agents::chat::ClaudeChat;
-use flux_agents::session::ClaudeSession;
+use flux_agents::chat::AgentChat;
+use flux_agents::session::AgentSession;
 
 /// One builder chat.
 pub(in crate::ui) struct BuilderChat {
-    pub chat: Entity<ClaudeChat>,
-    pub session: Entity<ClaudeSession>,
+    pub chat: Entity<AgentChat>,
+    pub session: Entity<AgentSession>,
     pub agent_name: String,
     pub link: Rc<RefCell<BuilderLink>>,
     pub(in crate::ui::builder_chat) agent_models: Vec<AgentModelChoices>,

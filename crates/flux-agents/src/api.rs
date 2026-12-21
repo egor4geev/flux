@@ -4,10 +4,10 @@
 
 /// The enums, one per file.
 mod enums {
+    pub(super) mod agent_chat_event;
+    pub(super) mod agent_console_event;
+    pub(super) mod agent_store_event;
     pub(super) mod call_end;
-    pub(super) mod claude_chat_event;
-    pub(super) mod claude_console_event;
-    pub(super) mod claude_store_event;
     pub(super) mod limit_level;
     pub(super) mod session_event;
     pub(super) mod session_ref;
@@ -30,10 +30,10 @@ mod traits {
     pub(super) mod session_tool_host;
 }
 
+pub use enums::agent_chat_event::AgentChatEvent;
+pub use enums::agent_console_event::AgentConsoleEvent;
+pub use enums::agent_store_event::AgentStoreEvent;
 pub use enums::call_end::CallEnd;
-pub use enums::claude_chat_event::ClaudeChatEvent;
-pub use enums::claude_console_event::ClaudeConsoleEvent;
-pub use enums::claude_store_event::ClaudeStoreEvent;
 pub use enums::limit_level::LimitLevel;
 pub use enums::session_event::SessionEvent;
 pub use enums::session_ref::SessionRef;

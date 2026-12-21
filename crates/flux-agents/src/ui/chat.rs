@@ -10,22 +10,22 @@
 
 /// Structs, one per file.
 mod structs {
-    pub(super) mod claude_chat;
-    pub(super) mod dragged_claude_chat;
+    pub(super) mod agent_chat;
+    pub(super) mod dragged_agent_chat;
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
-    mod claude_chat;
-    mod dragged_claude_chat;
+    mod agent_chat;
+    mod dragged_agent_chat;
     pub(super) mod empty_chat;
     pub(super) mod refresh;
 }
 
-pub use crate::api::ClaudeChatEvent;
+pub use crate::api::AgentChatEvent;
 pub(crate) use implementations::empty_chat::draft_screen;
 use implementations::empty_chat::render_no_agents;
 use implementations::refresh::TICK;
 use implementations::refresh::next_tick;
 use implementations::refresh::without_entries;
-pub use structs::claude_chat::ClaudeChat;
-pub use structs::dragged_claude_chat::DraggedClaudeChat;
+pub use structs::agent_chat::AgentChat;
+pub use structs::dragged_agent_chat::DraggedAgentChat;

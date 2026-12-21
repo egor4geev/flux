@@ -10,7 +10,7 @@ use gpui::{Entity, Subscription, Task, WeakEntity};
 
 use crate::host::FlowHostMirrors;
 use crate::model::service::{ActiveAgentRun, FlowMutation, LiveFlowTrace, PrivateApproval};
-use flux_agents::session::ClaudeSession;
+use flux_agents::session::AgentSession;
 use flux_plugins::PluginStore;
 
 /// Global GPUI entity representing the live state of `flux-flow`.
@@ -35,11 +35,11 @@ pub struct FlowsModel {
     pub(in crate::model::service) plugin_stores: Vec<WeakEntity<PluginStore>>,
     pub(in crate::model::service) plugin_entries: Vec<Arc<PluginEntry>>,
     pub(in crate::model::service) plugin_entries_gen: u64,
-    /// Live flow-owned `ClaudeSession`s keyed by `(agent_id, session_id)` for reuse & reaping.
-    pub(in crate::model::service) live_sessions: HashMap<(String, String), Entity<ClaudeSession>>,
+    /// Live flow-owned `AgentSession`s keyed by `(agent_id, session_id)` for reuse & reaping.
+    pub(in crate::model::service) live_sessions: HashMap<(String, String), Entity<AgentSession>>,
     /// Shut-down (zero OS child process) transcripts kept bounded for "Chat ↗" inspection.
     pub(in crate::model::service) completed_sessions:
-        VecDeque<((String, String), Entity<ClaudeSession>)>,
+        VecDeque<((String, String), Entity<AgentSession>)>,
     /// Currently executing agent turns keyed by `RunId`.
     pub(in crate::model::service) active_agent_runs: HashMap<RunId, ActiveAgentRun>,
     /// Private runs' pending approvals by id (API 0.9): the plugin each goes to, and whether it

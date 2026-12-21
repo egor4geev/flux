@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use gpui::{App, Context, PathPromptOptions, Window, WindowBounds, px, size};
 
-use crate::welcome::ui::claude::front_workspace;
+use crate::welcome::ui::agents::front_workspace;
 use crate::welcome::ui::guide::WelcomeGuide;
 use crate::workspace;
 

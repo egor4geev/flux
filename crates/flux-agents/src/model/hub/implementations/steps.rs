@@ -3,7 +3,7 @@ use std::path::Path;
 use flux_agent::{EntryId, EntryKind, Session, ToolEntry};
 use flux_plugin::claude_remote::{RemoteSteps, TranscriptItem};
 
-use crate::session::ClaudeSession;
+use crate::session::AgentSession;
 use crate::transcript::Item;
 
 /// A group of steps as the chat groups them — the one the conversation ends with, or the one that
@@ -11,7 +11,7 @@ use crate::transcript::Item;
 /// thinking alone is the session's activity).
 pub(in crate::model::hub) fn group_steps(
     model: &Session,
-    session: &ClaudeSession,
+    session: &AgentSession,
     at: Option<EntryId>,
 ) -> Option<(EntryId, RemoteSteps)> {
     let entries = &model.entries;

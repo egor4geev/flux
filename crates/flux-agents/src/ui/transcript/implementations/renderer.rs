@@ -9,7 +9,7 @@ use gpui::{
 };
 use serde_json::Value;
 
-use crate::chat::ClaudeChatEvent;
+use crate::chat::AgentChatEvent;
 use crate::model::transcript::{
     AttachmentBlock, BackgroundRun, CallPath, FoldKey, LineKind, Mention, PatchLine, Segment,
     agent_answer, agent_card_answer, agent_progress, agent_running, agent_totals, background_run,
@@ -572,7 +572,7 @@ impl Renderer<'_> {
             .child(label)
             .on_click(move |_, _, cx| {
                 let location = location.clone();
-                chat.update(cx, |_, cx| cx.emit(ClaudeChatEvent::OpenLocation(location)))
+                chat.update(cx, |_, cx| cx.emit(AgentChatEvent::OpenLocation(location)))
                     .ok();
             })
             .into_any_element()
@@ -697,7 +697,7 @@ impl Renderer<'_> {
                 ranges.into_iter().chain(link_ranges).collect(),
                 move |index, window, cx| {
                     if let Some(location) = targets.get(index).cloned() {
-                        chat.update(cx, |_, cx| cx.emit(ClaudeChatEvent::OpenLocation(location)))
+                        chat.update(cx, |_, cx| cx.emit(AgentChatEvent::OpenLocation(location)))
                             .ok();
                     } else {
                         match clicked.get(index - mentions) {
@@ -1306,7 +1306,7 @@ impl Renderer<'_> {
                             cx.stop_propagation();
                             let location = location.clone();
                             chat.update(cx, |_, cx| {
-                                cx.emit(ClaudeChatEvent::OpenLocation(location))
+                                cx.emit(AgentChatEvent::OpenLocation(location))
                             })
                             .ok();
                         })
@@ -1710,7 +1710,7 @@ impl Renderer<'_> {
                             cx.stop_propagation();
                             let location = location.clone();
                             chat.update(cx, |_, cx| {
-                                cx.emit(ClaudeChatEvent::OpenLocation(location))
+                                cx.emit(AgentChatEvent::OpenLocation(location))
                             })
                             .ok();
                         })
@@ -3179,7 +3179,7 @@ impl Renderer<'_> {
             )
             .on_click(move |_, _, cx| {
                 let location = location.clone();
-                chat.update(cx, |_, cx| cx.emit(ClaudeChatEvent::OpenLocation(location)))
+                chat.update(cx, |_, cx| cx.emit(AgentChatEvent::OpenLocation(location)))
                     .ok();
             })
             .into_any_element()

@@ -11,8 +11,8 @@ pub enum Tool {
     Terminal,
     /// The Git window (the log): the island under the editor, in place of the terminals.
     Git,
-    /// The Claude console: the left island, in place of the tree (part «Пульт Claude»).
-    Claude,
+    /// The agents console: the left island, in place of the tree.
+    Agents,
     /// Full-content Automations workspace (ADR-045, ⇧⌘2).
     Flows,
     /// The Notifications window: the island on the right. At the bottom of the strip, apart from

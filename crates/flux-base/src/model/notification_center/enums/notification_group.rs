@@ -12,8 +12,8 @@ pub enum NotificationGroup {
     Editor,
     /// The plugins themselves: one stopped, a plugin under development rebuilt or reloaded.
     Plugins,
-    /// Claude Code: it waits for the user, finished, failed (stage 9).
-    Claude,
+    /// Coding agents: waiting for the user, finished, failed (stage 9).
+    Agents,
     /// Visual workflow automations (`flux-flow`, ADR-045).
     Flows,
     /// Updates of Flux (part 10.8): a new version, its download, a restart to finish.

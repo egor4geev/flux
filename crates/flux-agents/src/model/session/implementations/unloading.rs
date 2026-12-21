@@ -3,7 +3,7 @@ use std::time::Duration;
 use crate::model::session::UnloadFacts;
 
 /// A chat out of sight this long, its agent idle and waiting for nothing, lets its conversation
-/// go from memory ([`ClaudeSession::unload`](crate::session::ClaudeSession::unload)).
+/// go from memory ([`AgentSession::unload`](crate::session::AgentSession::unload)).
 pub(crate) const UNLOAD_AFTER: Duration = Duration::from_secs(30 * 60);
 
 /// A conversation goes from memory only when reading it back loses nothing a restart wouldn't:
