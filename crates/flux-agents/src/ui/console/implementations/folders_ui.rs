@@ -28,6 +28,7 @@ impl AgentConsole {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.scroll.set_offset(gpui::Point::default());
         self.start_folder_edit(FolderEditKind::New, "", window, cx);
     }
 

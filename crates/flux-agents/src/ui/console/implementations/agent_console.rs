@@ -19,7 +19,7 @@ use crate::model::console::{
 use crate::status::{self, GlanceState, Tone};
 use crate::ui::console::{
     AgentConsole, AnswerOption, ArchiveSelected, CONTEXT, CloseSelected, DraggedConsoleSession,
-    FOLDER_INDENT, FilterAgent, FocusFilter, FolderEditKind, Leave, NextQuestion, OpenSelected,
+    FOLDER_INDENT, FilterAgent, FolderEditKind, Leave, NextQuestion, OpenSelected,
     OpenSelectedInTerminal, PluginAction, RenameSelected, SelectNext, SelectPrevious, ShowMenu,
     Shown, StopSelected, Waiting, hollow_dot, install_option, row_element_id, spinner_dot,
 };
@@ -46,9 +46,9 @@ pub(in crate::ui::console) const ROW_PADDING: f32 = 12.;
 const SESSION_GAP: f32 = 6.;
 
 /// The status column of a session: its dot, centred on the title's line.
-const STATUS_WIDTH: f32 = 16.;
+pub(in crate::ui::console) const STATUS_WIDTH: f32 = 16.;
 
-const STATUS_GAP: f32 = 12.;
+pub(in crate::ui::console) const STATUS_GAP: f32 = 12.;
 
 /// A history row: one line, the title and when.
 const HISTORY_ROW_HEIGHT: f32 = 28.;
@@ -105,6 +105,7 @@ impl AgentConsole {
             folder_history_open: HashSet::new(),
             collapsed_parents: HashSet::new(),
             folder_edit: None,
+            scroll_to_all: false,
             picks: HashMap::new(),
             menu: None,
             scroll: ScrollHandle::new(),
@@ -384,17 +385,6 @@ impl AgentConsole {
                 self.open_row_menu(position, window, cx);
             }
         }
-    }
-
-    fn focus_filter(&mut self, _: &FocusFilter, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.all_open {
-            self.all_open = true;
-            self.disclosure.toggled(Section::All, true);
-        }
-        let focus = self.filter.focus_handle(cx);
-        window.focus(&focus);
-        self.filter.update(cx, |filter, cx| filter.select_all(cx));
-        cx.notify();
     }
 
     fn leave(&mut self, _: &Leave, window: &mut Window, cx: &mut Context<Self>) {
@@ -1021,7 +1011,7 @@ impl AgentConsole {
 
     /// A history group's caption: a chevron, the name, the count; a click opens or closes it (the
     /// chevron turns, the rows unfold).
-    fn render_group_caption(
+    pub(in crate::ui::console) fn render_group_caption(
         &self,
         section: Section,
         label: SharedString,
@@ -1075,7 +1065,10 @@ impl AgentConsole {
     }
 
     /// "Show archived" under the filter of "All".
-    fn render_show_archived(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(in crate::ui::console) fn render_show_archived(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let ui = Theme::ui(cx);
         let state = ui::CheckState::from_bool(self.show_archived);
         div()
@@ -1188,7 +1181,7 @@ impl AgentConsole {
         row
     }
 
-    fn render_projected_row(
+    pub(in crate::ui::console) fn render_projected_row(
         &mut self,
         index: usize,
         row: &ProjectedRow,
@@ -1257,24 +1250,15 @@ impl AgentConsole {
     fn render_list(
         &mut self,
         projection: &TreeProjection,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let ui = Theme::ui(cx);
         let focused = self.focus_handle.contains_focused(window, cx);
         let rows = &projection.rows;
         let now = history::now_seconds();
-        let mut list = div()
-            .id("claude-console-list")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
-            .pb_3()
-            .flex()
-            .flex_col();
-        list = list.children(self.render_new_folder_row(cx));
-        // Level-1 user folders with their active sessions, subagents, and inline History (N).
+        let mut top = div().flex().flex_col();
+        top = top.children(self.render_new_folder_row(cx));
         let mut folder_block = div().flex().flex_col().gap(px(2.));
         let mut has_folder_rows = false;
         for (index, row) in rows.iter().enumerate() {
@@ -1286,16 +1270,15 @@ impl AgentConsole {
                 folder_block.child(self.render_projected_row(index, row, focused, now, window, cx));
         }
         if has_folder_rows {
-            list = list.child(folder_block);
+            top = top.child(folder_block);
         }
-        // Root "Now": unfoldered active sessions (omit empty box when folders have active chats).
         let root_now_rows: Vec<(usize, &ProjectedRow)> = rows
             .iter()
             .enumerate()
             .filter(|(_, row)| row.key.section == Section::Now && !is_folder_tree_row(row))
             .collect();
         if projection.total_active_count == 0 {
-            list = list.child(self.render_now_header(0, ui, cx)).child(
+            top = top.child(self.render_now_header(0, ui, cx)).child(
                 div()
                     .mx(px(ROW_INSET))
                     .px(px(ROW_PADDING))
@@ -1314,17 +1297,16 @@ impl AgentConsole {
                     ),
             );
         } else if projection.root_now_count > 0 {
-            list = list.child(self.render_now_header(projection.root_now_count, ui, cx));
+            top = top.child(self.render_now_header(projection.root_now_count, ui, cx));
             let mut sessions = div().flex().flex_col().gap(px(SESSION_GAP));
             for (index, row) in root_now_rows {
                 sessions =
                     sessions.child(self.render_projected_row(index, row, focused, now, window, cx));
             }
-            list = list.child(sessions);
+            top = top.child(sessions);
         } else if projection.has_any_folders && cx.has_active_drag() {
-            list = list.child(self.render_root_drop_zone(cx));
+            top = top.child(self.render_root_drop_zone(cx));
         }
-        // Root history groups ("Recent", "This Week") — unfoldered closed sessions only.
         for (section, label, count) in [
             (Section::Recent, tr("Recent"), projection.root_recent_count),
             (Section::Week, tr("This Week"), projection.root_week_count),
@@ -1332,7 +1314,7 @@ impl AgentConsole {
             if count == 0 {
                 continue;
             }
-            list = list.child(self.render_group_caption(
+            top = top.child(self.render_group_caption(
                 section,
                 label.into(),
                 Some(count),
@@ -1344,55 +1326,22 @@ impl AgentConsole {
                 .enumerate()
                 .filter(|(_, row)| row.key.section == section)
             {
-                list = list.child(self.render_projected_row(index, row, focused, now, window, cx));
+                top = top.child(self.render_projected_row(index, row, focused, now, window, cx));
             }
         }
-        list = list.child(self.render_group_caption(
-            Section::All,
-            tr("All").into(),
-            projection.all_count,
-            window,
-            cx,
-        ));
-        if self.all_open {
-            let all: Vec<(usize, &ProjectedRow)> = rows
-                .iter()
-                .enumerate()
-                .filter(|(_, row)| row.key.section == Section::All)
-                .collect();
-            let unfold = all
-                .first()
-                .map_or(1., |(index, _)| self.disclosure.unfold(*index, window));
-            list = list
-                .child(unfold_style(
-                    div()
-                        .mx(px(ROW_INSET + 4.))
-                        .mt_1()
-                        .mb_1p5()
-                        .child(self.filter.clone()),
-                    unfold,
-                ))
-                .child(unfold_style(
-                    div().child(self.render_show_archived(cx)),
-                    unfold,
-                ));
-            if all.is_empty() {
-                list = list.child(
-                    div()
-                        .px(px(ROW_INSET + ROW_PADDING + STATUS_WIDTH + STATUS_GAP))
-                        .py_1()
-                        .text_size(px(theme::TEXT_SM))
-                        .text_color(ui.dim)
-                        .child(match projection.all_count {
-                            None => tr("Reading the sessions…"),
-                            Some(_) => tr("Nothing found"),
-                        }),
-                );
-            }
-            for (index, row) in all {
-                list = list.child(self.render_projected_row(index, row, focused, now, window, cx));
-            }
-        }
+        let all_section = self.render_all_section(projection, focused, now, window, cx);
+        self.schedule_scroll_to_all(1, window, cx);
+        let mut list = div()
+            .id("claude-console-list")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .pb_3()
+            .flex()
+            .flex_col()
+            .child(top)
+            .child(all_section);
         if projection.has_any_folders {
             list = list.child(self.render_root_tail_drop_zone(cx));
         }

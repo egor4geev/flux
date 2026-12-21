@@ -32,6 +32,8 @@ pub struct AgentConsole {
     pub(in crate::ui::console) collapsed_parents: HashSet<String>,
     /// Active inline folder creation or rename input.
     pub(in crate::ui::console) folder_edit: Option<FolderEdit>,
+    /// Scrolls the "All" filter section to the top of the list on the next frame (⌘F).
+    pub(in crate::ui::console) scroll_to_all: bool,
     /// The answers picked so far for a question card, by its request id: several questions go
     /// step by step, several answers toggle.
     pub(in crate::ui::console) picks: HashMap<String, Picks>,

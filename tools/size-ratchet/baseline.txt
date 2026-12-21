@@ -46,8 +46,7 @@ fn	209	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Co
 fn	106	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_list
 fn	135	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_send
 fn	156	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::send
-file	1718	crates/flux-agents/src/ui/console/implementations/agent_console.rs
-fn	144	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_list
+file	1667	crates/flux-agents/src/ui/console/implementations/agent_console.rs
 fn	183	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_onboarding
 fn	267	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_session
 fn	245	crates/flux-agents/src/ui/region_status/implementations/region_popover.rs	<RegionPopover as Render>::render
