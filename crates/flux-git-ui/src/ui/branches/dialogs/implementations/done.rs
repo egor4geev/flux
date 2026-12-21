@@ -1,0 +1,38 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use futures::channel::oneshot;
+
+use crate::ui::branches::dialogs::Done;
+
+/// The waiting side of a flow: told once, then gone.
+pub(in crate::ui::branches::dialogs) type Waiter =
+    Rc<RefCell<Option<oneshot::Sender<Result<(), String>>>>>;
+
+/// What a plugin hears when the user said no (Don't Checkout).
+pub const DECLINED: &str = "The user declined";
+
+impl Done {
+    /// A plugin waits; `quiet` — the flow asks nothing.
+    pub fn new(sender: oneshot::Sender<Result<(), String>>, quiet: bool) -> Self {
+        Done {
+            waiter: Some(Rc::new(RefCell::new(Some(sender)))),
+            quiet,
+        }
+    }
+
+    /// Nobody waits: the window's own flows.
+    pub(in crate::ui::branches::dialogs) fn none() -> Self {
+        Done::default()
+    }
+
+    pub fn finish(&self, result: Result<(), String>) {
+        let sender = self
+            .waiter
+            .as_ref()
+            .and_then(|cell| cell.borrow_mut().take());
+        if let Some(sender) = sender {
+            sender.send(result).ok();
+        }
+    }
+}

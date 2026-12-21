@@ -21,6 +21,7 @@ flux-flow = { path = "crates/flux-flow" }
 flux-fs = { path = "crates/flux-fs" }
 flux-git = { path = "crates/flux-git" }
 flux-git-store = { path = "crates/flux-git-store" }
+flux-git-ui = { path = "crates/flux-git-ui" }
 flux-lsp = { path = "crates/flux-lsp" }
 flux-media = { path = "crates/flux-media" }
 flux-media-ui = { path = "crates/flux-media-ui" }

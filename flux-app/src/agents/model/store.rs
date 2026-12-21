@@ -22,6 +22,7 @@ mod structs {
     pub(super) mod agent_runtime_state;
     pub(super) mod cached_agent;
     pub(super) mod claude_store;
+    pub(super) mod commit_agents;
     pub(super) mod latest_limits;
     pub(super) mod probe_cache;
     pub(super) mod ready_agents;
@@ -35,7 +36,7 @@ mod implementations {
     mod claude_store;
     mod cli_state;
     pub(super) mod commands;
-    mod commit_agent_source;
+    mod commit_agents;
     pub(super) mod connections;
     pub(super) mod effort;
     mod latest_limits;
@@ -90,6 +91,7 @@ use implementations::usage_limits::seed_cached_limits;
 pub use structs::agent_runtime_state::AgentRuntimeState;
 pub(in crate::agents) use structs::cached_agent::CachedAgent;
 pub use structs::claude_store::ClaudeStore;
+pub use structs::commit_agents::CommitAgents;
 pub(crate) use structs::latest_limits::LatestLimits;
 pub(in crate::agents) use structs::probe_cache::ProbeCache;
 pub(crate) use structs::ready_agents::ReadyAgents;
