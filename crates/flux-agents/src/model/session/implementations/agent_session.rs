@@ -16,6 +16,7 @@ use futures::StreamExt;
 use gpui::{AppContext, AsyncApp, Context, EventEmitter, SharedString, Task, WeakEntity};
 
 use crate::api::{AgentPluginHost, CallEnd, SessionDraft, SessionEvent, SessionToolHost};
+use crate::model::mailbox::TurnInitiator;
 use crate::model::session::{
     AgentSession, EditPoint, FlowSessionPolicy, HiddenContext, History, HistoryState,
     NoopSessionTools, ReadyTitleAction, RegionWait, RenameAction, Restart, SessionOrigin, ShellRun,
@@ -272,6 +273,9 @@ impl AgentSession {
             factory,
             origin: SessionOrigin::User,
             turn_read_foreign_text: false,
+            turn_initiator: TurnInitiator::User,
+            turn_interrupted: false,
+            pending_parent_reply: false,
             model,
             options,
             connection: None,
@@ -770,7 +774,12 @@ impl AgentSession {
         self.emit(changes, cx);
     }
 
-    fn end_plugin_calls(&mut self, plugin: Option<&str>, end: CallEnd, cx: &mut Context<Self>) {
+    pub(in crate::model::session) fn end_plugin_calls(
+        &mut self,
+        plugin: Option<&str>,
+        end: CallEnd,
+        cx: &mut Context<Self>,
+    ) {
         let ended = self.plugin_tools.end_calls(plugin, end, cx);
         let mut changes = Vec::new();
         for (request, card) in ended {
@@ -861,7 +870,8 @@ impl AgentSession {
             self.emit(changes, cx);
             return;
         }
-        self.send_inner(input, cx);
+        self.note_user_send(cx);
+        self.send_inner_as(input, None, cx);
     }
 
     /// Sends a prompt driven by `flux-flow` into a flow-owned session.
@@ -869,16 +879,12 @@ impl AgentSession {
         if !self.is_flow() {
             return;
         }
-        self.send_inner(input, cx);
-    }
-
-    fn send_inner(&mut self, input: UserInput, cx: &mut Context<Self>) {
         self.send_inner_as(input, None, cx);
     }
 
     /// Sends `input`; the agent reads `agent_text` instead of its text when given, and a builder's
     /// hidden context in front of it.
-    fn send_inner_as(
+    pub(in crate::model::session) fn send_inner_as(
         &mut self,
         input: UserInput,
         agent_text: Option<String>,
@@ -1296,14 +1302,6 @@ impl AgentSession {
                 }
             }
         }));
-    }
-
-    /// Stops the running turn (Esc).
-    pub fn interrupt(&mut self, cx: &mut Context<Self>) {
-        if let Some(conn) = &self.connection {
-            let _ = conn.interrupt();
-        }
-        self.end_plugin_calls(None, CallEnd::Interrupted, cx);
     }
 
     /// Takes back a message queued while a turn runs.
@@ -1777,7 +1775,7 @@ impl AgentSession {
                     self.start(cx);
                 }
                 for input in inputs {
-                    self.send_inner(input, cx);
+                    self.send_inner_as(input, None, cx);
                 }
                 self.deliver_when_idle(cx);
             }

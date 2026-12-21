@@ -5,18 +5,19 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use flux_agent::{
-    AgentFactory, AgentId, AgentSettings, EntryKind, ModeRole, Notice, SavedSession,
-    SessionCatalog, SessionStartOptions, Status, find_mode_by_role,
+    AgentFactory, AgentId, AgentSettings, ModeRole, SavedSession, SessionCatalog,
+    SessionStartOptions, Status, find_mode_by_role,
 };
 use gpui::{App, AppContext, Context, Entity, EntityId, EventEmitter, Task};
 
 use crate::api::{AgentPluginHost, AgentStoreEvent};
 use crate::console::SessionRef;
 use crate::history::{self, OpenSessions, SessionPlace};
+use crate::model::mailbox::MailboxBook;
 use crate::model::store::{
     Activity, AgentRuntimeState, AgentStore, CliState, ConsoleItem, FolderState, LatestLimits,
-    last_turn_failed, latest_limits_for, note_ready, open_agent, seed_cached_limits,
-    session_effort, take_agent_sessions, with_pending,
+    last_exit_stderr, last_turn_failed, latest_limits_for, note_ready, open_agent,
+    seed_cached_limits, session_effort, take_agent_sessions, with_pending,
 };
 use crate::services::store::{
     list_for_restore, list_history, load_probe_cache, probe_agent, save_probe_state, session_cwd,
@@ -78,6 +79,7 @@ impl AgentStore {
             _saved: None,
             saved_console: None,
             folders: FolderState::default(),
+            mailboxes: MailboxBook::default(),
             plugins: None,
         };
         store.load_console();
@@ -171,6 +173,7 @@ impl AgentStore {
             self.pending_open = None;
             self._restores.clear();
             self.saved_open = None;
+            self.mailboxes.clear_all();
             self.load_console();
             self.saved = None;
             self.refresh_saved(cx);
@@ -854,7 +857,11 @@ impl AgentStore {
 
     /// How a session of this window starts for `factory`: in the project root (the home folder
     /// without a project), with the defaults of the settings (no effort there — [`DEFAULT_EFFORT`](crate::DEFAULT_EFFORT)).
-    fn start_options_for(&self, factory: &Arc<dyn AgentFactory>, cx: &App) -> SessionStartOptions {
+    pub(in crate::model::store) fn start_options_for(
+        &self,
+        factory: &Arc<dyn AgentFactory>,
+        cx: &App,
+    ) -> SessionStartOptions {
         let agent_settings =
             flux_base::agent_registry::agent_settings(factory.descriptor().id.as_str(), cx);
         let cwd = session_cwd(self.root.clone());
@@ -881,7 +888,11 @@ impl AgentStore {
     }
 
     /// One of the window's sessions from now on.
-    fn track(&mut self, session: Entity<AgentSession>, cx: &mut Context<Self>) {
+    pub(in crate::model::store) fn track(
+        &mut self,
+        session: Entity<AgentSession>,
+        cx: &mut Context<Self>,
+    ) {
         let subscription = cx.subscribe(&session, Self::on_session_event);
         self.subscriptions.push((session.clone(), subscription));
         self.sessions.push(session);
@@ -959,25 +970,7 @@ impl AgentStore {
                 self.resumed_session(saved, cx)?
             }
             None => {
-                let factory = if let Some(id) = agent_id {
-                    let f = flux_base::agent_registry::factory(id, cx)?;
-                    // A turned-off agent starts nothing, even when its CLI is ready.
-                    if !self.is_agent_ready(id)
-                        || !flux_base::agent_registry::agent_settings(id, cx).enabled
-                    {
-                        return None;
-                    }
-                    f
-                } else {
-                    let default = flux_base::agent_registry::default_enabled_factory(cx)?;
-                    if self.is_agent_ready(default.descriptor().id.as_str()) {
-                        default
-                    } else {
-                        flux_base::agent_registry::enabled_factories(cx)
-                            .into_iter()
-                            .find(|f| self.is_agent_ready(f.descriptor().id.as_str()))?
-                    }
-                };
+                let factory = self.resolve_ready_factory(agent_id, cx)?;
                 let mut options = self.start_options_for(&factory, cx);
                 let state = self
                     .agent_states
@@ -1210,6 +1203,9 @@ impl AgentStore {
         let id = session.entity_id();
         self.keep_order(cx);
         let bindings_changed = self.sync_session_bindings(&session, cx);
+        let was_busy =
+            matches!(event, SessionEvent::Idle | SessionEvent::Exited) && self.busy.remove(&id);
+        self.on_mailbox_session_event(&session, event, was_busy, cx);
         match event {
             SessionEvent::PendingAdded(request) => {
                 crate::system_notify::session_waits(&session, cx);
@@ -1232,7 +1228,7 @@ impl AgentStore {
                 cx.emit(AgentStoreEvent::Changed);
             }
             SessionEvent::Idle => {
-                if self.busy.remove(&id) {
+                if was_busy {
                     let is_error = last_turn_failed(&session, cx);
                     self.finished.insert(id, Instant::now());
                     self.worked.insert(id, SystemTime::now());
@@ -1250,22 +1246,10 @@ impl AgentStore {
             // Every window shows them: each store follows `LatestLimits`.
             SessionEvent::Limits => self.on_session_limits(&session, cx),
             SessionEvent::Exited => {
-                self.busy.remove(&id);
-                let model = session.read(cx).model();
-                if let Status::Exited { code } = model.status
+                if let Status::Exited { code } = session.read(cx).model().status
                     && code != Some(0)
                 {
-                    let stderr = model
-                        .entries
-                        .iter()
-                        .rev()
-                        .find_map(|entry| match &entry.kind {
-                            EntryKind::Notice(Notice::Exited { stderr, .. }) => {
-                                Some(stderr.clone())
-                            }
-                            _ => None,
-                        })
-                        .unwrap_or_default();
+                    let stderr = last_exit_stderr(&session, cx);
                     crate::system_notify::session_finished(&session, true, cx);
                     cx.emit(AgentStoreEvent::Failed {
                         session,
@@ -1309,9 +1293,12 @@ impl AgentStore {
                 request: request.clone(),
                 path: path.clone(),
             }),
-            // The chat puts unsent messages back into its field.
-            SessionEvent::Changed | SessionEvent::TurnFinished { .. } | SessionEvent::Unsent(_) => {
-            }
+            // The chat puts unsent messages back into its field; mailbox events handled above.
+            SessionEvent::Changed
+            | SessionEvent::TurnFinished { .. }
+            | SessionEvent::Unsent(_)
+            | SessionEvent::UserSent
+            | SessionEvent::Interrupted { .. } => {}
         }
         self.update_ticker(cx);
         self.maybe_persist_console(event, bindings_changed, cx);

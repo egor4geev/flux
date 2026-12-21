@@ -19,6 +19,7 @@ mod model {
     pub mod fix_request;
     pub mod history;
     pub mod hub;
+    pub mod mailbox;
     pub mod session;
     pub mod status;
     pub mod store;
@@ -92,6 +93,15 @@ pub mod hub {
     pub use super::model::hub::{handle, init, refresh_limits_if_stale, register_host};
     pub use super::services::hub::{post, run_action};
     pub use super::ui::hub::handle_agents;
+}
+
+/// Inter-agent mailbox queues, loop protection, and reactive wakeup routing (`agents::mailbox`).
+pub mod mailbox {
+    pub use super::model::mailbox::{
+        EnqueueOutcome, Envelope, EnvelopeKind, MailboxAction, MailboxBook, MailboxState,
+        PauseReason, TargetAvailability, TurnInitiator, extract_turn_reply, format_envelope_prompt,
+        should_reply_to_parent,
+    };
 }
 
 /// A session at its old path `agents::session`: its model and unload timeout.

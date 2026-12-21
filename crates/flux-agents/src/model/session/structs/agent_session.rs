@@ -6,6 +6,7 @@ use flux_agent::{AgentConnection, AgentFactory, EntryId, Session, SessionStartOp
 use gpui::{App, Subscription, Task};
 
 use crate::api::{SessionDraft, SessionToolHost};
+use crate::model::mailbox::TurnInitiator;
 use crate::model::session::{History, RegionWait, Restart, SessionOrigin, ShellRun, TitleState};
 
 pub struct AgentSession {
@@ -13,6 +14,12 @@ pub struct AgentSession {
     pub(in crate::model::session) origin: SessionOrigin,
     /// Set whenever the current automated flow turn invokes a foreign-text tool or web fetch.
     pub(in crate::model::session) turn_read_foreign_text: bool,
+    /// Who initiated the current or most recent turn (controls subagent reply routing).
+    pub(in crate::model::session) turn_initiator: TurnInitiator,
+    /// Whether the current turn was interrupted before finishing.
+    pub(in crate::model::session) turn_interrupted: bool,
+    /// Set when a parent-initiated mailbox envelope is sent; consumed once when the turn ends.
+    pub(in crate::model::session) pending_parent_reply: bool,
     pub(in crate::model::session) model: Session,
     pub(in crate::model::session) options: SessionStartOptions,
     pub(in crate::model::session) connection: Option<Box<dyn AgentConnection>>,
