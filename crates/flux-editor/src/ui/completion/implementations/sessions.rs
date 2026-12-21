@@ -14,9 +14,9 @@ use gpui::{Context, ScrollStrategy, UniformListScrollHandle, Window};
 
 use crate::Editor;
 use crate::model::completion::{
-    Item, ItemEdit, ItemList, Mode, Origin, Source, Target, accept, additional_transaction,
-    detect_indent_unit, documentation_blocks, invoked, query_at, query_groups, rank,
-    request_context, source_matches, word_start,
+    Item, ItemEdit, ItemList, Mode, Origin, Source, Target, accept_with_session,
+    additional_transaction, detect_indent_unit, documentation_blocks, invoked, query_at,
+    query_groups, rank, request_context, source_matches, word_start,
 };
 use crate::ui::completion::{CompletionMenu, Ghost, PendingEdits, Request, Session};
 use flux_base::markdown;
@@ -518,7 +518,7 @@ pub(in crate::ui::completion) fn confirm(
         indent_unit: &indent_unit,
         line_ending: editor.document.line_ending(),
     };
-    let tx = accept(&edit, parsed, &additional, mode, &target);
+    let (tx, snippet_session) = accept_with_session(&edit, parsed, &additional, mode, &target);
     let command = item
         .lsp
         .command
@@ -547,6 +547,7 @@ pub(in crate::ui::completion) fn confirm(
     }
     cx.notify();
     editor.apply(tx, EditKind::Other, cx);
+    editor.snippet = snippet_session;
     if command.as_deref() == Some("editor.action.triggerSuggest") {
         start(editor, invoked(), window, cx);
     }

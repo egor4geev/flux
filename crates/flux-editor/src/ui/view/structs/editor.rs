@@ -52,6 +52,8 @@ pub struct Editor {
     pub(crate) lsp_observation: Option<Subscription>,
     pub(crate) diagnostics: crate::diagnostics::Diagnostics,
     pub(crate) completion: Option<crate::completion::CompletionMenu>,
+    /// Active snippet tabstop navigation (`$1` → `$2` → `$0`) after accepting a multi-stop snippet.
+    pub(crate) snippet: Option<crate::model::completion::SnippetSession>,
     pub(crate) hover: crate::hover::HoverState,
     /// Read-only: the HEAD side of a diff — selectable and copyable, not editable.
     pub(crate) read_only: bool,

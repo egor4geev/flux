@@ -14,6 +14,7 @@ mod structs {
     pub(super) mod item_list;
     pub(super) mod item_match;
     pub(super) mod origin;
+    pub(super) mod snippet_session;
     pub(super) mod source;
     pub(super) mod target;
 }
@@ -26,12 +27,15 @@ mod implementations {
     pub(super) mod item_edit;
     pub(super) mod origin;
     pub(super) mod sessions;
+    pub(super) mod snippet_session;
     pub(super) mod source;
     pub(super) mod words;
 }
 
 pub use enums::mode::Mode;
-pub use implementations::accepting::{accept, additional_transaction, detect_indent_unit};
+pub use implementations::accepting::{
+    accept_with_session, additional_transaction, detect_indent_unit,
+};
 pub use implementations::documentation::documentation_blocks;
 #[cfg(test)]
 use implementations::filtering::starts_with_ignoring_case;
@@ -46,5 +50,6 @@ pub use structs::item_edit::ItemEdit;
 pub use structs::item_list::ItemList;
 pub use structs::item_match::Match;
 pub use structs::origin::Origin;
+pub use structs::snippet_session::SnippetSession;
 pub use structs::source::Source;
 pub use structs::target::Target;

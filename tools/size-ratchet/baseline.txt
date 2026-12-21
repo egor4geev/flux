@@ -103,7 +103,6 @@ fn	146	crates/flux-codex/tests/factory.rs	file_change_approvals_reconstruct_all_
 fn	103	crates/flux-codex/tests/factory.rs	hidden_session_keeps_state_in_a_private_dir_removed_on_close
 fn	138	crates/flux-codex/tests/factory.rs	live_session_streams_vision_renames_and_replays_paginated_history
 fn	108	crates/flux-codex/tests/factory.rs	probe_catalog_limits_commands_and_one_shot_ask
-fn	111	crates/flux-editor/src/model/completion/implementations/accepting.rs	accept
 file	1622	crates/flux-editor/src/model/lsp/store/implementations/lsp_store.rs
 fn	112	crates/flux-editor/src/model/lsp/store/implementations/lsp_store.rs	LspStore::server_event
 fn	148	crates/flux-editor/src/model/lsp/store/implementations/status_bar_item.rs	status_line
@@ -124,8 +123,8 @@ file	1263	crates/flux-editor/src/ui/merge/implementations/merge_view.rs
 fn	173	crates/flux-editor/src/ui/scrollbar/implementations/problems_widget.rs	widget
 fn	214	crates/flux-editor/src/ui/scrollbar/implementations/scrollbar_element.rs	<ScrollbarElement as Element>::prepaint
 fn	169	crates/flux-editor/src/ui/settings_page/implementations/editor_settings_page.rs	<EditorSettingsPage as Render>::render
-file	1322	crates/flux-editor/src/ui/view/implementations/editor.rs
-fn	186	crates/flux-editor/src/ui/view/implementations/editor.rs	<Editor as Render>::render
+file	1320	crates/flux-editor/src/ui/view/implementations/editor.rs
+fn	184	crates/flux-editor/src/ui/view/implementations/editor.rs	<Editor as Render>::render
 file	4435	crates/flux-flow/src/model/engine/implementations/flow_engine.rs
 fn	259	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::check_still_paused
 fn	137	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::dry_run_with_options

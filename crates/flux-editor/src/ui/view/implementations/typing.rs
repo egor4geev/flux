@@ -3,10 +3,70 @@
 
 use std::ops::Range as Utf16Range;
 
-use flux_core::{EditKind, Selection, Transaction, edit};
+use flux_base::theme;
+use flux_core::{EditKind, Selection, TextChange, Transaction, edit};
 use gpui::{Context, Window};
 
 use crate::Editor;
+
+/// Handles Tab in the editor: advances to the next snippet tab stop when a snippet session is
+/// active around the cursor, otherwise inserts indentation up to the next tab stop.
+pub(in crate::ui::view) fn tab(editor: &mut Editor, cx: &mut Context<Editor>) {
+    if let Some(mut session) = editor.snippet.take()
+        && session.contains_selection(editor.document.selection())
+        && let Some((next_selection, more)) = session.advance(editor.document.text().len_chars())
+    {
+        if more {
+            editor.snippet = Some(session);
+        }
+        editor.set_selection(next_selection, cx);
+        return;
+    }
+    editor.edit(EditKind::Insert, cx, |t, s| {
+        edit::insert_tab(t, s, theme::TAB_WIDTH)
+    });
+}
+
+/// Maps active snippet tab stops through text changes.
+pub(in crate::ui::view) fn snippet_text_changed(editor: &mut Editor, changes: &[TextChange]) {
+    let Some(session) = &mut editor.snippet else {
+        return;
+    };
+    for change in changes {
+        session.apply_changes(&change.changes);
+    }
+}
+
+/// Handles Escape in the editor: leaves an active snippet session, or collapses multiple cursors
+/// / non-empty selection to a single caret. Returns `false` if nothing was handled (propagate).
+pub(in crate::ui::view) fn cancel(editor: &mut Editor, cx: &mut Context<Editor>) -> bool {
+    if editor.snippet.take().is_some() {
+        return true;
+    }
+    let selection = editor.document.selection();
+    if selection.len() == 1 && selection.primary().is_empty() {
+        return false;
+    }
+    let primary = selection.primary();
+    let next = if selection.len() > 1 {
+        Selection::from_range(primary)
+    } else {
+        Selection::point(primary.head)
+    };
+    editor.set_selection(next, cx);
+    true
+}
+
+/// Drops an active snippet session when the caret leaves the current tab stop.
+pub(in crate::ui::view) fn sync_snippet_selection(editor: &mut Editor) {
+    if editor
+        .snippet
+        .as_ref()
+        .is_some_and(|session| !session.contains_selection(editor.document.selection()))
+    {
+        editor.snippet = None;
+    }
+}
 
 /// Applies character input from `EntityInputHandler::replace_text_in_range`, then runs tag
 /// auto-closing (when plain typing) or code completion.

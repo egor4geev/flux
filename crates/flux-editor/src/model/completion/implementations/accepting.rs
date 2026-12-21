@@ -6,20 +6,32 @@ use flux_core::text::indentation;
 use flux_core::{Assoc, ChangeSet, Range as Cursor, Rope, Selection, Transaction};
 use flux_lsp::snippet::Snippet;
 
-use crate::model::completion::{ItemEdit, Mode, Origin, Target, word_end};
+use crate::model::completion::{ItemEdit, Mode, Origin, SnippetSession, Target, word_end};
 
-/// The transaction that accepts an item. The edit replaces its range around the primary cursor
-/// (mapped to the current text; it always covers what was typed since the request); the other
-/// empty cursors get the same completion if the same text surrounds them. Additional edits that
-/// overlap a completion are dropped. The cursor goes to the first tab stop of the snippet, or after
-/// the inserted text.
-pub fn accept(
+#[cfg(test)]
+fn accept(
     edit: &ItemEdit,
     snippet: Option<Snippet>,
     additional: &[(Range<usize>, String)],
     mode: Mode,
     target: &Target,
 ) -> Transaction {
+    accept_with_session(edit, snippet, additional, mode, target).0
+}
+
+/// The transaction that accepts an item, plus a [`SnippetSession`] when the accepted snippet has
+/// more than one tab stop (`$1` → `$2` → `$0`). The edit replaces its range around the primary
+/// cursor (mapped to the current text; it always covers what was typed since the request); the
+/// other empty cursors get the same completion if the same text surrounds them. Additional edits
+/// that overlap a completion are dropped. The cursor goes to the first tab stop of the snippet, or
+/// after the inserted text.
+pub fn accept_with_session(
+    edit: &ItemEdit,
+    snippet: Option<Snippet>,
+    additional: &[(Range<usize>, String)],
+    mode: Mode,
+    target: &Target,
+) -> (Transaction, Option<SnippetSession>) {
     let text = target.text;
     let primary_index = target.selection.primary_index();
     let cursor = target.selection.primary().head;
@@ -52,46 +64,7 @@ pub fn accept(
         String::new()
     };
     let (body, tabstops) = expand(&body, &tabstops, &indent, indent_unit, target.line_ending);
-
-    // (range, new text, the selection range it belongs to)
-    let mut edits: Vec<(Range<usize>, String, Option<usize>)> = Vec::new();
-    let (before, after) = (cursor - start, end - cursor);
-    let prefix = text.slice(start..cursor);
-    let suffix = text.slice(cursor..end);
-    for (i, range) in target.selection.ranges().iter().enumerate() {
-        if i == primary_index {
-            edits.push((start..end, body.clone(), Some(i)));
-            continue;
-        }
-        let at = range.head;
-        let same_word = range.is_empty()
-            && at >= before
-            && at + after <= text.len_chars()
-            && text.slice(at - before..at) == prefix
-            && text.slice(at..at + after) == suffix;
-        if same_word {
-            edits.push((at - before..at + after, body.clone(), Some(i)));
-        }
-    }
-    for (range, new_text) in additional {
-        let from = target.origin.map(range.start, Assoc::After);
-        let to = target.origin.map(range.end, Assoc::Before).max(from);
-        let (new_text, _) = expand(new_text, &[], "", "\t", target.line_ending);
-        edits.push((from..to, new_text, None));
-    }
-    edits.sort_by_key(|(range, _, owner)| (range.start, range.end, owner.is_none()));
-    let mut kept: Vec<(Range<usize>, String, Option<usize>)> = Vec::new();
-    for edit in edits {
-        match kept.last_mut() {
-            Some(last) if edit.0.start < last.0.end => {
-                // A completion wins over an additional edit; otherwise the earlier one stays.
-                if last.2.is_none() && edit.2.is_some() {
-                    *last = edit;
-                }
-            }
-            _ => kept.push(edit),
-        }
-    }
+    let kept = collect_edits(target, start, end, &body, additional);
 
     // Edits that change nothing are left out (accepting a word typed in full).
     let mut placed = vec![None; target.selection.len()];
@@ -113,7 +86,7 @@ pub fn accept(
         .selection
         .ranges()
         .iter()
-        .zip(placed)
+        .zip(&placed)
         .map(|(range, placed)| match placed {
             Some(at) => match tabstops.first() {
                 Some(stop) => Cursor::new(at + stop.start, at + stop.end),
@@ -122,7 +95,62 @@ pub fn accept(
             None => range.map(&changes),
         })
         .collect();
-    Transaction::new(changes).with_selection(Selection::new(ranges, primary_index))
+    let session = SnippetSession::new(&placed, primary_index, &tabstops);
+    let tx = Transaction::new(changes).with_selection(Selection::new(ranges, primary_index));
+    (tx, session)
+}
+
+/// Collects and deduplicates completion edits across matching cursors plus non-overlapping
+/// additional edits.
+fn collect_edits(
+    target: &Target,
+    start: usize,
+    end: usize,
+    body: &str,
+    additional: &[(Range<usize>, String)],
+) -> Vec<(Range<usize>, String, Option<usize>)> {
+    let text = target.text;
+    let primary_index = target.selection.primary_index();
+    let cursor = target.selection.primary().head;
+    let mut edits: Vec<(Range<usize>, String, Option<usize>)> = Vec::new();
+    let (before, after) = (cursor - start, end - cursor);
+    let prefix = text.slice(start..cursor);
+    let suffix = text.slice(cursor..end);
+    for (i, range) in target.selection.ranges().iter().enumerate() {
+        if i == primary_index {
+            edits.push((start..end, body.to_string(), Some(i)));
+            continue;
+        }
+        let at = range.head;
+        let same_word = range.is_empty()
+            && at >= before
+            && at + after <= text.len_chars()
+            && text.slice(at - before..at) == prefix
+            && text.slice(at..at + after) == suffix;
+        if same_word {
+            edits.push((at - before..at + after, body.to_string(), Some(i)));
+        }
+    }
+    for (range, new_text) in additional {
+        let from = target.origin.map(range.start, Assoc::After);
+        let to = target.origin.map(range.end, Assoc::Before).max(from);
+        let (new_text, _) = expand(new_text, &[], "", "\t", target.line_ending);
+        edits.push((from..to, new_text, None));
+    }
+    edits.sort_by_key(|(range, _, owner)| (range.start, range.end, owner.is_none()));
+    let mut kept: Vec<(Range<usize>, String, Option<usize>)> = Vec::new();
+    for edit in edits {
+        match kept.last_mut() {
+            Some(last) if edit.0.start < last.0.end => {
+                // A completion wins over an additional edit; otherwise the earlier one stays.
+                if last.2.is_none() && edit.2.is_some() {
+                    *last = edit;
+                }
+            }
+            _ => kept.push(edit),
+        }
+    }
+    kept
 }
 
 /// Additional edits that arrived after the item was accepted, mapped to the current text; `None`

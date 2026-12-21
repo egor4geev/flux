@@ -111,6 +111,7 @@ impl Editor {
             lsp_observation: None,
             diagnostics: Default::default(),
             completion: None,
+            snippet: None,
             hover: Default::default(),
             read_only: false,
             message: None,
@@ -155,8 +156,13 @@ impl Editor {
         self.glide_next = true;
     }
 
-    fn set_selection(&mut self, selection: Selection, cx: &mut Context<Self>) {
+    pub(in crate::ui::view) fn set_selection(
+        &mut self,
+        selection: Selection,
+        cx: &mut Context<Self>,
+    ) {
         self.document.set_selection(selection);
+        crate::ui::view::implementations::typing::sync_snippet_selection(self);
         self.marked_range = None;
         self.status = None;
         self.autoscroll = Some(Autoscroll::Fit);
@@ -201,6 +207,7 @@ impl Editor {
             return;
         }
         if let Some(changes) = step(&mut self.document) {
+            self.snippet = None;
             self.text_changed(&changes, cx);
             cx.emit(EditorEvent::SelectionsChanged);
             self.marked_range = None;
@@ -226,6 +233,7 @@ impl Editor {
         crate::lsp::text_changed(self, changes);
         crate::lsp::schedule_pull(self, cx);
         crate::completion::text_changed(self, changes);
+        crate::ui::view::implementations::typing::snippet_text_changed(self, changes);
         crate::hover::text_changed(self);
         crate::git_gutter::text_changed(self, changes, cx);
         crate::blame::text_changed(self, changes, cx);
@@ -315,7 +323,7 @@ impl Editor {
         cx.notify();
     }
 
-    fn edit(
+    pub(in crate::ui::view) fn edit(
         &mut self,
         kind: EditKind,
         cx: &mut Context<Self>,
@@ -437,17 +445,9 @@ impl Editor {
     /// Esc: with several cursors, keep the primary one; with a selection, clear it. With nothing to
     /// clear, Esc goes up: Workspace will close the project search panel.
     fn cancel(&mut self, _: &Cancel, _: &mut Window, cx: &mut Context<Self>) {
-        let selection = self.document.selection();
-        if selection.len() == 1 && selection.primary().is_empty() {
-            return cx.propagate();
+        if !crate::ui::view::implementations::typing::cancel(self, cx) {
+            cx.propagate();
         }
-        let primary = self.document.selection().primary();
-        let selection = if self.document.selection().len() > 1 {
-            Selection::from_range(primary)
-        } else {
-            Selection::point(primary.head)
-        };
-        self.set_selection(selection, cx);
     }
 
     // --- Search and navigation: called by the find bar, project search, and go to line ---
@@ -1254,9 +1254,7 @@ impl Render for Editor {
                 })
             }))
             .on_action(cx.listener(|this, _: &Tab, _, cx| {
-                this.edit(EditKind::Insert, cx, |t, s| {
-                    edit::insert_tab(t, s, theme::TAB_WIDTH)
-                })
+                crate::ui::view::implementations::typing::tab(this, cx)
             }))
             .on_action(cx.listener(|this, _: &Undo, _, cx| this.history_step(cx, Document::undo)))
             .on_action(cx.listener(|this, _: &Redo, _, cx| this.history_step(cx, Document::redo)))
