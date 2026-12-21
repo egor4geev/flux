@@ -1,7 +1,8 @@
-use crate::model::completion::Source;
+use crate::model::completion::{Source, is_trigger_character};
 
 impl Source {
+    /// Whether `c` is a non-word trigger character declared by this server.
     pub fn triggers(&self, c: char) -> bool {
-        self.triggers.iter().any(|trigger| trigger.chars().eq([c]))
+        is_trigger_character(&self.triggers, c)
     }
 }

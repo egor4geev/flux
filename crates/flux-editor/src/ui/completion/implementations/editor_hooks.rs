@@ -44,9 +44,10 @@ pub fn text_changed(editor: &mut Editor, changes: &[TextChange]) {
     }
 }
 
-/// From `replace_text_in_range`, after the typed text is in: a trigger character starts a new
-/// session, the first character of a word starts one if there is none. Filtering by the rest of
-/// the word happens on refresh.
+/// From `replace_text_in_range`, after the typed text is in: a non-word trigger character starts a
+/// new session, the first character of a word starts one if there is none. Filtering by the rest of
+/// the word happens on refresh (word characters listed in a helper server's `triggerCharacters` do
+/// not restart the session).
 pub fn typed(editor: &mut Editor, text: &str, window: &mut Window, cx: &mut Context<Editor>) {
     let Some(last) = text.chars().last() else {
         return;

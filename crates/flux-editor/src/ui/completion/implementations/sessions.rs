@@ -15,7 +15,8 @@ use gpui::{Context, ScrollStrategy, UniformListScrollHandle, Window};
 use crate::Editor;
 use crate::model::completion::{
     Item, ItemEdit, ItemList, Mode, Origin, Source, Target, accept, additional_transaction,
-    documentation_blocks, invoked, query_at, query_groups, rank, word_start,
+    documentation_blocks, invoked, query_at, query_groups, rank, request_context, source_matches,
+    word_start,
 };
 use crate::ui::completion::{CompletionMenu, Ghost, PendingEdits, Request, Session};
 use flux_base::markdown;
@@ -127,17 +128,13 @@ pub(in crate::ui::completion) fn request(
     let Some(session) = session_mut(editor) else {
         return;
     };
-    let trigger = context
-        .trigger_character
-        .as_deref()
-        .and_then(|trigger| trigger.chars().next())
-        .filter(|_| context.trigger_kind == CompletionTriggerKind::TRIGGER_CHARACTER);
+    let context = request_context(&context);
     let position = flux_lsp::position::to_lsp(&text, cursor);
     let responses: Vec<_> = session
         .sources
         .iter()
         .enumerate()
-        .filter(|(_, source)| trigger.is_none_or(|c| source.triggers(c)))
+        .filter(|(_, source)| source_matches(&source.triggers, &context))
         .map(|(index, source)| {
             let params = CompletionParams {
                 text_document_position: TextDocumentPositionParams {

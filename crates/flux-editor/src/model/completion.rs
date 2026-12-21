@@ -36,7 +36,9 @@ pub use implementations::documentation::documentation_blocks;
 #[cfg(test)]
 use implementations::filtering::starts_with_ignoring_case;
 pub use implementations::filtering::{query_groups, rank};
-pub use implementations::sessions::{at_cursors, invoked};
+pub use implementations::sessions::{
+    at_cursors, invoked, is_trigger_character, request_context, source_matches,
+};
 use implementations::words::{MAX_QUERY_CHARS, word_end};
 pub use implementations::words::{is_word_char, query_at, word_start};
 pub use structs::item::Item;
