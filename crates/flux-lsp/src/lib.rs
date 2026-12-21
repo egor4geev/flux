@@ -7,29 +7,36 @@
 //!
 //! [`Rope`]: flux_core::Rope
 
-pub mod config;
-pub mod edit;
-pub mod install;
-pub mod merge;
-pub mod output;
-pub mod position;
-pub mod pull;
-pub mod snippet;
-pub mod sync;
-
-mod client;
-mod transport;
-mod watch;
-
-pub use client::{ApplyEdit, Health, LanguageServer, RequestError, ServerEvent, ServerStatus};
-pub use config::{Activation, Install, ServerConfig, server_for_path, servers_for_path};
-pub use lsp_types;
-pub use output::{LogSource, ServerLog};
-pub use position::Lines;
-
-/// The servers Flux had built in before stage 8.3, as fixtures of the tests.
-#[cfg(test)]
-pub(crate) mod fixtures {
-    use crate::config::{Install, ServerConfig};
-    include!("../tests/fixtures/servers.rs");
+/// Contracts shared with the editor and language plugins.
+mod api;
+/// Positions, edits, snippets, merging and server output.
+mod model {
+    pub mod edit;
+    pub mod merge;
+    pub mod output;
+    pub mod position;
+    pub mod snippet;
 }
+/// Server configuration, installation, processes and communication.
+mod services {
+    pub(super) mod client;
+    pub mod config;
+    #[cfg(test)]
+    pub(crate) mod fixtures;
+    pub mod install;
+    pub mod pull;
+    pub mod sync;
+    mod transport;
+    mod watch;
+}
+
+pub use api::{Health, Install, ServerEvent};
+pub use lsp_types;
+pub use model::output::{LogSource, ServerLog};
+pub use model::position::Lines;
+pub use model::{edit, merge, output, position, snippet};
+pub use services::client::{ApplyEdit, LanguageServer, RequestError, ServerStatus};
+pub use services::config::{Activation, ServerConfig, server_for_path, servers_for_path};
+#[cfg(test)]
+pub(crate) use services::fixtures;
+pub use services::{config, install, pull, sync};

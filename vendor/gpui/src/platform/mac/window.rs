@@ -1503,6 +1503,11 @@ impl PlatformWindow for MacWindow {
         self.0.lock().renderer.render_to_image(scene)
     }
 
+    #[cfg(not(feature = "macos-blade"))]
+    fn graphics_memory(&self) -> Option<crate::GraphicsMemory> {
+        Some(self.0.lock().renderer.graphics_memory())
+    }
+
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
         self.0.lock().renderer.sprite_atlas().clone()
     }
@@ -1963,6 +1968,10 @@ extern "C" fn window_did_change_occlusion_state(this: &Object, _: Sel, _: id) {
             lock.start_display_link();
         } else {
             lock.stop_display_link();
+            // Flux patch (memory): a hidden window draws nothing; the drawables for its next
+            // frames go (`MetalRenderer::release_spare_drawables`).
+            #[cfg(not(feature = "macos-blade"))]
+            lock.renderer.release_spare_drawables();
         }
     }
 }
@@ -2214,7 +2223,12 @@ unsafe extern "C" fn step(view: *mut c_void) {
     if let Some(mut callback) = lock.request_frame_callback.take() {
         drop(lock);
         callback(Default::default());
-        window_state.lock().request_frame_callback = Some(callback);
+        let mut lock = window_state.lock();
+        lock.request_frame_callback = Some(callback);
+        // Flux patch (memory): a window drawing no frames, or only now and then, lets the
+        // drawables it doesn't need go (`MetalRenderer::release_idle_drawables`).
+        #[cfg(not(feature = "macos-blade"))]
+        lock.renderer.release_idle_drawables();
     }
 }
 

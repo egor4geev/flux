@@ -1,0 +1,391 @@
+# The size ratchet's baseline (tools/size-ratchet, 0.9.0 step 0). Generated: don't edit by hand.
+# Files over 1000 lines and functions over 100 lines may stay or shrink, never grow.
+#   check:  cargo run --locked --manifest-path tools/size-ratchet/Cargo.toml
+#   update: cargo run --locked --manifest-path tools/size-ratchet/Cargo.toml -- update
+# file<TAB>LINES<TAB>PATH | fn<TAB>LINES<TAB>PATH<TAB>NAME
+fn	179	crates/flux-acp/src/model/factory/implementations/acp_factory.rs	<AcpFactory as AgentFactory>::start_session
+fn	117	crates/flux-acp/src/model/factory/implementations/session_handshake.rs	run_handshake
+fn	155	crates/flux-acp/src/model/protocol/implementations/response_parsers.rs	parse_session_config
+file	1060	crates/flux-acp/src/model/translate/implementations/acp_translator.rs
+fn	113	crates/flux-acp/src/model/translate/implementations/acp_translator.rs	AcpTranslator::translate_update
+fn	145	crates/flux-acp/src/model/translate/implementations/tool_classification.rs	classify_tool_call
+fn	113	crates/flux-acp/src/services/process/implementations/acp_process.rs	AcpProcess::spawn
+fn	105	crates/flux-acp/tests/factory.rs	mcp_bridge_roundtrip_auto_approves_read_only_and_prompts_write
+fn	112	crates/flux-acp/tests/factory.rs	signed_out_probe_and_history_list_load_delete
+file	1654	crates/flux-agent/src/model/session/implementations/conversation.rs
+fn	595	crates/flux-agent/src/model/session/implementations/conversation.rs	Session::apply_event
+fn	107	crates/flux-agent/src/services/mcp_bridge/implementations/bridge_connections.rs	start_unix
+fn	107	crates/flux-agent/src/services/mcp_bridge/implementations/mcp_bridge_server.rs	tests::bridge_handles_discover_initialize_list_and_tool_call
+file	1180	crates/flux-agents/src/model/hub/implementations/agent_hub.rs
+fn	119	crates/flux-agents/src/model/hub/implementations/agent_hub.rs	AgentHub::flush
+fn	115	crates/flux-agents/src/model/hub/implementations/new_session.rs	start_new
+fn	120	crates/flux-agents/src/model/hub/implementations/updates.rs	tests::collect_generated_images_only_forwards_completed_non_private_generations
+file	1937	crates/flux-agents/src/model/session/implementations/agent_session.rs
+fn	191	crates/flux-agents/src/model/session/implementations/agent_session.rs	AgentSession::handle
+fn	102	crates/flux-agents/src/model/session/implementations/permissions.rs	check_worktree_shell_command
+fn	277	crates/flux-agents/src/model/session/implementations/permissions.rs	tests::flow_permission_decision_enforces_read_only_and_taint_isolation
+file	1486	crates/flux-agents/src/model/store/implementations/agent_store.rs
+fn	130	crates/flux-agents/src/model/store/implementations/agent_store.rs	AgentStore::on_session_event
+fn	200	crates/flux-agents/src/model/transcript/implementations/tool_labels.rs	tool_summary
+fn	238	crates/flux-agents/src/services/hub_fake/implementations/simulation.rs	handle
+fn	111	crates/flux-agents/src/ui/agent_view/implementations/header.rs	render_header
+fn	114	crates/flux-agents/src/ui/cards/implementations/details.rs	render_header
+fn	139	crates/flux-agents/src/ui/cards/implementations/questions.rs	render_question_options
+fn	138	crates/flux-agents/src/ui/cards/implementations/selection.rs	render_card
+fn	199	crates/flux-agents/src/ui/cards/implementations/selection.rs	render_plugin_card
+fn	107	crates/flux-agents/src/ui/cards/implementations/tasks.rs	render_background
+fn	133	crates/flux-agents/src/ui/cards/implementations/tasks.rs	render_tasks
+fn	132	crates/flux-agents/src/ui/chat/implementations/agent_chat.rs	<AgentChat as Render>::render
+fn	217	crates/flux-agents/src/ui/chat/implementations/agent_chat.rs	AgentChat::render_draft
+file	2252	crates/flux-agents/src/ui/composer/implementations/message_composer.rs
+fn	337	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	<Composer as Render>::render
+fn	120	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::new
+fn	127	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::open_menu
+fn	171	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_chips
+fn	209	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_footer
+fn	106	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_list
+fn	135	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_send
+fn	156	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::send
+file	2375	crates/flux-agents/src/ui/console/implementations/agent_console.rs
+fn	130	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_limits
+fn	150	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_list
+fn	183	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_onboarding
+fn	317	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_session
+fn	245	crates/flux-agents/src/ui/region_status/implementations/region_popover.rs	<RegionPopover as Render>::render
+fn	123	crates/flux-agents/src/ui/search/implementations/search_bar.rs	render_bar
+fn	118	crates/flux-agents/src/ui/status/implementations/status_tooltip.rs	<StatusTooltip as Render>::render
+fn	120	crates/flux-agents/src/ui/transcript/implementations/message_list.rs	render
+file	3201	crates/flux-agents/src/ui/transcript/implementations/renderer.rs
+fn	161	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::agent_card
+fn	224	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::details_body
+fn	142	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::done_card
+fn	149	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::edit_card
+fn	183	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::image_generation_card
+fn	127	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::shell
+fn	146	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::tool
+fn	155	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::tool_images_strip
+fn	181	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user
+fn	123	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user_text
+fn	160	crates/flux-agents/src/ui/transcript/implementations/scrolling.rs	sync
+fn	165	crates/flux-base/src/model/markdown/implementations/inline_parsing.rs	inline
+fn	104	crates/flux-base/src/model/settings/implementations/interface_settings.rs	tests::settings_round_trip_through_the_file
+fn	120	crates/flux-base/src/model/settings/implementations/settings_parsing.rs	parse_value
+fn	155	crates/flux-base/src/ui/context_menu/implementations/context_menu.rs	<ContextMenu as Render>::render
+fn	142	crates/flux-base/src/ui/dialog/implementations/dialog_layer.rs	DialogLayer::render_card
+fn	110	crates/flux-base/src/ui/input/implementations/input_element.rs	<InputElement as Element>::prepaint
+fn	133	crates/flux-base/src/ui/input/implementations/text_input.rs	<TextInput as Render>::render
+fn	104	crates/flux-base/src/ui/input_dialog/implementations/input_dialog.rs	<InputDialog as Render>::render
+fn	136	crates/flux-base/src/ui/notifications/implementations/notifications.rs	Notifications::render_card
+fn	114	crates/flux-base/src/ui/picker/implementations/picker.rs	<Picker<D> as Render>::render
+fn	108	crates/flux-base/src/ui/prompt_input/field/implementations/prompt_element.rs	<PromptElement as Element>::prepaint
+fn	117	crates/flux-base/src/ui/prompt_input/field/implementations/prompt_input.rs	<PromptInput as Render>::render
+fn	164	crates/flux-claude/src/model/factory/implementations/claude_factory.rs	<ClaudeFactory as AgentFactory>::start_session
+fn	103	crates/flux-claude/src/model/protocol/implementations/frame_parsing.rs	parse_system
+fn	144	crates/flux-claude/src/model/translate/implementations/claude_translator.rs	ClaudeTranslator::translate_system
+fn	102	crates/flux-claude/src/services/transcript/implementations/transcript_reader.rs	Reader::read
+fn	104	crates/flux-claude/tests/process.rs	a_flux_tool_call_waits_for_the_host
+file	1040	crates/flux-codex/src/model/factory/implementations/codex_factory.rs
+fn	194	crates/flux-codex/src/model/factory/implementations/codex_factory.rs	<CodexFactory as AgentFactory>::ask
+fn	113	crates/flux-codex/src/model/factory/implementations/codex_factory.rs	<CodexFactory as AgentFactory>::load_session
+fn	206	crates/flux-codex/src/model/factory/implementations/codex_factory.rs	<CodexFactory as AgentFactory>::start_session
+fn	162	crates/flux-codex/src/model/factory/implementations/session_handshake.rs	run_handshake
+file	2247	crates/flux-codex/src/model/translate/implementations/codex_translator.rs
+fn	114	crates/flux-codex/src/model/translate/implementations/codex_translator.rs	CodexTranslator::translate_file_change_approval
+fn	346	crates/flux-codex/src/model/translate/implementations/codex_translator.rs	CodexTranslator::translate_item_completed
+fn	206	crates/flux-codex/src/model/translate/implementations/codex_translator.rs	CodexTranslator::translate_item_started
+fn	149	crates/flux-codex/src/model/translate/implementations/codex_translator.rs	CodexTranslator::translate_notification
+fn	109	crates/flux-codex/src/model/translate/implementations/codex_translator.rs	CodexTranslator::translate_subagent_activity
+fn	158	crates/flux-codex/src/model/translate/implementations/codex_translator.rs	tests::replays_allowed_inline_question_flux_tool_dynamic_tool_history_and_turn_fixtures
+fn	118	crates/flux-codex/src/services/process/implementations/app_server_process.rs	AppServerProcess::spawn
+file	1116	crates/flux-codex/tests/factory.rs
+fn	195	crates/flux-codex/tests/factory.rs	command_permissions_questions_plan_images_subagents_and_modes
+fn	146	crates/flux-codex/tests/factory.rs	file_change_approvals_reconstruct_all_four_diffs_and_ignore_declined
+fn	103	crates/flux-codex/tests/factory.rs	hidden_session_keeps_state_in_a_private_dir_removed_on_close
+fn	138	crates/flux-codex/tests/factory.rs	live_session_streams_vision_renames_and_replays_paginated_history
+fn	108	crates/flux-codex/tests/factory.rs	probe_catalog_limits_commands_and_one_shot_ask
+file	1622	crates/flux-editor/src/model/lsp/store/implementations/lsp_store.rs
+fn	112	crates/flux-editor/src/model/lsp/store/implementations/lsp_store.rs	LspStore::server_event
+fn	148	crates/flux-editor/src/model/lsp/store/implementations/status_bar_item.rs	status_line
+fn	110	crates/flux-editor/src/model/markdown_preview/implementations/parser.rs	Parser<'a>::html
+fn	182	crates/flux-editor/src/model/markdown_preview/implementations/parser.rs	Parser<'a>::line
+fn	129	crates/flux-editor/src/ui/blame/implementations/blame_popups.rs	panel
+fn	154	crates/flux-editor/src/ui/code_actions/implementations/context_actions.rs	<ContextActions as Render>::render
+file	1809	crates/flux-editor/src/ui/diff/implementations/diff_view.rs
+fn	136	crates/flux-editor/src/ui/diff/implementations/diff_view.rs	DiffView::render_divider
+fn	515	crates/flux-editor/src/ui/element/implementations/editor_element.rs	<EditorElement as Element>::prepaint
+fn	234	crates/flux-editor/src/ui/find_bar/implementations/find_bar.rs	<FindBar as Render>::render
+fn	130	crates/flux-editor/src/ui/git_gutter/implementations/popup_display.rs	panel
+fn	102	crates/flux-editor/src/ui/lsp/status/implementations/servers_popup.rs	<ServersPopup as Render>::render
+fn	200	crates/flux-editor/src/ui/lsp/status/implementations/servers_popup.rs	ServersPopup::render_row
+fn	151	crates/flux-editor/src/ui/markdown_preview/implementations/block_rendering.rs	render_block
+fn	106	crates/flux-editor/src/ui/markdown_preview/implementations/preview_rendering.rs	render_preview
+file	1263	crates/flux-editor/src/ui/merge/implementations/merge_view.rs
+fn	173	crates/flux-editor/src/ui/scrollbar/implementations/problems_widget.rs	widget
+fn	214	crates/flux-editor/src/ui/scrollbar/implementations/scrollbar_element.rs	<ScrollbarElement as Element>::prepaint
+fn	169	crates/flux-editor/src/ui/settings_page/implementations/editor_settings_page.rs	<EditorSettingsPage as Render>::render
+file	1320	crates/flux-editor/src/ui/view/implementations/editor.rs
+fn	184	crates/flux-editor/src/ui/view/implementations/editor.rs	<Editor as Render>::render
+file	4435	crates/flux-flow/src/model/engine/implementations/flow_engine.rs
+fn	259	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::check_still_paused
+fn	137	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::dry_run_with_options
+fn	285	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::execute_agent_node
+fn	140	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::execute_approval_node
+fn	200	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::execute_flux_op_node
+fn	233	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::execute_from_inner
+fn	173	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::execute_node
+fn	214	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::execute_plugin_action_node
+fn	318	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::ingest_for_flow
+fn	102	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::open
+fn	138	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::pause_and_enqueue
+fn	420	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::resolve_approval
+fn	163	crates/flux-flow/src/model/engine/implementations/service_loop.rs	service_loop
+fn	113	crates/flux-flow/src/model/graph/implementations/flow.rs	Flow::security_fingerprint
+fn	118	crates/flux-flow/src/model/graph/implementations/flow.rs	tests::revoke_if_autonomy_invalid_downgrades_nodes_after_edit
+file	4836	crates/flux-flow/tests/engine_e2e.rs
+fn	170	crates/flux-flow/tests/engine_e2e.rs	battery_thermal_disk_quiet_hours_and_keep_awake_budgets
+fn	140	crates/flux-flow/tests/engine_e2e.rs	branching_and_project_group_routing_select_right_repo_and_branch
+fn	102	crates/flux-flow/tests/engine_e2e.rs	concurrency_cap_and_kill_switch_cancel_running_sessions
+fn	140	crates/flux-flow/tests/engine_e2e.rs	cooldown_during_drain_requeues_instead_of_dropping
+fn	121	crates/flux-flow/tests/engine_e2e.rs	foreign_text_rule_blocks_cross_target_and_code_write_autonomy
+fn	198	crates/flux-flow/tests/engine_e2e.rs	git_worktree_and_project_check_propagate_cwd_route_fail_and_cleanup
+fn	207	crates/flux-flow/tests/engine_e2e.rs	mixed_flow_keeps_hidden_approval_private_and_surfaces_regular_approval
+fn	113	crates/flux-flow/tests/engine_e2e.rs	native_timer_interval_and_cron_schedules_fire_and_respect_kill_switch
+fn	169	crates/flux-flow/tests/engine_e2e.rs	pause_queue_coalesces_expires_chats_drops_timers_and_drains_without_bursting_reserve
+fn	104	crates/flux-flow/tests/engine_e2e.rs	private_flow_skips_and_refuses_agents_without_private_session_support
+fn	123	crates/flux-flow/tests/engine_e2e.rs	private_flow_triggered_by_timer_routes_approval_node_to_action_plugin
+fn	169	crates/flux-flow/tests/engine_e2e.rs	private_runs_keep_no_data_no_digest_no_notifications_and_route_approvals
+fn	131	crates/flux-flow/tests/engine_e2e.rs	quota_router_respects_priority_reserves_region_and_disabled_agents
+fn	118	crates/flux-flow/tests/engine_e2e.rs	resumed_session_inherits_foreign_taint_and_dynamic_tool_read_taints_author_run
+fn	122	crates/flux-flow/tests/engine_e2e.rs	run_queued_now_skips_soft_limits_but_not_the_country_check
+fn	115	crates/flux-flow/tests/engine_e2e.rs	telegram_approval_survives_restart_with_edit_and_zero_plaintext_on_disk
+fn	206	crates/flux-flows/src/model/ai_builder/implementations/scenario_flow.rs	fake_ai_build_flow
+fn	178	crates/flux-flows/src/model/ai_builder/implementations/validation.rs	parse_and_sanitize_ai_flow
+fn	112	crates/flux-flows/src/model/ai_builder/implementations/validation.rs	tests::sanitizer_strips_autonomy_enabled_and_git_push_from_ai_output
+fn	256	crates/flux-flows/src/model/catalog/implementations/blocks.rs	collect_block_catalog
+fn	241	crates/flux-flows/src/model/catalog/implementations/catalog_template.rs	CatalogTemplate::instantiate
+fn	207	crates/flux-flows/src/model/geometry/implementations/layout.rs	auto_layout_flow
+file	1609	crates/flux-flows/src/model/service/implementations/flows_model.rs
+fn	154	crates/flux-flows/src/model/service/implementations/flows_model.rs	FlowsModel::on_flow_session_event
+fn	255	crates/flux-flows/src/model/service/implementations/flows_model.rs	FlowsModel::on_trace_event
+fn	221	crates/flux-flows/src/model/service/implementations/flows_model.rs	FlowsModel::start_agent_run
+fn	124	crates/flux-flows/src/model/service/implementations/lifecycle.rs	init
+fn	160	crates/flux-flows/src/model/templates/implementations/creation.rs	build_telegram_responder
+fn	174	crates/flux-flows/src/model/templates/implementations/creation.rs	build_tracker_summon
+fn	112	crates/flux-flows/src/services/host/implementations/flow_agent_runner.rs	<FlowAgentRunner as AgentRunner>::run
+fn	105	crates/flux-flows/src/services/host/implementations/flow_flux_ops.rs	tests::flow_flux_ops_creates_checks_and_cleans_up_worktree_safely
+fn	139	crates/flux-flows/src/ui/builder_chat/implementations/flows_view.rs	FlowsView::start_builder_chat
+file	2354	crates/flux-flows/src/ui/canvas/implementations/flows_view.rs
+fn	142	crates/flux-flows/src/ui/canvas/implementations/flows_view.rs	FlowsView::on_view_mouse_move
+fn	469	crates/flux-flows/src/ui/canvas/implementations/flows_view.rs	FlowsView::render_canvas_stage
+fn	186	crates/flux-flows/src/ui/canvas/implementations/flows_view.rs	FlowsView::render_empty_canvas_card
+fn	480	crates/flux-flows/src/ui/canvas/implementations/flows_view.rs	FlowsView::render_node_card
+fn	265	crates/flux-flows/src/ui/canvas/implementations/flows_view.rs	FlowsView::render_node_chips
+fn	129	crates/flux-flows/src/ui/canvas/implementations/flows_view.rs	FlowsView::render_quota_node_widget
+fn	205	crates/flux-flows/src/ui/canvas/implementations/scene.rs	paint_canvas_scene
+file	3260	crates/flux-flows/src/ui/editor/implementations/flows_view.rs
+fn	283	crates/flux-flows/src/ui/editor/implementations/flows_view.rs	<FlowsView as Render>::render
+fn	260	crates/flux-flows/src/ui/editor/implementations/flows_view.rs	FlowsView::build_updated_flow
+fn	203	crates/flux-flows/src/ui/editor/implementations/flows_view.rs	FlowsView::load_selected_node_into_inspector
+fn	241	crates/flux-flows/src/ui/editor/implementations/flows_view.rs	FlowsView::new
+fn	120	crates/flux-flows/src/ui/editor/implementations/flows_view.rs	FlowsView::resolve_trace
+file	3074	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs
+fn	426	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_agent_inspector
+fn	102	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_approval_trust_section
+fn	179	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_flow_settings_body
+fn	190	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_flux_op_inspector
+fn	275	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_guard_inspector
+fn	125	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_model_effort
+fn	176	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_node_data_tab
+fn	129	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_node_settings_tab
+fn	121	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_plugin_action_inspector
+fn	296	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_project_groups_section
+fn	142	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_quota_inspector
+fn	164	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_timer_trigger_inspector
+fn	172	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_trigger_inspector
+file	3167	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs
+fn	170	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_approvals_list
+fn	223	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_block_picker
+fn	123	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_blocks_catalog_body
+fn	289	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_bottom_dock
+fn	192	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_builder_empty_state
+fn	123	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_builder_panel
+fn	189	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_floating_approval_toast
+fn	276	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_flows_list_body
+fn	113	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_left_overlay
+fn	103	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_left_quota_footer
+fn	230	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_pulse_sheet
+fn	137	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_pulse_split_body
+fn	187	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_queue_digest_list
+fn	157	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_runs_list
+fn	189	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_top_right_hud
+fn	202	crates/flux-flows/src/ui/targets/implementations/flows_view.rs	FlowsView::render_target_picker
+file	1482	crates/flux-git-store/src/model/store/implementations/git_store.rs
+fn	157	crates/flux-git-ui/src/model/branches/popup/implementations/branch_submenu.rs	submenu_items
+fn	154	crates/flux-git-ui/src/ui/branches/dialogs/implementations/new_branch_dialog.rs	<NewBranchDialog as Render>::render
+file	1095	crates/flux-git-ui/src/ui/branches/popup/implementations/branches_popup.rs
+fn	101	crates/flux-git-ui/src/ui/branches/popup/implementations/branches_popup.rs	<BranchesPopup as Render>::render
+fn	191	crates/flux-git-ui/src/ui/branches/popup/implementations/branches_popup.rs	BranchesPopup::render_row
+fn	117	crates/flux-git-ui/src/ui/branches/popup/implementations/popup_opening.rs	branch_chip
+fn	153	crates/flux-git-ui/src/ui/commit/details/implementations/commit_details_view.rs	CommitDetailsView::render_info
+file	2792	crates/flux-git-ui/src/ui/commit/panel/implementations/commit_panel.rs
+fn	117	crates/flux-git-ui/src/ui/commit/panel/implementations/commit_panel.rs	CommitPanel::commit
+fn	143	crates/flux-git-ui/src/ui/commit/panel/implementations/commit_panel.rs	CommitPanel::generate_message
+fn	142	crates/flux-git-ui/src/ui/commit/panel/implementations/commit_panel.rs	CommitPanel::render_banners
+fn	129	crates/flux-git-ui/src/ui/commit/panel/implementations/commit_panel.rs	CommitPanel::render_commit_tab
+fn	167	crates/flux-git-ui/src/ui/commit/panel/implementations/commit_panel.rs	CommitPanel::render_row
+fn	104	crates/flux-git-ui/src/ui/commit/panel/implementations/commit_panel.rs	CommitPanel::rollback_claude
+fn	162	crates/flux-git-ui/src/ui/conflicts/implementations/conflicts_dialog.rs	<ConflictsDialog as Render>::render
+fn	149	crates/flux-git-ui/src/ui/log/commit_actions/implementations/commit_menu.rs	commit_menu
+fn	108	crates/flux-git-ui/src/ui/log/commit_actions/implementations/reset_dialog.rs	<ResetDialog as Render>::render
+file	1589	crates/flux-git-ui/src/ui/log/view/implementations/git_log_view.rs
+fn	105	crates/flux-git-ui/src/ui/log/view/implementations/git_log_view.rs	<GitLogView as Render>::render
+fn	135	crates/flux-git-ui/src/ui/log/view/implementations/git_log_view.rs	GitLogView::render_branches
+fn	178	crates/flux-git-ui/src/ui/log/view/implementations/git_log_view.rs	GitLogView::render_filter_bar
+fn	126	crates/flux-git-ui/src/ui/log/view/implementations/git_log_view.rs	GitLogView::render_row
+fn	123	crates/flux-git-ui/src/ui/push/implementations/push_dialog.rs	<PushDialog as Render>::render
+fn	170	crates/flux-git-ui/src/ui/push/implementations/push_dialog.rs	PushDialog::render_repo
+fn	142	crates/flux-git-ui/src/ui/rebase/implementations/rebase_dialog.rs	<RebaseDialog as Render>::render
+fn	121	crates/flux-git-ui/src/ui/rebase/implementations/rebase_dialog.rs	RebaseDialog::render_row
+fn	133	crates/flux-git-ui/src/ui/stash/implementations/stash_dialog.rs	<StashDialog as Render>::render
+file	1068	crates/flux-git-ui/src/ui/stash/implementations/stash_panel.rs
+fn	111	crates/flux-git-ui/src/ui/stash/implementations/stash_panel.rs	<StashPanel as Render>::render
+fn	130	crates/flux-git-ui/src/ui/stash/implementations/stash_panel.rs	StashPanel::render_row
+fn	103	crates/flux-git-ui/src/ui/sync/implementations/pull_dialog.rs	<PullDialog as Render>::render
+fn	106	crates/flux-git-ui/src/ui/sync/implementations/update_dialog.rs	<UpdateDialog as Render>::render
+fn	102	crates/flux-git-ui/src/ui/window/implementations/git_window.rs	GitWindow::render_tab
+fn	114	crates/flux-git/src/services/log/implementations/query.rs	tests::the_log_shows_every_branch_and_filters
+fn	126	crates/flux-lsp/src/services/client/implementations/initialization.rs	client_capabilities
+fn	151	crates/flux-lsp/tests/client.rs	lifecycle_requests_and_notifications
+fn	108	crates/flux-lsp/tests/fixtures/servers.rs	default_servers
+fn	107	crates/flux-lsp/tests/live.rs	exercise
+fn	177	crates/flux-media-ui/src/ui/image_view/implementations/picture_view.rs	<ImageView as Render>::render
+fn	181	crates/flux-media-ui/src/ui/video_view/implementations/player.rs	VideoView::render_bar
+fn	110	crates/flux-media/examples/video.rs	main
+fn	136	crates/flux-media/src/services/extract/macos.rs	decode_audio_16k
+fn	128	crates/flux-media/src/services/extract/windows/implementations/source_reader.rs	extract_video_frames
+fn	112	crates/flux-media/src/services/video/macos/implementations/player.rs	Player::open
+fn	223	crates/flux-media/tests/video.rs	main
+fn	102	crates/flux-plugin/src/model/manifest/implementations/api_version_checks.rs	check_api_05
+fn	152	crates/flux-plugin/src/model/manifest/implementations/language_checks.rs	check_languages
+fn	114	crates/flux-plugin/src/model/manifest/implementations/raw_manifest.rs	RawManifest::check
+fn	128	crates/flux-plugin/src/model/manifest/implementations/raw_setting.rs	RawSetting::check
+fn	120	crates/flux-plugin/src/services/host/automation/implementations/host_state.rs	HostState::emit
+fn	102	crates/flux-plugin/src/services/host/server/implementations/connection.rs	Connection::serve
+fn	139	crates/flux-plugin/src/services/runtime/implementations/store_setup.rs	new_store
+fn	130	crates/flux-plugin/src/services/tests/implementations/api03.rs	branches_and_checkouts_need_write_access
+fn	105	crates/flux-plugin/src/services/tests/implementations/api03.rs	links_claude_and_contexts
+fn	120	crates/flux-plugin/src/services/tests/implementations/automation.rs	api_09_scoped_emits_targets_grants_and_private_approvals
+fn	141	crates/flux-plugin/src/services/tests/implementations/automation.rs	automation_emit_clamps_source_enforces_service_and_delivers_subscriptions
+fn	137	crates/flux-plugin/src/services/tests/implementations/media.rs	media_sandbox_and_api_0_10_calls_work
+fn	147	crates/flux-plugin/src/services/tests/implementations/remote.rs	a_watching_instance_hears_the_sessions
+fn	131	crates/flux-plugin/tests/fixtures/probe/src/auto.rs	run
+fn	109	crates/flux-plugin/tests/fixtures/probe/src/lib.rs	<Probe as Plugin>::run_command
+fn	129	crates/flux-plugin/tests/fixtures/probe/src/processes.rs	run
+fn	129	crates/flux-plugins/src/model/conversation/markup/implementations/parsing.rs	parse
+fn	186	crates/flux-plugins/src/model/conversation/view/implementations/formatting.rs	format_marks
+file	2200	crates/flux-plugins/src/model/store/implementations/plugin_store.rs
+fn	252	crates/flux-plugins/src/model/store/implementations/plugin_store.rs	PluginStore::handle_store_call
+fn	121	crates/flux-plugins/src/model/tools/implementations/tool_list.rs	list
+fn	151	crates/flux-plugins/src/ui/catalog/implementations/plugin_catalog.rs	PluginCatalog::render_details
+fn	118	crates/flux-plugins/src/ui/catalog/implementations/plugin_catalog.rs	PluginCatalog::render_row
+fn	190	crates/flux-plugins/src/ui/conversation/media/implementations/conversation.rs	Conversation::render_playing_bar
+fn	197	crates/flux-plugins/src/ui/conversation/media/implementations/media_state.rs	Media::render_video
+fn	183	crates/flux-plugins/src/ui/conversation/media/implementations/media_state.rs	Media::render_voice
+fn	104	crates/flux-plugins/src/ui/conversation/pinned/implementations/conversation.rs	Conversation::render_pinned_bar
+fn	133	crates/flux-plugins/src/ui/conversation/poll/implementations/conversation.rs	Conversation::render_poll
+file	3223	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs
+fn	167	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs	<Conversation as Render>::render
+fn	129	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs	Conversation::apply
+fn	343	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs	Conversation::render_composer
+fn	112	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs	Conversation::render_item
+fn	351	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs	Conversation::render_message
+fn	154	crates/flux-plugins/src/ui/conversation/view/implementations/conversation.rs	Conversation::render_transcript_button
+fn	124	crates/flux-plugins/src/ui/conversation/view/implementations/pictures.rs	render_picture
+fn	126	crates/flux-plugins/src/ui/form/implementations/form_dialog.rs	<FormDialog as Render>::render
+fn	125	crates/flux-plugins/src/ui/form/implementations/form_dialog.rs	FormDialog::render_field
+fn	147	crates/flux-plugins/src/ui/manager/implementations/contributions.rs	contribution_sections
+file	1375	crates/flux-plugins/src/ui/manager/implementations/plugin_manager.rs
+fn	105	crates/flux-plugins/src/ui/manager/implementations/plugin_manager.rs	PluginManager::render_buttons
+fn	121	crates/flux-plugins/src/ui/manager/implementations/plugin_manager.rs	PluginManager::render_details
+fn	158	crates/flux-plugins/src/ui/manager/implementations/plugin_manager.rs	PluginManager::render_list
+file	1769	crates/flux-plugins/src/ui/settings/implementations/plugin_settings_page.rs
+fn	129	crates/flux-plugins/src/ui/settings/implementations/plugin_settings_page.rs	PluginSettingsPage::render_field
+fn	144	crates/flux-plugins/src/ui/settings/implementations/plugin_settings_page.rs	PluginSettingsPage::render_record
+fn	153	crates/flux-plugins/src/ui/settings/implementations/plugin_settings_page.rs	PluginSettingsPage::render_record_field
+fn	105	crates/flux-plugins/src/ui/settings/implementations/plugin_settings_page.rs	PluginSettingsPage::render_tool_confirmations
+file	2865	crates/flux-plugins/src/ui/view/implementations/plugin_view.rs
+fn	174	crates/flux-plugins/src/ui/view/implementations/plugin_view.rs	<PluginView as Render>::render
+fn	104	crates/flux-plugins/src/ui/view/implementations/plugin_view.rs	PluginView::render_content
+fn	306	crates/flux-plugins/src/ui/view/implementations/plugin_view.rs	PluginView::render_element
+fn	108	crates/flux-plugins/src/ui/view/implementations/plugin_view.rs	PluginView::render_properties
+fn	158	crates/flux-plugins/src/ui/view/implementations/plugin_view.rs	PluginView::render_tree_card
+fn	186	crates/flux-plugins/src/ui/view/implementations/plugin_view.rs	PluginView::render_tree_row
+fn	215	crates/flux-plugins/src/ui/view/implementations/plugin_view.rs	PluginView::render_two_line_row
+fn	198	crates/flux-syntax/src/model/injection/implementations/injector.rs	Injector::inject
+fn	153	crates/flux-syntax/src/model/standard.rs	configs
+fn	125	crates/flux-syntax/tests/bench.rs	bench
+fn	155	crates/flux-terminal/src/ui/element/implementations/terminal_element.rs	<TerminalElement as Element>::prepaint
+fn	102	crates/flux-terminal/src/ui/group/implementations/terminal_group.rs	TerminalGroup::render_pane
+fn	168	crates/flux-terminal/src/ui/panel/implementations/terminal_panel.rs	TerminalPanel::render_header
+fn	116	crates/flux-terminal/src/ui/panel/implementations/terminal_panel.rs	TerminalPanel::render_tab
+fn	170	crates/flux-terminal/src/ui/search/implementations/search_bar.rs	render_bar
+fn	106	examples/api-playground/src/api03.rs	Playground::sections_03
+file	1362	examples/api-playground/src/lib.rs
+fn	153	examples/api-playground/src/lib.rs	<Playground as Plugin>::on_event
+fn	102	examples/api-playground/src/lib.rs	Playground::render
+file	1516	examples/chat-playground/src/lib.rs
+fn	181	examples/chat-playground/src/lib.rs	Playground::chat_event
+fn	139	examples/chat-playground/src/lib.rs	Playground::history_message
+file	1353	examples/remote-playground/src/lib.rs
+fn	110	examples/remote-playground/src/lib.rs	RemotePlayground::clicked
+fn	113	examples/remote-playground/src/lib.rs	RemotePlayground::status
+fn	108	flux-app/src/app/services/memory_report/report/implementations/memory_report.rs	tests::the_text_has_every_section
+fn	468	flux-app/src/app/services/scenario/implementations/flows_steps.rs	flows_step
+fn	176	flux-app/src/app/services/scenario/implementations/hub_steps.rs	hub_step
+fn	192	flux-app/src/app/services/scenario/implementations/steps.rs	run_step
+fn	103	flux-app/src/app/ui/update_notes/implementations/release_notes.rs	ReleaseNotes::render_footer
+fn	122	flux-app/src/app/ui/update_settings/implementations/updates_settings_page.rs	<UpdatesSettingsPage as Render>::render
+fn	135	flux-app/src/frame/model/editor_menu/implementations/menu_items.rs	build
+fn	175	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page.rs	AppearancePage::render_interface
+fn	101	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page.rs	AppearancePage::render_language
+fn	124	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page.rs	AppearancePage::render_theme
+fn	196	flux-app/src/frame/ui/appearance_settings/implementations/previews.rs	style_preview
+fn	169	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	<NotificationsPanel as Render>::render
+fn	229	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	NotificationsPanel::render_entry
+file	3078	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs
+fn	124	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	<SettingsView as Render>::render
+fn	128	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::new
+fn	110	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_about
+fn	832	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_agent_detail
+fn	361	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_claude
+fn	103	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_countries_for
+fn	133	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_language_servers
+fn	149	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_notifications
+fn	165	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_server
+fn	151	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_sidebar
+fn	124	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_system
+fn	211	flux-app/src/main.rs	main
+file	1911	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs
+fn	176	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	<FileTreePanel as Render>::render
+fn	148	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::render_row
+fn	107	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::secondary_click
+file	1295	flux-app/src/search/ui/project_search/implementations/search_dialog.rs
+fn	115	flux-app/src/search/ui/project_search/implementations/search_dialog.rs	ProjectSearch::render_preview
+fn	216	flux-app/src/search/ui/project_search/implementations/search_dialog.rs	ProjectSearch::render_row_content
+fn	154	flux-app/src/search/ui/quick_switch/implementations/switch_popup.rs	<QuickSwitch as Render>::render
+fn	125	flux-app/src/welcome/ui/agents/implementations/agent_step.rs	<AgentStep as Render>::render
+fn	341	flux-app/src/welcome/ui/agents/implementations/agent_step.rs	AgentStep::render_agent_card
+fn	118	flux-app/src/welcome/ui/appearance/implementations/theme_cards.rs	theme_card
+fn	105	flux-app/src/welcome/ui/finish/implementations/slide.rs	render
+fn	140	flux-app/src/welcome/ui/guide/implementations/welcome_guide.rs	<WelcomeGuide as Render>::render
+fn	127	flux-app/src/welcome/ui/languages/implementations/languages_step.rs	LanguagesStep::render_tile
+fn	239	flux-app/src/welcome/ui/scenes_vcs/implementations/agent_show.rs	chat_island
+fn	134	flux-app/src/welcome/ui/scenes_vcs/implementations/commit_window.rs	commit_window
+fn	163	flux-app/src/workspace.rs	Workspace::new
+fn	116	flux-app/src/workspace/chat_tabs.rs	Workspace::render_claude_tab
+fn	156	flux-app/src/workspace/chrome.rs	Workspace::render_status_bar
+fn	132	flux-app/src/workspace/plugin_agent_sessions.rs	new_session
+fn	133	flux-app/src/workspace/plugin_calls.rs	window_call
+fn	103	flux-app/src/workspace/plugin_islands.rs	Workspace::on_plugin_store_event
+fn	118	flux-app/src/workspace/tab_bar.rs	Workspace::render_tab_bar
+fn	103	tools/size-ratchet/src/ratchet.rs	functions

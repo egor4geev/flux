@@ -1,0 +1,164 @@
+use base64::Engine as _;
+use serde_json::{Value, json};
+
+use crate::model::mcp::{McpReply, McpServer, SERVER, ToolOutput, ToolSpec};
+
+/// Default MCP protocol version echoed when a client omits one.
+const PROTOCOL_VERSION: &str = "2025-11-25";
+
+impl McpServer {
+    pub fn new(tools: Vec<ToolSpec>) -> Self {
+        McpServer { tools }
+    }
+
+    pub fn tools(&self) -> &[ToolSpec] {
+        &self.tools
+    }
+
+    pub fn tool(&self, name: &str) -> Option<&ToolSpec> {
+        self.tools.iter().find(|tool| tool.name == name)
+    }
+
+    pub fn handle(&self, message: &Value) -> McpReply {
+        let method = message["method"].as_str().unwrap_or_default();
+        let Some(id) = message.get("id").filter(|id| !id.is_null()).cloned() else {
+            return McpReply::Notification;
+        };
+        match method {
+            "initialize" => {
+                let version = message["params"]["protocolVersion"]
+                    .as_str()
+                    .unwrap_or(PROTOCOL_VERSION);
+                McpReply::Respond(success(
+                    &id,
+                    json!({
+                        "protocolVersion": version,
+                        "capabilities": { "tools": {} },
+                        "serverInfo": { "name": SERVER, "version": env!("CARGO_PKG_VERSION") },
+                    }),
+                ))
+            }
+            "ping" => McpReply::Respond(success(&id, json!({}))),
+            "tools/list" => {
+                let tools: Vec<Value> = self
+                    .tools
+                    .iter()
+                    .map(|tool| {
+                        json!({
+                            "name": tool.name,
+                            "title": tool.title,
+                            "description": tool.description,
+                            "inputSchema": tool.input_schema,
+                            "annotations": { "title": tool.title, "readOnlyHint": tool.read_only },
+                        })
+                    })
+                    .collect();
+                McpReply::Respond(success(&id, json!({ "tools": tools })))
+            }
+            "tools/call" => {
+                let params = &message["params"];
+                let name = params["name"].as_str().unwrap_or_default();
+                if self.tool(name).is_none() {
+                    return McpReply::Respond(McpServer::result(
+                        &id,
+                        &ToolOutput::error(format!("Flux has no tool {name}.")),
+                    ));
+                }
+                let arguments = match &params["arguments"] {
+                    Value::Null => json!({}),
+                    arguments => arguments.clone(),
+                };
+                let tool_use_id = params["_meta"]["claudecode/toolUseId"]
+                    .as_str()
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_string);
+                McpReply::Call {
+                    id,
+                    name: name.to_string(),
+                    arguments,
+                    tool_use_id,
+                }
+            }
+            method => McpReply::Respond(json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": { "code": -32601, "message": format!("Method not found: {method}") },
+            })),
+        }
+    }
+
+    /// Formats a finished tool call as a JSON-RPC result.
+    pub fn result(id: &Value, output: &ToolOutput) -> Value {
+        let mut content = Vec::with_capacity(1 + output.images.len());
+        if !output.text.is_empty() || output.images.is_empty() {
+            content.push(json!({ "type": "text", "text": output.text }));
+        }
+        for image in &output.images {
+            content.push(json!({
+                "type": "image",
+                "data": base64::engine::general_purpose::STANDARD.encode(image.data.load()),
+                "mimeType": image.media_type,
+            }));
+        }
+        success(
+            id,
+            json!({
+                "content": content,
+                "isError": output.is_error,
+            }),
+        )
+    }
+}
+
+fn success(id: &Value, result: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "result": result })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::ImageAttachment;
+
+    #[test]
+    fn server_handles_initialize_list_and_call() {
+        let server = McpServer::new(vec![ToolSpec {
+            name: "ping_flux".into(),
+            title: "Ping Flux".into(),
+            description: "Checks connectivity.".into(),
+            input_schema: json!({"type": "object", "properties": {}}),
+            read_only: true,
+            self_confirm: false,
+        }]);
+        assert!(matches!(
+            server.handle(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"})),
+            McpReply::Notification
+        ));
+        assert!(matches!(
+            server.handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "server/discover"})),
+            McpReply::Respond(v) if v["error"]["code"] == -32601
+        ));
+        assert!(matches!(
+            server.handle(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "ping_flux"}})),
+            McpReply::Call { name, .. } if name == "ping_flux"
+        ));
+    }
+
+    #[test]
+    fn result_serializes_text_and_image_blocks() {
+        let output = ToolOutput::text("Video note storyboard (4 frames)").with_images(vec![
+            ImageAttachment {
+                media_type: "image/jpeg".into(),
+                data: vec![0xff, 0xd8, 0xff].into(),
+            },
+        ]);
+        let response = McpServer::result(&json!(7), &output);
+        let content = response["result"]["content"].as_array().expect("content");
+        assert_eq!(content.len(), 2);
+        assert_eq!(content[0]["type"], "text");
+        assert_eq!(content[0]["text"], "Video note storyboard (4 frames)");
+        assert_eq!(content[1]["type"], "image");
+        assert_eq!(content[1]["mimeType"], "image/jpeg");
+        assert_eq!(content[1]["data"], "/9j/");
+        assert_eq!(response["result"]["isError"], false);
+    }
+}

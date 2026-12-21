@@ -1,0 +1,23 @@
+[package]
+name = "flux-git-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+flux-agent.workspace = true
+flux-base.workspace = true
+flux-core.workspace = true
+flux-editor.workspace = true
+flux-fs.workspace = true
+flux-git.workspace = true
+flux-git-store.workspace = true
+flux-platform.workspace = true
+flux-search.workspace = true
+futures = "0.3.34"
+gpui = { version = "0.2.2", default-features = false, features = [
+    "font-kit",
+    "runtime_shaders",
+    "wayland",
+    "x11",
+] }

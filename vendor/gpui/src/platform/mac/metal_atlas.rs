@@ -1,6 +1,6 @@
 use crate::{
-    AtlasKey, AtlasTextureId, AtlasTextureKind, AtlasTile, Bounds, DevicePixels, PlatformAtlas,
-    Point, Size, platform::AtlasTextureList,
+    AtlasKey, AtlasTextureId, AtlasTextureKind, AtlasTile, Bounds, DevicePixels, GraphicsPurpose,
+    GraphicsTexture, PlatformAtlas, Point, Size, platform::AtlasTextureList,
 };
 use anyhow::{Context as _, Result};
 use collections::FxHashMap;
@@ -36,6 +36,28 @@ impl MetalAtlas {
 
     pub(crate) fn metal_texture(&self, id: AtlasTextureId) -> metal::Texture {
         self.state.lock().texture(id).metal_texture.clone()
+    }
+
+    /// Flux patch (memory report): the atlas's textures, glyphs' and pictures', with what Metal
+    /// allocated for each.
+    pub(crate) fn memory(&self) -> Vec<GraphicsTexture> {
+        let lock = self.state.lock();
+        let lists = [
+            (GraphicsPurpose::MonochromeAtlas, &lock.monochrome_textures),
+            (GraphicsPurpose::PolychromeAtlas, &lock.polychrome_textures),
+        ];
+        let mut textures = Vec::new();
+        for (purpose, list) in lists {
+            for texture in list.textures.iter().flatten() {
+                textures.push(GraphicsTexture {
+                    purpose,
+                    width: texture.metal_texture.width() as u32,
+                    height: texture.metal_texture.height() as u32,
+                    bytes: texture.metal_texture.allocated_size(),
+                });
+            }
+        }
+        textures
     }
 
     /// Flux patch: the renderer commits a frame that samples the atlas; returns its number for
@@ -242,7 +264,17 @@ impl MetalAtlasState {
             width: DevicePixels(16384),
             height: DevicePixels(16384),
         };
-        let size = min_size.min(&MAX_ATLAS_SIZE).max(&DEFAULT_ATLAS_SIZE);
+        // Flux patch: a picture atlas (four bytes a pixel) starts at 512² — a window with a few
+        // icons and avatars took a 4 MB texture for them; a glyph atlas (one byte) stays 1024².
+        const POLYCHROME_ATLAS_SIZE: Size<DevicePixels> = Size {
+            width: DevicePixels(512),
+            height: DevicePixels(512),
+        };
+        let start = match kind {
+            AtlasTextureKind::Monochrome => DEFAULT_ATLAS_SIZE,
+            AtlasTextureKind::Polychrome => POLYCHROME_ATLAS_SIZE,
+        };
+        let size = min_size.min(&MAX_ATLAS_SIZE).max(&start);
         let texture_descriptor = metal::TextureDescriptor::new();
         texture_descriptor.set_width(size.width.into());
         texture_descriptor.set_height(size.height.into());

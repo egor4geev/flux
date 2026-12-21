@@ -2107,6 +2107,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "flux-agents"
+version = "0.9.0-beta.2"
+dependencies = [
+ "block",
+ "flux-agent",
+ "flux-base",
+ "flux-codex",
+ "flux-core",
+ "flux-editor",
+ "flux-git",
+ "flux-git-store",
+ "flux-git-ui",
+ "flux-lsp",
+ "flux-media-ui",
+ "flux-platform",
+ "flux-plugin",
+ "flux-search",
+ "futures",
+ "gpui",
+ "image",
+ "log",
+ "objc",
+ "serde",
+ "serde_json",
+ "shlex 1.3.0",
+ "tree-sitter",
+ "tree-sitter-bash",
+ "windows 0.61.3",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "flux-app"
 version = "0.9.0-beta.2"
 dependencies = [
@@ -2117,19 +2149,28 @@ dependencies = [
  "embed-resource",
  "flux-acp",
  "flux-agent",
+ "flux-agents",
+ "flux-base",
  "flux-claude",
  "flux-codex",
  "flux-core",
+ "flux-editor",
  "flux-flow",
+ "flux-flows",
  "flux-fs",
  "flux-git",
+ "flux-git-store",
+ "flux-git-ui",
  "flux-lsp",
  "flux-media",
+ "flux-media-ui",
  "flux-platform",
  "flux-plugin",
+ "flux-plugins",
  "flux-search",
  "flux-syntax",
  "flux-term",
+ "flux-terminal",
  "flux-update",
  "futures",
  "gpui",
@@ -2137,8 +2178,6 @@ dependencies = [
  "libc",
  "log",
  "objc",
- "qrcodegen",
- "regex",
  "resvg",
  "serde",
  "serde_json",
@@ -2147,6 +2186,33 @@ dependencies = [
  "tree-sitter",
  "tree-sitter-bash",
  "windows 0.61.3",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "flux-base"
+version = "0.9.0-beta.2"
+dependencies = [
+ "anyhow",
+ "core-foundation 0.10.0",
+ "core-foundation-sys",
+ "flux-acp",
+ "flux-agent",
+ "flux-claude",
+ "flux-codex",
+ "flux-core",
+ "flux-lsp",
+ "flux-platform",
+ "flux-plugin",
+ "flux-syntax",
+ "flux-update",
+ "gpui",
+ "libc",
+ "log",
+ "objc",
+ "regex",
+ "serde_json",
+ "toml 1.1.6+spec-1.1.0",
  "windows-sys 0.61.2",
 ]
 
@@ -2185,6 +2251,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "flux-editor"
+version = "0.9.0-beta.2"
+dependencies = [
+ "flux-agent",
+ "flux-base",
+ "flux-core",
+ "flux-fs",
+ "flux-git",
+ "flux-git-store",
+ "flux-lsp",
+ "flux-platform",
+ "flux-search",
+ "flux-syntax",
+ "futures",
+ "gpui",
+ "image",
+ "log",
+ "objc",
+ "resvg",
+ "serde_json",
+]
+
+[[package]]
 name = "flux-flow"
 version = "0.9.0-beta.2"
 dependencies = [
@@ -2197,6 +2286,24 @@ dependencies = [
  "serde_json",
  "tempfile",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "flux-flows"
+version = "0.9.0-beta.2"
+dependencies = [
+ "flux-agent",
+ "flux-agents",
+ "flux-base",
+ "flux-flow",
+ "flux-git",
+ "flux-platform",
+ "flux-plugin",
+ "flux-plugins",
+ "futures",
+ "gpui",
+ "log",
+ "serde_json",
 ]
 
 [[package]]
@@ -2221,6 +2328,35 @@ dependencies = [
  "libc",
  "notify",
  "tempfile",
+]
+
+[[package]]
+name = "flux-git-store"
+version = "0.9.0-beta.2"
+dependencies = [
+ "flux-base",
+ "flux-git",
+ "flux-platform",
+ "futures",
+ "gpui",
+ "serde_json",
+]
+
+[[package]]
+name = "flux-git-ui"
+version = "0.9.0-beta.2"
+dependencies = [
+ "flux-agent",
+ "flux-base",
+ "flux-core",
+ "flux-editor",
+ "flux-fs",
+ "flux-git",
+ "flux-git-store",
+ "flux-platform",
+ "flux-search",
+ "futures",
+ "gpui",
 ]
 
 [[package]]
@@ -2266,10 +2402,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "flux-media-ui"
+version = "0.9.0-beta.2"
+dependencies = [
+ "flux-base",
+ "flux-media",
+ "flux-plugin",
+ "futures",
+ "gpui",
+ "image",
+ "log",
+ "resvg",
+]
+
+[[package]]
 name = "flux-platform"
 version = "0.9.0-beta.2"
 dependencies = [
  "libc",
+ "mach2",
+ "windows 0.61.3",
  "windows-sys 0.61.2",
 ]
 
@@ -2306,6 +2458,32 @@ dependencies = [
  "serde",
  "serde_json",
  "wit-bindgen 0.62.0",
+]
+
+[[package]]
+name = "flux-plugins"
+version = "0.9.0-beta.2"
+dependencies = [
+ "flux-agent",
+ "flux-agents",
+ "flux-base",
+ "flux-core",
+ "flux-editor",
+ "flux-git",
+ "flux-git-ui",
+ "flux-lsp",
+ "flux-media",
+ "flux-media-ui",
+ "flux-platform",
+ "flux-plugin",
+ "flux-search",
+ "flux-syntax",
+ "futures",
+ "gpui",
+ "image",
+ "log",
+ "qrcodegen",
+ "serde_json",
 ]
 
 [[package]]
@@ -2353,6 +2531,17 @@ dependencies = [
  "futures",
  "libc",
  "tempfile",
+]
+
+[[package]]
+name = "flux-terminal"
+version = "0.9.0-beta.2"
+dependencies = [
+ "flux-base",
+ "flux-platform",
+ "flux-term",
+ "futures",
+ "gpui",
 ]
 
 [[package]]

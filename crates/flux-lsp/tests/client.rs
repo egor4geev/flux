@@ -15,10 +15,12 @@ use flux_lsp::lsp_types::{
     Uri,
 };
 use flux_lsp::{Health, LanguageServer, RequestError, ServerConfig, ServerEvent, ServerStatus};
+use flux_platform::process::test_wait;
 use futures::channel::mpsc::{TryRecvError, UnboundedReceiver};
 use serde_json::{Value, json};
 
-const TIMEOUT: Duration = Duration::from_secs(10);
+// The fake server is a Python script: Windows starts it several times slower.
+const TIMEOUT: Duration = test_wait(Duration::from_secs(10));
 
 struct Fake {
     dir: tempfile::TempDir,
@@ -524,7 +526,7 @@ fn settings_change_while_the_server_runs() {
     assert_eq!(fake.received()[0]["env"], "on");
     // The answer to the first `workspace/configuration` (sections "a" and "b").
     let answer = |id: &str| {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + test_wait(Duration::from_secs(5));
         loop {
             if let Some(found) = fake.received().into_iter().find(|m| m["id"] == id) {
                 return found["result"].clone();

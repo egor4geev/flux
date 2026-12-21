@@ -14,7 +14,7 @@
 #
 # Signed with the developer's own certificate, if there is one (see the end); not notarized (Roadmap,
 # 10.8: no Apple Developer ID). FLUX_SIGN_REQUIRED=1 fails when the certificate isn't there instead
-# of signing ad-hoc (CI). The icon is generated from crates/flux-app/assets/brand/logo.svg
+# of signing ad-hoc (CI). The icon is generated from flux-app/assets/brand/logo.svg
 # (scripts/app-icon.swift + iconutil).
 set -euo pipefail
 export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
@@ -58,7 +58,7 @@ ICONSET=$OUT/flux.iconset
 rm -rf "$APP" "$ICONSET"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BUILD/flux" "$APP/Contents/MacOS/flux"
-swift scripts/app-icon.swift crates/flux-app/assets/brand/logo.svg "$ICONSET"
+swift scripts/app-icon.swift flux-app/assets/brand/logo.svg "$ICONSET"
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/flux.icns"
 rm -rf "$ICONSET"
 

@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use flux_platform::process::test_wait;
 use flux_term::{
     Content, GridPoint, LinkTarget, SearchOptions, TermSize, Terminal, TerminalEvent,
     TerminalEvents, TerminalOptions,
@@ -87,9 +88,10 @@ fn wait_until(what: &str, done: impl Fn() -> bool) {
     }
 }
 
-/// Waits until the screen satisfies `done`, or fails after a few seconds.
+/// Waits until the screen satisfies `done`, or fails after a few seconds (more on Windows: the
+/// shell starts slowly there).
 fn wait_for(terminal: &Terminal, done: impl Fn(&[String]) -> bool) -> Vec<String> {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + test_wait(Duration::from_secs(5));
     loop {
         let rows = screen(&terminal.content());
         if done(&rows) {
@@ -335,7 +337,7 @@ fn links_in_live_output() {
         ("src/main.rs", Some(3), Some(7))
     );
     let cwd = terminal.cwd();
-    let resolved = flux_term::links::resolve(&path, cwd.as_deref(), None).unwrap();
+    let resolved = flux_term::paths::resolve(&path, cwd.as_deref(), None).unwrap();
     assert_eq!(
         canonical(&resolved),
         canonical(&dir.path().join("src/main.rs"))

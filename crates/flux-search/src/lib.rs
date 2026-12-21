@@ -14,17 +14,30 @@
 //! are also characters within a line. Anything that can take more than a millisecond is designed
 //! for a background thread and accepts a cancellation flag.
 
-pub mod buffer;
-pub mod files;
-pub mod fuzzy;
-pub mod grep;
-mod query;
+/// Matches and summaries returned to callers.
+mod api;
+/// Queries, document search and fuzzy matching.
+mod model {
+    pub mod buffer;
+    pub mod fuzzy;
+    pub(crate) mod query;
+}
+/// Walking the project and searching files on disk.
+mod services {
+    pub mod files;
+    pub mod grep;
+}
 
-pub use buffer::{BufferMatches, MAX_BUFFER_MATCHES, find_all, replace_all, replacement_for};
-pub use files::{MAX_FILES, WalkSummary, find_vcs_root, walk_files};
-pub use fuzzy::{
-    FuzzyMatch, MIN_NAME_QUERY, NameMatch, PathInjector, PathMatch, PathMatcher, is_name_query,
-    match_file_names, match_list,
+pub use api::{
+    BufferMatches, FileMatches, FuzzyMatch, GrepSummary, LineMatch, PathMatch, WalkSummary,
 };
-pub use grep::{FileMatches, GrepOptions, GrepSummary, LineMatch, search_project};
-pub use query::{QueryError, SearchQuery};
+pub use model::buffer::{MAX_BUFFER_MATCHES, find_all, replace_all, replacement_for};
+pub use model::fuzzy::{
+    MIN_NAME_QUERY, NameMatch, PathInjector, PathMatcher, is_name_query, match_file_names,
+    match_list,
+};
+pub use model::query::{QueryError, SearchQuery};
+pub use model::{buffer, fuzzy};
+pub use services::files::{MAX_FILES, find_vcs_root, walk_files};
+pub use services::grep::{GrepOptions, search_project};
+pub use services::{files, grep};

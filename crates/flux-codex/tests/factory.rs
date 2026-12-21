@@ -73,7 +73,7 @@ fn drain_until(
     timeout: Duration,
     mut stop: impl FnMut(&Session, &AgentEvent) -> bool,
 ) {
-    let deadline = Instant::now() + timeout;
+    let deadline = Instant::now() + flux_platform::process::test_wait(timeout);
     loop {
         match rx.try_recv() {
             Ok(ev) => {
@@ -274,7 +274,7 @@ fn live_session_streams_vision_renames_and_replays_paginated_history() {
         text: "What color is this?".into(),
         images: vec![ImageAttachment {
             media_type: "image/png".into(),
-            data: png,
+            data: png.into(),
         }],
         priority: None,
     };
@@ -759,44 +759,40 @@ fn command_permissions_questions_plan_images_subagents_and_modes() {
     conn.set_mode("bypass-permissions").unwrap();
     conn.set_model(Some("gpt-6.3-mini")).unwrap();
     conn.set_effort(Some("high")).unwrap();
-    conn.send(UserInput {
-        text: "check-policy".into(),
-        ..UserInput::default()
-    })
-    .unwrap();
-    wait_idle(&mut rx, &mut session);
-    let last_policy_text = session
-        .entries
-        .iter()
-        .rev()
-        .find_map(|e| match &e.kind {
-            EntryKind::Text { text, .. } if text.starts_with('{') => Some(text.clone()),
-            _ => None,
+    let mut check_policy = || -> Value {
+        conn.send(UserInput {
+            text: "check-policy".into(),
+            ..UserInput::default()
         })
         .unwrap();
-    let parsed: Value = serde_json::from_str(&last_policy_text).unwrap();
+        wait_idle(&mut rx, &mut session);
+        session
+            .entries
+            .iter()
+            .rev()
+            .find_map(|e| match &e.kind {
+                EntryKind::Text { text, .. } if text.starts_with('{') => {
+                    Some(serde_json::from_str(text).unwrap())
+                }
+                _ => None,
+            })
+            .expect("policy response")
+    };
+    let parsed = check_policy();
     assert_eq!(parsed["approvalPolicy"], "never");
+    assert_eq!(parsed["sandboxType"], "dangerFullAccess");
     assert_eq!(parsed["model"], "gpt-6.3-mini");
     assert_eq!(parsed["effort"], "high");
 
+    // Leaving full access restores the configured sandbox on the next turn.
+    conn.set_mode("accept-edits").unwrap();
+    let edits = check_policy();
+    assert_eq!(edits["approvalPolicy"], "on-request");
+    assert_eq!(edits["sandboxType"], "workspaceWrite");
+
     // Switching back to Plan enforces readOnly + untrusted on the very next turn.
     conn.set_mode("plan").unwrap();
-    conn.send(UserInput {
-        text: "check-policy".into(),
-        ..UserInput::default()
-    })
-    .unwrap();
-    wait_idle(&mut rx, &mut session);
-    let plan_policy_text = session
-        .entries
-        .iter()
-        .rev()
-        .find_map(|e| match &e.kind {
-            EntryKind::Text { text, .. } if text.starts_with('{') => Some(text.clone()),
-            _ => None,
-        })
-        .unwrap();
-    let parsed_plan: Value = serde_json::from_str(&plan_policy_text).unwrap();
+    let parsed_plan = check_policy();
     assert_eq!(parsed_plan["approvalPolicy"], "untrusted");
     assert_eq!(parsed_plan["sandboxType"], "readOnly");
 
@@ -933,7 +929,7 @@ fn mcp_bridge_delivers_flux_tools_and_images_without_leaking_token_to_argv() {
             is_error: false,
             images: vec![ImageAttachment {
                 media_type: "image/png".into(),
-                data: png,
+                data: png.into(),
             }],
         },
     )

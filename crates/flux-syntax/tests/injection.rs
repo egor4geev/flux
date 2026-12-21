@@ -104,6 +104,13 @@ fn a_code_block_gets_its_languages_highlighting() {
     assert_eq!(injections[0].language.name(), "rust");
     assert_eq!(injections[0].depth, 1);
     assert_eq!(injections[0].ranges, one(17, 42));
+    // `tree_at` resolves the embedded layer inside the fenced block and the host outside it.
+    let (lang_in, tree_in) = syntax.tree_at(20);
+    assert_eq!(lang_in.name(), "rust");
+    assert!(tree_in.is_some());
+    let (lang_out, tree_out) = syntax.tree_at(2);
+    assert_eq!(lang_out.name(), "zz-md-fences");
+    assert!(tree_out.is_some());
     let scopes = line_scopes(&syntax, &text, 3);
     assert!(scopes.contains(&("fn".into(), KEYWORD)), "{scopes:?}");
     assert!(scopes.contains(&("let".into(), KEYWORD)), "{scopes:?}");

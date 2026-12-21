@@ -1,0 +1,19 @@
+# The domain check of Flux (0.9.0, «Устройство внутри доменов»): layer folders inside the app's
+# domains and the crates, types apart from code, and the order of dependencies between the app's
+# domains. See src/main.rs and "Agent Development Guide" in the wiki.
+#
+# Not a member of the Flux workspace (its own `[workspace]` and Cargo.lock), like tools/size-ratchet:
+# syn with `full` must not change the features — and the build — of the app's dependencies. CI runs
+# it with `--locked`.
+[package]
+name = "domain-check"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[dependencies]
+proc-macro2 = { version = "1.0.107", default-features = false, features = ["span-locations"] }
+syn = { version = "2.0.119", default-features = false, features = ["full", "parsing", "printing", "visit"] }

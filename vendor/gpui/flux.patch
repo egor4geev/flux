@@ -1,12 +1,27 @@
 diff -ruN a/src/app.rs b/src/app.rs
---- a/src/app.rs	2026-11-19 10:04:16
-+++ b/src/app.rs	2026-11-19 10:04:16
-@@ -748,6 +748,32 @@
-     /// Gracefully quit the application via the platform's standard routine.
-     pub fn quit(&self) {
+--- a/src/app.rs	2006-07-24 05:21:28
++++ b/src/app.rs	2026-12-18 00:30:24
+@@ -546,6 +546,8 @@
+     pub(crate) background_executor: BackgroundExecutor,
+     pub(crate) foreground_executor: ForegroundExecutor,
+     pub(crate) loading_assets: FxHashMap<(TypeId, u64), Box<dyn Any>>,
++    /// Flux patch: when each image asset was last fetched (`asset_cache.rs`).
++    pub(crate) image_assets: crate::asset_cache::ImageAssets,
+     asset_source: Arc<dyn AssetSource>,
+     pub(crate) svg_renderer: SvgRenderer,
+     http_client: Arc<dyn HttpClient>,
+@@ -623,6 +625,7 @@
+                 foreground_executor,
+                 svg_renderer: SvgRenderer::new(asset_source.clone()),
+                 loading_assets: Default::default(),
++                image_assets: Default::default(),
+                 asset_source,
+                 http_client,
+                 globals_by_type: FxHashMap::default(),
+@@ -750,6 +753,32 @@
          self.platform.quit();
-+    }
-+
+     }
+ 
 +    /// Flux patch (part 10.5): `callback` is asked when the platform wants the application to quit
 +    /// on its own — macOS: Quit in the Dock or its menu, the end of the user's session (logging
 +    /// out, restarting, shutting down) — but not after [`App::quit`]. The platform waits while the
@@ -31,10 +46,12 @@ diff -ruN a/src/app.rs b/src/app.rs
 +    /// ([`App::on_quit_requested`]); does nothing without such a request.
 +    pub fn cancel_quit(&self) {
 +        self.platform.cancel_quit();
-     }
- 
++    }
++
      /// Schedules all windows in the application to be redrawn. This can be called
-@@ -1042,6 +1068,13 @@
+     /// multiple times in an update cycle and still result in a single redraw.
+     pub fn refresh_windows(&mut self) {
+@@ -1042,6 +1071,13 @@
          self.platform.write_to_clipboard(item)
      }
  
@@ -48,7 +65,27 @@ diff -ruN a/src/app.rs b/src/app.rs
      /// Reads data from the primary selection buffer.
      /// Only available on Linux.
      #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-@@ -2068,6 +2101,9 @@
+@@ -1998,6 +2034,8 @@
+     pub fn remove_asset<A: Asset>(&mut self, source: &A::Source) {
+         let asset_id = (TypeId::of::<A>(), hash(source));
+         self.loading_assets.remove(&asset_id);
++        // Flux patch: nor is its use remembered.
++        self.image_assets.forget(&asset_id);
+     }
+ 
+     /// Asynchronously load an asset, if the asset hasn't finished loading this will return None.
+@@ -2019,6 +2057,10 @@
+             });
+ 
+         self.loading_assets.insert(asset_id, Box::new(task.clone()));
++        // Flux patch: a picture is let go once nothing fetched it for a while (`asset_cache.rs`).
++        if A::IMAGE {
++            self.note_image_asset_use::<A>(asset_id);
++        }
+ 
+         (task, is_first)
+     }
+@@ -2068,6 +2110,9 @@
      ///
      /// If the current window is being updated, it will be removed from `App.windows`, you can use `current_window` to specify the current window.
      /// This is a no-op if the image is not in the sprite atlas.
@@ -58,7 +95,7 @@ diff -ruN a/src/app.rs b/src/app.rs
      pub fn drop_image(&mut self, image: Arc<RenderImage>, current_window: Option<&mut Window>) {
          // remove the texture from all other windows
          for window in self.windows.values_mut().flatten() {
-@@ -2076,7 +2112,22 @@
+@@ -2076,7 +2121,22 @@
  
          // remove the texture from the current window
          if let Some(window) = current_window {
@@ -82,6 +119,333 @@ diff -ruN a/src/app.rs b/src/app.rs
          }
      }
  
+diff -ruN a/src/asset_cache.rs b/src/asset_cache.rs
+--- a/src/asset_cache.rs	2026-12-18 01:24:47
++++ b/src/asset_cache.rs	2026-12-18 01:24:47
+@@ -1,4 +1,4 @@
+-use crate::{App, SharedString, SharedUri};
++use crate::{App, RenderImage, SharedString, SharedUri};
+ use futures::{Future, TryFutureExt};
+ 
+ use std::fmt::Debug;
+@@ -49,6 +49,15 @@
+         source: Self::Source,
+         cx: &mut App,
+     ) -> impl Future<Output = Self::Output> + Send + 'static;
++
++    /// Flux patch: a decoded picture (`img`'s loaders): the asset cache lets it go once no window
++    /// has drawn it for [`crate::IMAGE_ASSET_IDLE`], and counts it ([`App::image_asset_memory`]).
++    const IMAGE: bool = false;
++
++    /// Flux patch: the picture a loaded image asset holds.
++    fn render_image(_output: &Self::Output) -> Option<Arc<RenderImage>> {
++        None
++    }
+ }
+ 
+ /// An asset Loader which logs the [`Err`] variant of a [`Result`] during loading
+@@ -74,6 +83,13 @@
+         let load = T::load(source, cx);
+         load.inspect_err(|e| log::error!("Failed to load asset: {}", e))
+     }
++
++    // Flux patch: the logged loader is a picture when what it logs is.
++    const IMAGE: bool = T::IMAGE;
++
++    fn render_image(output: &Self::Output) -> Option<Arc<RenderImage>> {
++        T::render_image(output)
++    }
+ }
+ 
+ /// Use a quick, non-cryptographically secure hash function to get an identifier from data
+@@ -81,4 +97,287 @@
+     let mut hasher = collections::FxHasher::default();
+     data.hash(&mut hasher);
+     hasher.finish()
++}
++
++// Flux patch: decoded image assets that no window has drawn for a while leave the cache.
++//
++// gpui 0.2.2 kept every asset `fetch_asset` ever loaded in `App::loading_assets` for good (only
++// `remove_asset` drops one), and the pictures' tiles in the windows' sprite atlases with them: a
++// Markdown preview's pictures, logos, attachments stayed decoded for the life of the app. Now an
++// image asset (`Asset::IMAGE`) remembers when it was last fetched; one that no window drew in its
++// last frame and that nothing fetched for `IMAGE_ASSET_IDLE` is removed, its tiles dropped from
++// every window's atlas. Drawing it again loads it again. A window draws a picture when an element
++// fetches it through `Window::use_asset` / `get_asset` (`Window::image_assets_drawn`); a cached
++// view replaying its last frame replays the pictures it drew (`view.rs`).
++
++/// Flux patch: how long a decoded image asset no window shows stays in the cache. Long enough
++/// that a preview toggled off and on, or pictures scrolled out and back, don't decode again; short
++/// enough that the pictures of a closed preview or chat are gone within the minute.
++pub const IMAGE_ASSET_IDLE: std::time::Duration = std::time::Duration::from_secs(30);
++
++/// Flux patch: how often the cache looks for image assets to let go.
++const IMAGE_ASSET_SWEEP: std::time::Duration = std::time::Duration::from_secs(10);
++
++/// Flux patch: the decoded image assets held now ([`App::image_asset_memory`]).
++#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
++pub struct ImageAssetMemory {
++    /// Pictures decoded (an animation counts once).
++    pub images: usize,
++    /// Their frames' pixels, four bytes a pixel.
++    pub bytes: u64,
++}
++
++pub(crate) type AssetId = (std::any::TypeId, u64);
++
++struct ImageAssetUse {
++    last_used: std::time::Instant,
++    /// The picture of the loaded task (`None` while it loads; `Some(None)`: it failed).
++    image: fn(&dyn std::any::Any) -> Option<Option<Arc<RenderImage>>>,
++}
++
++/// Flux patch: the image assets' uses (in `App`).
++#[derive(Default)]
++pub(crate) struct ImageAssets {
++    uses: collections::FxHashMap<AssetId, ImageAssetUse>,
++    sweeping: bool,
++}
++
++fn image_of<A: Asset>(task: &dyn std::any::Any) -> Option<Option<Arc<RenderImage>>> {
++    use futures::FutureExt as _;
++    let task = task.downcast_ref::<futures::future::Shared<crate::Task<A::Output>>>()?;
++    task.clone()
++        .now_or_never()
++        .map(|output| A::render_image(&output))
++}
++
++impl App {
++    /// Flux patch: an image asset was fetched (`fetch_asset`): it stays a while longer.
++    pub(crate) fn note_image_asset_use<A: Asset>(&mut self, id: AssetId) {
++        let now = self.background_executor().now();
++        self.image_assets.uses.insert(
++            id,
++            ImageAssetUse {
++                last_used: now,
++                image: image_of::<A>,
++            },
++        );
++        if !self.image_assets.sweeping {
++            self.image_assets.sweeping = true;
++            self.spawn(async move |cx| {
++                loop {
++                    cx.background_executor().timer(IMAGE_ASSET_SWEEP).await;
++                    match cx.update(|cx| cx.sweep_image_assets()) {
++                        Ok(true) => {}
++                        _ => break,
++                    }
++                }
++            })
++            .detach();
++        }
++    }
++
++    /// Flux patch: drops the decoded image assets no window drew in its last frame and nothing
++    /// fetched for [`IMAGE_ASSET_IDLE`], with their atlas tiles. Says whether any is left to watch
++    /// (the sweeping stops when none is; the next image asset starts it again). A window out for
++    /// an update can't be asked what it shows: nothing goes this time.
++    pub(crate) fn sweep_image_assets(&mut self) -> bool {
++        let now = self.background_executor().now();
++        let mut on_screen = collections::FxHashSet::default();
++        for window in self.windows.values() {
++            match window {
++                Some(window) => on_screen.extend(window.image_assets_on_screen.iter().copied()),
++                None => return true,
++            }
++        }
++        let idle: Vec<AssetId> = self
++            .image_assets
++            .uses
++            .iter()
++            .filter(|(id, used)| {
++                now.saturating_duration_since(used.last_used) >= IMAGE_ASSET_IDLE
++                    && !on_screen.contains(*id)
++            })
++            .map(|(id, _)| *id)
++            .collect();
++        for id in idle {
++            let Some(used) = self.image_assets.uses.remove(&id) else {
++                continue;
++            };
++            let Some(task) = self.loading_assets.remove(&id) else {
++                continue;
++            };
++            match (used.image)(task.as_ref()) {
++                Some(Some(image)) => self.drop_image(image, None),
++                // A failed load: drawn again, it is tried again.
++                Some(None) => {}
++                // Still loading: it stays.
++                None => {
++                    self.loading_assets.insert(id, task);
++                    self.image_assets.uses.insert(id, used);
++                }
++            }
++        }
++        self.image_assets.sweeping = !self.image_assets.uses.is_empty();
++        self.image_assets.sweeping
++    }
++
++    /// Flux patch: whether a window drew the entity (a view) in its last frame — a view with a big
++    /// picture lets it go once it is out of sight (Flux's picture viewer). The views of the frame,
++    /// not the entities it read (a tab bar reads every tab's title each frame); a window out for an
++    /// update isn't looked at.
++    pub fn entity_drawn(&self, entity: crate::EntityId) -> bool {
++        self.windows
++            .values()
++            .flatten()
++            .any(|window| window.rendered_frame.dispatch_tree.contains_view(entity))
++    }
++
++    /// Flux patch: what the decoded image assets in the cache take (the memory report).
++    pub fn image_asset_memory(&self) -> ImageAssetMemory {
++        let mut memory = ImageAssetMemory::default();
++        for (id, used) in &self.image_assets.uses {
++            let Some(image) = self
++                .loading_assets
++                .get(id)
++                .and_then(|task| (used.image)(task.as_ref()).flatten())
++            else {
++                continue;
++            };
++            memory.images += 1;
++            memory.bytes += (0..image.frame_count())
++                .map(|frame| {
++                    let size = image.size(frame);
++                    size.width.0.max(0) as u64 * size.height.0.max(0) as u64 * 4
++                })
++                .sum::<u64>();
++        }
++        memory
++    }
++}
++
++impl ImageAssets {
++    pub(crate) fn forget(&mut self, id: &AssetId) {
++        self.uses.remove(id);
++    }
++}
++
++#[cfg(test)]
++mod image_asset_tests {
++    use super::*;
++    use crate::{AppContext as _, ParentElement as _, TestAppContext};
++    use std::time::Duration;
++
++    enum TestImage {}
++
++    impl Asset for TestImage {
++        type Source = u32;
++        type Output = Result<Arc<RenderImage>, String>;
++
++        fn load(
++            _source: Self::Source,
++            _cx: &mut App,
++        ) -> impl Future<Output = Self::Output> + Send + 'static {
++            async move {
++                let buffer = image::RgbaImage::new(2, 2);
++                Ok(Arc::new(RenderImage::new([image::Frame::new(buffer)])))
++            }
++        }
++
++        const IMAGE: bool = true;
++
++        fn render_image(output: &Self::Output) -> Option<Arc<RenderImage>> {
++            output.as_ref().ok().cloned()
++        }
++    }
++
++    #[crate::test]
++    fn an_image_asset_nothing_draws_is_let_go(cx: &mut TestAppContext) {
++        cx.update(|cx| {
++            let _ = cx.fetch_asset::<TestImage>(&1);
++        });
++        cx.run_until_parked();
++        let held = ImageAssetMemory {
++            images: 1,
++            bytes: 16,
++        };
++        assert_eq!(cx.update(|cx| cx.image_asset_memory()), held);
++        cx.executor().advance_clock(Duration::from_secs(25));
++        cx.run_until_parked();
++        // Fetched again (drawn) before it was idle long enough: it stays.
++        cx.update(|cx| {
++            let _ = cx.fetch_asset::<TestImage>(&1);
++        });
++        cx.executor().advance_clock(Duration::from_secs(25));
++        cx.run_until_parked();
++        assert_eq!(cx.update(|cx| cx.image_asset_memory()), held);
++        cx.executor().advance_clock(Duration::from_secs(20));
++        cx.run_until_parked();
++        assert_eq!(
++            cx.update(|cx| cx.image_asset_memory()),
++            ImageAssetMemory::default()
++        );
++        assert!(cx.update(|cx| cx.loading_assets.is_empty()));
++        // Drawn again: loaded again.
++        cx.update(|cx| {
++            let _ = cx.fetch_asset::<TestImage>(&1);
++        });
++        cx.run_until_parked();
++        assert_eq!(cx.update(|cx| cx.image_asset_memory()), held);
++    }
++
++    struct Tab {
++        title: &'static str,
++    }
++
++    impl crate::Render for Tab {
++        fn render(
++            &mut self,
++            _: &mut crate::Window,
++            _: &mut crate::Context<Self>,
++        ) -> impl crate::IntoElement {
++            crate::div().child(self.title)
++        }
++    }
++
++    /// A tab bar: reads every tab's title each frame, draws only the shown tab.
++    struct Tabs {
++        tab: crate::Entity<Tab>,
++        shown: bool,
++    }
++
++    impl crate::Render for Tabs {
++        fn render(
++            &mut self,
++            _: &mut crate::Window,
++            cx: &mut crate::Context<Self>,
++        ) -> impl crate::IntoElement {
++            let title = self.tab.read(cx).title;
++            crate::div()
++                .child(title)
++                .children(self.shown.then(|| self.tab.clone()))
++        }
++    }
++
++    #[crate::test]
++    fn a_view_only_read_by_the_frame_is_not_drawn(cx: &mut TestAppContext) {
++        let (tabs, cx) = cx.add_window_view(|_, cx| Tabs {
++            tab: cx.new(|_| Tab { title: "picture" }),
++            shown: false,
++        });
++        let tab = tabs.read_with(cx, |tabs, _| tabs.tab.entity_id());
++        cx.update(|window, cx| {
++            window.draw(cx).clear();
++        });
++        // Asked outside the window's update (as the picture viewer's watch does): a window out for
++        // an update isn't looked at.
++        assert!(!cx.cx.update(|cx| cx.entity_drawn(tab)));
++        tabs.update(cx, |tabs, cx| {
++            tabs.shown = true;
++            cx.notify();
++        });
++        cx.update(|window, cx| {
++            window.draw(cx).clear();
++        });
++        assert!(cx.cx.update(|cx| cx.entity_drawn(tab)));
++    }
+ }
 diff -ruN a/src/elements/animation.rs b/src/elements/animation.rs
 --- a/src/elements/animation.rs	2026-10-30 13:10:46
 +++ b/src/elements/animation.rs	2026-10-30 13:10:46
@@ -754,9 +1118,40 @@ diff -ruN a/src/elements/div.rs b/src/elements/div.rs
                          *active_tooltip.borrow_mut() = new_tooltip;
                          window.refresh();
                      })
+diff -ruN a/src/elements/img.rs b/src/elements/img.rs
+--- a/src/elements/img.rs	2006-07-24 05:21:28
++++ b/src/elements/img.rs	2026-12-18 00:30:24
+@@ -571,6 +571,13 @@
+     type Source = Arc<Image>;
+     type Output = Result<Arc<RenderImage>, ImageCacheError>;
+ 
++    // Flux patch: a decoded picture (see `Asset::IMAGE`).
++    const IMAGE: bool = true;
++
++    fn render_image(output: &Self::Output) -> Option<Arc<RenderImage>> {
++        output.as_ref().ok().cloned()
++    }
++
+     fn load(
+         source: Self::Source,
+         cx: &mut App,
+@@ -587,6 +594,13 @@
+ impl Asset for ImageAssetLoader {
+     type Source = Resource;
+     type Output = Result<Arc<RenderImage>, ImageCacheError>;
++
++    // Flux patch: a decoded picture (see `Asset::IMAGE`).
++    const IMAGE: bool = true;
++
++    fn render_image(output: &Self::Output) -> Option<Arc<RenderImage>> {
++        output.as_ref().ok().cloned()
++    }
+ 
+     fn load(
+         source: Self::Source,
 diff -ruN a/src/elements/list.rs b/src/elements/list.rs
---- a/src/elements/list.rs	2026-12-17 18:33:06
-+++ b/src/elements/list.rs	2026-12-17 18:35:34
+--- a/src/elements/list.rs	2026-12-17 23:21:20
++++ b/src/elements/list.rs	2026-12-17 23:21:20
 @@ -64,6 +64,12 @@
      last_padding: Option<Edges<Pixels>>,
      items: SumTree<ListItem>,
@@ -1170,7 +1565,7 @@ diff -ruN a/src/elements/list.rs b/src/elements/list.rs
 +        let offset = state.logical_scroll_top();
 +        assert_eq!(offset.item_ix, 7);
 +        assert_eq!(offset.offset_in_item, px(40.));
-     }
++    }
 +
 +    #[gpui::test]
 +    fn test_bottom_scroll_does_not_skip_unmeasured_trailing_items(cx: &mut TestAppContext) {
@@ -1215,7 +1610,7 @@ diff -ruN a/src/elements/list.rs b/src/elements/list.rs
 +            "expected to stay within measured region, jumped to {}",
 +            offset.item_ix
 +        );
-+    }
+     }
  }
 diff -ruN a/src/elements/surface.rs b/src/elements/surface.rs
 --- a/src/elements/surface.rs	2026-11-18 18:46:58
@@ -1239,9 +1634,62 @@ diff -ruN a/src/elements/surface.rs b/src/elements/surface.rs
              #[allow(unreachable_patterns)]
              _ => {}
 diff -ruN a/src/elements/text.rs b/src/elements/text.rs
---- a/src/elements/text.rs	2026-11-18 10:51:46
-+++ b/src/elements/text.rs	2026-11-18 10:51:46
-@@ -316,6 +316,10 @@
+--- a/src/elements/text.rs	2026-12-17 23:21:20
++++ b/src/elements/text.rs	2026-12-17 23:21:20
+@@ -1,8 +1,8 @@
+ use crate::{
+-    ActiveTooltip, AnyView, App, Bounds, DispatchPhase, Element, ElementId, GlobalElementId,
++    ActiveTooltip, AnyView, App, Bounds, DispatchPhase, Element, ElementId, Font, GlobalElementId,
+     HighlightStyle, Hitbox, HitboxBehavior, InspectorElementId, IntoElement, LayoutId,
+     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, Size, TextOverflow,
+-    TextRun, TextStyle, TooltipId, WhiteSpace, Window, WrappedLine, WrappedLineLayout,
++    TextRun, TextStyle, TooltipId, WhiteSpace, Window, WrappedLine, WrappedLineLayout, px,
+     register_tooltip_mouse_handlers, set_tooltip_on_window,
+ };
+ use anyhow::Context as _;
+@@ -46,10 +46,10 @@
+         _inspector_id: Option<&InspectorElementId>,
+         bounds: Bounds<Pixels>,
+         text_layout: &mut Self::RequestLayoutState,
+-        _window: &mut Window,
+-        _cx: &mut App,
++        window: &mut Window,
++        cx: &mut App,
+     ) {
+-        text_layout.prepaint(bounds, self)
++        text_layout.prepaint(bounds, self, window, cx)
+     }
+ 
+     fn paint(
+@@ -112,10 +112,10 @@
+         _inspector_id: Option<&InspectorElementId>,
+         bounds: Bounds<Pixels>,
+         text_layout: &mut Self::RequestLayoutState,
+-        _window: &mut Window,
+-        _cx: &mut App,
++        window: &mut Window,
++        cx: &mut App,
+     ) {
+-        text_layout.prepaint(bounds, self.as_ref())
++        text_layout.prepaint(bounds, self.as_ref(), window, cx)
+     }
+ 
+     fn paint(
+@@ -279,10 +279,10 @@
+         _inspector_id: Option<&InspectorElementId>,
+         bounds: Bounds<Pixels>,
+         _: &mut Self::RequestLayoutState,
+-        _window: &mut Window,
+-        _cx: &mut App,
++        window: &mut Window,
++        cx: &mut App,
+     ) {
+-        self.layout.prepaint(bounds, &self.text)
++        self.layout.prepaint(bounds, &self.text, window, cx)
+     }
+ 
+     fn paint(
+@@ -316,10 +316,74 @@
      lines: SmallVec<[WrappedLine; 1]>,
      line_height: Pixels,
      wrap_width: Option<Pixels>,
@@ -1251,8 +1699,72 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
 +    truncate_width: Option<Pixels>,
      size: Option<Size<Pixels>>,
      bounds: Option<Bounds<Pixels>>,
++    /// Flux patch: what the lines were shaped from, to shape them again at the width the layout
++    /// finally gave the text (`TextLayout::prepaint`).
++    source: Option<Rc<TextSource>>,
  }
-@@ -334,7 +338,7 @@
+ 
++/// Flux patch: a text with its style, as `TextLayout::layout` shapes it.
++struct TextSource {
++    text: SharedString,
++    runs: Vec<TextRun>,
++    font: Font,
++    font_size: Pixels,
++    line_height: Pixels,
++    /// `white_space: normal`: the text wraps at the width it gets.
++    wraps: bool,
++    line_clamp: Option<usize>,
++    /// `text_overflow: truncate`: the text is cut to the width it gets, with this suffix.
++    truncation_suffix: Option<SharedString>,
++}
++
++impl TextSource {
++    /// The lines wrapped at `wrap_width` and cut to `truncate_width`, the length of the text they
++    /// show and their size.
++    fn shape(
++        &self,
++        wrap_width: Option<Pixels>,
++        truncate_width: Option<Pixels>,
++        window: &mut Window,
++        cx: &mut App,
++    ) -> Option<(SmallVec<[WrappedLine; 1]>, usize, Size<Pixels>)> {
++        let mut line_wrapper = cx
++            .text_system()
++            .line_wrapper(self.font.clone(), self.font_size);
++        // Truncation shortens the runs to the text it keeps — a measurement at another width
++        // starts from the text's own runs.
++        let mut runs = self.runs.clone();
++        let text = match (truncate_width, &self.truncation_suffix) {
++            (Some(truncate_width), Some(suffix)) => {
++                line_wrapper.truncate_line(self.text.clone(), truncate_width, suffix, &mut runs)
++            }
++            _ => self.text.clone(),
++        };
++        let len = text.len();
++        let lines = window
++            .text_system()
++            .shape_text(
++                text,
++                self.font_size,
++                &runs,
++                wrap_width,      // Wrap if we know the width.
++                self.line_clamp, // Limit the number of lines if line_clamp is set.
++            )
++            .log_err()?;
++        let mut size: Size<Pixels> = Size::default();
++        for line in &lines {
++            let line_size = line.size(self.line_height);
++            size.height += line_size.height;
++            size.width = size.width.max(line_size.width).ceil();
++        }
++        Some((lines, len, size))
++    }
++}
++
+ impl TextLayout {
+     fn layout(
+         &self,
+@@ -334,17 +398,33 @@
              .line_height
              .to_pixels(font_size.into(), window.rem_size());
  
@@ -1261,7 +1773,65 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
              runs
          } else {
              vec![text_style.to_run(text.len())]
-@@ -373,11 +377,16 @@
+         };
+ 
++        let source = Rc::new(TextSource {
++            text,
++            runs,
++            font: text_style.font(),
++            font_size,
++            line_height,
++            wraps: text_style.white_space == WhiteSpace::Normal,
++            line_clamp: text_style.line_clamp,
++            truncation_suffix: text_style
++                .text_overflow
++                .clone()
++                .map(|overflow| match overflow {
++                    TextOverflow::Truncate(suffix) => suffix,
++                }),
++        });
++
+         window.request_measured_layout(Default::default(), {
+             let element_state = self.clone();
+ 
+             move |known_dimensions, available_space, window, cx| {
+-                let wrap_width = if text_style.white_space == WhiteSpace::Normal {
++                let wrap_width = if source.wraps {
+                     known_dimensions.width.or(match available_space.width {
+                         crate::AvailableSpace::Definite(x) => Some(x),
+                         _ => None,
+@@ -353,79 +433,39 @@
+                     None
+                 };
+ 
+-                let (truncate_width, truncation_suffix) =
+-                    if let Some(text_overflow) = text_style.text_overflow.clone() {
+-                        let width = known_dimensions.width.or(match available_space.width {
+-                            crate::AvailableSpace::Definite(x) => match text_style.line_clamp {
+-                                Some(max_lines) => Some(x * max_lines),
+-                                None => Some(x),
+-                            },
+-                            _ => None,
+-                        });
++                let truncate_width = if source.truncation_suffix.is_some() {
++                    known_dimensions.width.or(match available_space.width {
++                        crate::AvailableSpace::Definite(x) => match source.line_clamp {
++                            Some(max_lines) => Some(x * max_lines),
++                            None => Some(x),
++                        },
++                        _ => None,
++                    })
++                } else {
++                    None
++                };
+ 
+-                        match text_overflow {
+-                            TextOverflow::Truncate(s) => (width, s),
+-                        }
+-                    } else {
+-                        (None, "".into())
+-                    };
+-
                  if let Some(text_layout) = element_state.0.borrow().as_ref()
                      && text_layout.size.is_some()
                      && (wrap_width.is_none() || wrap_width == text_layout.wrap_width)
@@ -1271,29 +1841,240 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
                      return text_layout.size.unwrap();
                  }
  
-                 let mut line_wrapper = cx.text_system().line_wrapper(text_style.font(), font_size);
-+                // Flux patch: truncation shortens the runs to the text it keeps — a measurement at
-+                // another width starts from the text's own runs.
-+                let mut runs = runs.clone();
-                 let text = if let Some(truncate_width) = truncate_width {
-                     line_wrapper.truncate_line(
-                         text.clone(),
-@@ -406,6 +415,7 @@
-                         len: 0,
-                         line_height,
-                         wrap_width,
-+                        truncate_width,
-                         size: Some(Size::default()),
-                         bounds: None,
-                     });
-@@ -424,6 +434,7 @@
+-                let mut line_wrapper = cx.text_system().line_wrapper(text_style.font(), font_size);
+-                let text = if let Some(truncate_width) = truncate_width {
+-                    line_wrapper.truncate_line(
+-                        text.clone(),
+-                        truncate_width,
+-                        &truncation_suffix,
+-                        &mut runs,
+-                    )
+-                } else {
+-                    text.clone()
+-                };
+-                let len = text.len();
+-
+-                let Some(lines) = window
+-                    .text_system()
+-                    .shape_text(
+-                        text,
+-                        font_size,
+-                        &runs,
+-                        wrap_width,            // Wrap if we know the width.
+-                        text_style.line_clamp, // Limit the number of lines if line_clamp is set.
+-                    )
+-                    .log_err()
+-                else {
+-                    element_state.0.borrow_mut().replace(TextLayoutInner {
+-                        lines: Default::default(),
+-                        len: 0,
+-                        line_height,
+-                        wrap_width,
+-                        size: Some(Size::default()),
+-                        bounds: None,
+-                    });
+-                    return Size::default();
+-                };
+-
+-                let mut size: Size<Pixels> = Size::default();
+-                for line in &lines {
+-                    let line_size = line.size(line_height);
+-                    size.height += line_size.height;
+-                    size.width = size.width.max(line_size.width).ceil();
+-                }
+-
++                let (lines, len, size) = source
++                    .shape(wrap_width, truncate_width, window, cx)
++                    .unwrap_or_default();
+                 element_state.0.borrow_mut().replace(TextLayoutInner {
+                     lines,
                      len,
                      line_height,
                      wrap_width,
 +                    truncate_width,
                      size: Some(size),
                      bounds: None,
++                    source: Some(source.clone()),
                  });
+ 
+                 size
+@@ -433,13 +473,60 @@
+         })
+     }
+ 
+-    fn prepaint(&self, bounds: Bounds<Pixels>, text: &str) {
++    fn prepaint(&self, bounds: Bounds<Pixels>, text: &str, window: &mut Window, cx: &mut App) {
+         let mut element_state = self.0.borrow_mut();
+         let element_state = element_state
+             .as_mut()
+             .with_context(|| format!("measurement has not been performed on {text}"))
+             .unwrap();
+         element_state.bounds = Some(bounds);
++
++        // Flux patch: the lines are those of the text's last measurement, and that is not always
++        // at the width the layout finally gave it. Taffy measures a text several times in one
++        // layout, a block container lays its children out while measuring itself, and a cached
++        // result skips the later calls: Claude's question card drew its options a letter wide.
++        // Shape the lines again when they don't fit the final width, or were wrapped or cut for a
++        // narrower one.
++        let Some(source) = element_state.source.clone() else {
++            return;
++        };
++        if !source.wraps && source.truncation_suffix.is_none() {
++            return;
++        }
++        let width = bounds.size.width;
++        // Line widths are rounded up to whole pixels.
++        let slack = px(1.);
++        let overflows = element_state
++            .size
++            .is_some_and(|size| size.width > width + slack);
++        let wrapped_narrower = element_state
++            .wrap_width
++            .is_some_and(|wrap_width| wrap_width + slack < width)
++            && element_state
++                .lines
++                .iter()
++                .any(|line| !line.wrap_boundaries().is_empty());
++        let cut_narrower = element_state
++            .truncate_width
++            .is_some_and(|truncate_width| truncate_width + slack < width);
++        if !(overflows || wrapped_narrower || cut_narrower) {
++            return;
++        }
++        let wrap_width = source.wraps.then_some(width);
++        let truncate_width = source
++            .truncation_suffix
++            .is_some()
++            .then(|| match source.line_clamp {
++                Some(max_lines) => width * max_lines,
++                None => width,
++            });
++        if let Some((lines, len, size)) = source.shape(wrap_width, truncate_width, window, cx) {
++            element_state.lines = lines;
++            element_state.len = len;
++            element_state.wrap_width = wrap_width;
++            element_state.truncate_width = truncate_width;
++            element_state.size = Some(size);
++        }
+     }
+ 
+     fn paint(&self, text: &str, window: &mut Window, cx: &mut App) {
+@@ -910,5 +997,114 @@
+ 
+     fn into_element(self) -> Self::Element {
+         self
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::{
++        self as gpui, AvailableSpace, DrawPhase, TestAppContext, TextStyleRefinement, point, size,
++    };
++
++    /// Lays `text` out alone at `width` (a measurement, as taffy's measuring passes make), in the
++    /// window's text style refined by `style`.
++    fn measured(
++        text: &SharedString,
++        width: Pixels,
++        style: Option<TextStyleRefinement>,
++        window: &mut Window,
++        cx: &mut App,
++    ) -> TextLayout {
++        let layout = TextLayout::default();
++        window.with_text_style(style, |window| {
++            let id = layout.layout(text.clone(), None, window, cx);
++            window.compute_layout(
++                id,
++                size(AvailableSpace::Definite(width), AvailableSpace::MinContent),
++                cx,
++            );
++        });
++        layout
++    }
++
++    fn bounds(width: Pixels) -> Bounds<Pixels> {
++        Bounds::new(point(px(0.), px(0.)), size(width, px(100.)))
++    }
++
++    fn wrapped(layout: &TextLayout) -> bool {
++        let inner = layout.0.borrow();
++        let inner = inner.as_ref().unwrap();
++        inner
++            .lines
++            .iter()
++            .any(|line| !line.wrap_boundaries().is_empty())
++    }
++
++    #[gpui::test]
++    fn a_text_measured_narrow_is_drawn_at_its_final_width(cx: &mut TestAppContext) {
++        let cx = cx.add_empty_window();
++        cx.update(|window, cx| {
++            window.invalidator.set_phase(DrawPhase::Prepaint);
++            let text = SharedString::from("alpha beta gamma delta");
++            let layout = measured(&text, px(40.), None, window, cx);
++            assert!(wrapped(&layout), "40 px wraps the text");
++
++            layout.prepaint(bounds(px(2000.)), &text, window, cx);
++            assert!(!wrapped(&layout), "the final width holds it on one line");
++            let inner = layout.0.borrow();
++            let inner = inner.as_ref().unwrap();
++            assert_eq!(inner.wrap_width, Some(px(2000.)));
++            assert_eq!(inner.lines.len(), 1);
++            window.invalidator.set_phase(DrawPhase::None);
++        });
++    }
++
++    #[gpui::test]
++    fn lines_shaped_for_the_final_width_stay(cx: &mut TestAppContext) {
++        let cx = cx.add_empty_window();
++        cx.update(|window, cx| {
++            window.invalidator.set_phase(DrawPhase::Prepaint);
++            let text = SharedString::from("alpha beta gamma delta");
++            let layout = measured(&text, px(40.), None, window, cx);
++            let (before, lines_width) = {
++                let inner = layout.0.borrow();
++                let inner = inner.as_ref().unwrap();
++                (inner.lines[0].layout.clone(), inner.size.unwrap().width)
++            };
++
++            // The box the text got: as wide as it was measured, or narrower around its lines.
++            for width in [px(40.), lines_width] {
++                layout.prepaint(bounds(width), &text, window, cx);
++                let inner = layout.0.borrow();
++                let inner = inner.as_ref().unwrap();
++                assert_eq!(inner.wrap_width, Some(px(40.)));
++                assert!(Arc::ptr_eq(&inner.lines[0].layout, &before));
++            }
++            window.invalidator.set_phase(DrawPhase::None);
++        });
++    }
++
++    #[gpui::test]
++    fn a_text_cut_narrow_is_cut_again_at_its_final_width(cx: &mut TestAppContext) {
++        let cx = cx.add_empty_window();
++        cx.update(|window, cx| {
++            window.invalidator.set_phase(DrawPhase::Prepaint);
++            let text = SharedString::from("alpha beta gamma delta");
++            let style = TextStyleRefinement {
++                white_space: Some(WhiteSpace::Nowrap),
++                text_overflow: Some(TextOverflow::Truncate("…".into())),
++                ..Default::default()
++            };
++            let layout = measured(&text, px(40.), Some(style), window, cx);
++            assert!(layout.0.borrow().as_ref().unwrap().len < text.len());
++
++            layout.prepaint(bounds(px(2000.)), &text, window, cx);
++            let inner = layout.0.borrow();
++            let inner = inner.as_ref().unwrap();
++            assert_eq!(inner.len, text.len(), "nothing cut at the final width");
++            assert_eq!(inner.truncate_width, Some(px(2000.)));
++            window.invalidator.set_phase(DrawPhase::None);
++        });
+     }
+ }
 diff -ruN a/src/interactive.rs b/src/interactive.rs
 --- a/src/interactive.rs	2026-10-30 13:10:46
 +++ b/src/interactive.rs	2026-10-30 13:10:46
@@ -1382,193 +2163,21 @@ diff -ruN a/src/interactive.rs b/src/interactive.rs
          }
      }
  }
-diff -ruN a/src/platform.rs b/src/platform.rs
---- a/src/platform.rs	2026-10-30 13:10:46
-+++ b/src/platform.rs	2026-10-30 13:10:46
-@@ -81,6 +81,9 @@
- pub(crate) use test::*;
- #[cfg(target_os = "windows")]
- pub(crate) use windows::*;
-+// Flux patch: CF_HDROP's data (files on the clipboard), public for Flux's tests.
-+#[cfg(target_os = "windows")]
-+pub use windows::{decode_dropfiles, encode_dropfiles};
- 
- #[cfg(any(test, feature = "test-support"))]
- pub use test::{TestDispatcher, TestScreenCaptureSource, TestScreenCaptureStream};
-@@ -230,6 +233,15 @@
- 
-     fn on_quit(&self, callback: Box<dyn FnMut()>);
-     fn on_reopen(&self, callback: Box<dyn FnMut()>);
-+    /// Flux patch (part 10.5): `callback` is asked when the platform wants the application to quit
-+    /// on its own (macOS: Quit in the Dock, the end of the user's session). The platform waits
-+    /// until the application answers with [`Platform::quit`] or [`Platform::cancel_quit`].
-+    /// `callback` returns `false` when it can't ask now (the app is busy): it is asked again a
-+    /// little later. Platforms without such requests ignore it.
-+    fn on_quit_requested(&self, _callback: Box<dyn FnMut() -> bool>) {}
-+    /// Flux patch (part 10.5): the application keeps running after a quit the platform asked for
-+    /// ([`Platform::on_quit_requested`]); nothing to do without such a request.
-+    fn cancel_quit(&self) {}
- 
-     fn set_menus(&self, menus: Vec<Menu>, keymap: &Keymap);
-     fn get_menus(&self) -> Option<Vec<OwnedMenu>> {
-@@ -499,6 +511,11 @@
-     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
-     fn draw(&self, scene: &Scene);
-     fn completed_frame(&self) {}
-+    /// Flux patch (headless scenario screenshots): `scene` rendered offscreen, RGBA with
-+    /// premultiplied alpha, if the platform can.
-+    fn render_to_image(&self, _scene: &Scene) -> Option<image::RgbaImage> {
-+        None
-+    }
-     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
- 
-     // macOS specific methods
-@@ -514,6 +531,8 @@
-     fn set_edited(&mut self, _edited: bool) {}
-     fn show_character_palette(&self) {}
-     fn titlebar_double_click(&self) {}
-+    /// Flux patch: see `Window::set_traffic_light_position`.
-+    fn set_traffic_light_position(&self, _position: Option<Point<Pixels>>) {}
-     fn on_move_tab_to_new_window(&self, _callback: Box<dyn FnMut()>) {}
-     fn on_merge_all_windows(&self, _callback: Box<dyn FnMut()>) {}
-     fn on_select_previous_tab(&self, _callback: Box<dyn FnMut()>) {}
-@@ -940,7 +959,11 @@
- 
-     fn bounds_for_range(&mut self, range_utf16: Range<usize>) -> Option<Bounds<Pixels>> {
-         self.cx
--            .update(|window, cx| self.handler.bounds_for_range(range_utf16, window, cx))
-+            .update(|window, cx| {
-+                // Flux patch (interface scale): the platform takes window points.
-+                let bounds = self.handler.bounds_for_range(range_utf16, window, cx)?;
-+                Some(crate::window::scale_bounds(bounds, window.ui_scale()))
-+            })
-             .ok()
-             .flatten()
-     }
-@@ -970,7 +993,11 @@
-     #[allow(unused)]
-     pub fn character_index_for_point(&mut self, point: Point<Pixels>) -> Option<usize> {
-         self.cx
--            .update(|window, cx| self.handler.character_index_for_point(point, window, cx))
-+            .update(|window, cx| {
-+                // Flux patch (interface scale): the platform gives window points.
-+                let point = point * (1. / window.ui_scale());
-+                self.handler.character_index_for_point(point, window, cx)
-+            })
-             .ok()
-             .flatten()
-     }
-@@ -1503,6 +1530,9 @@
- #[derive(Clone, Debug, Eq, PartialEq)]
- pub struct ClipboardItem {
-     entries: Vec<ClipboardEntry>,
-+    /// Flux patch: the item was cut, not copied — pasting its paths moves them
-+    /// ([`ClipboardItem::with_cut`]).
-+    cut: bool,
- }
- 
- /// Either a ClipboardString or a ClipboardImage
-@@ -1512,6 +1542,9 @@
-     String(ClipboardString),
-     /// An image entry
-     Image(Image),
-+    /// Flux patch: files and folders, as Finder's and Explorer's Copy put them on the clipboard
-+    /// ([`ClipboardItem::new_paths`], [`ClipboardItem::paths`]).
-+    ExternalPaths(crate::ExternalPaths),
- }
- 
- impl ClipboardItem {
-@@ -1519,6 +1552,7 @@
-     pub fn new_string(text: String) -> Self {
-         Self {
-             entries: vec![ClipboardEntry::String(ClipboardString::new(text))],
-+            cut: false,
-         }
+diff -ruN a/src/key_dispatch.rs b/src/key_dispatch.rs
+--- a/src/key_dispatch.rs	2026-12-18 01:24:47
++++ b/src/key_dispatch.rs	2026-12-18 01:24:47
+@@ -222,6 +222,11 @@
+         self.focusable_node_ids.insert(focus_id, node_id);
      }
  
-@@ -1529,6 +1563,7 @@
-                 text,
-                 metadata: Some(metadata),
-             })],
-+            cut: false,
-         }
-     }
- 
-@@ -1538,6 +1573,7 @@
-             entries: vec![ClipboardEntry::String(
-                 ClipboardString::new(text).with_json_metadata(metadata),
-             )],
-+            cut: false,
-         }
-     }
- 
-@@ -1545,9 +1581,58 @@
-     pub fn new_image(image: &Image) -> Self {
-         Self {
-             entries: vec![ClipboardEntry::Image(image.clone())],
-+            cut: false,
-         }
-     }
- 
-+    /// Flux patch: files and folders, as Finder's and Explorer's Copy put them on the clipboard —
-+    /// the paths, and for whoever pastes text, the paths one per line.
-+    pub fn new_paths(paths: impl IntoIterator<Item = PathBuf>) -> Self {
-+        let paths = crate::ExternalPaths::new(paths);
-+        let text = paths
-+            .paths()
-+            .iter()
-+            .map(|path| path.to_string_lossy())
-+            .collect::<Vec<_>>()
-+            .join("\n");
-+        Self {
-+            entries: vec![
-+                ClipboardEntry::ExternalPaths(paths),
-+                ClipboardEntry::String(ClipboardString::new(text)),
-+            ],
-+            cut: false,
-+        }
++    /// Flux patch: whether the view is part of this frame (drawn, or reused from the last one).
++    pub(crate) fn contains_view(&self, view_id: EntityId) -> bool {
++        self.view_node_ids.contains_key(&view_id)
 +    }
 +
-+    /// Flux patch: the item is cut, not copied — pasting its paths moves them. Windows writes it as
-+    /// Explorer's Cut does ("Preferred DropEffect": move); macOS has no cut of files.
-+    pub fn with_cut(mut self, cut: bool) -> Self {
-+        self.cut = cut;
-+        self
-+    }
-+
-+    /// Flux patch: the item was cut ([`ClipboardItem::with_cut`]; on Windows, by Explorer's Cut too).
-+    pub fn is_cut(&self) -> bool {
-+        self.cut
-+    }
-+
-+    /// Flux patch: no entries — written, it empties the clipboard ([`App::clear_clipboard`]).
-+    pub(crate) fn empty() -> Self {
-+        Self {
-+            entries: Vec::new(),
-+            cut: false,
-+        }
-+    }
-+
-+    /// Flux patch: the files and folders on the clipboard (Finder's and Explorer's Copy and Cut),
-+    /// if it holds any.
-+    pub fn paths(&self) -> Option<&[PathBuf]> {
-+        self.entries.iter().find_map(|entry| match entry {
-+            ClipboardEntry::ExternalPaths(paths) => Some(paths.paths()),
-+            _ => None,
-+        })
-+    }
-+
-     /// Concatenates together all the ClipboardString entries in the item.
-     /// Returns None if there were no ClipboardString entries.
-     pub fn text(&self) -> Option<String> {
-@@ -1608,6 +1693,7 @@
-     fn from(value: ClipboardEntry) -> Self {
-         Self {
-             entries: vec![value],
-+            cut: false,
-         }
-     }
- }
+     pub fn set_view_id(&mut self, view_id: EntityId) {
+         if self.view_stack.last().copied() != Some(view_id) {
+             let node_id = *self.node_stack.last().unwrap();
 diff -ruN a/src/platform/linux/wayland/clipboard.rs b/src/platform/linux/wayland/clipboard.rs
 --- a/src/platform/linux/wayland/clipboard.rs	2026-10-30 13:10:46
 +++ b/src/platform/linux/wayland/clipboard.rs	2026-10-30 13:10:46
@@ -1622,9 +2231,15 @@ diff -ruN a/src/platform/mac/events.rs b/src/platform/mac/events.rs
                  }),
                  NSEventType::NSLeftMouseDragged
 diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
---- a/src/platform/mac/metal_atlas.rs	2026-11-19 10:04:16
-+++ b/src/platform/mac/metal_atlas.rs	2026-11-19 10:04:16
-@@ -5,26 +5,55 @@
+--- a/src/platform/mac/metal_atlas.rs	2006-07-24 05:21:28
++++ b/src/platform/mac/metal_atlas.rs	2026-12-18 00:30:24
+@@ -1,30 +1,81 @@
+ use crate::{
+-    AtlasKey, AtlasTextureId, AtlasTextureKind, AtlasTile, Bounds, DevicePixels, PlatformAtlas,
+-    Point, Size, platform::AtlasTextureList,
++    AtlasKey, AtlasTextureId, AtlasTextureKind, AtlasTile, Bounds, DevicePixels, GraphicsPurpose,
++    GraphicsTexture, PlatformAtlas, Point, Size, platform::AtlasTextureList,
+ };
  use anyhow::{Context as _, Result};
  use collections::FxHashMap;
  use derive_more::{Deref, DerefMut};
@@ -1670,6 +2285,28 @@ diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
 +        self.state.lock().texture(id).metal_texture.clone()
      }
 +
++    /// Flux patch (memory report): the atlas's textures, glyphs' and pictures', with what Metal
++    /// allocated for each.
++    pub(crate) fn memory(&self) -> Vec<GraphicsTexture> {
++        let lock = self.state.lock();
++        let lists = [
++            (GraphicsPurpose::MonochromeAtlas, &lock.monochrome_textures),
++            (GraphicsPurpose::PolychromeAtlas, &lock.polychrome_textures),
++        ];
++        let mut textures = Vec::new();
++        for (purpose, list) in lists {
++            for texture in list.textures.iter().flatten() {
++                textures.push(GraphicsTexture {
++                    purpose,
++                    width: texture.metal_texture.width() as u32,
++                    height: texture.metal_texture.height() as u32,
++                    bytes: texture.metal_texture.allocated_size(),
++                });
++            }
++        }
++        textures
++    }
++
 +    /// Flux patch: the renderer commits a frame that samples the atlas; returns its number for
 +    /// [`MetalAtlas::frame_completed`]. The removed tiles no frame samples any more are freed.
 +    pub(crate) fn frame_committed(&self) -> u64 {
@@ -1689,7 +2326,7 @@ diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
  }
  
  struct MetalAtlasState {
-@@ -32,21 +61,52 @@
+@@ -32,21 +83,52 @@
      monochrome_textures: AtlasTextureList<MetalAtlasTexture>,
      polychrome_textures: AtlasTextureList<MetalAtlasTexture>,
      tiles_by_key: FxHashMap<AtlasKey, AtlasTile>,
@@ -1743,7 +2380,7 @@ diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
              let tile = lock
                  .allocate(size, key.texture_kind())
                  .context("failed to allocate")?;
-@@ -57,39 +117,93 @@
+@@ -57,39 +139,93 @@
          }
      }
  
@@ -1768,10 +2405,6 @@ diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
 +    }
 +}
  
--        let textures = match id.kind {
--            AtlasTextureKind::Monochrome => &mut lock.monochrome_textures,
--            AtlasTextureKind::Polychrome => &mut lock.polychrome_textures,
--        };
 +impl MetalAtlasState {
 +    /// Flux patch: frees the space of the removed tiles no frame samples any more — their last
 +    /// frame is known and the GPU has completed it (`completed`).
@@ -1789,20 +2422,23 @@ diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
 +            }
 +        }
 +    }
- 
++
++    /// Flux patch: gives a tile's space back to its texture's allocator; a texture left without
++    /// tiles is released (its slot taken by the next new texture).
++    fn free_tile(&mut self, tile: &AtlasTile) {
++        let id = tile.texture_id;
+         let textures = match id.kind {
+-            AtlasTextureKind::Monochrome => &mut lock.monochrome_textures,
+-            AtlasTextureKind::Polychrome => &mut lock.polychrome_textures,
++            AtlasTextureKind::Monochrome => &mut self.monochrome_textures,
++            AtlasTextureKind::Polychrome => &mut self.polychrome_textures,
+         };
+-
 -        let Some(texture_slot) = textures
 -            .textures
 -            .iter_mut()
 -            .find(|texture| texture.as_ref().is_some_and(|v| v.id == id))
 -        else {
-+    /// Flux patch: gives a tile's space back to its texture's allocator; a texture left without
-+    /// tiles is released (its slot taken by the next new texture).
-+    fn free_tile(&mut self, tile: &AtlasTile) {
-+        let id = tile.texture_id;
-+        let textures = match id.kind {
-+            AtlasTextureKind::Monochrome => &mut self.monochrome_textures,
-+            AtlasTextureKind::Polychrome => &mut self.polychrome_textures,
-+        };
 +        let Some(Some(texture)) = textures.textures.get_mut(id.index as usize) else {
              return;
          };
@@ -1859,7 +2495,26 @@ diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
      fn allocate(
          &mut self,
          size: Size<DevicePixels>,
-@@ -160,21 +274,26 @@
+@@ -128,7 +264,17 @@
+             width: DevicePixels(16384),
+             height: DevicePixels(16384),
+         };
+-        let size = min_size.min(&MAX_ATLAS_SIZE).max(&DEFAULT_ATLAS_SIZE);
++        // Flux patch: a picture atlas (four bytes a pixel) starts at 512² — a window with a few
++        // icons and avatars took a 4 MB texture for them; a glyph atlas (one byte) stays 1024².
++        const POLYCHROME_ATLAS_SIZE: Size<DevicePixels> = Size {
++            width: DevicePixels(512),
++            height: DevicePixels(512),
++        };
++        let start = match kind {
++            AtlasTextureKind::Monochrome => DEFAULT_ATLAS_SIZE,
++            AtlasTextureKind::Polychrome => POLYCHROME_ATLAS_SIZE,
++        };
++        let size = min_size.min(&MAX_ATLAS_SIZE).max(&start);
+         let texture_descriptor = metal::TextureDescriptor::new();
+         texture_descriptor.set_width(size.width.into());
+         texture_descriptor.set_height(size.height.into());
+@@ -160,21 +306,26 @@
                  index: index.unwrap_or(texture_list.textures.len()) as u32,
                  kind,
              },
@@ -1892,7 +2547,7 @@ diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
      }
  
      fn texture(&self, id: AtlasTextureId) -> &MetalAtlasTexture {
-@@ -188,8 +307,10 @@
+@@ -188,8 +339,10 @@
  
  struct MetalAtlasTexture {
      id: AtlasTextureId,
@@ -1904,10 +2559,11 @@ diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
      live_atlas_keys: u32,
  }
  
-@@ -232,14 +353,6 @@
+@@ -231,14 +384,6 @@
+             RGBA8Unorm | BGRA8Unorm => 4,
              _ => unimplemented!(),
          }
-     }
+-    }
 -
 -    fn decrement_ref_count(&mut self) {
 -        self.live_atlas_keys -= 1;
@@ -1915,26 +2571,26 @@ diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
 -
 -    fn is_unreferenced(&mut self) -> bool {
 -        self.live_atlas_keys == 0
--    }
+     }
  }
  
- impl From<Size<DevicePixels>> for etagere::Size {
 diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer.rs
---- a/src/platform/mac/metal_renderer.rs	2026-12-17 18:33:06
-+++ b/src/platform/mac/metal_renderer.rs	2026-12-17 18:35:34
-@@ -1,8 +1,8 @@
+--- a/src/platform/mac/metal_renderer.rs	2026-12-17 23:21:20
++++ b/src/platform/mac/metal_renderer.rs	2026-12-18 10:15:12
+@@ -1,8 +1,9 @@
  use super::metal_atlas::MetalAtlas;
  use crate::{
 -    AtlasTextureId, Background, Bounds, ContentMask, DevicePixels, MonochromeSprite, PaintSurface,
 -    Path, Point, PolychromeSprite, PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow, Size,
 -    Surface, Underline, point, size,
-+    AtlasTextureId, Background, Bounds, ContentMask, Corners, DevicePixels, MonochromeSprite,
-+    PaintSurface, Path, Point, PolychromeSprite, PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow,
-+    Size, Underline, point, size,
++    AtlasTextureId, Background, Bounds, ContentMask, Corners, DevicePixels, GraphicsMemory,
++    GraphicsPurpose, GraphicsTexture, MonochromeSprite, PaintSurface, Path, Point,
++    PolychromeSprite, PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow, Size, Underline, point,
++    size,
  };
  use anyhow::Result;
  use block::ConcreteBlock;
-@@ -19,13 +19,19 @@
+@@ -19,13 +20,19 @@
  };
  use foreign_types::{ForeignType, ForeignTypeRef};
  use metal::{
@@ -1956,7 +2612,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  
  // Exported to metal
  pub(crate) type PointF = crate::Point<f32>;
-@@ -37,6 +43,10 @@
+@@ -37,6 +44,17 @@
  // Use 4x MSAA, all devices support it.
  // https://developer.apple.com/documentation/metal/mtldevice/1433355-supportstexturesamplecount
  const PATH_SAMPLE_COUNT: u32 = 4;
@@ -1964,10 +2620,58 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +const PATH_ATLAS_STEP: u32 = 256;
 +/// …and shrink to what a batch needs once no batch has used more than half of them for this long.
 +const PATH_ATLAS_SHRINK_AFTER: Duration = Duration::from_secs(10);
++/// Flux patch (memory, 2026-12-18): a window that has drawn no frame for this long keeps only the
++/// drawable on screen; one that has drawn only now and then (a blinking cursor) keeps two
++/// ([`MetalRenderer::release_idle_drawables`]).
++const SPARE_DRAWABLES_AFTER: Duration = Duration::from_secs(10);
++/// Flux patch (memory): frames closer than this come back to back (an animation, scrolling) and
++/// may need all of the layer's drawables.
++const BACK_TO_BACK: Duration = Duration::from_millis(100);
  
  pub type Context = Arc<Mutex<InstanceBufferPool>>;
  pub type Renderer = MetalRenderer;
-@@ -114,11 +124,39 @@
+@@ -54,6 +72,8 @@
+ pub(crate) struct InstanceBufferPool {
+     buffer_size: usize,
+     buffers: Vec<metal::Buffer>,
++    /// Flux patch (memory report): the bytes of the buffers alive — in the pool and in frames.
++    live_bytes: usize,
+ }
+ 
+ impl Default for InstanceBufferPool {
+@@ -61,6 +81,7 @@
+         Self {
+             buffer_size: 2 * 1024 * 1024,
+             buffers: Vec::new(),
++            live_bytes: 0,
+         }
+     }
+ }
+@@ -72,12 +93,14 @@
+ 
+ impl InstanceBufferPool {
+     pub(crate) fn reset(&mut self, buffer_size: usize) {
++        self.live_bytes -= self.buffers.len() * self.buffer_size;
+         self.buffer_size = buffer_size;
+         self.buffers.clear();
+     }
+ 
+     pub(crate) fn acquire(&mut self, device: &metal::Device) -> InstanceBuffer {
+         let buffer = self.buffers.pop().unwrap_or_else(|| {
++            self.live_bytes += self.buffer_size;
+             device.new_buffer(
+                 self.buffer_size as u64,
+                 MTLResourceOptions::StorageModeManaged,
+@@ -92,6 +115,8 @@
+     pub(crate) fn release(&mut self, buffer: InstanceBuffer) {
+         if buffer.size == self.buffer_size {
+             self.buffers.push(buffer.metal_buffer)
++        } else {
++            self.live_bytes -= buffer.size;
+         }
+     }
+ }
+@@ -114,11 +139,56 @@
      instance_buffer_pool: Arc<Mutex<InstanceBufferPool>>,
      sprite_atlas: Arc<MetalAtlas>,
      core_video_texture_cache: core_video::metal_texture_cache::CVMetalTextureCache,
@@ -1977,6 +2681,23 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +    /// `path_intermediate_msaa_texture`.
 +    path_atlas: PathAtlas,
      path_sample_count: u32,
++    /// Flux patch (memory report): the layer's drawables drawn into since the last resize — the
++    /// layer keeps up to `maximumDrawableCount` of them —, and the frames presented.
++    drawables: Vec<SeenDrawable>,
++    frames_presented: u64,
++    /// Flux patch (memory): when the last frame was drawn, when the last one that came right after
++    /// another ([`BACK_TO_BACK`]) was, and the texture of the drawable drawn last — the one on
++    /// screen.
++    last_frame: Option<Instant>,
++    last_back_to_back: Option<Instant>,
++    last_drawable: usize,
+ }
+ 
++/// Flux patch (memory report): a drawable of the layer, told apart by its texture (the layer
++/// reuses its drawables).
++struct SeenDrawable {
++    texture: usize,
++    memory: GraphicsTexture,
 +}
 +
 +/// Flux patch (memory, 2026-12-17): the textures paths are rasterized into (4× MSAA, resolved into
@@ -1994,8 +2715,8 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +    memoryless_msaa: bool,
 +    /// When a batch last used more than half of the textures (or they were made).
 +    last_large_use: Instant,
- }
- 
++}
++
 +/// Flux patch (memory): what [`MetalRenderer::draw_paths_to_intermediate`] did with a batch.
 +enum PathsPass {
 +    /// The paths cover no pixel of the frame: nothing to copy.
@@ -2009,7 +2730,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  #[repr(C)]
  pub struct PathRasterizationVertex {
      pub xy_position: Point<ScaledPixels>,
-@@ -250,6 +288,13 @@
+@@ -250,6 +320,13 @@
          );
  
          let command_queue = device.new_command_queue();
@@ -2023,7 +2744,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          let sprite_atlas = Arc::new(MetalAtlas::new(device.clone()));
          let core_video_texture_cache =
              CVMetalTextureCache::new(None, device.clone(), None).unwrap();
-@@ -271,8 +316,7 @@
+@@ -271,9 +348,13 @@
              instance_buffer_pool,
              sprite_atlas,
              core_video_texture_cache,
@@ -2031,9 +2752,15 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 -            path_intermediate_msaa_texture: None,
 +            path_atlas,
              path_sample_count: PATH_SAMPLE_COUNT,
++            drawables: Vec::new(),
++            frames_presented: 0,
++            last_frame: None,
++            last_back_to_back: None,
++            last_drawable: 0,
          }
      }
-@@ -306,40 +350,8 @@
+ 
+@@ -306,42 +387,12 @@
                  setDrawableSize: size
              ];
          }
@@ -2042,8 +2769,12 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 -            height: DevicePixels(size.height as i32),
 -        };
 -        self.update_path_intermediate_textures(device_pixels_size);
--    }
--
++        // Flux patch (memory): the path textures are made for the paths drawn ([`PathAtlas`]), not
++        // for the window's size.
++        // Flux patch (memory report): the layer makes new drawables at the new size.
++        self.drawables.clear();
+     }
+ 
 -    fn update_path_intermediate_textures(&mut self, size: Size<DevicePixels>) {
 -        // We are uncertain when this happens, but sometimes size can be 0 here. Most likely before
 -        // the layout pass on window creation. Zero-sized texture creation causes SIGABRT.
@@ -2071,12 +2802,26 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 -        } else {
 -            self.path_intermediate_msaa_texture = None;
 -        }
-+        // Flux patch (memory): the path textures are made for the paths drawn ([`PathAtlas`]), not
-+        // for the window's size.
-     }
- 
+-    }
+-
      pub fn update_transparency(&self, _transparent: bool) {
-@@ -370,17 +382,26 @@
+         // todo(mac)?
+     }
+@@ -366,21 +417,40 @@
+             );
+             return;
+         };
++        self.note_drawable(drawable.texture());
++        let now = Instant::now();
++        if self
++            .last_frame
++            .is_some_and(|last| now.duration_since(last) < BACK_TO_BACK)
++        {
++            self.last_back_to_back = Some(now);
++        }
++        self.last_frame = Some(now);
++        self.last_drawable = drawable.texture().as_ptr() as usize;
+ 
          loop {
              let mut instance_buffer = self.instance_buffer_pool.lock().acquire(&self.device);
  
@@ -2105,13 +2850,139 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                      });
                      let block = block.copy();
                      command_buffer.add_completed_handler(&block);
-@@ -411,16 +432,80 @@
+@@ -393,6 +463,7 @@
+                         command_buffer.present_drawable(drawable);
+                         command_buffer.commit();
+                     }
++                    self.frames_presented += 1;
+                     return;
+                 }
+                 Err(err) => {
+@@ -401,6 +472,8 @@
+                         err
+                     );
+                     let mut instance_buffer_pool = self.instance_buffer_pool.lock();
++                    // Flux patch (memory report): back to the pool, which counts its bytes.
++                    instance_buffer_pool.release(instance_buffer);
+                     let buffer_size = instance_buffer_pool.buffer_size;
+                     if buffer_size >= 256 * 1024 * 1024 {
+                         log::error!("instance buffer size grew too large: {}", buffer_size);
+@@ -411,16 +484,190 @@
                          "increased instance buffer size to {}",
                          instance_buffer_pool.buffer_size
                      );
 +                }
 +            }
 +        }
++    }
++
++    /// Flux patch (memory report): the window's frames, path textures and atlases, the instance
++    /// buffers every window shares, and what Metal has allocated for the whole process.
++    pub fn graphics_memory(&self) -> GraphicsMemory {
++        let mut textures: Vec<GraphicsTexture> =
++            self.drawables.iter().map(|seen| seen.memory).collect();
++        if let Some(texture) = &self.path_atlas.texture {
++            textures.push(texture_memory(GraphicsPurpose::PathAtlas, texture));
++        }
++        if let Some(texture) = &self.path_atlas.msaa_texture {
++            let mut memory = texture_memory(GraphicsPurpose::PathAtlasMultisample, texture);
++            if self.path_atlas.memoryless_msaa {
++                memory.bytes = 0;
++            }
++            textures.push(memory);
++        }
++        textures.extend(self.sprite_atlas.memory());
++        let instance_bytes = self.instance_buffer_pool.lock().live_bytes as u64;
++        let shared = (instance_bytes > 0)
++            .then_some(GraphicsTexture {
++                purpose: GraphicsPurpose::InstanceBuffer,
++                width: 0,
++                height: 0,
++                bytes: instance_bytes,
++            })
++            .into_iter()
++            .collect();
++        GraphicsMemory {
++            textures,
++            shared,
++            frames_presented: self.frames_presented,
++            device_allocated: Some(self.device.current_allocated_size()),
++        }
++    }
++
++    /// Flux patch (memory, 2026-12-18): lets the drawables go that the window doesn't need now —
++    /// called on every tick of the display link. The layer keeps up to `maximumDrawableCount` (3)
++    /// drawables the size of the window — 33 MB each for a 1800×1130 window at 2× — however
++    /// rarely the window draws: after [`SPARE_DRAWABLES_AFTER`] without frames only the one on
++    /// screen is needed, and with frames only now and then (a blinking cursor) two. The layer makes
++    /// more again as frames come back to back.
++    pub fn release_idle_drawables(&mut self) {
++        let quiet = |at: Option<Instant>| at.is_none_or(|at| at.elapsed() >= SPARE_DRAWABLES_AFTER);
++        let needed = if quiet(self.last_frame) {
++            1
++        } else if quiet(self.last_back_to_back) {
++            2
++        } else {
++            return;
++        };
++        if self.drawables.len() > needed {
++            self.release_spare_drawables();
++        }
++    }
++
++    /// Flux patch (memory, 2026-12-18): lets go of the drawables the layer keeps for the next
++    /// frames — all but the one on screen, which the window server holds, so the window goes on
++    /// showing it. A hidden window (minimized, on another desktop, covered) calls this as it hides.
++    /// A change of `drawableSize` is what makes a layer drop its free drawables, at once — a smaller
++    /// `maximumDrawableCount` doesn't (`perf/memory-2026-12-17/drawables-2026-12-18`) —, so the
++    /// size goes away and straight back; the next frame makes a drawable of the same size.
++    pub fn release_spare_drawables(&mut self) {
++        if self.drawables.len() <= 1 {
++            return;
++        }
++        let size = self.layer.drawable_size();
++        let size = NSSize {
++            width: size.width,
++            height: size.height,
++        };
++        unsafe {
++            let _: () = msg_send![
++                self.layer(),
++                setDrawableSize: NSSize { width: 1., height: 1. }
++            ];
++            let _: () = msg_send![self.layer(), setDrawableSize: size];
++        }
++        let shown = self.last_drawable;
++        let before = self.drawables.len();
++        self.drawables.retain(|seen| seen.texture == shown);
++        log::debug!(
++            "released {} spare drawables",
++            before - self.drawables.len()
++        );
++    }
++
++    /// Flux patch (memory report): counts a drawable the layer gave, once.
++    fn note_drawable(&mut self, texture: &metal::TextureRef) {
++        let id = texture.as_ptr() as usize;
++        if self.drawables.iter().any(|seen| seen.texture == id) {
++            return;
++        }
++        // The layer keeps at most `maximumDrawableCount`: one more replaced one of them.
++        if self.drawables.len() >= self.layer.maximum_drawable_count() as usize {
++            self.drawables.remove(0);
++        }
++        let memory = texture_memory(GraphicsPurpose::Frame, texture);
++        log::debug!(
++            "drawable {}: {}×{}, {:.1} MB",
++            self.drawables.len() + 1,
++            memory.width,
++            memory.height,
++            memory.bytes as f64 / (1024. * 1024.)
++        );
++        self.drawables.push(SeenDrawable {
++            texture: id,
++            memory,
++        });
 +    }
 +
 +    /// Flux patch (headless scenario screenshots): renders `scene` into an offscreen texture the
@@ -2154,6 +3025,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +                Err(err) => {
 +                    log::error!("failed to render offscreen: {err}");
 +                    let mut instance_buffer_pool = self.instance_buffer_pool.lock();
++                    instance_buffer_pool.release(instance_buffer);
 +                    let buffer_size = instance_buffer_pool.buffer_size;
 +                    if buffer_size >= 256 * 1024 * 1024 {
 +                        return None;
@@ -2187,7 +3059,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          viewport_size: Size<DevicePixels>,
      ) -> Result<metal::CommandBuffer> {
          let command_queue = self.command_queue.clone();
-@@ -430,7 +515,7 @@
+@@ -430,7 +677,7 @@
  
          let mut command_encoder = new_command_encoder(
              command_buffer,
@@ -2196,7 +3068,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
              viewport_size,
              |color_attachment| {
                  color_attachment.set_load_action(metal::MTLLoadAction::Clear);
-@@ -457,7 +542,7 @@
+@@ -457,7 +704,7 @@
                  PrimitiveBatch::Paths(paths) => {
                      command_encoder.end_encoding();
  
@@ -2205,7 +3077,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                          paths,
                          instance_buffer,
                          &mut instance_offset,
-@@ -467,23 +552,24 @@
+@@ -467,23 +714,24 @@
  
                      command_encoder = new_command_encoder(
                          command_buffer,
@@ -2236,7 +3108,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                      }
                  }
                  PrimitiveBatch::Underlines(underlines) => self.draw_underlines(
-@@ -548,19 +634,27 @@
+@@ -548,19 +796,27 @@
      }
  
      fn draw_paths_to_intermediate(
@@ -2271,7 +3143,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  
          let render_pass_descriptor = metal::RenderPassDescriptor::new();
          let color_attachment = render_pass_descriptor
-@@ -570,7 +664,7 @@
+@@ -570,7 +826,7 @@
          color_attachment.set_load_action(metal::MTLLoadAction::Clear);
          color_attachment.set_clear_color(metal::MTLClearColor::new(0., 0., 0., 0.));
  
@@ -2280,7 +3152,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
              color_attachment.set_texture(Some(msaa_texture));
              color_attachment.set_resolve_texture(Some(intermediate_texture));
              color_attachment.set_store_action(metal::MTLStoreAction::MultisampleResolve);
-@@ -596,7 +690,7 @@
+@@ -596,7 +852,7 @@
          let next_offset = *instance_offset + vertices_bytes_len;
          if next_offset > instance_buffer.size {
              command_encoder.end_encoding();
@@ -2289,7 +3161,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          }
          command_encoder.set_vertex_buffer(
              PathRasterizationInputIndex::Vertices as u64,
-@@ -604,10 +698,20 @@
+@@ -604,10 +860,20 @@
              *instance_offset as u64,
          );
          command_encoder.set_vertex_bytes(
@@ -2313,7 +3185,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          command_encoder.set_fragment_buffer(
              PathRasterizationInputIndex::Vertices as u64,
              Some(&instance_buffer.metal_buffer),
-@@ -630,7 +734,7 @@
+@@ -630,7 +896,7 @@
          *instance_offset = next_offset;
  
          command_encoder.end_encoding();
@@ -2322,7 +3194,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
      }
  
      fn draw_shadows(
-@@ -758,6 +862,7 @@
+@@ -758,6 +1024,7 @@
      fn draw_paths_from_intermediate(
          &self,
          paths: &[Path<ScaledPixels>],
@@ -2330,7 +3202,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          instance_buffer: &mut InstanceBuffer,
          instance_offset: &mut usize,
          viewport_size: Size<DevicePixels>,
-@@ -767,9 +872,11 @@
+@@ -767,9 +1034,11 @@
              return true;
          };
  
@@ -2343,7 +3215,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  
          command_encoder.set_render_pipeline_state(&self.path_sprites_pipeline_state);
          command_encoder.set_vertex_buffer(
-@@ -781,6 +888,17 @@
+@@ -781,6 +1050,17 @@
              SpriteInputIndex::ViewportSize as u64,
              mem::size_of_val(&viewport_size) as u64,
              &viewport_size as *const Size<DevicePixels> as *const _,
@@ -2361,7 +3233,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
          );
  
          command_encoder.set_fragment_texture(
-@@ -1111,7 +1229,7 @@
+@@ -1111,7 +1391,7 @@
                  .unwrap();
  
              align_offset(instance_offset);
@@ -2370,7 +3242,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
              if next_offset > instance_buffer.size {
                  return false;
              }
-@@ -1121,6 +1239,12 @@
+@@ -1121,6 +1401,12 @@
                  Some(&instance_buffer.metal_buffer),
                  *instance_offset as u64,
              );
@@ -2383,7 +3255,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
              command_encoder.set_vertex_bytes(
                  SurfaceInputIndex::TextureSize as u64,
                  mem::size_of_val(&texture_size) as u64,
-@@ -1145,6 +1269,8 @@
+@@ -1145,6 +1431,8 @@
                      SurfaceBounds {
                          bounds: surface.bounds,
                          content_mask: surface.content_mask.clone(),
@@ -2392,10 +3264,23 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                      },
                  );
              }
-@@ -1156,9 +1282,139 @@
-     }
- }
- 
+@@ -1153,12 +1441,152 @@
+             *instance_offset = next_offset;
+         }
+         true
++    }
++}
++
++/// Flux patch (memory report): a texture's size and what Metal allocated for it.
++fn texture_memory(purpose: GraphicsPurpose, texture: &metal::TextureRef) -> GraphicsTexture {
++    GraphicsTexture {
++        purpose,
++        width: texture.width() as u32,
++        height: texture.height() as u32,
++        bytes: texture.allocated_size(),
++    }
++}
++
 +impl PathAtlas {
 +    /// Makes the textures fit a batch covering `needed` device pixels of a frame of
 +    /// `viewport_size` ([`path_atlas_resize`]).
@@ -2447,9 +3332,9 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +            viewport_size.height.0,
 +            self.memoryless_msaa
 +        );
-+    }
-+}
-+
+     }
+ }
+ 
 +/// Flux patch (memory): the size to remake the [`PathAtlas`] at for a batch covering `needed`
 +/// device pixels, or `None` to keep the `current` textures. They grow to fit the batch — and what
 +/// they fit already, so that alternately wide and tall batches don't remake them every frame — and
@@ -2533,7 +3418,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
      viewport_size: Size<DevicePixels>,
      configure_color_attachment: impl Fn(&RenderPassColorAttachmentDescriptorRef),
  ) -> &'a metal::RenderCommandEncoderRef {
-@@ -1167,7 +1423,7 @@
+@@ -1167,7 +1595,7 @@
          .color_attachments()
          .object_at(0)
          .unwrap();
@@ -2542,7 +3427,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
      color_attachment.set_store_action(metal::MTLStoreAction::Store);
      configure_color_attachment(color_attachment);
  
-@@ -1323,6 +1579,8 @@
+@@ -1323,6 +1751,8 @@
      ViewportSize = 2,
      AtlasTextureSize = 3,
      AtlasTexture = 4,
@@ -2551,7 +3436,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  }
  
  #[repr(C)]
-@@ -1338,7 +1596,10 @@
+@@ -1338,7 +1768,10 @@
  #[repr(C)]
  enum PathRasterizationInputIndex {
      Vertices = 0,
@@ -2563,7 +3448,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  }
  
  #[derive(Clone, Debug, Eq, PartialEq)]
-@@ -1347,9 +1608,139 @@
+@@ -1347,9 +1780,202 @@
      pub bounds: Bounds<ScaledPixels>,
  }
  
@@ -2702,6 +3587,69 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +        let off_frame = [path(pixels(-100., -100., 20., 20.), everywhere)];
 +        assert_eq!(paths_region(&off_frame, frame), None);
 +        assert_eq!(paths_region(&[], frame), None);
++    }
++}
++
++/// Flux patch (memory report): run from `vendor/gpui` with `cargo test --lib --features
++/// test-support,runtime_shaders graphics_memory_tests`.
++#[cfg(test)]
++mod graphics_memory_tests {
++    use super::*;
++
++    /// The pool counts the bytes of every buffer alive — handed out or kept —, and forgets those
++    /// it drops: the kept ones when it grows, an old-size one given back after.
++    #[test]
++    fn instance_buffers_are_counted_while_alive() {
++        let Some(device) = metal::Device::system_default() else {
++            return;
++        };
++        const MB: usize = 1024 * 1024;
++        let mut pool = InstanceBufferPool::default();
++        let first = pool.acquire(&device);
++        let second = pool.acquire(&device);
++        assert_eq!(pool.live_bytes, 4 * MB);
++        pool.release(first);
++        assert_eq!(pool.live_bytes, 4 * MB, "a kept buffer is still alive");
++        pool.reset(4 * MB);
++        assert_eq!(
++            pool.live_bytes,
++            2 * MB,
++            "the kept one went, the one in a frame stays"
++        );
++        pool.release(second);
++        assert_eq!(pool.live_bytes, 0, "an old-size buffer is dropped");
++        let third = pool.acquire(&device);
++        assert_eq!(pool.live_bytes, 4 * MB);
++        pool.release(third);
++        let again = pool.acquire(&device);
++        assert_eq!(pool.live_bytes, 4 * MB, "a kept buffer is handed out again");
++        pool.release(again);
++    }
++
++    #[test]
++    fn graphics_memory_sums_by_purpose() {
++        let texture = |purpose, bytes| GraphicsTexture {
++            purpose,
++            width: 1,
++            height: 1,
++            bytes,
++        };
++        let memory = GraphicsMemory {
++            textures: vec![
++                texture(GraphicsPurpose::Frame, 10),
++                texture(GraphicsPurpose::Frame, 10),
++                texture(GraphicsPurpose::MonochromeAtlas, 3),
++            ],
++            shared: vec![texture(GraphicsPurpose::InstanceBuffer, 100)],
++            ..GraphicsMemory::default()
++        };
++        assert_eq!(
++            memory.bytes(None),
++            23,
++            "the shared buffers aren't the window's"
++        );
++        assert_eq!(memory.bytes(Some(GraphicsPurpose::Frame)), 20);
++        assert_eq!(memory.bytes(Some(GraphicsPurpose::PathAtlas)), 0);
 +    }
 +}
 diff -ruN a/src/platform/mac/platform.rs b/src/platform/mac/platform.rs
@@ -3255,20 +4203,21 @@ diff -ruN a/src/platform/mac/shaders.metal b/src/platform/mac/shaders.metal
  
  float4 hsla_to_rgba(Hsla hsla) {
 diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
---- a/src/platform/mac/window.rs	2026-10-30 13:10:46
-+++ b/src/platform/mac/window.rs	2026-10-30 13:10:46
-@@ -167,6 +167,11 @@
-                 );
-                 decl.add_method(
+--- a/src/platform/mac/window.rs	2026-12-17 23:21:20
++++ b/src/platform/mac/window.rs	2026-12-18 10:15:12
+@@ -169,7 +169,12 @@
                      sel!(swipeWithEvent:),
-+                    handle_view_event as extern "C" fn(&Object, Sel, id),
-+                );
-+                // Flux patch (pinch): a pinch on the trackpad, a `PinchEvent`.
-+                decl.add_method(
-+                    sel!(magnifyWithEvent:),
                      handle_view_event as extern "C" fn(&Object, Sel, id),
                  );
++                // Flux patch (pinch): a pinch on the trackpad, a `PinchEvent`.
                  decl.add_method(
++                    sel!(magnifyWithEvent:),
++                    handle_view_event as extern "C" fn(&Object, Sel, id),
++                );
++                decl.add_method(
+                     sel!(flagsChanged:),
+                     handle_view_event as extern "C" fn(&Object, Sel, id),
+                 );
 @@ -419,6 +424,10 @@
      select_previous_tab_callback: Option<Box<dyn FnMut()>>,
      toggle_tab_bar_callback: Option<Box<dyn FnMut()>>,
@@ -3316,7 +4265,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
              })));
  
              (*native_window).set_ivar(
-@@ -1474,6 +1498,11 @@
+@@ -1474,6 +1498,16 @@
          this.renderer.draw(scene);
      }
  
@@ -3325,10 +4274,15 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
 +        self.0.lock().renderer.render_to_image(scene)
 +    }
 +
++    #[cfg(not(feature = "macos-blade"))]
++    fn graphics_memory(&self) -> Option<crate::GraphicsMemory> {
++        Some(self.0.lock().renderer.graphics_memory())
++    }
++
      fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
          self.0.lock().renderer.sprite_atlas().clone()
      }
-@@ -1498,9 +1527,21 @@
+@@ -1498,9 +1532,21 @@
              .detach()
      }
  
@@ -3350,7 +4304,7 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
          this.executor
              .spawn(async move {
                  unsafe {
-@@ -1842,6 +1883,11 @@
+@@ -1842,6 +1888,11 @@
  
          match &event {
              PlatformInput::MouseDown(_) => {
@@ -3362,7 +4316,18 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
                  drop(lock);
                  unsafe {
                      let input_context: id = msg_send![this, inputContext];
-@@ -1957,6 +2003,15 @@
+@@ -1917,6 +1968,10 @@
+             lock.start_display_link();
+         } else {
+             lock.stop_display_link();
++            // Flux patch (memory): a hidden window draws nothing; the drawables for its next
++            // frames go (`MetalRenderer::release_spare_drawables`).
++            #[cfg(not(feature = "macos-blade"))]
++            lock.renderer.release_spare_drawables();
+         }
+     }
+ }
+@@ -1957,6 +2012,15 @@
      unsafe { NSProcessInfo::processInfo(nil).isOperatingSystemAtLeastVersion(version) }
  }
  
@@ -3378,18 +4343,20 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
  extern "C" fn window_did_move(this: &Object, _: Sel, _: id) {
      let window_state = unsafe { get_window_state(this) };
      let mut lock = window_state.as_ref().lock();
-diff -ruN a/src/platform/windows.rs b/src/platform/windows.rs
---- a/src/platform/windows.rs	2026-10-30 13:10:46
-+++ b/src/platform/windows.rs	2026-10-30 13:10:46
-@@ -16,6 +16,8 @@
- mod wrapper;
+@@ -2159,7 +2223,12 @@
+     if let Some(mut callback) = lock.request_frame_callback.take() {
+         drop(lock);
+         callback(Default::default());
+-        window_state.lock().request_frame_callback = Some(callback);
++        let mut lock = window_state.lock();
++        lock.request_frame_callback = Some(callback);
++        // Flux patch (memory): a window drawing no frames, or only now and then, lets the
++        // drawables it doesn't need go (`MetalRenderer::release_idle_drawables`).
++        #[cfg(not(feature = "macos-blade"))]
++        lock.renderer.release_idle_drawables();
+     }
+ }
  
- pub(crate) use clipboard::*;
-+// Flux patch: CF_HDROP's data, for Flux's tests.
-+pub use clipboard::{decode_dropfiles, encode_dropfiles};
- pub(crate) use destination_list::*;
- pub(crate) use direct_write::*;
- pub(crate) use directx_atlas::*;
 diff -ruN a/src/platform/windows/clipboard.rs b/src/platform/windows/clipboard.rs
 --- a/src/platform/windows/clipboard.rs	2026-10-30 13:10:46
 +++ b/src/platform/windows/clipboard.rs	2026-10-30 13:10:46
@@ -3644,8 +4611,8 @@ diff -ruN a/src/platform/windows/clipboard.rs b/src/platform/windows/clipboard.r
  
  fn with_clipboard_data<F, R>(format: u32, f: F) -> Option<R>
 diff -ruN a/src/platform/windows/directx_atlas.rs b/src/platform/windows/directx_atlas.rs
---- a/src/platform/windows/directx_atlas.rs	2026-11-19 10:04:16
-+++ b/src/platform/windows/directx_atlas.rs	2026-11-19 10:04:16
+--- a/src/platform/windows/directx_atlas.rs	2006-07-24 05:21:28
++++ b/src/platform/windows/directx_atlas.rs	2026-12-18 00:30:24
 @@ -1,5 +1,5 @@
  use collections::FxHashMap;
 -use etagere::BucketedAtlasAllocator;
@@ -3653,6 +4620,17 @@ diff -ruN a/src/platform/windows/directx_atlas.rs b/src/platform/windows/directx
  use parking_lot::Mutex;
  use windows::Win32::Graphics::{
      Direct3D11::{
+@@ -10,8 +10,8 @@
+ };
+ 
+ use crate::{
+-    AtlasKey, AtlasTextureId, AtlasTextureKind, AtlasTile, Bounds, DevicePixels, PlatformAtlas,
+-    Point, Size, platform::AtlasTextureList,
++    AtlasKey, AtlasTextureId, AtlasTextureKind, AtlasTile, Bounds, DevicePixels, GraphicsPurpose,
++    GraphicsTexture, PlatformAtlas, Point, Size, platform::AtlasTextureList,
+ };
+ 
+ pub(crate) struct DirectXAtlas(Mutex<DirectXAtlasState>);
 @@ -22,14 +22,22 @@
      monochrome_textures: AtlasTextureList<DirectXAtlasTexture>,
      polychrome_textures: AtlasTextureList<DirectXAtlasTexture>,
@@ -3685,7 +4663,40 @@ diff -ruN a/src/platform/windows/directx_atlas.rs b/src/platform/windows/directx
          }))
      }
  
-@@ -64,6 +73,7 @@
+@@ -53,6 +62,32 @@
+         tex.view.clone()
+     }
+ 
++    /// Flux patch (memory report): the atlas's textures, glyphs' and pictures', as their sizes
++    /// and formats say.
++    pub(crate) fn memory(&self) -> Vec<GraphicsTexture> {
++        let lock = self.0.lock();
++        let lists = [
++            (GraphicsPurpose::MonochromeAtlas, &lock.monochrome_textures),
++            (GraphicsPurpose::PolychromeAtlas, &lock.polychrome_textures),
++        ];
++        let mut textures = Vec::new();
++        for (purpose, list) in lists {
++            for texture in list.textures.iter().flatten() {
++                let size = texture.allocator.size();
++                let (width, height) = (size.width.max(0) as u32, size.height.max(0) as u32);
++                textures.push(GraphicsTexture {
++                    purpose,
++                    width,
++                    height,
++                    bytes: u64::from(width)
++                        * u64::from(height)
++                        * u64::from(texture.bytes_per_pixel),
++                });
++            }
++        }
++        textures
++    }
++
+     pub(crate) fn handle_device_lost(
+         &self,
+         device: &ID3D11Device,
+@@ -64,6 +99,7 @@
          lock.monochrome_textures = AtlasTextureList::default();
          lock.polychrome_textures = AtlasTextureList::default();
          lock.tiles_by_key.clear();
@@ -3693,7 +4704,7 @@ diff -ruN a/src/platform/windows/directx_atlas.rs b/src/platform/windows/directx
      }
  }
  
-@@ -76,6 +86,10 @@
+@@ -76,6 +112,10 @@
          >,
      ) -> anyhow::Result<Option<AtlasTile>> {
          let mut lock = self.0.lock();
@@ -3704,7 +4715,7 @@ diff -ruN a/src/platform/windows/directx_atlas.rs b/src/platform/windows/directx
          if let Some(tile) = lock.tiles_by_key.get(key) {
              Ok(Some(tile.clone()))
          } else {
-@@ -92,35 +106,39 @@
+@@ -92,35 +132,39 @@
          }
      }
  
@@ -3725,15 +4736,14 @@ diff -ruN a/src/platform/windows/directx_atlas.rs b/src/platform/windows/directx
 -            return;
 -        };
 -
--        let textures = match id.kind {
--            AtlasTextureKind::Monochrome => &mut lock.monochrome_textures,
--            AtlasTextureKind::Polychrome => &mut lock.polychrome_textures,
 +impl DirectXAtlasState {
 +    /// Flux patch: gives a tile's space back to its texture's allocator; a texture left without
 +    /// tiles is released (its slot taken by the next new texture).
 +    fn free_tile(&mut self, tile: &AtlasTile) {
 +        let id = tile.texture_id;
-+        let textures = match id.kind {
+         let textures = match id.kind {
+-            AtlasTextureKind::Monochrome => &mut lock.monochrome_textures,
+-            AtlasTextureKind::Polychrome => &mut lock.polychrome_textures,
 +            AtlasTextureKind::Monochrome => &mut self.monochrome_textures,
 +            AtlasTextureKind::Polychrome => &mut self.polychrome_textures,
          };
@@ -3764,7 +4774,26 @@ diff -ruN a/src/platform/windows/directx_atlas.rs b/src/platform/windows/directx
      fn allocate(
          &mut self,
          size: Size<DevicePixels>,
-@@ -219,7 +237,10 @@
+@@ -160,7 +204,17 @@
+             width: DevicePixels(16384),
+             height: DevicePixels(16384),
+         };
+-        let size = min_size.min(&MAX_ATLAS_SIZE).max(&DEFAULT_ATLAS_SIZE);
++        // Flux patch: a picture atlas (four bytes a pixel) starts at 512² — a window with a few
++        // icons and avatars took a 4 MB texture for them; a glyph atlas (one byte) stays 1024².
++        const POLYCHROME_ATLAS_SIZE: Size<DevicePixels> = Size {
++            width: DevicePixels(512),
++            height: DevicePixels(512),
++        };
++        let start = match kind {
++            AtlasTextureKind::Monochrome => DEFAULT_ATLAS_SIZE,
++            AtlasTextureKind::Polychrome => POLYCHROME_ATLAS_SIZE,
++        };
++        let size = min_size.min(&MAX_ATLAS_SIZE).max(&start);
+         let pixel_format;
+         let bind_flag;
+         let bytes_per_pixel;
+@@ -219,7 +273,10 @@
                  kind,
              },
              bytes_per_pixel,
@@ -3776,10 +4805,11 @@ diff -ruN a/src/platform/windows/directx_atlas.rs b/src/platform/windows/directx
              texture,
              view,
              live_atlas_keys: 0,
-@@ -282,14 +303,6 @@
+@@ -281,14 +338,6 @@
+                 0,
              );
          }
-     }
+-    }
 -
 -    fn decrement_ref_count(&mut self) {
 -        self.live_atlas_keys -= 1;
@@ -3787,14 +4817,102 @@ diff -ruN a/src/platform/windows/directx_atlas.rs b/src/platform/windows/directx
 -
 -    fn is_unreferenced(&mut self) -> bool {
 -        self.live_atlas_keys == 0
--    }
+     }
  }
  
- impl From<Size<DevicePixels>> for etagere::Size {
 diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/directx_renderer.rs
---- a/src/platform/windows/directx_renderer.rs	2026-10-30 13:10:46
-+++ b/src/platform/windows/directx_renderer.rs	2026-10-30 13:10:46
-@@ -1391,7 +1391,9 @@
+--- a/src/platform/windows/directx_renderer.rs	2026-12-17 23:21:20
++++ b/src/platform/windows/directx_renderer.rs	2026-12-18 10:36:18
+@@ -45,6 +45,8 @@
+     pipelines: DirectXRenderPipelines,
+     direct_composition: Option<DirectComposition>,
+     font_info: &'static FontInfo,
++    /// Flux patch (memory report): the frames presented since the window opened.
++    frames_presented: u64,
+ }
+ 
+ /// Direct3D objects
+@@ -164,6 +166,7 @@
+             pipelines,
+             direct_composition,
+             font_info: Self::get_font_info(),
++            frames_presented: 0,
+         })
+     }
+ 
+@@ -312,9 +315,58 @@
+                     scene.polychrome_sprites.len(),
+                     scene.surfaces.len(),))?;
+         }
+-        self.present()
++        self.present()?;
++        // Flux patch (memory report).
++        self.frames_presented += 1;
++        Ok(())
+     }
+ 
++    /// Flux patch (memory report): the swap chain's buffers, the path textures (the size of the
++    /// window, the multisampled one with [`PATH_MULTISAMPLE_COUNT`] samples a pixel), the atlas's
++    /// textures and the pipelines' instance buffers, as their sizes and formats say. Direct3D 11
++    /// doesn't tell what it allocated in all: the process's video memory is DXGI's
++    /// `QueryVideoMemoryInfo`, which Flux reads itself.
++    pub(crate) fn graphics_memory(&self) -> GraphicsMemory {
++        let (width, height) = (self.resources.width, self.resources.height);
++        // `RENDER_TARGET_FORMAT`: four bytes a pixel.
++        let frame = u64::from(width) * u64::from(height) * 4;
++        let texture = |purpose, bytes| GraphicsTexture {
++            purpose,
++            width,
++            height,
++            bytes,
++        };
++        let mut textures: Vec<GraphicsTexture> = (0..BUFFER_COUNT)
++            .map(|_| texture(GraphicsPurpose::Frame, frame))
++            .collect();
++        textures.push(texture(GraphicsPurpose::PathAtlas, frame));
++        textures.push(texture(
++            GraphicsPurpose::PathAtlasMultisample,
++            frame * u64::from(PATH_MULTISAMPLE_COUNT),
++        ));
++        textures.extend(self.atlas.memory());
++        let pipelines = &self.pipelines;
++        let instances = pipelines.shadow_pipeline.buffer_bytes()
++            + pipelines.quad_pipeline.buffer_bytes()
++            + pipelines.path_rasterization_pipeline.buffer_bytes()
++            + pipelines.path_sprite_pipeline.buffer_bytes()
++            + pipelines.underline_pipeline.buffer_bytes()
++            + pipelines.mono_sprites.buffer_bytes()
++            + pipelines.poly_sprites.buffer_bytes();
++        textures.push(GraphicsTexture {
++            purpose: GraphicsPurpose::InstanceBuffer,
++            width: 0,
++            height: 0,
++            bytes: instances,
++        });
++        GraphicsMemory {
++            textures,
++            shared: Vec::new(),
++            frames_presented: self.frames_presented,
++            device_allocated: None,
++        }
++    }
++
+     pub(crate) fn resize(&mut self, new_size: Size<DevicePixels>) -> Result<()> {
+         let width = new_size.width.0.max(1) as u32;
+         let height = new_size.height.0.max(1) as u32;
+@@ -871,6 +923,11 @@
+ }
+ 
+ impl<T> PipelineState<T> {
++    /// Flux patch (memory report): what its instance buffer takes.
++    fn buffer_bytes(&self) -> u64 {
++        (self.buffer_size * std::mem::size_of::<T>()) as u64
++    }
++
+     fn new(
+         device: &ID3D11Device,
+         label: &'static str,
+@@ -1391,7 +1448,9 @@
  pub(crate) mod shader_resources {
      use anyhow::Result;
  
@@ -3805,7 +4923,36 @@ diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/dire
      use windows::{
          Win32::Graphics::Direct3D::{
              Fxc::{D3DCOMPILE_DEBUG, D3DCOMPILE_SKIP_OPTIMIZATION, D3DCompileFromFile},
-@@ -1421,17 +1423,23 @@
+@@ -1418,20 +1477,52 @@
+         Fragment,
+     }
+ 
++    /// Flux patch (shader check, 2026-12-18): compiles every shader the renderer and the emoji
++    /// rasterizer use, as they would be at run time. Flux compiles them as it starts, and nothing
++    /// built them before: a mistake in the HLSL would leave a user's windows without frames. Flux's
++    /// Windows CI calls this in a test (`crates/flux-app/src/main.rs`).
++    #[cfg(feature = "runtime_shaders")]
++    pub fn compile_all_shaders() -> Result<()> {
++        use ShaderModule::*;
++        let modules = [
++            Quad,
++            Shadow,
++            Underline,
++            PathRasterization,
++            PathSprite,
++            MonochromeSprite,
++            PolychromeSprite,
++            EmojiRasterization,
++        ];
++        for module in modules {
++            for target in [ShaderTarget::Vertex, ShaderTarget::Fragment] {
++                runtime::compiled(module, target)
++                    .map_err(|error| anyhow::anyhow!("{module:?} {target:?}: {error}"))?;
++            }
++        }
++        Ok(())
++    }
++
      pub(crate) struct RawShaderBytes<'t> {
          inner: &'t [u8],
  
@@ -3832,7 +4979,7 @@ diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/dire
              {
                  let blob = build_shader_blob(module, target)?;
                  let inner = unsafe {
-@@ -1448,7 +1456,7 @@
+@@ -1448,7 +1539,7 @@
              self.inner
          }
  
@@ -3841,7 +4988,7 @@ diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/dire
          fn from_bytes(module: ShaderModule, target: ShaderTarget) -> Self {
              let bytes = match module {
                  ShaderModule::Quad => match target {
-@@ -1488,7 +1496,7 @@
+@@ -1488,7 +1579,7 @@
          }
      }
  
@@ -3850,7 +4997,7 @@ diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/dire
      pub(super) fn build_shader_blob(entry: ShaderModule, target: ShaderTarget) -> Result<ID3DBlob> {
          unsafe {
              use windows::Win32::Graphics::{
-@@ -1554,10 +1562,124 @@
+@@ -1554,10 +1645,124 @@
          }
      }
  
@@ -4124,6 +5271,295 @@ diff -ruN a/src/platform/windows/platform.rs b/src/platform/windows/platform.rs
      }
  
      fn close_one_window(&self, target_window: HWND) -> bool {
+diff -ruN a/src/platform/windows/window.rs b/src/platform/windows/window.rs
+--- a/src/platform/windows/window.rs	2026-12-17 23:21:20
++++ b/src/platform/windows/window.rs	2026-12-17 23:21:20
+@@ -849,6 +849,10 @@
+         self.0.state.borrow().renderer.sprite_atlas()
+     }
+ 
++    fn graphics_memory(&self) -> Option<GraphicsMemory> {
++        Some(self.0.state.borrow().renderer.graphics_memory())
++    }
++
+     fn get_raw_handle(&self) -> HWND {
+         self.0.hwnd
+     }
+diff -ruN a/src/platform/windows.rs b/src/platform/windows.rs
+--- a/src/platform/windows.rs	2026-10-30 13:10:46
++++ b/src/platform/windows.rs	2026-12-18 10:36:18
+@@ -16,6 +16,11 @@
+ mod wrapper;
+ 
+ pub(crate) use clipboard::*;
++// Flux patch: CF_HDROP's data, for Flux's tests.
++pub use clipboard::{decode_dropfiles, encode_dropfiles};
++// Flux patch (shader check): every shader compiled, for Flux's Windows CI.
++#[cfg(feature = "runtime_shaders")]
++pub use directx_renderer::shader_resources::compile_all_shaders;
+ pub(crate) use destination_list::*;
+ pub(crate) use direct_write::*;
+ pub(crate) use directx_atlas::*;
+diff -ruN a/src/platform.rs b/src/platform.rs
+--- a/src/platform.rs	2026-12-17 23:21:20
++++ b/src/platform.rs	2026-12-18 10:36:18
+@@ -81,6 +81,12 @@
+ pub(crate) use test::*;
+ #[cfg(target_os = "windows")]
+ pub(crate) use windows::*;
++// Flux patch: CF_HDROP's data (files on the clipboard), public for Flux's tests.
++#[cfg(target_os = "windows")]
++pub use windows::{decode_dropfiles, encode_dropfiles};
++// Flux patch (shader check): every Windows shader compiled, for Flux's Windows CI.
++#[cfg(all(target_os = "windows", feature = "runtime_shaders"))]
++pub use windows::compile_all_shaders;
+ 
+ #[cfg(any(test, feature = "test-support"))]
+ pub use test::{TestDispatcher, TestScreenCaptureSource, TestScreenCaptureStream};
+@@ -230,6 +236,15 @@
+ 
+     fn on_quit(&self, callback: Box<dyn FnMut()>);
+     fn on_reopen(&self, callback: Box<dyn FnMut()>);
++    /// Flux patch (part 10.5): `callback` is asked when the platform wants the application to quit
++    /// on its own (macOS: Quit in the Dock, the end of the user's session). The platform waits
++    /// until the application answers with [`Platform::quit`] or [`Platform::cancel_quit`].
++    /// `callback` returns `false` when it can't ask now (the app is busy): it is asked again a
++    /// little later. Platforms without such requests ignore it.
++    fn on_quit_requested(&self, _callback: Box<dyn FnMut() -> bool>) {}
++    /// Flux patch (part 10.5): the application keeps running after a quit the platform asked for
++    /// ([`Platform::on_quit_requested`]); nothing to do without such a request.
++    fn cancel_quit(&self) {}
+ 
+     fn set_menus(&self, menus: Vec<Menu>, keymap: &Keymap);
+     fn get_menus(&self) -> Option<Vec<OwnedMenu>> {
+@@ -457,6 +472,66 @@
+     pub(crate) force_render: bool,
+ }
+ 
++/// Flux patch (memory report, 2026-12-17): what a window's renderer holds in the GPU's memory
++/// ([`Window::graphics_memory`]) — Flux's memory report shows it per window.
++#[derive(Clone, Debug, Default, PartialEq)]
++pub struct GraphicsMemory {
++    /// The window's own textures and buffers.
++    pub textures: Vec<GraphicsTexture>,
++    /// What every window shares (macOS's instance buffers): the same in each window's answer,
++    /// to be counted once.
++    pub shared: Vec<GraphicsTexture>,
++    /// The frames the window has presented since it opened.
++    pub frames_presented: u64,
++    /// What the GPU device has allocated for the whole process — every window, and what the
++    /// system's frameworks allocated with it (Metal's `currentAllocatedSize`). `None` where the
++    /// platform doesn't say.
++    pub device_allocated: Option<u64>,
++}
++
++impl GraphicsMemory {
++    /// The window's own textures' and buffers' bytes, of one purpose or all.
++    pub fn bytes(&self, purpose: Option<GraphicsPurpose>) -> u64 {
++        self.textures
++            .iter()
++            .filter(|texture| purpose.is_none_or(|purpose| texture.purpose == purpose))
++            .map(|texture| texture.bytes)
++            .sum()
++    }
++}
++
++/// Flux patch (memory report): a texture or a buffer of a window's renderer.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub struct GraphicsTexture {
++    /// What it is for.
++    pub purpose: GraphicsPurpose,
++    /// Its width in device pixels; 0 for a buffer.
++    pub width: u32,
++    /// Its height in device pixels; 0 for a buffer.
++    pub height: u32,
++    /// What it takes in memory, as the GPU allocated it; 0 when it takes none (a memoryless
++    /// multisampled texture lives in the GPU's tile memory).
++    pub bytes: u64,
++}
++
++/// Flux patch (memory report): what a renderer's texture or buffer is for.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
++pub enum GraphicsPurpose {
++    /// A frame the window draws and the system shows: a drawable of the `CAMetalLayer`, a buffer
++    /// of the swap chain.
++    Frame,
++    /// The texture paths are rasterized into before they are copied into the frame.
++    PathAtlas,
++    /// Its multisampled copy, which the paths are drawn into first.
++    PathAtlasMultisample,
++    /// Glyphs and monochrome icons, one channel.
++    MonochromeAtlas,
++    /// Pictures, emoji and colored glyphs.
++    PolychromeAtlas,
++    /// The vertices and instances of the primitives a frame draws.
++    InstanceBuffer,
++}
++
+ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+     fn bounds(&self) -> Bounds<Pixels>;
+     fn is_maximized(&self) -> bool;
+@@ -499,6 +574,16 @@
+     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
+     fn draw(&self, scene: &Scene);
+     fn completed_frame(&self) {}
++    /// Flux patch (headless scenario screenshots): `scene` rendered offscreen, RGBA with
++    /// premultiplied alpha, if the platform can.
++    fn render_to_image(&self, _scene: &Scene) -> Option<image::RgbaImage> {
++        None
++    }
++    /// Flux patch (memory report): what the window's renderer holds in the GPU's memory, if the
++    /// platform can tell.
++    fn graphics_memory(&self) -> Option<GraphicsMemory> {
++        None
++    }
+     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
+ 
+     // macOS specific methods
+@@ -514,6 +599,8 @@
+     fn set_edited(&mut self, _edited: bool) {}
+     fn show_character_palette(&self) {}
+     fn titlebar_double_click(&self) {}
++    /// Flux patch: see `Window::set_traffic_light_position`.
++    fn set_traffic_light_position(&self, _position: Option<Point<Pixels>>) {}
+     fn on_move_tab_to_new_window(&self, _callback: Box<dyn FnMut()>) {}
+     fn on_merge_all_windows(&self, _callback: Box<dyn FnMut()>) {}
+     fn on_select_previous_tab(&self, _callback: Box<dyn FnMut()>) {}
+@@ -940,7 +1027,11 @@
+ 
+     fn bounds_for_range(&mut self, range_utf16: Range<usize>) -> Option<Bounds<Pixels>> {
+         self.cx
+-            .update(|window, cx| self.handler.bounds_for_range(range_utf16, window, cx))
++            .update(|window, cx| {
++                // Flux patch (interface scale): the platform takes window points.
++                let bounds = self.handler.bounds_for_range(range_utf16, window, cx)?;
++                Some(crate::window::scale_bounds(bounds, window.ui_scale()))
++            })
+             .ok()
+             .flatten()
+     }
+@@ -970,7 +1061,11 @@
+     #[allow(unused)]
+     pub fn character_index_for_point(&mut self, point: Point<Pixels>) -> Option<usize> {
+         self.cx
+-            .update(|window, cx| self.handler.character_index_for_point(point, window, cx))
++            .update(|window, cx| {
++                // Flux patch (interface scale): the platform gives window points.
++                let point = point * (1. / window.ui_scale());
++                self.handler.character_index_for_point(point, window, cx)
++            })
+             .ok()
+             .flatten()
+     }
+@@ -1503,6 +1598,9 @@
+ #[derive(Clone, Debug, Eq, PartialEq)]
+ pub struct ClipboardItem {
+     entries: Vec<ClipboardEntry>,
++    /// Flux patch: the item was cut, not copied — pasting its paths moves them
++    /// ([`ClipboardItem::with_cut`]).
++    cut: bool,
+ }
+ 
+ /// Either a ClipboardString or a ClipboardImage
+@@ -1512,6 +1610,9 @@
+     String(ClipboardString),
+     /// An image entry
+     Image(Image),
++    /// Flux patch: files and folders, as Finder's and Explorer's Copy put them on the clipboard
++    /// ([`ClipboardItem::new_paths`], [`ClipboardItem::paths`]).
++    ExternalPaths(crate::ExternalPaths),
+ }
+ 
+ impl ClipboardItem {
+@@ -1519,6 +1620,7 @@
+     pub fn new_string(text: String) -> Self {
+         Self {
+             entries: vec![ClipboardEntry::String(ClipboardString::new(text))],
++            cut: false,
+         }
+     }
+ 
+@@ -1529,6 +1631,7 @@
+                 text,
+                 metadata: Some(metadata),
+             })],
++            cut: false,
+         }
+     }
+ 
+@@ -1538,6 +1641,7 @@
+             entries: vec![ClipboardEntry::String(
+                 ClipboardString::new(text).with_json_metadata(metadata),
+             )],
++            cut: false,
+         }
+     }
+ 
+@@ -1545,7 +1649,56 @@
+     pub fn new_image(image: &Image) -> Self {
+         Self {
+             entries: vec![ClipboardEntry::Image(image.clone())],
++            cut: false,
++        }
++    }
++
++    /// Flux patch: files and folders, as Finder's and Explorer's Copy put them on the clipboard —
++    /// the paths, and for whoever pastes text, the paths one per line.
++    pub fn new_paths(paths: impl IntoIterator<Item = PathBuf>) -> Self {
++        let paths = crate::ExternalPaths::new(paths);
++        let text = paths
++            .paths()
++            .iter()
++            .map(|path| path.to_string_lossy())
++            .collect::<Vec<_>>()
++            .join("\n");
++        Self {
++            entries: vec![
++                ClipboardEntry::ExternalPaths(paths),
++                ClipboardEntry::String(ClipboardString::new(text)),
++            ],
++            cut: false,
++        }
++    }
++
++    /// Flux patch: the item is cut, not copied — pasting its paths moves them. Windows writes it as
++    /// Explorer's Cut does ("Preferred DropEffect": move); macOS has no cut of files.
++    pub fn with_cut(mut self, cut: bool) -> Self {
++        self.cut = cut;
++        self
++    }
++
++    /// Flux patch: the item was cut ([`ClipboardItem::with_cut`]; on Windows, by Explorer's Cut too).
++    pub fn is_cut(&self) -> bool {
++        self.cut
++    }
++
++    /// Flux patch: no entries — written, it empties the clipboard ([`App::clear_clipboard`]).
++    pub(crate) fn empty() -> Self {
++        Self {
++            entries: Vec::new(),
++            cut: false,
+         }
++    }
++
++    /// Flux patch: the files and folders on the clipboard (Finder's and Explorer's Copy and Cut),
++    /// if it holds any.
++    pub fn paths(&self) -> Option<&[PathBuf]> {
++        self.entries.iter().find_map(|entry| match entry {
++            ClipboardEntry::ExternalPaths(paths) => Some(paths.paths()),
++            _ => None,
++        })
+     }
+ 
+     /// Concatenates together all the ClipboardString entries in the item.
+@@ -1608,6 +1761,7 @@
+     fn from(value: ClipboardEntry) -> Self {
+         Self {
+             entries: vec![value],
++            cut: false,
+         }
+     }
+ }
 diff -ruN a/src/scene.rs b/src/scene.rs
 --- a/src/scene.rs	2026-11-18 18:46:58
 +++ b/src/scene.rs	2026-11-18 18:46:58
@@ -4213,9 +5649,47 @@ diff -ruN a/src/taffy.rs b/src/taffy.rs
                  .unwrap_or_default()
          }
  
+diff -ruN a/src/view.rs b/src/view.rs
+--- a/src/view.rs	2006-07-24 05:21:28
++++ b/src/view.rs	2026-12-18 00:30:24
+@@ -16,6 +16,8 @@
+     paint_range: Range<PaintIndex>,
+     cache_key: ViewCacheKey,
+     accessed_entities: FxHashSet<EntityId>,
++    /// Flux patch: the image assets it drew, drawn again as it replays them (`asset_cache.rs`).
++    image_assets: Vec<crate::asset_cache::AssetId>,
+ }
+ 
+ #[derive(Default)]
+@@ -216,6 +218,9 @@
+                         window.reuse_prepaint(element_state.prepaint_range.clone());
+                         cx.entities
+                             .extend_accessed(&element_state.accessed_entities);
++                        window
++                            .image_assets_drawn
++                            .extend_from_slice(&element_state.image_assets);
+                         let prepaint_end = window.prepaint_index();
+                         element_state.prepaint_range = prepaint_start..prepaint_end;
+ 
+@@ -224,6 +229,7 @@
+ 
+                     let refreshing = mem::replace(&mut window.refreshing, true);
+                     let prepaint_start = window.prepaint_index();
++                    let assets_start = window.image_assets_drawn.len();
+                     let (mut element, accessed_entities) = cx.detect_accessed_entities(|cx| {
+                         let mut element = (self.render)(self, window, cx);
+                         element.layout_as_root(bounds.size.into(), window, cx);
+@@ -238,6 +244,7 @@
+                         Some(element),
+                         AnyViewState {
+                             accessed_entities,
++                            image_assets: window.image_assets_drawn[assets_start..].to_vec(),
+                             prepaint_range: prepaint_start..prepaint_end,
+                             paint_range: PaintIndex::default()..PaintIndex::default(),
+                             cache_key: ViewCacheKey {
 diff -ruN a/src/window.rs b/src/window.rs
---- a/src/window.rs	2026-11-18 18:46:58
-+++ b/src/window.rs	2026-11-18 18:46:58
+--- a/src/window.rs	2006-07-24 05:21:28
++++ b/src/window.rs	2026-12-18 00:30:24
 @@ -7,17 +7,22 @@
      DispatchNodeId, DispatchTree, DisplayId, Edges, Effect, Entity, EntityId, EventEmitter,
      FileDropEvent, FontId, Global, GlobalElementId, GlyphId, GpuSpecs, Hsla, InputHandler, IsZero,
@@ -4305,7 +5779,7 @@ diff -ruN a/src/window.rs b/src/window.rs
  /// Holds the state for a specific window.
  pub struct Window {
      pub(crate) handle: AnyWindowHandle,
-@@ -838,6 +867,10 @@
+@@ -838,14 +867,34 @@
      pub(crate) rendered_entity_stack: Vec<EntityId>,
      pub(crate) element_offset_stack: Vec<Point<Pixels>>,
      pub(crate) element_opacity: f32,
@@ -4316,7 +5790,12 @@ diff -ruN a/src/window.rs b/src/window.rs
      pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
      pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
      pub(crate) image_cache_stack: Vec<AnyImageCache>,
-@@ -846,6 +879,18 @@
+     pub(crate) rendered_frame: Frame,
+     pub(crate) next_frame: Frame,
++    /// Flux patch: the image assets the frame being drawn fetched, in order (a cached view keeps
++    /// its share to replay it, `view.rs`), and those of the frame on screen (`asset_cache.rs`).
++    pub(crate) image_assets_drawn: Vec<crate::asset_cache::AssetId>,
++    pub(crate) image_assets_on_screen: FxHashSet<crate::asset_cache::AssetId>,
      next_hitbox_id: HitboxId,
      pub(crate) next_tooltip_id: TooltipId,
      pub(crate) tooltip_bounds: Option<TooltipBounds>,
@@ -4335,7 +5814,7 @@ diff -ruN a/src/window.rs b/src/window.rs
      next_frame_callbacks: Rc<RefCell<Vec<FrameCallback>>>,
      pub(crate) dirty_views: FxHashSet<EntityId>,
      focus_listeners: SubscriberSet<(), AnyWindowFocusListener>,
-@@ -856,13 +901,18 @@
+@@ -856,13 +905,18 @@
      modifiers: Modifiers,
      capslock: Capslock,
      scale_factor: f32,
@@ -4355,7 +5834,7 @@ diff -ruN a/src/window.rs b/src/window.rs
      pub(crate) refreshing: bool,
      pub(crate) activation_observers: SubscriberSet<(), AnyObserver>,
      pub(crate) focus: Option<FocusId>,
-@@ -882,6 +932,131 @@
+@@ -882,6 +936,131 @@
      saw_keystroke: bool,
  }
  
@@ -4487,7 +5966,7 @@ diff -ruN a/src/window.rs b/src/window.rs
  #[derive(Clone, Copy, Debug, Eq, PartialEq)]
  pub(crate) enum DrawPhase {
      None,
-@@ -926,6 +1101,16 @@
+@@ -926,6 +1105,16 @@
          })
  }
  
@@ -4504,7 +5983,7 @@ diff -ruN a/src/window.rs b/src/window.rs
  impl Window {
      pub(crate) fn new(
          handle: AnyWindowHandle,
-@@ -991,7 +1176,7 @@
+@@ -991,7 +1180,7 @@
          let hovered = Rc::new(Cell::new(platform_window.is_hovered()));
          let needs_present = Rc::new(Cell::new(false));
          let next_frame_callbacks: Rc<RefCell<Vec<FrameCallback>>> = Default::default();
@@ -4513,7 +5992,7 @@ diff -ruN a/src/window.rs b/src/window.rs
  
          platform_window
              .request_decorations(window_decorations.unwrap_or(WindowDecorations::Server));
-@@ -1021,7 +1206,7 @@
+@@ -1021,7 +1210,7 @@
              let active = active.clone();
              let needs_present = needs_present.clone();
              let next_frame_callbacks = next_frame_callbacks.clone();
@@ -4522,7 +6001,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              move |request_frame_options| {
                  let next_frame_callbacks = next_frame_callbacks.take();
                  if !next_frame_callbacks.is_empty() {
-@@ -1034,12 +1219,12 @@
+@@ -1034,12 +1223,12 @@
                          .log_err();
                  }
  
@@ -4539,7 +6018,7 @@ diff -ruN a/src/window.rs b/src/window.rs
  
                  if invalidator.is_dirty() || request_frame_options.force_render {
                      measure("frame duration", || {
-@@ -1125,7 +1310,12 @@
+@@ -1125,7 +1314,12 @@
              let mut cx = cx.to_async();
              Box::new(move |event| {
                  handle
@@ -4553,7 +6032,7 @@ diff -ruN a/src/window.rs b/src/window.rs
                      .log_err()
                      .unwrap_or(DispatchEventResult::default())
              })
-@@ -1223,6 +1413,8 @@
+@@ -1223,13 +1417,22 @@
              element_offset_stack: Vec::new(),
              content_mask_stack: Vec::new(),
              element_opacity: 1.0,
@@ -4562,7 +6041,9 @@ diff -ruN a/src/window.rs b/src/window.rs
              requested_autoscroll: None,
              rendered_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
              next_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
-@@ -1230,6 +1422,11 @@
++            image_assets_drawn: Vec::new(),
++            image_assets_on_screen: FxHashSet::default(),
+             next_frame_callbacks,
              next_hitbox_id: HitboxId(0),
              next_tooltip_id: TooltipId::default(),
              tooltip_bounds: None,
@@ -4574,7 +6055,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              dirty_views: FxHashSet::default(),
              focus_listeners: SubscriberSet::new(),
              focus_lost_listeners: SubscriberSet::new(),
-@@ -1239,13 +1436,15 @@
+@@ -1239,13 +1442,15 @@
              modifiers,
              capslock,
              scale_factor,
@@ -4591,7 +6072,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              refreshing: false,
              activation_observers: SubscriberSet::new(),
              focus: None,
-@@ -1269,9 +1468,14 @@
+@@ -1269,9 +1474,14 @@
      }
  }
  
@@ -4607,7 +6088,7 @@ diff -ruN a/src/window.rs b/src/window.rs
      pub default_prevented: bool,
  }
  
-@@ -1673,8 +1877,10 @@
+@@ -1673,8 +1883,10 @@
      }
  
      fn bounds_changed(&mut self, cx: &mut App) {
@@ -4620,7 +6101,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          self.display_id = self.platform_window.display().map(|display| display.id());
  
          self.refresh();
-@@ -1691,7 +1897,9 @@
+@@ -1691,7 +1903,9 @@
  
      /// Set the content size of the window.
      pub fn resize(&mut self, size: Size<Pixels>) {
@@ -4631,7 +6112,7 @@ diff -ruN a/src/window.rs b/src/window.rs
      }
  
      /// Returns whether or not the window is currently fullscreen
-@@ -1744,7 +1952,9 @@
+@@ -1744,7 +1958,9 @@
  
      /// Opens the native title bar context menu, useful when implementing client side decorations (Wayland and X11)
      pub fn show_window_menu(&self, position: Point<Pixels>) {
@@ -4642,7 +6123,7 @@ diff -ruN a/src/window.rs b/src/window.rs
      }
  
      /// Tells the compositor to take control of window movement (Wayland and X11)
-@@ -1816,6 +2026,41 @@
+@@ -1816,6 +2032,41 @@
          self.scale_factor
      }
  
@@ -4684,7 +6165,7 @@ diff -ruN a/src/window.rs b/src/window.rs
      /// The size of an em for the base font of the application. Adjusting this value allows the
      /// UI to scale, just like zooming a web page.
      pub fn rem_size(&self) -> Pixels {
-@@ -1912,6 +2157,7 @@
+@@ -1912,11 +2163,14 @@
      /// the contents of the new [`Scene`], use [`Self::present`].
      #[profiling::function]
      pub fn draw(&mut self, cx: &mut App) -> ArenaClearNeeded {
@@ -4692,7 +6173,25 @@ diff -ruN a/src/window.rs b/src/window.rs
          self.invalidate_entities();
          cx.entities.clear_accessed();
          debug_assert!(self.rendered_entity_stack.is_empty());
-@@ -1977,6 +2223,9 @@
+         self.invalidator.set_dirty(false);
+         self.requested_autoscroll = None;
++        // Flux patch: the pictures this frame draws (`asset_cache.rs`).
++        self.image_assets_drawn.clear();
+ 
+         // Restore the previously-used input handler.
+         if let Some(input_handler) = self.platform_window.take_input_handler() {
+@@ -1941,6 +2195,10 @@
+         let previous_window_active = self.rendered_frame.window_active;
+         mem::swap(&mut self.rendered_frame, &mut self.next_frame);
+         self.next_frame.clear();
++        // Flux patch: the pictures on screen now.
++        self.image_assets_on_screen.clear();
++        self.image_assets_on_screen
++            .extend(self.image_assets_drawn.drain(..));
+         let current_focus_path = self.rendered_frame.focus_path();
+         let current_window_active = self.rendered_frame.window_active;
+ 
+@@ -1977,6 +2235,9 @@
          self.invalidator.set_phase(DrawPhase::None);
          self.needs_present.set(true);
  
@@ -4702,7 +6201,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          ArenaClearNeeded
      }
  
-@@ -2010,6 +2259,32 @@
+@@ -2010,6 +2271,38 @@
          profiling::finish_frame!();
      }
  
@@ -4732,10 +6231,16 @@ diff -ruN a/src/window.rs b/src/window.rs
 +        self.platform_window.render_to_image(&self.rendered_frame.scene)
 +    }
 +
++    /// Flux patch (memory report): what the window's renderer holds in the GPU's memory — its
++    /// frames, path textures, atlases and buffers — if the platform can tell.
++    pub fn graphics_memory(&self) -> Option<crate::GraphicsMemory> {
++        self.platform_window.graphics_memory()
++    }
++
      fn draw_roots(&mut self, cx: &mut App) {
          self.invalidator.set_phase(DrawPhase::Prepaint);
          self.tooltip_bounds.take();
-@@ -2052,14 +2327,22 @@
+@@ -2052,14 +2345,22 @@
              element.prepaint_as_root(Point::default(), root_size.into(), self, cx);
              prompt_element = Some(element);
              self.prompt = Some(prompt);
@@ -4759,7 +6264,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          }
  
          self.mouse_hit_test = self.next_frame.hit_test(self.mouse_position);
-@@ -2077,8 +2360,8 @@
+@@ -2077,8 +2378,8 @@
              prompt_element.paint(self, cx);
          } else if let Some(mut drag_element) = active_drag_element {
              drag_element.paint(self, cx);
@@ -4770,7 +6275,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          }
  
          #[cfg(any(feature = "inspector", debug_assertions))]
-@@ -2149,11 +2432,64 @@
+@@ -2149,11 +2450,64 @@
                  id: tooltip_request.id,
                  bounds: tooltip_bounds,
              });
@@ -4835,7 +6340,7 @@ diff -ruN a/src/window.rs b/src/window.rs
      fn prepaint_deferred_draws(&mut self, deferred_draw_indices: &[usize], cx: &mut App) {
          assert_eq!(self.element_id_stack.len(), 0);
  
-@@ -2448,6 +2784,166 @@
+@@ -2448,6 +2802,166 @@
          result
      }
  
@@ -5002,7 +6507,33 @@ diff -ruN a/src/window.rs b/src/window.rs
      /// Perform prepaint on child elements in a "retryable" manner, so that any side effects
      /// of prepaints can be discarded before prepainting again. This is used to support autoscroll
      /// where we need to prepaint children to detect the autoscroll bounds, then adjust the
-@@ -2783,8 +3279,10 @@
+@@ -2500,6 +3014,7 @@
+     /// time.
+     pub fn use_asset<A: Asset>(&mut self, source: &A::Source, cx: &mut App) -> Option<A::Output> {
+         let (task, is_first) = cx.fetch_asset::<A>(source);
++        self.note_image_asset_drawn::<A>(source);
+         task.clone().now_or_never().or_else(|| {
+             if is_first {
+                 let entity_id = self.current_view();
+@@ -2527,8 +3042,17 @@
+     /// time.
+     pub fn get_asset<A: Asset>(&mut self, source: &A::Source, cx: &mut App) -> Option<A::Output> {
+         let (task, _) = cx.fetch_asset::<A>(source);
++        self.note_image_asset_drawn::<A>(source);
+         task.now_or_never()
+     }
++
++    /// Flux patch: an image asset fetched while drawing is on screen once the frame is.
++    fn note_image_asset_drawn<A: Asset>(&mut self, source: &A::Source) {
++        if A::IMAGE {
++            self.image_assets_drawn
++                .push((TypeId::of::<A>(), crate::hash(source)));
++        }
++    }
+     /// Obtain the current element offset. This method should only be called during the
+     /// prepaint phase of element drawing.
+     pub fn element_offset(&self) -> Point<Pixels> {
+@@ -2783,8 +3307,10 @@
          self.invalidator.debug_assert_paint();
  
          let scale_factor = self.scale_factor();
@@ -5015,7 +6546,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          if !clipped_bounds.is_empty() {
              self.next_frame
                  .scene
-@@ -2812,13 +3310,17 @@
+@@ -2812,13 +3338,17 @@
          self.invalidator.debug_assert_paint();
  
          let scale_factor = self.scale_factor();
@@ -5036,7 +6567,7 @@ diff -ruN a/src/window.rs b/src/window.rs
                  bounds: shadow_bounds.scale(scale_factor),
                  content_mask: content_mask.scale(scale_factor),
                  corner_radii: corner_radii.scale(scale_factor),
-@@ -2840,16 +3342,22 @@
+@@ -2840,16 +3370,22 @@
          self.invalidator.debug_assert_paint();
  
          let scale_factor = self.scale_factor();
@@ -5063,7 +6594,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              border_style: quad.border_style,
          });
      }
-@@ -2861,9 +3369,20 @@
+@@ -2861,9 +3397,20 @@
          self.invalidator.debug_assert_paint();
  
          let scale_factor = self.scale_factor();
@@ -5085,7 +6616,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          let color: Background = color.into();
          path.color = color.opacity(opacity);
          self.next_frame
-@@ -2888,11 +3407,11 @@
+@@ -2888,11 +3435,11 @@
          } else {
              style.thickness
          };
@@ -5100,7 +6631,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          let element_opacity = self.element_opacity();
  
          self.next_frame.scene.insert_primitive(Underline {
-@@ -2901,7 +3420,7 @@
+@@ -2901,7 +3448,7 @@
              bounds: bounds.scale(scale_factor),
              content_mask: content_mask.scale(scale_factor),
              color: style.color.unwrap_or_default().opacity(element_opacity),
@@ -5109,7 +6640,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              wavy: if style.wavy { 1 } else { 0 },
          });
      }
-@@ -2919,11 +3438,11 @@
+@@ -2919,11 +3466,11 @@
  
          let scale_factor = self.scale_factor();
          let height = style.thickness;
@@ -5124,7 +6655,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          let opacity = self.element_opacity();
  
          self.next_frame.scene.insert_primitive(Underline {
-@@ -2931,7 +3450,7 @@
+@@ -2931,7 +3478,7 @@
              pad: 0,
              bounds: bounds.scale(scale_factor),
              content_mask: content_mask.scale(scale_factor),
@@ -5133,7 +6664,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              color: style.color.unwrap_or_default().opacity(opacity),
              wavy: 0,
          });
-@@ -2981,11 +3500,11 @@
+@@ -2981,11 +3528,11 @@
                      Ok(Some((size, Cow::Owned(bytes))))
                  })?
                  .expect("Callback above only errors or returns Some");
@@ -5148,7 +6679,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              self.next_frame.scene.insert_primitive(MonochromeSprite {
                  order: 0,
                  pad: 0,
-@@ -3038,11 +3557,11 @@
+@@ -3038,11 +3585,11 @@
                  })?
                  .expect("Callback above only errors or returns Some");
  
@@ -5163,7 +6694,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              let opacity = self.element_opacity();
  
              self.next_frame.scene.insert_primitive(PolychromeSprite {
-@@ -3094,7 +3613,7 @@
+@@ -3094,7 +3641,7 @@
          else {
              return Ok(());
          };
@@ -5172,7 +6703,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          let svg_bounds = Bounds {
              origin: bounds.center()
                  - Point::new(
-@@ -3110,13 +3629,15 @@
+@@ -3110,13 +3657,15 @@
          self.next_frame.scene.insert_primitive(MonochromeSprite {
              order: 0,
              pad: 0,
@@ -5192,7 +6723,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          });
  
          Ok(())
-@@ -3155,17 +3676,21 @@
+@@ -3155,17 +3704,21 @@
                  )))
              })?
              .expect("Callback above only returns Some");
@@ -5219,7 +6750,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              content_mask,
              corner_radii,
              tile,
-@@ -3176,20 +3701,34 @@
+@@ -3176,20 +3729,34 @@
  
      /// Paint a surface into the scene for the next frame at the current z-index.
      ///
@@ -5257,7 +6788,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              image_buffer,
          });
      }
-@@ -3305,7 +3844,12 @@
+@@ -3305,7 +3872,12 @@
      pub fn insert_hitbox(&mut self, bounds: Bounds<Pixels>, behavior: HitboxBehavior) -> Hitbox {
          self.invalidator.debug_assert_prepaint();
  
@@ -5271,7 +6802,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          let mut id = self.next_hitbox_id;
          self.next_hitbox_id = self.next_hitbox_id.next();
          let hitbox = Hitbox {
-@@ -3579,7 +4123,8 @@
+@@ -3579,7 +4151,8 @@
      /// Dispatch a mouse or keyboard event on the window.
      #[profiling::function]
      pub fn dispatch_event(&mut self, event: PlatformInput, cx: &mut App) -> DispatchEventResult {
@@ -5281,7 +6812,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          // Handlers may set this to false by calling `stop_propagation`.
          cx.propagate_event = true;
          // Handlers may set this to true by calling `prevent_default`.
-@@ -3615,8 +4160,16 @@
+@@ -3615,8 +4188,16 @@
              PlatformInput::ScrollWheel(scroll_wheel) => {
                  self.mouse_position = scroll_wheel.position;
                  self.modifiers = scroll_wheel.modifiers;
@@ -5298,7 +6829,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              // Translate dragging and dropping of external files from the operating system
              // to internal drag and drop events.
              PlatformInput::FileDrop(file_drop) => match file_drop {
-@@ -3668,6 +4221,10 @@
+@@ -3668,6 +4249,10 @@
              self.dispatch_key_event(any_key_event, cx);
          }
  
@@ -5309,7 +6840,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          DispatchEventResult {
              propagate: cx.propagate_event,
              default_prevented: self.default_prevented,
-@@ -4128,7 +4685,10 @@
+@@ -4128,7 +4713,10 @@
          self.on_next_frame(|window, cx| {
              if let Some(mut input_handler) = window.platform_window.take_input_handler() {
                  if let Some(bounds) = input_handler.selected_bounds(window, cx) {
@@ -5321,7 +6852,7 @@ diff -ruN a/src/window.rs b/src/window.rs
                  }
                  window.platform_window.set_input_handler(input_handler);
              }
-@@ -5099,5 +5659,81 @@
+@@ -5099,5 +5687,81 @@
          border_widths: (1.).into(),
          border_color: border_color.into(),
          border_style,
@@ -5403,16 +6934,3 @@ diff -ruN a/src/window.rs b/src/window.rs
 +        size: scale_size(bounds.size, factor),
      }
  }
---- a/build.rs	2026-10-30 13:10:46
-+++ b/build.rs	2026-10-30 13:10:46
-@@ -256,7 +256,9 @@
- 
-     pub(super) fn build() {
-         // Compile HLSL shaders
--        #[cfg(not(debug_assertions))]
-+        // Flux patch (runtime shaders on Windows): with `runtime_shaders` the renderer compiles
-+        // them at runtime (`shader_resources::runtime` in `directx_renderer.rs`): no fxc.exe.
-+        #[cfg(not(any(debug_assertions, feature = "runtime_shaders")))]
-         compile_shaders();
- 
-         // Embed the Windows manifest and resource file

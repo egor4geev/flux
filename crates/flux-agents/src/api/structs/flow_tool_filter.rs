@@ -1,0 +1,17 @@
+use std::collections::BTreeMap;
+
+/// Security filter applied to a session's plugin tools when a [`AgentSession`] runs for a flow.
+///
+/// [`AgentSession`]: crate::session::AgentSession
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FlowToolFilter {
+    /// Whether `write = true` plugin tools may be exposed or called (always `false` in Part 2).
+    pub allow_write_tools: bool,
+    /// When tainted by foreign text, pin plugin reads to this exact `(plugin_id, origin_target)`.
+    pub pinned_origin: Option<(String, String)>,
+    /// The targets the flow binds, by plugin (API 0.9): each call of a plugin's tool carries its
+    /// plugin's ones (`tools.call-grants`).
+    pub grants: BTreeMap<String, Vec<String>>,
+    /// A private step's session (API 0.9): how its tool steps look is never kept on disk.
+    pub private: bool,
+}

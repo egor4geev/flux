@@ -1,7 +1,8 @@
-# The checks of every change (part 10.8): the format, clippy and the tests. They run on pushes to
-# the long-lived branches and on pull requests into them; "Format" and "Clippy and tests (macOS)"
-# are required checks of main's ruleset (.github/rulesets/main.json), so a release or a hotfix
-# merges only green.
+# The checks of every change (part 10.8): the format, the size ratchet and the domain check, clippy
+# and the tests.
+# They run on pushes to the long-lived branches and on pull requests into them; "Format" and
+# "Clippy and tests (macOS)" are required checks of main's ruleset (.github/rulesets/main.json), so
+# a release or a hotfix merges only green.
 #
 # The jobs' names are the checks' names: renaming one means changing the ruleset too. The matrix
 # gets Windows (10.9) and Linux (10.10) as they come — each a new required check once its build
@@ -53,6 +54,25 @@ jobs:
             exit 1
           fi
 
+      # The size ratchet (0.9.0 step 0): files over 1000 lines and functions over 100 lines may only
+      # shrink, new ones fail (tools/size-ratchet/baseline.txt). Its own workspace and lock file: it
+      # builds syn alone, in seconds, without the app.
+      - name: Size ratchet
+        run: |
+          cargo fmt --manifest-path tools/size-ratchet/Cargo.toml --check
+          cargo test --manifest-path tools/size-ratchet/Cargo.toml --locked --quiet
+          cargo run --manifest-path tools/size-ratchet/Cargo.toml --locked --quiet
+
+      # The domain check (0.9.0, «Устройство внутри доменов»): layer folders inside the domains and
+      # crates, types apart from code, the order of the app's domains. What doesn't follow the rules
+      # yet is listed in tools/domain-check/baseline.txt, and the list may only shrink. Its own
+      # workspace and lock file, like the size ratchet.
+      - name: Domain check
+        run: |
+          cargo fmt --manifest-path tools/domain-check/Cargo.toml --check
+          cargo test --manifest-path tools/domain-check/Cargo.toml --locked --quiet
+          cargo run --manifest-path tools/domain-check/Cargo.toml --locked --quiet
+
   check:
     name: Clippy and tests (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
@@ -73,7 +93,7 @@ jobs:
 
       - uses: actions/checkout@v7
 
-      # wasm32-wasip2: the bundled plugins (crates/flux-app/build.rs) and the plugin tests' probe
+      # wasm32-wasip2: the bundled plugins (flux-app/build.rs) and the plugin tests' probe
       # are built for it. cmake (wasmtime's C API) comes with the runner.
       - name: Rust
         run: |

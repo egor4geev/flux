@@ -546,6 +546,8 @@ pub struct App {
     pub(crate) background_executor: BackgroundExecutor,
     pub(crate) foreground_executor: ForegroundExecutor,
     pub(crate) loading_assets: FxHashMap<(TypeId, u64), Box<dyn Any>>,
+    /// Flux patch: when each image asset was last fetched (`asset_cache.rs`).
+    pub(crate) image_assets: crate::asset_cache::ImageAssets,
     asset_source: Arc<dyn AssetSource>,
     pub(crate) svg_renderer: SvgRenderer,
     http_client: Arc<dyn HttpClient>,
@@ -623,6 +625,7 @@ impl App {
                 foreground_executor,
                 svg_renderer: SvgRenderer::new(asset_source.clone()),
                 loading_assets: Default::default(),
+                image_assets: Default::default(),
                 asset_source,
                 http_client,
                 globals_by_type: FxHashMap::default(),
@@ -2031,6 +2034,8 @@ impl App {
     pub fn remove_asset<A: Asset>(&mut self, source: &A::Source) {
         let asset_id = (TypeId::of::<A>(), hash(source));
         self.loading_assets.remove(&asset_id);
+        // Flux patch: nor is its use remembered.
+        self.image_assets.forget(&asset_id);
     }
 
     /// Asynchronously load an asset, if the asset hasn't finished loading this will return None.
@@ -2052,6 +2057,10 @@ impl App {
             });
 
         self.loading_assets.insert(asset_id, Box::new(task.clone()));
+        // Flux patch: a picture is let go once nothing fetched it for a while (`asset_cache.rs`).
+        if A::IMAGE {
+            self.note_image_asset_use::<A>(asset_id);
+        }
 
         (task, is_first)
     }

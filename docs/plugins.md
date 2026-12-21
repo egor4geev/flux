@@ -1948,7 +1948,7 @@ island, its tab in the editor: «Board: Backend». An empty title brings back th
 
 **Icons** are named:
 
-- a built-in icon by the file name in [`crates/flux-app/assets/icons`](../crates/flux-app/assets/icons)
+- a built-in icon by the file name in [`flux-app/assets/icons`](../flux-app/assets/icons)
   without `.svg`: `refresh`, `expand-all`, `collapse-all`, `search`, `settings`, `plus`, `minus`,
   `trash`, `pencil`, `info`, `warning`, `error`, `check`, `clock`, `history`, `terminal`, `branch`,
   `commit`, `star`, `tag`, `folder`, `file`, `globe`, `plug`, `puzzle`…;
@@ -2025,7 +2025,7 @@ To publish a plugin for everyone, add it to the catalog — the Marketplace of S
 ## Bundled plugins
 
 The plugins shipped with Flux are folders of [`plugins/`](../plugins) in the repository —
-[`plugins/todo`](../plugins/todo), the TODO window, is one. `crates/flux-app/build.rs` builds each of
+[`plugins/todo`](../plugins/todo), the TODO window, is one. `crates/flux-plugins/build.rs` builds each of
 them for `wasm32-wasip2` (into `target/plugins`) and embeds its files into the binary, under the same
 paths the folder has. Without the target installed, Flux is built without them, with a warning. A
 bundled plugin can be turned off in Settings → Plugins, not removed. Examples that aren't bundled —

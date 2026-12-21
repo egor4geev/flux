@@ -571,6 +571,13 @@ impl Asset for ImageDecoder {
     type Source = Arc<Image>;
     type Output = Result<Arc<RenderImage>, ImageCacheError>;
 
+    // Flux patch: a decoded picture (see `Asset::IMAGE`).
+    const IMAGE: bool = true;
+
+    fn render_image(output: &Self::Output) -> Option<Arc<RenderImage>> {
+        output.as_ref().ok().cloned()
+    }
+
     fn load(
         source: Self::Source,
         cx: &mut App,
@@ -587,6 +594,13 @@ pub enum ImageAssetLoader {}
 impl Asset for ImageAssetLoader {
     type Source = Resource;
     type Output = Result<Arc<RenderImage>, ImageCacheError>;
+
+    // Flux patch: a decoded picture (see `Asset::IMAGE`).
+    const IMAGE: bool = true;
+
+    fn render_image(output: &Self::Output) -> Option<Arc<RenderImage>> {
+        output.as_ref().ok().cloned()
+    }
 
     fn load(
         source: Self::Source,

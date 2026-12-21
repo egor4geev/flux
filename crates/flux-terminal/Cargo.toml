@@ -1,0 +1,17 @@
+[package]
+name = "flux-terminal"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+flux-base.workspace = true
+flux-platform.workspace = true
+flux-term.workspace = true
+futures = "0.3.34"
+gpui = { version = "0.2.2", default-features = false, features = [
+    "font-kit",
+    "runtime_shaders",
+    "wayland",
+    "x11",
+] }

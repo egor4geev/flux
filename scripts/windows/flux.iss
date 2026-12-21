@@ -58,7 +58,7 @@ ArchitecturesInstallIn64BitMode={#Architectures}
 MinVersion=10.0.18362
 OutputDir={#OutputDir}
 OutputBaseFilename=Flux-{#Version}-windows-{#ArchName}-setup
-SetupIconFile=..\..\crates\flux-app\resources\windows\flux.ico
+SetupIconFile=..\..\flux-app\resources\windows\flux.ico
 UninstallDisplayIcon={app}\Flux.exe
 UninstallDisplayName=Flux
 WizardStyle=modern
@@ -90,7 +90,7 @@ Source: "{#AppDir}\Flux.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#AppDir}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-; The id Flux sets on its process (crates/flux-app/src/main.rs): its windows group under the
+; The id Flux sets on its process (flux-app/src/main.rs): its windows group under the
 ; pinned shortcut, its notifications are Flux's.
 Name: "{autoprograms}\Flux"; Filename: "{app}\Flux.exe"; AppUserModelID: "Flux.Flux"
 

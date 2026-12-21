@@ -1,0 +1,13 @@
+use std::sync::Arc;
+
+use gpui::Image;
+
+use crate::session::Attachment;
+
+/// A message the country check sent back, as the field shows it again: the text as written (with
+/// the mention of the editor's file), the pictures and the plugin's attachments as chips.
+pub struct Returned {
+    pub(crate) text: String,
+    pub(crate) images: Vec<Arc<Image>>,
+    pub(crate) attachments: Vec<Attachment>,
+}

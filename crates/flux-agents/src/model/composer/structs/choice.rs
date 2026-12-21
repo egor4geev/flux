@@ -1,0 +1,9 @@
+/// A choice made here (a model, effort, a mode), shown until the CLI reports the session's value
+/// anew: the confirmation comes with the next status or turn, an unsupported choice is never
+/// confirmed and the CLI's value wins as soon as it changes.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Choice<T> {
+    pub(crate) value: T,
+    /// What the session reported when the choice was made.
+    pub(crate) reported: T,
+}
