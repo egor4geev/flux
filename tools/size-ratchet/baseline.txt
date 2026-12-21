@@ -20,8 +20,8 @@ file	1180	crates/flux-agents/src/model/hub/implementations/agent_hub.rs
 fn	119	crates/flux-agents/src/model/hub/implementations/agent_hub.rs	AgentHub::flush
 fn	115	crates/flux-agents/src/model/hub/implementations/new_session.rs	start_new
 fn	120	crates/flux-agents/src/model/hub/implementations/updates.rs	tests::collect_generated_images_only_forwards_completed_non_private_generations
-file	1935	crates/flux-agents/src/model/session/implementations/agent_session.rs
-fn	191	crates/flux-agents/src/model/session/implementations/agent_session.rs	AgentSession::handle
+file	1886	crates/flux-agents/src/model/session/implementations/agent_session.rs
+fn	174	crates/flux-agents/src/model/session/implementations/agent_session.rs	AgentSession::handle
 fn	102	crates/flux-agents/src/model/session/implementations/permissions.rs	check_worktree_shell_command
 fn	277	crates/flux-agents/src/model/session/implementations/permissions.rs	tests::flow_permission_decision_enforces_read_only_and_taint_isolation
 file	1336	crates/flux-agents/src/model/store/implementations/agent_store.rs

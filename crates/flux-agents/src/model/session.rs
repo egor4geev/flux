@@ -49,6 +49,7 @@ mod implementations {
     pub(super) mod permissions;
     mod session_history;
     pub(super) mod shell_output;
+    mod startup;
     mod subagent;
     mod title_state;
     pub(super) mod unloading;

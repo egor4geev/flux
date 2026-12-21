@@ -19,8 +19,8 @@ use crate::api::{AgentPluginHost, CallEnd, SessionDraft, SessionEvent, SessionTo
 use crate::model::mailbox::TurnInitiator;
 use crate::model::session::{
     AgentSession, EditPoint, FlowSessionPolicy, HiddenContext, History, HistoryState,
-    NoopSessionTools, ReadyTitleAction, RegionWait, RenameAction, Restart, SessionOrigin, ShellRun,
-    TitleState, UnloadFacts, flow_permission_decision, is_web_tool, keep, may_unload,
+    NoopSessionTools, RegionWait, RenameAction, Restart, SessionOrigin, ShellRun, TitleState,
+    UnloadFacts, flow_permission_decision, is_web_tool, keep, may_unload,
 };
 use crate::services::session::{find_edit_point, load_session, matches_original, spawn_shell};
 use flux_base::i18n::tr;
@@ -1407,7 +1407,7 @@ impl AgentSession {
         }
     }
 
-    fn apply_custom_title(&mut self, title: String, cx: &mut Context<Self>) {
+    pub(in crate::model::session) fn apply_custom_title(&mut self, title: String, cx: &mut Context<Self>) {
         self.titles.set_custom(title.clone());
         if let Some(id) = self.cli_id() {
             crate::history::save_session_title(self.agent_id().as_str(), id, &title);
@@ -1482,39 +1482,7 @@ impl AgentSession {
             cx.emit(SessionEvent::Status);
             cx.notify();
         }
-        let claude_settings = flux_base::settings::claude(cx);
-        let mut options = self.options.clone();
-        options.settings =
-            flux_base::agent_registry::agent_settings(self.factory.descriptor().id.as_str(), cx);
-        match &self.origin {
-            SessionOrigin::User | SessionOrigin::Subagent(_) => {
-                options.report_edit_problems = claude_settings.report_problems;
-                if claude_settings.flux_tools && self.factory.capabilities().mcp_tools {
-                    let mut specs = crate::tools::specs();
-                    let taken: Vec<String> = specs.iter().map(|spec| spec.name.clone()).collect();
-                    specs.extend(self.plugin_tools.refresh(&taken, cx));
-                    options.mcp_tools = specs;
-                } else {
-                    options.mcp_tools.clear();
-                }
-            }
-            SessionOrigin::Flow(policy) => {
-                options.report_edit_problems = false;
-                options.strip_user_extra_args = true;
-                options.settings.extra_args.clear();
-                let (builtin_tools, disallowed_tools) = policy.cli_tool_restrictions();
-                options.builtin_tools = builtin_tools;
-                options.disallowed_tools = disallowed_tools;
-                if self.factory.capabilities().mcp_tools {
-                    // Only advertise plugin MCP tools allowed by `FlowToolFilter` (built-in
-                    // editor workspace tools are not available in detached background runs).
-                    options.mcp_tools = self.plugin_tools.refresh(&[], cx);
-                } else {
-                    options.mcp_tools.clear();
-                }
-            }
-        }
-
+        let options = self.start_options(cx);
         let (conn, events) = match self.factory.start_session(options) {
             Ok(started) => started,
             Err(err) => {
@@ -1696,24 +1664,7 @@ impl AgentSession {
             };
         let mut changes = self.model.apply_event(event);
         if is_ready {
-            let native_rename = self.factory.capabilities().rename_session;
-            let session_id = self.model.info.session_id.as_deref();
-            match self.titles.on_ready(native_rename, session_id) {
-                ReadyTitleAction::SendNative(title) => {
-                    if let Some(conn) = &self.connection
-                        && matches!(
-                            conn.rename(&title),
-                            Err(flux_agent::AgentError::Unsupported(_))
-                        )
-                    {
-                        self.apply_custom_title(title, cx);
-                    }
-                }
-                ReadyTitleAction::PersistCustom { id, title } => {
-                    crate::history::save_session_title(self.agent_id().as_str(), &id, &title);
-                }
-                ReadyTitleAction::None => {}
-            }
+            self.handle_ready_title(cx);
         }
         if catalog {
             cx.emit(SessionEvent::Catalog);
