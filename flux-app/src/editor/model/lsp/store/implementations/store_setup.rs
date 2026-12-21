@@ -1,13 +1,10 @@
-//! Setting up the store: where the servers live, the window's actions.
+//! Setting up the store: where the servers live and the restart actions.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
 
 use flux_lsp::install;
-use gpui::{App, Context, Div, InteractiveElement, actions};
-
-use crate::editor::lsp::status;
-use crate::workspace::Workspace;
+use gpui::{App, actions};
 
 actions!(
     language_server,
@@ -35,25 +32,6 @@ fn servers_dir_for(explicit: Option<OsString>, home: Option<OsString>) -> Option
         return Some(PathBuf::from(dir));
     }
     Some(flux_platform::paths::support_dir_in(std::path::Path::new(&home?)).join("servers"))
-}
-
-/// The language server actions of a window: "Restart" (from the command palette, wherever the
-/// focus is) restarts the server of the active document, or all of them without one; the servers'
-/// popup and its actions ([`crate::editor::lsp::status`]).
-pub fn workspace_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
-    let root = status::workspace_actions(root, cx);
-    root.on_action(cx.listener(|workspace, _: &RestartStopped, _, cx| {
-        workspace
-            .lsp
-            .update(cx, |store, cx| store.restart_failed(cx))
-    }))
-    .on_action(cx.listener(|workspace, _: &Restart, _, cx| {
-        let editor = workspace.active_editor();
-        workspace.lsp.update(cx, |store, cx| match &editor {
-            Some(editor) => store.restart(editor, cx),
-            None => store.restart_all(cx),
-        });
-    }))
 }
 
 #[cfg(test)]

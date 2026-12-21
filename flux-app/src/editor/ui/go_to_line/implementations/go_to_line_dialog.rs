@@ -22,11 +22,7 @@ const FOOTER_HEIGHT: f32 = 36.;
 impl EventEmitter<DismissEvent> for GoToLine {}
 
 impl GoToLine {
-    pub(in crate::editor::ui::go_to_line) fn new(
-        editor: Entity<Editor>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(editor: Entity<Editor>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (line_count, current_line) = {
             let document = &editor.read(cx).document;
             let text = document.text();

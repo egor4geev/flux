@@ -4,48 +4,17 @@
 //! ([`flux_lsp::config::with_user_settings`]). The window's servers take them as their configs
 //! ([`configs`]): a change of `settings` reaches a running server without a restart
 //! (`workspace/didChangeConfiguration`), anything else starts it again. "Configure…" in Settings →
-//! Language Servers and in the servers' popup opens `settings.json` in a tab at the server's key
-//! ([`configure`]); saving the file applies it (the settings watcher).
+//! Language Servers and in the servers' popup opens `settings.json` in a tab at the server's key;
+//! saving the file applies it (the settings watcher).
 
 use std::path::Path;
 
 use flux_lsp::config::{self, ServerConfig};
-use gpui::{App, Context, Window};
+use gpui::App;
 use serde_json::{Map, Value};
 
 use crate::base::settings;
 pub(crate) use crate::editor::actions::ConfigureServer;
-use crate::workspace::Workspace;
-
-pub fn init(cx: &mut App) {
-    cx.on_action(|action: &ConfigureServer, cx| {
-        let Some(window) = Workspace::workspace_window(cx) else {
-            return;
-        };
-        let name = action.name.clone();
-        // The action arrives while its window is being updated: the window is updated after.
-        cx.defer(move |cx| {
-            window
-                .update(cx, |workspace, window, cx| {
-                    configure(workspace, &name, window, cx)
-                })
-                .ok();
-        });
-    });
-    // Scenarios can't click "Configure…": `FLUX_SCENARIO_CONFIGURE=<server>` does it a moment
-    // after the window opens.
-    #[cfg(feature = "scenario")]
-    if let Ok(name) = std::env::var("FLUX_SCENARIO_CONFIGURE") {
-        cx.spawn(async move |cx| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(1500))
-                .await;
-            cx.update(|cx| cx.dispatch_action(&ConfigureServer { name }))
-                .ok();
-        })
-        .detach();
-    }
-}
 
 /// The language servers of the turned-on plugins with the user's settings over them, in the
 /// plugins' order; those the user turned off are left out.
@@ -129,7 +98,9 @@ fn settings_section(server: &str) -> Option<&'static str> {
 }
 
 /// What "Configure…" adds for a server the user hasn't set up yet.
-fn stub(server: &str) -> Value {
+/// Default JSON stub added under `lsp.<server>` when the user clicks "Configure…" for the first
+/// time.
+pub fn stub(server: &str) -> Value {
     let mut settings = Map::new();
     if let Some(section) = settings_section(server) {
         settings.insert(section.to_string(), Value::Object(Map::new()));
@@ -139,48 +110,8 @@ fn stub(server: &str) -> Value {
     Value::Object(own)
 }
 
-/// "Configure…" of the server `server` (Settings → Language Servers, the servers' popup, a
-/// notification about a project the server couldn't load): `settings.json` in a tab of the
-/// window, the server's key selected (the key is added when missing). An open tab of the file
-/// with unsaved edits keeps them: the key is looked for in them.
-pub fn configure(
-    workspace: &mut Workspace,
-    server: &str,
-    window: &mut Window,
-    cx: &mut Context<Workspace>,
-) {
-    let Some(path) = settings::file_path(cx) else {
-        return Workspace::open_settings_file(workspace, None, window, cx);
-    };
-    let tab = workspace.editors(cx).into_iter().find(|editor| {
-        editor
-            .read(cx)
-            .document
-            .path()
-            .is_some_and(|open| same_file(open, &path))
-    });
-    let edited = tab
-        .as_ref()
-        .is_some_and(|editor| editor.read(cx).document.is_modified());
-    if !edited && settings::file_error(cx).is_none() && settings::lsp_server(server, cx).is_none() {
-        settings::update_lsp(cx, |lsp| {
-            lsp.insert(server.to_string(), stub(server));
-        });
-        // The tab shows the key at once (the file watcher would bring it a moment later).
-        if let (Some(editor), Ok(text)) = (&tab, std::fs::read_to_string(&path)) {
-            editor.update(cx, |editor, cx| editor.reload(&text, cx));
-        }
-    }
-    let text = match &tab {
-        Some(editor) => editor.read(cx).document.text().to_string(),
-        None => std::fs::read_to_string(&path).unwrap_or_default(),
-    };
-    let place = find_key(&text, &["lsp", server]).or_else(|| find_key(&text, &["lsp"]));
-    Workspace::open_settings_file(workspace, place, window, cx);
-}
-
 /// Whether two paths name the same file (one may come through a symbolic link, `/tmp`).
-fn same_file(a: &Path, b: &Path) -> bool {
+pub fn same_file(a: &Path, b: &Path) -> bool {
     a == b
         || flux_platform::path_style::canonicalize(a)
             .ok()

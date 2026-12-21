@@ -408,7 +408,7 @@ impl LspStore {
     }
 
     /// Every server starts again (also those that were not installed).
-    pub(in crate::editor::model::lsp::store) fn restart_all(&mut self, cx: &mut Context<Self>) {
+    pub fn restart_all(&mut self, cx: &mut Context<Self>) {
         let keys: Vec<ServerKey> = self
             .servers
             .iter()

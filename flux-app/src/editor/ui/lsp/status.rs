@@ -35,6 +35,7 @@ mod implementations {
     pub(super) mod servers_popup;
     pub(super) mod status_item;
     pub(super) mod status_keys;
+    mod status_ui;
 }
 
 pub(crate) use enums::row_state::RowState;
@@ -42,8 +43,9 @@ pub(crate) use implementations::motion_keys::key_of;
 pub(crate) use implementations::problem_notifications::is_problem_of;
 pub(crate) use implementations::problem_notifications::plain_message;
 pub(crate) use implementations::problem_notifications::problem_notification;
+pub use implementations::server_log::log_path;
+pub use implementations::servers_popup::{ANCHOR_GAP, WIDTH};
 pub(crate) use implementations::status_item::clickable_status;
-pub use implementations::status_item::toggle;
 pub use implementations::status_keys::ConfigureSelected;
 pub use implementations::status_keys::Confirm;
 pub use implementations::status_keys::Dismiss;
@@ -53,15 +55,10 @@ pub use implementations::status_keys::SelectPrevious;
 pub use implementations::status_keys::ShowServers;
 pub use implementations::status_keys::StopSelected;
 pub use implementations::status_keys::init;
-pub use implementations::status_keys::workspace_actions;
 pub(crate) use structs::crossfade::Crossfade;
 pub(crate) use structs::server_row::ServerRow;
 pub use structs::servers_popup::ServersPopup;
 pub(crate) use structs::status_ui::StatusUi;
 
 use enums::tone::Tone;
-#[cfg(test)]
-use implementations::server_log::log_path;
-use implementations::server_log::show_log;
-use implementations::servers_popup::{ANCHOR_GAP, WIDTH};
 use structs::row_motion::RowMotion;

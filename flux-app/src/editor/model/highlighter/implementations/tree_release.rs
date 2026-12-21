@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 use gpui::{App, Context, Entity};
 
 use crate::editor::Editor;
-use crate::editor::model::highlighter::{KeptLines, TreeSweep};
-use crate::workspace::Workspace;
+use crate::editor::model::highlighter::structs::editors_provider::EditorsProviderFn;
+use crate::editor::model::highlighter::{EditorsProvider, KeptLines, TreeSweep};
 
 /// A tab out of sight this long lets its tree go (unless it is among the [`KEEP_RECENT`] drawn
 /// last); it is parsed again when shown.
@@ -56,6 +56,11 @@ fn release_after() -> Duration {
     RELEASE_AFTER
 }
 
+/// Registers the window callback that lists all open editors for the parse-tree sweep.
+pub fn set_editors_provider(provider: EditorsProviderFn, cx: &mut App) {
+    cx.set_global(EditorsProvider(provider));
+}
+
 /// Starts the sweep once, with the first tab drawn: every tenth of [`release_after`] it looks at
 /// the open tabs ([`sweep`]).
 pub(in crate::editor::model::highlighter) fn ensure_sweep(cx: &mut App) {
@@ -77,24 +82,19 @@ pub(in crate::editor::model::highlighter) fn ensure_sweep(cx: &mut App) {
 /// The trees of the tabs out of sight for [`release_after`] go, except for the [`KEEP_RECENT`]
 /// drawn last. A tab counts as on screen while a window drew it in its last frame.
 pub(in crate::editor::model::highlighter) fn sweep(cx: &mut App) {
+    let Some(provider) = cx.try_global::<EditorsProvider>().map(|p| p.0) else {
+        return;
+    };
     let now = Instant::now();
     let mut tabs: Vec<(Entity<Editor>, Instant)> = Vec::new();
-    for handle in cx.windows() {
-        let Some(window) = handle.downcast::<Workspace>() else {
-            continue;
+    for editor in provider(cx) {
+        let seen = if cx.entity_drawn(editor.entity_id()) {
+            Some(now)
+        } else {
+            editor.read(cx).highlighter.last_drawn
         };
-        let Ok(workspace) = window.read(cx) else {
-            continue;
-        };
-        for editor in workspace.editors(cx) {
-            let seen = if cx.entity_drawn(editor.entity_id()) {
-                Some(now)
-            } else {
-                editor.read(cx).highlighter.last_drawn
-            };
-            if let Some(seen) = seen {
-                tabs.push((editor, seen));
-            }
+        if let Some(seen) = seen {
+            tabs.push((editor, seen));
         }
     }
     let release_after = release_after();

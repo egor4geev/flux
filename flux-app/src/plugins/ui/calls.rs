@@ -232,7 +232,9 @@ fn get_diagnostics(
     let mut ready: Vec<FileDiagnostics> = Vec::new();
     let mut published: Vec<(PathBuf, Vec<flux_lsp::lsp_types::Diagnostic>)> = Vec::new();
     let mut open: Vec<PathBuf> = Vec::new();
-    for (file, known) in crate::editor::diagnostics::known_files(workspace, cx) {
+    for (file, known) in
+        crate::editor::diagnostics::known_files(workspace.editors(cx), &workspace.lsp, cx)
+    {
         let canonical = crate::editor::navigation::canonical(&file);
         if let KnownFile::Open(_) = known {
             open.push(canonical.clone());

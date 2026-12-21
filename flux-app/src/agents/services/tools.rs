@@ -77,7 +77,9 @@ fn editor_problems(editor: &Editor) -> Vec<Problem> {
 /// The problems known for every file: open documents, then the files only the servers checked.
 fn all_problems(workspace: &Workspace, cx: &App) -> Vec<(PathBuf, Vec<Problem>)> {
     let mut files: Vec<(PathBuf, Vec<Problem>)> = Vec::new();
-    for (path, known) in crate::editor::diagnostics::known_files(workspace, cx) {
+    for (path, known) in
+        crate::editor::diagnostics::known_files(workspace.editors(cx), &workspace.lsp, cx)
+    {
         let problems: Vec<Problem> = match known {
             KnownFile::Open(editor) => editor_problems(editor.read(cx)),
             KnownFile::Published(diagnostics) => diagnostics

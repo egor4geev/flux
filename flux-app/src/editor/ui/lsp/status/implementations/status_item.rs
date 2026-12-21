@@ -4,12 +4,11 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Corner, Div, MouseButton, Stateful, Window, div, point, px};
+use gpui::{AnyElement, Div, MouseButton, Stateful, div, px};
 
 use crate::base::components::RADIUS_SM;
 use crate::base::theme::UiColors;
-use crate::editor::ui::lsp::status::{ANCHOR_GAP, ServersPopup, ShowServers, StatusUi, WIDTH};
-use crate::workspace::Workspace;
+use crate::editor::ui::lsp::status::{ShowServers, StatusUi};
 
 /// The language server item of the status bar, made clickable: a press opens the servers' popup
 /// above it (as a macOS pop-up button), a press while it is open closes it.
@@ -43,20 +42,4 @@ pub(crate) fn clickable_status(
         .on_children_prepainted(move |children, _, _| bounds.set(children.first().copied()))
         .child(item)
         .into_any_element()
-}
-
-/// Opens the popup above the status item (or closes it, when open).
-pub fn toggle(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
-    let store = workspace.lsp.clone();
-    let anchor = store.read(cx).status_ui.bounds.get();
-    workspace.toggle_modal(window, cx, move |window, cx| {
-        ServersPopup::new(store, window, cx)
-    });
-    match anchor {
-        Some(item) => workspace.anchor_modal_at(
-            point(item.left(), item.top() - px(ANCHOR_GAP)),
-            Corner::BottomLeft,
-        ),
-        None => workspace.anchor_modal(crate::base::popup::window_middle(window, WIDTH)),
-    }
 }

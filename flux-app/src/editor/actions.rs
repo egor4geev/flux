@@ -32,6 +32,11 @@ use crate::editor::api::DiffSide;
 use crate::editor::diagnostics::Problem;
 use std::path::PathBuf;
 
+/// Opens a file in a tab of the active window (e.g. a relative link from Markdown preview).
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = editor, no_json)]
+pub struct OpenFile(pub PathBuf);
+
 /// A diff tab comparing a file at two revisions (or a revision and the working copy): stash
 /// files, Compare with Current, Show Diff with Working Tree, blame annotations.
 #[derive(Clone, PartialEq, Debug, Action)]

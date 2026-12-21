@@ -46,7 +46,7 @@ pub use implementations::blame_toggle::head_moved;
 pub use implementations::blame_toggle::path_changed;
 pub use implementations::blame_toggle::text_changed;
 pub use implementations::blame_toggle::toggle;
-pub use implementations::blame_workspace::workspace_actions;
+pub use implementations::blame_workspace::selection_history;
 pub use implementations::commit_commands::CloseAnnotations;
 pub use implementations::commit_commands::CopyAnnotationRevision;
 pub use implementations::commit_commands::ShowAnnotationDiff;

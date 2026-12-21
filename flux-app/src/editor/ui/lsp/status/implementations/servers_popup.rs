@@ -19,7 +19,7 @@ use crate::editor::ui::lsp::status::{
 };
 use crate::i18n::tr;
 
-pub(in crate::editor::ui::lsp::status) const WIDTH: f32 = 500.;
+pub const WIDTH: f32 = 500.;
 
 /// The rows are inset from the popup's edges, as the context menu's items.
 const INSET: f32 = 6.;
@@ -34,14 +34,10 @@ const ICON_COLUMN: f32 = 24.;
 const FOOTER_HEIGHT: f32 = 34.;
 
 /// Between the status item and the popup above it.
-pub(in crate::editor::ui::lsp::status) const ANCHOR_GAP: f32 = 6.;
+pub const ANCHOR_GAP: f32 = 6.;
 
 impl ServersPopup {
-    pub(in crate::editor::ui::lsp::status) fn new(
-        store: Entity<LspStore>,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(store: Entity<LspStore>, _: &mut Window, cx: &mut Context<Self>) -> Self {
         let open = store.read(cx).status_ui.popup_open.clone();
         open.set(true);
         let subscriptions = vec![

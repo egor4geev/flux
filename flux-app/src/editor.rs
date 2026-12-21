@@ -89,7 +89,7 @@ pub(crate) mod blame {
     pub(crate) use super::model::blame::date;
     pub(crate) use super::ui::blame::{
         BlameState, CloseAnnotations, actions, head_moved, mouse_down, mouse_moved, path_changed,
-        render, secondary_click, text_changed, workspace_actions,
+        render, secondary_click, selection_history, text_changed, toggle,
     };
 }
 

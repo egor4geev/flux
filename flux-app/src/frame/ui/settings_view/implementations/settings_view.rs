@@ -510,7 +510,7 @@ impl SettingsView {
         cx.emit(DismissEvent);
         window.defer(cx, move |window, cx| {
             workspace.update(cx, |workspace, cx| {
-                lsp::settings::configure(workspace, &name, window, cx)
+                workspace.configure_lsp_server(&name, window, cx)
             });
         });
     }

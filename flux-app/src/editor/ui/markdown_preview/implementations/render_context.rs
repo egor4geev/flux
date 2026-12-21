@@ -1,9 +1,9 @@
 use gpui::{App, ListOffset, Window, px};
 
 use crate::base::links;
+use crate::editor::actions::OpenFile;
 use crate::editor::model::markdown_preview::Destination;
 use crate::editor::ui::markdown_preview::{COLUMN_MAX_WIDTH, Ctx, INSET_X, Jump, glide};
-use crate::workspace::Workspace;
 
 impl Ctx {
     /// The width of the column in the last frame.
@@ -38,13 +38,7 @@ impl Ctx {
                 }
             }
             Destination::File(path, _) => {
-                let Some(workspace) = window.root::<Workspace>().flatten() else {
-                    return;
-                };
-                let path = path.clone();
-                workspace.update(cx, |workspace, cx| {
-                    workspace.open_file(path, true, window, cx)
-                });
+                window.dispatch_action(Box::new(OpenFile(path.clone())), cx);
             }
         }
     }

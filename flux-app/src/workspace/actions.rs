@@ -69,7 +69,7 @@ impl Workspace {
                     crate::frame::settings_view::toggle(this, window, cx)
                 },
             ))
-            .map(|root| crate::editor::lsp::workspace_actions(root, cx))
+            .map(|root| super::lsp::lsp_actions(root, cx))
             .map(|root| crate::editor::code_actions::workspace_actions(root, cx))
             .map(|root| crate::git::workspace_actions(root, cx))
             .map(|root| crate::git::vcs_menu::workspace_actions(root, cx))
@@ -82,7 +82,7 @@ impl Workspace {
             .map(|root| crate::git::conflicts_dialog::workspace_actions(root, cx))
             .map(|root| crate::git::log_actions::workspace_actions(root, cx))
             .map(|root| crate::git::rebase_dialog::workspace_actions(root, cx))
-            .map(|root| crate::editor::blame::workspace_actions(root, cx))
+            .map(|root| super::editor_actions::blame_actions(root, cx))
             .map(|root| crate::plugins::workspace_actions(root, cx))
             .map(|root| crate::search::quick_switch::workspace_actions(root, cx))
             .map(|root| crate::frame::editor_menu::workspace_actions(root, cx))
@@ -101,6 +101,11 @@ impl Workspace {
             .on_action(cx.listener(|this, action: &OpenProject, window, cx| {
                 this.open_project(action.0.clone(), Vec::new(), window, cx)
             }))
+            .on_action(
+                cx.listener(|this, action: &editor::actions::OpenFile, window, cx| {
+                    this.open_file(action.0.clone(), true, window, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &NewFile, window, cx| {
                 this.add_document(Document::from_text(""), window, cx)
             }))
@@ -160,7 +165,7 @@ impl Workspace {
                 file_finder::toggle(this, window, cx)
             }))
             .on_action(cx.listener(|this, _: &go_to_line::Toggle, window, cx| {
-                go_to_line::toggle(this, window, cx)
+                super::editor_actions::toggle_go_to_line(this, window, cx)
             }))
             .on_action(cx.listener(|this, _: &find_bar::Deploy, window, cx| {
                 this.deploy_find(false, window, cx)

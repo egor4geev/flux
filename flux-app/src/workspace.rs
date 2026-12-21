@@ -10,9 +10,11 @@ mod chat_tabs;
 mod chats;
 mod chrome;
 mod close;
+mod editor_actions;
 mod git_tabs;
 mod islands;
 mod left_island;
+mod lsp;
 mod main_island;
 mod media;
 mod modals;
@@ -86,6 +88,7 @@ pub(crate) use enums::modal_kind::ModalKind;
 use enums::processes::Processes;
 use enums::source::Source;
 use islands::{BottomTool, IslandGlide, IslandLook, LeftTool, RightTool};
+pub(crate) use lsp::init_lsp_settings;
 use structs::commit_panel_handle::CommitPanelHandle;
 pub(crate) use structs::dragged_editor_tab::DraggedEditorTab;
 use structs::git_window_handle::GitWindowHandle;
@@ -140,6 +143,7 @@ actions!(
 
 pub fn init(cx: &mut App) {
     bind_keys(cx);
+    editor_actions::install_highlighter_provider(cx);
     media::install_viewer_host(cx);
     cx.on_action(quit);
     // Quit in the Dock or its menu, logging out, restarting, shutting down (part 10.5): macOS waits

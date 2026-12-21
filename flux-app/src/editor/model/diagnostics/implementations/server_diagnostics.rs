@@ -4,26 +4,31 @@ use std::path::PathBuf;
 
 use flux_core::Rope;
 use flux_lsp::lsp_types::{self, DiagnosticSeverity, NumberOrString};
-use gpui::App;
+use gpui::{App, Entity};
 
+use crate::editor::Editor;
 use crate::editor::api::KnownFile;
+use crate::editor::lsp::LspStore;
 use crate::editor::model::diagnostics::{Diagnostic, Severity};
-use crate::workspace::Workspace;
 
 /// The files Flux knows problems of: every open document of the window (with problems or not —
 /// the caller looks), then the files only the servers checked (several servers' publications of a
 /// file together), in that order. Shared by Flux's tools for Claude and the plugin API.
-pub(crate) fn known_files(workspace: &Workspace, cx: &App) -> Vec<(PathBuf, KnownFile)> {
+pub(crate) fn known_files(
+    editors: Vec<Entity<Editor>>,
+    lsp: &Entity<LspStore>,
+    cx: &App,
+) -> Vec<(PathBuf, KnownFile)> {
     let mut files: Vec<(PathBuf, KnownFile)> = Vec::new();
     let mut open = Vec::new();
-    for editor in workspace.editors(cx) {
+    for editor in editors {
         let Some(path) = editor.read(cx).document.path().map(PathBuf::from) else {
             continue;
         };
         open.push(crate::editor::navigation::canonical(&path));
         files.push((path, KnownFile::Open(editor)));
     }
-    for (path, _, diagnostics) in workspace.lsp.read(cx).unopened_diagnostics() {
+    for (path, _, diagnostics) in lsp.read(cx).unopened_diagnostics() {
         if open.contains(&crate::editor::navigation::canonical(&path)) {
             continue;
         }

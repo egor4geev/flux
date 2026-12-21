@@ -40,12 +40,14 @@ mod enums {
 /// The structs, one per file.
 mod structs {
     pub(super) mod document_highlighter;
+    pub(super) mod editors_provider;
     pub(super) mod kept_lines;
     pub(super) mod tree_sweep;
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
     pub(super) mod document_highlighter;
+    mod editors_provider;
     pub(super) mod parsing;
     pub(super) mod tree_release;
     pub(super) mod tree_sweep;
@@ -55,8 +57,10 @@ pub use enums::parse_mode::ParseMode;
 pub use implementations::parsing::MAX_HIGHLIGHT_BYTES;
 pub use implementations::parsing::in_sight;
 pub use implementations::parsing::parse;
+pub use implementations::tree_release::set_editors_provider;
 pub use structs::document_highlighter::Highlighter;
 
 use implementations::tree_release::ensure_sweep;
+use structs::editors_provider::EditorsProvider;
 use structs::kept_lines::KeptLines;
 use structs::tree_sweep::TreeSweep;

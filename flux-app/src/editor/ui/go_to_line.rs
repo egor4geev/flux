@@ -19,7 +19,6 @@ pub use implementations::go_to_line_keys::Confirm;
 pub use implementations::go_to_line_keys::Dismiss;
 pub use implementations::go_to_line_keys::Toggle;
 pub use implementations::go_to_line_keys::init;
-pub use implementations::go_to_line_keys::toggle;
 pub use structs::go_to_line_dialog::GoToLine;
 
 use implementations::line_targets::parse_target;

@@ -203,7 +203,7 @@ fn main() {
         editor::settings::init(cx);
         editor::scrollbar::init(cx);
         editor::lsp::status::init(cx);
-        editor::lsp::settings::init(cx);
+        workspace::init_lsp_settings(cx);
         workspace::settings_file::init(cx);
         app::feedback::init(cx);
         app::log::init(cx);

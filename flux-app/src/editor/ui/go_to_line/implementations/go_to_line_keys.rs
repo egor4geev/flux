@@ -1,9 +1,6 @@
-//! The keys of the dialog, and opening it.
+//! The keys of the dialog.
 
-use gpui::{App, Context, KeyBinding, Window, actions};
-
-use crate::editor::ui::go_to_line::GoToLine;
-use crate::workspace::Workspace;
+use gpui::{App, KeyBinding, actions};
 
 actions!(go_to_line, [Toggle, Confirm, Dismiss]);
 
@@ -16,13 +13,4 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("escape", Dismiss, Some("GoToLine")),
         ],
     );
-}
-
-pub fn toggle(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
-    let Some(editor) = workspace.active_editor() else {
-        return;
-    };
-    workspace.toggle_modal(window, cx, move |window, cx| {
-        GoToLine::new(editor, window, cx)
-    });
 }
