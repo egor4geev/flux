@@ -194,13 +194,13 @@ impl AgentStore {
         }
     }
 
-    /// Refreshes limits for every ready agent whose snapshot is older than [`LIMITS_FRESH_TTL`] or
+    /// Refreshes limits for every ready agent whose snapshot is older than the freshness TTL or
     /// crossed a window reset boundary (e.g. when opening the Agents console).
     pub fn refresh_limits_if_stale(&mut self, cx: &mut Context<Self>) {
         self.refresh_stale_limits_with_ttl(LIMITS_FRESH_TTL, cx);
     }
 
-    /// Manually refreshes limits for `agent_id`, respecting [`LIMITS_MANUAL_COOLDOWN`] and
+    /// Manually refreshes limits for `agent_id`, respecting the manual refresh cooldown and
     /// in-flight deduplication.
     pub fn refresh_limits_now(&mut self, agent_id: &str, cx: &mut Context<Self>) {
         if !self.is_agent_ready(agent_id) {
