@@ -2,24 +2,13 @@ use flux_agent::{Activity, EntryKind, Notice, SessionStartOptions, Status};
 use gpui::{App, AppContext as _, Entity};
 
 use crate::agents::session::ClaudeSession;
-use crate::flows::model::service::global;
+use crate::flows::model::service::{global, open_session_tab_in_window};
 use crate::i18n::tr;
-use crate::workspace::Workspace;
 
 /// Opens an agent step's conversation in an editor tab of the active Workspace window (the
 /// step chat's «Open in a tab»). Call it outside the window's own event: it updates the window.
 pub(crate) fn open_session_tab(session: Entity<ClaudeSession>, cx: &mut App) {
-    let Some(window) = cx
-        .active_window()
-        .into_iter()
-        .chain(cx.windows())
-        .find_map(|window| window.downcast::<Workspace>())
-    else {
-        return;
-    };
-    let _ = window.update(cx, |workspace, window, cx| {
-        workspace.open_flow_session_tab(session, window, cx);
-    });
+    open_session_tab_in_window(session, cx);
 }
 
 /// The conversation "Chat ↗" shows for an agent step: its session while it is live or recent,

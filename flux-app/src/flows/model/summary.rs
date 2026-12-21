@@ -8,9 +8,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use flux_flow::{PauseReason, WorkKind};
 
-use crate::app::updates::month_label;
 use crate::flows::service::pause_reason_label;
-use crate::i18n::{tr, trf, trn};
+use crate::i18n::{month_label, tr, trf, trn};
 
 /// `summary` of a run (a `RunLogEntry` or a test run's report) as the user reads it.
 pub(crate) fn localized_run_summary(summary: &str) -> String {

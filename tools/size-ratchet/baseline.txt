@@ -251,7 +251,7 @@ fn	112	flux-app/src/flows/model/ai_builder/implementations/validation.rs	tests::
 fn	256	flux-app/src/flows/model/catalog/implementations/blocks.rs	collect_block_catalog
 fn	241	flux-app/src/flows/model/catalog/implementations/catalog_template.rs	CatalogTemplate::instantiate
 fn	207	flux-app/src/flows/model/geometry/implementations/layout.rs	auto_layout_flow
-file	1621	flux-app/src/flows/model/service/implementations/flows_model.rs
+file	1612	flux-app/src/flows/model/service/implementations/flows_model.rs
 fn	154	flux-app/src/flows/model/service/implementations/flows_model.rs	FlowsModel::on_flow_session_event
 fn	255	flux-app/src/flows/model/service/implementations/flows_model.rs	FlowsModel::on_trace_event
 fn	221	flux-app/src/flows/model/service/implementations/flows_model.rs	FlowsModel::start_agent_run
@@ -325,7 +325,7 @@ fn	149	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	Sett
 fn	165	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_server
 fn	151	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_sidebar
 fn	124	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_system
-fn	212	flux-app/src/main.rs	main
+fn	211	flux-app/src/main.rs	main
 fn	129	flux-app/src/plugins/model/conversation/markup/implementations/parsing.rs	parse
 fn	186	flux-app/src/plugins/model/conversation/view/implementations/formatting.rs	format_marks
 file	2206	flux-app/src/plugins/model/store/implementations/plugin_store.rs

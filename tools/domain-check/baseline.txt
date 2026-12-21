@@ -4,8 +4,6 @@
 #   update: cargo run --locked --manifest-path tools/domain-check/Cargo.toml -- update
 # layout<TAB>PATH — a file not yet in the layer structure
 # up<TAB>FROM<TAB>TO<TAB>ITEM — domain FROM uses ITEM of domain TO, which is above it
-up	flows	app	month_label
-up	flows	workspace	Workspace
 up	plugins	app	background
 up	plugins	app	feedback
 up	plugins	flows	handle_plugin_call

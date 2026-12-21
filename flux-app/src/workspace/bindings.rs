@@ -1,10 +1,14 @@
 //! Window-specific effects installed before the first workspace opens.
 use std::path::{Path, PathBuf};
 
-use gpui::{App, Context, Entity, SharedString};
+use gpui::{App, Context, Entity, SharedString, WeakEntity};
 
 use crate::agents::ClaudeStore;
 use crate::agents::api::HubHost;
+use crate::agents::session::ClaudeSession;
+use crate::base::notifications::Notification;
+use crate::flows::api::FlowWorkspaceHost;
+use crate::plugins::PluginStore;
 use crate::workspace::{Workspace, open_project_window_in_background, project_window};
 
 fn show_zoom(message: SharedString, cx: &mut App) {
@@ -106,6 +110,68 @@ fn broadcast_agents_changed(cx: &mut App) {
         {
             workspace.plugins.read(cx).broadcast_agents_changed();
         }
+    }
+}
+
+/// Wires the automation service in `flows` to workspace windows.
+pub(crate) fn init_flow_workspace_host() {
+    crate::flows::service::register_host(FlowWorkspaceHost {
+        plugin_store_for_cwd: flow_plugin_store_for_cwd,
+        plugin_stores: flow_plugin_stores,
+        open_session_tab: flow_open_session_tab,
+        notify: flow_notify_window,
+    });
+}
+
+fn flow_plugin_store_for_cwd(cwd: &Path, cx: &App) -> Option<WeakEntity<PluginStore>> {
+    let mut fallback = None;
+    for window in cx.active_window().into_iter().chain(cx.windows()) {
+        if let Some(window) = window.downcast::<Workspace>()
+            && let Ok(workspace) = window.read(cx)
+        {
+            if workspace.root() == Some(cwd) {
+                return Some(workspace.plugins.downgrade());
+            }
+            if fallback.is_none() {
+                fallback = Some(workspace.plugins.downgrade());
+            }
+        }
+    }
+    fallback
+}
+
+fn flow_plugin_stores(cx: &App) -> Vec<Entity<PluginStore>> {
+    cx.windows()
+        .into_iter()
+        .filter_map(|window| window.downcast::<Workspace>())
+        .filter_map(|window| window.read(cx).ok().map(|ws| ws.plugins.clone()))
+        .collect()
+}
+
+fn flow_open_session_tab(session: Entity<ClaudeSession>, cx: &mut App) {
+    let Some(window) = cx
+        .active_window()
+        .into_iter()
+        .chain(cx.windows())
+        .find_map(|window| window.downcast::<Workspace>())
+    else {
+        return;
+    };
+    let _ = window.update(cx, |workspace, window, cx| {
+        workspace.open_flow_session_tab(session, window, cx);
+    });
+}
+
+fn flow_notify_window(notification: Notification, cx: &mut App) {
+    if let Some(window) = cx
+        .active_window()
+        .into_iter()
+        .chain(cx.windows())
+        .find_map(|window| window.downcast::<Workspace>())
+    {
+        let _ = window.update(cx, |workspace, _, cx| {
+            workspace.notify(notification, cx);
+        });
     }
 }
 

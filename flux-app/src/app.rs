@@ -46,9 +46,7 @@ pub(crate) use ui::{memory_settings, update_notes, update_settings};
 
 /// Updates over the air, their presentation and commands.
 pub(crate) mod updates {
-    pub(crate) use super::model::updates::{
-        Outcome, Phase, month_label, release_date, release_page,
-    };
+    pub(crate) use super::model::updates::{Outcome, Phase, release_date, release_page};
     pub(crate) use super::ui::updates::{
         CheckForUpdates, Updates, cancel_update, init, install_update, restart_to_update,
         skip_update, status_item, updates,

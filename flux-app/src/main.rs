@@ -174,8 +174,7 @@ fn main() {
         plugins::view::init(cx);
         plugins::dialog::init(cx);
         init_agents(cx);
-        flows::service::init(cx);
-        flows::view::init(cx);
+        init_flows(cx);
         app::system_shortcuts::init(cx);
         media::image_view::init(cx);
         frame::editor_menu::init(cx);
@@ -255,6 +254,13 @@ fn init_agents(cx: &mut App) {
     agents::cards::init(cx);
     agents::diff::init(cx);
     agents::actions::init(cx);
+}
+
+/// Registers automation workspace hooks, background service, and visual editor.
+fn init_flows(cx: &mut App) {
+    workspace::init_flow_workspace_host();
+    flows::service::init(cx);
+    flows::view::init(cx);
 }
 
 /// Windows: Flux's AppUserModelID, the one its Start menu shortcut carries (the installer,

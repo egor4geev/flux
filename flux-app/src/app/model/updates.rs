@@ -23,7 +23,6 @@ pub(in crate::app) use enums::mode::Mode;
 pub use enums::outcome::Outcome;
 pub use enums::phase::Phase;
 pub(in crate::app) use enums::step::Step;
-pub(crate) use implementations::release_words::month_label;
 pub(in crate::app) use implementations::release_words::{describe, install_message};
 pub use implementations::release_words::{release_date, release_page};
 #[cfg(feature = "scenario")]

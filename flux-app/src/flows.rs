@@ -4,6 +4,8 @@
 //! By layers: the service and the decisions without a window (`model`), the editor's views (`ui`), and the host
 //! adapters with processes and disk (`services`).
 
+/// What the automations domain exposes to the workspace: window hooks.
+pub(crate) mod api;
 /// The service and decisions without a window: the flows model, model classes, run summaries, templates, the AI
 /// builder, the block catalog, editor logic, canvas geometry, groups, zones, host commands, mirrors and plugin targets.
 mod model {
@@ -49,7 +51,8 @@ pub(crate) mod service {
         FLOW_SESSION_ENV, FlowsModel, LiveNodeState, active_runs_count, digest_reason_label,
         find_plugin_store_for_cwd, global, handle_plugin_call, has_paused_queue, init,
         is_kill_switch_active, on_power_or_thermal_changed, open_session_tab, pause_reason_label,
-        pending_approvals_count, private_approval_title, service_started, step_session,
+        pending_approvals_count, private_approval_title, register_host, service_started,
+        step_session,
     };
 }
 

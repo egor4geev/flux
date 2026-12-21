@@ -36,6 +36,7 @@ mod implementations {
     pub(super) mod approvals;
     pub(super) mod flows_model;
     mod global_flows;
+    pub(super) mod host;
     pub(super) mod lifecycle;
     pub(super) mod notifications;
     pub(super) mod plugins;
@@ -53,6 +54,10 @@ use implementations::approvals::{
 pub(crate) use implementations::approvals::{private_approval_title, service_started};
 pub(crate) use implementations::flows_model::FLOW_SESSION_ENV;
 use implementations::flows_model::MAX_CACHED_RUNS;
+pub(crate) use implementations::host::register_host;
+use implementations::host::{
+    notify_window, open_session_tab_in_window, plugin_store_for_cwd, plugin_stores,
+};
 pub(crate) use implementations::lifecycle::{
     active_runs_count, global, handle_plugin_call, has_paused_queue, init, is_kill_switch_active,
     on_power_or_thermal_changed, pending_approvals_count,

@@ -32,6 +32,7 @@ use crate::base::notifications::Notification;
 use crate::base::region_guard::{self, Verdict};
 use crate::base::settings;
 use crate::flows::host::{AgentMirror, HostUiCommand, build_agent_prompt, parse_agent_output};
+use crate::flows::model::service::notify_window;
 use crate::flows::model::service::{
     ActiveAgentRun, ActiveNodeActivity, FlowMutation, FlowsModel, LiveFlowTrace, LiveNodeState,
     NotificationSeverity, PrivateApproval, build_engine_status, compute_session_activity,
@@ -44,7 +45,6 @@ use crate::flows::model::service::{
 use crate::flows::services::runs;
 use crate::flows::templates::synthetic_event_for_flow;
 use crate::i18n::{tr, trf};
-use crate::workspace::Workspace;
 
 /// Maximum number of recent sanitized run-log entries cached for the Pulse "Runs" tab.
 pub(in crate::flows::model::service) const MAX_CACHED_RUNS: usize = 80;
@@ -1482,16 +1482,7 @@ impl FlowsModel {
         .group(NotificationGroup::Flows)
         .action(tr("Open"), crate::flows::view::Open);
 
-        if let Some(window) = cx
-            .active_window()
-            .into_iter()
-            .chain(cx.windows())
-            .find_map(|w| w.downcast::<Workspace>())
-        {
-            let _ = window.update(cx, |workspace, _, cx| {
-                workspace.notify(flux_notif, cx);
-            });
-        }
+        notify_window(flux_notif, cx);
 
         if notification.send_to_remote {
             let notice = FlowNotice {

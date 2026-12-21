@@ -66,58 +66,19 @@ pub(in crate::app) fn describe(error: &CheckError) -> String {
     }
 }
 
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-
 /// "2026-10-20" → "October 20, 2026" («20 октября 2026»); anything else as it is.
 pub fn release_date(date: &str) -> String {
     let mut parts = date.trim().splitn(3, '-');
     let parsed = (|| {
         let year: u32 = parts.next()?.parse().ok()?;
-        let month: usize = parts.next()?.parse().ok()?;
+        let month: u32 = parts.next()?.parse().ok()?;
         let day: u32 = parts.next()?.parse().ok()?;
-        Some((year, MONTHS.get(month.checked_sub(1)?)?, day))
+        let label = crate::i18n::month_label(month);
+        (!label.is_empty()).then_some((year, label, day))
     })();
     match parsed {
-        Some((year, month, day)) => trf("{0} {1}, {2}", &[&month_name(month), &day, &year]),
+        Some((year, month, day)) => trf("{0} {1}, {2}", &[&month, &day, &year]),
         None => date.to_string(),
-    }
-}
-
-/// The month `1..=12` as a date names it: «December» / «декабря».
-pub(crate) fn month_label(month: u32) -> &'static str {
-    (month as usize)
-        .checked_sub(1)
-        .and_then(|index| MONTHS.get(index))
-        .map_or("", |name| month_name(name))
-}
-
-fn month_name(month: &str) -> &'static str {
-    match month {
-        "January" => tr("January"),
-        "February" => tr("February"),
-        "March" => tr("March"),
-        "April" => tr("April"),
-        "May" => tr("May"),
-        "June" => tr("June"),
-        "July" => tr("July"),
-        "August" => tr("August"),
-        "September" => tr("September"),
-        "October" => tr("October"),
-        "November" => tr("November"),
-        _ => tr("December"),
     }
 }
 
