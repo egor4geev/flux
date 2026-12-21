@@ -1,6 +1,6 @@
 # What's New in Flux 0.9
 version = "0.9.0"
-date = "2026-12-16"
+date = "2026-12-21"
 
 [[items]]
 icon = "chatgpt"
@@ -27,3 +27,20 @@ title = "Photos in Flux Remote"
 text = "Flux Remote 0.4 sends generated images to the Telegram topic linked to your session. Your attachments and images from other tools or automations stay out of the topic."
 ru.title = "Фото в Flux Remote"
 ru.text = "Flux Remote 0.4 отправляет созданные агентом изображения в тему Telegram, связанную с сессией. Ваши вложения, картинки из других инструментов и результаты автоматизаций в тему не попадают."
+
+[[items]]
+icon = "gauge"
+color = "green"
+action = "help::ShowMemoryReport"
+title = "Lower memory & Memory Report"
+text = "Windows, plugins, syntax grammars and agent chats use far less memory. Open Help → Memory Report or Settings → Memory to inspect footprint, graphics memory and plugins."
+ru.title = "Меньше памяти и отчёт о памяти"
+ru.text = "Окна, плагины, грамматики подсветки и чаты агентов занимают заметно меньше памяти. Откройте «Справка → Отчёт о памяти» или «Настройки → Память», чтобы видеть расход памяти, графики и плагинов."
+
+[[items]]
+icon = "tag"
+color = "orange"
+title = "Tag auto-closing & smarter snippets"
+text = "Tags close synchronously on tree-sitter in HTML, Vue, Svelte, Astro, Angular and JSX/TSX. Snippets match file indentation, step through tabstops with Tab, and work alongside helper LSP servers like Emmet."
+ru.title = "Автозакрытие тегов и умные сниппеты"
+ru.text = "Теги закрываются синхронно на tree-sitter в HTML, Vue, Svelte, Astro, Angular и JSX/TSX. Сниппеты подстраиваются под отступ файла, переключают поля по Tab и работают вместе со вспомогательными LSP вроде Emmet."
