@@ -13,6 +13,7 @@ license = "MIT"
 flux-base = { path = "crates/flux-base" }
 flux-acp = { path = "crates/flux-acp" }
 flux-agent = { path = "crates/flux-agent" }
+flux-agents = { path = "crates/flux-agents" }
 flux-claude = { path = "crates/flux-claude" }
 flux-codex = { path = "crates/flux-codex" }
 flux-core = { path = "crates/flux-core" }

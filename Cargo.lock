@@ -2107,6 +2107,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "flux-agents"
+version = "0.9.0-beta.2"
+dependencies = [
+ "block",
+ "flux-agent",
+ "flux-base",
+ "flux-codex",
+ "flux-core",
+ "flux-editor",
+ "flux-git",
+ "flux-git-store",
+ "flux-git-ui",
+ "flux-lsp",
+ "flux-media-ui",
+ "flux-platform",
+ "flux-plugin",
+ "flux-search",
+ "futures",
+ "gpui",
+ "image",
+ "log",
+ "objc",
+ "serde",
+ "serde_json",
+ "shlex 1.3.0",
+ "tree-sitter",
+ "tree-sitter-bash",
+ "windows 0.61.3",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "flux-app"
 version = "0.9.0-beta.2"
 dependencies = [
@@ -2117,6 +2149,7 @@ dependencies = [
  "embed-resource",
  "flux-acp",
  "flux-agent",
+ "flux-agents",
  "flux-base",
  "flux-claude",
  "flux-codex",

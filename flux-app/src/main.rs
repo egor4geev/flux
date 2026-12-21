@@ -2,7 +2,7 @@
 // echoes there.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod agents;
+use flux_agents as agents;
 mod app;
 use flux_base as base;
 use flux_editor as editor;

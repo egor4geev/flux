@@ -1,0 +1,75 @@
+//! One coding-agent conversation of the window: an [`flux_agent::AgentConnection`] driven by an
+//! [`flux_agent::AgentFactory`] and the shared session model ([`flux_agent::Session`]). The chat
+//! reads the model and calls the methods here; what changed comes out as [`SessionEvent`]s.
+//!
+//! The backend starts with the session (or when a resumed tab comes into sight / the user writes)
+//! and restarts with `resume = true` when the user writes after it exited. Every blocking request
+//! of the agent (permissions, edits, questions, plan approval) waits for the user; Flux MCP tools
+//! wait for the window ([`SessionEvent::ToolCall`] -> [`ClaudeSession::answer_tool`]); post-edit
+//! LSP diagnostics wait for [`SessionEvent::EditHook`] -> [`ClaudeSession::answer_edit_hook`].
+//!
+//! `!` commands ([`ClaudeSession::run_shell`]) run in the project's root through the user's shell
+//! with the login shell's environment; when one ends and the agent is idle, its output is handed
+//! to the agent (as quiet context when `Capabilities::shell_context_without_turn` is true).
+//!
+//! Country guard ([`flux_base::region_guard`]): nothing starts or sends unless the country check
+//! allows it; a block kills the backend process at once and returns unsent messages via
+//! [`SessionEvent::Unsent`].
+
+/// Enums, one per file.
+mod enums {
+    pub(super) mod history_state;
+    pub(super) mod ready_title_action;
+    pub(super) mod rename_action;
+    pub(super) mod session_origin;
+}
+/// Structs, one per file.
+mod structs {
+    pub(super) mod after_read;
+    pub(super) mod claude_session;
+    pub(super) mod edit_point;
+    pub(super) mod flow_session_policy;
+    pub(super) mod noop_session_tools;
+    pub(super) mod region_wait;
+    pub(super) mod restart;
+    pub(super) mod session_history;
+    pub(super) mod shell_run;
+    pub(super) mod title_state;
+    pub(super) mod unload_facts;
+}
+/// Methods, trait implementations and free functions.
+mod implementations {
+    pub(super) mod attachments;
+    mod claude_session;
+    mod flow_session_policy;
+    mod noop_session_tools;
+    pub(super) mod permissions;
+    mod session_history;
+    pub(super) mod shell_output;
+    mod title_state;
+    pub(super) mod unloading;
+}
+
+pub use crate::api::{Attachment, SessionDraft, SessionEvent};
+pub(crate) use enums::history_state::HistoryState;
+use enums::ready_title_action::ReadyTitleAction;
+use enums::rename_action::RenameAction;
+pub(crate) use enums::session_origin::SessionOrigin;
+pub use implementations::attachments::*;
+use implementations::permissions::flow_permission_decision;
+use implementations::permissions::is_web_tool;
+use implementations::shell_output::keep;
+use implementations::unloading::may_unload;
+pub(crate) use implementations::unloading::*;
+use structs::after_read::AfterRead;
+pub use structs::claude_session::ClaudeSession;
+pub use structs::claude_session::HiddenContext;
+pub use structs::edit_point::EditPoint;
+pub use structs::flow_session_policy::FlowSessionPolicy;
+use structs::noop_session_tools::NoopSessionTools;
+use structs::region_wait::RegionWait;
+use structs::restart::Restart;
+use structs::session_history::History;
+use structs::shell_run::ShellRun;
+use structs::title_state::TitleState;
+use structs::unload_facts::UnloadFacts;
