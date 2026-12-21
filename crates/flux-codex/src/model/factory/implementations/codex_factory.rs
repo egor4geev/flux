@@ -31,12 +31,11 @@ use crate::model::factory::{
 use crate::private::{PrivateSession, sweep_leftovers_in, sweep_leftovers_once};
 use crate::process::{AppServerProcess, ProcessEvent, SpawnOptions, lock, safe_cwd};
 use crate::protocol::{
-    ThreadConfigParams, account_read_params, codex_default_efforts, codex_default_modes,
-    collect_efforts_from_models, default_auth_methods, filter_threads_for_cwd, parse_account,
+    account_read_params, codex_default_efforts, codex_default_modes, collect_efforts_from_models,
+    default_auth_methods, ephemeral_ask_thread_start_params, filter_threads_for_cwd, parse_account,
     parse_rate_limits, parse_thread_list, parse_thread_metadata, rate_limits_read_params,
     sandbox_policy_json, thread_delete_params, thread_items_list_params, thread_list_params,
-    thread_read_params, thread_start_params, thread_turns_list_params, turn_interrupt_params,
-    turn_start_params,
+    thread_read_params, thread_turns_list_params, turn_interrupt_params, turn_start_params,
 };
 use crate::translate::{CodexTranslator, history_turn_end};
 
@@ -830,24 +829,11 @@ impl AgentFactory for CodexFactory {
                 return Err(AgentError::AuthRequired);
             }
 
-            // Internal one-shot ephemeral thread for short utility prompts (e.g. commit messages):
-            // strictly read-only, no approvals, no MCP servers, image generation disabled.
+            // Internal one-shot ephemeral thread for short utility prompts (e.g. commit messages).
             let start_val = process
                 .request_sync(
                     "thread/start",
-                    thread_start_params(&ThreadConfigParams {
-                        cwd,
-                        ephemeral: true,
-                        model,
-                        sandbox: "read-only",
-                        approval_policy: "never",
-                        developer_instructions: Some(
-                            "Answer the prompt directly in plain text. Do not run tools or edit files.",
-                        ),
-                        mcp_server: None,
-                        additional_dirs: &[],
-                        image_generation: false,
-                    }),
+                    ephemeral_ask_thread_start_params(cwd, model),
                     RPC_TIMEOUT,
                 )?
                 .map_err(rpc_to_agent_error)?;

@@ -14,4 +14,6 @@ pub struct ThreadConfigParams<'a> {
     pub mcp_server: Option<&'a McpServerEntry>,
     pub additional_dirs: &'a [PathBuf],
     pub image_generation: bool,
+    /// Enables Codex's built-in `request_user_input` tool outside Plan mode (interactive chats).
+    pub request_user_input_in_default_mode: bool,
 }
