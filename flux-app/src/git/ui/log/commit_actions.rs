@@ -4,7 +4,7 @@
 //! (part D: Edit Commit Message…, Fixup / Squash Commits, Drop Commits, Interactively Rebase from
 //! Here…); New Branch…, New Tag…; Go to Parent Commit.
 //!
-//! The operations run in the git hub (`impl GitStore` below); the flows here ask (the Reset
+//! The operations run in the git hub (`GitStore::run`); the flows here ask (the Reset
 //! dialog, the tag name, Undo of a pushed commit) and report in notifications. Cherry-pick and
 //! revert that stop on conflicts open the Conflicts dialog, as merges do.
 

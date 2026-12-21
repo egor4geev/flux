@@ -1,4 +1,4 @@
-use crate::git::model::store::CheckoutTarget;
+use crate::model::store::CheckoutTarget;
 
 impl CheckoutTarget {
     /// The name the user picked, for messages.

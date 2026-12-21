@@ -248,7 +248,7 @@ pub(in crate::git::ui::branches::dialogs) fn restore_ref(
     let task = workspace.git().update(cx, |git, cx| match action.kind {
         RefKind::Local => git.restore_branch(repo, &name, &oid, cx),
         RefKind::Tag => git.restore_tag(repo, &name, &oid, cx),
-        RefKind::Remote => git.restore_remote_branch(repo, &name, &oid, cx),
+        RefKind::Remote => restore_remote_branch(git, repo, &name, &oid, cx),
     });
     let kind = action.kind;
     cx.spawn_in(window, async move |this, cx| {
@@ -272,17 +272,15 @@ pub(in crate::git::ui::branches::dialogs) fn restore_ref(
 
 /// Restoring a deleted remote branch: its commit is pushed back under its name. (A tag comes back
 /// through `GitStore::restore_tag`, with the tag object `delete_tag` returned.)
-impl GitStore {
-    fn restore_remote_branch(
-        &mut self,
-        repo: usize,
-        remote_branch: &str,
-        oid: &str,
-        cx: &mut Context<Self>,
-    ) -> Task<Result<(), GitError>> {
-        let (remote_branch, oid) = (remote_branch.to_string(), oid.to_string());
-        self.run(repo, tr("Restoring the remote branch…"), cx, move |repo| {
-            branches_services::restore_remote_branch(repo, &remote_branch, &oid)
-        })
-    }
+fn restore_remote_branch(
+    git: &mut GitStore,
+    repo: usize,
+    remote_branch: &str,
+    oid: &str,
+    cx: &mut Context<GitStore>,
+) -> Task<Result<(), GitError>> {
+    let (remote_branch, oid) = (remote_branch.to_string(), oid.to_string());
+    git.run(repo, tr("Restoring the remote branch…"), cx, move |repo| {
+        branches_services::restore_remote_branch(repo, &remote_branch, &oid)
+    })
 }

@@ -13,17 +13,18 @@ use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui::{AppContext, Context, Entity, EventEmitter, SharedString, Task, WeakEntity};
 
-use crate::base::components::CheckState;
-use crate::base::notification_center::NotificationGroup;
-use crate::base::notifications::Notification;
-use crate::editor::Editor;
-use crate::git::api::GitEvent;
-use crate::git::model::store::{
+use crate::api::GitDocument;
+use crate::api::GitEvent;
+use crate::model::store::{
     Change, CheckoutDone, CheckoutMode, CheckoutTarget, CommitTemplate, Favorites, GitRepo,
-    GitStore, Inclusion, StatusIndex, error_notification, git_missing, log,
+    GitStore, Inclusion, StatusIndex, error_notification, git_missing, log, should_apply_base,
+    should_reload_for_work_dir,
 };
-use crate::git::services::repo_jobs::{self, read_branch};
-use crate::i18n::{tr, trf};
+use crate::services::repo_jobs::{self, read_branch};
+use flux_base::components::CheckState;
+use flux_base::i18n::{tr, trf};
+use flux_base::notification_center::NotificationGroup;
+use flux_base::notifications::Notification;
 
 /// Watcher events are coalesced for at least this long before `git status` runs; a repository whose
 /// status is slow waits twice its last run, up to the maximum.
@@ -37,9 +38,9 @@ const IDLE_REFRESHES_BEFORE_IGNORED: u32 = 3;
 /// …but not more often than this.
 const IGNORED_REREAD_INTERVAL: Duration = Duration::from_secs(5);
 
-impl EventEmitter<GitEvent> for GitStore {}
+impl<E: GitDocument> EventEmitter<GitEvent> for GitStore<E> {}
 
-impl GitStore {
+impl<E: GitDocument> GitStore<E> {
     pub fn new(root: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
         let initial_branch = root.as_deref().and_then(read_branch);
         let mut store = Self {
@@ -389,11 +390,7 @@ impl GitStore {
             let Some(editor) = editor.upgrade() else {
                 continue;
             };
-            let inside = editor
-                .read(cx)
-                .document
-                .path()
-                .is_some_and(|path| path.starts_with(&work_dir));
+            let inside = should_reload_for_work_dir(editor.read(cx).git_path(), &work_dir);
             if inside {
                 self.load_base(&editor, cx);
             }
@@ -473,7 +470,7 @@ impl GitStore {
     }
 
     /// The editor's document gets its HEAD version now and whenever HEAD moves or its path changes.
-    pub fn register(&mut self, editor: &Entity<Editor>, cx: &mut Context<Self>) {
+    pub fn register(&mut self, editor: &Entity<E>, cx: &mut Context<Self>) {
         let id = editor.entity_id();
         if self.registered.insert(id) {
             self.editors.push(editor.downgrade());
@@ -484,12 +481,12 @@ impl GitStore {
             .detach();
         }
         let store = cx.weak_entity();
-        editor.update(cx, |editor, _| editor.git.store = Some(store));
+        editor.update(cx, |editor, _| editor.attach_store(store));
         self.load_base(editor, cx);
     }
 
     /// The registered editors that are still alive: the documents of the window.
-    pub fn editors(&self) -> Vec<Entity<Editor>> {
+    pub fn editors(&self) -> Vec<Entity<E>> {
         self.editors
             .iter()
             .filter_map(WeakEntity::upgrade)
@@ -497,8 +494,8 @@ impl GitStore {
     }
 
     /// Reads the HEAD version of the editor's document and hands it over.
-    pub fn load_base(&mut self, editor: &Entity<Editor>, cx: &mut Context<Self>) {
-        let path = editor.read(cx).document.path().map(Path::to_path_buf);
+    pub fn load_base(&mut self, editor: &Entity<E>, cx: &mut Context<Self>) {
+        let path = editor.read(cx).git_path().map(Path::to_path_buf);
         let base = match &path {
             Some(path) => self.base_text(path, cx),
             None => Task::ready(None),
@@ -509,8 +506,8 @@ impl GitStore {
             editor
                 .update(cx, |editor, cx| {
                     // The path may have changed while the base was read.
-                    if editor.document.path() == path.as_deref() {
-                        crate::editor::git_gutter::set_base(editor, base, cx);
+                    if should_apply_base(editor.git_path(), path.as_deref()) {
+                        editor.update_base(base, cx);
                     }
                 })
                 .ok();
@@ -1025,9 +1022,9 @@ impl GitStore {
         }
     }
 
-    /// Runs a read-only git job of a repository in the background (an `impl GitStore` block of a
-    /// flow's module may use it for a read of its own).
-    pub(crate) fn read<T: Send + 'static>(
+    /// Runs a read-only git job of a repository in the background (flow modules can build custom
+    /// reads on top of it).
+    pub fn read<T: Send + 'static>(
         &self,
         repo: usize,
         cx: &mut Context<Self>,
@@ -1044,9 +1041,9 @@ impl GitStore {
 
     /// Runs an operation that changes a repository, in the background, one at a time per
     /// repository: `activity` is in the status bar meanwhile; after it the status, the refs and the
-    /// open documents are brought up to date. (An `impl GitStore` block in a flow's module may add an
-    /// operation through it.)
-    pub(crate) fn run<T: Send + 'static>(
+    /// open documents are brought up to date. (Flow modules can add repository operations through
+    /// it.)
+    pub fn run<T: Send + 'static>(
         &mut self,
         repo: usize,
         activity: &str,
@@ -1058,7 +1055,7 @@ impl GitStore {
 
     /// [`Self::run`] for a job that reports progress (fetch, pull): `progress` is the status bar
     /// text with a percent ("Fetching… {0}%").
-    pub(crate) fn run_with_progress<T: Send + 'static>(
+    pub fn run_with_progress<T: Send + 'static>(
         &mut self,
         repo: usize,
         activity: &str,

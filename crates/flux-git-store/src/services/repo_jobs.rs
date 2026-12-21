@@ -14,14 +14,14 @@ use flux_git::{
 };
 use gpui::SharedString;
 
-use crate::git::model::store::{CheckoutDone, CheckoutMode, CheckoutTarget, branch_from_head};
+use crate::model::store::{CheckoutDone, CheckoutMode, CheckoutTarget, branch_from_head};
 
 /// Larger documents get no gutter markers: their HEAD version isn't read.
 const MAX_BASE_BYTES: usize = 4 * 1024 * 1024;
 
 /// The ignored files and directories of a repository as absolute paths (none if git fails); runs
 /// in the store's background task.
-pub(in crate::git) fn read_ignored(repo: &Repo) -> HashSet<PathBuf> {
+pub(crate) fn read_ignored(repo: &Repo) -> HashSet<PathBuf> {
     let paths = flux_git::ignored_paths(repo).unwrap_or_default();
     paths
         .iter()
@@ -31,12 +31,12 @@ pub(in crate::git) fn read_ignored(repo: &Repo) -> HashSet<PathBuf> {
 
 /// What [`read_status`] reads: the status, the untracked directories, the operation in progress
 /// and how long it took.
-pub(in crate::git) type StatusRead = (RepoStatus, Arc<Vec<PathBuf>>, Operation, Duration);
+pub(crate) type StatusRead = (RepoStatus, Arc<Vec<PathBuf>>, Operation, Duration);
 
 /// `git status`, the operation in progress and the untracked directories (re-read only when the
 /// untracked files changed or on the `first` run), with how long it took; runs in the store's
 /// background task.
-pub(in crate::git) fn read_status(
+pub(crate) fn read_status(
     repo: &Repo,
     previous: Arc<RepoStatus>,
     previous_dirs: Arc<Vec<PathBuf>>,
@@ -65,7 +65,7 @@ pub(in crate::git) fn read_status(
 
 /// The HEAD version of a file (relative path) as text: `None` — not in HEAD, binary, or too large;
 /// runs in the store's background task.
-pub(in crate::git) fn read_base(blobs: &BlobReader, relative: &str) -> Option<Arc<str>> {
+pub(crate) fn read_base(blobs: &BlobReader, relative: &str) -> Option<Arc<str>> {
     let content = blobs.read("HEAD", relative).ok().flatten()?;
     if content.len() > MAX_BASE_BYTES || flux_git::is_binary(&content) {
         return None;
@@ -75,7 +75,7 @@ pub(in crate::git) fn read_base(blobs: &BlobReader, relative: &str) -> Option<Ar
 
 /// Rolls the files of each repository back to HEAD, stopping at the first error; runs in the
 /// store's background task.
-pub(in crate::git) fn rollback(
+pub(crate) fn rollback(
     jobs: Vec<(Repo, Vec<RollbackFile>)>,
     delete_added: bool,
 ) -> Result<(), GitError> {
@@ -88,7 +88,7 @@ pub(in crate::git) fn rollback(
 /// Checks out `target`: `Smart` stashes local changes first and pops that stash after (back where
 /// it was if the checkout fails), `Force` throws them away; runs in `GitStore::run`'s background
 /// task.
-pub(in crate::git) fn checkout(
+pub(crate) fn checkout(
     repo: &Repo,
     target: &CheckoutTarget,
     mode: CheckoutMode,
@@ -134,7 +134,7 @@ pub(in crate::git) fn checkout(
 
 /// Deletes a branch on its remote ("origin/feature/x"): finds the remote by the name's prefix and
 /// pushes the deletion; runs in `GitStore::run_with_progress`'s background task.
-pub(in crate::git) fn delete_remote_branch(
+pub(crate) fn delete_remote_branch(
     repo: &Repo,
     remote_branch: &str,
     progress: &(dyn Fn(PushProgress) + Sync),
@@ -179,7 +179,7 @@ pub fn read_branch(root: &Path) -> Option<SharedString> {
 
 /// Where the favorites are kept: `FLUX_GIT_FAVORITES_FILE`, else none in a scenario, else
 /// `git-favorites.json` in the support folder; called on the main thread when the store starts.
-pub(in crate::git) fn favorites_path() -> Option<PathBuf> {
+pub(crate) fn favorites_path() -> Option<PathBuf> {
     let explicit = std::env::var_os("FLUX_GIT_FAVORITES_FILE").filter(|file| !file.is_empty());
     match explicit {
         Some(file) => Some(PathBuf::from(file)),
@@ -189,13 +189,13 @@ pub(in crate::git) fn favorites_path() -> Option<PathBuf> {
 }
 
 /// The favorites file's text (`None` — not there or unreadable); called on the main thread.
-pub(in crate::git) fn read_favorites(path: &Path) -> Option<String> {
+pub(crate) fn read_favorites(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
 /// Writes the favorites file through a temporary file (its folder is made first; a failed write
 /// leaves the old file); called on the main thread.
-pub(in crate::git) fn write_favorites(path: &Path, text: String) {
+pub(crate) fn write_favorites(path: &Path, text: String) {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).ok();
     }

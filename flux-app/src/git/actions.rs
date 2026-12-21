@@ -175,23 +175,6 @@ pub struct OpenCompareDiff {
 // --- Actions of part 6.3: the log, the commit pane, operations on commits, rewriting history,
 // annotations. `oids` of several commits are newest first, as the log shows them. ---
 
-/// The Git window with the log, the commit selected in it (annotations, notifications).
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct ShowCommitInLog {
-    pub repo: usize,
-    pub oid: String,
-}
-
-/// The history of a file (absolute path), or of its lines `start..=end` (1-based): a tab of the
-/// Git window.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct ShowHistory {
-    pub path: PathBuf,
-    pub lines: Option<(u32, u32)>,
-}
-
 /// Checkout of a commit: a detached HEAD, with a warning.
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = git, no_json)]
@@ -273,14 +256,6 @@ pub struct DropCommits {
 pub struct InteractiveRebase {
     pub repo: usize,
     pub oid: String,
-}
-
-/// git's whole output in a dialog (an error notification's "Details").
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct ShowGitOutput {
-    pub title: String,
-    pub output: String,
 }
 
 // The branch dialogs' action.
@@ -380,3 +355,5 @@ pub struct UnstashToBranch {
     pub repo: usize,
     pub oid: String,
 }
+
+pub(crate) use flux_git_store::actions::{ShowCommitInLog, ShowGitOutput, ShowHistory};

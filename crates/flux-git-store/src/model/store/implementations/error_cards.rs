@@ -2,14 +2,14 @@
 
 use flux_git::GitError;
 
-use crate::base::notification_center::NotificationGroup;
-use crate::base::notifications::Notification;
-use crate::git::actions::ShowGitOutput;
-use crate::i18n::tr;
+use crate::actions::ShowGitOutput;
+use flux_base::i18n::tr;
+use flux_base::notification_center::NotificationGroup;
+use flux_base::notifications::Notification;
 
 /// An error card: `title` ("Checkout failed"), a line under it, and git's whole output behind
 /// "Details" when there is more to it than one line.
-pub(crate) fn error_notification(title: &str, body: &str, details: Option<&str>) -> Notification {
+pub fn error_notification(title: &str, body: &str, details: Option<&str>) -> Notification {
     let mut notification = Notification::error(title.to_string()).group(NotificationGroup::Git);
     if !body.is_empty() {
         notification = notification.body(body.to_string());
@@ -34,7 +34,7 @@ pub(crate) fn error_notification(title: &str, body: &str, details: Option<&str>)
 
 /// What Flux says when git isn't installed: on Windows where to get it (Git for Windows has no
 /// stand-in on the system); on macOS as it always did.
-pub(in crate::git::model::store) fn git_missing(windows: bool) -> String {
+pub(in crate::model::store) fn git_missing(windows: bool) -> String {
     match windows {
         true => {
             tr("Git isn't installed. Install Git for Windows from git-scm.com, then restart Flux.")

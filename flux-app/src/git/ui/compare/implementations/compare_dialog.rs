@@ -1,3 +1,4 @@
+use super::compared_changes::commit_changes;
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -153,7 +154,7 @@ impl CompareDialog {
         let repo = self.repo;
         let read = self
             .git
-            .update(cx, |git, cx| git.commit_changes(repo, &oid, cx));
+            .update(cx, |git, cx| commit_changes(git, repo, &oid, cx));
         cx.spawn(async move |this, cx| {
             let files = read.await;
             this.update(cx, |this, cx| {

@@ -19,15 +19,15 @@ use crate::editor::api::AgentProposal;
 use crate::editor::api::Location;
 use crate::editor::api::{DiffSide, DiffViewEvent, PluginProposal, PluginProposalAnswer};
 use crate::editor::ui::diff::{
-    AcceptProposal, BandGeometry, Base, Compare, Decorations, DiffModel, DiffView, JumpToSource,
-    NextDifference, PreviousDifference, Proposal, ProposalOwner, RejectProposal, RevertChange,
-    Reverted, RevisionText, RightState, Side, ToggleUnified, UnifiedLine, block, block_colors,
-    build_unified, canonical, char_of_line, compute_model, cursor_line, faded, follow,
-    is_stash_pair, line_ranges, map_line, max_scroll, missing_note, move_cursor, normalize, note,
-    paint_band, read_working, replace_text, set_scroll, short_label, unified_gutter, word_ranges,
+    AcceptProposal, BandGeometry, Base, Compare, Decorations, DiffModel, DiffView, GitStore,
+    JumpToSource, NextDifference, PreviousDifference, Proposal, ProposalOwner, RejectProposal,
+    RevertChange, Reverted, RevisionText, RightState, Side, ToggleUnified, UnifiedLine, block,
+    block_colors, build_unified, canonical, char_of_line, compute_model, cursor_line, faded,
+    follow, is_stash_pair, line_ranges, map_line, max_scroll, missing_note, move_cursor, normalize,
+    note, paint_band, read_revision, read_working, replace_text, set_scroll, short_label,
+    unified_gutter, word_ranges,
 };
 use crate::editor::{self, Editor, EditorEvent};
-use crate::git::GitStore;
 use crate::i18n::{tr, trf};
 
 /// The toolbar above the sides, and the captions under it.
@@ -507,7 +507,7 @@ impl DiffView {
         match side {
             DiffSide::Revision { rev, path, .. } => self
                 .git
-                .update(cx, |git, cx| git.read_revision(repo, rev, path, cx)),
+                .update(cx, |git, cx| read_revision(git, repo, rev, path, cx)),
             DiffSide::WorkingCopy => {
                 let path = self.path.clone();
                 cx.background_spawn(async move { read_working(&path) })

@@ -1,3 +1,4 @@
+use super::cherry_pick_and_revert::reset_to;
 use flux_git::ResetMode;
 use gpui::prelude::*;
 use gpui::{
@@ -43,7 +44,7 @@ impl ResetDialog {
             .update(cx, |workspace, cx| {
                 let task = workspace
                     .git()
-                    .update(cx, |git, cx| git.reset_to(repo, oid.clone(), mode, cx));
+                    .update(cx, |git, cx| reset_to(git, repo, oid.clone(), mode, cx));
                 cx.spawn_in(window, async move |this, cx| {
                     let result = task.await;
                     this.update(cx, |this, cx| match result {

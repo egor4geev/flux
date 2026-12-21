@@ -4,27 +4,25 @@ use gpui::prelude::*;
 use gpui::{Context, Task};
 
 use crate::editor::model::diff::RevisionText;
-use crate::git::GitStore;
+use crate::editor::repository::GitStore;
 
 /// Larger files aren't compared (as the HEAD diff's limit).
 const MAX_COMPARED_BYTES: usize = 4 * 1024 * 1024;
 
-impl GitStore {
-    /// A file's content at a revision of a repository, read once (one `git cat-file`): text, or why
-    /// there is none.
-    pub(in crate::editor) fn read_revision(
-        &self,
-        repo: usize,
-        rev: &str,
-        path: &str,
-        cx: &mut Context<Self>,
-    ) -> Task<RevisionText> {
-        let (rev, path) = (rev.to_string(), path.to_string());
-        let read = self.read(repo, cx, move |repo| {
-            flux_git::BlobReader::new(repo).read(&rev, &path)
-        });
-        cx.background_spawn(async move { revision_text(read.await.ok().flatten()) })
-    }
+/// A file's content at a revision of a repository, read once (one `git cat-file`): text, or why
+/// there is none.
+pub(in crate::editor) fn read_revision(
+    git: &GitStore,
+    repo: usize,
+    rev: &str,
+    path: &str,
+    cx: &mut Context<GitStore>,
+) -> Task<RevisionText> {
+    let (rev, path) = (rev.to_string(), path.to_string());
+    let read = git.read(repo, cx, move |repo| {
+        flux_git::BlobReader::new(repo).read(&rev, &path)
+    });
+    cx.background_spawn(async move { revision_text(read.await.ok().flatten()) })
 }
 
 /// What a read of `rev:path` gives a comparison.

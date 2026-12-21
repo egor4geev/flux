@@ -1,12 +1,12 @@
 use std::path::Path;
 
-use crate::git::model::store::Favorites;
-use crate::git::services::repo_jobs;
+use crate::model::store::Favorites;
+use crate::services::repo_jobs;
 
 const DEFAULT_FAVORITES: [&str; 4] = ["main", "master", "origin/main", "origin/master"];
 
 impl Favorites {
-    pub(in crate::git::model::store) fn load() -> Self {
+    pub(in crate::model::store) fn load() -> Self {
         let path = repo_jobs::favorites_path();
         let by_repo = path
             .as_deref()
@@ -34,14 +34,14 @@ impl Favorites {
         Self { by_repo, path }
     }
 
-    pub(in crate::git::model::store) fn contains(&self, repo: &Path, name: &str) -> bool {
+    pub(in crate::model::store) fn contains(&self, repo: &Path, name: &str) -> bool {
         match self.by_repo.get(&repo.to_string_lossy().into_owned()) {
             Some(names) => names.iter().any(|favorite| favorite == name),
             None => DEFAULT_FAVORITES.contains(&name),
         }
     }
 
-    pub(in crate::git::model::store) fn toggle(&mut self, repo: &Path, name: &str) {
+    pub(in crate::model::store) fn toggle(&mut self, repo: &Path, name: &str) {
         let key = repo.to_string_lossy().into_owned();
         let names = self.by_repo.entry(key).or_insert_with(|| {
             DEFAULT_FAVORITES

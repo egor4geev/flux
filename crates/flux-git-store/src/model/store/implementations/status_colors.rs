@@ -5,8 +5,8 @@ use std::path::Path;
 use flux_git::FileStatus;
 use gpui::{App, Entity, Hsla};
 
-use crate::base::theme::UiColors;
-use crate::git::model::store::GitStore;
+use crate::model::store::GitStore;
+use flux_base::theme::UiColors;
 
 /// The color of a file name for its change: modified blue, added green, untracked coral, deleted
 /// gray, renamed teal, conflicted red (JetBrains' scheme).
@@ -22,7 +22,12 @@ pub fn status_color(status: FileStatus, ui: &UiColors) -> Hsla {
 }
 
 /// The color of a file's name in a tab or the tree; `None` — unchanged.
-pub fn file_color(git: &Entity<GitStore>, path: &Path, ui: &UiColors, cx: &App) -> Option<Hsla> {
+pub fn file_color<E: crate::api::GitDocument>(
+    git: &Entity<GitStore<E>>,
+    path: &Path,
+    ui: &UiColors,
+    cx: &App,
+) -> Option<Hsla> {
     git.read(cx)
         .status_of(path)
         .map(|status| status_color(status, ui))

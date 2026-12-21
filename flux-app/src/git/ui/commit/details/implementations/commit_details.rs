@@ -8,18 +8,16 @@ use crate::git::GitStore;
 use crate::git::model::commit::details::Details;
 use crate::git::services::commit::details as details_services;
 
-impl GitStore {
-    /// The details of commits (newest first, at most
-    /// [`MAX_COMMITS`](crate::git::services::commit::details::MAX_COMMITS)) and the files they changed
-    /// together.
-    pub(in crate::git::ui::commit::details) fn commits_details(
-        &self,
-        repo: usize,
-        oids: Vec<String>,
-        cx: &mut Context<Self>,
-    ) -> gpui::Task<Result<Details, GitError>> {
-        self.read(repo, cx, move |repo| {
-            details_services::read_details(repo, &oids)
-        })
-    }
+/// The details of commits (newest first, at most
+/// [`MAX_COMMITS`](crate::git::services::commit::details::MAX_COMMITS)) and the files they changed
+/// together.
+pub(in crate::git::ui::commit::details) fn commits_details(
+    git: &GitStore,
+    repo: usize,
+    oids: Vec<String>,
+    cx: &mut Context<GitStore>,
+) -> gpui::Task<Result<Details, GitError>> {
+    git.read(repo, cx, move |repo| {
+        details_services::read_details(repo, &oids)
+    })
 }

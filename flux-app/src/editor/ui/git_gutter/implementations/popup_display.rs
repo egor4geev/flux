@@ -245,11 +245,11 @@ fn panel(popup: &ChangePopup, place: &Place, fade: Option<f32>, cx: &mut Context
                 "change-diff",
                 IconName::Diff,
                 tr("Show Diff"),
-                &crate::git::ShowDiff,
+                &flux_git_store::actions::ShowDiff,
             )
             .on_click(cx.listener(|editor, _: &ClickEvent, window, cx| {
                 hide_popup(editor, cx);
-                window.dispatch_action(Box::new(crate::git::ShowDiff), cx);
+                window.dispatch_action(Box::new(flux_git_store::actions::ShowDiff), cx);
             })),
         )
         .when(!popup.old_raw.is_empty(), |toolbar| {

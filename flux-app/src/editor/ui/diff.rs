@@ -89,8 +89,9 @@ use structs::proposal::Proposal;
 use crate::editor::model::diff::{
     Base, Compare, DiffModel, Reverted, RevisionText, RightState, Side, UnifiedLine, block,
     build_unified, char_of_line, compute_model, follow, is_stash_pair, line_ranges, map_line,
-    missing_note, normalize, short_label, word_ranges,
+    missing_note, normalize, read_revision, short_label, word_ranges,
 };
+use crate::editor::repository::GitStore;
 use crate::editor::services::diff::{canonical, read_working};
 
 pub(crate) use crate::editor::api::{

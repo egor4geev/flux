@@ -45,3 +45,5 @@ pub(in crate::editor) use structs::compare::Compare;
 pub(in crate::editor) use structs::diff_model::DiffModel;
 pub(in crate::editor) use structs::reverted::Reverted;
 pub(in crate::editor) use structs::unified::Unified;
+
+pub(in crate::editor) use implementations::git_store::read_revision;

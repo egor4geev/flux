@@ -24,6 +24,7 @@ mod model {
     pub(crate) mod highlighter;
     pub(crate) mod hover;
     pub(crate) mod locations;
+    pub(crate) mod repository;
     pub(crate) mod lsp {
         pub(crate) mod settings;
         pub(crate) mod store;
@@ -172,3 +173,5 @@ pub(crate) use ui::{
 };
 
 pub(crate) use ui::{editor_menu, find_bar, popup};
+
+pub(crate) use model::repository;

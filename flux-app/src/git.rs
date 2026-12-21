@@ -31,6 +31,7 @@ mod model {
     pub(crate) mod rebase;
     pub(crate) mod stash;
     pub(crate) mod store;
+    pub(crate) mod store_keys;
     pub(crate) mod sync;
 }
 /// Views and dialogs: commit, log, branches, stash, push, rebase, compare, conflicts, sync, the Git window, the
@@ -76,7 +77,6 @@ mod services {
     }
     pub(crate) mod push;
     pub(crate) mod rebase;
-    pub(crate) mod repo_jobs;
     pub(crate) mod stash;
 }
 

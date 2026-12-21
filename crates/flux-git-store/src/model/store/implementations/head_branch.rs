@@ -5,7 +5,7 @@ use gpui::SharedString;
 
 /// The branch a `HEAD` file's text names: `ref: refs/heads/main` → "main"; a detached HEAD gives
 /// the first 7 characters of the hash.
-pub(in crate::git) fn branch_from_head(head: &str) -> Option<SharedString> {
+pub(crate) fn branch_from_head(head: &str) -> Option<SharedString> {
     let head = head.trim();
     match head.strip_prefix("ref:") {
         Some(reference) => {

@@ -77,6 +77,9 @@ use crate::editor::model::merge::{
     Block, MergeModel, Pane, Side, Take, WORD_DIFF_MAX_LINES, captions, char_of_line, file_text,
     follow, line_count, line_spans, one_sided, simple_merge, word_ranges,
 };
+use crate::editor::repository::GitStore;
 use crate::editor::services::merge::canonical;
+use flux_git_store::GitEvent;
+use flux_git_store::actions::ResolveConflicts;
 
 pub(crate) use crate::editor::api::MergeViewEvent;

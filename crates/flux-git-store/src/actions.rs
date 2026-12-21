@@ -1,10 +1,6 @@
-//! The keys of git and the window-level actions the workspace handles.
-
-use gpui::{App, Context, Div, InteractiveElement, KeyBinding, NoAction, actions};
-
-use crate::git::actions::{OpenCompareDiff, ShowGitOutput};
-use crate::i18n::tr;
-use crate::workspace::Workspace;
+//! Repository commands and default bindings shared by the editor and Git UI.
+use gpui::{Action, App, KeyBinding, NoAction, actions};
+use std::path::PathBuf;
 
 actions!(
     git,
@@ -59,7 +55,7 @@ actions!(
 
 pub fn init(cx: &mut App) {
     let workspace = Some("Workspace");
-    crate::base::keymap::bind_keys(
+    flux_base::keymap::bind_keys(
         cx,
         [
             // As in JetBrains IDEs (macOS keymap).
@@ -80,47 +76,27 @@ pub fn init(cx: &mut App) {
     );
 }
 
-/// Window-level git actions: handled by the workspace (they open its windows).
-pub fn workspace_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
-    root.on_action(
-        cx.listener(|this, _: &Commit, window, cx| this.show_commit_window(true, window, cx)),
-    )
-    .on_action(
-        cx.listener(|this, _: &ToggleCommitWindow, window, cx| {
-            this.toggle_commit_window(window, cx)
-        }),
-    )
-    .on_action(
-        cx.listener(|this, _: &Push, window, cx| crate::git::push_dialog::open(this, window, cx)),
-    )
-    .on_action(cx.listener(|this, _: &VcsOperations, window, cx| {
-        crate::git::vcs_menu::open(this, window, cx)
-    }))
-    .on_action(cx.listener(|this, _: &ShowDiff, window, cx| {
-        if let Some(path) = this.active_path(cx) {
-            this.open_diff(path, window, cx)
-        }
-    }))
-    .on_action(
-        cx.listener(|this, _: &Refresh, _, cx| this.git().update(cx, |git, cx| git.refresh(cx))),
-    )
-    .on_action(cx.listener(|_, action: &ShowGitOutput, window, cx| {
-        // The answer doesn't matter: the dialog only shows git's output.
-        drop(
-            crate::base::dialog::Dialog::info(action.title.clone())
-                .details(action.output.clone())
-                .primary(tr("OK"))
-                .show(window, cx),
-        );
-    }))
-    .on_action(cx.listener(|this, action: &OpenCompareDiff, window, cx| {
-        this.open_compare(
-            action.path.clone(),
-            action.repo,
-            action.left.clone(),
-            action.right.clone(),
-            window,
-            cx,
-        )
-    }))
+/// The Git window with the log, the commit selected in it (annotations, notifications).
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = git, no_json)]
+pub struct ShowCommitInLog {
+    pub repo: usize,
+    pub oid: String,
+}
+
+/// The history of a file (absolute path), or of its lines `start..=end` (1-based): a tab of the
+/// Git window.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = git, no_json)]
+pub struct ShowHistory {
+    pub path: PathBuf,
+    pub lines: Option<(u32, u32)>,
+}
+
+/// git's whole output in a dialog (an error notification's "Details").
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = git, no_json)]
+pub struct ShowGitOutput {
+    pub title: String,
+    pub output: String,
 }

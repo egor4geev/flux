@@ -1,5 +1,6 @@
 //! Undo Commit.
 
+use super::cherry_pick_and_revert::reset_to;
 use flux_git::ResetMode;
 use gpui::{Context, Window};
 
@@ -61,7 +62,7 @@ pub(in crate::git::ui::log::commit_actions) fn undo_commit(
         };
         let task = this.update(cx, |this, cx| {
             this.git()
-                .update(cx, |git, cx| git.reset_to(repo, parent, ResetMode::Soft, cx))
+                .update(cx, |git, cx| reset_to(git, repo, parent, ResetMode::Soft, cx))
         });
         let Ok(task) = task else {
             return;

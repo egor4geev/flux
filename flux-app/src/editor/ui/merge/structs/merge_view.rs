@@ -2,8 +2,8 @@ use std::path::PathBuf;
 
 use gpui::{Entity, FocusHandle, Subscription};
 
+use crate::editor::repository::GitStore;
 use crate::editor::ui::merge::State;
-use crate::git::GitStore;
 
 pub struct MergeView {
     pub(in crate::editor::ui::merge) repo: usize,

@@ -2124,6 +2124,7 @@ dependencies = [
  "flux-flow",
  "flux-fs",
  "flux-git",
+ "flux-git-store",
  "flux-lsp",
  "flux-media",
  "flux-platform",
@@ -2249,6 +2250,18 @@ dependencies = [
  "libc",
  "notify",
  "tempfile",
+]
+
+[[package]]
+name = "flux-git-store"
+version = "0.9.0-beta.2"
+dependencies = [
+ "flux-base",
+ "flux-git",
+ "flux-platform",
+ "futures",
+ "gpui",
+ "serde_json",
 ]
 
 [[package]]

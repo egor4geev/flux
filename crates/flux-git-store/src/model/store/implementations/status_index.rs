@@ -2,10 +2,10 @@ use std::path::{Path, PathBuf};
 
 use flux_git::{FileStatus, Repo, RepoStatus};
 
-use crate::git::model::store::{Change, StatusIndex};
+use crate::model::store::{Change, StatusIndex};
 
 impl StatusIndex {
-    pub(in crate::git::model::store) fn dir_status(&self, dir: &Path) -> Option<FileStatus> {
+    pub(in crate::model::store) fn dir_status(&self, dir: &Path) -> Option<FileStatus> {
         let untracked = !self.untracked_dirs.is_empty()
             && dir.ancestors().any(|dir| self.untracked_dirs.contains(dir));
         if untracked {
@@ -18,7 +18,7 @@ impl StatusIndex {
     }
 
     /// The lookups over the repositories' statuses and their wholly untracked directories.
-    pub(in crate::git::model::store) fn build<'a>(
+    pub(in crate::model::store) fn build<'a>(
         root: Option<&Path>,
         repos: impl Iterator<Item = (&'a Repo, &'a RepoStatus, &'a [PathBuf])>,
     ) -> Self {

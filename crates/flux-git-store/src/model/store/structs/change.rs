@@ -7,7 +7,7 @@ use flux_git::{ConflictKind, FileStatus};
 pub struct Change {
     /// Index in [`GitStore::repos`].
     ///
-    /// [`GitStore::repos`]: crate::git::GitStore::repos
+    /// [`GitStore::repos`]: crate::GitStore::repos
     pub repo: usize,
     pub path: PathBuf,
     /// Relative to the repository's working tree, with `/`.

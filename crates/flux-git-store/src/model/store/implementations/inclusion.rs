@@ -2,8 +2,8 @@ use std::path::Path;
 
 use flux_git::Hunk;
 
-use crate::base::components::CheckState;
-use crate::git::model::store::Inclusion;
+use crate::model::store::Inclusion;
+use flux_base::components::CheckState;
 
 /// A file's checkbox: in the commit wholly, partly (some of its hunks), or not at all.
 fn hunk_key(hunk: &Hunk) -> (u32, u32) {

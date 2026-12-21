@@ -6,8 +6,8 @@ use gpui::{Entity, FocusHandle, Point, Subscription, Task};
 
 use crate::editor::Editor;
 use crate::editor::model::diff::{Base, Compare, DiffModel, Reverted, Side, Unified};
+use crate::editor::repository::GitStore;
 use crate::editor::ui::diff::Proposal;
-use crate::git::GitStore;
 
 /// The diff of one file: HEAD ↔ working copy.
 pub struct DiffView {

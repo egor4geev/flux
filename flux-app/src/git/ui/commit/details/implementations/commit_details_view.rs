@@ -1,3 +1,4 @@
+use super::commit_details::commits_details;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -88,7 +89,7 @@ impl CommitDetailsView {
         let generation = self.generation;
         let read = self
             .git
-            .update(cx, |git, cx| git.commits_details(repo, oids, cx));
+            .update(cx, |git, cx| commits_details(git, repo, oids, cx));
         cx.spawn(async move |this, cx| {
             let result = read.await;
             this.update(cx, |this, cx| {

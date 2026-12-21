@@ -13,63 +13,61 @@ use crate::git::{self, GitStore};
 use crate::i18n::{tr, trn};
 use crate::workspace::Workspace;
 
-impl GitStore {
-    /// Cherry-picks (oldest first) or reverts (newest first) commits; local changes in the way are
-    /// stashed around it.
-    fn apply_commits(
-        &mut self,
-        repo: usize,
-        oids: Vec<String>,
-        revert: bool,
-        cx: &mut Context<Self>,
-    ) -> Task<Result<Applied, GitError>> {
-        let activity = if revert {
-            tr("Reverting…")
-        } else {
-            tr("Cherry-picking…")
-        };
-        self.run(repo, activity, cx, move |repo| {
-            commit_actions_services::apply_commits(repo, &oids, revert)
-        })
-    }
+/// Cherry-picks (oldest first) or reverts (newest first) commits; local changes in the way are
+/// stashed around it.
+fn apply_commits(
+    git: &mut GitStore,
+    repo: usize,
+    oids: Vec<String>,
+    revert: bool,
+    cx: &mut Context<GitStore>,
+) -> Task<Result<Applied, GitError>> {
+    let activity = if revert {
+        tr("Reverting…")
+    } else {
+        tr("Cherry-picking…")
+    };
+    git.run(repo, activity, cx, move |repo| {
+        commit_actions_services::apply_commits(repo, &oids, revert)
+    })
+}
 
-    /// `git cherry-pick --skip` / `git revert --skip`: past a commit whose changes are already
-    /// there.
-    fn skip_applied(
-        &mut self,
-        repo: usize,
-        revert: bool,
-        cx: &mut Context<Self>,
-    ) -> Task<Result<(), GitError>> {
-        self.run(repo, tr("Skipping…"), cx, move |repo| {
-            commit_actions_services::skip_applied(repo, revert)
-        })
-    }
+/// `git cherry-pick --skip` / `git revert --skip`: past a commit whose changes are already
+/// there.
+fn skip_applied(
+    git: &mut GitStore,
+    repo: usize,
+    revert: bool,
+    cx: &mut Context<GitStore>,
+) -> Task<Result<(), GitError>> {
+    git.run(repo, tr("Skipping…"), cx, move |repo| {
+        commit_actions_services::skip_applied(repo, revert)
+    })
+}
 
-    pub(in crate::git::ui::log::commit_actions) fn reset_to(
-        &mut self,
-        repo: usize,
-        oid: String,
-        mode: ResetMode,
-        cx: &mut Context<Self>,
-    ) -> Task<Result<(), GitError>> {
-        self.run(repo, tr("Resetting…"), cx, move |repo| {
-            flux_git::reset(repo, &oid, mode)
-        })
-    }
+pub(in crate::git::ui::log::commit_actions) fn reset_to(
+    git: &mut GitStore,
+    repo: usize,
+    oid: String,
+    mode: ResetMode,
+    cx: &mut Context<GitStore>,
+) -> Task<Result<(), GitError>> {
+    git.run(repo, tr("Resetting…"), cx, move |repo| {
+        flux_git::reset(repo, &oid, mode)
+    })
+}
 
-    pub(in crate::git::ui::log::commit_actions) fn create_tag(
-        &mut self,
-        repo: usize,
-        name: String,
-        oid: String,
-        force: bool,
-        cx: &mut Context<Self>,
-    ) -> Task<Result<(), GitError>> {
-        self.run(repo, tr("Creating the tag…"), cx, move |repo| {
-            flux_git::create_tag(repo, &name, &oid, None, force)
-        })
-    }
+pub(in crate::git::ui::log::commit_actions) fn create_tag(
+    git: &mut GitStore,
+    repo: usize,
+    name: String,
+    oid: String,
+    force: bool,
+    cx: &mut Context<GitStore>,
+) -> Task<Result<(), GitError>> {
+    git.run(repo, tr("Creating the tag…"), cx, move |repo| {
+        flux_git::create_tag(repo, &name, &oid, None, force)
+    })
 }
 
 // --- Cherry-pick and revert ---
@@ -95,7 +93,7 @@ pub(in crate::git::ui::log::commit_actions) fn apply(
     let count = oids.len();
     let task = workspace
         .git()
-        .update(cx, |git, cx| git.apply_commits(repo, ordered, revert, cx));
+        .update(cx, |git, cx| apply_commits(git, repo, ordered, revert, cx));
     cx.spawn_in(window, async move |this, cx| {
         let result = task.await;
         this.update_in(cx, |this, window, cx| {
@@ -189,7 +187,7 @@ pub(in crate::git::ui::log::commit_actions) fn skip_actions(
         let (repo, revert) = (action.repo, action.revert);
         let task = this
             .git()
-            .update(cx, |git, cx| git.skip_applied(repo, revert, cx));
+            .update(cx, |git, cx| skip_applied(git, repo, revert, cx));
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             this.update_in(cx, |this, window, cx| {

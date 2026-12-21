@@ -4,8 +4,8 @@ use std::sync::Arc;
 use flux_git::Hunk;
 use gpui::{Task, WeakEntity};
 
+use crate::editor::repository::GitStore;
 use crate::editor::ui::git_gutter::{ChangePopup, PopupMotion};
-use crate::git::GitStore;
 
 /// The editor's git state.
 #[derive(Default)]

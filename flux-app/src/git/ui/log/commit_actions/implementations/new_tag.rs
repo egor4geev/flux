@@ -1,5 +1,6 @@
 //! New Tag at a commit.
 
+use super::cherry_pick_and_revert::create_tag;
 use gpui::{Context, WeakEntity, Window};
 
 use crate::base::input_dialog::InputDialog;
@@ -53,7 +54,7 @@ pub(in crate::git::ui::log::commit_actions) fn new_tag(
                 let force = checks.first().copied().unwrap_or(false);
                 weak.update(cx, |workspace, cx| {
                     let task = workspace.git().update(cx, |git, cx| {
-                        git.create_tag(repo, name.clone(), oid.clone(), force, cx)
+                        create_tag(git, repo, name.clone(), oid.clone(), force, cx)
                     });
                     cx.spawn_in(window, async move |this, cx| {
                         let result = task.await;

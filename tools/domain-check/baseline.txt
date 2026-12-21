@@ -30,10 +30,6 @@ up	agents	workspace	open_project_window_in_background
 up	agents	workspace	project_window
 up	editor	frame	Section
 up	editor	frame	settings_view
-up	editor	git	GitEvent
-up	editor	git	GitStore
-up	editor	git	ResolveConflicts
-up	editor	git	ShowDiff
 up	editor	git	conflicts_dialog
 up	editor	git	git
 up	editor	workspace	Workspace

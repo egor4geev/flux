@@ -6,6 +6,6 @@ use std::path::PathBuf;
 /// line range in the HEAD version, which stays put while HEAD does.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Inclusion {
-    pub(in crate::git::model::store) included: HashMap<PathBuf, bool>,
-    pub(in crate::git::model::store) excluded_hunks: HashMap<PathBuf, HashSet<(u32, u32)>>,
+    pub(in crate::model::store) included: HashMap<PathBuf, bool>,
+    pub(in crate::model::store) excluded_hunks: HashMap<PathBuf, HashSet<(u32, u32)>>,
 }

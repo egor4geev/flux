@@ -2,7 +2,7 @@
 
 use gpui::SharedString;
 
-use crate::base::notifications::Notification;
+use flux_base::notifications::Notification;
 
 /// What changed, for those who watch the store.
 #[derive(Debug, Clone)]

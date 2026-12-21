@@ -18,15 +18,15 @@ use crate::editor::api::Location;
 use crate::editor::api::MergeViewEvent;
 use crate::editor::diff_view::Decorations;
 use crate::editor::ui::merge::{
-    AcceptLeftChange, AcceptRightChange, ApplyResult, Band, Block, JumpToSource, MergeModel,
-    MergeView, NextConflict, Pane, Panes, PreviousConflict, ResolveSimpleConflicts, Side, State,
-    Take, WORD_DIFF_MAX_LINES, band_color, block_colors, button_top, canonical, captions,
-    char_of_line, cursor_line, file_text, follow, glide_color, line_count, line_spans, max_scroll,
-    one_sided, paint_band, set_scroll, side_pending, simple_merge, strip_button, wake_after_hold,
-    word_ranges,
+    AcceptLeftChange, AcceptRightChange, ApplyResult, Band, Block, GitEvent, GitStore,
+    JumpToSource, MergeModel, MergeView, NextConflict, Pane, Panes, PreviousConflict,
+    ResolveConflicts, ResolveSimpleConflicts, Side, State, Take, WORD_DIFF_MAX_LINES, band_color,
+    block_colors, button_top, canonical, captions, char_of_line, cursor_line, file_text, follow,
+    glide_color, line_count, line_spans, max_scroll, one_sided, paint_band, set_scroll,
+    side_pending, simple_merge, strip_button, wake_after_hold, word_ranges,
 };
 use crate::editor::{self, Editor, EditorEvent};
-use crate::git::{GitStore, conflicts_dialog};
+use crate::git::conflicts_dialog;
 use crate::i18n::{tr, trf, trn};
 
 /// The toolbar above the panes, the captions under it, the footer with the buttons.
@@ -444,7 +444,7 @@ impl MergeView {
             trn(merged, "{n} conflict resolved", "{n} conflicts resolved")
         };
         self.git.update(cx, |git, cx| {
-            git.report(crate::git::GitEvent::Message(message.into()), cx)
+            git.report(GitEvent::Message(message.into()), cx)
         });
         self.update_modified(cx);
         cx.notify();
@@ -617,7 +617,7 @@ impl MergeView {
                             conflicts_dialog::notify_resolved(&git, repo, cx);
                         } else if back {
                             // Opened from the Conflicts dialog: back to it, for the next file.
-                            window.dispatch_action(Box::new(crate::git::ResolveConflicts), cx);
+                            window.dispatch_action(Box::new(ResolveConflicts), cx);
                         }
                         cx.emit(MergeViewEvent::Close);
                     }
