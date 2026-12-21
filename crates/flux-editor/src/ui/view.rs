@@ -9,6 +9,7 @@ mod implementations {
     mod accessors;
     pub(super) mod editor;
     pub(super) mod editor_keys;
+    pub(super) mod typing;
 }
 
 pub use implementations::editor_keys::AddCursorAbove;

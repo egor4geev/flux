@@ -993,7 +993,7 @@ impl Editor {
 
     /// The range the IME replaces: an explicitly given one, the current composition, or the
     /// selection.
-    fn input_range(
+    pub(in crate::ui::view) fn input_range(
         &self,
         range_utf16: Option<Utf16Range<usize>>,
     ) -> Option<std::ops::Range<usize>> {
@@ -1051,27 +1051,13 @@ impl EntityInputHandler for Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.read_only {
-            return;
-        }
-        let kind = if new_text.contains('\n') {
-            EditKind::Other
-        } else {
-            EditKind::Insert
-        };
-        let tx = match self.input_range(range_utf16) {
-            Some(range) => {
-                let text = self.document.text();
-                let end = range.start + new_text.chars().count();
-                Transaction::change(text, [(range.start, range.end, Some(new_text.to_owned()))])
-                    .with_selection(Selection::point(end))
-            }
-            // Without an explicit range, we type at all cursors.
-            None => edit::insert_text(self.document.text(), self.document.selection(), new_text),
-        };
-        self.marked_range = None;
-        self.apply(tx, kind, cx);
-        crate::completion::typed(self, new_text, window, cx);
+        crate::ui::view::implementations::typing::replace_text(
+            self,
+            range_utf16,
+            new_text,
+            window,
+            cx,
+        );
     }
 
     /// Intermediate IME text (for example, typing CJK characters, or "ё" via long press).

@@ -34,6 +34,7 @@ mod model {
     pub mod navigation;
     pub mod rename;
     pub mod scrollbar;
+    pub mod tag_close;
     pub mod view;
     pub mod wrap;
 }
@@ -169,7 +170,7 @@ pub mod rename {
 }
 
 pub use model::view::{Autoscroll, Glide};
-pub use model::{diagnostics, highlighter, locations, wrap};
+pub use model::{diagnostics, highlighter, locations, tag_close, wrap};
 pub use services::view::file_mtime;
 pub use ui::dragged_tab::DraggedEditorTab;
 pub use ui::view::*;

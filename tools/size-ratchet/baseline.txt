@@ -124,7 +124,7 @@ file	1263	crates/flux-editor/src/ui/merge/implementations/merge_view.rs
 fn	173	crates/flux-editor/src/ui/scrollbar/implementations/problems_widget.rs	widget
 fn	214	crates/flux-editor/src/ui/scrollbar/implementations/scrollbar_element.rs	<ScrollbarElement as Element>::prepaint
 fn	169	crates/flux-editor/src/ui/settings_page/implementations/editor_settings_page.rs	<EditorSettingsPage as Render>::render
-file	1336	crates/flux-editor/src/ui/view/implementations/editor.rs
+file	1322	crates/flux-editor/src/ui/view/implementations/editor.rs
 fn	186	crates/flux-editor/src/ui/view/implementations/editor.rs	<Editor as Render>::render
 file	4435	crates/flux-flow/src/model/engine/implementations/flow_engine.rs
 fn	259	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::check_still_paused

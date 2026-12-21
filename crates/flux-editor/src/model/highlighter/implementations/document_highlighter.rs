@@ -33,6 +33,11 @@ impl Highlighter {
         }
     }
 
+    /// The document's syntax trees (the root tree and any embedded injection layers).
+    pub fn syntax(&self) -> Option<&Syntax> {
+        self.syntax.as_ref()
+    }
+
     /// The language of the tree and its nodes (the memory report); `None` without a syntax.
     pub fn tree_facts(&self) -> Option<(String, usize)> {
         let syntax = self.syntax.as_ref()?;

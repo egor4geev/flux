@@ -85,6 +85,21 @@ impl Syntax {
         self.tree.as_ref()
     }
 
+    /// The deepest language and parse tree covering `byte`: an embedded injection layer when one
+    /// covers `byte`, otherwise the document itself. Trees may be stale (shifted by edits since
+    /// the last parse).
+    pub fn tree_at(&self, byte: usize) -> (&Arc<Language>, Option<&Tree>) {
+        for layer in self.layers.iter().rev() {
+            if layer
+                .ranges()
+                .any(|range| range.start_byte <= byte && byte <= range.end_byte)
+            {
+                return (&layer.language, layer.tree.as_ref());
+            }
+        }
+        (&self.language, self.tree.as_ref())
+    }
+
     /// The nodes of the trees it keeps: the document's and its layers' (the memory report). Each
     /// tree knows its count: no walk.
     pub fn node_count(&self) -> usize {
