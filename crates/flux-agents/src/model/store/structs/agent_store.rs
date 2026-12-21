@@ -9,7 +9,7 @@ use gpui::{Entity, EntityId, Subscription, Task};
 
 use crate::api::AgentPluginHost;
 use crate::history::{ConsoleState, OpenSessions};
-use crate::model::store::{AgentRuntimeState, CliState};
+use crate::model::store::{AgentRuntimeState, CliState, FolderState};
 use crate::session::AgentSession;
 
 pub struct AgentStore {
@@ -70,6 +70,8 @@ pub struct AgentStore {
     pub(in crate::model::store) _saved: Option<Task<()>>,
     /// The console as last written for the root: `None` until it was read.
     pub(in crate::model::store) saved_console: Option<ConsoleState>,
+    /// User-created chat folders and level-2 subagent parent bindings for this project.
+    pub(in crate::model::store) folders: FolderState,
     /// The window's plugins: the tools of those running join each new session's MCP server
     /// (API 0.5).
     pub(in crate::model::store) plugins: Option<Rc<dyn AgentPluginHost>>,

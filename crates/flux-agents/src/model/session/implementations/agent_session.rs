@@ -1489,7 +1489,7 @@ impl AgentSession {
         options.settings =
             flux_base::agent_registry::agent_settings(self.factory.descriptor().id.as_str(), cx);
         match &self.origin {
-            SessionOrigin::User => {
+            SessionOrigin::User | SessionOrigin::Subagent(_) => {
                 options.report_edit_problems = claude_settings.report_problems;
                 if claude_settings.flux_tools && self.factory.capabilities().mcp_tools {
                     let mut specs = crate::tools::specs();
