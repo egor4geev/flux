@@ -25,7 +25,7 @@ pub(in crate::project) use implementations::file_transfer::{
     can_drop_into, children_rows, drop_band, drop_dir, files_drop_dir, paste_source,
 };
 pub(in crate::project) use implementations::navigation::{
-    keep_selection_visible, list_index, list_row, new_entry_slot, row_index,
+    is_empty_list_hit, keep_selection_visible, list_index, list_row, new_entry_slot, row_index,
 };
 pub(in crate::project) use implementations::row_changes::{
     changed_paths, moved, reflow, removed, renamed_on_disk, renamed_to,

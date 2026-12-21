@@ -43,6 +43,15 @@ pub(in crate::project) fn list_row(
     }
 }
 
+/// Whether a list hit-test landed outside the visible rows (in padding or below the last item).
+pub(in crate::project) fn is_empty_list_hit(
+    index: Option<usize>,
+    row_count: usize,
+    has_new_slot: bool,
+) -> bool {
+    index.is_none_or(|i| i >= row_count + usize::from(has_new_slot))
+}
+
 /// The selected row got hidden inside a collapsed directory: select the nearest visible
 /// directory above it on the UI thread.
 pub(in crate::project) fn keep_selection_visible(tree: &FileTree, selection: &mut Option<PathBuf>) {
@@ -92,5 +101,25 @@ mod tests {
         tree.collapse_all();
         keep_selection_visible(&tree, &mut selection);
         assert_eq!(selection.as_deref(), Some(Path::new("/p/src")));
+    }
+
+    #[test]
+    fn empty_list_hit_distinguishes_rows_and_empty_space() {
+        // Empty project: every hit (padding or list area) is empty space.
+        assert!(is_empty_list_hit(None, 0, false));
+        assert!(is_empty_list_hit(Some(0), 0, false));
+        assert!(is_empty_list_hit(Some(3), 0, false));
+
+        // Single folder `a` at index 0: clicking row 0 hits the row; below it is empty space.
+        assert!(!is_empty_list_hit(Some(0), 1, false));
+        assert!(is_empty_list_hit(Some(1), 1, false));
+        assert!(is_empty_list_hit(Some(5), 1, false));
+        assert!(is_empty_list_hit(None, 1, false));
+
+        // Inline new-entry slot counts as an active item so clicking inside the field is not empty.
+        assert!(!is_empty_list_hit(Some(0), 0, true));
+        assert!(is_empty_list_hit(Some(1), 0, true));
+        assert!(!is_empty_list_hit(Some(1), 1, true));
+        assert!(is_empty_list_hit(Some(2), 1, true));
     }
 }

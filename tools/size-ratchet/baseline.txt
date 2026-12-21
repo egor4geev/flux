@@ -365,8 +365,8 @@ fn	165	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	Sett
 fn	151	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_sidebar
 fn	124	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_system
 fn	211	flux-app/src/main.rs	main
-file	1911	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs
-fn	176	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	<FileTreePanel as Render>::render
+file	1897	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs
+fn	173	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	<FileTreePanel as Render>::render
 fn	148	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::render_row
 fn	107	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::secondary_click
 file	1295	flux-app/src/search/ui/project_search/implementations/search_dialog.rs

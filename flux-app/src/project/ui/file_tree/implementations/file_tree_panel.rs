@@ -12,22 +12,22 @@ use gpui::prelude::*;
 use gpui::{
     Action, AnyElement, App, ClickEvent, ClipboardItem, Context, DismissEvent, DragMoveEvent,
     Entity, EventEmitter, ExternalPaths, FocusHandle, Focusable, MouseButton, MouseDownEvent,
-    Pixels, Point, Render, ScrollStrategy, Task, UniformListScrollHandle, Window, deferred, div,
-    px, relative, uniform_list,
+    Pixels, Point, Render, ScrollStrategy, Task, UniformListScrollHandle, Window, div, px,
+    uniform_list,
 };
 
-use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM};
+use crate::base::components::{self as ui, RADIUS_SM};
 use crate::base::context_menu::ContextMenu;
 use crate::base::dialog::Dialog;
-use crate::base::icons::{IconName, file_icon, folder_icon, icon};
+use crate::base::icons::{IconName, file_icon, folder_icon};
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::motion::{self, TransitionExt};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::{tr, trf};
 use crate::project::api::FileTreeEvent;
 use crate::project::model::file_tree::{
-    Clipboard, EditTarget, NAME_GAP, ROW_INSET, ROW_PADDING, can_drop_into, changed_paths,
-    check_name, children_rows, display_name, drop_band, drop_dir, files_drop_dir,
+    Clipboard, EditTarget, NAME_GAP, ROW_INSET, can_drop_into, changed_paths, check_name,
+    children_rows, display_name, drop_band, drop_dir, files_drop_dir, is_empty_list_hit,
     keep_selection_visible, list_index, list_row, moved, name_offset, new_entry_slot, paste_source,
     relative_path, removed, row_index, stem_range,
 };
@@ -37,8 +37,8 @@ use crate::project::ui::file_tree::{
     DraggedEntry, Duplicate, Edit, Expand, FileTreePanel, Glow, MUTED_ICON_ALPHA, Menu,
     MoveToTrash, NewFile, NewFolder, Open, OpenKeepFocus, Paste, ROW_GROUP, ROW_HEIGHT, Reflow,
     Rename, RevealInFinder, SelectFirst, SelectLast, SelectNext, SelectNextPage, SelectPrevious,
-    SelectPreviousPage, ShowContextMenu, drop_overlay, files_drag_exit, folder_icon_turning,
-    reflow_style, row_body, row_shell,
+    SelectPreviousPage, ShowContextMenu, drop_overlay, edit_field, files_drag_exit,
+    folder_icon_turning, reflow_style, row_body, row_shell,
 };
 
 /// Title bar: the project label and icon buttons.
@@ -962,6 +962,33 @@ impl FileTreePanel {
 
     // --- Mouse ---
 
+    /// Clears the selection (clicking empty space in the list or title bar).
+    fn clear_selection(&mut self, cx: &mut Context<Self>) {
+        let had_selection = self.selected.take().is_some();
+        let had_target = self.reveal_target.take().is_some();
+        if had_selection || had_target {
+            cx.notify();
+        }
+    }
+
+    /// Left click in `#file-tree-list`: focuses the tree and clears selection only on empty space,
+    /// leaving row clicks, edit clicks and drags untouched.
+    fn click_list_background(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.focus(&self.focus_handle);
+        if is_empty_list_hit(
+            self.list_index_at(event.position),
+            self.rows.len(),
+            self.new_entry_slot().is_some(),
+        ) {
+            self.clear_selection(cx);
+        }
+    }
+
     /// Clicking a row works like in VS Code: the file opens, but focus stays in the tree (so you
     /// can keep browsing); double-clicking a file moves focus to the editor. A directory expands or
     /// collapses on the first click; the second click of a double-click leaves it alone.
@@ -1252,7 +1279,7 @@ impl FileTreePanel {
 
     /// Title bar: the "new file", "new folder" and "collapse all" buttons on the right (the project's
     /// name is in the window's title bar, not repeated here). A drop on it moves into the root, a
-    /// right click opens the root's menu.
+    /// left click on its empty area clears the selection, and a right click opens the root's menu.
     fn render_header(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let ui = Theme::ui(cx);
         let dropping_root = self.drop_strength(|target| target == self.root, window);
@@ -1261,7 +1288,6 @@ impl FileTreePanel {
             .relative()
             .flex_none()
             .h(px(HEADER_HEIGHT))
-            .pl(px(ROW_INSET + ROW_PADDING + 2.))
             .pr(px(ROW_INSET))
             .flex()
             .items_center()
@@ -1280,7 +1306,19 @@ impl FileTreePanel {
                     this.secondary_click(None, event.position, window, cx)
                 }),
             )
-            .child(div().flex_1())
+            .child(
+                div()
+                    .id("file-tree-header-empty")
+                    .flex_1()
+                    .h_full()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            window.focus(&this.focus_handle);
+                            this.clear_selection(cx);
+                        }),
+                    ),
+            )
             .child(self.header_button(
                 ("new-file", IconName::FilePlus, tr("New File")),
                 &NewFile,
@@ -1423,7 +1461,7 @@ impl FileTreePanel {
         // An id: the hover backdrop fades in and out.
         let body = row_body(row.depth, chevron, icon, ui).id("body");
         let body = if renaming {
-            body.child(self.render_edit_field(ui))
+            body.child(edit_field(self.edit.as_ref(), ui))
         } else {
             body.child(self.row_name(row, muted, cx))
         };
@@ -1584,57 +1622,8 @@ impl FileTreePanel {
                     ui,
                 )
                 .bg(ui.list_selected_inactive)
-                .child(self.render_edit_field(ui)),
+                .child(edit_field(self.edit.as_ref(), ui)),
             )
-            .into_any_element()
-    }
-
-    /// Name edit field; an error is shown as a box under the field, on top of the neighboring rows.
-    /// The box fades in ([`motion::Appear::fade`]); while it stays, another message fades in as the
-    /// box grows or shrinks to it ([`motion::glide_height`]).
-    fn render_edit_field(&self, ui: UiColors) -> AnyElement {
-        let Some(edit) = &self.edit else {
-            return div().into_any_element();
-        };
-        div()
-            .key_context("FileTreeEdit")
-            .relative()
-            .flex_1()
-            .min_w_0()
-            .ml(px(NAME_GAP - 2.))
-            .child(edit.input.clone())
-            .children(edit.error.clone().map(|error| {
-                let message = motion::Appear::fade().apply(
-                    error.clone(),
-                    div()
-                        .flex()
-                        .items_start()
-                        .gap_1p5()
-                        .child(icon(IconName::Error, ui.error).size(px(13.)).mt(px(1.)))
-                        .child(div().min_w_0().child(error)),
-                );
-                let error_box = div()
-                    .absolute()
-                    .top(relative(1.))
-                    .mt_1()
-                    .left_0()
-                    .min_w(px(180.))
-                    .max_w(px(320.))
-                    .px_2()
-                    .py_1p5()
-                    .rounded(px(RADIUS_MD))
-                    // Opaque: the text of the neighboring rows lies under the box.
-                    .bg(UiColors::tint(ui.elevated, 1.))
-                    .border_1()
-                    .border_color(UiColors::tint(ui.error, 0.6))
-                    .shadow(ui::popover_shadow(ui))
-                    .whitespace_normal()
-                    .text_size(px(theme::TEXT_SM))
-                    .text_color(ui.foreground)
-                    .child(motion::glide_height("file-tree-edit-error-height", message));
-                deferred(motion::Appear::fade().apply("file-tree-edit-error", error_box))
-                    .with_priority(1)
-            }))
             .into_any_element()
     }
 }
@@ -1884,10 +1873,7 @@ impl Render for FileTreePanel {
                                 .opacity(dropping_root),
                         )
                     })
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, window, _| window.focus(&this.focus_handle)),
-                    )
+                    .on_mouse_down(MouseButton::Left, cx.listener(Self::click_list_background))
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(|this, event: &MouseDownEvent, window, cx| {
