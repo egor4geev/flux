@@ -65,6 +65,13 @@ FIXTURES = os.path.join(HERE, "..", "tests", "fixtures")
 EDIT_TOOLS = ("Edit", "MultiEdit", "Write")
 
 
+def delegation(text, rpc, cwd):
+    import runpy
+    from pathlib import Path
+    script = Path(__file__).resolve().parents[3] / "scripts" / "subagent_fake.py"
+    return runpy.run_path(str(script))["turn"](text, rpc, cwd)
+
+
 def main():
     args = sys.argv[1:]
     if "--version" in args or "-v" in args:
@@ -430,7 +437,29 @@ class Host:
                 self.take_context(message.get("uuid"))
                 continue
             self.interrupted.clear()
-            self.play_turn(message.get("uuid"))
+            if os.environ.get("FLUX_FAKE_DELEGATION") and os.environ.get("FLUX_FAKE_CLAUDE") == "a_text":
+                self.delegation_turn(message)
+            else:
+                self.play_turn(message.get("uuid"))
+
+    def delegation_turn(self, message):
+        def rpc(frame):
+            answer = self.request({"subtype": "mcp_message", "server_name": "flux", "message": frame}, 10)
+            return (answer or {}).get("mcp_response")
+
+        init = next(f for f in self.frames if f.get("subtype") == "init")
+        self.write(self.with_flux_server(dict(init)))
+        prompt = message["message"]["content"]
+        if isinstance(prompt, list):
+            prompt = " ".join(block.get("text", "") for block in prompt)
+        text = delegation(prompt, rpc, self.cwd)
+        if self.interrupted.is_set():
+            self.finish_interrupted()
+            return
+        self.write({"type": "assistant", "message": {"id": message["uuid"], "role": "assistant",
+                    "model": "fake", "content": [{"type": "text", "text": text}]}, "parent_tool_use_id": None})
+        self.write({"type": "result", "subtype": "success", "is_error": False, "result": text,
+                    "duration_ms": 50, "num_turns": 1, "total_cost_usd": 0, "terminal_reason": "completed"})
 
     def take_context(self, uuid):
         """A message of context only: what the CLI 2.1.287 writes for it — no turn."""

@@ -36,7 +36,15 @@ fn parse_project(project: &Value) -> ConsoleState {
     let folders = parse_folders(&project["folders"]);
     let session_folders = parse_session_folders(&project["session_folders"], &folders);
     let session_parents = parse_session_parents(&project["session_parents"]);
+    let subagents = session_parents
+        .keys()
+        .filter_map(|id| {
+            let policy = serde_json::from_value(project["subagents"][id].clone()).ok()?;
+            Some((id.clone(), policy))
+        })
+        .collect();
     ConsoleState {
+        subagents,
         now,
         archived,
         agents,
@@ -187,6 +195,9 @@ pub(crate) fn serialize_console(projects: &BTreeMap<String, ConsoleState>) -> St
                 if !state.session_folders.is_empty() {
                     map.insert("session_folders".into(), json!(state.session_folders));
                 }
+                if !state.subagents.is_empty() {
+                    map.insert("subagents".into(), json!(state.subagents));
+                }
                 if !state.session_parents.is_empty() {
                     map.insert("session_parents".into(), json!(state.session_parents));
                 }
@@ -224,6 +235,7 @@ mod tests {
                     folders: Vec::new(),
                     session_folders: BTreeMap::new(),
                     session_parents: BTreeMap::new(),
+                    subagents: BTreeMap::new(),
                 },
             )])
         );
@@ -247,6 +259,7 @@ mod tests {
         assert!(!repo.contains_key("agents"));
         assert!(!repo.contains_key("folders"));
         assert!(!repo.contains_key("session_folders"));
+        assert!(!repo.contains_key("subagents"));
         assert!(!repo.contains_key("session_parents"));
     }
 
@@ -272,6 +285,15 @@ mod tests {
                 ("closed-history-1".into(), "f1".into()),
                 ("closed-subagent-1".into(), "f1".into()),
             ]),
+            subagents: BTreeMap::from([(
+                "closed-subagent-1".into(),
+                crate::model::history::SavedSubagent {
+                    read_only: false,
+                    mode: "default".into(),
+                    worktree: Some("flux-agent-1-2".into()),
+                    closed: false,
+                },
+            )]),
             session_parents: BTreeMap::from([(
                 "closed-subagent-1".into(),
                 "closed-history-1".into(),
@@ -371,5 +393,40 @@ mod tests {
         .to_string();
         let parsed = parse_console(&text);
         assert_eq!(parsed["/repo"].folders.len(), MAX_FOLDERS);
+    }
+
+    #[test]
+    fn skips_orphaned_or_corrupt_subagents_and_accepts_legacy_parents_without_subagents() {
+        let text = r#"{
+            "projects": {
+                "/repo": {
+                    "now": ["p1", "c1", "c2"],
+                    "archived": [],
+                    "session_parents": {
+                        "c1": "p1",
+                        "c2": "p1"
+                    },
+                    "subagents": {
+                        "c1": {"mode": "plan", "read_only": true, "worktree": null, "closed": false},
+                        "c2": {"broken": 123},
+                        "orphan": {"mode": "default", "read_only": false, "worktree": null, "closed": false}
+                    }
+                }
+            }
+        }"#;
+        let parsed = parse_console(text);
+        let state = &parsed["/repo"];
+        assert_eq!(state.subagents.len(), 1);
+        assert_eq!(
+            state.subagents.get("c1"),
+            Some(&crate::model::history::SavedSubagent {
+                mode: "plan".into(),
+                read_only: true,
+                worktree: None,
+                closed: false,
+            })
+        );
+        assert!(!state.subagents.contains_key("c2"));
+        assert!(!state.subagents.contains_key("orphan"));
     }
 }

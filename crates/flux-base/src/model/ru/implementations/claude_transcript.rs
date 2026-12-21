@@ -12,6 +12,23 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Commands and skills", "Команды и навыки"),
     ("Stop {0}", "Остановить {0}"),
     ("Starting Claude…", "Запускаем Claude…"),
+    // Mailbox messages
+    ("From parent agent", "От родительского агента"),
+    ("Reply from a subagent", "Ответ от субагента"),
+    ("From parent agent · {0}", "От родительского агента · {0}"),
+    ("Reply from {0}", "Ответ от {0}"),
+    ("Parent unavailable", "Родительский чат недоступен"),
+    ("Parent · {0}", "Родительский чат · {0}"),
+    ("Open parent chat · {0}", "Открыть родительский чат · {0}"),
+    (
+        "Agent queue paused after Stop · {0} queued",
+        "Доставка остановлена · В очереди {0}",
+    ),
+    (
+        "Agent exchange limit reached · {0} queued",
+        "Достигнут лимит обменов · В очереди {0}",
+    ),
+    ("Resume", "Продолжить"),
     // The user's messages
     ("Queued", "В очереди"),
     ("Cancelled", "Отменено"),

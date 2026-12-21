@@ -16,10 +16,21 @@ pub(crate) fn load_session(
     settings: AgentSettings,
     cwd: PathBuf,
     session_id: String,
+    parent: Option<String>,
 ) -> Result<Session, (String, String)> {
-    factory
-        .load_session(&settings, &cwd, &session_id)
-        .map_err(|err| (session_id, err.to_string()))
+    let mut session = match factory.load_session(&settings, &cwd, &session_id) {
+        Ok(session) => session,
+        Err(err) => return Err((session_id, err.to_string())),
+    };
+    // Read the project's links once, only for a transcript with potential child replies.
+    let mut links = None;
+    crate::model::session::restore_mailbox_prompts(&mut session, parent.as_deref(), |child| {
+        links
+            .get_or_insert_with(|| crate::history::load_console(&cwd).session_parents)
+            .get(child)
+            == Some(&session_id)
+    });
+    Ok(session)
 }
 
 /// Looks up the edited message's parent in the background to find the restart point.

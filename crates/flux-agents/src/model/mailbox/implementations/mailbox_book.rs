@@ -152,6 +152,14 @@ impl MailboxBook {
         changed
     }
 
+    pub(crate) fn reset_reply_budget(&mut self, parent: &str) {
+        if let Some(state) = self.entries.get_mut(parent)
+            && !state.is_paused()
+        {
+            state.reset_exchange_limit();
+        }
+    }
+
     /// Manually resumes `session_id`'s mailbox and resets its exchange counter.
     pub fn resume_manual(&mut self, session_id: &str) -> bool {
         let Some(state) = self.entries.get_mut(session_id) else {
@@ -194,6 +202,27 @@ impl MailboxBook {
         self.entries.get(session_id).map_or(0, MailboxState::len)
     }
 
+    /// The first child blocked on a task from this parent. A child can hit its budget
+    /// before the parent's next reply arrives. Surface that pause to the parent too.
+    pub(crate) fn paused_child(&self, parent: &str) -> Option<&str> {
+        self.entries
+            .iter()
+            .filter_map(|(id, state)| {
+                if !state.is_paused() {
+                    return None;
+                }
+                let head = state.peek()?;
+                (head.from_session_id == parent
+                    && matches!(
+                        head.kind,
+                        crate::mailbox::EnvelopeKind::ParentTask
+                            | crate::mailbox::EnvelopeKind::ParentFollowUp
+                    ))
+                .then_some(id.as_str())
+            })
+            .min()
+    }
+
     /// Current pause reason for `session_id`, if any.
     pub fn pause_reason(&self, session_id: &str) -> Option<PauseReason> {
         self.entries
@@ -217,6 +246,26 @@ mod tests {
             created_at: SystemTime::UNIX_EPOCH,
             kind,
         }
+    }
+
+    #[test]
+    fn child_limit_is_visible_only_to_the_parent_with_a_pending_task() {
+        let mut book = MailboxBook::with_default_limit(1);
+        let task = env("parent", "Lead", "Check", EnvelopeKind::ParentTask);
+        book.enqueue("child", task.clone(), TargetAvailability::ReadyNow);
+        assert!(book.paused_child("parent").is_none());
+        book.enqueue("child", task, TargetAvailability::ReadyNow);
+        assert_eq!(book.paused_child("parent"), Some("child"));
+        assert!(book.paused_child("other").is_none());
+        book.resume_manual("child");
+        assert!(book.paused_child("parent").is_none());
+        book.pause_by_stop("parent");
+        book.enqueue(
+            "parent",
+            env("child", "Worker", "Done", EnvelopeKind::SubagentReply),
+            TargetAvailability::ReadyNow,
+        );
+        assert!(book.paused_child("child").is_none());
     }
 
     #[test]
@@ -589,6 +638,27 @@ mod tests {
             book.poll_delivery("parent", TargetAvailability::ReadyNow),
             Some(MailboxAction::Deliver(eleventh))
         );
+    }
+
+    #[test]
+    fn resuming_child_allows_reply_without_overriding_stop() {
+        let mut book = MailboxBook::with_default_limit(1);
+        let reply = env("child", "Review", "Answer", EnvelopeKind::SubagentReply);
+        book.enqueue("parent", reply.clone(), TargetAvailability::ReadyNow);
+        book.reset_reply_budget("parent");
+        assert!(matches!(
+            book.enqueue("parent", reply.clone(), TargetAvailability::ReadyNow),
+            MailboxAction::Deliver(_)
+        ));
+        book.pause_by_stop("parent");
+        book.reset_reply_budget("parent");
+        assert!(matches!(
+            book.enqueue("parent", reply, TargetAvailability::ReadyNow),
+            MailboxAction::QueuePaused {
+                reason: PauseReason::StoppedByUser,
+                ..
+            }
+        ));
     }
 
     #[test]

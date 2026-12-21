@@ -144,9 +144,23 @@ pub(crate) fn list_history(
 pub(crate) fn list_for_restore(
     factory: Arc<dyn AgentFactory>,
     agent_settings: AgentSettings,
-    root: PathBuf,
+    roots: Vec<PathBuf>,
 ) -> Result<Vec<SavedSession>, flux_agent::AgentError> {
-    let mut listed = factory.list_sessions(&agent_settings, &root)?;
+    let mut listed: Vec<SavedSession> = Vec::new();
+    for (index, root) in roots.into_iter().enumerate() {
+        if !root.is_dir() {
+            continue;
+        }
+        if index == 0 {
+            listed = factory.list_sessions(&agent_settings, &root)?;
+        } else if let Ok(extra) = factory.list_sessions(&agent_settings, &root) {
+            for session in extra {
+                if !listed.iter().any(|known| known.id == session.id) {
+                    listed.push(session);
+                }
+            }
+        }
+    }
     history::apply_custom_titles(&mut listed);
     Ok(listed)
 }

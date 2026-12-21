@@ -1092,9 +1092,9 @@ impl AgentStore {
             return;
         };
         let agent_settings = flux_base::agent_registry::agent_settings(agent_id, cx);
-        let root = root.to_path_buf();
+        let roots = self.restore_roots(agent_id, root, cx);
         let list =
-            cx.background_spawn(async move { list_for_restore(factory, agent_settings, root) });
+            cx.background_spawn(async move { list_for_restore(factory, agent_settings, roots) });
         let id = agent_id.to_string();
         let task = cx.spawn(async move |this, cx| {
             let listed = list.await;

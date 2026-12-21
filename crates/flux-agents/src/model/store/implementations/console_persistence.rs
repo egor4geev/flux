@@ -40,7 +40,7 @@ impl AgentStore {
             let entry = match &item {
                 ConsoleItem::Live(session) => {
                     let session = session.read(cx);
-                    if session.model().info.cwd != root {
+                    if !self.session_in_project(session, &root) {
                         continue;
                     }
                     session

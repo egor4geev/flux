@@ -19,6 +19,7 @@ pub struct ConsoleState {
     pub folders: Vec<ChatFolder>,
     /// Cross-history mapping `session_id -> folder_id`.
     pub session_folders: BTreeMap<String, String>,
+    pub(crate) subagents: BTreeMap<String, crate::model::history::SavedSubagent>,
     /// Persistent parent link `child_session_id -> parent_session_id` for level-2 subagents.
     pub session_parents: BTreeMap<String, String>,
 }

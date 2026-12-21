@@ -731,7 +731,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<AgentChat> {
-        let chat = cx.new(|cx| AgentChat::new(session.clone(), window, cx));
+        let chat =
+            cx.new(|cx| AgentChat::new(session.clone(), window, cx).with_mailbox(&self.claude, cx));
         let subscription = cx.subscribe_in(&chat, window, Self::on_claude_chat_event);
         self.claude_chat_subscriptions
             .push((chat.clone(), subscription));
@@ -780,7 +781,7 @@ impl Workspace {
         // session isn't persisted into the project's interactive tabs.
         let id_of = |chat: &Entity<AgentChat>, cx: &App| {
             let session = chat.read(cx).session().read(cx);
-            (!session.is_flow() && session.model().info.cwd == root)
+            (!session.is_flow() && self.claude.read(cx).session_in_project(session, &root))
                 .then(|| session.session_id().map(str::to_string))
                 .flatten()
         };
@@ -824,6 +825,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match event {
+            AgentChatEvent::OpenSession(target) => self.open_session_ref(target, window, cx),
             AgentChatEvent::OpenProposal(request) => {
                 let session = chat.read(cx).session().clone();
                 self.open_proposal_diff(session, request.clone(), true, window, cx);

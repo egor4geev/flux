@@ -385,7 +385,10 @@ mod tests {
         // A message and the backend's start wait for the read, then go in order.
         history.start = true;
         history.inputs.push((input("one"), None));
-        history.inputs.push((input("two"), Some("agent".into())));
+        history.inputs.push((
+            input("two"),
+            Some(crate::model::session::AgentPrompt::builder("agent".into())),
+        ));
         assert!(history.has_waiting());
         let after = history.finish_read();
         assert_eq!(history.state, HistoryState::InMemory);

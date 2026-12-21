@@ -27,6 +27,7 @@ mod enums {
 /// Structs, one per file.
 mod structs {
     pub(super) mod after_read;
+    pub(super) mod agent_prompt;
     pub(super) mod agent_session;
     pub(super) mod edit_point;
     pub(super) mod flow_session_policy;
@@ -41,6 +42,7 @@ mod structs {
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
+    pub(super) mod agent_prompt;
     mod agent_session;
     pub(super) mod attachments;
     mod flow_session_policy;
@@ -63,12 +65,15 @@ use enums::ready_title_action::ReadyTitleAction;
 use enums::rename_action::RenameAction;
 pub(crate) use enums::session_origin::SessionOrigin;
 use enums::subagent_launch::SubagentLaunch;
+use implementations::agent_prompt::SUBAGENT_CONTEXT;
+pub(crate) use implementations::agent_prompt::restore_mailbox_prompts;
 pub use implementations::attachments::*;
 use implementations::permissions::is_web_tool;
 use implementations::shell_output::keep;
 use implementations::unloading::may_unload;
 pub(crate) use implementations::unloading::*;
 use structs::after_read::AfterRead;
+use structs::agent_prompt::AgentPrompt;
 pub use structs::agent_session::AgentSession;
 pub use structs::agent_session::HiddenContext;
 pub use structs::edit_point::EditPoint;

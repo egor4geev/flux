@@ -5,6 +5,8 @@ use std::path::PathBuf;
 /// What the chat asks of the window.
 #[derive(Debug, Clone)]
 pub enum AgentChatEvent {
+    /// A subagent chat links back to a live or saved parent.
+    OpenSession(crate::api::SessionRef),
     /// "Open Diff" on an edit card (the CLI's request id).
     OpenProposal(String),
     /// A file Claude read or changed, clicked in the conversation.

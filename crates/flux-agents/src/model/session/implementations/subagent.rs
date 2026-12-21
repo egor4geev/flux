@@ -23,7 +23,9 @@ impl AgentSession {
         session.origin = SessionOrigin::Subagent(policy);
         let first = std::cell::Cell::new(true);
         session.hidden_context = Some(Rc::new(move |_| {
-            first.replace(false).then(||"You are a level-2 subagent. Do not spawn or manage other agents. Flux automatically delivers the final answer to each parent task back to your parent.".into())
+            first
+                .replace(false)
+                .then(|| crate::model::session::SUBAGENT_CONTEXT.into())
         }));
         session
     }
@@ -36,6 +38,81 @@ impl AgentSession {
         match &self.origin {
             SessionOrigin::Subagent(policy) => Some(policy),
             _ => None,
+        }
+    }
+
+    pub(crate) fn saved_subagent(&self) -> Option<crate::model::history::SavedSubagent> {
+        let policy = self.subagent_policy()?;
+        Some(crate::model::history::SavedSubagent {
+            mode: self
+                .options
+                .mode
+                .clone()
+                .unwrap_or_else(|| self.model.info.mode.clone()),
+            read_only: policy.mode_role == ModeRole::Plan,
+            worktree: policy
+                .worktree_path
+                .as_ref()
+                .and_then(|p| p.file_name()?.to_str().map(str::to_owned)),
+            closed: matches!(
+                self.launch,
+                SubagentLaunch::Finished | SubagentLaunch::Closed(_)
+            ),
+        })
+    }
+
+    pub(crate) fn restore_subagent_constraints(
+        &mut self,
+        saved: Option<&crate::model::history::SavedSubagent>,
+        cx: &gpui::App,
+    ) -> ModeRole {
+        let Some(saved) = saved else {
+            // Missing constraints for a known subagent fail closed to read-only Plan mode.
+            if let Some(plan) =
+                flux_agent::find_mode_by_role(&self.model.info.available_modes, ModeRole::Plan)
+            {
+                let id = plan.id.clone();
+                self.options.mode = Some(id.clone());
+                self.model.info.mode = id;
+            } else {
+                self.launch = SubagentLaunch::Finished;
+            }
+            return ModeRole::Plan;
+        };
+        let current_role = self.model.info.current_mode_role();
+        match saved.restored_mode(&self.model.info.available_modes, current_role) {
+            Ok(Some(mode)) => {
+                self.options.mode = Some(mode.clone());
+                self.model.info.mode = mode;
+            }
+            Ok(None) => {}
+            Err(fallback) => {
+                self.launch = SubagentLaunch::Finished;
+                if let Some(mode) = fallback {
+                    self.options.mode = Some(mode.clone());
+                    self.model.info.mode = mode;
+                }
+            }
+        }
+        if saved.closed {
+            self.launch = SubagentLaunch::Finished;
+        }
+        if saved.worktree.is_some() {
+            if let Some(path) = saved.isolated_root(flux_base::settings::file_path(cx).as_deref()) {
+                self.model.info.cwd = path.clone();
+                self.options.cwd = path.clone();
+                self.options.additional_dirs.clear();
+                if !path.is_dir() {
+                    self.launch = SubagentLaunch::Finished;
+                }
+            } else {
+                self.launch = SubagentLaunch::Finished;
+            }
+        }
+        if saved.read_only {
+            ModeRole::Plan
+        } else {
+            self.model.info.current_mode_role()
         }
     }
 
@@ -84,6 +161,7 @@ impl AgentSession {
             SubagentLaunch::AwaitingApproval => Some(("waiting_permission", None)),
             SubagentLaunch::Preparing => Some(("working", None)),
             SubagentLaunch::Closed(error) => Some(("failed", Some(error))),
+            SubagentLaunch::Finished => Some(("finished", None)),
             SubagentLaunch::Ready => None,
         }
     }
@@ -102,6 +180,21 @@ impl AgentSession {
         cx.notify();
     }
 
+    /// Once the user releases the worktree this chat can no longer run in its old cwd.
+    pub fn finish_isolated_session(&mut self, cx: &mut Context<Self>) {
+        self.shutdown();
+        self.launch = SubagentLaunch::Finished;
+        if let SessionOrigin::Subagent(policy) = &mut self.origin {
+            policy.worktree_path = None;
+        }
+        self.model.push_notice(Notice::Info {
+            level: "info".into(),
+            text: flux_base::i18n::tr("Subagent worktree closed").into(),
+        });
+        cx.emit(crate::api::SessionEvent::Changed);
+        cx.notify();
+    }
+
     pub fn close_subagent_launch(&mut self, error: String, cx: &mut Context<Self>) {
         self.shutdown();
         self.launch = SubagentLaunch::Closed(error.clone());
@@ -111,6 +204,33 @@ impl AgentSession {
         });
         cx.emit(crate::api::SessionEvent::Changed);
         cx.notify();
+    }
+
+    pub(in crate::model::session) fn cannot_start_subagent(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.launch_status().is_some() {
+            return true;
+        }
+        if self
+            .subagent_policy()
+            .and_then(|p| p.worktree_path.as_ref())
+            .is_some_and(|path| !path.is_dir())
+        {
+            self.finish_isolated_session(cx);
+            return true;
+        }
+        false
+    }
+
+    pub(in crate::model::session) fn pin_read_only_mode(&mut self) {
+        if self.read_only_child()
+            && self.model.info.current_mode_role() != ModeRole::Plan
+            && let Some(mode) = self.options.mode.as_ref()
+        {
+            self.model.info.mode = mode.clone();
+        }
     }
 
     pub(in crate::model::session) fn read_only_child(&self) -> bool {

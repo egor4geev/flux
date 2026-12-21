@@ -6,4 +6,5 @@ pub(in crate::model::session) enum SubagentLaunch {
     AwaitingApproval,
     Preparing,
     Closed(String),
+    Finished,
 }

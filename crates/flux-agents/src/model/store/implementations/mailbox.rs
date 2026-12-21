@@ -84,6 +84,13 @@ impl AgentStore {
     /// Manually resumes a paused mailbox, resetting its exchange counter and delivering the next
     /// queued envelope if the session can accept it.
     pub fn resume_mailbox(&mut self, session_id: &str, cx: &mut Context<Self>) -> bool {
+        // The child's eleventh task and its parent's eleventh reply share a single
+        // human decision. Do not spend a second click or override an explicit Stop.
+        if self.mailbox_pause_reason(session_id) == Some(PauseReason::ExchangeLimitReached)
+            && let Some(parent) = self.folders.parent_of_session(session_id)
+        {
+            self.mailboxes.reset_reply_budget(parent);
+        }
         let resumed = self.mailboxes.resume_manual(session_id);
         let pumped = self.deliver_mailbox_for(session_id, cx);
         if resumed && !pumped {
@@ -101,6 +108,10 @@ impl AgentStore {
     /// Number of envelopes currently queued for `session_id`.
     pub fn mailbox_queue_len(&self, session_id: &str) -> usize {
         self.mailboxes.queue_len(session_id)
+    }
+
+    pub(crate) fn paused_child(&self, parent: &str) -> Option<&str> {
+        self.mailboxes.paused_child(parent)
     }
 
     /// Active pause reason for `session_id`'s mailbox, if paused.
@@ -189,6 +200,9 @@ impl AgentStore {
                     let children = self.folders.children_of(&sid);
                     if self.mailboxes.on_user_message(&sid, &children) {
                         cx.emit(AgentStoreEvent::Changed);
+                        for child in children {
+                            self.deliver_mailbox_for(&child, cx);
+                        }
                     }
                 }
             }
@@ -265,7 +279,7 @@ impl AgentStore {
         };
         let changed = match action {
             MailboxAction::Deliver(envelope) => {
-                if let Some(session) = self.live_session(session_id, cx) {
+                if let Some(session) = self.mailbox_session(session_id, cx) {
                     session.update(cx, |s, cx| s.send_mailbox_envelope(envelope, cx));
                     true
                 } else {
@@ -273,7 +287,7 @@ impl AgentStore {
                 }
             }
             MailboxAction::LoadThenDeliver { .. } => {
-                if let Some(session) = self.live_session(session_id, cx) {
+                if let Some(session) = self.mailbox_session(session_id, cx) {
                     self.load_and_deliver_mailbox(session_id, session, cx);
                 }
                 false
@@ -298,6 +312,11 @@ impl AgentStore {
         }
         if let Some(session) = self.mailbox_session(target_session_id, cx) {
             let s = session.read(cx);
+            if matches!(s.launch_status(), Some(("finished", _))) {
+                return TargetAvailability::Unavailable(
+                    "This subagent's worktree was closed.".into(),
+                );
+            }
             if let Some((_, Some(reason))) = s.launch_status() {
                 return TargetAvailability::Unavailable(reason.to_owned());
             }
@@ -341,7 +360,7 @@ impl AgentStore {
         ))
     }
 
-    fn find_saved_for_mailbox(&self, session_id: &str) -> Option<SavedSession> {
+    pub(crate) fn find_saved_for_mailbox(&self, session_id: &str) -> Option<SavedSession> {
         if self.is_archived(session_id) {
             return None;
         }

@@ -12,16 +12,15 @@ fn	145	crates/flux-acp/src/model/translate/implementations/tool_classification.r
 fn	113	crates/flux-acp/src/services/process/implementations/acp_process.rs	AcpProcess::spawn
 fn	105	crates/flux-acp/tests/factory.rs	mcp_bridge_roundtrip_auto_approves_read_only_and_prompts_write
 fn	112	crates/flux-acp/tests/factory.rs	signed_out_probe_and_history_list_load_delete
-file	1654	crates/flux-agent/src/model/session/implementations/conversation.rs
-fn	595	crates/flux-agent/src/model/session/implementations/conversation.rs	Session::apply_event
+file	1650	crates/flux-agent/src/model/session/implementations/conversation.rs
+fn	588	crates/flux-agent/src/model/session/implementations/conversation.rs	Session::apply_event
 fn	107	crates/flux-agent/src/services/mcp_bridge/implementations/bridge_connections.rs	start_unix
 fn	107	crates/flux-agent/src/services/mcp_bridge/implementations/mcp_bridge_server.rs	tests::bridge_handles_discover_initialize_list_and_tool_call
 file	1180	crates/flux-agents/src/model/hub/implementations/agent_hub.rs
 fn	119	crates/flux-agents/src/model/hub/implementations/agent_hub.rs	AgentHub::flush
 fn	115	crates/flux-agents/src/model/hub/implementations/new_session.rs	start_new
-fn	120	crates/flux-agents/src/model/hub/implementations/updates.rs	tests::collect_generated_images_only_forwards_completed_non_private_generations
-file	1821	crates/flux-agents/src/model/session/implementations/agent_session.rs
-fn	101	crates/flux-agents/src/model/session/implementations/agent_session.rs	AgentSession::handle
+fn	115	crates/flux-agents/src/model/hub/implementations/updates.rs	tests::collect_generated_images_only_forwards_completed_non_private_generations
+file	1819	crates/flux-agents/src/model/session/implementations/agent_session.rs
 fn	102	crates/flux-agents/src/model/session/implementations/permissions.rs	check_worktree_shell_command
 fn	277	crates/flux-agents/src/model/session/implementations/permissions.rs	tests::flow_permission_decision_enforces_read_only_and_taint_isolation
 file	1336	crates/flux-agents/src/model/store/implementations/agent_store.rs
@@ -53,7 +52,7 @@ fn	245	crates/flux-agents/src/ui/region_status/implementations/region_popover.rs
 fn	123	crates/flux-agents/src/ui/search/implementations/search_bar.rs	render_bar
 fn	118	crates/flux-agents/src/ui/status/implementations/status_tooltip.rs	<StatusTooltip as Render>::render
 fn	120	crates/flux-agents/src/ui/transcript/implementations/message_list.rs	render
-file	3201	crates/flux-agents/src/ui/transcript/implementations/renderer.rs
+file	3196	crates/flux-agents/src/ui/transcript/implementations/renderer.rs
 fn	161	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::agent_card
 fn	224	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::details_body
 fn	142	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::done_card
@@ -62,7 +61,7 @@ fn	183	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer
 fn	127	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::shell
 fn	146	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::tool
 fn	155	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::tool_images_strip
-fn	181	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user
+fn	176	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user
 fn	123	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user_text
 fn	160	crates/flux-agents/src/ui/transcript/implementations/scrolling.rs	sync
 fn	165	crates/flux-base/src/model/markdown/implementations/inline_parsing.rs	inline

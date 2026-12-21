@@ -1,6 +1,7 @@
 use crate::model::session::{AgentSession, ReadyTitleAction, SessionOrigin};
 use flux_agent::SessionStartOptions;
 use gpui::Context;
+
 impl AgentSession {
     pub(in crate::model::session) fn start_options(
         &mut self,
@@ -15,10 +16,10 @@ impl AgentSession {
                 options.report_edit_problems = claude_settings.report_problems;
                 if claude_settings.flux_tools && self.factory.capabilities().mcp_tools {
                     let mut specs = crate::model::tools::specs_for(&self.origin);
-                    let taken: Vec<String> = crate::model::tools::specs_for(&SessionOrigin::User)
-                        .into_iter()
-                        .map(|spec| spec.name)
-                        .collect();
+                    let mut taken: Vec<_> = specs.iter().map(|spec| spec.name.clone()).collect();
+                    if self.is_subagent() {
+                        taken.extend(crate::model::tools::SUBAGENT_NAMES.map(String::from));
+                    }
                     specs.extend(self.plugin_tools.refresh(&taken, cx));
                     options.mcp_tools = specs;
                 } else {
@@ -35,7 +36,9 @@ impl AgentSession {
                 if self.factory.capabilities().mcp_tools {
                     // Only advertise plugin MCP tools allowed by `FlowToolFilter` (built-in
                     // editor workspace tools are not available in detached background runs).
-                    options.mcp_tools = self.plugin_tools.refresh(&[], cx);
+                    options.mcp_tools = self
+                        .plugin_tools
+                        .refresh(&crate::model::tools::SUBAGENT_NAMES.map(String::from), cx);
                 } else {
                     options.mcp_tools.clear();
                 }
@@ -56,6 +59,17 @@ impl AgentSession {
         }
         options
     }
+    pub(in crate::model::session) fn after_agent_event(
+        &mut self,
+        is_ready: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.pin_read_only_mode();
+        if is_ready {
+            self.handle_ready_title(cx);
+        }
+    }
+
     pub(in crate::model::session) fn handle_ready_title(&mut self, cx: &mut Context<Self>) {
         let native_rename = self.factory.capabilities().rename_session;
         let session_id = self.model.info.session_id.as_deref();

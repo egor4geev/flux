@@ -82,9 +82,7 @@ pub(super) fn watch(
                 }
                 let _ = this.update(cx, |workspace, cx| {
                     if inactive(workspace.claude.read(cx), &child, cx) {
-                        child.update(cx, |s, cx| {
-                            s.close_subagent_launch(tr("Subagent worktree closed").into(), cx)
-                        });
+                        child.update(cx, |s, cx| s.finish_isolated_session(cx));
                         remove(tree, cx);
                     }
                 });

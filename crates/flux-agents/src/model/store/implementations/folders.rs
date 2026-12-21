@@ -28,11 +28,18 @@ impl FolderState {
             })
             .map(|(child, parent)| (child.clone(), parent.clone()))
             .collect();
+        self.subagents = state
+            .subagents
+            .iter()
+            .filter(|(id, _)| self.session_parents.contains_key(*id))
+            .map(|(id, saved)| (id.clone(), saved.clone()))
+            .collect();
         self.draft_folders.clear();
         self.draft_parents.clear();
     }
 
     pub(in crate::model::store) fn write_to(&self, state: &mut ConsoleState) {
+        state.subagents = self.subagents.clone();
         state.folders = self.folders.clone();
         state.session_folders = self.session_folders.clone();
         state.session_parents = self.session_parents.clone();
@@ -321,9 +328,10 @@ impl FolderState {
     }
 
     pub(in crate::model::store) fn forget_session(&mut self, session_id: &str) -> bool {
+        let removed_subagent = self.subagents.remove(session_id).is_some();
         let removed_folder = self.session_folders.remove(session_id).is_some();
         let removed_parent = self.session_parents.remove(session_id).is_some();
-        removed_folder || removed_parent
+        removed_subagent || removed_folder || removed_parent
     }
 
     pub(in crate::model::store) fn folder_of_session(&self, session_id: &str) -> Option<&str> {
@@ -547,12 +555,25 @@ impl AgentStore {
         parent_session_id: &str,
         cx: &mut Context<Self>,
     ) {
-        let sid = child.read(cx).session_id().map(str::to_string);
-        if self.folders.register_subagent(
+        let (sid, saved) = {
+            let child = child.read(cx);
+            (
+                child.session_id().map(str::to_string),
+                child.saved_subagent(),
+            )
+        };
+        let mut changed = self.folders.register_subagent(
             Some(child.entity_id()),
             sid.as_deref(),
             parent_session_id,
-        ) {
+        );
+        if let (Some(sid), Some(saved)) = (sid.as_deref(), saved)
+            && self.folders.subagents.get(sid) != Some(&saved)
+        {
+            self.folders.subagents.insert(sid.to_owned(), saved);
+            changed = true;
+        }
+        if changed {
             self.persist_console(cx);
             cx.emit(AgentStoreEvent::Changed);
             cx.notify();
@@ -590,6 +611,12 @@ impl AgentStore {
             return false;
         };
         let mut changed = self.folders.bind_session_id(entity_id, sid);
+        if let Some(saved) = session.read(cx).saved_subagent()
+            && self.folders.subagents.get(sid) != Some(&saved)
+        {
+            self.folders.subagents.insert(sid.to_owned(), saved);
+            changed = true;
+        }
         if let Some(parent) = parent_id.as_deref()
             && self.folders.parent_of_session(sid).is_none()
             && self
@@ -599,6 +626,33 @@ impl AgentStore {
             changed = true;
         }
         changed
+    }
+
+    pub fn session_in_project(&self, session: &AgentSession, root: &std::path::Path) -> bool {
+        session.model().info.cwd == root
+            || (self.root() == Some(root)
+                && session
+                    .subagent_policy()
+                    .is_some_and(|p| p.worktree_path.is_some())
+                && session
+                    .session_id()
+                    .is_some_and(|id| self.parent_of_session(id).is_some()))
+    }
+
+    pub(in crate::model::store) fn restore_roots(
+        &self,
+        agent: &str,
+        root: &std::path::Path,
+        cx: &App,
+    ) -> Vec<std::path::PathBuf> {
+        let settings = flux_base::settings::file_path(cx);
+        crate::model::history::SavedSubagent::restore_roots(
+            agent,
+            root,
+            self.pending_open.as_ref(),
+            &self.folders.subagents,
+            settings.as_deref(),
+        )
     }
 
     pub(in crate::model::store) fn restore_subagent_origin(
@@ -613,11 +667,16 @@ impl AgentStore {
         let parent_entity_id = self
             .live_session(parent_session_id, cx)
             .map(|parent| parent.entity_id());
-        let mode_role = session.model().info.current_mode_role();
+        let saved = self.folders.subagents.get(saved_id);
+        let mode_role = session.restore_subagent_constraints(saved, cx);
+        let worktree_path = saved
+            .filter(|saved| !saved.closed)
+            .and_then(|saved| saved.isolated_root(flux_base::settings::file_path(cx).as_deref()))
+            .filter(|path| path.is_dir());
         session.set_subagent_policy(SubagentPolicy {
             parent_session_id: parent_session_id.to_string(),
             parent_entity_id,
-            worktree_path: None,
+            worktree_path,
             mode_role,
         });
     }

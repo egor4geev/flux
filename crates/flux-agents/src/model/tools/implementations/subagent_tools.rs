@@ -3,7 +3,7 @@ use flux_agent::{EntryKind, ModeRole, Notice, PendingKind, Session, Status, Tool
 use serde_json::{Value, json};
 use std::path::Path;
 
-const NAMES: [&str; 6] = [
+pub(crate) const NAMES: [&str; 6] = [
     "spawn_agent",
     "send_agent_message",
     "list_subagents",
@@ -134,7 +134,14 @@ pub fn agent_status(model: &Session, queue_len: usize, worktree: Option<&Path>) 
         _ => None,
     });
     let error = model.entries.iter().rev().find_map(|e| match &e.kind {
-        EntryKind::TurnEnd(t) if t.is_error => Some(t.errors.join("\n")),
+        EntryKind::TurnEnd(t) if t.is_error && !t.errors.is_empty() => Some(t.errors.join("\n")),
+        EntryKind::Notice(Notice::Exited { code, stderr }) if *code != Some(0) => {
+            Some(if stderr.is_empty() {
+                format!("Process exited ({code:?})")
+            } else {
+                stderr.join("\n")
+            })
+        }
         EntryKind::Notice(Notice::Error { text, .. }) => Some(text.clone()),
         _ => None,
     });
@@ -151,6 +158,16 @@ pub fn agent_status(model: &Session, queue_len: usize, worktree: Option<&Path>) 
     };
     let elapsed = match model.status {
         Status::Working { since, .. } => since.elapsed().as_secs(),
+        Status::WaitingForUser => model
+            .entries
+            .iter()
+            .rev()
+            .find_map(|e| match &e.kind {
+                EntryKind::User(user) if !user.queued && !user.cancelled => user.at,
+                _ => None,
+            })
+            .and_then(|at| at.elapsed().ok())
+            .map_or(0, |age| age.as_secs()),
         _ => end.map_or(0, |t| t.duration.as_secs()),
     };
     json!({"status":status,"queue_len":queue_len,"elapsed_secs":elapsed,"pending_kind":kind,

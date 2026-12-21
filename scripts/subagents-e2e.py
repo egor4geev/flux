@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Exercise Flux MCP and mailbox delivery in disposable headless profiles.
+
+Run after building with cargo build -p flux-app --features scenario.
+"""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+AGENTS = {"claude": "claude", "gemini": "acp", "chatgpt": "codex"}
+
+
+def profile(base, parent, child, theme="Night", lang="en", scale=1, cleanup="keep"):
+    project = base / "demo"
+    project.mkdir(parents=True)
+    env = dict(os.environ, FLUX_LANG=lang, FLUX_DEFAULT_AGENT=parent, FLUX_SCENARIO_HEADLESS="1",
+               FLUX_SCENARIO_BACKGROUND="1", FLUX_FAKE_DELEGATION=str(base / "events"),
+               FLUX_FAKE_CHILD=child, FLUX_FAKE_CLAUDE="a_text", FLUX_AGENT_CACHE=str(base / "cache"),
+               FAKE_ACP_STATE_DIR=str(base / "acp"), FAKE_CODEX_STATE_DIR=str(base / "codex"),
+               FLUX_PLUGINS_HOME=str(base / "plugins"), FLUX_LOG_DIR=str(base / "logs"),
+               FLUX_FLOWS_DIR=str(base / "flows"), FLUX_ANSWERS="0,1")
+    for folder in ("plugins", "acp", "codex", "logs", "flows"):
+        (base / folder).mkdir()
+    for name in ("SETTINGS", "RECENT", "PROJECTS", "CLAUDE_SESSIONS", "AGENT_SESSIONS",
+                 "AGENT_TITLES", "AGENT_CONSOLE", "CLAUDE_CONSOLE", "PLUGIN_SECRETS",
+                 "COMMAND_USAGE", "CONTEXTS", "EMOJI_RECENT", "GIT_FAVORITES", "UPDATES"):
+        env["FLUX_" + name + "_FILE"] = str(base / (name.lower() + ".json"))
+    for agent, cli in AGENTS.items():
+        key = {"claude": "CLAUDE", "gemini": "AGY", "chatgpt": "CODEX"}[agent]
+        env["FLUX_" + key + "_PATH"] = str(ROOT / f"crates/flux-{cli}/fake/fake-{cli}.py")
+    settings = {"agents": dict({a: {"enabled": True} for a in AGENTS}, default=parent,
+                               subagent_worktree=cleanup, flux_tools=True),
+                "notifications": {"do_not_disturb": True}, "appearance": {"sync_with_os": False, "theme": "Flux " + theme, "ui_scale": scale}}
+    (base / "settings.json").write_text(json.dumps(settings))
+    return env, project
+
+
+def run(base, env, project, steps):
+    env["FLUX_SCENARIO"] = steps
+    env["FLUX_SCENARIO_OUT"] = str(base)
+    before = (base / "settings.json").read_bytes()
+    with (base / "stdout.log").open("w") as out, (base / "stderr.log").open("w") as err:
+        proc = subprocess.Popen([str(ROOT / "target/debug/flux"), str(project)], env=env,
+                                stdout=out, stderr=err, cwd=ROOT)
+        try:
+            for _ in range(600):
+                if "END" in (base / "stdout.log").read_text().splitlines():
+                    time.sleep(1)
+                    break
+                if proc.poll() is not None:
+                    raise RuntimeError((base / "stderr.log").read_text()[-2000:])
+                time.sleep(0.1)
+            else:
+                raise TimeoutError(steps)
+        finally:
+            proc.terminate()
+            proc.wait(timeout=10)
+    assert before == (base / "settings.json").read_bytes()
+    return [json.loads(line) for line in (base / "events").read_text().splitlines()]
+
+
+def exercise(base, parent, child, case):
+    env, project = profile(base, parent, child)
+    steps = f"wait:2000 hub:new:{project}:{case} "
+    if case == "stop-test":
+        steps += "wait:850 hub:sessions hub:interrupt:2 wait:3500 hub:transcript:1:8 hub:transcript:2:8"
+    elif case == "limit-test":
+        steps += "wait:5500 hub:transcript:1:30"
+    else:
+        steps += "wait:3900 hub:sessions hub:send:1:private-note wait:1300 hub:transcript:1:10"
+    events = run(base, env, project, steps)
+    prompts = [e["prompt"] for e in events if "prompt" in e]
+    replies = [p for p in prompts if p.startswith("[Reply from subagent")]
+    followups = [p for p in prompts if p.startswith("[Follow-up from parent agent")]
+    catalogs = [set(e["tools"]) for e in events if "tools" in e]
+    names = {"spawn_agent", "send_agent_message", "list_subagents",
+             "get_agent_status", "read_agent_messages", "interrupt_agent"}
+    log = (base / "stdout.log").read_text()
+    assert "PROMPT " not in log
+    assert len(catalogs) == 2 and catalogs[0] - catalogs[1] == names, catalogs
+    assert "get_diagnostics" in catalogs[1] and catalogs[1].isdisjoint(names)
+    assert sum("You are a level-2 subagent" in p for p in prompts) == 1
+    assert sum("[Task from parent agent" in p for p in prompts) == 1
+    errors = {e["tool"] for e in events if e.get("error")}
+    assert errors == {"spawn_agent", "get_agent_status"}, errors
+    if case == "stop-test":
+        assert "HUB interrupt:2 Done" in log
+        # The child finished successfully while its parent's mailbox was paused.
+        assert "Reviewed the changes. All checks passed." in log
+        assert not replies, replies
+    elif case == "limit-test":
+        assert len(followups) == 9 and len(replies) == 10, prompts
+        assert all(p.endswith(f"Check item {i}.") for i, p in enumerate(followups, 1))
+    else:
+        assert len(followups) == 1 and len(replies) == 2, prompts
+        assert "Private response." in log and not any("Private response." in r for r in replies)
+        assert any(e.get("tool") == "send_agent_message" and e["output"]["status"] == "queued"
+                   for e in events)
+        assert any(e.get("tool") == "get_agent_status" and not e["error"]
+                   and e["output"]["queue_len"] == 1 for e in events)
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="flux-mailbox-") as directory:
+        for i, parent in enumerate(AGENTS):
+            for child in AGENTS:
+                cases = ["review"]
+                if child == list(AGENTS)[(i + 1) % len(AGENTS)]:
+                    cases.extend(["stop-test", "limit-test"])
+                for case in cases:
+                    name = f"{parent}-{child}-{case}"
+                    base = Path(directory).resolve() / name
+                    try:
+                        exercise(base, parent, child, case)
+                    except Exception:
+                        for file in ("stdout.log", "stderr.log", "events"):
+                            if (base / file).exists():
+                                print((base / file).read_text()[-2500:], file=sys.stderr)
+                        raise
+                    print("PASS", name, flush=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,14 +1,13 @@
 use std::time::SystemTime;
 
-use flux_agent::{Status, UserInput};
+use flux_agent::Status;
 use gpui::Context;
 
 use crate::api::{CallEnd, SessionEvent};
 use crate::model::mailbox::{
-    Envelope, EnvelopeKind, TurnInitiator, extract_turn_reply, format_envelope_prompt,
-    should_reply_to_parent,
+    Envelope, EnvelopeKind, TurnInitiator, extract_turn_reply, should_reply_to_parent,
 };
-use crate::model::session::{AgentSession, HistoryState};
+use crate::model::session::{AgentPrompt, AgentSession, HistoryState};
 
 impl AgentSession {
     /// Who initiated the active or most recent turn of this session.
@@ -44,7 +43,7 @@ impl AgentSession {
     /// Delivers a mailbox [`Envelope`] into this session, recording its [`TurnInitiator`] so
     /// parent-initiated tasks automatically reply back once the turn ends.
     pub fn send_mailbox_envelope(&mut self, envelope: Envelope, cx: &mut Context<Self>) {
-        if self.history_only || self.is_flow() {
+        if self.history_only || self.is_flow() || self.launch_status().is_some() {
             return;
         }
         self.turn_interrupted = false;
@@ -62,16 +61,8 @@ impl AgentSession {
                 self.pending_parent_reply = false;
             }
         }
-        let agent_prompt = format_envelope_prompt(&envelope);
-        let display_text = agent_prompt.clone();
-        self.send_inner_as(
-            UserInput {
-                text: display_text,
-                ..UserInput::default()
-            },
-            Some(agent_prompt),
-            cx,
-        );
+        let (input, prompt) = AgentPrompt::mailbox(envelope);
+        self.send_inner_as(input, Some(prompt), cx);
     }
 
     /// Stops the running turn (Esc), pausing automatic mailbox delivery for this session.

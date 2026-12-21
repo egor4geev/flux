@@ -103,15 +103,17 @@ pub(super) fn call(
                     json!(tools::messages(child.read(cx).model(), offset, limit))
                 }
                 "interrupt_agent" => {
-                    if child.read(cx).launch_status().is_some() {
+                    if pending(&workspace.claude, &child, cx) {
                         cancel(
                             &workspace.claude,
                             &child,
                             tr("Subagent launch cancelled").into(),
                             cx,
                         );
-                    } else {
+                    } else if child.read(cx).model().is_working() {
                         child.update(cx, |s, cx| s.interrupt_from_parent(cx));
+                    } else {
+                        return Err("No active turn.".into());
                     }
                     json!({"session_id":target,"status":"interrupted"})
                 }
@@ -139,7 +141,13 @@ pub(super) fn call(
 fn envelope(parent: &AgentSession, body: &str, kind: EnvelopeKind) -> Result<Envelope, String> {
     Ok(Envelope {
         from_session_id: parent.cli_id().ok_or("Missing parent ID.")?.into(),
-        from_label: parent.title().to_string(),
+        from_label: parent
+            .model()
+            .info
+            .title
+            .clone()
+            .filter(|title| !title.trim().is_empty())
+            .unwrap_or_else(|| parent.descriptor().name.clone()),
         created_at: SystemTime::now(),
         body: body.into(),
         kind,
@@ -167,6 +175,11 @@ fn spawn(
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> Result<Value, String> {
+    for key in ["model", "effort"] {
+        if input.get(key).is_some() {
+            required(input, key)?;
+        }
+    }
     let title = required(input, "title")?;
     let prompt = required(input, "prompt")?;
     let agent = required(input, "agent")?;
@@ -223,16 +236,19 @@ fn spawn(
             "working"
         };
         let approval = confirm.then(|| {
-            Dialog::warning(trf("Allow {0} to edit files?", &[&agent]))
-                .message(if worktree {
-                    tr("Start the subagent in a separate Git worktree.")
-                } else {
-                    tr("Start the subagent in the current project.")
-                })
-                .details(format!("{title}\n\n{prompt}"))
-                .primary(tr("Allow"))
-                .cancel(tr("Cancel"))
-                .show(window, cx)
+            Dialog::warning(trf(
+                "Allow {0} to edit files?",
+                &[&child.read(cx).descriptor().name],
+            ))
+            .message(if worktree {
+                tr("Start the subagent in a separate Git worktree.")
+            } else {
+                tr("Start the subagent in the current project.")
+            })
+            .details(format!("{title}\n\n{prompt}"))
+            .primary(tr("Allow"))
+            .cancel(tr("Cancel"))
+            .show(window, cx)
         });
         prepare(store, child, root, approval, window, cx);
     }
@@ -244,7 +260,7 @@ fn pending(store: &Entity<AgentStore>, child: &Entity<AgentSession>, cx: &App) -
         && child
             .read(cx)
             .launch_status()
-            .is_some_and(|(_, error)| error.is_none())
+            .is_some_and(|(state, _)| matches!(state, "working" | "waiting_permission"))
 }
 
 fn cancel(store: &Entity<AgentStore>, child: &Entity<AgentSession>, error: String, cx: &mut App) {

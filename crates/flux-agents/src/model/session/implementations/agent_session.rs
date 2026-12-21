@@ -18,7 +18,7 @@ use gpui::{AppContext, AsyncApp, Context, EventEmitter, SharedString, Task, Weak
 use crate::api::{AgentPluginHost, CallEnd, SessionDraft, SessionEvent, SessionToolHost};
 use crate::model::mailbox::TurnInitiator;
 use crate::model::session::{
-    AgentSession, EditPoint, FlowSessionPolicy, HiddenContext, History, HistoryState,
+    AgentPrompt, AgentSession, EditPoint, FlowSessionPolicy, HiddenContext, History, HistoryState,
     NoopSessionTools, RegionWait, RenameAction, Restart, SessionOrigin, ShellRun, TitleState,
     UnloadFacts, is_web_tool, keep, may_unload,
 };
@@ -148,7 +148,7 @@ impl AgentSession {
     /// automatic report of what was wrong with its workflow). Builder chats only.
     pub fn send_as(&mut self, input: UserInput, agent_text: String, cx: &mut Context<Self>) {
         if self.builder {
-            self.send_inner_as(input, Some(agent_text), cx);
+            self.send_inner_as(input, Some(AgentPrompt::builder(agent_text)), cx);
         }
     }
 
@@ -491,8 +491,11 @@ impl AgentSession {
         let cwd = self.options.cwd.clone();
         let settings = self.options.settings.clone();
         let session_id = self.cli_id().unwrap_or_default().to_string();
+        let parent = self.parent_session_id().map(str::to_owned);
         let read =
-            cx.background_spawn(async move { load_session(factory, settings, cwd, session_id) });
+            cx.background_spawn(
+                async move { load_session(factory, settings, cwd, session_id, parent) },
+            );
         #[cfg(feature = "scenario")]
         let since = std::time::Instant::now();
         self._load = Some(cx.spawn(async move |this, cx| {
@@ -891,7 +894,7 @@ impl AgentSession {
     pub(in crate::model::session) fn send_inner_as(
         &mut self,
         input: UserInput,
-        agent_text: Option<String>,
+        agent_text: Option<AgentPrompt>,
         cx: &mut Context<Self>,
     ) {
         // The saved conversation first: the message goes once it is read.
@@ -900,7 +903,7 @@ impl AgentSession {
             return self.ensure_loaded(cx);
         }
         if !self.region_wait.inputs.is_empty() {
-            self.region_wait.inputs.push(input);
+            self.region_wait.inputs.push((input, agent_text));
             return;
         }
         let fresh = self.connection.is_none() || !self.model.is_working();
@@ -908,7 +911,7 @@ impl AgentSession {
         match region_guard::gate_for(agent_id.as_str(), fresh, cx) {
             Gate::Go => {}
             Gate::Wait => {
-                self.region_wait.inputs.push(input);
+                self.region_wait.inputs.push((input, agent_text));
                 self.wait_for_region(cx);
                 return;
             }
@@ -926,10 +929,7 @@ impl AgentSession {
             self.start(cx);
         }
         self.deliver_held(false, cx);
-        let mut sent = input.clone();
-        if let Some(text) = agent_text {
-            sent.text = text;
-        }
+        let (mut sent, sender) = AgentPrompt::prepare(&input, agent_text);
         if let Some(context) = self.hidden_context.as_ref().and_then(|context| context(cx)) {
             sent.text = format!("{context}\n\n{}", sent.text);
         }
@@ -938,7 +938,7 @@ impl AgentSession {
         };
         match conn.send(sent) {
             Ok(uuid) => {
-                let changes = self.model.push_user(uuid, &input);
+                let changes = self.model.push_user_from(uuid, &input, sender);
                 self.emit(changes, cx);
             }
             Err(err) => {
@@ -994,7 +994,7 @@ impl AgentSession {
     /// Sends an edited message: drops entries from `point.from` onward and restarts the backend
     /// cut at `point.resume_at`.
     pub fn send_edited(&mut self, point: EditPoint, input: UserInput, cx: &mut Context<Self>) {
-        if self.is_flow() {
+        if self.is_flow() || self.launch_status().is_some() {
             return;
         }
         self.held.retain(|id| *id < point.from);
@@ -1082,7 +1082,7 @@ impl AgentSession {
 
     /// Runs a `!` shell command in the project root with the user's login-shell environment.
     pub fn run_shell(&mut self, command: String, answer: bool, cx: &mut Context<Self>) {
-        if self.is_flow() {
+        if self.is_flow() || self.launch_status().is_some() {
             return;
         }
         let command = command.trim().to_string();
@@ -1465,7 +1465,7 @@ impl AgentSession {
 
     fn start(&mut self, cx: &mut Context<Self>) {
         // A flow step's history is only read: no backend, no resume.
-        if self.history_only || self.launch_status().is_some() {
+        if self.history_only || self.cannot_start_subagent(cx) {
             return;
         }
         // The saved conversation first: what the backend adds goes after it.
@@ -1598,9 +1598,7 @@ impl AgentSession {
                 _ => false,
             };
         let mut changes = self.model.apply_event(event);
-        if is_ready {
-            self.handle_ready_title(cx);
-        }
+        self.after_agent_event(is_ready, cx);
         if catalog {
             cx.emit(SessionEvent::Catalog);
         }
@@ -1660,15 +1658,15 @@ impl AgentSession {
                 if start && self.connection.is_none() {
                     self.start(cx);
                 }
-                for input in inputs {
-                    self.send_inner_as(input, None, cx);
+                for (input, prompt) in inputs {
+                    self.send_inner_as(input, prompt, cx);
                 }
                 self.deliver_when_idle(cx);
             }
             Err(refusal) => {
                 self.refused(&refusal, cx);
                 if !inputs.is_empty() {
-                    cx.emit(SessionEvent::Unsent(inputs));
+                    cx.emit(SessionEvent::Unsent(AgentPrompt::unsent(inputs)));
                 }
             }
         }
@@ -1684,7 +1682,7 @@ impl AgentSession {
     }
 
     fn stop_for_region(&mut self, refusal: &Refusal, cx: &mut Context<Self>) {
-        let mut unsent = std::mem::take(&mut self.region_wait.inputs);
+        let mut unsent = AgentPrompt::unsent(std::mem::take(&mut self.region_wait.inputs));
         self.region_wait.start = false;
         if let Some(restart) = self.restart.take() {
             unsent.push(restart.input);

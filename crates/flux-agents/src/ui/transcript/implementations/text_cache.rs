@@ -54,6 +54,7 @@ pub(in crate::ui::transcript) fn hash_entry(
     match &entry.kind {
         EntryKind::User(user) => {
             (
+                &user.sender,
                 user.text.len(),
                 user.images.len(),
                 user.queued,

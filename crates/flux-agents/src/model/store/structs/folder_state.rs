@@ -16,6 +16,7 @@ pub(in crate::model::store) struct FolderState {
     pub(in crate::model::store) session_folders: BTreeMap<String, String>,
     /// Unsent live draft mapping `entity_id -> folder_id`.
     pub(in crate::model::store) draft_folders: HashMap<EntityId, String>,
+    pub(crate) subagents: BTreeMap<String, crate::model::history::SavedSubagent>,
     /// Persistent parent link `child_session_id -> parent_session_id`.
     pub(in crate::model::store) session_parents: BTreeMap<String, String>,
     /// Unsent live draft subagent link `entity_id -> parent_session_id`.

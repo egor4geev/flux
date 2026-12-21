@@ -40,7 +40,7 @@ pub use implementations::navigation::{
     hover_text, places_heading, sorted_places, word_at, write_place,
 };
 pub use implementations::open_files::{open_request, write_open_file};
-pub(crate) use implementations::subagent_tools::specs_for;
+pub(crate) use implementations::subagent_tools::{NAMES as SUBAGENT_NAMES, specs_for};
 pub use implementations::subagent_tools::{
     agent_status, delegation, is_subagent_tool, messages, owns_child,
 };

@@ -7,6 +7,7 @@
 /// The enums, one per file.
 mod enums {
     pub(super) mod activity;
+    pub(super) mod agent_sender;
     pub(super) mod answer;
     pub(super) mod change;
     pub(super) mod entry_kind;
@@ -32,6 +33,7 @@ mod implementations {
     mod status;
     pub(super) mod tool_result_slimming;
     pub(super) mod turn_changes;
+    mod user_entry;
 }
 
 pub use crate::api::{
@@ -40,6 +42,7 @@ pub use crate::api::{
     ToolState, TurnFile, TurnSummary,
 };
 pub use enums::activity::Activity;
+pub use enums::agent_sender::AgentSender;
 pub use enums::answer::Answer;
 pub use enums::change::Change;
 pub use enums::entry_kind::EntryKind;

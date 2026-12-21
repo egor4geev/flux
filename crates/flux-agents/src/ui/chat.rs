@@ -18,6 +18,7 @@ mod implementations {
     mod agent_chat;
     mod dragged_agent_chat;
     pub(super) mod empty_chat;
+    mod mailbox;
     pub(super) mod refresh;
 }
 
