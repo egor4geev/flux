@@ -1,11 +1,10 @@
 //! Branches for plugins (API 0.3): a new branch, a checkout.
 
 use flux_git::Refs;
-use gpui::{Context, Window};
+use gpui::{App, Entity, Window};
 
 use crate::git::ui::branches::dialogs::{Done, Then, create_branch, run_checkout};
-use crate::git::{CheckoutMode, CheckoutTarget};
-use crate::workspace::Workspace;
+use crate::git::{CheckoutMode, CheckoutTarget, GitStore};
 
 // --- For plugins (API 0.3, part 10.3) ---
 
@@ -13,37 +12,35 @@ use crate::workspace::Workspace;
 /// New Branch… does it — local changes come along, Smart Checkout asks when they're in the way
 /// (a quiet `done`: the branch isn't made, and `done` hears why); `done` hears how it ended.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn new_branch_for_plugin(
-    workspace: &mut Workspace,
+pub fn new_branch_for_plugin(
+    git: Entity<GitStore>,
     repo: usize,
     name: String,
     start: Option<String>,
     done: Done,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut App,
 ) {
     let start = start.unwrap_or_else(|| {
-        workspace
-            .git()
-            .read(cx)
+        git.read(cx)
             .current_branch(repo)
             .unwrap_or_else(|| "HEAD".into())
     });
-    create_branch(workspace, repo, name, start, true, false, done, window, cx)
+    create_branch(git, repo, name, start, true, false, done, window, cx)
 }
 
 /// A plugin's `git.checkout`: a local branch; a remote one ("origin/x") as the local branch of its
 /// name — the one there is, or a new one tracking it — with the branches popup's questions (none
 /// for a quiet `done`) and messages; `done` hears how it ended. `refs` — the repository's
 /// branches, read just now.
-pub(crate) fn checkout_for_plugin(
-    workspace: &mut Workspace,
+pub fn checkout_for_plugin(
+    git: Entity<GitStore>,
     repo: usize,
     branch: String,
     refs: &Refs,
     done: Done,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut App,
 ) {
     let target = match (refs.local(&branch), refs.remote(&branch)) {
         (Some(local), _) if local.current => return done.finish(Ok(())),
@@ -62,7 +59,7 @@ pub(crate) fn checkout_for_plugin(
         (None, None) => return done.finish(Err(format!("No branch '{branch}'"))),
     };
     run_checkout(
-        workspace,
+        git,
         repo,
         target,
         CheckoutMode::Normal,

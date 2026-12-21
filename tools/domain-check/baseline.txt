@@ -29,7 +29,6 @@ up	flows	app	set_awake
 up	flows	app	state
 up	flows	app	thermal_level
 up	flows	workspace	Workspace
-up	git	workspace	Workspace
 up	plugins	app	background
 up	plugins	app	feedback
 up	plugins	flows	handle_plugin_call

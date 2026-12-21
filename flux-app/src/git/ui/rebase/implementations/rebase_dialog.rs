@@ -2,14 +2,15 @@ use flux_core::Rope;
 use flux_git::RebaseAction;
 use gpui::prelude::*;
 use gpui::{
-    App, ClickEvent, Context, DismissEvent, DragMoveEvent, EventEmitter, FocusHandle, Focusable,
-    FontWeight, Render, ScrollHandle, WeakEntity, Window, div, px,
+    App, ClickEvent, Context, DismissEvent, DragMoveEvent, Entity, EventEmitter, FocusHandle,
+    Focusable, FontWeight, Render, ScrollHandle, Window, div, px,
 };
 
 use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM};
 use crate::base::theme::{self, Theme};
 use crate::editor::rename::difference;
 use crate::editor::{Editor, EditorEvent};
+use crate::git::GitStore;
 use crate::git::model::rebase::{
     Loaded, Rewrite, melds, move_row_to, move_rows, plan_of, problem, run_of, set_action, short,
 };
@@ -20,7 +21,6 @@ use crate::git::ui::rebase::{
     rewrite,
 };
 use crate::i18n::{tr, trf, trn};
-use crate::workspace::Workspace;
 
 const WIDTH: f32 = 780.;
 
@@ -37,8 +37,8 @@ const ACTION_WIDTH: f32 = 64.;
 impl EventEmitter<DismissEvent> for RebaseDialog {}
 
 impl RebaseDialog {
-    pub(in crate::git::ui::rebase) fn new(
-        workspace: WeakEntity<Workspace>,
+    pub fn new(
+        git: Entity<GitStore>,
         repo: usize,
         branch: String,
         loaded: Loaded,
@@ -58,7 +58,7 @@ impl RebaseDialog {
             window.focus(&this.list_focus)
         }));
         let mut dialog = Self {
-            workspace,
+            git,
             repo,
             branch,
             onto: loaded.onto,
@@ -213,22 +213,17 @@ impl RebaseDialog {
             return;
         };
         let (repo, onto) = (self.repo, self.onto.clone());
+        let git = self.git.clone();
         cx.emit(DismissEvent);
-        self.workspace
-            .update(cx, |workspace, cx| {
-                rewrite(
-                    workspace,
-                    repo,
-                    oldest,
-                    Rewrite::Interactive { count },
-                    move |repo| {
-                        flux_git::rebase::interactive_rebase(repo, onto.as_deref(), &plan, true)
-                    },
-                    window,
-                    cx,
-                )
-            })
-            .ok();
+        rewrite(
+            git,
+            repo,
+            oldest,
+            Rewrite::Interactive { count },
+            move |repo| flux_git::rebase::interactive_rebase(repo, onto.as_deref(), &plan, true),
+            window,
+            cx,
+        );
     }
 
     // --- Rendering ---

@@ -21,17 +21,16 @@ mod implementations {
     pub(super) mod update_project;
 }
 
+pub use implementations::branch_update::update_branch;
+pub use implementations::fetch::fetch_all;
+pub use implementations::pull::pull_ref;
+pub use implementations::pull::run_pull;
 pub use implementations::sync_keys::Confirm;
 pub use implementations::sync_keys::Dismiss;
 pub use implementations::sync_keys::SelectNext;
 pub use implementations::sync_keys::SelectPrevious;
 pub use implementations::sync_keys::init;
-pub use implementations::sync_keys::workspace_actions;
+pub use implementations::update_project::run_update;
 pub use implementations::update_project::update_project;
 pub use structs::pull_dialog::PullDialog;
 pub use structs::update_dialog::UpdateDialog;
-
-use implementations::branch_update::update_branch;
-use implementations::fetch::fetch_all;
-use implementations::pull::{open_pull, pull_ref, run_pull};
-use implementations::update_project::{run_update, show_conflicts};

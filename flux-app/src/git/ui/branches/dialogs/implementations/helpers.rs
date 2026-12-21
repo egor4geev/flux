@@ -1,25 +1,24 @@
 //! Helpers of the flows: the current repository, titles, notifications (a short hash and a list of
 //! paths are in `model::branches::dialogs`).
 
+use std::path::Path;
+
 use flux_git::GitError;
-use gpui::{App, Context};
+use gpui::{App, Entity};
 
 use crate::base::notifications::Notification;
-use crate::git::GitStore;
+use crate::git::{GitEvent, GitStore};
 use crate::i18n::tr;
-use crate::workspace::Workspace;
 
 // --- Helpers ---
 
-/// The repository the window works with now; without one, a message.
-pub(in crate::git::ui::branches::dialogs) fn current_repo(
-    workspace: &mut Workspace,
-    cx: &mut Context<Workspace>,
-) -> Option<usize> {
-    let active = workspace.active_path(cx);
-    let repo = workspace.git().read(cx).current_repo(active.as_deref());
+/// The repository the window works with now; without one, reports a message.
+pub fn current_repo(git: &Entity<GitStore>, active: Option<&Path>, cx: &mut App) -> Option<usize> {
+    let repo = git.read(cx).current_repo(active);
     if repo.is_none() {
-        workspace.show_message(tr("No Git repository").into(), cx);
+        git.update(cx, |git, cx| {
+            git.report(GitEvent::Message(tr("No Git repository").into()), cx)
+        });
     }
     repo
 }
@@ -46,23 +45,21 @@ pub(in crate::git::ui::branches::dialogs) fn titled(
 }
 
 pub(in crate::git::ui::branches::dialogs) fn notify(
-    workspace: &Workspace,
+    git: &Entity<GitStore>,
     notification: Notification,
     cx: &mut App,
 ) {
-    workspace
-        .git()
-        .update(cx, |git, cx| git.notify(notification, cx));
+    git.update(cx, |git, cx| git.notify(notification, cx));
 }
 
 pub(in crate::git::ui::branches::dialogs) fn notify_error(
-    workspace: &Workspace,
+    git: &Entity<GitStore>,
     repo: usize,
     title: &str,
     error: &GitError,
     cx: &mut App,
 ) {
-    workspace.git().update(cx, |git, cx| {
+    git.update(cx, |git, cx| {
         let title = titled(git, repo, title.to_string());
         git.notify_error(&title, error, cx)
     });

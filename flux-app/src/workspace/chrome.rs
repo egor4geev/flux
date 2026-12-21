@@ -90,7 +90,8 @@ impl Workspace {
         let leading = title_bar::leading(os, fullscreen);
         // The project and ▾: a click shows the recent projects (part 10.4).
         let project = title_bar::clickable_any(os, crate::project::popup::project_chip(self, cx));
-        let branch = crate::git::branches_popup::branch_chip(self, cx)
+        let branch = self
+            .render_branch_chip(cx)
             .map(|branch| title_bar::clickable_any(os, branch));
         let search = Self::render_title_search(os, ui, window, cx);
         let button =

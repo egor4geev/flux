@@ -36,27 +36,29 @@ mod implementations {
 pub use implementations::branch_keys::Confirm;
 pub use implementations::branch_keys::Dismiss;
 pub use implementations::branch_keys::init;
-pub use implementations::branch_keys::workspace_actions;
 pub use implementations::checkout::checkout_detached;
-pub(crate) use implementations::done::DECLINED;
-pub(crate) use implementations::plugin_branches::checkout_for_plugin;
-pub(crate) use implementations::plugin_branches::new_branch_for_plugin;
-pub(crate) use structs::done::Done;
+pub use implementations::checkout::checkout_ref;
+pub use implementations::deleting_and_restoring::delete_ref;
+pub use implementations::deleting_and_restoring::restore_ref;
+pub use implementations::done::DECLINED;
+pub use implementations::helpers::current_repo;
+pub use implementations::merge_and_rebase::checkout_and_rebase;
+pub use implementations::merge_and_rebase::merge;
+pub use implementations::merge_and_rebase::rebase;
+pub use implementations::new_branch::initial_branch_name;
+pub use implementations::plugin_branches::checkout_for_plugin;
+pub use implementations::plugin_branches::new_branch_for_plugin;
+pub use implementations::renaming::rename_dialog;
+pub use implementations::revision_checkout::checkout_revision_dialog;
+pub use structs::done::Done;
 pub use structs::new_branch_dialog::NewBranchDialog;
 
 use enums::integration::Integration;
 use enums::then::Then;
-use implementations::checkout::{
-    checkout_ref, checkout_remote, run_checkout, untracked_in_the_way,
-};
-use implementations::deleting_and_restoring::{delete_ref, restore_ref};
+use implementations::checkout::{checkout_remote, run_checkout, untracked_in_the_way};
 use implementations::done::Waiter;
-use implementations::helpers::{
-    current_label, current_repo, local_name, notify, notify_error, titled,
-};
-use implementations::merge_and_rebase::{checkout_and_rebase, integrate, merge, rebase};
-use implementations::new_branch::{create_branch, new_branch};
-use implementations::renaming::rename;
-use implementations::revision_checkout::checkout_revision;
+use implementations::helpers::{current_label, local_name, notify, notify_error, titled};
+use implementations::merge_and_rebase::integrate;
+use implementations::new_branch::create_branch;
 
 pub(crate) use crate::git::actions::NewBranchNamed;

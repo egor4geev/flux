@@ -297,7 +297,7 @@ fn	154	flux-app/src/git/ui/branches/dialogs/implementations/new_branch_dialog.rs
 file	1095	flux-app/src/git/ui/branches/popup/implementations/branches_popup.rs
 fn	101	flux-app/src/git/ui/branches/popup/implementations/branches_popup.rs	<BranchesPopup as Render>::render
 fn	191	flux-app/src/git/ui/branches/popup/implementations/branches_popup.rs	BranchesPopup::render_row
-fn	121	flux-app/src/git/ui/branches/popup/implementations/popup_opening.rs	branch_chip
+fn	117	flux-app/src/git/ui/branches/popup/implementations/popup_opening.rs	branch_chip
 fn	153	flux-app/src/git/ui/commit/details/implementations/commit_details_view.rs	CommitDetailsView::render_info
 file	2792	flux-app/src/git/ui/commit/panel/implementations/commit_panel.rs
 fn	117	flux-app/src/git/ui/commit/panel/implementations/commit_panel.rs	CommitPanel::commit

@@ -64,7 +64,7 @@ pub(crate) fn new_branch(
                 done.finish_now(Err(format!("Branch '{name}' already exists")))
             }
             _ => branch_dialogs::new_branch_for_plugin(
-                this,
+                this.git().clone(),
                 repo,
                 name,
                 start,
@@ -100,7 +100,7 @@ pub(crate) fn checkout(
         let refs = read.await;
         this.update_in(cx, |this, window, cx| match refs {
             Ok(refs) => branch_dialogs::checkout_for_plugin(
-                this,
+                this.git().clone(),
                 repo,
                 branch,
                 &refs,

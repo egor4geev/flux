@@ -1,11 +1,6 @@
-//! The keys of updating, pulling and fetching, and the window-level actions.
+//! The keys of updating, pulling and fetching.
 
-use gpui::prelude::*;
-use gpui::{App, Context, Div, KeyBinding, actions};
-
-use crate::git;
-use crate::git::ui::sync::{fetch_all, open_pull, pull_ref, update_branch, update_project};
-use crate::workspace::Workspace;
+use gpui::{App, KeyBinding, actions};
 
 actions!(git_sync, [Confirm, Dismiss, SelectNext, SelectPrevious]);
 
@@ -26,23 +21,4 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("up", SelectPrevious, pull),
         ],
     );
-}
-
-/// The window-level actions: `UpdateProject`, `Pull`, `Fetch`, `PullRef`, `UpdateBranch`,
-/// `PushBranch`.
-pub fn workspace_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
-    root.on_action(cx.listener(|this, _: &git::UpdateProject, window, cx| {
-        update_project(this, None, window, cx)
-    }))
-    .on_action(cx.listener(|this, _: &git::Pull, window, cx| open_pull(this, window, cx)))
-    .on_action(cx.listener(|this, _: &git::Fetch, window, cx| fetch_all(this, window, cx)))
-    .on_action(
-        cx.listener(|this, action: &git::PullRef, window, cx| pull_ref(this, action, window, cx)),
-    )
-    .on_action(cx.listener(|this, action: &git::UpdateBranch, window, cx| {
-        update_branch(this, action, window, cx)
-    }))
-    .on_action(cx.listener(|this, action: &git::PushBranch, window, cx| {
-        this.open_push_for_branch(action.repo, action.name.clone(), window, cx)
-    }))
 }

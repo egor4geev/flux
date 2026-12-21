@@ -16,12 +16,12 @@ const MESSAGE_DIALOG_HEIGHT: f32 = 180.;
 
 // --- The message dialog: Edit Commit Message…, Squash Into… ---
 
-pub(in crate::git::ui::rebase) type OnMessage = Box<dyn FnOnce(String, &mut Window, &mut App)>;
+pub type OnMessage = Box<dyn FnOnce(String, &mut Window, &mut App)>;
 
 impl EventEmitter<DismissEvent> for MessageDialog {}
 
 impl MessageDialog {
-    pub(in crate::git::ui::rebase) fn new(
+    pub fn new(
         title: impl Into<SharedString>,
         subtitle: impl Into<SharedString>,
         text: &str,
@@ -50,7 +50,7 @@ impl MessageDialog {
         }
     }
 
-    pub(in crate::git::ui::rebase) fn on_confirm(
+    pub fn on_confirm(
         mut self,
         on_confirm: impl FnOnce(String, &mut Window, &mut App) + 'static,
     ) -> Self {

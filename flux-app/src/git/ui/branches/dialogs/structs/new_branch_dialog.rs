@@ -1,14 +1,14 @@
 use std::collections::HashSet;
 
-use gpui::{Entity, SharedString, Subscription, WeakEntity};
+use gpui::{Entity, SharedString, Subscription};
 
 use crate::base::input::TextInput;
-use crate::workspace::Workspace;
+use crate::git::GitStore;
 
 /// The New Branch dialog, as JetBrains': the name (with the repository's prefixes a click away),
 /// "Checkout branch", and "Overwrite existing branch" when the name is taken.
 pub struct NewBranchDialog {
-    pub(in crate::git::ui::branches::dialogs) workspace: WeakEntity<Workspace>,
+    pub(in crate::git::ui::branches::dialogs) git: Entity<GitStore>,
     pub(in crate::git::ui::branches::dialogs) repo: usize,
     pub(in crate::git::ui::branches::dialogs) start: String,
     pub(in crate::git::ui::branches::dialogs) input: Entity<TextInput>,

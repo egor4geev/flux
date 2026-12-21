@@ -30,6 +30,12 @@ mod implementations {
     pub(super) mod running;
 }
 
+pub use crate::git::model::rebase::Loaded;
+pub use implementations::flows::drop_commits;
+pub use implementations::flows::edit_message;
+pub use implementations::flows::meld;
+pub use implementations::flows::open_interactive;
+pub use implementations::message_dialog::OnMessage;
 pub use implementations::rebase_keys::ConfirmMessage;
 pub use implementations::rebase_keys::Dismiss;
 pub use implementations::rebase_keys::DismissMessage;
@@ -48,12 +54,9 @@ pub use implementations::rebase_keys::SelectPrevious;
 pub use implementations::rebase_keys::Squash;
 pub use implementations::rebase_keys::Start;
 pub use implementations::rebase_keys::init;
-pub use implementations::rebase_keys::workspace_actions;
 pub use structs::message_dialog::MessageDialog;
 pub use structs::rebase_dialog::RebaseDialog;
 
 use implementations::dialog_elements::action_badge;
-use implementations::flows::{drop_commits, edit_message, meld, open_interactive};
-use implementations::message_dialog::OnMessage;
 use implementations::running::{busy, notify_error, rewrite};
 use structs::dragged_row::DraggedRow;

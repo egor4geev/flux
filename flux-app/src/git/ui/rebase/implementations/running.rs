@@ -1,112 +1,104 @@
 //! Reading the plan and running the rewrite, and its report.
 
 use flux_git::{GitError, Outcome, RepoState};
-use gpui::{App, Context, Window};
+use gpui::{App, Entity, Window};
 
 use crate::base::dialog::Dialog;
 use crate::base::notifications::Notification;
-use crate::git;
 use crate::git::model::rebase::{Ended, Rewrite, short};
 use crate::git::services::rebase::ended;
+use crate::git::{self, GitEvent, GitStore};
 use crate::i18n::{tr, trf, trn};
-use crate::workspace::Workspace;
 
 // --- Reading and running ---
 
 /// Refuses while the repository is in the middle of an operation.
-pub(in crate::git::ui::rebase) fn busy(
-    workspace: &mut Workspace,
-    repo: usize,
-    cx: &mut Context<Workspace>,
-) -> bool {
-    let state = workspace.git().read(cx).operation(repo).state;
+pub(in crate::git::ui::rebase) fn busy(git: &Entity<GitStore>, repo: usize, cx: &mut App) -> bool {
+    let state = git.read(cx).operation(repo).state;
     if matches!(state, RepoState::Normal | RepoState::Bisecting) {
         return false;
     }
-    workspace.show_message(tr("Finish the operation in progress first").into(), cx);
+    git.update(cx, |git, cx| {
+        git.report(
+            GitEvent::Message(tr("Finish the operation in progress first").into()),
+            cx,
+        )
+    });
     true
 }
 
 pub(in crate::git::ui::rebase) fn notify(
-    workspace: &Workspace,
+    git: &Entity<GitStore>,
     notification: Notification,
     cx: &mut App,
 ) {
-    workspace
-        .git()
-        .update(cx, |git, cx| git.notify(notification, cx));
+    git.update(cx, |git, cx| git.notify(notification, cx));
 }
 
 pub(in crate::git::ui::rebase) fn notify_error(
-    workspace: &Workspace,
+    git: &Entity<GitStore>,
     title: &str,
     error: &GitError,
     cx: &mut App,
 ) {
-    workspace
-        .git()
-        .update(cx, |git, cx| git.notify_error(title, error, cx));
+    git.update(cx, |git, cx| git.notify_error(title, error, cx));
 }
 
 /// Asks first if `oldest` (the oldest commit rewritten) is on a remote; then runs `job`.
 pub(in crate::git::ui::rebase) fn rewrite(
-    workspace: &mut Workspace,
+    git: Entity<GitStore>,
     repo: usize,
     oldest: String,
     kind: Rewrite,
     job: impl FnOnce(&flux_git::Repo) -> Result<Outcome, GitError> + Send + 'static,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut App,
 ) {
-    let git = workspace.git().clone();
     let pushed = git.update(cx, |git, cx| {
         git.read(repo, cx, move |repo| {
             flux_git::log::is_pushed(repo, &oldest)
         })
     });
-    cx.spawn_in(window, async move |this, cx| {
-        // Can't tell — go on: the push will say if it is rejected.
-        let pushed = pushed.await.unwrap_or(false);
-        if pushed {
-            let Ok(answer) = this.update_in(cx, |_, window, cx| {
-                Dialog::warning(tr("These commits are already pushed"))
-                    .message(tr(
-                        "Rewriting them changes the history others may have. The branch will need a force push.",
-                    ))
-                    .danger(tr("Rewrite Anyway"))
-                    .cancel(tr("Cancel"))
-                    .show(window, cx)
-            }) else {
-                return;
-            };
-            if answer.await != Some(0) {
-                return;
+    window
+        .spawn(cx, async move |cx| {
+            // Can't tell — go on: the push will say if it is rejected.
+            let pushed = pushed.await.unwrap_or(false);
+            if pushed {
+                let Ok(answer) = cx.update(|window, cx| {
+                    Dialog::warning(tr("These commits are already pushed"))
+                        .message(tr(
+                            "Rewriting them changes the history others may have. The branch will need a force push.",
+                        ))
+                        .danger(tr("Rewrite Anyway"))
+                        .cancel(tr("Cancel"))
+                        .show(window, cx)
+                }) else {
+                    return;
+                };
+                if answer.await != Some(0) {
+                    return;
+                }
             }
-        }
-        let Ok(task) = this.update(cx, |this, cx| {
-            this.git().update(cx, |git, cx| {
+            let Ok(task) = git.update(cx, |git, cx| {
                 git.run(repo, tr("Rebasing…"), cx, move |repo| {
                     job(repo).map(|outcome| ended(repo, outcome))
                 })
-            })
-        }) else {
-            return;
-        };
-        let result = task.await;
-        this.update_in(cx, |this, window, cx| report(this, repo, kind, result, window, cx))
-            .ok();
-    })
-    .detach();
+            }) else {
+                return;
+            };
+            let result = task.await;
+            cx.update(|_, cx| report(&git, repo, kind, result, cx)).ok();
+        })
+        .detach();
 }
 
 /// Tells how a rewrite went: done, stopped on conflicts, or stopped at an `edit`.
 fn report(
-    workspace: &mut Workspace,
+    git: &Entity<GitStore>,
     repo: usize,
     kind: Rewrite,
     result: Result<Ended, GitError>,
-    window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut App,
 ) {
     let ended = match result {
         Ok(ended) => ended,
@@ -115,13 +107,13 @@ fn report(
                 Rewrite::Reword => tr("Couldn't edit the commit message"),
                 _ => tr("Rebase failed"),
             };
-            return notify_error(workspace, title, &error, cx);
+            return notify_error(git, title, &error, cx);
         }
     };
     if ended.outcome == Outcome::Conflicts {
         let rebasing = ended.operation.state == RepoState::Rebasing;
         if ended.conflicts {
-            workspace.show_conflicts_dialog(window, cx);
+            git.update(cx, |git, cx| git.report(GitEvent::ShowConflicts, cx));
             let mut notification = Notification::warning(if rebasing {
                 tr("Rebase stopped on conflicts")
             } else {
@@ -137,7 +129,7 @@ fn report(
                 notification =
                     notification.action(tr("Abort Rebase"), git::AbortRepoOperation { repo });
             }
-            return notify(workspace, notification, cx);
+            return notify(git, notification, cx);
         }
         if rebasing {
             // Stopped at an `edit`.
@@ -154,7 +146,7 @@ fn report(
                 ))
                 .action(tr("Continue Rebase"), git::ContinueRepoOperation { repo })
                 .action(tr("Abort Rebase"), git::AbortRepoOperation { repo });
-            return notify(workspace, notification, cx);
+            return notify(git, notification, cx);
         }
     }
     let title = match kind {
@@ -170,5 +162,5 @@ fn report(
         } => trn(count, "Fixed up {n} commit", "Fixed up {n} commits"),
         Rewrite::Drop { count } => trn(count, "Dropped {n} commit", "Dropped {n} commits"),
     };
-    notify(workspace, Notification::success(title), cx);
+    notify(git, Notification::success(title), cx);
 }

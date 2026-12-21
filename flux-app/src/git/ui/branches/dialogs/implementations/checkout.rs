@@ -1,7 +1,7 @@
 //! Checkout of a branch, a remote branch or a revision, smart checkout when changes are in the way.
 
 use flux_git::{GitError, Outcome, RefKind};
-use gpui::{Context, Window};
+use gpui::{App, Entity, Window};
 
 use crate::base::dialog::Dialog;
 use crate::base::notifications::Notification;
@@ -9,32 +9,33 @@ use crate::git::model::branches::dialogs::{in_the_way, listed, short};
 use crate::git::ui::branches::dialogs::{
     DECLINED, Done, Integration, Then, integrate, local_name, notify, notify_error, rebase, titled,
 };
-use crate::git::{self, CheckoutDone, CheckoutMode, CheckoutTarget};
+use crate::git::{self, CheckoutDone, CheckoutMode, CheckoutTarget, GitEvent, GitStore};
 use crate::i18n::{tr, trf};
-use crate::workspace::Workspace;
 
 // --- Checkout ---
 
 /// Checks out `name` of `kind` in a repository (the branches popup, a notification): a local
 /// branch; a remote one — as the local branch of the same name (moved forward when it only lags
 /// behind), or as a new branch tracking it; a tag — detached.
-pub(in crate::git::ui::branches::dialogs) fn checkout_ref(
-    workspace: &mut Workspace,
+pub fn checkout_ref(
+    git: Entity<GitStore>,
     repo: usize,
     name: String,
     kind: RefKind,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut App,
 ) {
     match kind {
         RefKind::Local => {
-            let git = workspace.git().read(cx);
-            if git.current_branch(repo).as_deref() == Some(name.as_str()) {
-                let title = titled(git, repo, trf("Already on '{0}'", &[&name]));
-                return notify(workspace, Notification::info(title), cx);
+            {
+                let store = git.read(cx);
+                if store.current_branch(repo).as_deref() == Some(name.as_str()) {
+                    let title = titled(store, repo, trf("Already on '{0}'", &[&name]));
+                    return notify(&git, Notification::info(title), cx);
+                }
             }
             run_checkout(
-                workspace,
+                git,
                 repo,
                 CheckoutTarget::Local(name),
                 CheckoutMode::Normal,
@@ -44,10 +45,9 @@ pub(in crate::git::ui::branches::dialogs) fn checkout_ref(
                 cx,
             )
         }
-        RefKind::Remote => checkout_remote(workspace, repo, name, None, window, cx),
+        RefKind::Remote => checkout_remote(git, repo, name, None, window, cx),
         RefKind::Tag => {
-            let oid = workspace
-                .git()
+            let oid = git
                 .read(cx)
                 .refs(repo)
                 .tags
@@ -56,7 +56,7 @@ pub(in crate::git::ui::branches::dialogs) fn checkout_ref(
                 .map(|tag| tag.oid.clone())
                 .unwrap_or_default();
             run_checkout(
-                workspace,
+                git,
                 repo,
                 CheckoutTarget::Revision(name),
                 CheckoutMode::Normal,
@@ -71,17 +71,19 @@ pub(in crate::git::ui::branches::dialogs) fn checkout_ref(
 
 /// Checkout of a remote branch, then a rebase onto `rebase_onto` if given.
 pub(in crate::git::ui::branches::dialogs) fn checkout_remote(
-    workspace: &mut Workspace,
+    git: Entity<GitStore>,
     repo: usize,
     name: String,
     rebase_onto: Option<String>,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut App,
 ) {
-    let git = workspace.git().read(cx);
-    let local = local_name(git, repo, &name);
-    let refs = git.refs(repo);
-    let existing = refs.local(&local).cloned();
+    let (local, existing) = {
+        let store = git.read(cx);
+        let local = local_name(store, repo, &name);
+        let existing = store.refs(repo).local(&local).cloned();
+        (local, existing)
+    };
     let then = |update: bool| match (&rebase_onto, update) {
         (Some(onto), _) => Then::Rebase(onto.clone()),
         (None, true) => Then::Update(name.clone()),
@@ -89,10 +91,10 @@ pub(in crate::git::ui::branches::dialogs) fn checkout_remote(
     };
     match existing {
         Some(branch) if branch.current => match rebase_onto {
-            Some(onto) => rebase(workspace, repo, onto, window, cx),
+            Some(onto) => rebase(git, repo, onto, window, cx),
             None => {
-                let title = titled(git, repo, trf("Already on '{0}'", &[&local]));
-                notify(workspace, Notification::info(title), cx)
+                let title = titled(git.read(cx), repo, trf("Already on '{0}'", &[&local]));
+                notify(&git, Notification::info(title), cx)
             }
         },
         // The branch exists: it is checked out, and moved forward when it tracks this remote
@@ -102,7 +104,7 @@ pub(in crate::git::ui::branches::dialogs) fn checkout_remote(
                 && branch.behind > 0
                 && branch.ahead == 0;
             run_checkout(
-                workspace,
+                git,
                 repo,
                 CheckoutTarget::Local(local),
                 CheckoutMode::Normal,
@@ -113,7 +115,7 @@ pub(in crate::git::ui::branches::dialogs) fn checkout_remote(
             )
         }
         None => run_checkout(
-            workspace,
+            git,
             repo,
             CheckoutTarget::Remote {
                 remote_branch: name.clone(),
@@ -131,14 +133,14 @@ pub(in crate::git::ui::branches::dialogs) fn checkout_remote(
 /// Checks out a commit (the log's Checkout Revision): HEAD is detached there, as a notification
 /// tells; local changes in the way — the Smart Checkout question.
 pub fn checkout_detached(
-    workspace: &mut Workspace,
+    git: Entity<GitStore>,
     repo: usize,
     oid: String,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut App,
 ) {
     run_checkout(
-        workspace,
+        git,
         repo,
         CheckoutTarget::Revision(oid.clone()),
         CheckoutMode::Normal,
@@ -151,32 +153,31 @@ pub fn checkout_detached(
 
 #[allow(clippy::too_many_arguments)]
 pub(in crate::git::ui::branches::dialogs) fn run_checkout(
-    workspace: &mut Workspace,
+    git: Entity<GitStore>,
     repo: usize,
     target: CheckoutTarget,
     mode: CheckoutMode,
     then: Then,
     done: Done,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut App,
 ) {
-    let task = workspace
-        .git()
-        .update(cx, |git, cx| git.checkout(repo, target.clone(), mode, cx));
-    cx.spawn_in(window, async move |this, cx| {
-        let result = task.await;
-        this.update_in(cx, |this, window, cx| match result {
-            Ok(checkout) => checked_out(this, repo, target, checkout, then, done, window, cx),
-            Err(err) => checkout_failed(this, repo, target, mode, then, err, done, window, cx),
+    let task = git.update(cx, |git, cx| git.checkout(repo, target.clone(), mode, cx));
+    window
+        .spawn(cx, async move |cx| {
+            let result = task.await;
+            cx.update(|window, cx| match result {
+                Ok(checkout) => checked_out(git, repo, target, checkout, then, done, window, cx),
+                Err(err) => checkout_failed(git, repo, target, mode, then, err, done, window, cx),
+            })
+            .ok();
         })
-        .ok();
-    })
-    .detach();
+        .detach();
 }
 
 #[allow(clippy::too_many_arguments)]
 fn checkout_failed(
-    workspace: &mut Workspace,
+    git: Entity<GitStore>,
     repo: usize,
     target: CheckoutTarget,
     mode: CheckoutMode,
@@ -184,7 +185,7 @@ fn checkout_failed(
     error: GitError,
     done: Done,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut App,
 ) {
     // Nobody is at the computer: nothing is asked, and nothing changed.
     if done.quiet
@@ -194,26 +195,28 @@ fn checkout_failed(
     }
     if let Some(blocked) = flux_git::blocked_by(&error) {
         if !blocked.local.is_empty() && mode == CheckoutMode::Normal {
-            return ask_smart_checkout(repo, target, blocked.local, then, done, window, cx);
+            return ask_smart_checkout(git, repo, target, blocked.local, then, done, window, cx);
         }
         if !blocked.untracked.is_empty() {
             done.finish(Err("Untracked files would be overwritten".into()));
             return untracked_in_the_way(&blocked.untracked, window, cx);
         }
     }
-    notify_error(workspace, repo, tr("Checkout failed"), &error, cx);
+    notify_error(&git, repo, tr("Checkout failed"), &error, cx);
     done.finish(Err(error.to_string()));
 }
 
 /// JetBrains' "Git Checkout Problem": the files whose changes are in the way, and what to do.
+#[allow(clippy::too_many_arguments)]
 fn ask_smart_checkout(
+    git: Entity<GitStore>,
     repo: usize,
     target: CheckoutTarget,
     files: Vec<String>,
     then: Then,
     done: Done,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut App,
 ) {
     let answer = Dialog::warning(trf(
         "Your local changes would be overwritten by checkout of '{0}'",
@@ -227,25 +230,24 @@ fn ask_smart_checkout(
     .danger(tr("Force Checkout"))
     .cancel(tr("Don’t Checkout"))
     .show(window, cx);
-    cx.spawn_in(window, async move |this, cx| {
-        let mode = match answer.await {
-            Some(0) => CheckoutMode::Smart,
-            Some(1) => CheckoutMode::Force,
-            _ => return done.finish(Err(DECLINED.into())),
-        };
-        this.update_in(cx, |this, window, cx| {
-            run_checkout(this, repo, target, mode, then, done, window, cx)
+    window
+        .spawn(cx, async move |cx| {
+            let mode = match answer.await {
+                Some(0) => CheckoutMode::Smart,
+                Some(1) => CheckoutMode::Force,
+                _ => return done.finish(Err(DECLINED.into())),
+            };
+            cx.update(|window, cx| run_checkout(git, repo, target, mode, then, done, window, cx))
+                .ok();
         })
-        .ok();
-    })
-    .detach();
+        .detach();
 }
 
 /// Untracked files that a checkout or a merge would overwrite: git won't, and neither will Flux.
 pub(in crate::git::ui::branches::dialogs) fn untracked_in_the_way(
     files: &[String],
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut App,
 ) {
     // The answer doesn't matter: the dialog only tells.
     drop(
@@ -259,14 +261,14 @@ pub(in crate::git::ui::branches::dialogs) fn untracked_in_the_way(
 
 #[allow(clippy::too_many_arguments)]
 fn checked_out(
-    workspace: &mut Workspace,
+    git: Entity<GitStore>,
     repo: usize,
     target: CheckoutTarget,
     checkout: CheckoutDone,
     then: Then,
     done: Done,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut App,
 ) {
     // The branch is checked out: what follows (an update, a rebase, restored changes) is told in
     // its own way.
@@ -283,18 +285,14 @@ fn checked_out(
     let restored = matches!(unstash, Some((outcome, _)) if outcome != Outcome::Conflicts);
     match then {
         Then::Update(remote) if !conflicted => {
-            let task = workspace
-                .git()
-                .update(cx, |git, cx| git.merge(repo, &remote, cx));
+            let task = git.update(cx, |git, cx| git.merge(repo, &remote, cx));
             let kind = Integration::Update { name, from: remote };
-            return integrate(task, repo, kind, window, cx);
+            return integrate(git, task, repo, kind, window, cx);
         }
         Then::Rebase(onto) if !conflicted => {
-            let task = workspace
-                .git()
-                .update(cx, |git, cx| git.rebase(repo, &onto, None, cx));
+            let task = git.update(cx, |git, cx| git.rebase(repo, &onto, None, cx));
             let kind = Integration::Rebase { branch: name, onto };
-            return integrate(task, repo, kind, window, cx);
+            return integrate(git, task, repo, kind, window, cx);
         }
         Then::Detached(oid) => {
             let at = if oid.is_empty() {
@@ -302,11 +300,7 @@ fn checked_out(
             } else {
                 short(&oid)
             };
-            let title = titled(
-                workspace.git().read(cx),
-                repo,
-                trf("HEAD is detached at {0}", &[&at]),
-            );
+            let title = titled(git.read(cx), repo, trf("HEAD is detached at {0}", &[&at]));
             let notification = Notification::warning(title)
                 .body(tr(
                     "Commits made here belong to no branch: create one to keep them.",
@@ -319,25 +313,21 @@ fn checked_out(
                     },
                 )
                 .transient();
-            notify(workspace, notification, cx);
+            notify(&git, notification, cx);
         }
         _ => {
-            let title = titled(
-                workspace.git().read(cx),
-                repo,
-                trf("Checked out '{0}'", &[&name]),
-            );
+            let title = titled(git.read(cx), repo, trf("Checked out '{0}'", &[&name]));
             let mut notification = Notification::success(title);
             if restored {
                 notification = notification.body(tr("Local changes were stashed and restored"));
             }
-            notify(workspace, notification, cx);
+            notify(&git, notification, cx);
         }
     }
     if let Some((Outcome::Conflicts, oid)) = unstash {
-        workspace.show_conflicts_dialog(window, cx);
+        git.update(cx, |git, cx| git.report(GitEvent::ShowConflicts, cx));
         let title = titled(
-            workspace.git().read(cx),
+            git.read(cx),
             repo,
             tr("Local changes restored with conflicts").into(),
         );
@@ -347,7 +337,7 @@ fn checked_out(
             ))
             .action(tr("Resolve…"), git::ResolveConflicts)
             .action(tr("Drop Stash"), git::DropStash { repo, oid });
-        notify(workspace, notification, cx);
+        notify(&git, notification, cx);
     }
 }
 

@@ -1,11 +1,6 @@
-//! The keys of the interactive rebase and of the message dialog, the window-level actions.
+//! The keys of the interactive rebase and of the message dialog.
 
-use gpui::prelude::*;
-use gpui::{App, Context, Div, KeyBinding, actions};
-
-use crate::git;
-use crate::git::ui::rebase::{drop_commits, edit_message, meld, open_interactive};
-use crate::workspace::Workspace;
+use gpui::{App, KeyBinding, actions};
 
 actions!(
     rebase_dialog,
@@ -69,25 +64,4 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("escape", DismissMessage, message),
         ],
     );
-}
-
-/// The window-level actions: `InteractiveRebase`, `EditCommitMessage`, `MeldCommits`,
-/// `DropCommits`.
-pub fn workspace_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
-    root.on_action(
-        cx.listener(|this, action: &git::InteractiveRebase, window, cx| {
-            open_interactive(this, action.repo, action.oid.clone(), window, cx)
-        }),
-    )
-    .on_action(
-        cx.listener(|this, action: &git::EditCommitMessage, window, cx| {
-            edit_message(this, action.repo, action.oid.clone(), window, cx)
-        }),
-    )
-    .on_action(cx.listener(|this, action: &git::MeldCommits, window, cx| {
-        meld(this, action.clone(), window, cx)
-    }))
-    .on_action(cx.listener(|this, action: &git::DropCommits, window, cx| {
-        drop_commits(this, action.repo, action.oids.clone(), window, cx)
-    }))
 }

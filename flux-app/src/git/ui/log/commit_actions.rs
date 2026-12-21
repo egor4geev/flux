@@ -19,24 +19,22 @@ mod implementations {
     pub(super) mod commit_menu;
     pub(super) mod helpers;
     pub(super) mod new_tag;
-    pub(super) mod reset;
     pub(super) mod reset_dialog;
     pub(super) mod undo_commit;
 }
 
+pub use implementations::cherry_pick_and_revert::apply;
+pub use implementations::cherry_pick_and_revert::run_skip_applied;
 pub use implementations::commit_action_keys::Confirm;
 pub use implementations::commit_action_keys::Dismiss;
 pub use implementations::commit_action_keys::SelectNext;
 pub use implementations::commit_action_keys::SelectPrevious;
 pub use implementations::commit_action_keys::init;
-pub use implementations::commit_action_keys::workspace_actions;
 pub use implementations::commit_menu::commit_menu;
+pub use implementations::new_tag::new_tag_dialog;
+pub use implementations::undo_commit::undo_commit;
 pub use structs::reset_dialog::ResetDialog;
 
-use implementations::cherry_pick_and_revert::{apply, skip_actions};
 use implementations::helpers::{notify, notify_error};
-use implementations::new_tag::new_tag;
-use implementations::reset::open_reset;
-use implementations::undo_commit::undo_commit;
 
 pub(crate) use crate::git::actions::OpenCommitFile;

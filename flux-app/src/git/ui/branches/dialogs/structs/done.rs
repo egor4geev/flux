@@ -6,7 +6,7 @@ use crate::git::ui::branches::dialogs::Waiter;
 /// `…-quietly` (API 0.6), nobody at the computer — asks nothing: local changes or untracked files
 /// in the way end the flow with why, a sentence for the user, and nothing changes.
 #[derive(Clone, Default)]
-pub(crate) struct Done {
+pub struct Done {
     pub(in crate::git::ui::branches::dialogs) waiter: Option<Waiter>,
     pub(in crate::git::ui::branches::dialogs) quiet: bool,
 }

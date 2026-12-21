@@ -24,6 +24,6 @@ pub(in crate::git) use implementations::rebase_plan::{
     short,
 };
 pub(in crate::git) use structs::ended::Ended;
-pub(in crate::git) use structs::loaded::Loaded;
+pub use structs::loaded::Loaded;
 pub(in crate::git) use structs::meld_plan::MeldPlan;
 pub(in crate::git) use structs::row::Row;

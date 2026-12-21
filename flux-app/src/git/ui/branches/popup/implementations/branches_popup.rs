@@ -64,7 +64,7 @@ const SUBMENU_PADDING: f32 = 5.;
 impl EventEmitter<DismissEvent> for BranchesPopup {}
 
 impl BranchesPopup {
-    pub(in crate::git::ui::branches::popup) fn new(
+    pub fn new(
         git: Entity<GitStore>,
         current_repo: Option<usize>,
         window: &mut Window,

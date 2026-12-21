@@ -4,7 +4,7 @@ use flux_git::PullMode;
 use gpui::prelude::*;
 use gpui::{
     App, ClickEvent, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
-    FontWeight, Render, ScrollHandle, WeakEntity, Window, div, px,
+    FontWeight, Render, ScrollHandle, Window, div, px,
 };
 
 use crate::base::components::{self as ui, RADIUS_SM};
@@ -15,7 +15,6 @@ use crate::git::GitStore;
 use crate::git::model::sync::{default_remote, split_remote_branch};
 use crate::git::ui::sync::{Confirm, Dismiss, PullDialog, SelectNext, SelectPrevious, run_pull};
 use crate::i18n::{tr, trf};
-use crate::workspace::Workspace;
 
 const PULL_WIDTH: f32 = 520.;
 
@@ -29,8 +28,7 @@ const MIN_BRANCH_ROWS: usize = 3;
 impl EventEmitter<DismissEvent> for PullDialog {}
 
 impl PullDialog {
-    pub(in crate::git::ui::sync) fn new(
-        workspace: WeakEntity<Workspace>,
+    pub fn new(
         git: Entity<GitStore>,
         repo: usize,
         window: &mut Window,
@@ -47,7 +45,6 @@ impl PullDialog {
         subscriptions.push(cx.observe(&git, |this, _, cx| this.refs_changed(cx)));
         git.update(cx, |git, cx| git.reload_refs(repo, cx));
         let mut dialog = Self {
-            workspace,
             git,
             repo,
             refs: Arc::default(),
@@ -197,12 +194,9 @@ impl PullDialog {
         };
         let branch = self.branch.read(cx).text().trim().to_string();
         let (repo, mode) = (self.repo, self.mode);
+        let git = self.git.clone();
         cx.emit(DismissEvent);
-        self.workspace
-            .update(cx, |workspace, cx| {
-                run_pull(workspace, repo, remote, branch, mode, window, cx)
-            })
-            .ok();
+        run_pull(git, repo, remote, branch, mode, window, cx);
     }
 
     fn render_branches(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {

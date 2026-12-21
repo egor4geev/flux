@@ -12,6 +12,7 @@ mod chrome;
 mod close;
 mod editor_actions;
 mod git_actions;
+mod git_dialogs;
 mod git_tabs;
 mod islands;
 mod left_island;

@@ -2,13 +2,14 @@ use super::cherry_pick_and_revert::reset_to;
 use flux_git::ResetMode;
 use gpui::prelude::*;
 use gpui::{
-    App, ClickEvent, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, FontWeight,
-    Render, Window, div, px,
+    App, ClickEvent, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
+    FontWeight, Render, Window, div, px,
 };
 
 use crate::base::components as ui;
 use crate::base::notifications::Notification;
 use crate::base::theme::{self, Theme};
+use crate::git::GitStore;
 use crate::git::model::log::commit_actions::{RESET_MODES, mode_label, mode_note, short};
 use crate::git::ui::log::commit_actions::{
     Confirm, Dismiss, ResetDialog, SelectNext, SelectPrevious, notify, notify_error,
@@ -26,6 +27,23 @@ impl Focusable for ResetDialog {
 }
 
 impl ResetDialog {
+    pub fn new(
+        git: Entity<GitStore>,
+        repo: usize,
+        oid: String,
+        branch: String,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self {
+            git,
+            repo,
+            oid,
+            branch,
+            mode: ResetMode::Mixed,
+            focus_handle: cx.focus_handle(),
+        }
+    }
+
     fn step(&mut self, step: isize, cx: &mut Context<Self>) {
         let at = RESET_MODES
             .iter()
@@ -39,26 +57,22 @@ impl ResetDialog {
     fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (repo, oid, mode, branch) =
             (self.repo, self.oid.clone(), self.mode, self.branch.clone());
+        let git = self.git.clone();
         cx.emit(DismissEvent);
-        self.workspace
-            .update(cx, |workspace, cx| {
-                let task = workspace
-                    .git()
-                    .update(cx, |git, cx| reset_to(git, repo, oid.clone(), mode, cx));
-                cx.spawn_in(window, async move |this, cx| {
-                    let result = task.await;
-                    this.update(cx, |this, cx| match result {
-                        Ok(()) => {
-                            let title = trf("Reset '{0}' to {1}", &[&branch, &short(&oid)]);
-                            notify(this, repo, Notification::success(title), cx)
-                        }
-                        Err(error) => notify_error(this, repo, tr("Reset failed"), &error, cx),
-                    })
-                    .ok();
+        let task = git.update(cx, |git, cx| reset_to(git, repo, oid.clone(), mode, cx));
+        window
+            .spawn(cx, async move |cx| {
+                let result = task.await;
+                cx.update(|_, cx| match result {
+                    Ok(()) => {
+                        let title = trf("Reset '{0}' to {1}", &[&branch, &short(&oid)]);
+                        notify(&git, repo, Notification::success(title), cx)
+                    }
+                    Err(error) => notify_error(&git, repo, tr("Reset failed"), &error, cx),
                 })
-                .detach();
+                .ok();
             })
-            .ok();
+            .detach();
     }
 }
 

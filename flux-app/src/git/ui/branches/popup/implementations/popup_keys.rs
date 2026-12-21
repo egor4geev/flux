@@ -1,11 +1,6 @@
-//! The keys of the branches popup and the window-level actions the workspace handles.
+//! The keys of the branches popup.
 
-use gpui::prelude::*;
-use gpui::{App, Context, KeyBinding, actions};
-
-use crate::git;
-use crate::git::ui::branches::popup::open;
-use crate::workspace::Workspace;
+use gpui::{App, KeyBinding, actions};
 
 actions!(
     branches_popup,
@@ -44,9 +39,4 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("left", Collapse, Some("BranchesPopup > TextInput")),
         ],
     );
-}
-
-/// The popup's window-level actions.
-pub fn workspace_actions(root: gpui::Div, cx: &mut Context<Workspace>) -> gpui::Div {
-    root.on_action(cx.listener(|this, _: &git::Branches, window, cx| open(this, None, window, cx)))
 }

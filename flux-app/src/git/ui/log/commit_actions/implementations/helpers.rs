@@ -2,11 +2,10 @@
 //! `model::log::commit_actions`).
 
 use flux_git::GitError;
-use gpui::App;
+use gpui::{App, Entity};
 
 use crate::base::notifications::Notification;
 use crate::git::GitStore;
-use crate::workspace::Workspace;
 
 // --- Helpers ---
 
@@ -20,12 +19,12 @@ fn titled(git: &GitStore, repo: usize, title: String) -> String {
 }
 
 pub(in crate::git::ui::log::commit_actions) fn notify(
-    workspace: &Workspace,
+    git: &Entity<GitStore>,
     repo: usize,
     notification: Notification,
     cx: &mut App,
 ) {
-    workspace.git().update(cx, |git, cx| {
+    git.update(cx, |git, cx| {
         let title = titled(git, repo, notification.title.to_string());
         git.notify(
             Notification {
@@ -38,13 +37,13 @@ pub(in crate::git::ui::log::commit_actions) fn notify(
 }
 
 pub(in crate::git::ui::log::commit_actions) fn notify_error(
-    workspace: &Workspace,
+    git: &Entity<GitStore>,
     repo: usize,
     title: &str,
     error: &GitError,
     cx: &mut App,
 ) {
-    workspace.git().update(cx, |git, cx| {
+    git.update(cx, |git, cx| {
         let title = titled(git, repo, title.to_string());
         git.notify_error(&title, error, cx)
     });

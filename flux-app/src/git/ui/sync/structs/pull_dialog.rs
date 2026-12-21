@@ -1,15 +1,13 @@
 use std::sync::Arc;
 
 use flux_git::{PullMode, Refs};
-use gpui::{Entity, ScrollHandle, Subscription, WeakEntity};
+use gpui::{Entity, ScrollHandle, Subscription};
 
 use crate::base::input::TextInput;
 use crate::git::GitStore;
-use crate::workspace::Workspace;
 
 /// "Pull to main": a remote, its branch, how to join it.
 pub struct PullDialog {
-    pub(in crate::git::ui::sync) workspace: WeakEntity<Workspace>,
     pub(in crate::git::ui::sync) git: Entity<GitStore>,
     pub(in crate::git::ui::sync) repo: usize,
     pub(in crate::git::ui::sync) refs: Arc<Refs>,

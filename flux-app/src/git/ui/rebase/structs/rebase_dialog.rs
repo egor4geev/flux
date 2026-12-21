@@ -1,11 +1,11 @@
-use gpui::{Entity, FocusHandle, ScrollHandle, Subscription, WeakEntity};
+use gpui::{Entity, FocusHandle, ScrollHandle, Subscription};
 
 use crate::editor::Editor;
+use crate::git::GitStore;
 use crate::git::model::rebase::Row;
-use crate::workspace::Workspace;
 
 pub struct RebaseDialog {
-    pub(in crate::git::ui::rebase) workspace: WeakEntity<Workspace>,
+    pub(in crate::git::ui::rebase) git: Entity<GitStore>,
     pub(in crate::git::ui::rebase) repo: usize,
     pub(in crate::git::ui::rebase) branch: String,
     pub(in crate::git::ui::rebase) onto: Option<String>,

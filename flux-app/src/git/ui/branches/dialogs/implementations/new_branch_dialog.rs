@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use gpui::prelude::*;
 use gpui::{
     App, ClickEvent, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
-    FontWeight, InteractiveElement, Render, SharedString, WeakEntity, Window, div, px,
+    FontWeight, InteractiveElement, Render, SharedString, Window, div, px,
 };
 
 use crate::base::components::{self as ui, CheckState};
@@ -13,7 +13,6 @@ use crate::git::GitStore;
 use crate::git::model::branches::dialogs::{common_prefixes, new_branch_error};
 use crate::git::ui::branches::dialogs::{Confirm, Dismiss, Done, NewBranchDialog, create_branch};
 use crate::i18n::{tr, trf};
-use crate::workspace::Workspace;
 
 /// How many prefixes the New Branch dialog offers.
 const PREFIXES: usize = 4;
@@ -23,8 +22,7 @@ const DIALOG_WIDTH: f32 = 460.;
 impl EventEmitter<DismissEvent> for NewBranchDialog {}
 
 impl NewBranchDialog {
-    pub(in crate::git::ui::branches::dialogs) fn new(
-        workspace: WeakEntity<Workspace>,
+    pub fn new(
         git: Entity<GitStore>,
         repo: usize,
         start: String,
@@ -44,27 +42,35 @@ impl NewBranchDialog {
                 this.validate(cx);
             }
         });
-        let git = git.read(cx);
-        let refs = git.refs(repo);
-        let existing: HashSet<String> = refs
-            .local
-            .iter()
-            .map(|branch| branch.name.clone())
-            .collect();
-        let prefixes = common_prefixes(
-            refs.local.iter().map(|branch| branch.name.as_str()),
-            PREFIXES,
-        );
+        let (existing, current, repo_name, prefixes) = {
+            let git = git.read(cx);
+            let refs = git.refs(repo);
+            let existing: HashSet<String> = refs
+                .local
+                .iter()
+                .map(|branch| branch.name.clone())
+                .collect();
+            let prefixes = common_prefixes(
+                refs.local.iter().map(|branch| branch.name.as_str()),
+                PREFIXES,
+            );
+            (
+                existing,
+                git.current_branch(repo),
+                (git.repos().len() > 1).then(|| git.repo_name(repo)),
+                prefixes,
+            )
+        };
         let mut dialog = Self {
-            workspace,
+            git,
             repo,
             start,
             input,
             checkout: true,
             overwrite: false,
             existing,
-            current: git.current_branch(repo),
-            repo_name: (git.repos().len() > 1).then(|| git.repo_name(repo)),
+            current,
+            repo_name,
             prefixes,
             error: None,
             edited: !initial.is_empty(),
@@ -117,22 +123,19 @@ impl NewBranchDialog {
         let name = self.name(cx);
         let (repo, start, checkout) = (self.repo, self.start.clone(), self.checkout);
         let overwrite = self.overwrite && self.exists(cx);
+        let git = self.git.clone();
         cx.emit(DismissEvent);
-        self.workspace
-            .update(cx, |workspace, cx| {
-                create_branch(
-                    workspace,
-                    repo,
-                    name,
-                    start,
-                    checkout,
-                    overwrite,
-                    Done::none(),
-                    window,
-                    cx,
-                )
-            })
-            .ok();
+        create_branch(
+            git,
+            repo,
+            name,
+            start,
+            checkout,
+            overwrite,
+            Done::none(),
+            window,
+            cx,
+        );
     }
 }
 

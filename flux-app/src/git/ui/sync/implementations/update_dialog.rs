@@ -1,19 +1,19 @@
 use flux_git::UpdateMethod;
 use gpui::prelude::*;
 use gpui::{
-    App, ClickEvent, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, FontWeight,
-    Render, WeakEntity, Window, div, px,
+    App, ClickEvent, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
+    FontWeight, Render, Window, div, px,
 };
 
 use crate::base::components::{self as ui, CheckState};
 use crate::base::icons::{IconName, icon};
 use crate::base::settings::{self, UpdatePreference};
 use crate::base::theme::{self, Theme};
+use crate::git::GitStore;
 use crate::git::ui::sync::{
     Confirm, Dismiss, SelectNext, SelectPrevious, UpdateDialog, run_update,
 };
 use crate::i18n::tr;
-use crate::workspace::Workspace;
 
 /// The Update Project question and the Pull dialog.
 const UPDATE_WIDTH: f32 = 520.;
@@ -21,13 +21,9 @@ const UPDATE_WIDTH: f32 = 520.;
 impl EventEmitter<DismissEvent> for UpdateDialog {}
 
 impl UpdateDialog {
-    pub(in crate::git::ui::sync) fn new(
-        workspace: WeakEntity<Workspace>,
-        repos: Vec<usize>,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(git: Entity<GitStore>, repos: Vec<usize>, cx: &mut Context<Self>) -> Self {
         Self {
-            workspace,
+            git,
             repos,
             rebase: false,
             remember: false,
@@ -50,11 +46,7 @@ impl UpdateDialog {
         }
         cx.emit(DismissEvent);
         let repos = std::mem::take(&mut self.repos);
-        self.workspace
-            .update(cx, |workspace, cx| {
-                run_update(workspace, repos, method, window, cx)
-            })
-            .ok();
+        run_update(self.git.clone(), repos, method, window, cx);
     }
 
     fn option(

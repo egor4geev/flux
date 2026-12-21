@@ -35,11 +35,9 @@ pub use implementations::popup_keys::SelectPrevious;
 pub use implementations::popup_keys::SelectPreviousPage;
 pub use implementations::popup_keys::ToggleFavorite;
 pub use implementations::popup_keys::init;
-pub use implementations::popup_keys::workspace_actions;
+pub use implementations::popup_opening::WIDTH;
 pub use implementations::popup_opening::branch_chip;
-pub use implementations::popup_opening::open;
 pub use structs::branches_popup::BranchesPopup;
 
-use implementations::popup_opening::WIDTH;
 use structs::submenu::Submenu;
 use structs::submenu_placement::SubmenuPlacement;

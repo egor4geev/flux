@@ -1,93 +1,97 @@
 //! Merging and rebasing onto a branch, and their report.
 
 use flux_git::{GitError, Outcome};
-use gpui::{Context, Task, Window};
+use gpui::{App, Entity, Task, Window};
 
 use crate::base::notifications::Notification;
-use crate::git;
 use crate::git::ui::branches::dialogs::{
     Integration, checkout_remote, current_label, notify, notify_error, titled, untracked_in_the_way,
 };
+use crate::git::{self, GitEvent, GitStore};
 use crate::i18n::{tr, trf};
-use crate::workspace::Workspace;
 
 // --- Merge and rebase ---
 
 /// Merges `name` into the current branch.
-pub(in crate::git::ui::branches::dialogs) fn merge(
-    workspace: &mut Workspace,
-    repo: usize,
-    name: String,
-    window: &mut Window,
-    cx: &mut Context<Workspace>,
-) {
-    let into = current_label(workspace.git().read(cx), repo);
-    let task = workspace
-        .git()
-        .update(cx, |git, cx| git.merge(repo, &name, cx));
-    integrate(task, repo, Integration::Merge { name, into }, window, cx);
+pub fn merge(git: Entity<GitStore>, repo: usize, name: String, window: &mut Window, cx: &mut App) {
+    let into = current_label(git.read(cx), repo);
+    let task = git.update(cx, |git, cx| git.merge(repo, &name, cx));
+    integrate(
+        git,
+        task,
+        repo,
+        Integration::Merge { name, into },
+        window,
+        cx,
+    );
 }
 
 /// Rebases the current branch onto `onto`.
-pub(in crate::git::ui::branches::dialogs) fn rebase(
-    workspace: &mut Workspace,
-    repo: usize,
-    onto: String,
-    window: &mut Window,
-    cx: &mut Context<Workspace>,
-) {
-    let branch = current_label(workspace.git().read(cx), repo);
-    let task = workspace
-        .git()
-        .update(cx, |git, cx| git.rebase(repo, &onto, None, cx));
-    integrate(task, repo, Integration::Rebase { branch, onto }, window, cx);
+pub fn rebase(git: Entity<GitStore>, repo: usize, onto: String, window: &mut Window, cx: &mut App) {
+    let branch = current_label(git.read(cx), repo);
+    let task = git.update(cx, |git, cx| git.rebase(repo, &onto, None, cx));
+    integrate(
+        git,
+        task,
+        repo,
+        Integration::Rebase { branch, onto },
+        window,
+        cx,
+    );
 }
 
 /// Checks out `branch` and rebases it onto `onto`: a local branch in one go; a remote one is checked
 /// out as a local branch first.
-pub(in crate::git::ui::branches::dialogs) fn checkout_and_rebase(
-    workspace: &mut Workspace,
+pub fn checkout_and_rebase(
+    git: Entity<GitStore>,
     repo: usize,
     branch: String,
     onto: String,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut App,
 ) {
-    let refs = workspace.git().read(cx).refs(repo);
+    let refs = git.read(cx).refs(repo);
     if refs.remote(&branch).is_some() && refs.local(&branch).is_none() {
-        return checkout_remote(workspace, repo, branch, Some(onto), window, cx);
+        return checkout_remote(git, repo, branch, Some(onto), window, cx);
     }
-    let task = workspace.git().update(cx, |git, cx| {
+    let task = git.update(cx, |git, cx| {
         git.rebase(repo, &onto, Some(branch.clone()), cx)
     });
-    integrate(task, repo, Integration::Rebase { branch, onto }, window, cx);
+    integrate(
+        git,
+        task,
+        repo,
+        Integration::Rebase { branch, onto },
+        window,
+        cx,
+    );
 }
 
 /// Waits for a merge or a rebase and tells how it went.
 pub(in crate::git::ui::branches::dialogs) fn integrate(
+    git: Entity<GitStore>,
     task: Task<Result<Outcome, GitError>>,
     repo: usize,
     kind: Integration,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut App,
 ) {
-    cx.spawn_in(window, async move |this, cx| {
-        let result = task.await;
-        this.update_in(cx, |this, window, cx| {
-            report_integration(this, repo, kind, result, window, cx)
+    window
+        .spawn(cx, async move |cx| {
+            let result = task.await;
+            cx.update(|window, cx| report_integration(&git, repo, kind, result, window, cx))
+                .ok();
         })
-        .ok();
-    })
-    .detach();
+        .detach();
 }
 
 fn report_integration(
-    workspace: &mut Workspace,
+    git: &Entity<GitStore>,
     repo: usize,
     kind: Integration,
     result: Result<Outcome, GitError>,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut App,
 ) {
     let outcome = match result {
         Ok(outcome) => outcome,
@@ -102,11 +106,11 @@ fn report_integration(
                 Integration::Rebase { .. } => tr("Rebase failed"),
                 Integration::Update { .. } => tr("Update failed"),
             };
-            return notify_error(workspace, repo, title, &error, cx);
+            return notify_error(git, repo, title, &error, cx);
         }
     };
     if outcome == Outcome::Conflicts {
-        workspace.show_conflicts_dialog(window, cx);
+        git.update(cx, |git, cx| git.report(GitEvent::ShowConflicts, cx));
         let (title, body, abort) = match &kind {
             Integration::Rebase { branch, onto } => (
                 trf(
@@ -129,12 +133,12 @@ fn report_integration(
                 tr("Abort Merge"),
             ),
         };
-        let title = titled(workspace.git().read(cx), repo, title);
+        let title = titled(git.read(cx), repo, title);
         let notification = Notification::warning(title)
             .body(body)
             .action(tr("Resolve…"), git::ResolveConflicts)
             .action(abort, git::AbortRepoOperation { repo });
-        return notify(workspace, notification, cx);
+        return notify(git, notification, cx);
     }
     let notification = match (&kind, outcome) {
         (Integration::Update { name, from }, _) => Notification::success(trf(
@@ -164,13 +168,9 @@ fn report_integration(
             Notification::success(trf("Rebased '{0}' onto '{1}'", &[branch, onto]))
         }
     };
-    let title = titled(
-        workspace.git().read(cx),
-        repo,
-        notification.title.to_string(),
-    );
+    let title = titled(git.read(cx), repo, notification.title.to_string());
     notify(
-        workspace,
+        git,
         Notification {
             title: title.into(),
             ..notification

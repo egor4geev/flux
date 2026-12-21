@@ -1,17 +1,15 @@
 //! Cherry-picking and reverting commits, and skipping a commit that is already in.
 
 use flux_git::{GitError, Outcome, RepoState, ResetMode};
-use gpui::prelude::*;
-use gpui::{Context, Div, Task, Window};
+use gpui::{App, Context, Entity, Task, Window};
 
 use crate::base::notifications::Notification;
 use crate::git::actions::SkipApplied;
 use crate::git::model::log::commit_actions::{Applied, is_empty_commit};
 use crate::git::services::log::commit_actions as commit_actions_services;
 use crate::git::ui::log::commit_actions::{notify, notify_error};
-use crate::git::{self, GitStore};
+use crate::git::{self, GitEvent, GitStore};
 use crate::i18n::{tr, trn};
-use crate::workspace::Workspace;
 
 /// Cherry-picks (oldest first) or reverts (newest first) commits; local changes in the way are
 /// stashed around it.
@@ -73,13 +71,13 @@ pub(in crate::git::ui::log::commit_actions) fn create_tag(
 // --- Cherry-pick and revert ---
 
 /// Cherry-picks (`revert == false`) or reverts the selected commits (`oids` newest first).
-pub(in crate::git::ui::log::commit_actions) fn apply(
-    workspace: &mut Workspace,
+pub fn apply(
+    git: Entity<GitStore>,
     repo: usize,
     oids: Vec<String>,
     revert: bool,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut App,
 ) {
     if oids.is_empty() {
         return;
@@ -91,27 +89,23 @@ pub(in crate::git::ui::log::commit_actions) fn apply(
         oids.iter().rev().cloned().collect()
     };
     let count = oids.len();
-    let task = workspace
-        .git()
-        .update(cx, |git, cx| apply_commits(git, repo, ordered, revert, cx));
-    cx.spawn_in(window, async move |this, cx| {
-        let result = task.await;
-        this.update_in(cx, |this, window, cx| {
-            report_applied(this, repo, count, revert, result, window, cx)
+    let task = git.update(cx, |git, cx| apply_commits(git, repo, ordered, revert, cx));
+    window
+        .spawn(cx, async move |cx| {
+            let result = task.await;
+            cx.update(|_, cx| report_applied(&git, repo, count, revert, result, cx))
+                .ok();
         })
-        .ok();
-    })
-    .detach();
+        .detach();
 }
 
 fn report_applied(
-    workspace: &mut Workspace,
+    git: &Entity<GitStore>,
     repo: usize,
     count: usize,
     revert: bool,
     result: Result<Applied, GitError>,
-    window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut App,
 ) {
     let (abort, failed) = if revert {
         (tr("Abort Revert"), tr("Revert failed"))
@@ -122,7 +116,7 @@ fn report_applied(
         Ok(applied) => applied,
         Err(error) => {
             // A commit whose changes are already on the branch: git stops with nothing to commit.
-            let in_progress = workspace.git().read(cx).operation(repo).state;
+            let in_progress = git.read(cx).operation(repo).state;
             let stopped = matches!(in_progress, RepoState::CherryPicking | RepoState::Reverting);
             if stopped && is_empty_commit(&error) {
                 let title = if revert {
@@ -134,7 +128,7 @@ fn report_applied(
                     .body(tr("Skip this commit, or abort the operation."))
                     .action(tr("Skip"), SkipApplied { repo, revert })
                     .action(abort, git::AbortRepoOperation { repo });
-                return notify(workspace, repo, notification, cx);
+                return notify(git, repo, notification, cx);
             }
             if let Some(blocked) = flux_git::blocked_by(&error)
                 && !blocked.untracked.is_empty()
@@ -142,13 +136,13 @@ fn report_applied(
                 let notification =
                     Notification::warning(tr("Untracked files would be overwritten"))
                         .body(blocked.untracked.join("\n"));
-                return notify(workspace, repo, notification, cx);
+                return notify(git, repo, notification, cx);
             }
-            return notify_error(workspace, repo, failed, &error, cx);
+            return notify_error(git, repo, failed, &error, cx);
         }
     };
     if applied.outcome == Outcome::Conflicts {
-        workspace.show_conflicts_dialog(window, cx);
+        git.update(cx, |git, cx| git.report(GitEvent::ShowConflicts, cx));
         let title = if revert {
             tr("Revert stopped on conflicts")
         } else {
@@ -165,7 +159,7 @@ fn report_applied(
             .body(body)
             .action(tr("Resolve…"), git::ResolveConflicts)
             .action(abort, git::AbortRepoOperation { repo });
-        return notify(workspace, repo, notification, cx);
+        return notify(git, repo, notification, cx);
     }
     let title = if revert {
         trn(count, "Reverted {n} commit", "Reverted {n} commits")
@@ -176,23 +170,24 @@ fn report_applied(
             "Cherry-picked {n} commits",
         )
     };
-    notify(workspace, repo, Notification::success(title), cx);
+    notify(git, repo, Notification::success(title), cx);
 }
 
-pub(in crate::git::ui::log::commit_actions) fn skip_actions(
-    root: Div,
-    cx: &mut Context<Workspace>,
-) -> Div {
-    root.on_action(cx.listener(|this, action: &SkipApplied, window, cx| {
-        let (repo, revert) = (action.repo, action.revert);
-        let task = this
-            .git()
-            .update(cx, |git, cx| skip_applied(git, repo, revert, cx));
-        cx.spawn_in(window, async move |this, cx| {
+/// Skips an already-applied commit during cherry-pick or revert and reports the outcome.
+pub fn run_skip_applied(
+    git: Entity<GitStore>,
+    repo: usize,
+    revert: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let task = git.update(cx, |git, cx| skip_applied(git, repo, revert, cx));
+    window
+        .spawn(cx, async move |cx| {
             let result = task.await;
-            this.update_in(cx, |this, window, cx| {
+            cx.update(|_, cx| {
                 let result = result.map(|()| Applied {
-                    outcome: match this.git().read(cx).operation(repo).state {
+                    outcome: match git.read(cx).operation(repo).state {
                         RepoState::Normal => Outcome::Done,
                         _ => Outcome::Conflicts,
                     },
@@ -200,13 +195,12 @@ pub(in crate::git::ui::log::commit_actions) fn skip_actions(
                 });
                 match result {
                     Ok(applied) if applied.outcome == Outcome::Done => {
-                        notify(this, repo, Notification::success(tr("Commit skipped")), cx)
+                        notify(&git, repo, Notification::success(tr("Commit skipped")), cx)
                     }
-                    other => report_applied(this, repo, 1, revert, other, window, cx),
+                    other => report_applied(&git, repo, 1, revert, other, cx),
                 }
             })
             .ok();
         })
         .detach();
-    }))
 }
