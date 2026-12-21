@@ -27,6 +27,7 @@ flux-lsp = { path = "crates/flux-lsp" }
 flux-media = { path = "crates/flux-media" }
 flux-media-ui = { path = "crates/flux-media-ui" }
 flux-platform = { path = "crates/flux-platform" }
+flux-plugins = { path = "crates/flux-plugins" }
 flux-plugin = { path = "crates/flux-plugin" }
 flux-syntax = { path = "crates/flux-syntax" }
 flux-search = { path = "crates/flux-search" }

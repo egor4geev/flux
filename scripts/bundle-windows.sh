@@ -25,7 +25,7 @@ export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-C link-arg=-static"
 log=target/bundle-windows.log
 mkdir -p target
 cargo build --release -p flux-app --target $target 2>&1 | tee "$log"
-# A bundled plugin that didn't build is left out with a warning (flux-app/build.rs): not in
+# A bundled plugin that didn't build is left out with a warning (crates/flux-plugins/build.rs): not in
 # a download.
 if grep -F 'built without the bundled plugin' "$log"; then
   echo "error: Flux.exe is missing bundled plugins (above)" >&2

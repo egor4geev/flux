@@ -64,6 +64,8 @@ mod services {
     pub mod motion;
     pub mod power;
     pub mod region_guard;
+    #[cfg(feature = "scenario")]
+    pub mod scenario;
     pub mod system_open;
 }
 
@@ -72,6 +74,8 @@ pub use model::{
     notification_center, settings, theme, ui_scale,
 };
 
+#[cfg(feature = "scenario")]
+pub use services::scenario;
 pub use services::{power, system_open};
 
 pub use ui::dragged_entry::DraggedEntry;

@@ -1,11 +1,8 @@
-use gpui::prelude::*;
-use gpui::{AnyElement, App, actions, div};
+use gpui::{App, actions};
 
 use crate::app::log::Crash;
 use crate::app::model::feedback::{PluginReport, SystemInfo, machine, system_info};
 use crate::base::links::open_url;
-use crate::base::theme::UiColors;
-use crate::i18n::tr;
 
 actions!(
     help,
@@ -221,26 +218,6 @@ pub fn report_plugin_issue(plugin: &PluginReport, cx: &mut App) {
             open_url(&url, cx);
         }
     });
-}
-
-/// «Report an Issue»: a link among the facts of a plugin's Overview (Settings → Plugins, the
-/// Marketplace), as JetBrains' plugin pages list the bug tracker; `None` when the plugin has nowhere
-/// to report to.
-pub fn report_issue_link(
-    id: &'static str,
-    plugin: PluginReport,
-    ui: UiColors,
-) -> Option<AnyElement> {
-    plugin.reportable().then(|| {
-        div()
-            .id(id)
-            .text_color(ui.accent_text)
-            .cursor_pointer()
-            .hover(|style| style.underline())
-            .on_click(move |_, _, cx| report_plugin_issue(&plugin, cx))
-            .child(tr("Report an Issue"))
-            .into_any_element()
-    })
 }
 
 /// A repository's address as the reports compare it: `https://github.com/owner/repo`, without a

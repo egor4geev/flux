@@ -11,7 +11,7 @@ mod frame;
 use flux_base::i18n;
 use flux_git_ui as git;
 use flux_media_ui as media;
-mod plugins;
+use flux_plugins as plugins;
 mod project;
 mod search;
 use flux_terminal as terminal;
@@ -169,7 +169,7 @@ fn main() {
         git::window::init(cx);
         frame::notifications_panel::init(cx);
         git::rebase_dialog::init(cx);
-        plugins::init(cx);
+        workspace::init_plugin_host(cx);
         plugins::plugin_services::init(cx);
         plugins::view::init(cx);
         plugins::dialog::init(cx);

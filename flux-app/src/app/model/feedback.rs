@@ -12,18 +12,19 @@
 /// The structs, one per file.
 mod structs {
     pub(super) mod mac_facts;
-    pub(super) mod plugin_report;
+
     pub(super) mod system_info;
 }
 /// The code: the facts' text, a plugin's report, the GitHub forms and their links, this
 /// computer's facts.
 mod implementations {
     pub(super) mod issue_forms;
-    mod plugin_report;
+
     pub(super) mod system_facts;
     mod system_info;
 }
 
+use crate::plugins::PluginReport;
 pub use implementations::issue_forms::AskQuestion;
 pub use implementations::issue_forms::ReportBug;
 pub use implementations::issue_forms::SuggestFeature;
@@ -31,7 +32,7 @@ pub use implementations::issue_forms::SuggestFeature;
 use implementations::issue_forms::field;
 pub use implementations::issue_forms::init;
 pub use implementations::issue_forms::report_bug;
-pub use implementations::issue_forms::report_issue_link;
+pub use implementations::issue_forms::report_plugin_issue;
 pub use implementations::system_facts::SYSTEM_NAME;
 #[cfg(doc)]
 use implementations::system_facts::build_version;
@@ -40,5 +41,4 @@ pub use implementations::system_facts::machine;
 pub use implementations::system_facts::system_info;
 pub use implementations::system_facts::system_info_with;
 use structs::mac_facts::MacFacts;
-pub use structs::plugin_report::PluginReport;
 pub use structs::system_info::SystemInfo;

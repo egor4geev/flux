@@ -10,7 +10,7 @@ use crate::base::components::{self as ui, GAP, STATUS_BAR_HEIGHT, TITLE_BAR_HEIG
 use crate::base::motion::TransitionExt;
 use crate::base::theme::{Theme, UiColors};
 use crate::editor::find_bar::FindBar;
-use crate::plugins;
+
 use crate::search::project_search::{ProjectSearch, ProjectSearchEvent};
 
 /// Offset of the overlay window (palette, file search) from the top of the window.
@@ -180,14 +180,14 @@ impl Workspace {
         self.leave(modal, cx);
         // A plugin's question that waited for the overlay window comes now.
         cx.defer_in(window, |this, window, cx| {
-            plugins::ask_pending(this, window, cx)
+            super::plugin_requests::ask_pending(this, window, cx)
         });
         cx.notify();
     }
 
     /// A plugin's form or text question can be shown now: no overlay window is open, or Settings
     /// are and nothing is over them yet — the plugin's own page asked (Other Ways to sign in, an
-    /// organization's ID). Otherwise it waits ([`plugins::ask_pending`]).
+    /// organization's ID). Otherwise it waits ([`super::plugin_requests::ask_pending`]).
     pub(crate) fn can_ask_plugin_question(&self) -> bool {
         self.modal.is_none() || (crate::frame::settings_view::is_open(self) && self.over.is_none())
     }
@@ -266,7 +266,7 @@ impl Workspace {
         }
         self.leave_over(over, cx);
         cx.defer_in(window, |this, window, cx| {
-            plugins::ask_pending(this, window, cx)
+            super::plugin_requests::ask_pending(this, window, cx)
         });
         cx.notify();
     }

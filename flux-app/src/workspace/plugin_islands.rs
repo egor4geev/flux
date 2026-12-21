@@ -6,7 +6,7 @@ use gpui::{
 use super::{IslandLook, LeftTool, RightTool, TabItem, Workspace};
 use crate::base::notification_center::NotificationCenter;
 use crate::frame::notifications_panel::NotificationsPanel;
-use crate::plugins::{self, PluginStore, PluginStoreEvent, ToolKey};
+use crate::plugins::{PluginStore, PluginStoreEvent, ToolKey};
 use crate::{base::components as ui, frame::notifications_panel};
 
 impl Workspace {
@@ -211,10 +211,10 @@ impl Workspace {
                     self.hide_left_plugin(window, cx);
                 }
                 // And its dialog (API 0.5).
-                if let Some(key) = crate::plugins::dialog::shown(self, cx)
+                if let Some(key) = super::plugin_dialog::shown(self, cx)
                     && self.plugin_tool_view(key, cx).is_none()
                 {
-                    crate::plugins::dialog::hide(self, key, window, cx);
+                    super::plugin_dialog::hide(self, key, window, cx);
                 }
                 // The window the project's state had on the left, once the plugins are found.
                 if self.plugins.read(cx).scanned()
@@ -249,10 +249,10 @@ impl Workspace {
             }
             // A dialog (API 0.5): over everything, Settings too.
             PluginStoreEvent::ShowToolWindow(key) if self.plugin_tool_in_dialog(*key, cx) => {
-                crate::plugins::dialog::show(self, *key, window, cx)
+                super::plugin_dialog::show(self, *key, window, cx)
             }
             PluginStoreEvent::HideToolWindow(key) if self.plugin_tool_in_dialog(*key, cx) => {
-                crate::plugins::dialog::hide(self, *key, window, cx)
+                super::plugin_dialog::hide(self, *key, window, cx)
             }
             PluginStoreEvent::ShowToolWindow(key) if self.plugin_tool_on_left(*key, cx) => {
                 if self.left_tool() != Some(LeftTool::Plugin(*key)) {
@@ -282,12 +282,12 @@ impl Workspace {
                 }
             }
             PluginStoreEvent::Call { plugin, call } => {
-                plugins::handle_call(self, plugin, call, window, cx)
+                super::plugin_requests::handle_call(self, plugin, call, window, cx)
             }
             PluginStoreEvent::PluginStopped(plugin) => {
-                crate::plugins::picker::plugin_stopped(self, plugin, window, cx);
-                crate::plugins::terminals::plugin_stopped(self, plugin, cx);
-                crate::plugins::review::plugin_stopped(self, plugin, window, cx);
+                super::plugin_picker::plugin_stopped(self, plugin, window, cx);
+                super::plugin_terminals::plugin_stopped(self, plugin, cx);
+                super::plugin_review::plugin_stopped(self, plugin, window, cx);
                 crate::base::links::forget(self.plugins.entity_id(), plugin, cx);
             }
         }

@@ -106,10 +106,9 @@ impl Workspace {
         let content = Self::tab_content(&item, fade.is_some());
         // A file Flux has no language for, while the catalog has one: the banner of a
         // plugin to install, as JetBrains IDEs suggest one (stage 8.3).
-        let suggestion = item
-            .editor()
-            .cloned()
-            .and_then(|editor| crate::plugins::suggestions::banner(self, &editor, window, cx));
+        let suggestion = item.editor().cloned().and_then(|editor| {
+            crate::plugins::suggestions::banner(&self.plugins, &editor, window, cx)
+        });
         let svg_bar = item.editor().and_then(|editor| self.svg_bar(editor, cx));
         let area = div()
             .flex_1()

@@ -43,3 +43,13 @@ pub fn label_for(ask: Ask, agent_name: &str) -> String {
         Ask::Document => trf("Add Documentation with {0}", &[&agent_name]),
     }
 }
+
+actions!(
+    notifications_panel,
+    [
+        /// ⇧Esc: hides the window.
+        Hide,
+        /// Esc: focus goes back to the editor, the window stays.
+        FocusEditor,
+    ]
+);

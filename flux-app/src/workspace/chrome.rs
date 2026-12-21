@@ -529,7 +529,7 @@ impl Workspace {
             .child(div().flex_1().min_w_0().child(self.render_status_bar(cx)))
             // The plugins' items stay whatever the tab (part 10.3): the active task, the
             // next meeting.
-            .children(plugins::status_bar_items(self, cx))
+            .children(plugins::status_bar_items(self.plugins.read(cx), cx))
             // They fade in as they come (`crate::base::motion`).
             .children(self.render_claude_status(cx).map(|status| {
                 crate::base::motion::Appear::fade()

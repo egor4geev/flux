@@ -2025,7 +2025,7 @@ To publish a plugin for everyone, add it to the catalog — the Marketplace of S
 ## Bundled plugins
 
 The plugins shipped with Flux are folders of [`plugins/`](../plugins) in the repository —
-[`plugins/todo`](../plugins/todo), the TODO window, is one. `flux-app/build.rs` builds each of
+[`plugins/todo`](../plugins/todo), the TODO window, is one. `crates/flux-plugins/build.rs` builds each of
 them for `wasm32-wasip2` (into `target/plugins`) and embeds its files into the binary, under the same
 paths the folder has. Without the target installed, Flux is built without them, with a warning. A
 bundled plugin can be turned off in Settings → Plugins, not removed. Examples that aren't bundled —

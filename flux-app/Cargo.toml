@@ -11,7 +11,7 @@ path = "src/main.rs"
 [features]
 # UI check scenarios for agents: key presses and automatic dialog answers taken from environment
 # variables (`src/app/scenario.rs`; wrapper script: `scripts/ui-scenario.sh`).
-scenario = ["flux-base/scenario", "flux-media-ui/scenario", "flux-editor/scenario", "flux-agents/scenario"]
+scenario = ["flux-base/scenario", "flux-media-ui/scenario", "flux-editor/scenario", "flux-agents/scenario", "flux-plugins/scenario"]
 
 [dependencies]
 flux-base.workspace = true
@@ -33,6 +33,7 @@ flux-git-store.workspace = true
 flux-git-ui.workspace = true
 flux-lsp.workspace = true
 flux-plugin.workspace = true
+flux-plugins.workspace = true
 flux-search.workspace = true
 flux-syntax.workspace = true
 flux-term.workspace = true
@@ -65,9 +66,7 @@ tree-sitter-bash.workspace = true
 toml = "1"
 # Flux's log (`app/log.rs`, part 10.6): gpui's records and Flux's own; already in the tree through gpui.
 log = "0.4"
-# QR codes of plugins (`plugins/qr.rs`, API 0.5): a sign-in link for a phone's camera. MIT, no
-# dependencies.
-qrcodegen = "1.8"
+
 
 # The windows take the theme's appearance and read the system's (AppKit through `objc`, already in
 # the tree through gpui).

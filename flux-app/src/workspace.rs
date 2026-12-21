@@ -25,7 +25,20 @@ mod main_island;
 mod media;
 mod modals;
 mod open;
+mod plugin_agent_sessions;
+mod plugin_calls;
+mod plugin_dialog;
+mod plugin_editor;
+mod plugin_form;
+mod plugin_git;
+mod plugin_host;
 mod plugin_islands;
+mod plugin_picker;
+mod plugin_requests;
+mod plugin_review;
+mod plugin_tasks;
+mod plugin_terminals;
+mod plugin_updates;
 mod state;
 mod sync;
 mod tab_bar;
@@ -47,6 +60,7 @@ mod structs {
     pub(super) mod left_island;
     pub(super) mod modal;
     pub(super) mod open_error;
+    pub(super) mod open_reply;
     pub(super) mod quitting;
     pub(super) mod tree_panel;
     pub(super) mod workspace;
@@ -80,7 +94,7 @@ use crate::frame::launchpad;
 use crate::frame::notifications_panel::NotificationsPanel;
 use crate::git::{GitEvent, GitStore};
 use crate::i18n::{tr, trf};
-use crate::plugins::{PluginStore, tools, updates};
+use crate::plugins::{PluginStore, tools};
 use crate::project::recent;
 use crate::project::state as project_state;
 use crate::search::project_search::ProjectSearch;
@@ -94,12 +108,14 @@ use enums::processes::Processes;
 use enums::source::Source;
 use islands::{BottomTool, IslandGlide, IslandLook, LeftTool, RightTool};
 pub(crate) use lsp::init_lsp_settings;
+pub(crate) use plugin_host::init_plugin_host;
 use structs::commit_panel_handle::CommitPanelHandle;
 use structs::git_window_handle::GitWindowHandle;
 use structs::layout_key::LayoutKey;
 use structs::left_island::LeftIsland;
 use structs::modal::Modal;
 use structs::open_error::OpenError;
+use structs::open_reply::OpenReply;
 use structs::tree_panel::TreePanel;
 pub use structs::workspace::Workspace;
 use tab_face::{
@@ -257,7 +273,7 @@ impl Workspace {
         // Updates of the installed plugins, once the plugins are found (stage 8.3).
         let this = cx.weak_entity();
         cx.defer(move |cx| {
-            this.update(cx, updates::check_on_start).ok();
+            this.update(cx, plugin_updates::check_on_start).ok();
         });
         let mut subscriptions = Self::window_subscriptions(window, cx);
         subscriptions.extend(Self::search_subscriptions(

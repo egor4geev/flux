@@ -1,3 +1,4 @@
+pub use crate::base::scenario::background;
 use std::sync::Mutex;
 
 use gpui::{AnyWindowHandle, WindowKind, WindowOptions};
@@ -38,14 +39,6 @@ pub fn windows_title_bar() -> bool {
 
 /// With `FLUX_SCENARIO` the window is a pop-up panel above all other windows: the app the author is
 /// working in can't cover it, and frames get drawn.
-/// The scenario runs in the background (`FLUX_SCENARIO_BACKGROUND`): Flux doesn't make itself the
-/// active app, so the keys the user types keep going to the app they work in (the harness doesn't
-/// activate it either). The window still floats above the others and draws.
-pub fn background() -> bool {
-    std::env::var_os("FLUX_SCENARIO").is_some()
-        && std::env::var_os("FLUX_SCENARIO_BACKGROUND").is_some_and(|value| !value.is_empty())
-}
-
 pub fn window_options(options: WindowOptions) -> WindowOptions {
     if std::env::var_os("FLUX_SCENARIO").is_none() {
         return options;

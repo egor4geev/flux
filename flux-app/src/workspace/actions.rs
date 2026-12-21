@@ -79,7 +79,7 @@ impl Workspace {
             .map(|root| super::git_actions::conflict_actions(root, cx))
             .map(|root| super::git_dialogs::commit_and_rebase_actions(root, cx))
             .map(|root| super::editor_actions::blame_actions(root, cx))
-            .map(|root| crate::plugins::workspace_actions(root, cx))
+            .map(|root| super::plugin_requests::workspace_actions(root, cx))
             .map(|root| crate::search::quick_switch::workspace_actions(root, cx))
             .map(|root| crate::frame::editor_menu::workspace_actions(root, cx))
             .map(|root| crate::project::task_contexts::workspace_actions(root, cx))

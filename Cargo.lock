@@ -2165,6 +2165,7 @@ dependencies = [
  "flux-media-ui",
  "flux-platform",
  "flux-plugin",
+ "flux-plugins",
  "flux-search",
  "flux-syntax",
  "flux-term",
@@ -2176,7 +2177,6 @@ dependencies = [
  "libc",
  "log",
  "objc",
- "qrcodegen",
  "resvg",
  "serde",
  "serde_json",
@@ -2439,6 +2439,32 @@ dependencies = [
  "serde",
  "serde_json",
  "wit-bindgen 0.62.0",
+]
+
+[[package]]
+name = "flux-plugins"
+version = "0.9.0-beta.2"
+dependencies = [
+ "flux-agent",
+ "flux-agents",
+ "flux-base",
+ "flux-core",
+ "flux-editor",
+ "flux-git",
+ "flux-git-ui",
+ "flux-lsp",
+ "flux-media",
+ "flux-media-ui",
+ "flux-platform",
+ "flux-plugin",
+ "flux-search",
+ "flux-syntax",
+ "futures",
+ "gpui",
+ "image",
+ "log",
+ "qrcodegen",
+ "serde_json",
 ]
 
 [[package]]

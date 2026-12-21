@@ -1,3 +1,4 @@
+pub(crate) use crate::base::actions::{FocusEditor, Hide};
 use gpui::{App, KeyBinding, actions};
 
 use crate::frame::ui::notifications_panel::CONTEXT;
@@ -7,10 +8,6 @@ actions!(
     [
         /// Shows or hides the Notifications window (the launchpad, the bell, the palette).
         Toggle,
-        /// ⇧Esc: hides the window.
-        Hide,
-        /// Esc: focus goes back to the editor, the window stays.
-        FocusEditor,
         SelectNext,
         SelectPrevious,
         /// ↵: the first action of the selected notification.

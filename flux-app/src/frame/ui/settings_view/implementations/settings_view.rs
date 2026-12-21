@@ -649,8 +649,7 @@ impl SettingsView {
             return manager.clone();
         }
         let plugins = self.plugins.clone();
-        let workspace = self.workspace.clone();
-        let manager = cx.new(|cx| PluginManager::new(plugins, workspace, window, cx));
+        let manager = cx.new(|cx| PluginManager::new(plugins, window, cx));
         cx.subscribe_in(&manager, window, |this, _, event, window, cx| match event {
             PluginManagerEvent::OpenSettings(id) => {
                 this.select(Section::Plugin(id.clone()), window, cx)
