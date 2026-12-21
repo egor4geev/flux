@@ -13,8 +13,8 @@ use gpui::{
 use crate::api::{AgentConsoleEvent, SessionRef};
 use crate::model::console::{
     Picks, QuickQuestion, Row, RowId, RowKey, Section, agent_counts, group_counts,
-    next_selected_for_live_session, quick_question, resets_at, row_names, rows, seconds,
-    session_id, short_when, worked_ago,
+    next_selected_for_live_session, quick_question, row_names, rows, session_id, short_when,
+    worked_ago,
 };
 use crate::session::AgentSession;
 use crate::status::{self, GlanceState, Tone};
@@ -39,9 +39,9 @@ use flux_base::theme::{self, Theme, UiColors};
 const HEADER_HEIGHT: f32 = 46.;
 
 /// Rows are inset from the island's edges; the highlight is a rounded box inside.
-const ROW_INSET: f32 = 8.;
+pub(in crate::ui::console) const ROW_INSET: f32 = 8.;
 
-const ROW_PADDING: f32 = 12.;
+pub(in crate::ui::console) const ROW_PADDING: f32 = 12.;
 
 /// The gap between the sessions of "Now" (the author asked for air between them).
 const SESSION_GAP: f32 = 6.;
@@ -1760,137 +1760,6 @@ impl AgentConsole {
                 this.show_archived = !this.show_archived;
                 cx.notify();
             }))
-    }
-
-    fn render_limits(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let ui = Theme::ui(cx);
-        let now = SystemTime::now();
-        let mut rows: Vec<AnyElement> = Vec::new();
-        for factory in flux_base::agent_registry::enabled_factories(cx) {
-            let desc = factory.descriptor();
-            let id = desc.id.as_str();
-            if id == "claude" && !flux_base::settings::claude(cx).show_limits {
-                continue;
-            }
-            if !factory.capabilities().rate_limits {
-                continue;
-            }
-            let Some(limits) = agents::limits_for(id, cx).cloned() else {
-                continue;
-            };
-            let brand = flux_base::icons::agent_brand_color(desc, ui);
-            let bar_cell = |key: String, label: &'static str, window: flux_agent::LimitWindow| {
-                let color = match agents::limit_level(window.utilization) {
-                    agents::LimitLevel::Normal => brand,
-                    agents::LimitLevel::Warning => ui.warning,
-                    agents::LimitLevel::Critical => ui.error,
-                };
-                let share = window.utilization.clamp(0., 1.);
-                let pct = format!("{}%", agents::percent(window.utilization));
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(px(theme::TEXT_XS))
-                            .text_color(ui.dim)
-                            .child(label),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .h(px(3.))
-                            .rounded(px(2.))
-                            .bg(UiColors::tint(ui.foreground, 0.08))
-                            .child(div().h_full().rounded(px(2.)).bg(color).with_transition(
-                                SharedString::from(key),
-                                share,
-                                motion::SMOOTH,
-                                |fill, share| fill.w(gpui::relative(share)),
-                            )),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(px(theme::TEXT_XS))
-                            .text_color(ui.text_muted)
-                            .child(pct),
-                    )
-            };
-            let mut tip_parts: Vec<String> = Vec::new();
-            if let Some(w) = limits.five_hour {
-                tip_parts.push(trf(
-                    "5 h: {0}% ({1})",
-                    &[
-                        &agents::percent(w.utilization),
-                        &resets_at(seconds(now), seconds(w.resets_at)),
-                    ],
-                ));
-            }
-            if let Some(w) = limits.seven_day {
-                tip_parts.push(trf(
-                    "7 days: {0}% ({1})",
-                    &[
-                        &agents::percent(w.utilization),
-                        &resets_at(seconds(now), seconds(w.resets_at)),
-                    ],
-                ));
-            }
-            let tip = format!("{} — {}", desc.name, tip_parts.join(" · "));
-            let row = div()
-                .id(SharedString::from(format!("agents-limits-{id}")))
-                .flex()
-                .items_center()
-                .gap_2()
-                .tooltip(ui::tooltip(tip, None))
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(74.))
-                        .flex()
-                        .items_center()
-                        .gap_1p5()
-                        .child(flux_base::icons::agent_brand_icon(desc, 12., ui))
-                        .child(
-                            div()
-                                .truncate()
-                                .text_size(px(theme::TEXT_XS + 0.5))
-                                .text_color(ui.foreground)
-                                .child(desc.name.clone()),
-                        ),
-                )
-                .children(
-                    limits
-                        .five_hour
-                        .map(|w| bar_cell(format!("limit-{id}-5h"), tr("5h"), w)),
-                )
-                .children(
-                    limits
-                        .seven_day
-                        .map(|w| bar_cell(format!("limit-{id}-7d"), tr("7d"), w)),
-                );
-            rows.push(row.into_any_element());
-        }
-        if rows.is_empty() {
-            return None;
-        }
-        Some(
-            div()
-                .flex_none()
-                .border_t_1()
-                .border_color(ui.island_border)
-                .px(px(ROW_INSET + ROW_PADDING - 2.))
-                .py(px(10.))
-                .flex()
-                .flex_col()
-                .gap(px(7.))
-                .children(rows)
-                .into_any_element(),
-        )
     }
 
     /// Before a frame: the rows that have come since the last one start dropping into place (not

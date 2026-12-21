@@ -15,8 +15,8 @@ use crate::console::SessionRef;
 use crate::history::{self, ConsoleState, OpenSessions, SessionPlace};
 use crate::model::store::{
     Activity, AgentRuntimeState, AgentStore, CliState, ConsoleItem, LatestLimits, last_turn_failed,
-    latest_limits_for, note_ready, open_agent, report_limits_for, seed_cached_limits,
-    session_effort, take_agent_sessions, with_pending,
+    latest_limits_for, note_ready, open_agent, seed_cached_limits, session_effort,
+    take_agent_sessions, with_pending,
 };
 use crate::services::store::{
     list_for_restore, list_history, load_probe_cache, probe_agent, save_probe_state, session_cwd,
@@ -56,6 +56,7 @@ impl AgentStore {
                 cx.notify();
             }),
             _region: region,
+            _limits_timer: None,
             limits_in_flight: HashSet::new(),
             busy: HashSet::new(),
             _agent_checks: HashMap::new(),
@@ -83,6 +84,7 @@ impl AgentStore {
         store.refresh_saved(cx);
         store.check_quiet(cx);
         store.fetch_limits_for_ready_agents(cx);
+        store.start_limits_timer(cx);
         store
     }
 
@@ -719,64 +721,6 @@ impl AgentStore {
         self.restore(cx);
     }
 
-    /// Triggers standalone limit fetches for every enabled ready agent that is allowed by the
-    /// country check and doesn't have fresh limits yet.
-    fn fetch_limits_for_ready_agents(&mut self, cx: &mut Context<Self>) {
-        let ready_ids: Vec<String> = self
-            .agent_states
-            .iter()
-            .filter(|(_, state)| matches!(state.cli, CliState::Ready { .. }))
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in ready_ids {
-            self.maybe_fetch_limits_for(&id, cx);
-        }
-    }
-
-    /// Refreshes subscription limits in the background when `agent_id` supports standalone
-    /// quota queries (e.g. Claude `get_usage`, Gemini `agy -p /usage`) and no fresh limits are
-    /// cached yet.
-    fn maybe_fetch_limits_for(&mut self, agent_id: &str, cx: &mut Context<Self>) {
-        if self.limits_in_flight.contains(agent_id) {
-            return;
-        }
-        if !settings::agent_config(agent_id, cx).enabled {
-            return;
-        }
-        let Some(factory) = flux_base::agent_registry::factory(agent_id, cx) else {
-            return;
-        };
-        if !factory.capabilities().rate_limits {
-            return;
-        }
-        if !flux_base::region_guard::verdict_for(agent_id, cx).allows() {
-            return;
-        }
-        let fresh = latest_limits_for(agent_id, cx)
-            .is_some_and(|(at, _)| at.elapsed() < Duration::from_secs(60));
-        if fresh {
-            return;
-        }
-        self.limits_in_flight.insert(agent_id.to_string());
-        let id = AgentId::from(agent_id);
-        let id_done = agent_id.to_string();
-        let agent_settings = flux_base::agent_registry::agent_settings(agent_id, cx);
-        let task = cx.spawn(async move |this, cx| {
-            let fetched = cx
-                .background_spawn(async move { factory.fetch_limits(&agent_settings) })
-                .await;
-            let _ = cx.update(|cx| {
-                if let Ok(Some(limits)) = fetched {
-                    report_limits_for(id, limits, cx);
-                }
-            });
-            let _ = this.update(cx, |this, _| {
-                this.limits_in_flight.remove(&id_done);
-            });
-        });
-        self._limits_fetches.insert(agent_id.to_string(), task);
-    }
-
     /// Starts a session in the project root (the home folder without a project) with the defaults
     /// of the settings; `None` while no agent is ready.
     pub fn new_session(&mut self, cx: &mut Context<Self>) -> Option<Entity<AgentSession>> {
@@ -1370,15 +1314,7 @@ impl AgentStore {
                 cx.emit(AgentStoreEvent::FilesChanged(paths.clone()))
             }
             // Every window shows them: each store follows `LatestLimits`.
-            SessionEvent::Limits => {
-                let (agent_id, limits) = {
-                    let s = session.read(cx);
-                    (s.agent_id().clone(), s.model().limits.clone())
-                };
-                if let Some(limits) = limits {
-                    report_limits_for(agent_id, limits, cx);
-                }
-            }
+            SessionEvent::Limits => self.on_session_limits(&session, cx),
             SessionEvent::Exited => {
                 self.busy.remove(&id);
                 let model = session.read(cx).model();

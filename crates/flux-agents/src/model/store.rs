@@ -16,12 +16,14 @@ mod enums {
     pub(super) mod activity;
     pub(super) mod cli_state;
     pub(super) mod console_item;
+    pub(super) mod refresh_decision;
 }
 /// Structs, one per file.
 mod structs {
     pub(super) mod agent_runtime_state;
     pub(super) mod agent_store;
     pub(super) mod cached_agent;
+    pub(super) mod cached_limits;
     pub(super) mod commit_agents;
     pub(super) mod latest_limits;
     pub(super) mod probe_cache;
@@ -41,6 +43,7 @@ mod implementations {
     pub(super) mod effort;
     mod latest_limits;
     pub(super) mod limit_labels;
+    mod limits_refresh;
     mod ready_agents;
     pub(super) mod registration;
     pub(super) mod usage_limits;
@@ -51,6 +54,7 @@ pub use crate::api::{AgentStoreEvent, LimitLevel};
 pub use enums::activity::Activity;
 pub use enums::cli_state::CliState;
 pub use enums::console_item::ConsoleItem;
+use enums::refresh_decision::RefreshDecision;
 pub use flux_base::actions::OpenSettings;
 pub use implementations::agent_status::attention_title_for;
 pub use implementations::agent_status::git_bash_note;
@@ -82,6 +86,7 @@ pub use implementations::registration::SignIn;
 pub use implementations::registration::ToggleClaude;
 pub use implementations::registration::enabled;
 pub use implementations::registration::init;
+use implementations::usage_limits::latest_limits_entry_for;
 pub use implementations::usage_limits::latest_limits_for;
 pub use implementations::usage_limits::limits_for;
 pub(crate) use implementations::usage_limits::report_limits_for;
@@ -89,6 +94,7 @@ use implementations::usage_limits::seed_cached_limits;
 pub use structs::agent_runtime_state::AgentRuntimeState;
 pub use structs::agent_store::AgentStore;
 pub(crate) use structs::cached_agent::CachedAgent;
+use structs::cached_limits::CachedLimits;
 pub use structs::commit_agents::CommitAgents;
 pub use structs::latest_limits::LatestLimits;
 pub(crate) use structs::probe_cache::ProbeCache;

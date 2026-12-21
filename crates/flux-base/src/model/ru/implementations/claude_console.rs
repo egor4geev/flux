@@ -42,6 +42,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("5 h", "5 ч"),
     ("7 days", "7 дней"),
     ("{0}% · {1}", "{0}% · {1}"),
+    ("Click to refresh", "Нажмите, чтобы обновить"),
+    ("Refreshing…", "Обновляется…"),
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[];

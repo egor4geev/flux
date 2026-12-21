@@ -24,8 +24,8 @@ file	1937	crates/flux-agents/src/model/session/implementations/agent_session.rs
 fn	191	crates/flux-agents/src/model/session/implementations/agent_session.rs	AgentSession::handle
 fn	102	crates/flux-agents/src/model/session/implementations/permissions.rs	check_worktree_shell_command
 fn	277	crates/flux-agents/src/model/session/implementations/permissions.rs	tests::flow_permission_decision_enforces_read_only_and_taint_isolation
-file	1486	crates/flux-agents/src/model/store/implementations/agent_store.rs
-fn	130	crates/flux-agents/src/model/store/implementations/agent_store.rs	AgentStore::on_session_event
+file	1422	crates/flux-agents/src/model/store/implementations/agent_store.rs
+fn	122	crates/flux-agents/src/model/store/implementations/agent_store.rs	AgentStore::on_session_event
 fn	200	crates/flux-agents/src/model/transcript/implementations/tool_labels.rs	tool_summary
 fn	238	crates/flux-agents/src/services/hub_fake/implementations/simulation.rs	handle
 fn	111	crates/flux-agents/src/ui/agent_view/implementations/header.rs	render_header
@@ -46,8 +46,7 @@ fn	209	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Co
 fn	106	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_list
 fn	135	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_send
 fn	156	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::send
-file	2375	crates/flux-agents/src/ui/console/implementations/agent_console.rs
-fn	130	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_limits
+file	2244	crates/flux-agents/src/ui/console/implementations/agent_console.rs
 fn	150	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_list
 fn	183	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_onboarding
 fn	317	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_session
@@ -79,7 +78,7 @@ fn	136	crates/flux-base/src/ui/notifications/implementations/notifications.rs	No
 fn	114	crates/flux-base/src/ui/picker/implementations/picker.rs	<Picker<D> as Render>::render
 fn	108	crates/flux-base/src/ui/prompt_input/field/implementations/prompt_element.rs	<PromptElement as Element>::prepaint
 fn	117	crates/flux-base/src/ui/prompt_input/field/implementations/prompt_input.rs	<PromptInput as Render>::render
-fn	164	crates/flux-claude/src/model/factory/implementations/claude_factory.rs	<ClaudeFactory as AgentFactory>::start_session
+fn	149	crates/flux-claude/src/model/factory/implementations/claude_factory.rs	<ClaudeFactory as AgentFactory>::start_session
 fn	103	crates/flux-claude/src/model/protocol/implementations/frame_parsing.rs	parse_system
 fn	144	crates/flux-claude/src/model/translate/implementations/claude_translator.rs	ClaudeTranslator::translate_system
 fn	102	crates/flux-claude/src/services/transcript/implementations/transcript_reader.rs	Reader::read
