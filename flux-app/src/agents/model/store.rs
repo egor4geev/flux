@@ -35,6 +35,7 @@ mod implementations {
     mod claude_store;
     mod cli_state;
     pub(super) mod commands;
+    mod commit_agent_source;
     pub(super) mod connections;
     pub(super) mod effort;
     mod latest_limits;

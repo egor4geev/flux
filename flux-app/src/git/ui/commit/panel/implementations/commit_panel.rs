@@ -16,7 +16,8 @@ use gpui::{
     Task, UniformListScrollHandle, Window, div, px, uniform_list,
 };
 
-use crate::agents::{self, ClaudeStore, ClaudeStoreEvent};
+use crate::base::actions::{OpenSettings, ShowSession};
+use crate::base::agent_registry;
 use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM};
 use crate::base::context_menu::ContextMenu;
 use crate::base::dialog::Dialog;
@@ -29,12 +30,12 @@ use crate::base::theme::{self, Theme, UiColors};
 use crate::editor::rename::difference;
 use crate::editor::{self, Editor};
 use crate::git::actions::UseMessage;
-use crate::git::api::CommitPanelEvent;
+use crate::git::api::{CommitAgentSource, CommitPanelEvent};
 use crate::git::model::commit::panel::{
-    BannerAction, ClaudeFile, ClaudeGroups, ClaudeList, ClaudeTarget, GroupKind, Included,
-    MessageFile, RepoLabel, Row, RowKey, RowKind, aggregate, banner_text, build_rows, checkable,
-    clean_message, file_name, history_label, merge_commit_problem, partial_content, places, row_id,
-    rows_under,
+    BannerAction, ClaudeGroups, ClaudeList, ClaudeTarget, GroupKind, Included, MessageFile,
+    RepoLabel, Row, RowKey, RowKind, aggregate, banner_text, build_rows, checkable,
+    claude_lists_from, clean_message, committed_files_for_stopped, file_name, history_label,
+    merge_commit_problem, partial_content, places, row_id, rows_under,
 };
 use crate::git::services::commit::panel::{ask_commit_message, restore_originals};
 use crate::git::stash_panel::{StashPanel, StashPanelEvent, StashSelected};
@@ -91,25 +92,22 @@ impl EventEmitter<CommitPanelEvent> for CommitPanel {}
 impl CommitPanel {
     pub fn new(
         git: Entity<GitStore>,
-        claude: Entity<ClaudeStore>,
+        claude: Box<dyn CommitAgentSource>,
         width: ui::LeftIslandWidth,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let message = cx.new(|cx| Editor::message(tr("Commit Message"), window, cx));
         let stash = cx.new(|cx| StashPanel::new(git.clone(), window, cx));
+        let this = cx.weak_entity();
         let subscriptions = vec![
             cx.observe(&git, |this, _, cx| this.changes_changed(cx)),
             // Not every event: a streaming answer notifies the store with each token.
-            cx.subscribe(
-                &claude,
-                |this, _, event: &ClaudeStoreEvent, cx| match event {
-                    ClaudeStoreEvent::SessionAdded(_)
-                    | ClaudeStoreEvent::SessionRemoved(_)
-                    | ClaudeStoreEvent::FilesChanged(_)
-                    | ClaudeStoreEvent::Changed => this.claude_changed(cx),
-                    _ => {}
-                },
+            claude.subscribe(
+                Box::new(move |cx| {
+                    this.update(cx, |this, cx| this.claude_changed(cx)).ok();
+                }),
+                cx,
             ),
             // The stash tab's toolbar follows its selection.
             cx.observe(&stash, |_, _, cx| cx.notify()),
@@ -308,54 +306,25 @@ impl CommitPanel {
 
     /// The files each session of the window changed (none while Claude Code is off).
     fn read_claude_lists(&self, cx: &App) -> Vec<ClaudeList> {
-        if !agents::enabled(cx) {
+        if !agent_registry::has_enabled_agent(cx) {
             return Vec::new();
         }
-        self.claude
-            .read(cx)
-            .sessions()
-            .iter()
-            .filter_map(|session| {
-                let model = session.read(cx);
-                let files: Vec<ClaudeFile> = model
-                    .model()
-                    .changed_files
-                    .iter()
-                    .map(|file| ClaudeFile {
-                        path: file.path.clone(),
-                        key: crate::editor::navigation::canonical(&file.path),
-                        changed_at: file.changed_at,
-                    })
-                    .collect();
-                (!files.is_empty()).then(|| ClaudeList {
-                    session: session.entity_id(),
-                    agent_id: model.descriptor().id.to_string(),
-                    agent_name: model.descriptor().name.clone(),
-                    title: model.title().to_string(),
-                    files,
-                })
-            })
-            .collect()
+        claude_lists_from(
+            self.claude.changelists(cx),
+            crate::editor::navigation::canonical,
+        )
     }
 
     /// Chats restored but not read yet (lazy chats, release 0.9.0) don't know their changed files:
     /// while the panel is on screen they are read one at a time, and each goes from memory again
     /// unless a chat shows it.
     fn read_unread_chats(&mut self, cx: &mut Context<Self>) {
-        if self.chat_read.is_some() || !agents::enabled(cx) {
+        if self.chat_read.is_some() || !agent_registry::has_enabled_agent(cx) {
             return;
         }
-        let next = self
-            .claude
-            .read(cx)
-            .sessions()
-            .iter()
-            .find(|session| session.read(cx).never_read())
-            .cloned();
-        let Some(session) = next else {
+        let Some(read) = self.claude.read_next_unread_chat(cx) else {
             return;
         };
-        let read = session.update(cx, |session, cx| session.read_for_lists(cx));
         self.chat_read = Some(cx.spawn(async move |this, cx| {
             read.await;
             this.update(cx, |this, cx| {
@@ -371,13 +340,7 @@ impl CommitPanel {
     /// differ.
     fn claude_changed(&mut self, cx: &mut Context<Self>) {
         let lists = self.read_claude_lists(cx);
-        let alive: HashSet<EntityId> = self
-            .claude
-            .read(cx)
-            .sessions()
-            .iter()
-            .map(|session| session.entity_id())
-            .collect();
+        let alive = self.claude.alive_sessions(cx);
         self.claude_checked
             .retain(|session| alive.contains(session));
         if lists != self.claude_lists {
@@ -402,34 +365,12 @@ impl CommitPanel {
             .iter()
             .map(|change| change.path.as_path())
             .collect();
-        let mut forget: Vec<(EntityId, Vec<PathBuf>)> = Vec::new();
-        for list in &self.claude_lists {
-            if self.claude_checked.contains(&list.session) {
-                continue;
-            }
-            let Some(session) = self.claude.read(cx).session(list.session).cloned() else {
-                continue;
-            };
-            let session = session.read(cx);
-            if session.is_loading() {
-                continue;
-            }
-            self.claude_checked.insert(list.session);
-            if session.is_started() {
-                continue;
-            }
-            let committed: Vec<PathBuf> = list
-                .files
-                .iter()
-                .filter(|file| {
-                    !changed.contains(file.key.as_path()) && !changed.contains(file.path.as_path())
-                })
-                .map(|file| file.path.clone())
-                .collect();
-            if !committed.is_empty() {
-                forget.push((list.session, committed));
-            }
-        }
+        let forget = committed_files_for_stopped(
+            &self.claude_lists,
+            &changed,
+            &mut self.claude_checked,
+            |session| self.claude.session_state(session, cx),
+        );
         for (session, paths) in forget {
             self.forget_claude_files(session, &paths, cx);
         }
@@ -442,9 +383,7 @@ impl CommitPanel {
         paths: &[PathBuf],
         cx: &mut Context<Self>,
     ) {
-        if let Some(session) = self.claude.read(cx).session(session).cloned() {
-            session.update(cx, |session, cx| session.forget_changed_files(paths, cx));
-        }
+        self.claude.forget_changed_files(session, paths, cx);
     }
 
     /// The changelist file behind a change: its session and the path as Claude wrote it.
@@ -465,9 +404,7 @@ impl CommitPanel {
     /// of a changelist.
     fn claude_original(&self, change: &Change, cx: &App) -> Option<Option<Arc<str>>> {
         let (session, path) = self.claude_file(change)?;
-        let session = self.claude.read(cx).session(session)?.read(cx);
-        let file = session.model().changed_file(&path)?;
-        Some(file.original.as_deref().map(Arc::from))
+        self.claude.original_text(session, &path, cx)
     }
 
     /// Whether the selected row is in a Claude changelist (the session).
@@ -1322,7 +1259,7 @@ impl CommitPanel {
                 )
                 .entry(tr("Move to Changes"), MoveToChanges)
                 .separator()
-                .entry(tr("Show Session"), agents::ShowSession(session))
+                .entry(tr("Show Session"), ShowSession(session))
                 .separator()
                 .entry(tr("Stash Selected Files…"), StashSelectedFiles)
                 .entry(tr("Copy Path"), CopyPath)
@@ -1571,8 +1508,9 @@ impl CommitPanel {
 
     /// Whether the default enabled agent can write a commit message.
     fn can_generate(&self, cx: &App) -> bool {
-        let store = self.claude.read(cx);
-        agents::enabled(cx) && store.is_ready(cx) && store.factory().capabilities().one_shot_ask
+        agent_registry::has_enabled_agent(cx)
+            && self.claude.is_ready(cx)
+            && self.claude.factory(cx).capabilities().one_shot_ask
     }
 
     /// "Write with <Agent>": the checked changes as they would be committed (partly checked files
@@ -1586,7 +1524,7 @@ impl CommitPanel {
             }
             return cx.notify();
         }
-        let factory = self.claude.read(cx).factory().clone();
+        let factory = self.claude.factory(cx);
         let agent_id = factory.descriptor().id.to_string();
         let agent_name = factory.descriptor().name.clone();
         // Country check: only where the policy allows this agent.
@@ -2403,7 +2341,7 @@ impl CommitPanel {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(|_, window, cx| {
                         cx.stop_propagation();
-                        window.dispatch_action(Box::new(agents::OpenSettings), cx);
+                        window.dispatch_action(Box::new(OpenSettings), cx);
                     })
                     .into_any_element(),
             )
@@ -2466,7 +2404,7 @@ impl CommitPanel {
     fn render_generate_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let ui = Theme::ui(cx);
         let generating = self.generating.is_some();
-        let desc = self.claude.read(cx).factory().descriptor().clone();
+        let desc = self.claude.factory(cx).descriptor().clone();
         let brand = crate::base::icons::agent_brand_color(&desc, ui);
         let label = if generating {
             tr("Stop Generating").to_string()

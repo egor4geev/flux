@@ -450,7 +450,7 @@ impl Workspace {
         let git = self.git.clone();
         let width = self.left_width.clone();
         let claude = self.claude.clone();
-        let panel = cx.new(|cx| CommitPanel::new(git, claude, width, window, cx));
+        let panel = cx.new(|cx| CommitPanel::new(git, Box::new(claude), width, window, cx));
         let subscription =
             cx.subscribe_in(&panel, window, |this, _, event, window, cx| match event {
                 CommitPanelEvent::OpenDiff(path) => this.open_diff(path.clone(), window, cx),

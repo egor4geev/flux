@@ -6,10 +6,10 @@ use std::time::Instant;
 
 use gpui::{Entity, EntityId, FocusHandle, Subscription, Task, UniformListScrollHandle};
 
-use crate::agents::ClaudeStore;
 use crate::base::components as ui;
 use crate::base::motion::Disclosure;
 use crate::editor::Editor;
+use crate::git::api::CommitAgentSource;
 use crate::git::model::commit::panel::{ClaudeGroups, ClaudeList, Row, RowKey};
 use crate::git::stash_panel::StashPanel;
 use crate::git::ui::commit::panel::{CommitTab, Menu, TabPlaces};
@@ -61,8 +61,8 @@ pub struct CommitPanel {
     ///
     /// [`UseMessage`]: crate::git::actions::UseMessage
     pub(in crate::git::ui::commit::panel) history: Vec<String>,
-    /// Claude Code of the window: its sessions' changelists, the commit message it writes.
-    pub(in crate::git::ui::commit::panel) claude: Entity<ClaudeStore>,
+    /// Coding agents of the window: their sessions' changelists, the commit message they write.
+    pub(in crate::git::ui::commit::panel) claude: Box<dyn CommitAgentSource>,
     pub(in crate::git::ui::commit::panel) claude_lists: Vec<ClaudeList>,
     /// A restored chat being read for its changed files ([`Self::read_unread_chats`]).
     pub(in crate::git::ui::commit::panel) chat_read: Option<Task<()>>,

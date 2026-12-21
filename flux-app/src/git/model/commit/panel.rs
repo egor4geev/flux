@@ -46,6 +46,8 @@ pub(crate) use implementations::change_rows::partial_content;
 pub(in crate::git) use implementations::change_rows::places;
 pub(crate) use implementations::change_rows::row_id;
 pub(in crate::git) use implementations::change_rows::rows_under;
+pub(in crate::git) use implementations::claude_groups::claude_lists_from;
+pub(in crate::git) use implementations::claude_groups::committed_files_for_stopped;
 pub(in crate::git) use implementations::committing::commit_requests;
 pub(crate) use implementations::merge_commits::banner_text;
 pub(crate) use implementations::merge_commits::merge_commit_problem;

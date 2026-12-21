@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 
 use flux_agent::UserInput;
-use gpui::{Action, App, Context, Div, Entity, EntityId, InteractiveElement, SharedString, Window};
+use gpui::{Action, App, Context, Div, Entity, InteractiveElement, SharedString, Window};
 
 use crate::agents;
 use crate::editor::Editor;
@@ -23,7 +23,7 @@ use crate::workspace::Workspace;
 pub(crate) use crate::agents::model::fix_request::{Ask, Code, Problem, Request, request};
 
 pub(crate) use crate::base::actions::{
-    DocumentWithClaude, ExplainWithClaude, FindProblemsWithClaude, FixWithClaude,
+    DocumentWithClaude, ExplainWithClaude, FindProblemsWithClaude, FixWithClaude, ShowSession,
     WriteTestsWithClaude, label_for,
 };
 pub(crate) use crate::editor::actions::FixProblemsWithClaude;
@@ -39,11 +39,6 @@ pub struct SendPathsToClaude(pub Vec<PathBuf>);
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = claude, no_json)]
 pub struct SendSelectionToAgent(pub String);
-
-/// Shows a session's chat: the "Show" of its notification.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = claude, no_json)]
-pub struct ShowSession(pub EntityId);
 
 /// Types a command into a new terminal without running it (installing Claude Code).
 #[derive(Clone, PartialEq, Debug, Action)]
