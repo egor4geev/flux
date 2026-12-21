@@ -13,7 +13,7 @@ pub(in crate::model::session) fn is_web_tool(name: &str) -> bool {
     )
 }
 
-fn is_pure_read_builtin_tool(name: &str) -> bool {
+pub(super) fn is_pure_read_builtin_tool(name: &str) -> bool {
     matches!(
         name,
         "Read"
@@ -333,6 +333,27 @@ pub(in crate::model::session) fn flow_permission_decision(
         return allow(false);
     }
     deny("Read-only automation policy denied this tool.")
+}
+
+impl crate::model::session::AgentSession {
+    pub(in crate::model::session) fn answer_restricted_request(
+        &mut self,
+        pending: &Pending,
+    ) -> bool {
+        use crate::model::session::SessionOrigin;
+        if let SessionOrigin::Flow(policy) = &self.origin {
+            let (answer, foreign_text) =
+                flow_permission_decision(pending, policy, self.plugin_tools.as_ref());
+            if foreign_text {
+                self.turn_read_foreign_text = true;
+            }
+            if let Some(conn) = &self.connection {
+                let _ = conn.answer(&pending.id, answer);
+            }
+            return true;
+        }
+        self.deny_child_write(pending)
+    }
 }
 
 #[cfg(test)]
@@ -787,21 +808,5 @@ mod tests {
             Answer::Deny { .. }
         ));
         let _ = std::fs::remove_dir_all(&wt_path);
-    }
-}
-
-impl crate::model::session::AgentSession {
-    pub(in crate::model::session) fn answer_flow_permission(&mut self, pending: &Pending) {
-        use crate::model::session::SessionOrigin;
-        if let SessionOrigin::Flow(policy) = &self.origin {
-            let (answer, foreign_text) =
-                flow_permission_decision(pending, policy, self.plugin_tools.as_ref());
-            if foreign_text {
-                self.turn_read_foreign_text = true;
-            }
-            if let Some(conn) = &self.connection {
-                let _ = conn.answer(&pending.id, answer);
-            }
-        }
     }
 }

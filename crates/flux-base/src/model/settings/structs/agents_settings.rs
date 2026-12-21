@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::model::settings::AgentConfig;
+use crate::model::settings::{AgentConfig, SubagentWorktree};
 
 /// Multi-agent configuration (`agents` in `settings.json`).
 #[derive(Debug, Clone, PartialEq)]
@@ -11,6 +11,8 @@ pub struct AgentsSettings {
     pub diff_tabs: bool,
     /// Expose Flux LSP/navigation tools and plugin tools to agents over MCP.
     pub flux_tools: bool,
+    /// How to handle worktrees created for writing subagents once they finish.
+    pub subagent_worktree: SubagentWorktree,
     /// Attach the active editor selection as a chip above the message field.
     pub share_selection: bool,
     /// Restore open project chat tabs on reopen (without starting agent processes until send).

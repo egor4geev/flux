@@ -2,6 +2,38 @@
 //! Welcome slide, region popover, dynamic `{agent}` labels, and agent schema fields).
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
+    (
+        "Allow {0} to edit files?",
+        "Разрешить агенту {0} изменять файлы?",
+    ),
+    (
+        "Start the subagent in a separate Git worktree.",
+        "Запустить субагента в отдельном рабочем дереве Git.",
+    ),
+    (
+        "Start the subagent in the current project.",
+        "Запустить субагента в текущем проекте.",
+    ),
+    ("Subagent launch cancelled", "Запуск субагента отменён"),
+    (
+        "Could not create worktree. {0}",
+        "Не удалось создать worktree. {0}",
+    ),
+    (
+        "Keep the worktree for “{0}”?",
+        "Оставить worktree для «{0}»?",
+    ),
+    (
+        "Deleting the worktree also deletes its branch and uncommitted changes.",
+        "Вместе с worktree удалятся его ветка и незакоммиченные изменения.",
+    ),
+    ("Delete worktree", "Удалить worktree"),
+    ("Keep worktree", "Оставить worktree"),
+    (
+        "Subagent worktree closed",
+        "Рабочее дерево субагента закрыто",
+    ),
+    ("Could not delete worktree", "Не удалось удалить worktree"),
     // --- General & Launchpad ---
     ("Agents", "Агенты"),
     ("All agents", "Все агенты"),
@@ -259,6 +291,12 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Doesn't respond", "Не отвечает"),
     ("Needs Git for Windows", "Нужен Git for Windows"),
     ("Shared for All Agents", "Общее для всех агентов"),
+    (
+        "Worktree after a subagent finishes",
+        "Worktree после завершения работы субагента",
+    ),
+    ("Always keep", "Оставлять"),
+    ("Always delete", "Удалять"),
     (
         "Open edits in a diff tab",
         "Открывать правки во вкладке диффа",

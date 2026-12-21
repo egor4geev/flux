@@ -29,6 +29,10 @@ fn agents_json(agents: &AgentsSettings) -> Value {
     map.insert("diff_tabs".into(), Value::from(agents.diff_tabs));
     map.insert("flux_tools".into(), Value::from(agents.flux_tools));
     map.insert(
+        "subagent_worktree".into(),
+        Value::from(agents.subagent_worktree.key()),
+    );
+    map.insert(
         "share_selection".into(),
         Value::from(agents.share_selection),
     );

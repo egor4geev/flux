@@ -11,6 +11,7 @@ mod enums {
     pub(super) mod markdown_layout;
     pub(super) mod open_project_in;
     pub(super) mod reload;
+    pub(super) mod subagent_worktree;
     pub(super) mod ui_style;
     pub(super) mod update_preference;
 }
@@ -46,6 +47,7 @@ mod implementations {
     pub(super) mod settings_file_io;
     pub(super) mod settings_json;
     pub(super) mod settings_parsing;
+    pub(super) mod subagent_worktree;
     pub(super) mod ui_style;
     pub(super) mod update_preference;
     pub(super) mod update_settings;
@@ -56,6 +58,7 @@ pub use enums::language_choice::LanguageChoice;
 pub use enums::markdown_layout::MarkdownLayout;
 pub use enums::open_project_in::OpenProjectIn;
 pub use enums::reload::Reload;
+pub use enums::subagent_worktree::SubagentWorktree;
 pub use enums::ui_style::UiStyle;
 pub use enums::update_preference::UpdatePreference;
 pub use implementations::agent_settings::agent_config;

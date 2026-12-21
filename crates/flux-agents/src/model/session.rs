@@ -22,6 +22,7 @@ mod enums {
     pub(super) mod ready_title_action;
     pub(super) mod rename_action;
     pub(super) mod session_origin;
+    pub(super) mod subagent_launch;
 }
 /// Structs, one per file.
 mod structs {
@@ -61,6 +62,7 @@ pub(crate) use enums::history_state::HistoryState;
 use enums::ready_title_action::ReadyTitleAction;
 use enums::rename_action::RenameAction;
 pub(crate) use enums::session_origin::SessionOrigin;
+use enums::subagent_launch::SubagentLaunch;
 pub use implementations::attachments::*;
 use implementations::permissions::is_web_tool;
 use implementations::shell_output::keep;

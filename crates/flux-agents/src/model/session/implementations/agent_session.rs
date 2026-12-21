@@ -272,6 +272,7 @@ impl AgentSession {
         Self {
             factory,
             origin: SessionOrigin::User,
+            launch: Default::default(),
             turn_read_foreign_text: false,
             turn_initiator: TurnInitiator::User,
             turn_interrupted: false,
@@ -369,7 +370,7 @@ impl AgentSession {
         default_model: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        if !self.is_draft() {
+        if self.is_subagent() || !self.is_draft() {
             return;
         }
         let mut changed = false;
@@ -862,6 +863,9 @@ impl AgentSession {
     /// Sends the user's message; a session whose backend exited starts again, resuming the
     /// conversation. Automated flow sessions opened via "Chat ↗" are read-only for the user.
     pub fn send(&mut self, input: UserInput, cx: &mut Context<Self>) {
+        if self.reject_reserved_input(&input, cx) {
+            return;
+        }
         if self.is_flow() && !self.builder {
             let changes = self.model.push_notice(Notice::Error {
                 kind: "flow_read_only".into(),
@@ -1326,7 +1330,7 @@ impl AgentSession {
     /// Sets the active mode by wire ID (`"acceptEdits"`, `"plan"`, …).
     /// Ignored on flow-owned sessions so opening "Chat ↗" can never weaken sandbox enforcement.
     pub fn set_mode(&mut self, mode_id: String, cx: &mut Context<Self>) {
-        if self.is_flow() {
+        if self.is_flow() || self.read_only_child() || self.launch_status().is_some() {
             return;
         }
         self.options.mode = Some(mode_id.clone());
@@ -1461,7 +1465,7 @@ impl AgentSession {
 
     fn start(&mut self, cx: &mut Context<Self>) {
         // A flow step's history is only read: no backend, no resume.
-        if self.history_only {
+        if self.history_only || self.launch_status().is_some() {
             return;
         }
         // The saved conversation first: what the backend adds goes after it.
@@ -1524,16 +1528,11 @@ impl AgentSession {
             return;
         }
         match &event {
-            AgentEvent::PendingRequest(pending)
-                if matches!(self.origin, SessionOrigin::Flow(_)) =>
-            {
-                self.answer_flow_permission(pending);
+            AgentEvent::PendingRequest(pending) if self.answer_restricted_request(pending) => {
                 return;
             }
-            AgentEvent::ToolStart { name, .. } if self.is_flow() => {
-                if is_web_tool(name) {
-                    self.turn_read_foreign_text = true;
-                }
+            AgentEvent::ToolStart { name, .. } if self.is_flow() && is_web_tool(name) => {
+                self.turn_read_foreign_text = true;
             }
             AgentEvent::McpToolCall {
                 request_id,

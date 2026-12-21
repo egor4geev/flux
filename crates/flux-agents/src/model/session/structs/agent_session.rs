@@ -10,6 +10,7 @@ use crate::model::mailbox::TurnInitiator;
 use crate::model::session::{History, RegionWait, Restart, SessionOrigin, ShellRun, TitleState};
 
 pub struct AgentSession {
+    pub(in crate::model::session) launch: crate::model::session::SubagentLaunch,
     pub(in crate::model::session) factory: Arc<dyn AgentFactory>,
     pub(in crate::model::session) origin: SessionOrigin,
     /// Set whenever the current automated flow turn invokes a foreign-text tool or web fetch.

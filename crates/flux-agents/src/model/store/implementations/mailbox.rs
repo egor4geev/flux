@@ -12,6 +12,29 @@ use crate::model::store::AgentStore;
 use crate::session::{AgentSession, SessionEvent, SubagentPolicy};
 
 impl AgentStore {
+    pub fn draft_address(session: &Entity<AgentSession>) -> String {
+        format!("flux-draft-{}", session.entity_id().as_u64())
+    }
+    pub fn mailbox_address(session: &Entity<AgentSession>, cx: &App) -> String {
+        session
+            .read(cx)
+            .cli_id()
+            .map(str::to_owned)
+            .unwrap_or_else(|| Self::draft_address(session))
+    }
+    fn mailbox_session(&self, id: &str, cx: &App) -> Option<Entity<AgentSession>> {
+        self.live_session(id, cx).or_else(|| {
+            self.sessions
+                .iter()
+                .find(|s| {
+                    s.read(cx).is_subagent()
+                        && s.read(cx).cli_id().is_none()
+                        && Self::draft_address(s) == id
+                })
+                .cloned()
+        })
+    }
+
     /// Enqueues `envelope` into `target_session_id`'s mailbox, delivering immediately if the
     /// session is idle in memory, queueing if busy or paused, or loading/resuming quietly first.
     pub fn enqueue_mailbox(
@@ -26,7 +49,7 @@ impl AgentStore {
             .enqueue(target_session_id, envelope, availability);
         let outcome = match action {
             MailboxAction::Deliver(envelope) => {
-                if let Some(session) = self.live_session(target_session_id, cx) {
+                if let Some(session) = self.mailbox_session(target_session_id, cx) {
                     session.update(cx, |s, cx| s.send_mailbox_envelope(envelope, cx));
                     EnqueueOutcome::DeliveredNow
                 } else {
@@ -42,7 +65,7 @@ impl AgentStore {
                 EnqueueOutcome::QueuedPaused { queue_len, reason }
             }
             MailboxAction::LoadThenDeliver { queue_len } => {
-                if let Some(session) = self.live_session(target_session_id, cx) {
+                if let Some(session) = self.mailbox_session(target_session_id, cx) {
                     self.load_and_deliver_mailbox(target_session_id, session, cx);
                 }
                 EnqueueOutcome::Queued { queue_len }
@@ -114,11 +137,16 @@ impl AgentStore {
         } else {
             state.modes.clone()
         };
-        if let Some(role) = mode
-            && let Some(found) = find_mode_by_role(&modes_for_role, role)
-        {
-            options.mode = Some(found.id.clone());
-        }
+        let role = mode.unwrap_or(policy.mode_role);
+        let found = find_mode_by_role(&modes_for_role, role).or_else(|| {
+            matches!(
+                role,
+                ModeRole::Auto | ModeRole::AcceptEdits | ModeRole::Custom
+            )
+            .then(|| find_mode_by_role(&modes_for_role, ModeRole::Default))
+            .flatten()
+        })?;
+        options.mode = Some(found.id.clone());
         let parent_id = policy.parent_session_id.clone();
         let plugins = self.plugins.clone();
         let session = cx.new(|cx| {
@@ -150,6 +178,11 @@ impl AgentStore {
         cx: &mut Context<Self>,
     ) {
         let session_id = session.read(cx).cli_id().map(str::to_string);
+        if session.read(cx).is_subagent()
+            && let Some(id) = &session_id
+        {
+            self.mailboxes.bind_draft(&Self::draft_address(session), id);
+        }
         match event {
             SessionEvent::UserSent => {
                 if let Some(sid) = session_id {
@@ -263,8 +296,11 @@ impl AgentStore {
         if target_session_id.trim().is_empty() {
             return TargetAvailability::Unavailable("Target session ID is empty.".into());
         }
-        if let Some(session) = self.live_session(target_session_id, cx) {
+        if let Some(session) = self.mailbox_session(target_session_id, cx) {
             let s = session.read(cx);
+            if let Some((_, Some(reason))) = s.launch_status() {
+                return TargetAvailability::Unavailable(reason.to_owned());
+            }
             if s.is_flow() {
                 return TargetAvailability::Unavailable(
                     "Automation sessions cannot receive mailbox messages.".into(),

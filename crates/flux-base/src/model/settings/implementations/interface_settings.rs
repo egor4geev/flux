@@ -116,7 +116,7 @@ mod tests {
     use super::*;
     use crate::model::settings::{
         AgentConfig, AgentsSettings, ClaudeSettings, LanguageChoice, OpenProjectIn,
-        UpdatePreference, UpdateSettings, to_json,
+        SubagentWorktree, UpdatePreference, UpdateSettings, to_json,
     };
     use crate::notification_center::Display;
     use serde_json::json;
@@ -128,6 +128,7 @@ mod tests {
             default: Some("gemini".to_string()),
             diff_tabs: false,
             flux_tools: false,
+            subagent_worktree: SubagentWorktree::Keep,
             share_selection: false,
             restore_sessions: false,
             shell_commands: false,

@@ -26,6 +26,7 @@ impl AgentSession {
             && !self.region_wait.waiting
             && self.region_wait.inputs.is_empty()
             && self.history.state == HistoryState::InMemory
+            && self.launch_status().is_none()
             && !self.history_only
             && !self.is_flow()
     }

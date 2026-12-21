@@ -690,7 +690,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let output = super::agent_tools::call(self, tool, input, window, cx);
+        let output = super::agent_tools::call(self, session.entity_id(), tool, input, window, cx);
         let session = session.downgrade();
         let request = request.to_owned();
         cx.spawn(async move |_, cx| {

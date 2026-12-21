@@ -1481,7 +1481,6 @@ impl SettingsView {
                 let desc = f.descriptor();
                 let id = desc.id.as_str().to_string();
                 let chosen = id == default_id;
-                let id_click = id.clone();
                 div()
                     .id(SharedString::from(format!("default-agent-{id}")))
                     .h(px(26.))
@@ -1503,7 +1502,7 @@ impl SettingsView {
                     .child(crate::base::icons::agent_brand_icon(desc, 12., ui))
                     .child(desc.name.clone())
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let id = id_click.clone();
+                        let id = id.clone();
                         settings::update_agents(cx, |a| a.default = Some(id));
                         this.claude
                             .update(cx, |store, cx| store.refresh_default_factory(cx));
@@ -1708,6 +1707,7 @@ impl SettingsView {
                 |a, on| a.flux_tools = on,
                 cx,
             ))
+            .child(super::components::worktree_row(&agents_cfg, cx))
             .child(shared_switch(
                 "agents-share-selection",
                 tr("Attach editor selection"),

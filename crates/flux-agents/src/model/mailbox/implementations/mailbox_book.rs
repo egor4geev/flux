@@ -11,6 +11,15 @@ impl Default for MailboxBook {
 }
 
 impl MailboxBook {
+    /// Move pending follow-ups and the exchange budget together when the CLI assigns its id.
+    pub(crate) fn bind_draft(&mut self, draft: &str, id: &str) {
+        if draft != id
+            && let Some(state) = self.entries.remove(draft)
+        {
+            self.entries.insert(id.to_owned(), state);
+        }
+    }
+
     /// Creates an empty project mailbox book using [`MailboxState::DEFAULT_MAX_AUTO_EXCHANGES`].
     pub fn new() -> Self {
         Self::with_default_limit(MailboxState::DEFAULT_MAX_AUTO_EXCHANGES)
@@ -579,6 +588,22 @@ mod tests {
         assert_eq!(
             book.poll_delivery("parent", TargetAvailability::ReadyNow),
             Some(MailboxAction::Deliver(eleventh))
+        );
+    }
+
+    #[test]
+    fn handshake_moves_followups_and_budget() {
+        let mut book = MailboxBook::new();
+        let task = env("p", "Parent", "first", EnvelopeKind::ParentTask);
+        book.enqueue("draft", task, TargetAvailability::ReadyNow);
+        let next = env("p", "Parent", "second", EnvelopeKind::ParentFollowUp);
+        book.enqueue("draft", next.clone(), TargetAvailability::Busy);
+        book.bind_draft("draft", "id");
+        assert!(book.state("draft").is_none());
+        assert_eq!(book.state("id").unwrap().auto_exchanges(), 1);
+        assert_eq!(
+            book.poll_delivery("id", TargetAvailability::ReadyNow),
+            Some(MailboxAction::Deliver(next))
         );
     }
 }

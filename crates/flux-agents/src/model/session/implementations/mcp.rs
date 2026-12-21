@@ -11,6 +11,14 @@ impl AgentSession {
         tool_use_id: Option<&str>,
         cx: &mut Context<Self>,
     ) {
+        if crate::tools::is_subagent_tool(tool) && !matches!(self.origin, SessionOrigin::User) {
+            self.answer_tool(
+                request_id,
+                ToolOutput::error("Only parent sessions can manage agents."),
+                cx,
+            );
+            return;
+        }
         if self.plugin_tools.tool(tool).is_some() {
             if self.is_flow() {
                 match self.plugin_tools.check_flow_call(tool, arguments) {

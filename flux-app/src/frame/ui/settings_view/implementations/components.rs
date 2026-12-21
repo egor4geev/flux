@@ -1,11 +1,14 @@
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, BoxShadow, Div, FontWeight, SharedString, div, img, linear_color_stop,
+    AnyElement, BoxShadow, Context, Div, FontWeight, SharedString, div, img, linear_color_stop,
     linear_gradient, point, px,
 };
 
-use crate::base::theme::{self, UiColors};
+use crate::base::settings::{self, SubagentWorktree};
+use crate::base::theme::{self, Theme, UiColors};
 use crate::base::{components as ui, icons};
+use crate::frame::ui::settings_view::SettingsView;
+use crate::i18n::tr;
 
 /// The logo on a tile like the app icon: dark glass, a highlight, the colored spark, and a soft
 /// accent glow.
@@ -72,4 +75,52 @@ pub(in crate::frame::ui::settings_view) fn plain(
         .text_color(ui.foreground)
         .child(text.into())
         .into_any_element()
+}
+
+/// Shared policy for isolated worktrees, regardless of the agent that created them.
+pub(in crate::frame::ui::settings_view) fn worktree_row(
+    agents: &settings::AgentsSettings,
+    cx: &mut Context<SettingsView>,
+) -> Div {
+    let ui = Theme::ui(cx);
+    let options = [
+        (SubagentWorktree::Ask, tr("Ask")),
+        (SubagentWorktree::Keep, tr("Always keep")),
+        (SubagentWorktree::Delete, tr("Always delete")),
+    ];
+    let choices = options
+        .into_iter()
+        .enumerate()
+        .map(|(index, (choice, label))| {
+            div()
+                .id(("subagent-worktree", index))
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .px_2()
+                .py_1()
+                .rounded(px(ui::RADIUS_MD))
+                .cursor_pointer()
+                .hover(move |style| style.bg(ui.hover))
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    settings::update_agents(cx, |agents| agents.subagent_worktree = choice);
+                    cx.notify();
+                }))
+                .child(ui::radio(
+                    ("subagent-worktree-radio", index),
+                    agents.subagent_worktree == choice,
+                    ui,
+                ))
+                .child(label)
+        });
+    div()
+        .px_3()
+        .py_2()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(tr("Worktree after a subagent finishes"))
+        .child(div().flex().flex_wrap().gap_1().children(choices))
 }

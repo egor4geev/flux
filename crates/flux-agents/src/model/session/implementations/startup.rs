@@ -14,8 +14,11 @@ impl AgentSession {
             SessionOrigin::User | SessionOrigin::Subagent(_) => {
                 options.report_edit_problems = claude_settings.report_problems;
                 if claude_settings.flux_tools && self.factory.capabilities().mcp_tools {
-                    let mut specs = crate::tools::specs();
-                    let taken: Vec<String> = specs.iter().map(|spec| spec.name.clone()).collect();
+                    let mut specs = crate::model::tools::specs_for(&self.origin);
+                    let taken: Vec<String> = crate::model::tools::specs_for(&SessionOrigin::User)
+                        .into_iter()
+                        .map(|spec| spec.name)
+                        .collect();
                     specs.extend(self.plugin_tools.refresh(&taken, cx));
                     options.mcp_tools = specs;
                 } else {
@@ -39,6 +42,18 @@ impl AgentSession {
             }
         }
 
+        if self.is_subagent() {
+            options.settings.extra_args.clear();
+            options
+                .disallowed_tools
+                .extend(["Agent".into(), "Task".into()]);
+            if self.read_only_child() {
+                options.strip_user_extra_args = true;
+                options.builtin_tools =
+                    Some(["Read", "Grep", "Glob", "LS"].map(String::from).to_vec());
+                options.mcp_tools.retain(|spec| spec.read_only);
+            }
+        }
         options
     }
     pub(in crate::model::session) fn handle_ready_title(&mut self, cx: &mut Context<Self>) {
