@@ -6,7 +6,7 @@ use flux_agents as agents;
 mod app;
 use flux_base as base;
 use flux_editor as editor;
-mod flows;
+use flux_flows as flows;
 mod frame;
 use flux_base::i18n;
 use flux_git_ui as git;

@@ -11,7 +11,7 @@ path = "src/main.rs"
 [features]
 # UI check scenarios for agents: key presses and automatic dialog answers taken from environment
 # variables (`src/app/scenario.rs`; wrapper script: `scripts/ui-scenario.sh`).
-scenario = ["flux-base/scenario", "flux-media-ui/scenario", "flux-editor/scenario", "flux-agents/scenario", "flux-plugins/scenario"]
+scenario = ["flux-base/scenario", "flux-media-ui/scenario", "flux-editor/scenario", "flux-agents/scenario", "flux-plugins/scenario", "flux-flows/scenario"]
 
 [dependencies]
 flux-base.workspace = true
@@ -27,6 +27,7 @@ flux-codex.workspace = true
 flux-core.workspace = true
 flux-editor.workspace = true
 flux-flow.workspace = true
+flux-flows.workspace = true
 flux-fs.workspace = true
 flux-git.workspace = true
 flux-git-store.workspace = true

@@ -159,6 +159,67 @@ fn	131	crates/flux-flow/tests/engine_e2e.rs	quota_router_respects_priority_reser
 fn	118	crates/flux-flow/tests/engine_e2e.rs	resumed_session_inherits_foreign_taint_and_dynamic_tool_read_taints_author_run
 fn	122	crates/flux-flow/tests/engine_e2e.rs	run_queued_now_skips_soft_limits_but_not_the_country_check
 fn	115	crates/flux-flow/tests/engine_e2e.rs	telegram_approval_survives_restart_with_edit_and_zero_plaintext_on_disk
+fn	206	crates/flux-flows/src/model/ai_builder/implementations/scenario_flow.rs	fake_ai_build_flow
+fn	178	crates/flux-flows/src/model/ai_builder/implementations/validation.rs	parse_and_sanitize_ai_flow
+fn	112	crates/flux-flows/src/model/ai_builder/implementations/validation.rs	tests::sanitizer_strips_autonomy_enabled_and_git_push_from_ai_output
+fn	256	crates/flux-flows/src/model/catalog/implementations/blocks.rs	collect_block_catalog
+fn	241	crates/flux-flows/src/model/catalog/implementations/catalog_template.rs	CatalogTemplate::instantiate
+fn	207	crates/flux-flows/src/model/geometry/implementations/layout.rs	auto_layout_flow
+file	1609	crates/flux-flows/src/model/service/implementations/flows_model.rs
+fn	154	crates/flux-flows/src/model/service/implementations/flows_model.rs	FlowsModel::on_flow_session_event
+fn	255	crates/flux-flows/src/model/service/implementations/flows_model.rs	FlowsModel::on_trace_event
+fn	221	crates/flux-flows/src/model/service/implementations/flows_model.rs	FlowsModel::start_agent_run
+fn	124	crates/flux-flows/src/model/service/implementations/lifecycle.rs	init
+fn	160	crates/flux-flows/src/model/templates/implementations/creation.rs	build_telegram_responder
+fn	174	crates/flux-flows/src/model/templates/implementations/creation.rs	build_tracker_summon
+fn	112	crates/flux-flows/src/services/host/implementations/flow_agent_runner.rs	<FlowAgentRunner as AgentRunner>::run
+fn	105	crates/flux-flows/src/services/host/implementations/flow_flux_ops.rs	tests::flow_flux_ops_creates_checks_and_cleans_up_worktree_safely
+fn	139	crates/flux-flows/src/ui/builder_chat/implementations/flows_view.rs	FlowsView::start_builder_chat
+file	2354	crates/flux-flows/src/ui/canvas/implementations/flows_view.rs
+fn	142	crates/flux-flows/src/ui/canvas/implementations/flows_view.rs	FlowsView::on_view_mouse_move
+fn	469	crates/flux-flows/src/ui/canvas/implementations/flows_view.rs	FlowsView::render_canvas_stage
+fn	186	crates/flux-flows/src/ui/canvas/implementations/flows_view.rs	FlowsView::render_empty_canvas_card
+fn	480	crates/flux-flows/src/ui/canvas/implementations/flows_view.rs	FlowsView::render_node_card
+fn	265	crates/flux-flows/src/ui/canvas/implementations/flows_view.rs	FlowsView::render_node_chips
+fn	129	crates/flux-flows/src/ui/canvas/implementations/flows_view.rs	FlowsView::render_quota_node_widget
+fn	205	crates/flux-flows/src/ui/canvas/implementations/scene.rs	paint_canvas_scene
+file	3260	crates/flux-flows/src/ui/editor/implementations/flows_view.rs
+fn	283	crates/flux-flows/src/ui/editor/implementations/flows_view.rs	<FlowsView as Render>::render
+fn	260	crates/flux-flows/src/ui/editor/implementations/flows_view.rs	FlowsView::build_updated_flow
+fn	203	crates/flux-flows/src/ui/editor/implementations/flows_view.rs	FlowsView::load_selected_node_into_inspector
+fn	241	crates/flux-flows/src/ui/editor/implementations/flows_view.rs	FlowsView::new
+fn	120	crates/flux-flows/src/ui/editor/implementations/flows_view.rs	FlowsView::resolve_trace
+file	3074	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs
+fn	426	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_agent_inspector
+fn	102	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_approval_trust_section
+fn	179	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_flow_settings_body
+fn	190	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_flux_op_inspector
+fn	275	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_guard_inspector
+fn	125	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_model_effort
+fn	176	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_node_data_tab
+fn	129	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_node_settings_tab
+fn	121	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_plugin_action_inspector
+fn	296	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_project_groups_section
+fn	142	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_quota_inspector
+fn	164	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_timer_trigger_inspector
+fn	172	crates/flux-flows/src/ui/inspector/implementations/flows_view.rs	FlowsView::render_trigger_inspector
+file	3167	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs
+fn	170	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_approvals_list
+fn	223	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_block_picker
+fn	123	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_blocks_catalog_body
+fn	289	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_bottom_dock
+fn	192	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_builder_empty_state
+fn	123	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_builder_panel
+fn	189	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_floating_approval_toast
+fn	276	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_flows_list_body
+fn	113	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_left_overlay
+fn	103	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_left_quota_footer
+fn	230	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_pulse_sheet
+fn	137	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_pulse_split_body
+fn	187	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_queue_digest_list
+fn	157	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_runs_list
+fn	189	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_top_right_hud
+fn	202	crates/flux-flows/src/ui/targets/implementations/flows_view.rs	FlowsView::render_target_picker
 file	1482	crates/flux-git-store/src/model/store/implementations/git_store.rs
 fn	157	crates/flux-git-ui/src/model/branches/popup/implementations/branch_submenu.rs	submenu_items
 fn	154	crates/flux-git-ui/src/ui/branches/dialogs/implementations/new_branch_dialog.rs	<NewBranchDialog as Render>::render
@@ -285,67 +346,6 @@ fn	176	flux-app/src/app/services/scenario/implementations/hub_steps.rs	hub_step
 fn	192	flux-app/src/app/services/scenario/implementations/steps.rs	run_step
 fn	103	flux-app/src/app/ui/update_notes/implementations/release_notes.rs	ReleaseNotes::render_footer
 fn	122	flux-app/src/app/ui/update_settings/implementations/updates_settings_page.rs	<UpdatesSettingsPage as Render>::render
-fn	206	flux-app/src/flows/model/ai_builder/implementations/scenario_flow.rs	fake_ai_build_flow
-fn	178	flux-app/src/flows/model/ai_builder/implementations/validation.rs	parse_and_sanitize_ai_flow
-fn	112	flux-app/src/flows/model/ai_builder/implementations/validation.rs	tests::sanitizer_strips_autonomy_enabled_and_git_push_from_ai_output
-fn	256	flux-app/src/flows/model/catalog/implementations/blocks.rs	collect_block_catalog
-fn	241	flux-app/src/flows/model/catalog/implementations/catalog_template.rs	CatalogTemplate::instantiate
-fn	207	flux-app/src/flows/model/geometry/implementations/layout.rs	auto_layout_flow
-file	1612	flux-app/src/flows/model/service/implementations/flows_model.rs
-fn	154	flux-app/src/flows/model/service/implementations/flows_model.rs	FlowsModel::on_flow_session_event
-fn	255	flux-app/src/flows/model/service/implementations/flows_model.rs	FlowsModel::on_trace_event
-fn	221	flux-app/src/flows/model/service/implementations/flows_model.rs	FlowsModel::start_agent_run
-fn	124	flux-app/src/flows/model/service/implementations/lifecycle.rs	init
-fn	160	flux-app/src/flows/model/templates/implementations/creation.rs	build_telegram_responder
-fn	174	flux-app/src/flows/model/templates/implementations/creation.rs	build_tracker_summon
-fn	112	flux-app/src/flows/services/host/implementations/flow_agent_runner.rs	<FlowAgentRunner as AgentRunner>::run
-fn	105	flux-app/src/flows/services/host/implementations/flow_flux_ops.rs	tests::flow_flux_ops_creates_checks_and_cleans_up_worktree_safely
-fn	139	flux-app/src/flows/ui/builder_chat/implementations/flows_view.rs	FlowsView::start_builder_chat
-file	2356	flux-app/src/flows/ui/canvas/implementations/flows_view.rs
-fn	142	flux-app/src/flows/ui/canvas/implementations/flows_view.rs	FlowsView::on_view_mouse_move
-fn	469	flux-app/src/flows/ui/canvas/implementations/flows_view.rs	FlowsView::render_canvas_stage
-fn	186	flux-app/src/flows/ui/canvas/implementations/flows_view.rs	FlowsView::render_empty_canvas_card
-fn	480	flux-app/src/flows/ui/canvas/implementations/flows_view.rs	FlowsView::render_node_card
-fn	267	flux-app/src/flows/ui/canvas/implementations/flows_view.rs	FlowsView::render_node_chips
-fn	129	flux-app/src/flows/ui/canvas/implementations/flows_view.rs	FlowsView::render_quota_node_widget
-fn	205	flux-app/src/flows/ui/canvas/implementations/scene.rs	paint_canvas_scene
-file	3316	flux-app/src/flows/ui/editor/implementations/flows_view.rs
-fn	283	flux-app/src/flows/ui/editor/implementations/flows_view.rs	<FlowsView as Render>::render
-fn	260	flux-app/src/flows/ui/editor/implementations/flows_view.rs	FlowsView::build_updated_flow
-fn	203	flux-app/src/flows/ui/editor/implementations/flows_view.rs	FlowsView::load_selected_node_into_inspector
-fn	241	flux-app/src/flows/ui/editor/implementations/flows_view.rs	FlowsView::new
-fn	120	flux-app/src/flows/ui/editor/implementations/flows_view.rs	FlowsView::resolve_trace
-file	3074	flux-app/src/flows/ui/inspector/implementations/flows_view.rs
-fn	426	flux-app/src/flows/ui/inspector/implementations/flows_view.rs	FlowsView::render_agent_inspector
-fn	102	flux-app/src/flows/ui/inspector/implementations/flows_view.rs	FlowsView::render_approval_trust_section
-fn	179	flux-app/src/flows/ui/inspector/implementations/flows_view.rs	FlowsView::render_flow_settings_body
-fn	190	flux-app/src/flows/ui/inspector/implementations/flows_view.rs	FlowsView::render_flux_op_inspector
-fn	275	flux-app/src/flows/ui/inspector/implementations/flows_view.rs	FlowsView::render_guard_inspector
-fn	125	flux-app/src/flows/ui/inspector/implementations/flows_view.rs	FlowsView::render_model_effort
-fn	176	flux-app/src/flows/ui/inspector/implementations/flows_view.rs	FlowsView::render_node_data_tab
-fn	129	flux-app/src/flows/ui/inspector/implementations/flows_view.rs	FlowsView::render_node_settings_tab
-fn	121	flux-app/src/flows/ui/inspector/implementations/flows_view.rs	FlowsView::render_plugin_action_inspector
-fn	296	flux-app/src/flows/ui/inspector/implementations/flows_view.rs	FlowsView::render_project_groups_section
-fn	142	flux-app/src/flows/ui/inspector/implementations/flows_view.rs	FlowsView::render_quota_inspector
-fn	164	flux-app/src/flows/ui/inspector/implementations/flows_view.rs	FlowsView::render_timer_trigger_inspector
-fn	172	flux-app/src/flows/ui/inspector/implementations/flows_view.rs	FlowsView::render_trigger_inspector
-file	3170	flux-app/src/flows/ui/overlays/implementations/flows_view.rs
-fn	170	flux-app/src/flows/ui/overlays/implementations/flows_view.rs	FlowsView::render_approvals_list
-fn	223	flux-app/src/flows/ui/overlays/implementations/flows_view.rs	FlowsView::render_block_picker
-fn	123	flux-app/src/flows/ui/overlays/implementations/flows_view.rs	FlowsView::render_blocks_catalog_body
-fn	289	flux-app/src/flows/ui/overlays/implementations/flows_view.rs	FlowsView::render_bottom_dock
-fn	192	flux-app/src/flows/ui/overlays/implementations/flows_view.rs	FlowsView::render_builder_empty_state
-fn	123	flux-app/src/flows/ui/overlays/implementations/flows_view.rs	FlowsView::render_builder_panel
-fn	189	flux-app/src/flows/ui/overlays/implementations/flows_view.rs	FlowsView::render_floating_approval_toast
-fn	276	flux-app/src/flows/ui/overlays/implementations/flows_view.rs	FlowsView::render_flows_list_body
-fn	113	flux-app/src/flows/ui/overlays/implementations/flows_view.rs	FlowsView::render_left_overlay
-fn	103	flux-app/src/flows/ui/overlays/implementations/flows_view.rs	FlowsView::render_left_quota_footer
-fn	230	flux-app/src/flows/ui/overlays/implementations/flows_view.rs	FlowsView::render_pulse_sheet
-fn	137	flux-app/src/flows/ui/overlays/implementations/flows_view.rs	FlowsView::render_pulse_split_body
-fn	187	flux-app/src/flows/ui/overlays/implementations/flows_view.rs	FlowsView::render_queue_digest_list
-fn	157	flux-app/src/flows/ui/overlays/implementations/flows_view.rs	FlowsView::render_runs_list
-fn	189	flux-app/src/flows/ui/overlays/implementations/flows_view.rs	FlowsView::render_top_right_hud
-fn	202	flux-app/src/flows/ui/targets/implementations/flows_view.rs	FlowsView::render_target_picker
 fn	135	flux-app/src/frame/model/editor_menu/implementations/menu_items.rs	build
 fn	175	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page.rs	AppearancePage::render_interface
 fn	101	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page.rs	AppearancePage::render_language

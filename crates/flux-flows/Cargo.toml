@@ -1,0 +1,27 @@
+[package]
+name = "flux-flows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+scenario = ["flux-base/scenario", "flux-agents/scenario", "flux-plugins/scenario"]
+
+[dependencies]
+flux-agent.workspace = true
+flux-agents.workspace = true
+flux-base.workspace = true
+flux-flow.workspace = true
+flux-git.workspace = true
+flux-platform.workspace = true
+flux-plugin.workspace = true
+flux-plugins.workspace = true
+futures = "0.3.34"
+gpui = { version = "0.2.2", default-features = false, features = [
+    "font-kit",
+    "runtime_shaders",
+    "wayland",
+    "x11",
+] }
+log = "0.4"
+serde_json = "1"

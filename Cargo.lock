@@ -2156,6 +2156,7 @@ dependencies = [
  "flux-core",
  "flux-editor",
  "flux-flow",
+ "flux-flows",
  "flux-fs",
  "flux-git",
  "flux-git-store",
@@ -2285,6 +2286,24 @@ dependencies = [
  "serde_json",
  "tempfile",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "flux-flows"
+version = "0.9.0-beta.2"
+dependencies = [
+ "flux-agent",
+ "flux-agents",
+ "flux-base",
+ "flux-flow",
+ "flux-git",
+ "flux-platform",
+ "flux-plugin",
+ "flux-plugins",
+ "futures",
+ "gpui",
+ "log",
+ "serde_json",
 ]
 
 [[package]]

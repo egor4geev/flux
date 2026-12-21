@@ -11,6 +11,7 @@ pub(super) fn roots() -> Vec<std::path::PathBuf> {
         repo.join("crates/flux-git-ui/src"),
         repo.join("crates/flux-agents/src"),
         repo.join("crates/flux-plugins/src"),
+        repo.join("crates/flux-flows/src"),
         repo.join("flux-app/src"),
     ]
 }
