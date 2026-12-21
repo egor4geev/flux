@@ -1,8 +1,9 @@
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use flux_agent::config::{AgentSettings, SettingField};
 use flux_agent::factory::{
@@ -26,9 +27,15 @@ use crate::services::factory;
 use crate::translate::AcpTranslator;
 use crate::usage::fetch_agy_usage;
 
+/// How long a verified auth probe stays valid for [`AcpFactory::fetch_limits`].
+const AUTH_CACHE_TTL: Duration = Duration::from_secs(300);
+
 impl AcpFactory {
     pub fn new(profile: AcpProfile) -> Self {
-        Self { profile }
+        Self {
+            profile,
+            auth_cache: Arc::new(Mutex::new(None)),
+        }
     }
 
     /// Factory for Google Gemini (`agy acp`).
@@ -107,9 +114,17 @@ impl AgentFactory for AcpFactory {
 
     fn probe(&self, settings: &AgentSettings) -> AgentStatus {
         let Some(cli) = self.locate_cli(settings) else {
+            self.clear_auth_cache();
             return AgentStatus::Missing;
         };
-        factory::probe_agent(cli, settings, &self.profile)
+        let status = factory::probe_agent(cli, settings, &self.profile);
+        match &status {
+            AgentStatus::Ready { executable, .. } => {
+                self.record_auth(executable.clone(), settings.proxy.clone());
+            }
+            _ => self.clear_auth_cache(),
+        }
+        status
     }
 
     fn effective_route(&self, settings: &AgentSettings) -> RouteKey {
@@ -396,17 +411,49 @@ impl AgentFactory for AcpFactory {
         }
         let cli = self.locate_cli(settings).ok_or(AgentError::NotInstalled)?;
         // Never invoke `agy -p /usage` when unauthenticated (`PROTOCOL.md` §0.12 — it hangs!).
-        match self.probe_auth_only(&cli, settings) {
-            Ok(true) => {}
-            Ok(false) => return Err(AgentError::AuthRequired),
-            Err(err) => return Err(err),
+        // Reuse a recent successful probe/auth check for the same binary and proxy to skip the
+        // extra `agy acp` `initialize` + `session/list` round-trip.
+        if !self.has_cached_auth(&cli.path, &settings.proxy) {
+            match self.probe_auth_only(&cli, settings) {
+                Ok(true) => self.record_auth(cli.path.clone(), settings.proxy.clone()),
+                Ok(false) => {
+                    self.clear_auth_cache();
+                    return Err(AgentError::AuthRequired);
+                }
+                Err(err) => {
+                    self.clear_auth_cache();
+                    return Err(err);
+                }
+            }
         }
-        fetch_agy_usage(&cli.path, &settings.proxy).map_err(AgentError::Other)
+        match fetch_agy_usage(&cli.path, &settings.proxy) {
+            Ok(limits) => Ok(limits),
+            Err(err) => {
+                self.clear_auth_cache();
+                Err(AgentError::Other(err))
+            }
+        }
     }
 }
 
 impl AcpFactory {
     fn probe_auth_only(&self, cli: &Cli, settings: &AgentSettings) -> Result<bool, AgentError> {
         factory::probe_auth_only(cli, settings, &self.profile)
+    }
+
+    fn has_cached_auth(&self, cli_path: &Path, proxy: &flux_agent::ProxyConfig) -> bool {
+        lock(&self.auth_cache)
+            .as_ref()
+            .is_some_and(|(cached_path, cached_proxy, at)| {
+                cached_path == cli_path && cached_proxy == proxy && at.elapsed() < AUTH_CACHE_TTL
+            })
+    }
+
+    fn record_auth(&self, cli_path: PathBuf, proxy: flux_agent::ProxyConfig) {
+        *lock(&self.auth_cache) = Some((cli_path, proxy, Instant::now()));
+    }
+
+    fn clear_auth_cache(&self) {
+        *lock(&self.auth_cache) = None;
     }
 }

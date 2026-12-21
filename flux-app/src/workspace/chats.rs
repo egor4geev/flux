@@ -197,7 +197,10 @@ impl Workspace {
     pub(super) fn show_console(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.leave_flows(window, cx);
         if self.left.show_console() {
-            self.claude.update(cx, |store, cx| store.refresh_saved(cx));
+            self.claude.update(cx, |store, cx| {
+                store.refresh_saved(cx);
+                store.refresh_limits_if_stale(cx);
+            });
         }
         let active_chat_session = match self.active_item() {
             Some(TabItem::Agent(chat)) => Some(chat.read(cx).session().entity_id()),

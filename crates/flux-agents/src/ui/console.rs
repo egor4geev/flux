@@ -35,6 +35,7 @@ mod implementations {
     pub(super) mod agent_console;
     pub(super) mod bindings;
     pub(super) mod indicators;
+    mod limits;
     pub(super) mod rows;
     pub(super) mod timestamps;
 }

@@ -23,22 +23,17 @@ use serde_json::json;
 
 use crate::cli::{ASK_STOPPED, Cli, LaunchOptions};
 use crate::model::factory::{
-    ClaudeConnection, ClaudeFactory, ConnectionState, handle_cli_request, lock, proxy_env,
-    recv_with_deadline, system_prompt_file,
+    ClaudeConnection, ClaudeFactory, ConnectionState, USAGE_RETRY_BACKOFF, fetch_initial_usage,
+    handle_cli_request, lock, note_limits_event, proxy_env, recv_with_deadline,
+    spawn_post_turn_usage_fetch, system_prompt_file,
 };
 use crate::process::{Process, ProcessEvent};
 use crate::protocol::{self, HostRequest, Incoming};
-use crate::translate::{ClaudeTranslator, initialize_request};
+use crate::translate::initialize_request;
 use crate::types::{Effort, PermissionMode, claude_efforts, claude_modes, rate_limits_from_usage};
 
 /// Stable agent identifier for Claude Code.
 pub const AGENT_ID: &str = "claude";
-
-/// How often `get_usage` is retried right after a session starts (the CLI initially answers
-/// `rate_limits: null` while fetching).
-const USAGE_ATTEMPTS: usize = 4;
-
-const USAGE_RETRY: Duration = Duration::from_secs(3);
 
 /// Total timeout for standalone [`ClaudeFactory::fetch_limits`].
 const PROBE_LIMITS_TIMEOUT: Duration = Duration::from_secs(20);
@@ -340,29 +335,7 @@ impl AgentFactory for ClaudeFactory {
                         if events_tx.unbounded_send(ready).is_err() {
                             return;
                         }
-                        for attempt in 0..USAGE_ATTEMPTS {
-                            if events_tx.is_closed() {
-                                return;
-                            }
-                            if attempt > 0 {
-                                thread::sleep(USAGE_RETRY);
-                            }
-                            if events_tx.is_closed() {
-                                return;
-                            }
-                            let answer = process.request(&HostRequest::GetUsage);
-                            match block_on(answer) {
-                                Ok(Ok(response)) => {
-                                    if let Some(event) =
-                                        ClaudeTranslator::translate_usage(&response)
-                                    {
-                                        let _ = events_tx.unbounded_send(event);
-                                        return;
-                                    }
-                                }
-                                _ => return,
-                            }
-                        }
+                        fetch_initial_usage(&process, &state, &events_tx);
                     }
                 })?;
         }
@@ -411,8 +384,15 @@ impl AgentFactory for ClaudeFactory {
                             guard.translator.translate(&event)
                         };
                         for agent_event in translated {
+                            let is_turn_end = matches!(agent_event, AgentEvent::TurnFinished(_));
+                            if matches!(agent_event, AgentEvent::LimitsUpdated(_)) {
+                                note_limits_event(&state);
+                            }
                             if events_tx.unbounded_send(agent_event).is_err() {
                                 return;
+                            }
+                            if is_turn_end {
+                                spawn_post_turn_usage_fetch(&process, &state, &events_tx);
                             }
                         }
                         if is_exit {
@@ -520,6 +500,7 @@ impl AgentFactory for ClaudeFactory {
             cwd,
             extra_args: settings.extra_args.clone(),
             extra_env: proxy_env(&settings.proxy),
+            no_session_persistence: true,
             ..LaunchOptions::default()
         };
         let (process, _events) = Process::spawn(&cli, &options)?;
@@ -531,13 +512,13 @@ impl AgentFactory for ClaudeFactory {
             return Err(AgentError::Timeout("Claude didn't answer in time.".into()));
         }
         let mut found = None;
-        for attempt in 0..USAGE_ATTEMPTS {
+        for attempt in 0..=USAGE_RETRY_BACKOFF.len() {
             if attempt > 0 {
                 let left = deadline.saturating_duration_since(Instant::now());
                 if left.is_zero() {
                     break;
                 }
-                thread::sleep(USAGE_RETRY.min(left));
+                thread::sleep(USAGE_RETRY_BACKOFF[attempt - 1].min(left));
             }
             if Instant::now() >= deadline {
                 break;

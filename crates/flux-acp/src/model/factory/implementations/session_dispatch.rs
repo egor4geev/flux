@@ -22,7 +22,7 @@ use crate::usage::fetch_agy_usage;
 const PROMPT_BARRIER_WAIT: Duration = Duration::from_secs(2);
 
 /// Minimum interval between automatic `agy -p /usage` refreshes inside a live session.
-const LIMITS_COOLDOWN: Duration = Duration::from_secs(60);
+const LIMITS_COOLDOWN: Duration = Duration::from_secs(30);
 
 #[allow(clippy::too_many_arguments)]
 pub(in crate::model::factory) fn dispatch_prompt(

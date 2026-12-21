@@ -27,7 +27,9 @@ pub struct AgentStore {
     pub(in crate::model::store) _limits: Subscription,
     /// Region check updates: once an agent becomes allowed, fetch its limits right away.
     pub(in crate::model::store) _region: Option<Subscription>,
-    /// Agent IDs whose standalone `fetch_limits` request is currently in flight.
+    /// Periodic timer refreshing stale or reset-expired subscription limits.
+    pub(in crate::model::store) _limits_timer: Option<Task<()>>,
+    /// Agent IDs whose live or standalone `fetch_limits` request is currently in flight.
     pub(in crate::model::store) limits_in_flight: HashSet<String>,
     /// Sessions that worked since they were last idle: their idle is the end of the work.
     pub(in crate::model::store) busy: HashSet<EntityId>,

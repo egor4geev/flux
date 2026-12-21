@@ -19,7 +19,7 @@ use crate::protocol::{
 };
 use crate::translate::RequestAction;
 
-const LIMITS_COOLDOWN: Duration = Duration::from_secs(60);
+const LIMITS_COOLDOWN: Duration = Duration::from_secs(15);
 
 pub(in crate::model::factory) fn dispatch_send(
     process: &Arc<AppServerProcess>,
