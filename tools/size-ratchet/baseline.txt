@@ -205,7 +205,7 @@ fn	102	flux-app/src/editor/ui/lsp/status/implementations/servers_popup.rs	<Serve
 fn	200	flux-app/src/editor/ui/lsp/status/implementations/servers_popup.rs	ServersPopup::render_row
 fn	151	flux-app/src/editor/ui/markdown_preview/implementations/block_rendering.rs	render_block
 fn	106	flux-app/src/editor/ui/markdown_preview/implementations/preview_rendering.rs	render_preview
-file	1267	flux-app/src/editor/ui/merge/implementations/merge_view.rs
+file	1263	flux-app/src/editor/ui/merge/implementations/merge_view.rs
 fn	173	flux-app/src/editor/ui/scrollbar/implementations/problems_widget.rs	widget
 fn	214	flux-app/src/editor/ui/scrollbar/implementations/scrollbar_element.rs	<ScrollbarElement as Element>::prepaint
 fn	169	flux-app/src/editor/ui/settings_page/implementations/editor_settings_page.rs	<EditorSettingsPage as Render>::render

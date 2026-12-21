@@ -1,7 +1,12 @@
 //! Requests dispatched by the editor and menus, handled by the agent session.
-pub use crate::api::Ask;
+pub use crate::api::{Ask, SettingsSection};
 use crate::i18n::trf;
-use gpui::actions;
+use gpui::{Action, actions};
+
+/// Opens Settings on a specific section. Handled by the active window.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = settings, no_json)]
+pub struct OpenSettingsSection(pub SettingsSection);
 
 actions!(
     claude,

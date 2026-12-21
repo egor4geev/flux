@@ -4,6 +4,7 @@ use gpui::{App, Entity, Point, point};
 
 use crate::base::theme;
 use crate::editor::Editor;
+use crate::editor::repository::GitStore;
 
 // --- Helpers ---
 
@@ -11,6 +12,19 @@ pub(in crate::editor::ui::merge) fn cursor_line(editor: &Entity<Editor>, cx: &Ap
     let editor = editor.read(cx);
     let text = editor.document.text();
     text.char_to_line(editor.document.selection().primary().head)
+}
+
+/// Whether `relative` is the only conflicted file remaining in `repo`.
+pub(in crate::editor::ui::merge) fn is_last_conflict(
+    git: &Entity<GitStore>,
+    repo: usize,
+    relative: &str,
+    cx: &App,
+) -> bool {
+    git.read(cx)
+        .conflicts()
+        .iter()
+        .all(|change| change.repo != repo || change.relative == relative)
 }
 
 /// The furthest an editor scrolls: until its last line is at the top (as its element clamps).

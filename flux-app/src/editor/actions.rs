@@ -28,8 +28,22 @@ pub struct StopServer(pub ServerKey);
 #[action(namespace = language_server, no_json)]
 pub struct ShowServerLog(pub ServerKey);
 
+use crate::editor::api::DiffSide;
 use crate::editor::diagnostics::Problem;
 use std::path::PathBuf;
+
+/// A diff tab comparing a file at two revisions (or a revision and the working copy): stash
+/// files, Compare with Current, Show Diff with Working Tree, blame annotations.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = git, no_json)]
+pub struct OpenCompareDiff {
+    pub repo: usize,
+    /// The file (absolute) as the working tree has it.
+    pub path: PathBuf,
+    pub left: DiffSide,
+    pub right: DiffSide,
+}
+
 /// Problems picked in the editor (the hover, F2) fixed by the default agent, in a new session.
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = claude, no_json)]

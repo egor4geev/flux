@@ -317,6 +317,26 @@ impl Workspace {
                         this.remove_tab_at(index, window, cx);
                     }
                 }
+                MergeViewEvent::Resolved { repo, path, last } => {
+                    let back = crate::git::conflicts_dialog::opened_from_dialog(path, cx);
+                    if *last {
+                        let git = this.git.clone();
+                        crate::git::conflicts_dialog::notify_resolved(&git, *repo, cx);
+                    } else if back {
+                        // Opened from the Conflicts dialog: back to it, for the next file.
+                        window.dispatch_action(
+                            Box::new(flux_git_store::actions::ResolveConflicts),
+                            cx,
+                        );
+                    }
+                    if let Some(index) = this
+                        .tabs
+                        .iter()
+                        .position(|tab| tab.item.merge() == Some(view))
+                    {
+                        this.remove_tab_at(index, window, cx);
+                    }
+                }
                 MergeViewEvent::OpenFile(location) => {
                     this.open_location(location.clone(), true, window, cx)
                 }

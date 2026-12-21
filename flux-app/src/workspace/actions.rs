@@ -104,6 +104,19 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &NewFile, window, cx| {
                 this.add_document(Document::from_text(""), window, cx)
             }))
+            .on_action(cx.listener(
+                |this, action: &crate::base::actions::OpenSettingsSection, window, cx| {
+                    use crate::base::api::SettingsSection;
+                    use crate::frame::settings_view::Section;
+                    let section = match &action.0 {
+                        SettingsSection::LanguageServers => Section::LanguageServers,
+                        SettingsSection::Agents => Section::Claude,
+                        SettingsSection::Plugins => Section::Plugins,
+                        SettingsSection::Plugin(id) => Section::Plugin(id.clone()),
+                    };
+                    crate::frame::settings_view::open(this, section, window, cx);
+                },
+            ))
     }
 
     /// Esc, saving, closing, the tabs, the palette and the searches, the find bar.

@@ -20,13 +20,12 @@ use crate::editor::diff_view::Decorations;
 use crate::editor::ui::merge::{
     AcceptLeftChange, AcceptRightChange, ApplyResult, Band, Block, GitEvent, GitStore,
     JumpToSource, MergeModel, MergeView, NextConflict, Pane, Panes, PreviousConflict,
-    ResolveConflicts, ResolveSimpleConflicts, Side, State, Take, WORD_DIFF_MAX_LINES, band_color,
-    block_colors, button_top, canonical, captions, char_of_line, cursor_line, file_text, follow,
-    glide_color, line_count, line_spans, max_scroll, one_sided, paint_band, set_scroll,
+    ResolveSimpleConflicts, Side, State, Take, WORD_DIFF_MAX_LINES, band_color, block_colors,
+    button_top, canonical, captions, char_of_line, cursor_line, file_text, follow, glide_color,
+    is_last_conflict, line_count, line_spans, max_scroll, one_sided, paint_band, set_scroll,
     side_pending, simple_merge, strip_button, wake_after_hold, word_ranges,
 };
 use crate::editor::{self, Editor, EditorEvent};
-use crate::git::conflicts_dialog;
 use crate::i18n::{tr, trf, trn};
 
 /// The toolbar above the panes, the captions under it, the footer with the buttons.
@@ -601,25 +600,22 @@ impl MergeView {
             return;
         }
         let repo = self.repo;
-        let last = conflicts_dialog::remaining_after(&self.git, repo, &[relative], cx) == 0;
+        let last = is_last_conflict(&self.git, repo, &relative, cx);
         self.finishing = true;
         let task = self.git.update(cx, |git, cx| resolve(git, repo, cx));
         let git = self.git.clone();
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            this.update_in(cx, |this, window, cx| {
+            this.update_in(cx, |this, _, cx| {
                 this.finishing = false;
                 match result {
                     Ok(()) => {
                         this.modified = false;
-                        let back = conflicts_dialog::opened_from_dialog(&this.key, cx);
-                        if last {
-                            conflicts_dialog::notify_resolved(&git, repo, cx);
-                        } else if back {
-                            // Opened from the Conflicts dialog: back to it, for the next file.
-                            window.dispatch_action(Box::new(ResolveConflicts), cx);
-                        }
-                        cx.emit(MergeViewEvent::Close);
+                        cx.emit(MergeViewEvent::Resolved {
+                            repo,
+                            path: this.key.clone(),
+                            last,
+                        });
                     }
                     Err(err) => git.update(cx, |git, cx| {
                         git.notify_error(tr("Couldn't resolve the conflict"), &err, cx)

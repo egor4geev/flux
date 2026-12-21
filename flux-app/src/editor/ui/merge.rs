@@ -66,7 +66,7 @@ use implementations::flash::FLASH_HOLD;
 use implementations::flash_wakeup::wake_after_hold;
 use implementations::merge_colors::{band_color, block_colors, glide_color, side_pending};
 use implementations::merge_view::STRIP_BUTTON;
-use implementations::view_helpers::{cursor_line, max_scroll, set_scroll};
+use implementations::view_helpers::{cursor_line, is_last_conflict, max_scroll, set_scroll};
 use structs::band::Band;
 use structs::flash::Flash;
 use structs::panes::Panes;
@@ -80,6 +80,5 @@ use crate::editor::model::merge::{
 use crate::editor::repository::GitStore;
 use crate::editor::services::merge::canonical;
 use flux_git_store::GitEvent;
-use flux_git_store::actions::ResolveConflicts;
 
 pub(crate) use crate::editor::api::MergeViewEvent;

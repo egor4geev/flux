@@ -160,17 +160,7 @@ pub struct DropStash {
     pub oid: String,
 }
 
-/// A diff tab comparing a file at two revisions (or a revision and the working copy): stash
-/// files, Compare with Current, Show Diff with Working Tree.
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = git, no_json)]
-pub struct OpenCompareDiff {
-    pub repo: usize,
-    /// The file (absolute) as the working tree has it.
-    pub path: PathBuf,
-    pub left: crate::editor::diff_view::DiffSide,
-    pub right: crate::editor::diff_view::DiffSide,
-}
+pub(crate) use crate::editor::actions::OpenCompareDiff;
 
 // --- Actions of part 6.3: the log, the commit pane, operations on commits, rewriting history,
 // annotations. `oids` of several commits are newest first, as the log shows them. ---

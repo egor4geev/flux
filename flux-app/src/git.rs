@@ -116,7 +116,7 @@ pub(crate) mod commit_panel {
 
 /// The Conflicts dialog at its old path `git::conflicts_dialog`: its logic and its view.
 pub(crate) mod conflicts_dialog {
-    pub(crate) use super::model::conflicts::{opened_from_dialog, remaining_after};
+    pub(crate) use super::model::conflicts::opened_from_dialog;
     pub(crate) use super::ui::conflicts::{
         init, notify_resolved, show_conflicts, workspace_actions,
     };

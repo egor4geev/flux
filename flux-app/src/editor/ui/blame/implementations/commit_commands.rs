@@ -2,13 +2,14 @@
 
 use std::path::PathBuf;
 
+use flux_git_store::actions as git;
 use gpui::prelude::*;
 use gpui::{ClipboardItem, Context, Div, Window, actions};
 
 use crate::editor::Editor;
+use crate::editor::actions::OpenCompareDiff;
 use crate::editor::diff_view::DiffSide;
 use crate::editor::ui::blame::toggle;
-use crate::git;
 use crate::i18n::tr;
 
 actions!(
@@ -75,7 +76,7 @@ pub(in crate::editor::ui::blame) fn show_diff(
         return;
     };
     let short: String = blamed.oid.chars().take(8).collect();
-    let action = git::OpenCompareDiff {
+    let action = OpenCompareDiff {
         repo: annotations.repo_index,
         path,
         left: DiffSide::Revision {

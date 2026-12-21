@@ -27,11 +27,11 @@ pub(crate) fn handle_agents(call: AgentsCall, reply: Sender<AgentsReply>, cx: &m
                 .chain(cx.windows())
                 .find_map(|window| window.downcast::<Workspace>());
             if let Some(window) = target {
-                let _ = window.update(cx, |workspace, window, cx| {
-                    crate::frame::settings_view::open(
-                        workspace,
-                        crate::frame::settings_view::Section::Claude,
-                        window,
+                let _ = window.update(cx, |_, window, cx| {
+                    window.dispatch_action(
+                        Box::new(crate::base::actions::OpenSettingsSection(
+                            crate::base::api::SettingsSection::Agents,
+                        )),
                         cx,
                     );
                 });

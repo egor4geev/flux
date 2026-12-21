@@ -14,6 +14,7 @@ mod enums {
     pub(super) mod notification_center_event;
     pub(super) mod prompt_input_event;
     pub(super) mod region_event;
+    pub(super) mod settings_section;
 }
 /// The structs, one per file.
 mod structs {
@@ -48,3 +49,4 @@ pub use structs::theme_info::ThemeInfo;
 pub use traits::picker_delegate::PickerDelegate;
 
 pub use enums::ask::Ask;
+pub use enums::settings_section::SettingsSection;

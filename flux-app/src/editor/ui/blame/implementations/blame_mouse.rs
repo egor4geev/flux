@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use flux_git_store::actions as git;
 use gpui::prelude::*;
 use gpui::{Context, DismissEvent, Entity, Focusable, MouseDownEvent, MouseMoveEvent, Window};
 
@@ -11,7 +12,6 @@ use crate::editor::ui::blame::{
     CloseAnnotations, CommitPopup, CopyAnnotationRevision, GutterMenu, ShowAnnotationDiff,
     ShowAnnotationInLog, hit, show_in_log,
 };
-use crate::git;
 use crate::i18n::tr;
 
 /// The commit popup shows after the mouse rests on an annotation this long, and hides this long

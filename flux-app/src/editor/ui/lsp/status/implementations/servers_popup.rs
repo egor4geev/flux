@@ -1,9 +1,11 @@
 use gpui::prelude::*;
 use gpui::{
     Action, AnyElement, App, ClickEvent, Context, DismissEvent, Div, Entity, EventEmitter,
-    FocusHandle, Focusable, FontWeight, Render, Stateful, WeakEntity, Window, div, px,
+    FocusHandle, Focusable, FontWeight, Render, Stateful, Window, div, px,
 };
 
+use crate::base::actions::OpenSettingsSection;
+use crate::base::api::SettingsSection;
 use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM};
 use crate::base::icons::{IconName, file_icon, icon};
 use crate::base::motion;
@@ -15,9 +17,7 @@ use crate::editor::ui::lsp::status::{
     ConfigureSelected, Confirm, Dismiss, LogSelected, RowMotion, RowState, SelectNext,
     SelectPrevious, ServerRow, ServersPopup, StopSelected, Tone, key_of, plain_message,
 };
-use crate::frame::settings_view::{self, Section};
 use crate::i18n::tr;
-use crate::workspace::Workspace;
 
 pub(in crate::editor::ui::lsp::status) const WIDTH: f32 = 500.;
 
@@ -39,7 +39,6 @@ pub(in crate::editor::ui::lsp::status) const ANCHOR_GAP: f32 = 6.;
 impl ServersPopup {
     pub(in crate::editor::ui::lsp::status) fn new(
         store: Entity<LspStore>,
-        workspace: WeakEntity<Workspace>,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -52,7 +51,6 @@ impl ServersPopup {
         ];
         Self {
             store,
-            workspace,
             selected: 0,
             focus_handle: cx.focus_handle(),
             motion: RowMotion::default(),
@@ -124,15 +122,11 @@ impl ServersPopup {
     }
 
     fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        cx.emit(DismissEvent);
-        let workspace = self.workspace.clone();
-        window.defer(cx, move |window, cx| {
-            workspace
-                .update(cx, |workspace, cx| {
-                    settings_view::open(workspace, Section::LanguageServers, window, cx)
-                })
-                .ok();
-        });
+        self.close_and(
+            Box::new(OpenSettingsSection(SettingsSection::LanguageServers)),
+            window,
+            cx,
+        );
     }
 
     /// An action of the window for a row (Configure, Show Log): after the popup is gone and focus

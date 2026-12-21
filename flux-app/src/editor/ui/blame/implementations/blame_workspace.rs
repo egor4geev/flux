@@ -3,13 +3,13 @@
 use std::path::PathBuf;
 
 use flux_core::text::line_start;
+use flux_git_store::actions as git;
 use gpui::prelude::*;
 use gpui::{App, Context, Div, Entity};
 
 use crate::editor::Editor;
 use crate::editor::model::blame::clamp_lines;
 use crate::editor::ui::blame::toggle;
-use crate::git;
 use crate::i18n::tr;
 use crate::workspace::Workspace;
 

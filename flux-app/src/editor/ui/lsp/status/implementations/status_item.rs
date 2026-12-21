@@ -49,9 +49,8 @@ pub(crate) fn clickable_status(
 pub fn toggle(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
     let store = workspace.lsp.clone();
     let anchor = store.read(cx).status_ui.bounds.get();
-    let this = cx.weak_entity();
     workspace.toggle_modal(window, cx, move |window, cx| {
-        ServersPopup::new(store, this, window, cx)
+        ServersPopup::new(store, window, cx)
     });
     match anchor {
         Some(item) => workspace.anchor_modal_at(
