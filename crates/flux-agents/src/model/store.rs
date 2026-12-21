@@ -23,6 +23,7 @@ mod structs {
     pub(super) mod agent_store;
     pub(super) mod cached_agent;
     pub(super) mod commit_agents;
+    pub(super) mod folder_state;
     pub(super) mod latest_limits;
     pub(super) mod probe_cache;
     pub(super) mod ready_agents;
@@ -38,7 +39,9 @@ mod implementations {
     pub(super) mod commands;
     mod commit_agents;
     pub(super) mod connections;
+    mod console_persistence;
     pub(super) mod effort;
+    mod folders;
     mod latest_limits;
     pub(super) mod limit_labels;
     mod ready_agents;
@@ -90,6 +93,7 @@ pub use structs::agent_runtime_state::AgentRuntimeState;
 pub use structs::agent_store::AgentStore;
 pub(crate) use structs::cached_agent::CachedAgent;
 pub use structs::commit_agents::CommitAgents;
+use structs::folder_state::FolderState;
 pub use structs::latest_limits::LatestLimits;
 pub(crate) use structs::probe_cache::ProbeCache;
 pub use structs::ready_agents::ReadyAgents;

@@ -98,7 +98,7 @@ pub mod hub {
 pub mod session {
     pub use super::model::session::{
         AgentSession, Attachment, EditPoint, FlowSessionPolicy, HiddenContext, SessionDraft,
-        SessionEvent, with_attachments,
+        SessionEvent, SubagentPolicy, with_attachments,
     };
     #[cfg(doc)]
     pub(crate) use super::model::session::{UNLOAD_AFTER, attachments_text};
@@ -124,8 +124,8 @@ pub mod status {
 
 /// The history at its old path `agents::history`: its model, its files and its popup.
 pub mod history {
+    pub use super::model::history::{ChatFolder, OpenSessions, SessionPlace};
     pub(crate) use super::model::history::{ConsoleState, now_seconds, seconds, when};
-    pub use super::model::history::{OpenSessions, SessionPlace};
     pub(crate) use super::services::history::{
         apply_custom_titles, load_console, load_open, load_session_title, save_console, save_open,
         save_session_title,

@@ -12,11 +12,11 @@ use gpui::{App, AppContext, Context, Entity, EntityId, EventEmitter, Task};
 
 use crate::api::{AgentPluginHost, AgentStoreEvent};
 use crate::console::SessionRef;
-use crate::history::{self, ConsoleState, OpenSessions, SessionPlace};
+use crate::history::{self, OpenSessions, SessionPlace};
 use crate::model::store::{
-    Activity, AgentRuntimeState, AgentStore, CliState, ConsoleItem, LatestLimits, last_turn_failed,
-    latest_limits_for, note_ready, open_agent, report_limits_for, seed_cached_limits,
-    session_effort, take_agent_sessions, with_pending,
+    Activity, AgentRuntimeState, AgentStore, CliState, ConsoleItem, FolderState, LatestLimits,
+    last_turn_failed, latest_limits_for, note_ready, open_agent, report_limits_for,
+    seed_cached_limits, session_effort, take_agent_sessions, with_pending,
 };
 use crate::services::store::{
     list_for_restore, list_history, load_probe_cache, probe_agent, save_probe_state, session_cwd,
@@ -76,6 +76,7 @@ impl AgentStore {
             saved: None,
             _saved: None,
             saved_console: None,
+            folders: FolderState::default(),
             plugins: None,
         };
         store.load_console();
@@ -402,76 +403,6 @@ impl AgentStore {
     pub fn keeps_running(session: &AgentSession) -> bool {
         let model = session.model();
         model.is_working() || crate::status::glance(model).background > 0
-    }
-
-    /// The root's console as it was: "Now" (unloaded until opened) and the archive.
-    fn load_console(&mut self) {
-        self.console_ids.clear();
-        self.archived.clear();
-        self.console_agents.clear();
-        self.placeholders.clear();
-        self.saved_console = None;
-        let Some(root) = &self.root else {
-            return;
-        };
-        let state = history::load_console(root);
-        self.console_ids = state.now.clone();
-        self.archived = state.archived.clone();
-        self.console_agents = state.agents.clone();
-        self.saved_console = Some(state);
-    }
-
-    /// Writes the root's console when it changed: "Now" (the sessions of this root that have an id)
-    /// and the archive.
-    fn persist_console(&mut self, cx: &App) {
-        let Some(root) = self.root.clone() else {
-            return;
-        };
-        if self.saved_console.is_none() {
-            return;
-        }
-        let mut now: Vec<String> = Vec::new();
-        let mut agents = self.console_agents.clone();
-        for item in self.console(cx) {
-            let entry = match &item {
-                ConsoleItem::Live(session) => {
-                    let session = session.read(cx);
-                    if session.model().info.cwd != root {
-                        continue;
-                    }
-                    session
-                        .session_id()
-                        .map(|id| (id.to_string(), session.agent_id().as_str().to_string()))
-                }
-                ConsoleItem::Unloaded(saved) => {
-                    Some((saved.id.clone(), saved.agent_id.as_str().to_string()))
-                }
-            };
-            if let Some((id, agent_id)) = entry {
-                agents.insert(id.clone(), agent_id);
-                if !now.contains(&id) {
-                    now.push(id);
-                }
-            }
-        }
-        // Unloaded ones whose transcript isn't listed yet stay.
-        for id in &self.console_ids {
-            if !now.contains(id) && !self.archived.contains(id) {
-                now.push(id.clone());
-            }
-        }
-        agents.retain(|id, _| now.contains(id) || self.archived.contains(id));
-        self.console_agents = agents.clone();
-        let state = ConsoleState {
-            now,
-            archived: self.archived.clone(),
-            agents,
-        };
-        if self.saved_console.as_ref() == Some(&state) {
-            return;
-        }
-        history::save_console(&root, &state);
-        self.saved_console = Some(state);
     }
 
     /// A session by its entity id (a notification's "Show").
@@ -1175,6 +1106,7 @@ impl AgentStore {
         Some(cx.new(|cx| {
             let mut session = AgentSession::resumed(factory, options, plugins, cx);
             session.set_title_hint(title);
+            self.restore_subagent_origin(&mut session, &saved.id, cx);
             session
         }))
     }
@@ -1315,6 +1247,7 @@ impl AgentStore {
         self.finished.remove(&session.entity_id());
         self.unseen.remove(&session.entity_id());
         self.worked.remove(&session.entity_id());
+        self.folders.forget_live_entity(session.entity_id());
         if let Some(id) = session.read(cx).session_id() {
             self.console_ids.retain(|known| known != id);
         }
@@ -1332,6 +1265,7 @@ impl AgentStore {
     ) {
         let id = session.entity_id();
         self.keep_order(cx);
+        let bindings_changed = self.sync_session_bindings(&session, cx);
         match event {
             SessionEvent::PendingAdded(request) => {
                 crate::system_notify::session_waits(&session, cx);
@@ -1444,14 +1378,7 @@ impl AgentStore {
             }
         }
         self.update_ticker(cx);
-        // A new session got its id, a turn started: "Now" as it is now (not on every streamed
-        // change).
-        if matches!(
-            event,
-            SessionEvent::Status | SessionEvent::Idle | SessionEvent::Title
-        ) {
-            self.persist_console(cx);
-        }
+        self.maybe_persist_console(event, bindings_changed, cx);
         cx.notify();
     }
 

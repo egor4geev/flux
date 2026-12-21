@@ -34,6 +34,7 @@ mod structs {
     pub(super) mod restart;
     pub(super) mod session_history;
     pub(super) mod shell_run;
+    pub(super) mod subagent_policy;
     pub(super) mod title_state;
     pub(super) mod unload_facts;
 }
@@ -46,6 +47,7 @@ mod implementations {
     pub(super) mod permissions;
     mod session_history;
     pub(super) mod shell_output;
+    mod subagent;
     mod title_state;
     pub(super) mod unloading;
 }
@@ -71,5 +73,6 @@ use structs::region_wait::RegionWait;
 use structs::restart::Restart;
 use structs::session_history::History;
 use structs::shell_run::ShellRun;
+pub use structs::subagent_policy::SubagentPolicy;
 use structs::title_state::TitleState;
 use structs::unload_facts::UnloadFacts;
