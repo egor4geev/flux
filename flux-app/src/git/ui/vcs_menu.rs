@@ -49,9 +49,9 @@ pub fn open(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Wor
             Some(flux_git::FileStatus::Untracked | flux_git::FileStatus::Added)
         );
     let editor = workspace.active_editor().map(|editor| editor.read(cx));
-    let annotated = editor.is_some_and(|editor| editor.blame.is_on());
+    let annotated = editor.is_some_and(|editor| editor.is_annotated());
     let has_selection =
-        editor.is_some_and(|editor| !editor.document.selection().primary().is_empty());
+        editor.is_some_and(|editor| !editor.document().selection().primary().is_empty());
     workspace.toggle_modal(window, cx, move |window, cx| {
         let mut menu = ContextMenu::new(window, cx)
             .title(tr("Git"))

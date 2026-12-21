@@ -174,7 +174,7 @@ fn close_editor(
     else {
         return Err(tr("The document is closed").into());
     };
-    if editor.read(cx).document.is_modified() {
+    if editor.read(cx).document().is_modified() {
         return Err(
             tr("The document has unsaved changes: they are the user's to decide about").into(),
         );
@@ -245,9 +245,9 @@ fn get_diagnostics(
         match known {
             KnownFile::Open(editor) => {
                 let editor = editor.read(cx);
-                let text = editor.document.text();
+                let text = editor.document().text();
                 let diagnostics: Vec<ApiDiagnostic> = editor
-                    .diagnostics
+                    .diagnostics()
                     .iter()
                     .map(|diagnostic| from_editor(text, diagnostic))
                     .collect();

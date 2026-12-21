@@ -52,6 +52,29 @@ fn	146	crates/flux-codex/tests/factory.rs	file_change_approvals_reconstruct_all_
 fn	103	crates/flux-codex/tests/factory.rs	hidden_session_keeps_state_in_a_private_dir_removed_on_close
 fn	138	crates/flux-codex/tests/factory.rs	live_session_streams_vision_renames_and_replays_paginated_history
 fn	108	crates/flux-codex/tests/factory.rs	probe_catalog_limits_commands_and_one_shot_ask
+fn	111	crates/flux-editor/src/model/completion/implementations/accepting.rs	accept
+file	1622	crates/flux-editor/src/model/lsp/store/implementations/lsp_store.rs
+fn	112	crates/flux-editor/src/model/lsp/store/implementations/lsp_store.rs	LspStore::server_event
+fn	148	crates/flux-editor/src/model/lsp/store/implementations/status_bar_item.rs	status_line
+fn	110	crates/flux-editor/src/model/markdown_preview/implementations/parser.rs	Parser<'a>::html
+fn	182	crates/flux-editor/src/model/markdown_preview/implementations/parser.rs	Parser<'a>::line
+fn	129	crates/flux-editor/src/ui/blame/implementations/blame_popups.rs	panel
+fn	154	crates/flux-editor/src/ui/code_actions/implementations/context_actions.rs	<ContextActions as Render>::render
+file	1809	crates/flux-editor/src/ui/diff/implementations/diff_view.rs
+fn	136	crates/flux-editor/src/ui/diff/implementations/diff_view.rs	DiffView::render_divider
+fn	515	crates/flux-editor/src/ui/element/implementations/editor_element.rs	<EditorElement as Element>::prepaint
+fn	234	crates/flux-editor/src/ui/find_bar/implementations/find_bar.rs	<FindBar as Render>::render
+fn	130	crates/flux-editor/src/ui/git_gutter/implementations/popup_display.rs	panel
+fn	102	crates/flux-editor/src/ui/lsp/status/implementations/servers_popup.rs	<ServersPopup as Render>::render
+fn	200	crates/flux-editor/src/ui/lsp/status/implementations/servers_popup.rs	ServersPopup::render_row
+fn	151	crates/flux-editor/src/ui/markdown_preview/implementations/block_rendering.rs	render_block
+fn	106	crates/flux-editor/src/ui/markdown_preview/implementations/preview_rendering.rs	render_preview
+file	1263	crates/flux-editor/src/ui/merge/implementations/merge_view.rs
+fn	173	crates/flux-editor/src/ui/scrollbar/implementations/problems_widget.rs	widget
+fn	214	crates/flux-editor/src/ui/scrollbar/implementations/scrollbar_element.rs	<ScrollbarElement as Element>::prepaint
+fn	169	crates/flux-editor/src/ui/settings_page/implementations/editor_settings_page.rs	<EditorSettingsPage as Render>::render
+file	1336	crates/flux-editor/src/ui/view/implementations/editor.rs
+fn	186	crates/flux-editor/src/ui/view/implementations/editor.rs	<Editor as Render>::render
 file	4435	crates/flux-flow/src/model/engine/implementations/flow_engine.rs
 fn	259	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::check_still_paused
 fn	137	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::dry_run_with_options
@@ -189,29 +212,6 @@ fn	176	flux-app/src/app/services/scenario/implementations/hub_steps.rs	hub_step
 fn	192	flux-app/src/app/services/scenario/implementations/steps.rs	run_step
 fn	103	flux-app/src/app/ui/update_notes/implementations/release_notes.rs	ReleaseNotes::render_footer
 fn	122	flux-app/src/app/ui/update_settings/implementations/updates_settings_page.rs	<UpdatesSettingsPage as Render>::render
-fn	111	flux-app/src/editor/model/completion/implementations/accepting.rs	accept
-file	1631	flux-app/src/editor/model/lsp/store/implementations/lsp_store.rs
-fn	112	flux-app/src/editor/model/lsp/store/implementations/lsp_store.rs	LspStore::server_event
-fn	148	flux-app/src/editor/model/lsp/store/implementations/status_bar_item.rs	status_line
-fn	110	flux-app/src/editor/model/markdown_preview/implementations/parser.rs	Parser<'a>::html
-fn	182	flux-app/src/editor/model/markdown_preview/implementations/parser.rs	Parser<'a>::line
-fn	129	flux-app/src/editor/ui/blame/implementations/blame_popups.rs	panel
-fn	154	flux-app/src/editor/ui/code_actions/implementations/context_actions.rs	<ContextActions as Render>::render
-file	1809	flux-app/src/editor/ui/diff/implementations/diff_view.rs
-fn	136	flux-app/src/editor/ui/diff/implementations/diff_view.rs	DiffView::render_divider
-fn	515	flux-app/src/editor/ui/element/implementations/editor_element.rs	<EditorElement as Element>::prepaint
-fn	234	flux-app/src/editor/ui/find_bar/implementations/find_bar.rs	<FindBar as Render>::render
-fn	130	flux-app/src/editor/ui/git_gutter/implementations/popup_display.rs	panel
-fn	102	flux-app/src/editor/ui/lsp/status/implementations/servers_popup.rs	<ServersPopup as Render>::render
-fn	200	flux-app/src/editor/ui/lsp/status/implementations/servers_popup.rs	ServersPopup::render_row
-fn	151	flux-app/src/editor/ui/markdown_preview/implementations/block_rendering.rs	render_block
-fn	106	flux-app/src/editor/ui/markdown_preview/implementations/preview_rendering.rs	render_preview
-file	1263	flux-app/src/editor/ui/merge/implementations/merge_view.rs
-fn	173	flux-app/src/editor/ui/scrollbar/implementations/problems_widget.rs	widget
-fn	214	flux-app/src/editor/ui/scrollbar/implementations/scrollbar_element.rs	<ScrollbarElement as Element>::prepaint
-fn	169	flux-app/src/editor/ui/settings_page/implementations/editor_settings_page.rs	<EditorSettingsPage as Render>::render
-file	1336	flux-app/src/editor/ui/view/implementations/editor.rs
-fn	186	flux-app/src/editor/ui/view/implementations/editor.rs	<Editor as Render>::render
 fn	206	flux-app/src/flows/model/ai_builder/implementations/scenario_flow.rs	fake_ai_build_flow
 fn	178	flux-app/src/flows/model/ai_builder/implementations/validation.rs	parse_and_sanitize_ai_flow
 fn	112	flux-app/src/flows/model/ai_builder/implementations/validation.rs	tests::sanitizer_strips_autonomy_enabled_and_git_push_from_ai_output

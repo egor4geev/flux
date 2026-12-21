@@ -119,7 +119,7 @@ impl FormDialog {
                     })),
                     FieldKind::Multiline(text) if code => Input::Multiline(cx.new(|cx| {
                         let mut editor = Editor::new(Document::from_text(&text), window, cx);
-                        editor.message = Some(placeholder);
+                        editor.set_message_placeholder(placeholder);
                         editor
                     })),
                     FieldKind::Multiline(text) => Input::Lines(cx.new(|cx| {
@@ -352,7 +352,7 @@ impl FormDialog {
             .filter_map(|field| {
                 let value = match &field.input {
                     Input::Text(input) => input.read(cx).text(),
-                    Input::Multiline(editor) => editor.read(cx).document.text().to_string(),
+                    Input::Multiline(editor) => editor.read(cx).document().text().to_string(),
                     Input::Lines(input) => input.read(cx).text(),
                     Input::Choice {
                         options, selected, ..

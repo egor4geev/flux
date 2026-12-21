@@ -24,17 +24,17 @@ pub(crate) fn editor_info(editor: &Entity<Editor>, cx: &App) -> EditorInfo {
     let read = editor.read(cx);
     EditorInfo {
         id: editor.entity_id().as_u64(),
-        path: read.document.path().map(path_text),
+        path: read.document().path().map(path_text),
         language: read.status_info().language,
-        modified: read.document.is_modified(),
+        modified: read.document().is_modified(),
     }
 }
 
 /// The selections of a document, the primary one first; a range keeps its direction (the
 /// cursor is at `end`).
 pub(crate) fn selections_of(editor: &Editor) -> Vec<ApiRange> {
-    let text = editor.document.text();
-    let selection = editor.document.selection();
+    let text = editor.document().text();
+    let selection = editor.document().selection();
     let primary = selection.primary_index();
     let mut ranges = vec![selection.primary()];
     ranges.extend(

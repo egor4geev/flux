@@ -566,7 +566,7 @@ impl Workspace {
         };
         let path = self
             .active_editor()
-            .and_then(|editor| editor.read(cx).document.path().map(Path::to_path_buf));
+            .and_then(|editor| editor.read(cx).document().path().map(Path::to_path_buf));
         if path == self.revealed {
             return;
         }

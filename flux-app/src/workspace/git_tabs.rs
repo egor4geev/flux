@@ -74,7 +74,7 @@ impl Workspace {
         }
         let editor = self.tabs.iter().find_map(|tab| {
             let editor = tab.item.editor()?;
-            let path = editor.read(cx).document.path().map(canonical)?;
+            let path = editor.read(cx).document().path().map(canonical)?;
             (path == target).then(|| editor.clone())
         });
         if let Some(editor) = editor {
@@ -214,7 +214,7 @@ impl Workspace {
             .then(|| {
                 self.tabs.iter().find_map(|tab| {
                     let editor = tab.item.editor()?;
-                    let path = editor.read(cx).document.path().map(canonical)?;
+                    let path = editor.read(cx).document().path().map(canonical)?;
                     (path == target).then(|| editor.clone())
                 })
             })

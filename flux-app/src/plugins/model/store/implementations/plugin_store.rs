@@ -618,7 +618,7 @@ impl PluginStore {
         for editor in self.live_editors() {
             let on_path = editor
                 .read(cx)
-                .document
+                .document()
                 .path()
                 .is_some_and(|path| crate::editor::navigation::canonical(path) == target);
             if on_path {
@@ -636,8 +636,8 @@ impl PluginStore {
         let owner = crate::editor::diagnostics::plugin_owner(plugin);
         for editor in self.live_editors() {
             editor.update(cx, |editor, cx| {
-                if editor.diagnostics.iter().any(|d| d.owner == owner) {
-                    editor.diagnostics.clear_owner(owner);
+                if editor.diagnostics().iter().any(|d| d.owner == owner) {
+                    editor.diagnostics_mut().clear_owner(owner);
                     cx.notify();
                 }
             });
@@ -699,7 +699,7 @@ impl PluginStore {
             .map_or(plugin.to_string(), |state| state.name().to_string());
         let target = editor
             .read(cx)
-            .document
+            .document()
             .path()
             .map(crate::editor::navigation::canonical);
         let published = target.and_then(|target| {
@@ -710,17 +710,17 @@ impl PluginStore {
                 .map(|(_, diagnostics)| diagnostics.clone())
         });
         editor.update(cx, |editor, cx| {
-            let had = editor.diagnostics.iter().any(|d| d.owner == owner);
+            let had = editor.diagnostics().iter().any(|d| d.owner == owner);
             match published {
                 Some(published) => {
                     let items = crate::plugins::calls::to_editor_diagnostics(
-                        editor.document.text(),
+                        editor.document().text(),
                         &published,
                         &source,
                     );
-                    editor.diagnostics.set(owner, items);
+                    editor.diagnostics_mut().set(owner, items);
                 }
-                None if had => editor.diagnostics.clear_owner(owner),
+                None if had => editor.diagnostics_mut().clear_owner(owner),
                 None => return,
             }
             cx.notify();

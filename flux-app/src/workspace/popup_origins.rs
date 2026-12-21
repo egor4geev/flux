@@ -16,10 +16,10 @@ impl Workspace {
     ) -> Option<Point<Pixels>> {
         let editor = workspace.active_editor()?;
         let editor = editor.read(cx);
-        if !editor.focus_handle.is_focused(window) {
+        if !editor.is_focused(window) {
             return None;
         }
-        let head = editor.document.selection().primary().head;
+        let head = editor.document().selection().primary().head;
         let anchor = anchor(editor, head)?;
         Some(point(anchor.x, anchor.line_bottom + px(POPUP_GAP)))
     }

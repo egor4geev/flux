@@ -1485,7 +1485,7 @@ impl CommitPanel {
     // --- The message ---
 
     fn message_text(&self, cx: &App) -> String {
-        self.message.read(cx).document.text().to_string()
+        self.message.read(cx).document().text().to_string()
     }
 
     /// Puts a message into the field (Amend, the history, a merge's message): one undoable edit,
@@ -1494,15 +1494,15 @@ impl CommitPanel {
     pub(crate) fn set_message(&mut self, text: &str, cx: &mut Context<Self>) {
         let replaced = self.message.update(cx, |editor, cx| {
             let new = Rope::from_str(text);
-            let Some((range, text)) = difference(editor.document.text(), &new) else {
+            let Some((range, text)) = difference(editor.document().text(), &new) else {
                 return false;
             };
             editor.replace_ranges(vec![(range, text)], cx);
             editor
-                .document
+                .document_mut()
                 .set_selection(flux_core::Selection::point(0));
-            editor.scroll = gpui::point(0., 0.);
-            editor.autoscroll = None;
+            editor.set_scroll_offset(gpui::point(0., 0.));
+            editor.clear_autoscroll();
             cx.notify();
             true
         });
@@ -1635,7 +1635,7 @@ impl CommitPanel {
             .editors()
             .iter()
             .filter_map(|editor| {
-                let document = &editor.read(cx).document;
+                let document = editor.read(cx).document();
                 let path = document.path().filter(|_| document.is_modified())?;
                 Some((path.to_path_buf(), document.text().to_string()))
             })
@@ -1795,7 +1795,7 @@ impl CommitPanel {
         let to_save: Vec<Entity<Editor>> = editors
             .into_iter()
             .filter(|editor| {
-                let document = &editor.read(cx).document;
+                let document = editor.read(cx).document();
                 document.is_modified() && document.path().is_some_and(|path| paths.contains(path))
             })
             .collect();

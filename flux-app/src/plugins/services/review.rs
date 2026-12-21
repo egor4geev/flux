@@ -58,7 +58,7 @@ pub(crate) fn propose(
     let home = flux_platform::paths::home().unwrap_or_default();
     allowed(&path, root.as_deref(), &folders, &home, proposal.apply)?;
     let original = match open_editor(workspace, &path, cx) {
-        Some(editor) => Some(editor.read(cx).document.text().to_string()),
+        Some(editor) => Some(editor.read(cx).document().text().to_string()),
         None => read_file(&path)?,
     };
     let owner = PluginProposal {
@@ -184,11 +184,11 @@ fn apply(
         return write_file(path, text).map_err(|err| err.to_string());
     };
     editor.update(cx, |editor, cx| {
-        if editor.read_only || editor.message.is_some() {
+        if editor.is_read_only() || editor.is_message() {
             return Err(format!("{} is read-only", path.display()));
         }
-        let text = with_line_ending(text, editor.document.line_ending());
-        let current = editor.document.text().to_string();
+        let text = with_line_ending(text, editor.document().line_ending());
+        let current = editor.document().text().to_string();
         if let Some((range, replacement)) = minimal_edit(&current, &text) {
             editor.replace_ranges(vec![(range, replacement)], cx);
         }
@@ -203,7 +203,7 @@ fn open_editor(workspace: &Workspace, path: &Path, cx: &App) -> Option<Entity<Ed
     workspace.editors(cx).into_iter().find(|editor| {
         editor
             .read(cx)
-            .document
+            .document()
             .path()
             .is_some_and(|open| same_file(open, path))
     })

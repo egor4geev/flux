@@ -34,7 +34,7 @@ impl MessageDialog {
             let mut editor = Editor::message(tr("Commit Message"), window, cx);
             editor.replace_ranges(vec![(0..0, text)], cx);
             editor
-                .document
+                .document_mut()
                 .set_selection(flux_core::Selection::point(0));
             editor
         });
@@ -59,7 +59,7 @@ impl MessageDialog {
     }
 
     fn text(&self, cx: &App) -> String {
-        self.message.read(cx).document.text().to_string()
+        self.message.read(cx).document().text().to_string()
     }
 
     fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {

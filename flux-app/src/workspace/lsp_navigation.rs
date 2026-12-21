@@ -97,7 +97,7 @@ fn go_to_place(
     workspace.open_and(place.path, true, window, cx, move |workspace, cx| {
         if let Some(editor) = workspace.active_editor() {
             editor.update(cx, |editor, cx| {
-                let position = place.position.min(editor.document.text().len_chars());
+                let position = place.position.min(editor.document().text().len_chars());
                 editor.select_range(position..position, cx);
             });
         }
@@ -120,7 +120,7 @@ fn jump(
     workspace.open_and(target.path, true, window, cx, move |workspace, cx| {
         if let Some(editor) = workspace.active_editor() {
             editor.update(cx, |editor, cx| {
-                let start = position::from_lsp(editor.document.text(), range.start);
+                let start = position::from_lsp(editor.document().text(), range.start);
                 editor.select_range(start..start, cx);
             });
         }
@@ -283,7 +283,7 @@ async fn show_list(
             .editors(cx)
             .iter()
             .filter_map(|editor| {
-                let document = &editor.read(cx).document;
+                let document = editor.read(cx).document();
                 Some((canonical(document.path()?), document.text().clone()))
             })
             .collect();
@@ -330,9 +330,10 @@ fn reformat(
     };
     let (selection, version) = {
         let editor = request.editor.read(cx);
-        let primary = editor.document.selection().primary();
-        let selection = (!primary.is_empty())
-            .then(|| position::range_to_lsp(editor.document.text(), primary.from()..primary.to()));
+        let primary = editor.document().selection().primary();
+        let selection = (!primary.is_empty()).then(|| {
+            position::range_to_lsp(editor.document().text(), primary.from()..primary.to())
+        });
         (selection, crate::editor::lsp::document_version(editor))
     };
     let can_format_range = request

@@ -21,7 +21,7 @@ impl Workspace {
             .editors(cx)
             .into_iter()
             .filter_map(|editor| {
-                let path = editor.read(cx).document.path()?.to_path_buf();
+                let path = editor.read(cx).document().path()?.to_path_buf();
                 let affected = paths.as_ref().is_none_or(|paths| paths.contains(&path));
                 affected.then_some((editor, path))
             })
@@ -31,7 +31,7 @@ impl Workspace {
         }
         let known: Vec<Option<std::time::SystemTime>> = editors
             .iter()
-            .map(|(editor, _)| editor.read(cx).disk_mtime)
+            .map(|(editor, _)| editor.read(cx).disk_mtime())
             .collect();
         let paths: Vec<PathBuf> = editors.iter().map(|(_, path)| path.clone()).collect();
         // Only files written since the editor last saw them are read; unreadable or missing ones are
@@ -57,15 +57,15 @@ impl Workspace {
                         continue;
                     };
                     let (same, modified) = {
-                        let document = &editor.read(cx).document;
+                        let document = editor.read(cx).document();
                         (document.text() == content.as_str(), document.is_modified())
                     };
-                    editor.update(cx, |editor, _| editor.disk_mtime = Some(mtime));
+                    editor.update(cx, |editor, _| editor.set_disk_mtime(Some(mtime)));
                     if same {
                         continue;
                     }
                     if modified {
-                        let name = editor.read(cx).document.display_name();
+                        let name = editor.read(cx).document().display_name();
                         let notification =
                             Notification::warning(trf("“{0}” changed on disk", &[&name]))
                                 .body(tr("Your unsaved changes are kept"))
@@ -115,7 +115,7 @@ impl Workspace {
         for editor in self.editors(cx) {
             let moved = editor
                 .read(cx)
-                .document
+                .document()
                 .path()
                 .and_then(|path| remap(path, from, to));
             if let Some(path) = moved {
@@ -154,7 +154,7 @@ impl Workspace {
         }
         for editor in self.editors(cx) {
             let (removed, modified) = {
-                let document = &editor.read(cx).document;
+                let document = editor.read(cx).document();
                 let removed = document
                     .path()
                     .is_some_and(|path| paths.iter().any(|removed| path.starts_with(removed)));

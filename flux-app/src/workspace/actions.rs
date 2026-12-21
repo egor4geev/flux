@@ -271,7 +271,7 @@ impl Workspace {
         // An SVG's text in front: its picture is a command away (Text | Preview's Preview).
         let svg_text = self
             .active_editor()
-            .and_then(|editor| editor.read(cx).document.path().map(Path::to_path_buf))
+            .and_then(|editor| editor.read(cx).document().path().map(Path::to_path_buf))
             .filter(|path| image_view::is_svg(path));
         let root = root.when_some(svg_text, |root, path| {
             root.on_action(

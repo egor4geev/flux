@@ -311,7 +311,7 @@ pub(super) async fn ask_to_save(
 ) -> bool {
     // By the time the queue reached the document, it may have been saved.
     let Ok(Some(name)) = editor.read_with(cx, |editor, _| {
-        let document = &editor.document;
+        let document = editor.document();
         document.is_modified().then(|| document_name(document))
     }) else {
         return true;

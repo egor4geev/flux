@@ -70,8 +70,8 @@ pub fn call(
 const DIAGNOSTICS_WAIT: Duration = Duration::from_secs(3);
 
 fn editor_problems(editor: &Editor) -> Vec<Problem> {
-    let text = editor.document.text();
-    document_problems(text, &editor.diagnostics)
+    let text = editor.document().text();
+    document_problems(text, editor.diagnostics())
 }
 
 /// The problems known for every file: open documents, then the files only the servers checked.
@@ -235,7 +235,7 @@ pub fn after_edit(
     // would a moment later), a background copy is told, an unopened file is opened.
     match &editor {
         Some(editor) => {
-            if editor.read(cx).document.is_modified() {
+            if editor.read(cx).document().is_modified() {
                 return Task::ready(None);
             }
             let Ok(content) = std::fs::read_to_string(&path) else {
@@ -243,10 +243,10 @@ pub fn after_edit(
             };
             let mtime = crate::editor::file_mtime(&path);
             editor.update(cx, |editor, cx| {
-                if editor.document.text() != content.as_str() {
+                if editor.document().text() != content.as_str() {
                     editor.reload(&content, cx);
                 }
-                editor.disk_mtime = mtime;
+                editor.set_disk_mtime(mtime);
             });
             if lsp.read(cx).file_server(&path, cx).is_none() {
                 return Task::ready(None);
@@ -317,8 +317,8 @@ fn open_texts(workspace: &Workspace, cx: &App) -> HashMap<PathBuf, Rope> {
         .filter_map(|editor| {
             let editor = editor.read(cx);
             Some((
-                canonical(editor.document.path()?),
-                editor.document.text().clone(),
+                canonical(editor.document().path()?),
+                editor.document().text().clone(),
             ))
         })
         .collect()
@@ -329,7 +329,7 @@ fn editor_for(workspace: &Workspace, path: &Path, cx: &App) -> Option<Entity<Edi
     workspace
         .editors(cx)
         .into_iter()
-        .find(|editor| editor.read(cx).document.path().map(canonical) == Some(key.clone()))
+        .find(|editor| editor.read(cx).document().path().map(canonical) == Some(key.clone()))
 }
 
 /// Waits for `receiver` at most `timeout`: `true` — it came.
@@ -424,7 +424,7 @@ fn navigate(
     let path = resolve_path(root.as_deref(), input)?;
     // The text the server has: the editor's, or the disk's for a background copy.
     let text = match editor_for(workspace, &path, cx) {
-        Some(editor) => editor.read(cx).document.text().clone(),
+        Some(editor) => editor.read(cx).document().text().clone(),
         None => Rope::from_str(
             &std::fs::read_to_string(&path)
                 .map_err(|error| format!("Can't read the file: {error}"))?,
@@ -601,7 +601,7 @@ fn get_open_files(workspace: &Workspace, cx: &App) -> String {
     for editor in &editors {
         let is_active = active.as_ref() == Some(editor);
         let editor = editor.read(cx);
-        write_open_file(&mut out, &editor.document, is_active, root);
+        write_open_file(&mut out, editor.document(), is_active, root);
     }
     out
 }

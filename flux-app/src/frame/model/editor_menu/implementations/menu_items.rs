@@ -34,15 +34,15 @@ fn groups(facts: &Facts) -> Vec<Group> {
 }
 
 pub(in crate::frame::model::editor_menu) fn facts(editor: &Editor, cx: &App) -> Facts {
-    let text = editor.document.text();
+    let text = editor.document().text();
     let head = editor
-        .document
+        .document()
         .selection()
         .primary()
         .head
         .min(text.len_chars());
     let line = text.char_to_line(head) as u32;
-    let file = editor.document.path().is_some();
+    let file = editor.document().path().is_some();
     let default_factory = crate::base::agent_registry::default_enabled_factory(cx);
     let default_agent = default_factory.as_ref().map(|f| f.descriptor().clone());
     let default_id = default_agent.as_ref().map(|d| d.id.as_str());
@@ -54,22 +54,20 @@ pub(in crate::frame::model::editor_menu) fn facts(editor: &Editor, cx: &App) -> 
             .collect();
     Facts {
         selection: editor
-            .document
+            .document()
             .selection()
             .ranges()
             .iter()
             .any(|range| range.from() != range.to()),
-        read_only: editor.read_only,
-        message: editor.message.is_some(),
+        read_only: editor.is_read_only(),
+        message: editor.is_message(),
         file,
         claude: file,
         default_agent,
         other_agents,
         problems: !actions::problems_here(editor).is_empty(),
-        tracked: editor.git.base.is_some(),
-        change_at_caret: editor.git.hunks.iter().any(|hunk| {
-            hunk.new.contains(&line) || (hunk.new.is_empty() && hunk.new.start == line)
-        }),
+        tracked: editor.is_tracked_in_git(),
+        change_at_caret: editor.has_git_change_at_line(line),
         soft_wrap: editor
             .can_toggle_soft_wrap()
             .then(|| editor.soft_wrap_wanted(cx)),

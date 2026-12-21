@@ -92,7 +92,7 @@ impl Workspace {
         let target = canonical(path);
         self.tabs.iter().find_map(|tab| {
             let editor = tab.item.editor()?;
-            let path = editor.read(cx).document.path().map(canonical)?;
+            let path = editor.read(cx).document().path().map(canonical)?;
             (path == target).then(|| editor.clone())
         })
     }
@@ -176,7 +176,7 @@ impl Workspace {
         let text = self
             .text_tab_of(path, cx)
             .filter(|editor| is_modified(editor, cx))
-            .map(|editor| editor.read(cx).document.text().to_string());
+            .map(|editor| editor.read(cx).document().text().to_string());
         view.update(cx, |view, cx| view.set_text(text, cx));
     }
 
@@ -186,7 +186,7 @@ impl Workspace {
         editor: &Entity<Editor>,
         cx: &Context<Self>,
     ) -> Option<impl IntoElement> {
-        let path = editor.read(cx).document.path()?.to_path_buf();
+        let path = editor.read(cx).document().path()?.to_path_buf();
         if !image_view::is_svg(&path) {
             return None;
         }
@@ -387,7 +387,7 @@ impl Workspace {
         let target = canonical(path);
         let found = self.tabs.iter().position(|tab| {
             tab.item.editor().is_some_and(|editor| {
-                let document = &editor.read(cx).document;
+                let document = editor.read(cx).document();
                 document
                     .path()
                     .is_some_and(|path| canonical(path) == target)
@@ -401,7 +401,7 @@ impl Workspace {
         let owned = self.tabs.iter().find_map(|tab| {
             let view = tab.item.diff()?;
             let editor = owned_editor(view, cx)?;
-            let path = editor.read(cx).document.path().map(canonical)?;
+            let path = editor.read(cx).document().path().map(canonical)?;
             (path == target).then(|| (view.clone(), editor))
         });
         if let Some((view, editor)) = owned {

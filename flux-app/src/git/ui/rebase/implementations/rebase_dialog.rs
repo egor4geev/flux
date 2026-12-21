@@ -103,7 +103,7 @@ impl RebaseDialog {
         let Some(oid) = &self.editing else {
             return;
         };
-        let text = self.message.read(cx).document.text().to_string();
+        let text = self.message.read(cx).document().text().to_string();
         if let Some(row) = self.rows.iter_mut().find(|row| &row.oid == oid)
             && row.message.as_deref() != Some(text.as_str())
         {
@@ -123,13 +123,13 @@ impl RebaseDialog {
         self.editing = None;
         self.message.update(cx, |editor, cx| {
             let new = Rope::from_str(&text);
-            if let Some((range, text)) = difference(editor.document.text(), &new) {
+            if let Some((range, text)) = difference(editor.document_mut().text(), &new) {
                 editor.replace_ranges(vec![(range, text)], cx);
                 editor
-                    .document
+                    .document_mut()
                     .set_selection(flux_core::Selection::point(0));
-                editor.scroll = gpui::point(0., 0.);
-                editor.autoscroll = None;
+                editor.set_scroll_offset(gpui::point(0., 0.));
+                editor.clear_autoscroll();
                 cx.notify();
             }
         });

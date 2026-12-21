@@ -601,7 +601,7 @@ impl Render for ClaudeChat {
                     let path = dragged
                         .editor
                         .read(cx)
-                        .document
+                        .document()
                         .path()
                         .map(|path| path.to_path_buf());
                     this.drop_mentions(path.into_iter().collect(), window, cx)

@@ -2121,6 +2121,7 @@ dependencies = [
  "flux-claude",
  "flux-codex",
  "flux-core",
+ "flux-editor",
  "flux-flow",
  "flux-fs",
  "flux-git",
@@ -2212,6 +2213,29 @@ version = "0.9.0-beta.2"
 dependencies = [
  "ropey",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "flux-editor"
+version = "0.9.0-beta.2"
+dependencies = [
+ "flux-agent",
+ "flux-base",
+ "flux-core",
+ "flux-fs",
+ "flux-git",
+ "flux-git-store",
+ "flux-lsp",
+ "flux-platform",
+ "flux-search",
+ "flux-syntax",
+ "futures",
+ "gpui",
+ "image",
+ "log",
+ "objc",
+ "resvg",
+ "serde_json",
 ]
 
 [[package]]

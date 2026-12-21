@@ -46,7 +46,7 @@ pub fn app_facts(cx: &mut App) -> AppFacts {
             workspace
                 .editors(cx)
                 .iter()
-                .filter_map(|editor| editor.read(cx).highlighter.tree_facts())
+                .filter_map(|editor| editor.read(cx).tree_facts())
                 .map(|(language, nodes)| TreeFacts { language, nodes }),
         );
         // A window being updated (the report asked from inside it) can't be read: left out.

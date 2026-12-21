@@ -45,7 +45,7 @@ impl Workspace {
         );
         let title = match self.active_item() {
             Some(TabItem::Editor(editor)) => {
-                let document = &editor.read(cx).document;
+                let document = editor.read(cx).document();
                 let modified = if document.is_modified() { "● " } else { "" };
                 format!("{modified}{} — {project}", document_name(document))
             }
@@ -386,8 +386,8 @@ impl Workspace {
         let editor_id = editor.entity_id();
         let editor = editor.read(cx);
         let status = editor.status_info();
-        let path = editor.document.path();
-        let file = file_icon(&editor.document.display_name(), &ui);
+        let path = editor.document().path();
+        let file = file_icon(&editor.document().display_name(), &ui);
         let (key, left): (SharedString, _) = match status.message {
             Some(message) => (
                 message.clone(),

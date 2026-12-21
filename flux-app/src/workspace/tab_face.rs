@@ -82,7 +82,7 @@ pub(super) fn tab_face(
 ) -> crate::base::tab_strip::Face {
     let (glyph, title, kind) = match item {
         TabItem::Editor(editor) => {
-            let document = &editor.read(cx).document;
+            let document = editor.read(cx).document();
             let icon = FaceIcon::File(file_icon(&document.display_name(), &ui));
             (icon, document_name(document), None)
         }

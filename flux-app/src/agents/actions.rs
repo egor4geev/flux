@@ -141,12 +141,12 @@ pub fn cli_path(path: &Path, root: Option<&Path>) -> String {
 /// The selected lines of `editor` (1-based, inclusive); a selection ending at the start of a line
 /// doesn't take that line. `None` — nothing selected.
 pub fn selected_lines(editor: &Editor) -> Option<(usize, usize)> {
-    let selection = editor.document.selection().primary();
+    let selection = editor.document().selection().primary();
     let (start, end) = (selection.from(), selection.to());
     if start == end {
         return None;
     }
-    let text = editor.document.text();
+    let text = editor.document().text();
     let first = text.char_to_line(start) + 1;
     let last = text.char_to_line(end.saturating_sub(1).max(start)) + 1;
     Some((first, last))
@@ -154,9 +154,9 @@ pub fn selected_lines(editor: &Editor) -> Option<(usize, usize)> {
 
 /// The caret's line (1-based).
 fn caret_line(editor: &Editor) -> usize {
-    let text = editor.document.text();
+    let text = editor.document().text();
     let head = editor
-        .document
+        .document()
         .selection()
         .primary()
         .head
@@ -166,7 +166,7 @@ fn caret_line(editor: &Editor) -> usize {
 
 /// The problems Fix takes: in the selected lines, else on the caret's line; hints aren't.
 pub fn problems_here(editor: &Editor) -> Vec<Problem> {
-    let text = editor.document.text();
+    let text = editor.document().text();
     let (first, last) = selected_lines(editor).unwrap_or_else(|| {
         let line = caret_line(editor);
         (line, line)
@@ -178,7 +178,7 @@ pub fn problems_here(editor: &Editor) -> Vec<Problem> {
         text.len_chars()
     };
     editor
-        .diagnostics
+        .diagnostics()
         .in_range(start..end)
         .into_iter()
         .filter(|diagnostic| diagnostic.severity != Severity::Hint)
@@ -277,7 +277,7 @@ fn ask_about_editor(
     let root = workspace.root().map(Path::to_path_buf);
     let request = {
         let editor = editor.read(cx);
-        let Some(path) = editor.document.path() else {
+        let Some(path) = editor.document().path() else {
             let agent_name = crate::base::agent_registry::default_agent_name(cx)
                 .unwrap_or_else(|| tr("the agent").to_string());
             workspace.show_message(

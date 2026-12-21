@@ -39,12 +39,12 @@ fn show(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspa
     let editor = workspace
         .editors(cx)
         .into_iter()
-        .find(|editor| editor.read(cx).focus_handle.is_focused(window))
+        .find(|editor| editor.read(cx).is_focused(window))
         .or_else(|| workspace.active_editor());
     let Some(editor) = editor else {
         return;
     };
-    if editor.read(cx).read_only {
+    if editor.read(cx).is_read_only() {
         return;
     }
     let lsp = workspace.lsp.clone();
@@ -112,7 +112,7 @@ fn apply_rename_edit(
         .editors(cx)
         .into_iter()
         .filter_map(|editor| {
-            let path = canonical(editor.read(cx).document.path()?);
+            let path = canonical(editor.read(cx).document().path()?);
             Some((path, editor))
         })
         .collect();
@@ -127,7 +127,7 @@ fn apply_rename_edit(
         match open {
             Some(editor) => {
                 editor.update(cx, |editor, cx| {
-                    let document = &editor.document;
+                    let document = editor.document();
                     let changes = document_edits(document.text(), &batches, document.line_ending());
                     editor.replace_ranges(changes, cx);
                 });
@@ -316,7 +316,7 @@ fn apply_edit(
         .editors(cx)
         .into_iter()
         .filter_map(|editor| {
-            let path = canonical(editor.read(cx).document.path()?);
+            let path = canonical(editor.read(cx).document().path()?);
             Some((path, editor))
         })
         .collect();
@@ -346,7 +346,7 @@ fn apply_edit(
     }
     for (editor, batches) in in_editors {
         editor.update(cx, |editor, cx| {
-            let document = &editor.document;
+            let document = editor.document();
             let changes = document_edits(document.text(), &batches, document.line_ending());
             if !changes.is_empty() {
                 editor.replace_ranges(changes, cx);

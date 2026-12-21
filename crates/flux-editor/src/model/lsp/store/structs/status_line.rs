@@ -1,0 +1,9 @@
+use crate::model::lsp::store::Tone;
+
+/// One line of server status for the status bar.
+#[derive(Debug, PartialEq)]
+pub struct StatusLine {
+    pub(crate) text: String,
+    pub(crate) tooltip: Option<String>,
+    pub(crate) tone: Tone,
+}

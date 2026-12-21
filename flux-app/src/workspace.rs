@@ -548,7 +548,7 @@ impl Workspace {
         let gone: Vec<PathBuf> = self
             .editors(cx)
             .iter()
-            .filter_map(|editor| editor.read(cx).document.path().map(Path::to_path_buf))
+            .filter_map(|editor| editor.read(cx).document().path().map(Path::to_path_buf))
             .filter(|path| path.starts_with(&work_dir) && !path.exists())
             .collect();
         if !gone.is_empty() {
@@ -731,7 +731,7 @@ fn restore_focus(focus: Option<FocusHandle>, window: &mut Window) {
 }
 
 fn is_modified(editor: &Entity<Editor>, cx: &App) -> bool {
-    editor.read(cx).document.is_modified()
+    editor.read(cx).document().is_modified()
 }
 
 /// The working copy a diff opened without a tab of its own.

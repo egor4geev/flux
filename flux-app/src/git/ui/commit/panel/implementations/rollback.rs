@@ -122,7 +122,7 @@ pub(in crate::git::ui::commit::panel) fn follow_rollback(
             continue;
         };
         for editor in &editors {
-            if editor.read(cx).document.path() != Some(path.as_path()) {
+            if editor.read(cx).document().path() != Some(path.as_path()) {
                 continue;
             }
             editor.update(cx, |editor, cx| editor.reload(&content, cx));

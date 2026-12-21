@@ -43,7 +43,7 @@ pub(in crate::plugins::ui::store) fn editor_call(
                 .collect(),
         )),
         EditorCall::Text(id) => send(EditorReply::Text(
-            find(*id, cx).map(|editor| editor.read(cx).document.text().to_string()),
+            find(*id, cx).map(|editor| editor.read(cx).document().text().to_string()),
         )),
         EditorCall::Selections(id) => send(EditorReply::Selections(
             find(*id, cx)
@@ -58,7 +58,7 @@ pub(in crate::plugins::ui::store) fn editor_call(
                 return send(EditorReply::Done(Err(tr("No selections given").into())));
             }
             editor.update(cx, |editor, cx| {
-                let text = editor.document.text().clone();
+                let text = editor.document().text().clone();
                 let ranges = ranges
                     .iter()
                     .map(|range| to_offset(&text, &range.start)..to_offset(&text, &range.end))
@@ -72,10 +72,10 @@ pub(in crate::plugins::ui::store) fn editor_call(
                 return send(EditorReply::Done(closed()));
             };
             let result = editor.update(cx, |editor, cx| {
-                if editor.read_only || editor.message.is_some() {
+                if editor.is_read_only() || editor.is_message() {
                     return Err(tr("The document is read-only").to_string());
                 }
-                let edits = edit_ranges(editor.document.text(), edits)?;
+                let edits = edit_ranges(editor.document_mut().text(), edits)?;
                 editor.replace_ranges(edits, cx);
                 Ok(())
             });
@@ -133,7 +133,7 @@ pub(crate) fn open_for_plugin(
         };
         if let Some(selection) = selection {
             editor.update(cx, |editor, cx| {
-                let text = editor.document.text().clone();
+                let text = editor.document().text().clone();
                 let start = to_offset(&text, &selection.start);
                 let end = to_offset(&text, &selection.end);
                 editor.select_range(start..end, cx);

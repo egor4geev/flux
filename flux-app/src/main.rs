@@ -5,7 +5,7 @@
 mod agents;
 mod app;
 use flux_base as base;
-mod editor;
+use flux_editor as editor;
 mod flows;
 mod frame;
 mod git;

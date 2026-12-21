@@ -25,9 +25,9 @@ pub(in crate::frame::model::editor_menu) fn copy(
     };
     let line = workspace.active_editor().map(|editor| {
         let editor = editor.read(cx);
-        let text = editor.document.text();
+        let text = editor.document().text();
         let head = editor
-            .document
+            .document()
             .selection()
             .primary()
             .head

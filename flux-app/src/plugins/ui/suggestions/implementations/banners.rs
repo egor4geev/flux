@@ -52,7 +52,7 @@ pub fn banner(
 ) -> Option<AnyElement> {
     let suggestion = editor
         .read(cx)
-        .document
+        .document()
         .path()
         .map(Path::to_path_buf)
         .and_then(|path| suggestion_for(&path, workspace, cx));

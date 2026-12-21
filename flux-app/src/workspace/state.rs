@@ -165,7 +165,7 @@ impl Workspace {
             let open = document.path().is_some_and(|path| {
                 let path = canonical(path);
                 self.editors(cx).iter().any(|editor| {
-                    editor.read(cx).document.path().map(canonical).as_ref() == Some(&path)
+                    editor.read(cx).document().path().map(canonical).as_ref() == Some(&path)
                 })
             });
             if open {
@@ -174,9 +174,11 @@ impl Workspace {
             let editor = self.new_editor(document, window, cx);
             editor.update(cx, |editor, cx| {
                 let position = editor.position(saved.line, saved.column);
-                editor.document.set_selection(Selection::point(position));
-                editor.scroll = point(0., saved.scroll * theme::LINE_HEIGHT);
-                editor.autoscroll = None;
+                editor
+                    .document_mut()
+                    .set_selection(Selection::point(position));
+                editor.set_scroll_offset(point(0., saved.scroll * theme::LINE_HEIGHT));
+                editor.clear_autoscroll();
                 cx.notify();
             });
             let subscriptions = self.editor_tab_subscriptions(&editor, cx);
@@ -290,12 +292,12 @@ impl Workspace {
                 continue;
             };
             let editor = editor.read(cx);
-            let Some(path) = editor.document.path() else {
+            let Some(path) = editor.document().path() else {
                 continue;
             };
-            let text = editor.document.text();
+            let text = editor.document().text();
             let head = editor
-                .document
+                .document()
                 .selection()
                 .primary()
                 .head
@@ -308,7 +310,7 @@ impl Workspace {
                 path: path.to_path_buf(),
                 line,
                 column: head - text.line_to_char(line),
-                scroll: (editor.scroll.y / theme::LINE_HEIGHT).max(0.),
+                scroll: (editor.scroll_offset().y / theme::LINE_HEIGHT).max(0.),
             });
         }
         let left_plugin = self.left.plugin().and_then(|key| {

@@ -24,7 +24,7 @@ impl Workspace {
 
     fn editor_context_of(&self, editor: &Entity<Editor>, cx: &App) -> Option<EditorContext> {
         let editor = editor.read(cx);
-        let path = editor.document.path()?;
+        let path = editor.document().path()?;
         let relative = self
             .root
             .as_deref()
@@ -32,10 +32,10 @@ impl Workspace {
             .unwrap_or(path)
             .to_string_lossy()
             .into_owned();
-        let selection = editor.document.selection().primary();
+        let selection = editor.document().selection().primary();
         let (start, end) = (selection.from(), selection.to());
         let lines = (start != end).then(|| {
-            let text = editor.document.text();
+            let text = editor.document().text();
             let first = text.char_to_line(start) + 1;
             // A selection that ends at the start of a line doesn't take that line.
             let last = text.char_to_line(end.saturating_sub(1).max(start)) + 1;

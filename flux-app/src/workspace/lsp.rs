@@ -90,7 +90,7 @@ fn toggle_servers_popup(
     cx: &mut Context<Workspace>,
 ) {
     let store = workspace.lsp.clone();
-    let anchor = store.read(cx).status_ui.bounds();
+    let anchor = store.read(cx).status_bounds();
     workspace.toggle_modal(window, cx, move |window, cx| {
         ServersPopup::new(store, window, cx)
     });
@@ -119,7 +119,7 @@ fn show_server_log(
         .map_or(Ok(()), fs::create_dir_all)
         .and_then(|()| fs::write(&path, &text));
     if let Err(err) = written {
-        let notification = Notification::error(trf("Couldn't save the log of {0}", &[&key.name]))
+        let notification = Notification::error(trf("Couldn't save the log of {0}", &[&key.name()]))
             .body(err.to_string())
             .group(NotificationGroup::LanguageServers);
         workspace.notify(notification, cx);
@@ -133,15 +133,15 @@ fn show_server_log(
             return;
         };
         editor.update(cx, |editor, cx| {
-            if editor.document.path() != Some(opened.as_path()) {
+            if editor.document().path() != Some(opened.as_path()) {
                 return;
             }
             // A tab opened before shows the log of then: the file is outside the project, nothing
             // watches it.
-            editor.read_only = false;
+            editor.set_read_only(false);
             editor.reload(&text, cx);
-            editor.read_only = true;
-            let end = editor.document.text().len_chars();
+            editor.set_read_only(true);
+            let end = editor.document().text().len_chars();
             editor.select_range(end..end, cx);
         });
     });
@@ -162,13 +162,13 @@ impl Workspace {
         let tab = self.editors(cx).into_iter().find(|editor| {
             editor
                 .read(cx)
-                .document
+                .document()
                 .path()
                 .is_some_and(|open| lsp_settings::same_file(open, &path))
         });
         let edited = tab
             .as_ref()
-            .is_some_and(|editor| editor.read(cx).document.is_modified());
+            .is_some_and(|editor| editor.read(cx).document().is_modified());
         if !edited
             && settings::file_error(cx).is_none()
             && settings::lsp_server(server, cx).is_none()
@@ -182,7 +182,7 @@ impl Workspace {
             }
         }
         let text = match &tab {
-            Some(editor) => editor.read(cx).document.text().to_string(),
+            Some(editor) => editor.read(cx).document().text().to_string(),
             None => std::fs::read_to_string(&path).unwrap_or_default(),
         };
         let place = lsp_settings::find_key(&text, &["lsp", server])

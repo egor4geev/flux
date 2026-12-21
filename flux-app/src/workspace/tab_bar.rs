@@ -164,7 +164,7 @@ impl Workspace {
             .iter()
             .map(|tab| {
                 let editor = tab.item.editor()?;
-                editor.read(cx).document.path().map(Path::to_path_buf)
+                editor.read(cx).document().path().map(Path::to_path_buf)
             })
             .collect();
         let terminals: Vec<Option<(SharedString, Option<PathBuf>)>> = self
@@ -196,7 +196,7 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let ui = Theme::ui(cx);
-        let document = &editor.read(cx).document;
+        let document = editor.read(cx).document();
         let active = index == self.active;
         let (activate, close) = (editor.clone(), editor.clone());
         let name = document.display_name();

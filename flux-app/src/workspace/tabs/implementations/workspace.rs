@@ -44,7 +44,7 @@ impl Workspace {
     /// The file of the active tab: a document's, or the file a diff shows.
     pub(crate) fn active_path(&self, cx: &App) -> Option<PathBuf> {
         match self.active_item()? {
-            TabItem::Editor(editor) => editor.read(cx).document.path().map(Path::to_path_buf),
+            TabItem::Editor(editor) => editor.read(cx).document().path().map(Path::to_path_buf),
             TabItem::Diff(view) => Some(view.read(cx).path().to_path_buf()),
             TabItem::Merge(view) => Some(view.read(cx).path().to_path_buf()),
             TabItem::Image(view) => view.read(cx).path().map(Path::to_path_buf),
@@ -257,7 +257,7 @@ impl Workspace {
                 this.update_claude_context(cx);
             }
             if let EditorEvent::SaveFailed(reason) = event {
-                let name = editor.read(cx).document.display_name();
+                let name = editor.read(cx).document().display_name();
                 let notification = Notification::error(trf("Couldn't save {0}", &[&name]))
                     .body(reason.clone())
                     .group(NotificationGroup::Files);
@@ -438,7 +438,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.activate_editor(editor, window, cx);
-        let path = editor.read(cx).document.path().map(Path::to_path_buf);
+        let path = editor.read(cx).document().path().map(Path::to_path_buf);
         let claude = crate::agents::actions::offered(cx);
         let plugins = self.plugins.clone();
         let menu = cx.new(|cx| {
