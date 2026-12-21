@@ -173,22 +173,11 @@ fn main() {
         plugins::plugin_services::init(cx);
         plugins::view::init(cx);
         plugins::dialog::init(cx);
-        base::agent_registry::init(cx);
-        agents::init(cx);
-        workspace::init_guard(cx);
-        agents::hub::init(cx);
+        init_agents(cx);
         flows::service::init(cx);
         flows::view::init(cx);
-        agents::region_status::init(cx);
         app::system_shortcuts::init(cx);
-        agents::console::init(cx);
-        agents::composer::init(cx);
-        agents::transcript::init(cx);
         media::image_view::init(cx);
-        agents::history::init(cx);
-        agents::cards::init(cx);
-        agents::diff::init(cx);
-        agents::actions::init(cx);
         frame::editor_menu::init(cx);
         editor::code_actions::init(cx);
         base::prompt_input::init(cx);
@@ -248,6 +237,23 @@ fn main() {
             cx.activate(true);
         }
     });
+}
+
+/// Registers coding agents, system power hooks, and the agent views/hub.
+fn init_agents(cx: &mut App) {
+    base::agent_registry::init(cx);
+    agents::init(cx);
+    workspace::init_guard(cx);
+    app::power::init(cx);
+    agents::hub::init(cx);
+    agents::region_status::init(cx);
+    agents::console::init(cx);
+    agents::composer::init(cx);
+    agents::transcript::init(cx);
+    agents::history::init(cx);
+    agents::cards::init(cx);
+    agents::diff::init(cx);
+    agents::actions::init(cx);
 }
 
 /// Windows: Flux's AppUserModelID, the one its Start menu shortcut carries (the installer,

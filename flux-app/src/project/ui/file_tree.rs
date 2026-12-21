@@ -27,7 +27,6 @@
 
 /// The structs, one per file.
 mod structs {
-    pub(super) mod dragged_entry;
     pub(super) mod edit;
     pub(super) mod file_tree_panel;
     pub(super) mod glow;
@@ -37,7 +36,6 @@ mod structs {
 }
 /// Methods and trait implementations by type, free functions by purpose.
 mod implementations {
-    mod dragged_entry;
     pub(super) mod file_transfer;
     pub(super) mod file_tree_panel;
     pub(super) mod key_bindings;
@@ -45,9 +43,9 @@ mod implementations {
     pub(super) mod row_layout;
 }
 
+pub(crate) use crate::base::DraggedEntry;
 pub(crate) use crate::project::api::FileTreeEvent;
 use implementations::file_transfer::files_drag_exit;
-use implementations::file_tree_panel::TEXT_SIZE;
 pub(crate) use implementations::key_bindings::ToggleFocus;
 pub(crate) use implementations::key_bindings::ToggleOpen;
 pub(crate) use implementations::key_bindings::init;
@@ -63,7 +61,6 @@ use implementations::row_layout::{
     MUTED_ICON_ALPHA, ROW_GROUP, ROW_HEIGHT, drop_overlay, folder_icon_turning, reflow_style,
     row_body, row_shell,
 };
-pub(crate) use structs::dragged_entry::DraggedEntry;
 use structs::edit::Edit;
 pub(crate) use structs::file_tree_panel::FileTreePanel;
 use structs::glow::Glow;

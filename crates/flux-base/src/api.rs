@@ -12,6 +12,7 @@ mod enums {
     pub(super) mod input_event;
     pub(super) mod joint;
     pub(super) mod notification_center_event;
+    pub(super) mod power_thermal_level;
     pub(super) mod prompt_input_event;
     pub(super) mod region_event;
     pub(super) mod settings_section;
@@ -22,6 +23,7 @@ mod structs {
     pub(super) mod group_info;
     pub(super) mod icon_theme_info;
     pub(super) mod markup;
+    pub(super) mod power_host;
     pub(super) mod table;
     pub(super) mod theme_info;
 }
@@ -38,12 +40,14 @@ pub use enums::gate::Gate;
 pub use enums::input_event::InputEvent;
 pub use enums::joint::Joint;
 pub use enums::notification_center_event::NotificationCenterEvent;
+pub use enums::power_thermal_level::PowerThermalLevel;
 pub use enums::prompt_input_event::PromptInputEvent;
 pub use enums::region_event::RegionEvent;
 pub use structs::code_block::CodeBlock;
 pub use structs::group_info::GroupInfo;
 pub use structs::icon_theme_info::IconThemeInfo;
 pub use structs::markup::Markup;
+pub use structs::power_host::PowerHost;
 pub use structs::table::Table;
 pub use structs::theme_info::ThemeInfo;
 pub use traits::picker_delegate::PickerDelegate;

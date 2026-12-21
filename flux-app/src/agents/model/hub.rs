@@ -15,7 +15,7 @@
 //! the cards' way ([`crate::agents::cards`]); a turn's rollback is the chat's without its dialog
 //! ([`crate::agents::turns`]): the plugin asks its user first. A session a plugin starts or resumes
 //! gets its chat tab out of sight, in its project's window — opened in the background when no window
-//! has the project. The computer's power, sleep and screen lock are [`crate::app::power`]'s.
+//! has the project. The computer's power, sleep and screen lock are [`crate::base::power`]'s.
 
 /// Enums, one per file.
 mod enums {

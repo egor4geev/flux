@@ -40,7 +40,6 @@ mod enums {
 /// The structs of the window, one per file.
 mod structs {
     pub(super) mod commit_panel_handle;
-    pub(super) mod dragged_editor_tab;
     pub(super) mod git_window_handle;
     pub(super) mod layout_key;
     pub(super) mod left_island;
@@ -94,7 +93,6 @@ use enums::source::Source;
 use islands::{BottomTool, IslandGlide, IslandLook, LeftTool, RightTool};
 pub(crate) use lsp::init_lsp_settings;
 use structs::commit_panel_handle::CommitPanelHandle;
-pub(crate) use structs::dragged_editor_tab::DraggedEditorTab;
 use structs::git_window_handle::GitWindowHandle;
 use structs::layout_key::LayoutKey;
 use structs::left_island::LeftIsland;
@@ -103,8 +101,8 @@ use structs::open_error::OpenError;
 use structs::tree_panel::TreePanel;
 pub use structs::workspace::Workspace;
 use tab_face::{
-    TAB_HEIGHT, close_button, insertion_index, label, moved_index, status_text, tab_details,
-    tab_face, tab_shell, terminal_details,
+    close_button, insertion_index, label, moved_index, status_text, tab_details, tab_face,
+    tab_shell, terminal_details,
 };
 use tabs::{Tab, TabItem, TabMenu};
 use windows::{

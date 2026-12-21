@@ -33,8 +33,8 @@ use crate::base::markdown::{self, Marks};
 use crate::base::motion::{self, Appear};
 use crate::base::region_guard;
 use crate::base::theme::{self, UiColors};
+use crate::editor::api::Location;
 use crate::i18n::{tr, trf, trn};
-use crate::workspace::Location;
 
 /// The user's bubbles and command cards take at most this share of the column.
 const BUBBLE_SHARE: f32 = 0.78;

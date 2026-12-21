@@ -1,12 +1,19 @@
-use flux_flow::{PowerProvider, PowerState};
+use flux_flow::{PowerProvider, PowerState, ThermalLevel};
 
+use crate::base::api::PowerThermalLevel;
 use crate::flows::services::host::{FlowPowerProvider, HostUiCommand};
 
 impl PowerProvider for FlowPowerProvider {
     fn state(&self) -> PowerState {
+        let thermal = match crate::base::power::thermal_level() {
+            PowerThermalLevel::Nominal => ThermalLevel::Nominal,
+            PowerThermalLevel::Fair => ThermalLevel::Fair,
+            PowerThermalLevel::Serious => ThermalLevel::Serious,
+            PowerThermalLevel::Critical => ThermalLevel::Critical,
+        };
         PowerState {
-            on_power: crate::app::power::state().on_power,
-            thermal: crate::app::power::thermal_level(),
+            on_power: crate::base::power::state().on_power,
+            thermal,
             free_disk_bytes: flux_platform::disk::free_disk_bytes(&self.storage_dir),
         }
     }

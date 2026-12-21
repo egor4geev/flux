@@ -28,7 +28,7 @@ pub(crate) fn init(cx: &mut App) {
             hub.update(cx, |_, cx| {
                 cx.subscribe(&plugins, |_, _, event: &PluginStoreEvent, cx| {
                     if let PluginStoreEvent::PluginStopped(plugin) = event {
-                        crate::app::power::set_awake(plugin, AwakeMode::Off, cx);
+                        crate::base::power::set_awake(plugin, AwakeMode::Off, cx);
                     }
                 })
                 .detach()
@@ -36,7 +36,6 @@ pub(crate) fn init(cx: &mut App) {
         },
     )
     .detach();
-    crate::app::power::init(cx);
 }
 
 pub(in crate::agents::model::hub) fn global(cx: &App) -> Option<Entity<ClaudeHub>> {

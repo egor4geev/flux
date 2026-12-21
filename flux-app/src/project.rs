@@ -28,7 +28,7 @@ pub(crate) use ui::popup;
 /// The file tree panel, events and actions at the original project path.
 pub(crate) mod file_tree {
     pub(crate) use super::ui::file_tree::{
-        DraggedEntry, FileTreeEvent, FileTreePanel, ToggleFocus, ToggleOpen, init,
+        FileTreeEvent, FileTreePanel, ToggleFocus, ToggleOpen, init,
     };
 }
 

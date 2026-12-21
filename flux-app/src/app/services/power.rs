@@ -1,5 +1,5 @@
 //! The computer for remote work with Claude (API 0.6, the bot's part 1): a plugin keeps it awake
-//! while the user is away ([`set_awake`]), and hears when the screen locks or unlocks, the computer
+//! while the user is away (`flux_base::power::set_awake`), and hears when the screen locks or unlocks, the computer
 //! goes to sleep or wakes, the power adapter comes or goes ([`RemoteEvent::System`]).
 //!
 //! Flux keeps the computer awake while any plugin asks — always, or only while on the adapter;
@@ -40,7 +40,4 @@ use flux_plugin::claude_remote::RemoteEvent;
 #[cfg(doc)]
 use implementations::keeping_awake::SLEEP_HOLD;
 pub(crate) use implementations::keeping_awake::init;
-pub(crate) use implementations::keeping_awake::set_awake;
-pub(crate) use implementations::keeping_awake::state;
-pub(crate) use implementations::keeping_awake::thermal_level;
 use structs::power_state::Power;

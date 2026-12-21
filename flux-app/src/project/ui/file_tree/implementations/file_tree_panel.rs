@@ -44,7 +44,7 @@ use crate::project::ui::file_tree::{
 /// Title bar: the project label and icon buttons.
 const HEADER_HEIGHT: f32 = 40.;
 
-pub(in crate::project::ui::file_tree) const TEXT_SIZE: f32 = 13.;
+const TEXT_SIZE: f32 = 13.;
 
 /// Watcher event coalescing: after the first event, wait for the rest to arrive.
 const WATCH_DELAY: Duration = Duration::from_millis(80);

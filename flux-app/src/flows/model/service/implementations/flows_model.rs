@@ -1003,7 +1003,7 @@ impl FlowsModel {
                 } else {
                     AwakeMode::Off
                 };
-                crate::app::power::set_awake("flux.flows", mode, cx);
+                crate::base::power::set_awake("flux.flows", mode, cx);
             }
             HostUiCommand::RefreshLimitsIfStale(agent_id) => {
                 crate::agents::hub::refresh_limits_if_stale(&agent_id, LIMITS_REFRESH_MAX_AGE, cx);
@@ -1518,7 +1518,7 @@ impl FlowsModel {
         self.completed_sessions.clear();
         self.mutation_tx = None;
         self._mutation_pump = None;
-        crate::app::power::set_awake("flux.flows", AwakeMode::Off, cx);
+        crate::base::power::set_awake("flux.flows", AwakeMode::Off, cx);
         if let Some(service) = self.service.take() {
             runs::drop_service(service);
         }

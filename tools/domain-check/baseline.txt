@@ -4,9 +4,6 @@
 #   update: cargo run --locked --manifest-path tools/domain-check/Cargo.toml -- update
 # layout<TAB>PATH — a file not yet in the layer structure
 # up<TAB>FROM<TAB>TO<TAB>ITEM — domain FROM uses ITEM of domain TO, which is above it
-up	agents	app	init
-up	agents	app	set_awake
-up	agents	app	state
 up	agents	plugins	CallEnd
 up	agents	plugins	FlowToolFilter
 up	agents	plugins	PluginStatus
@@ -17,17 +14,11 @@ up	agents	plugins	SessionTools
 up	agents	plugins	StepOutput
 up	agents	plugins	broadcast_agents_changed
 up	agents	plugins	group_title
-up	agents	project	file_tree
 up	agents	project	load
-up	agents	workspace	DraggedEditorTab
-up	agents	workspace	Location
 up	agents	workspace	Workspace
 up	agents	workspace	open_project_window_in_background
 up	agents	workspace	project_window
 up	flows	app	month_label
-up	flows	app	set_awake
-up	flows	app	state
-up	flows	app	thermal_level
 up	flows	workspace	Workspace
 up	plugins	app	background
 up	plugins	app	feedback

@@ -146,7 +146,7 @@ pub(crate) fn global(cx: &App) -> Option<Entity<FlowsModel>> {
     cx.try_global::<GlobalFlows>().map(|g| g.0.clone())
 }
 
-/// Called by [`crate::app::power`] when AC/battery or macOS thermal state changes.
+/// Called by the host power service when AC/battery or macOS thermal state changes.
 pub(crate) fn on_power_or_thermal_changed(cx: &mut App) {
     if let Some(model) = global(cx)
         && let Some(service) = &model.read(cx).service

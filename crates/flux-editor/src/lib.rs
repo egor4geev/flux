@@ -44,6 +44,7 @@ mod ui {
     pub mod code_actions;
     pub mod completion;
     pub mod diff;
+    pub mod dragged_tab;
     pub mod editor_menu;
     pub mod element;
     pub mod find_bar;
@@ -170,6 +171,7 @@ pub mod rename {
 pub use model::view::{Autoscroll, Glide};
 pub use model::{diagnostics, highlighter, locations, wrap};
 pub use services::view::file_mtime;
+pub use ui::dragged_tab::DraggedEditorTab;
 pub use ui::view::*;
 pub use ui::{diff as diff_view, element, git_gutter, go_to_line, settings_page as settings};
 

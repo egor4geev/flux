@@ -41,6 +41,7 @@ mod ui {
     pub mod components;
     pub mod context_menu;
     pub mod dialog;
+    pub mod dragged_entry;
     pub mod find_bar;
     pub mod input;
     pub mod input_dialog;
@@ -61,6 +62,7 @@ mod services {
     #[cfg(feature = "scenario")]
     pub mod links;
     pub mod motion;
+    pub mod power;
     pub mod region_guard;
     pub mod system_open;
 }
@@ -70,7 +72,9 @@ pub use model::{
     notification_center, settings, theme, ui_scale,
 };
 
-pub use services::system_open;
+pub use services::{power, system_open};
+
+pub use ui::dragged_entry::DraggedEntry;
 
 pub use ui::{
     components, context_menu, dialog, find_bar, input, input_dialog, notifications, picker, popup,

@@ -207,7 +207,7 @@ fn	138	flux-app/src/agents/ui/cards/implementations/selection.rs	render_card
 fn	199	flux-app/src/agents/ui/cards/implementations/selection.rs	render_plugin_card
 fn	107	flux-app/src/agents/ui/cards/implementations/tasks.rs	render_background
 fn	133	flux-app/src/agents/ui/cards/implementations/tasks.rs	render_tasks
-fn	138	flux-app/src/agents/ui/chat/implementations/claude_chat.rs	<ClaudeChat as Render>::render
+fn	132	flux-app/src/agents/ui/chat/implementations/claude_chat.rs	<ClaudeChat as Render>::render
 fn	217	flux-app/src/agents/ui/chat/implementations/claude_chat.rs	ClaudeChat::render_draft
 file	2259	flux-app/src/agents/ui/composer/implementations/message_composer.rs
 fn	337	flux-app/src/agents/ui/composer/implementations/message_composer.rs	<Composer as Render>::render
@@ -325,7 +325,7 @@ fn	149	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	Sett
 fn	165	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_server
 fn	151	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_sidebar
 fn	124	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_system
-fn	223	flux-app/src/main.rs	main
+fn	212	flux-app/src/main.rs	main
 fn	129	flux-app/src/plugins/model/conversation/markup/implementations/parsing.rs	parse
 fn	186	flux-app/src/plugins/model/conversation/view/implementations/formatting.rs	format_marks
 file	2206	flux-app/src/plugins/model/store/implementations/plugin_store.rs

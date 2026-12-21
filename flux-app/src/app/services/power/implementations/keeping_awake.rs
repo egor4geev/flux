@@ -8,6 +8,7 @@ use futures::StreamExt;
 use gpui::App;
 
 use crate::app::services::power::{Power, Signal};
+use crate::base::api::{PowerHost, PowerThermalLevel};
 
 /// Going to sleep waits this long for the plugins: their request about it goes out first.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -24,6 +25,11 @@ pub(in crate::app::services::power) fn with<T>(f: impl FnOnce(&mut Power) -> T) 
 
 /// Starts listening to the system: the lock, the sleep, the power source.
 pub(crate) fn init(cx: &mut App) {
+    crate::base::power::register(PowerHost {
+        set_awake,
+        state,
+        thermal_level: host_thermal_level,
+    });
     let (signals, mut received) = futures::channel::mpsc::unbounded::<Signal>();
     let locked = platform::watch(signals);
     with(|power| power.locked = locked);
@@ -89,10 +95,14 @@ pub(crate) fn state() -> SystemState {
     })
 }
 
-/// Current thermal pressure level of the machine (macOS `NSProcessInfo.thermalState`; `Nominal`
-/// elsewhere).
-pub(crate) fn thermal_level() -> ThermalLevel {
-    platform::thermal_level()
+/// Current thermal pressure level mapped to [`PowerThermalLevel`] for lower domains.
+fn host_thermal_level() -> PowerThermalLevel {
+    match platform::thermal_level() {
+        ThermalLevel::Nominal => PowerThermalLevel::Nominal,
+        ThermalLevel::Fair => PowerThermalLevel::Fair,
+        ThermalLevel::Serious => PowerThermalLevel::Serious,
+        ThermalLevel::Critical => PowerThermalLevel::Critical,
+    }
 }
 
 pub(in crate::app::services::power) fn on_power(power: &mut Power) -> bool {

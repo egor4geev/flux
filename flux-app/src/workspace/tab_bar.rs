@@ -2,22 +2,21 @@ use std::path::{Path, PathBuf};
 
 use gpui::{
     App, Bounds, Context, DragMoveEvent, Entity, EntityId, MouseButton, MouseDownEvent,
-    MouseUpEvent, Pixels, Point, Render, SharedString, Window, div, prelude::*, px,
+    MouseUpEvent, Pixels, Point, SharedString, Window, div, prelude::*, px,
 };
 
-use super::structs::dragged_editor_tab::DraggedEditorTab;
 use super::{
-    TAB_HEIGHT, TabItem, Workspace, close_button, document_name, insertion_index, label,
-    moved_index, tab_details, tab_face, tab_shell, terminal_details,
+    TabItem, Workspace, close_button, document_name, insertion_index, label, moved_index,
+    tab_details, tab_face, tab_shell, terminal_details,
 };
 use crate::agents::chat::DraggedClaudeChat;
 use crate::base::components::{self as ui, GAP, RADIUS_MD};
 use crate::base::icons::{IconName, file_icon, icon};
 use crate::base::motion::TransitionExt;
-use crate::base::theme::{self, Theme, UiColors};
-use crate::editor::Editor;
+use crate::base::theme::Theme;
 use crate::editor::diff_view::DiffView;
 use crate::editor::merge_view::MergeView;
+use crate::editor::{DraggedEditorTab, Editor};
 use crate::git::log::GitLogView;
 use crate::git::window::DraggedLogTab;
 use crate::i18n::tr;
@@ -595,32 +594,5 @@ impl Workspace {
         let to = to.min(self.tabs.len());
         self.tabs.insert(to, tab);
         self.activate(to, window, cx);
-    }
-}
-
-impl Render for DraggedEditorTab {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let ui = Theme::ui(cx);
-        let file = file_icon(&self.name, &ui);
-        // Lifted off the strip: it grows in under the pointer.
-        let preview = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .h(px(TAB_HEIGHT))
-            .pl_2p5()
-            .pr_3()
-            .rounded(px(RADIUS_MD))
-            // Opaque: the label floats over the tabs, and their text must not show through.
-            .bg(UiColors::tint(ui.elevated, 1.))
-            .border_1()
-            .border_color(ui.elevated_border)
-            .shadow(ui::popover_shadow(ui))
-            .font_family(theme::UI_FONT)
-            .text_size(px(theme::TEXT_MD))
-            .text_color(ui.foreground)
-            .child(file.render().size(px(14.)))
-            .child(self.name.clone());
-        crate::base::motion::Appear::pop((0.5, 0.5)).apply("dragged-tab", preview)
     }
 }

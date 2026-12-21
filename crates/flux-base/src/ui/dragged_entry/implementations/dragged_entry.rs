@@ -1,11 +1,14 @@
 use gpui::prelude::*;
 use gpui::{Context, Render, Window, div, px};
 
-use crate::base::components::{self as ui, RADIUS_MD};
-use crate::base::icons::{file_icon, folder_icon};
-use crate::base::motion;
-use crate::base::theme::{self, Theme, UiColors};
-use crate::project::ui::file_tree::{DraggedEntry, ROW_HEIGHT, TEXT_SIZE};
+use crate::components::{self as ui, RADIUS_MD};
+use crate::icons::{file_icon, folder_icon};
+use crate::motion;
+use crate::theme::{self, Theme, UiColors};
+use crate::ui::dragged_entry::DraggedEntry;
+
+const ROW_HEIGHT: f32 = 26.;
+const TEXT_SIZE: f32 = 13.;
 
 impl Render for DraggedEntry {
     /// The dragged row's box lifts off the tree: it grows out of the pointer

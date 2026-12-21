@@ -11,7 +11,7 @@ use flux_plugin::claude_remote::{
 
 use crate::agents::model::hub::{relative, transcript_items};
 
-/// Posts an event to the plugins that watch (the power's too, [`crate::app::power`]).
+/// Posts an event to the plugins that watch (the power's too, [`crate::base::power`]).
 pub(crate) fn post(event: RemoteEvent) {
     #[cfg(feature = "scenario")]
     log_event(None, &event);

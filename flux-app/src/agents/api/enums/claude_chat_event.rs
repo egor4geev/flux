@@ -8,7 +8,7 @@ pub enum ClaudeChatEvent {
     /// "Open Diff" on an edit card (the CLI's request id).
     OpenProposal(String),
     /// A file Claude read or changed, clicked in the conversation.
-    OpenLocation(crate::workspace::Location),
+    OpenLocation(crate::editor::api::Location),
     /// A picture of the conversation clicked: the picture popup with the pictures of its message,
     /// the `index`th in sight.
     PreviewImages {

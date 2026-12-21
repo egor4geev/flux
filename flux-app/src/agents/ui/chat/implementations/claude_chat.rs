@@ -15,11 +15,12 @@ use crate::agents::transcript::{self, TranscriptState};
 use crate::agents::ui::chat::{
     ClaudeChat, TICK, draft_screen, next_tick, render_no_agents, without_entries,
 };
+use crate::base::DraggedEntry;
 use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM};
 use crate::base::region_guard::{self, Refusal, Verdict};
 use crate::base::theme::{self, Theme, UiColors};
+use crate::editor::DraggedEditorTab;
 use crate::i18n::{tr, trf};
-use crate::project::file_tree;
 
 impl EventEmitter<ClaudeChatEvent> for ClaudeChat {}
 
@@ -585,28 +586,22 @@ impl Render for ClaudeChat {
             .flex()
             .flex_col()
             .text_color(ui.foreground)
-            .drag_over::<file_tree::DraggedEntry>(move |style, _, _, _| drop_style(style))
-            .drag_over::<crate::workspace::DraggedEditorTab>(move |style, _, _, _| {
-                drop_style(style)
-            })
+            .drag_over::<DraggedEntry>(move |style, _, _, _| drop_style(style))
+            .drag_over::<DraggedEditorTab>(move |style, _, _, _| drop_style(style))
             .drag_over::<gpui::ExternalPaths>(move |style, _, _, _| drop_style(style))
-            .on_drop(
-                cx.listener(|this, dragged: &file_tree::DraggedEntry, window, cx| {
-                    let path = dragged.path.clone();
-                    this.drop_mentions(vec![path], window, cx)
-                }),
-            )
-            .on_drop(cx.listener(
-                |this, dragged: &crate::workspace::DraggedEditorTab, window, cx| {
-                    let path = dragged
-                        .editor
-                        .read(cx)
-                        .document()
-                        .path()
-                        .map(|path| path.to_path_buf());
-                    this.drop_mentions(path.into_iter().collect(), window, cx)
-                },
-            ))
+            .on_drop(cx.listener(|this, dragged: &DraggedEntry, window, cx| {
+                let path = dragged.path.clone();
+                this.drop_mentions(vec![path], window, cx)
+            }))
+            .on_drop(cx.listener(|this, dragged: &DraggedEditorTab, window, cx| {
+                let path = dragged
+                    .editor
+                    .read(cx)
+                    .document()
+                    .path()
+                    .map(|path| path.to_path_buf());
+                this.drop_mentions(path.into_iter().collect(), window, cx)
+            }))
             .on_drop(
                 cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
                     this.composer

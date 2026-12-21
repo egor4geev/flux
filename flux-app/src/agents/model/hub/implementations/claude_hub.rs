@@ -916,10 +916,10 @@ impl ClaudeHub {
             }
             RemoteCall::Projects => Ok(RemoteReply::Projects(projects(cx))),
             RemoteCall::SetAwake(mode) => {
-                crate::app::power::set_awake(plugin, mode, cx);
+                crate::base::power::set_awake(plugin, mode, cx);
                 Ok(RemoteReply::Done)
             }
-            RemoteCall::System => Ok(RemoteReply::System(crate::app::power::state())),
+            RemoteCall::System => Ok(RemoteReply::System(crate::base::power::state())),
         };
         let _ = reply.send(answer.unwrap_or_else(RemoteReply::Failed));
     }
