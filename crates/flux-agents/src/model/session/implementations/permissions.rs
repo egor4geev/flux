@@ -789,3 +789,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&wt_path);
     }
 }
+
+impl crate::model::session::AgentSession {
+    pub(in crate::model::session) fn answer_flow_permission(&mut self, pending: &Pending) {
+        use crate::model::session::SessionOrigin;
+        if let SessionOrigin::Flow(policy) = &self.origin {
+            let (answer, foreign_text) =
+                flow_permission_decision(pending, policy, self.plugin_tools.as_ref());
+            if foreign_text {
+                self.turn_read_foreign_text = true;
+            }
+            if let Some(conn) = &self.connection {
+                let _ = conn.answer(&pending.id, answer);
+            }
+        }
+    }
+}

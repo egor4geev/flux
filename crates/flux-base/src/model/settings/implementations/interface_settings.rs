@@ -123,6 +123,33 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
     use std::path::PathBuf;
 
+    fn example_agents() -> AgentsSettings {
+        AgentsSettings {
+            default: Some("gemini".to_string()),
+            diff_tabs: false,
+            flux_tools: false,
+            share_selection: false,
+            restore_sessions: false,
+            shell_commands: false,
+            system_notifications: false,
+            overrides: BTreeMap::from([(
+                "gemini".to_string(),
+                AgentConfig {
+                    enabled: true,
+                    path: Some(PathBuf::from("/Users/me/.local/bin/agy")),
+                    model: Some("gemini-4-neon".to_string()),
+                    effort: Some("high".to_string()),
+                    mode: Some("accept-edits".to_string()),
+                    country_check: true,
+                    blocked_countries: vec!["RU".to_string()],
+                    proxy: flux_agent::ProxyConfig::Direct,
+                    extra_args: vec!["--sandbox".to_string()],
+                    custom: BTreeMap::from([("disable_telemetry".to_string(), json!(true))]),
+                },
+            )]),
+        }
+    }
+
     #[test]
     fn settings_round_trip_through_the_file() {
         let off = Settings {
@@ -197,30 +224,7 @@ mod tests {
                 "rust-analyzer".to_string(),
                 json!({ "settings": { "rust-analyzer": { "check": { "command": "clippy" } } } }),
             )]),
-            agents: AgentsSettings {
-                default: Some("gemini".to_string()),
-                diff_tabs: false,
-                flux_tools: false,
-                share_selection: false,
-                restore_sessions: false,
-                shell_commands: false,
-                system_notifications: false,
-                overrides: BTreeMap::from([(
-                    "gemini".to_string(),
-                    AgentConfig {
-                        enabled: true,
-                        path: Some(PathBuf::from("/Users/me/.local/bin/agy")),
-                        model: Some("gemini-4-neon".to_string()),
-                        effort: Some("high".to_string()),
-                        mode: Some("accept-edits".to_string()),
-                        country_check: true,
-                        blocked_countries: vec!["RU".to_string()],
-                        proxy: flux_agent::ProxyConfig::Direct,
-                        extra_args: vec!["--sandbox".to_string()],
-                        custom: BTreeMap::from([("disable_telemetry".to_string(), json!(true))]),
-                    },
-                )]),
-            },
+            agents: example_agents(),
             unknown: serde_json::Map::new(),
             error: None,
             path: None,

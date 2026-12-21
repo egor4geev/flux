@@ -20,7 +20,7 @@ use crate::model::mailbox::TurnInitiator;
 use crate::model::session::{
     AgentSession, EditPoint, FlowSessionPolicy, HiddenContext, History, HistoryState,
     NoopSessionTools, RegionWait, RenameAction, Restart, SessionOrigin, ShellRun, TitleState,
-    UnloadFacts, flow_permission_decision, is_web_tool, keep, may_unload,
+    UnloadFacts, is_web_tool, keep, may_unload,
 };
 use crate::services::session::{find_edit_point, load_session, matches_original, spawn_shell};
 use flux_base::i18n::tr;
@@ -1407,7 +1407,11 @@ impl AgentSession {
         }
     }
 
-    pub(in crate::model::session) fn apply_custom_title(&mut self, title: String, cx: &mut Context<Self>) {
+    pub(in crate::model::session) fn apply_custom_title(
+        &mut self,
+        title: String,
+        cx: &mut Context<Self>,
+    ) {
         self.titles.set_custom(title.clone());
         if let Some(id) = self.cli_id() {
             crate::history::save_session_title(self.agent_id().as_str(), id, &title);
@@ -1523,16 +1527,7 @@ impl AgentSession {
             AgentEvent::PendingRequest(pending)
                 if matches!(self.origin, SessionOrigin::Flow(_)) =>
             {
-                if let SessionOrigin::Flow(policy) = &self.origin {
-                    let (answer, foreign_text) =
-                        flow_permission_decision(pending, policy, self.plugin_tools.as_ref());
-                    if foreign_text {
-                        self.turn_read_foreign_text = true;
-                    }
-                    if let Some(conn) = &self.connection {
-                        let _ = conn.answer(&pending.id, answer);
-                    }
-                }
+                self.answer_flow_permission(pending);
                 return;
             }
             AgentEvent::ToolStart { name, .. } if self.is_flow() => {
@@ -1546,66 +1541,7 @@ impl AgentSession {
                 arguments,
                 tool_use_id,
             } => {
-                if self.plugin_tools.tool(tool).is_some() {
-                    if self.is_flow() {
-                        match self.plugin_tools.check_flow_call(tool, arguments) {
-                            Ok(is_foreign) => {
-                                if is_foreign {
-                                    self.turn_read_foreign_text = true;
-                                }
-                            }
-                            Err(error) => {
-                                self.answer_tool(request_id, ToolOutput::error(error), cx);
-                                return;
-                            }
-                        }
-                    }
-                    let resolved_id = tool_use_id.clone().or_else(|| {
-                        // ACP's stdio MCP bridge does not receive ACP's `toolCallId`: match the
-                        // latest running/waiting tool entry for this Flux MCP tool so plugin step
-                        // summaries, excerpts, and confirmation cards attach to the right step.
-                        self.model.entries.iter().rev().find_map(|entry| {
-                            if let EntryKind::Tool(t) = &entry.kind
-                                && matches!(t.state, ToolState::Running | ToolState::Waiting)
-                                && flux_agent::mcp::flux_tool(&t.name) == Some(tool.as_str())
-                            {
-                                Some(t.tool_use_id.clone())
-                            } else {
-                                None
-                            }
-                        })
-                    });
-                    let session = cx.weak_entity();
-                    let started = self.plugin_tools.start_call(
-                        request_id,
-                        tool,
-                        arguments.clone(),
-                        resolved_id,
-                        session,
-                        cx,
-                    );
-                    if let Err(error) = started {
-                        self.answer_tool(request_id, ToolOutput::error(error), cx);
-                    }
-                } else {
-                    if let SessionOrigin::Flow(policy) = &self.origin
-                        && (tool == "open_file" || !policy.allow_workspace_tools || policy.tainted)
-                    {
-                        self.answer_tool(
-                            request_id,
-                            ToolOutput::error(
-                                "Workspace tools are disabled in this automation run.",
-                            ),
-                            cx,
-                        );
-                        return;
-                    }
-                    cx.emit(SessionEvent::ToolCall {
-                        request: request_id.clone(),
-                        tool: tool.clone(),
-                        input: arguments.clone(),
-                    });
-                }
+                self.handle_mcp(request_id, tool, arguments, tool_use_id.as_deref(), cx);
                 return;
             }
             AgentEvent::McpCallCancelled { request_id } => {

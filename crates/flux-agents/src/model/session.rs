@@ -45,6 +45,7 @@ mod implementations {
     mod flow_session_policy;
     mod limits;
     mod mailbox;
+    mod mcp;
     mod noop_session_tools;
     pub(super) mod permissions;
     mod session_history;
@@ -61,7 +62,6 @@ use enums::ready_title_action::ReadyTitleAction;
 use enums::rename_action::RenameAction;
 pub(crate) use enums::session_origin::SessionOrigin;
 pub use implementations::attachments::*;
-use implementations::permissions::flow_permission_decision;
 use implementations::permissions::is_web_tool;
 use implementations::shell_output::keep;
 use implementations::unloading::may_unload;
