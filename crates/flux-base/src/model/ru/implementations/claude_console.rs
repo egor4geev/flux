@@ -44,6 +44,21 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("{0}% · {1}", "{0}% · {1}"),
     ("Click to refresh", "Нажмите, чтобы обновить"),
     ("Refreshing…", "Обновляется…"),
+    // Folders and nested subagents
+    ("History ({0})", "История ({0})"),
+    ("New Session in Folder", "Новая сессия в папке"),
+    ("Rename Folder…", "Переименовать папку…"),
+    ("Delete Folder", "Удалить папку"),
+    ("Move to Folder", "Переместить в папку"),
+    ("Remove from Folder", "Убрать из папки"),
+    ("Waiting for permission", "Ждёт разрешения"),
+    ("Waiting for answer", "Ждёт ответа"),
+    ("Working", "Работает"),
+    ("Toggle subagents", "Показать или скрыть субагентов"),
+    (
+        "Drop to remove from folder",
+        "Перетащите сюда, чтобы убрать из папки",
+    ),
 ];
 
 pub(super) const PLURALS: &[(&str, [&str; 3])] = &[];

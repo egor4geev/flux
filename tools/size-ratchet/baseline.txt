@@ -46,10 +46,10 @@ fn	209	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Co
 fn	106	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_list
 fn	135	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_send
 fn	156	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::send
-file	2244	crates/flux-agents/src/ui/console/implementations/agent_console.rs
-fn	150	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_list
+file	1718	crates/flux-agents/src/ui/console/implementations/agent_console.rs
+fn	144	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_list
 fn	183	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_onboarding
-fn	317	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_session
+fn	267	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_session
 fn	245	crates/flux-agents/src/ui/region_status/implementations/region_popover.rs	<RegionPopover as Render>::render
 fn	123	crates/flux-agents/src/ui/search/implementations/search_bar.rs	render_bar
 fn	118	crates/flux-agents/src/ui/status/implementations/status_tooltip.rs	<StatusTooltip as Render>::render
