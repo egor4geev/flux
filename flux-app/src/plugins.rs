@@ -64,7 +64,6 @@ mod services {
     pub(in crate::plugins) mod calls;
     pub(in crate::plugins) mod emoji;
     pub(crate) mod git;
-    pub(crate) mod images;
     pub(in crate::plugins) mod manager;
     pub(crate) mod plugin_services;
     pub(crate) mod review;
@@ -153,11 +152,10 @@ pub(crate) mod settings {
     pub(crate) use super::ui::settings::{PluginSettingsPage, init, open};
 }
 
+pub(crate) use crate::media::pictures as images;
 pub(crate) use model::store::*;
 pub(crate) use model::{emoji, menus, tools};
 pub(crate) use services::agent_sessions as claude;
-pub(crate) use services::{
-    bundled, git, images, plugin_services, review, tasks, terminals, updates,
-};
+pub(crate) use services::{bundled, git, plugin_services, review, tasks, terminals, updates};
 pub(crate) use ui::store::*;
 pub(crate) use ui::{dialog, form, gallery, picker, qr, suggestions};

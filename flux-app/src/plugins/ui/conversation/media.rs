@@ -45,9 +45,11 @@ mod implementations {
     pub(super) mod controls;
     mod conversation;
     mod media_state;
+    pub(super) mod now_playing;
 }
 pub(crate) use crate::plugins::model::conversation::media::NowPlaying;
 pub(super) use crate::plugins::model::conversation::media::ROUND_SIDE;
 use implementations::controls::{draw_frame, pause_glyph, play_glyph, ring, speed_pill};
+use implementations::now_playing::set_now_playing;
 pub(super) use structs::media_state::Media;
 use structs::waiting_viewer::WaitingViewer;

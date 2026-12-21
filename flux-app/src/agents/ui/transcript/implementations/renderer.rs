@@ -2279,7 +2279,7 @@ impl Renderer<'_> {
                     row.child(
                         ui::text_button(("claude-img-reveal", id), reveal_label, false, ui)
                             .on_click(move |_, _, cx| {
-                                crate::plugins::conversation::reveal_path(&reveal_path, cx)
+                                crate::base::system_open::reveal_path(&reveal_path, cx)
                             }),
                     )
                     .child(
@@ -2290,7 +2290,7 @@ impl Renderer<'_> {
                             ui,
                         )
                         .on_click(move |_, _, cx| {
-                            crate::plugins::conversation::open_with_system(&path, cx)
+                            crate::base::system_open::open_with_system(&path, cx)
                         }),
                     )
                 })

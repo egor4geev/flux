@@ -7,10 +7,10 @@ use std::time::{Duration, Instant};
 use gpui::{App, EntityId, RenderImage};
 use image::{DynamicImage, Frame, RgbaImage};
 
-use crate::plugins::services::images::{Key, Pictures, Slot, decode_file, decode_preview};
+use crate::media::services::pictures::{Key, Pictures, Slot, decode_file, decode_preview};
 
 /// What the decoded pictures may take, all windows together.
-pub(in crate::plugins::services::images) const BUDGET: usize = 128 * 1024 * 1024;
+pub(in crate::media::services::pictures) const BUDGET: usize = 128 * 1024 * 1024;
 
 /// A picture drawn this recently is on screen: older ones go first, and it goes only when the
 /// screen alone is over the budget.
@@ -18,13 +18,13 @@ const IN_SIGHT: Duration = Duration::from_millis(600);
 
 /// Sizes are rounded up to a step of this many device pixels: a column resized pixel by pixel
 /// doesn't decode its pictures for every pixel.
-pub(in crate::plugins::services::images) const SIZE_STEP: u32 = 64;
+pub(in crate::media::services::pictures) const SIZE_STEP: u32 = 64;
 
 /// The largest side of a decoded picture whose shown size isn't known.
 const MAX_SIDE: u32 = 2048;
 
 /// A preview's proportions are kept as its box's sides scaled to this longer side.
-pub(in crate::plugins::services::images) const ASPECT_BASE: u32 = 256;
+pub(in crate::media::services::pictures) const ASPECT_BASE: u32 = 256;
 
 /// The bytes the decoded pictures take now (for the measurements and the tests).
 #[allow(dead_code)]
@@ -162,7 +162,7 @@ fn aspect(width: f32, height: f32) -> (u32, u32) {
 }
 
 /// The middle of a picture with the proportions `width` : `height` (all of it when they match).
-pub(in crate::plugins::services::images) fn cut_to(
+pub(in crate::media::services::pictures) fn cut_to(
     image: DynamicImage,
     width: u32,
     height: u32,

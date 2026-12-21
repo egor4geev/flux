@@ -2,7 +2,7 @@ use std::path::Path;
 
 use image::{DynamicImage, RgbaImage};
 
-use crate::plugins::services::images::cut_to;
+use crate::media::services::pictures::cut_to;
 
 /// A preview (a JPEG of a few dozen pixels) is enlarged this many times and blurred.
 const PREVIEW_SCALE: u32 = 4;
@@ -11,7 +11,7 @@ const PREVIEW_BLUR: f32 = 6.;
 
 /// A file decoded, cut to the size's proportions and scaled down to it (never up), in gpui's BGRA
 /// order.
-pub(in crate::plugins::services::images) fn decode_file(
+pub(in crate::media::services::pictures) fn decode_file(
     path: &Path,
     max_width: u32,
     max_height: u32,
@@ -30,7 +30,7 @@ pub(in crate::plugins::services::images) fn decode_file(
 }
 
 /// A preview cut to the proportions, enlarged and blurred: it stands for the picture, not shows it.
-pub(in crate::plugins::services::images) fn decode_preview(
+pub(in crate::media::services::pictures) fn decode_preview(
     bytes: &[u8],
     width: u32,
     height: u32,

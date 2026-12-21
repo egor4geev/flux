@@ -6,7 +6,7 @@
 //! says which one is in sight. The toolbar shows the name and the size, the zoom, Open in Tab (the
 //! image tab, what a click did before) and ×; Esc or a click beside the picture closes the popup.
 //!
-//! It is an overlay window of its own kind ([`crate::workspace::ModalKind::Viewer`]): over the whole
+//! It is an overlay window of its own kind (`ModalKind::Viewer`): over the whole
 //! window under the title bar, growing in and leaving as a dialog does.
 //!
 //! The media viewer (FluxGram part 4): a plugin's conversation and gallery open it with their
@@ -25,6 +25,7 @@
 /// The structs, one per file.
 mod structs {
     pub(super) mod viewer;
+    pub(super) mod viewer_host;
 }
 /// Methods, trait implementations and viewer controls and opening the popup.
 mod implementations {
@@ -32,6 +33,7 @@ mod implementations {
     pub(super) mod opening;
     pub(super) mod overlay;
     mod viewer;
+    mod viewer_host;
 }
 
 pub(crate) use crate::media::api::{MediaItem, MediaShown, VideoItem};
@@ -40,7 +42,9 @@ pub(crate) use implementations::bindings::scenario;
 pub(crate) use implementations::bindings::{
     CONTEXT, Dismiss, NextPicture, PreviousPicture, TogglePlay, init,
 };
-pub(crate) use implementations::opening::{conversation_picture, open, show, show_media};
+use implementations::opening::open_in_tab;
+pub(crate) use implementations::opening::{conversation_picture, set_host, show, show_media};
 pub(crate) use implementations::overlay::veil;
 use implementations::overlay::{loading_pill, separator};
 pub(crate) use structs::viewer::ImagePopup;
+pub(crate) use structs::viewer_host::ViewerHost;

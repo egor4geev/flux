@@ -1,19 +1,17 @@
 use gpui::prelude::*;
-use gpui::{AnyElement, ClickEvent, Context, SharedString, div, px};
+use gpui::{AnyElement, App, ClickEvent, SharedString, div, px};
 
 use crate::base::components as ui;
 use crate::base::icons::{IconName, icon};
 use crate::base::theme::{self, Theme};
 use crate::i18n::tr;
 use crate::media::ui::now_playing::Playing;
-use crate::workspace::Workspace;
 
 /// The status bar's line while a voice or round message plays anywhere: ⏸ (▶ when paused), who
 /// and where it is; a click pauses it or goes on.
-pub fn status_item(cx: &mut Context<Workspace>) -> Option<AnyElement> {
-    let weak = cx.try_global::<Playing>()?.conversation.clone()?;
-    let conversation = weak.upgrade()?;
-    let now = conversation.read(cx).now_playing()?;
+pub fn status_item(cx: &App) -> Option<AnyElement> {
+    let source = cx.try_global::<Playing>()?.source.clone()?;
+    let now = source.info(cx)?;
     let ui = Theme::ui(cx);
     let seconds = now.position.as_secs();
     let label: SharedString = format!("{} · {}:{:02}", now.who, seconds / 60, seconds % 60).into();
@@ -50,10 +48,7 @@ pub fn status_item(cx: &mut Context<Workspace>) -> Option<AnyElement> {
                         if now.playing { tr("Pause") } else { tr("Play") },
                         None,
                     ))
-                    .on_click(move |_: &ClickEvent, _, cx| {
-                        weak.update(cx, |conversation, cx| conversation.toggle_now_playing(cx))
-                            .ok();
-                    })
+                    .on_click(move |_: &ClickEvent, _, cx| source.toggle(cx))
                     .child(div().w(px(11.)).flex().justify_center().child(glyph))
                     .child(div().max_w(px(260.)).truncate().child(label)),
             )

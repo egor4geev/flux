@@ -16,12 +16,14 @@ mod ui {
     pub(crate) mod video_view;
 }
 
-/// Picture files, background decoding and SVG drawing.
+/// Picture files, background decoding, decoded cache and SVG drawing.
 mod services {
     pub(crate) mod image_view;
+    pub(crate) mod pictures;
 }
 
 pub(crate) use model::image_memory;
+pub(crate) use services::pictures;
 pub(crate) use ui::{image_popup, now_playing, video_view};
 
 /// The picture tab and the view shared with the popup.

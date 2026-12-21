@@ -829,7 +829,7 @@ impl Workspace {
                 self.open_location(location.clone(), true, window, cx)
             }
             ClaudeChatEvent::PreviewImages { pictures, index } => {
-                crate::media::image_popup::open(self, pictures.clone(), *index, window, cx)
+                super::media::open_image_popup(self, pictures.clone(), *index, window, cx)
             }
             ClaudeChatEvent::OpenImage(source) => self.open_image(source.clone(), true, window, cx),
             ClaudeChatEvent::OpenCompare { path, left, right } => {

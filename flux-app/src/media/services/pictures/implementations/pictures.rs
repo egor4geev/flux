@@ -1,5 +1,5 @@
 use gpui::Global;
 
-use crate::plugins::services::images::Pictures;
+use crate::media::services::pictures::Pictures;
 
 impl Global for Pictures {}

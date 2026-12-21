@@ -14,6 +14,7 @@ mod structs {
 mod implementations {
     pub(super) mod playback;
     mod playing;
+    mod playing_source;
     pub(super) mod status_item;
 }
 

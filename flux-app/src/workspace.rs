@@ -14,6 +14,7 @@ mod git_tabs;
 mod islands;
 mod left_island;
 mod main_island;
+mod media;
 mod modals;
 mod open;
 mod plugin_islands;
@@ -139,6 +140,7 @@ actions!(
 
 pub fn init(cx: &mut App) {
     bind_keys(cx);
+    media::install_viewer_host(cx);
     cx.on_action(quit);
     // Quit in the Dock or its menu, logging out, restarting, shutting down (part 10.5): macOS waits
     // while the windows ask about their unsaved documents, as for ⌘Q (Flux's patch of gpui).

@@ -68,23 +68,6 @@ pub(in crate::plugins) fn save_pasted(image: &gpui::Image) -> Option<PathBuf> {
     Some(path)
 }
 
-/// Records a scenario action on the UI thread when file opening is intercepted.
-#[cfg(feature = "scenario")]
-pub(in crate::plugins) fn scenario_file_action(path: &Path, action: &str) -> bool {
-    if let Some(file) = std::env::var_os("FLUX_SCENARIO_OPEN_URL") {
-        use std::io::Write as _;
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(file)
-        {
-            let _ = writeln!(file, "{action} {}", path.display());
-        }
-        return true;
-    }
-    false
-}
-
 /// Checks for a new file on the UI thread before granting access to the plugin.
 pub(in crate::plugins) fn can_attach(path: &PathBuf, attachments: &[PathBuf]) -> bool {
     path.is_file() && !attachments.contains(path)

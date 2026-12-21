@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use gpui::{EntityId, RenderImage};
 
-pub(in crate::plugins::services::images) enum Slot {
+pub(in crate::media::services::pictures) enum Slot {
     /// Being decoded; the views that asked are drawn again when it is ready.
     Loading(HashSet<EntityId>),
     Ready {

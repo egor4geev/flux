@@ -62,12 +62,15 @@ mod services {
     pub mod links;
     pub mod motion;
     pub mod region_guard;
+    pub mod system_open;
 }
 
 pub use model::{
     agent_registry, badge, contributions, display, i18n, icon_themes, icons, keymap,
     notification_center, settings, theme, ui_scale,
 };
+
+pub use services::system_open;
 
 pub use ui::{
     components, context_menu, dialog, find_bar, input, input_dialog, notifications, picker, popup,

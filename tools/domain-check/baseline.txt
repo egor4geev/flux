@@ -19,8 +19,6 @@ up	agents	plugins	SessionTools
 up	agents	plugins	StepOutput
 up	agents	plugins	broadcast_agents_changed
 up	agents	plugins	group_title
-up	agents	plugins	open_with_system
-up	agents	plugins	reveal_path
 up	agents	project	file_tree
 up	agents	project	load
 up	agents	workspace	DraggedEditorTab
@@ -42,12 +40,6 @@ up	git	agents	ClaudeStore
 up	git	agents	ClaudeStoreEvent
 up	git	agents	agents
 up	git	workspace	Workspace
-up	media	plugins	Conversation
-up	media	plugins	count_images
-up	media	plugins	file
-up	media	plugins	open_with_system
-up	media	plugins	reveal_path
-up	media	workspace	Workspace
 up	plugins	app	background
 up	plugins	app	feedback
 up	plugins	flows	handle_plugin_call

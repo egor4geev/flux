@@ -5,7 +5,7 @@
 //! a picture also takes a tile in each window's sprite atlas while it is drawn — the report's
 //! window graphics count those.
 //!
-//! Read on the window's thread by [`crate::app::memory_report::app_facts`]: counting only, nothing is
+//! Read on the window's thread by the memory report: counting only, nothing is
 //! decoded or copied.
 
 /// The structs, one per file.
@@ -19,5 +19,5 @@ mod implementations {
 }
 
 pub(crate) use crate::media::api::{ImageCache, ImageCacheFacts};
-pub(crate) use implementations::cache_usage::{collect, render_image_bytes};
+pub(crate) use implementations::cache_usage::render_image_bytes;
 pub(crate) use structs::tally::Tally;

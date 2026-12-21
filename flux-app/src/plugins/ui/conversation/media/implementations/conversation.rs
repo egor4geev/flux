@@ -22,7 +22,7 @@ use crate::plugins::model::conversation::media::{
     VOLUME_KNOB, Video, Voice, clock, knob_at, next_speed, short_error, sound_parts, step_in, who,
 };
 use crate::plugins::ui::conversation::media::{
-    NowPlaying, WaitingViewer, pause_glyph, play_glyph, speed_pill,
+    NowPlaying, WaitingViewer, pause_glyph, play_glyph, set_now_playing, speed_pill,
 };
 use crate::plugins::ui::conversation::view::Conversation;
 
@@ -124,7 +124,7 @@ impl Conversation {
             who,
             player,
         });
-        now_playing::set(cx.entity().downgrade(), cx);
+        set_now_playing(cx.entity().downgrade(), cx);
         if play {
             self.play_voice(cx);
         }
@@ -365,7 +365,7 @@ impl Conversation {
         if let Some(path) = path {
             self.media.open_video(&key, &path, true, cx);
         }
-        now_playing::set(cx.entity().downgrade(), cx);
+        set_now_playing(cx.entity().downgrade(), cx);
         let pair = (message.to_string(), part);
         if self.media.played.insert(pair.clone()) {
             self.emit(UiEvent::MediaPlayed((pair.0, pair.1 as u32)), cx);

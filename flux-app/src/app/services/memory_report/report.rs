@@ -22,6 +22,7 @@ mod structs {
 /// report's names and numbers.
 mod implementations {
     pub(super) mod gathering;
+    pub(super) mod image_caches;
     pub(super) mod labels;
     mod memory_report;
     mod window_graphics;

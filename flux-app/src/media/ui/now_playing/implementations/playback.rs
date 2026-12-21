@@ -1,35 +1,30 @@
-use gpui::{App, EntityId, WeakEntity};
+use gpui::{App, EntityId};
 
+use crate::media::api::PlayingSource;
 use crate::media::ui::now_playing::Playing;
-use crate::plugins::conversation::Conversation;
 
-/// The conversation's voice or round message plays now: the status bar's line is its; another
-/// conversation that played stops (its bar goes).
-pub fn set(conversation: WeakEntity<Conversation>, cx: &mut App) {
-    let id = conversation.entity_id();
-    let before = cx
-        .default_global::<Playing>()
-        .conversation
-        .replace(conversation);
+/// The source's voice or round message plays now: the status bar's line is its; another source
+/// that played stops (its bar goes).
+pub fn set(source: PlayingSource, cx: &mut App) {
+    let id = source.id();
+    let before = cx.default_global::<Playing>().source.replace(source);
     if let Some(before) = before
-        && before.entity_id() != id
+        && before.id() != id
     {
-        before
-            .update(cx, |conversation, cx| conversation.stop_sound(cx))
-            .ok();
+        before.stop(cx);
     }
     cx.refresh_windows();
 }
 
-/// The conversation's voice message stopped: the line goes, if it was its.
-pub fn clear(conversation: EntityId, cx: &mut App) {
+/// The source's voice message stopped: the line goes, if it was its.
+pub fn clear(source: EntityId, cx: &mut App) {
     let playing = cx.default_global::<Playing>();
     if playing
-        .conversation
+        .source
         .as_ref()
-        .is_some_and(|weak| weak.entity_id() == conversation)
+        .is_some_and(|current| current.id() == source)
     {
-        playing.conversation = None;
+        playing.source = None;
         cx.refresh_windows();
     }
 }
@@ -38,7 +33,7 @@ pub fn clear(conversation: EntityId, cx: &mut App) {
 pub fn refresh(cx: &mut App) {
     if cx
         .try_global::<Playing>()
-        .is_some_and(|playing| playing.conversation.is_some())
+        .is_some_and(|playing| playing.source.is_some())
     {
         cx.refresh_windows();
     }

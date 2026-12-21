@@ -283,7 +283,7 @@ impl Workspace {
         let root = root.on_action(cx.listener(
             |this, _: &crate::media::image_popup::scenario::PreviewScenarioImages, window, cx| {
                 if let Some((pictures, index)) = crate::media::image_popup::scenario::pictures() {
-                    crate::media::image_popup::open(this, pictures, index, window, cx)
+                    super::media::open_image_popup(this, pictures, index, window, cx)
                 }
             },
         ));

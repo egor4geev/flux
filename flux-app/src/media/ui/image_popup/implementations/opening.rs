@@ -1,11 +1,15 @@
 use std::sync::Arc;
 
-use gpui::{App, Context, Entity, Window};
+use gpui::{App, Entity, Window};
 
 use crate::media::api::MediaItem;
 use crate::media::image_view::ImageSource;
-use crate::media::ui::image_popup::ImagePopup;
-use crate::workspace::Workspace;
+use crate::media::ui::image_popup::{ImagePopup, ViewerHost};
+
+/// Registers the window callbacks that open the media viewer popup and promote a picture to a tab.
+pub fn set_host(host: ViewerHost, cx: &mut App) {
+    cx.set_global(host);
+}
 
 /// A picture of the conversation as the popup and the image tab take it: "image-2.png" for the
 /// `index`th of its message (from 0), its media type ("image/png") and its bytes.
@@ -24,27 +28,11 @@ pub fn conversation_picture(index: usize, media_type: &str, data: Arc<[u8]>) -> 
 }
 
 /// Opens the popup over the window with `pictures`, the `index`th in sight.
-pub fn open(
-    workspace: &mut Workspace,
-    pictures: Vec<ImageSource>,
-    index: usize,
-    window: &mut Window,
-    cx: &mut Context<Workspace>,
-) {
-    if pictures.is_empty() {
-        return;
-    }
-    workspace.toggle_viewer(window, cx, |_, cx| ImagePopup::new(pictures, index, cx));
-}
-
-/// [`open`] from a view of the window that doesn't hold the workspace (the message box).
 pub fn show(pictures: Vec<ImageSource>, index: usize, window: &mut Window, cx: &mut App) {
-    let Some(workspace) = window.root::<Workspace>().flatten() else {
+    let Some(handler) = cx.try_global::<ViewerHost>().map(|host| host.show_pictures) else {
         return;
     };
-    workspace.update(cx, |workspace, cx| {
-        open(workspace, pictures, index, window, cx)
-    });
+    handler(pictures, index, window, cx);
 }
 
 /// The media viewer over the window with pictures and videos, the `index`th in sight: a plugin's
@@ -55,17 +43,20 @@ pub fn show_media(
     window: &mut Window,
     cx: &mut App,
 ) -> Option<Entity<ImagePopup>> {
-    let workspace = window.root::<Workspace>().flatten()?;
-    if items.is_empty() {
-        return None;
-    }
-    workspace.update(cx, |workspace, cx| {
-        workspace.toggle_viewer(window, cx, |_, cx| ImagePopup::with_media(items, index, cx));
-        // Over a dialog (a profile's gallery) it is the window above it.
-        workspace
-            .over_view::<ImagePopup>()
-            .or_else(|| workspace.modal_view::<ImagePopup>())
-    })
+    let handler = cx.try_global::<ViewerHost>().map(|host| host.show_media)?;
+    handler(items, index, window, cx)
+}
+
+/// Opens the picture in sight in an image tab and dismisses the viewer popup.
+pub(in crate::media::ui::image_popup) fn open_in_tab(
+    source: ImageSource,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(handler) = cx.try_global::<ViewerHost>().map(|host| host.open_in_tab) else {
+        return;
+    };
+    handler(source, window, cx);
 }
 
 #[cfg(test)]

@@ -31,7 +31,7 @@ pub fn app_facts(cx: &mut App) -> AppFacts {
                 (f32::from(size.width), f32::from(size.height))
             })
             .collect(),
-        images: crate::media::image_memory::collect(cx),
+        images: super::image_caches::collect(cx),
         ..AppFacts::default()
     };
     for handle in cx.windows() {

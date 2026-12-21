@@ -18,10 +18,9 @@ use crate::media::image_view::{
 };
 use crate::media::ui::image_popup::{
     CONTEXT, Dismiss, ImagePopup, NextPicture, PreviousPicture, TogglePlay, conversation_picture,
-    loading_pill, separator,
+    loading_pill, open_in_tab, separator,
 };
 use crate::media::video_view::VideoView;
-use crate::workspace::Workspace;
 
 /// The toolbar and the arrows keep this far from the edges (inside the picture's margin).
 const EDGE: f32 = 12.;
@@ -46,11 +45,7 @@ impl Focusable for ImagePopup {
 }
 
 impl ImagePopup {
-    pub(in crate::media::ui::image_popup) fn new(
-        pictures: Vec<ImageSource>,
-        index: usize,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(pictures: Vec<ImageSource>, index: usize, cx: &mut Context<Self>) -> Self {
         let index = index.min(pictures.len().saturating_sub(1));
         let mut popup = Self {
             focus_handle: cx.focus_handle(),
@@ -67,11 +62,7 @@ impl ImagePopup {
     }
 
     /// The media viewer: pictures and videos.
-    pub(in crate::media::ui::image_popup) fn with_media(
-        items: Vec<MediaItem>,
-        index: usize,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn with_media(items: Vec<MediaItem>, index: usize, cx: &mut Context<Self>) -> Self {
         let (pictures, videos) = items
             .into_iter()
             .enumerate()
@@ -191,7 +182,7 @@ impl ImagePopup {
                     .tooltip(ui::tooltip(reveal, None))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         if let Some(path) = this.item_path() {
-                            crate::plugins::conversation::reveal_path(&path, cx);
+                            crate::base::system_open::reveal_path(&path, cx);
                         }
                     }))
                     .into_any_element(),
@@ -201,7 +192,7 @@ impl ImagePopup {
                     .tooltip(ui::tooltip(tr("Open"), None))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         if let Some(path) = this.item_path() {
-                            crate::plugins::conversation::open_with_system(&path, cx);
+                            crate::base::system_open::open_with_system(&path, cx);
                         }
                     }))
                     .into_any_element(),
@@ -294,7 +285,7 @@ impl ImagePopup {
         let thumbs: Vec<gpui::AnyElement> = (first..last)
             .map(|at| {
                 let picture = match &self.pictures[at] {
-                    ImageSource::File(path) => crate::plugins::images::file(
+                    ImageSource::File(path) => crate::media::pictures::file(
                         path,
                         device(THUMB_WIDTH),
                         device(THUMB_HEIGHT),
@@ -439,13 +430,7 @@ impl ImagePopup {
         let Some(source) = self.pictures.get(self.index).cloned() else {
             return;
         };
-        let Some(workspace) = window.root::<Workspace>().flatten() else {
-            return;
-        };
-        workspace.update(cx, |workspace, cx| {
-            workspace.dismiss_modal(window, cx);
-            workspace.open_image(source, true, window, cx);
-        });
+        open_in_tab(source, window, cx);
     }
 
     /// The view in sight takes a zoom key.
