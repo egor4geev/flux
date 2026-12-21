@@ -22,8 +22,15 @@ pub fn highlight(blocks: &mut [Block], fallback: Option<Arc<Language>>, scopes: 
     }
 }
 
+/// Skip tree-sitter highlighting for very large code blocks (logs, dumps) to avoid stalling
+/// background workers or inflating memory.
+const MAX_HIGHLIGHT_BYTES: usize = 256 * 1024;
+
 /// Highlights one code block, as [`highlight`] does (off the UI thread).
 pub fn highlight_code(code: &mut CodeBlock, fallback: Option<Arc<Language>>, scopes: &[String]) {
+    if code.text.len() > MAX_HIGHLIGHT_BYTES {
+        return;
+    }
     let language = match &code.language {
         Some(info) => fence_language(info),
         None => fallback,

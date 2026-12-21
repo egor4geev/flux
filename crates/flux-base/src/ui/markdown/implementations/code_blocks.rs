@@ -33,6 +33,7 @@ pub fn chat_code_block(
     div()
         .flex()
         .flex_col()
+        .min_w_0()
         .my(px(2.))
         .rounded(px(RADIUS_MD))
         .border_1()
@@ -49,11 +50,12 @@ pub fn chat_code_block(
                 .border_color(ui.divider)
                 .text_size(px(theme::TEXT_XS))
                 .text_color(ui.dim)
-                .child(div().flex_1().child(language))
+                .child(div().flex_1().min_w_0().child(language))
                 .child(copy_button(id, text, ui)),
         )
         .child(
             div()
+                .min_w_0()
                 .px(px(10.))
                 .py(px(8.))
                 .text_size(px(12.5))
@@ -162,8 +164,8 @@ fn code_text(
         underline: None,
         strikethrough: None,
     };
-    let mut display = String::new();
-    let mut runs = Vec::new();
+    let mut display = String::with_capacity(code.text.len());
+    let mut runs = Vec::with_capacity(text.len_lines().saturating_mul(2));
     for line in 0..text.len_lines() {
         if line > 0 {
             display.push('\n');

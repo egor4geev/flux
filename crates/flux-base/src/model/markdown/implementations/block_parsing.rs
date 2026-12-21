@@ -8,28 +8,31 @@ use crate::model::markdown::{Block, BlockParser, Open, Span, SpanStyle, parse_in
 /// Parses Markdown into blocks.
 pub fn parse(markdown: &str) -> Vec<Block> {
     let mut parser = BlockParser::default();
-    let mut lines = markdown.lines().peekable();
-    while let Some(line) = lines.next() {
+    let lines: Vec<&str> = markdown.lines().collect();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        i += 1;
         let trimmed = line.trim_start();
         let indent = indent_width(line);
         if let Some(align) = lines
-            .peek()
+            .get(i)
             .filter(|_| trimmed.contains('|'))
             .and_then(|next| table_separator(next))
             .filter(|align| align.len() == table_cells(trimmed).len())
         {
             parser.close();
-            lines.next();
+            i += 1;
             let header = table_cells(trimmed);
             let mut rows = Vec::new();
-            while let Some(row) = lines.peek().map(|line| line.trim()) {
+            while let Some(row) = lines.get(i).map(|line| line.trim()) {
                 if row.is_empty() || !row.contains('|') {
                     break;
                 }
                 let mut cells = table_cells(row);
                 cells.resize(align.len(), String::new());
                 rows.push(cells.iter().map(|cell| parse_inline(cell)).collect());
-                lines.next();
+                i += 1;
             }
             parser.blocks.push(Block::Table(Table {
                 header: header.iter().map(|cell| parse_inline(cell)).collect(),
@@ -38,23 +41,8 @@ pub fn parse(markdown: &str) -> Vec<Block> {
             }));
         } else if let Some((fence, info)) = fence_start(trimmed) {
             parser.close();
-            let mut code = Vec::new();
-            for line in lines.by_ref() {
-                if is_fence_end(line.trim_start(), fence) {
-                    break;
-                }
-                code.push(strip_indent(line, indent));
-            }
-            let language = info
-                .split_whitespace()
-                .next()
-                .map(|word| word.trim_matches(['{', '}', '.']).to_ascii_lowercase())
-                .filter(|word| !word.is_empty());
-            parser.blocks.push(Block::Code(CodeBlock {
-                language,
-                text: code.join("\n"),
-                highlights: Vec::new(),
-            }));
+            let block = parse_fenced_block(&lines, &mut i, fence, info, indent);
+            parser.blocks.push(Block::Code(block));
         } else if trimmed.is_empty() {
             parser.close();
         } else if is_rule(trimmed) {
@@ -89,6 +77,85 @@ pub fn parse(markdown: &str) -> Vec<Block> {
     }
     parser.close();
     parser.blocks
+}
+
+/// Consumes the body and closing fence of a fenced code block starting at `*index`.
+///
+/// Supports nested fenced blocks with an info string (such as ` ```zsh ... ``` ` inside a
+/// ` ```markdown ` fence) using balanced lookahead: an inner closing fence only decrements nesting
+/// when enough unmatched outer closing fences remain later in `lines`, preserving CommonMark
+/// termination if an inner fence was left unclosed.
+fn parse_fenced_block(
+    lines: &[&str],
+    index: &mut usize,
+    fence: &str,
+    info: &str,
+    indent: usize,
+) -> CodeBlock {
+    let mut code = Vec::new();
+    let mut nested = 0usize;
+    while *index < lines.len() {
+        let line = lines[*index];
+        *index += 1;
+        let trimmed = line.trim_start();
+        if is_fence_end(trimmed, fence) {
+            if nested > 0 && has_outer_fence_closes(lines, *index, fence, nested) {
+                nested -= 1;
+                code.push(strip_indent(line, indent));
+                continue;
+            }
+            break;
+        }
+        if let Some((inner_fence, inner_info)) = fence_start(trimmed)
+            && is_same_fence_family(inner_fence, fence)
+            && !inner_info.is_empty()
+        {
+            nested += 1;
+        }
+        code.push(strip_indent(line, indent));
+    }
+    let language = info
+        .split_whitespace()
+        .next()
+        .map(|word| word.trim_matches(['{', '}', '.']).to_ascii_lowercase())
+        .filter(|word| !word.is_empty());
+    CodeBlock {
+        language,
+        text: code.join("\n"),
+        highlights: Vec::new(),
+    }
+}
+
+/// Whether `inner` uses the same fence character as `outer` and is at least as long (so its
+/// matching closing fence would also satisfy `is_fence_end(_, outer)`).
+fn is_same_fence_family(inner: &str, outer: &str) -> bool {
+    inner.as_bytes().first() == outer.as_bytes().first() && inner.len() >= outer.len()
+}
+
+/// Lookahead over `lines[from..]`: returns `true` if at least `needed` unmatched closing fences
+/// for `fence` appear later, accounting for any subsequent balanced `fence<info> ... fence` pairs.
+fn has_outer_fence_closes(lines: &[&str], from: usize, fence: &str, needed: usize) -> bool {
+    let mut inner_depth = 0usize;
+    let mut unmatched_closes = 0usize;
+    for line in &lines[from..] {
+        let trimmed = line.trim_start();
+        if is_fence_end(trimmed, fence) {
+            if inner_depth == 0 {
+                unmatched_closes += 1;
+                if unmatched_closes >= needed {
+                    return true;
+                }
+            } else {
+                inner_depth -= 1;
+            }
+        } else if let Some((inner_fence, inner_info)) = fence_start(trimmed)
+            && is_same_fence_family(inner_fence, fence)
+            && !inner_info.is_empty()
+        {
+            inner_depth += 1;
+        }
+    }
+    false
 }
 
 /// Documentation as the server marked it up: Markdown or plain text.
@@ -444,6 +511,109 @@ mod tests {
         // An unclosed fence runs to the end; an indented fence loses its indentation.
         let blocks = parse("  ```\n  let a;\n    let b;");
         assert!(matches!(&blocks[0], Block::Code(c) if c.text == "let a;\n  let b;"));
+    }
+
+    #[test]
+    fn nested_fenced_blocks_inside_markdown_stay_in_one_code_block() {
+        let md = concat!(
+            "```markdown\n",
+            "## Setup\n",
+            "\n",
+            "Run commands:\n",
+            "```zsh\n",
+            "cd /tmp\n",
+            "export CARGO_BUILD_JOBS=1\n",
+            "```\n",
+            "\n",
+            "And tests:\n",
+            "```rust\n",
+            "fn main() {}\n",
+            "```\n",
+            "\n",
+            "Done.\n",
+            "```\n",
+            "\n",
+            "After card.",
+        );
+        let blocks = parse(md);
+        assert_eq!(blocks.len(), 2, "{blocks:#?}");
+        let Block::Code(code) = &blocks[0] else {
+            panic!("{blocks:#?}");
+        };
+        assert_eq!(code.language.as_deref(), Some("markdown"));
+        assert!(
+            code.text
+                .contains("```zsh\ncd /tmp\nexport CARGO_BUILD_JOBS=1\n```")
+        );
+        assert!(code.text.contains("```rust\nfn main() {}\n```"));
+        assert!(code.text.ends_with("Done."));
+        assert_eq!(
+            blocks[1],
+            Block::Paragraph(vec![span("After card.", PLAIN)])
+        );
+    }
+
+    #[test]
+    fn unclosed_inner_fence_preserves_commonmark_and_following_blocks() {
+        // No outer closing fence after the inner close: must not swallow the rest of the doc.
+        let single_close = "```markdown\n```zsh\necho hi\n```\nNormal paragraph.";
+        let blocks = parse(single_close);
+        assert_eq!(blocks.len(), 2, "{blocks:#?}");
+        assert!(matches!(&blocks[0], Block::Code(c) if c.text == "```zsh\necho hi"));
+        assert_eq!(
+            blocks[1],
+            Block::Paragraph(vec![span("Normal paragraph.", PLAIN)])
+        );
+
+        // A separate balanced code block later in the document must not be mistaken for the outer
+        // close of an unclosed inner fence.
+        let with_later_block =
+            "```markdown\n```zsh\necho hi\n```\nNormal prose.\n\n```python\nx = 1\n```";
+        let blocks = parse(with_later_block);
+        assert_eq!(blocks.len(), 3, "{blocks:#?}");
+        assert!(matches!(&blocks[0], Block::Code(c) if c.text == "```zsh\necho hi"));
+        assert_eq!(
+            blocks[1],
+            Block::Paragraph(vec![span("Normal prose.", PLAIN)])
+        );
+        assert!(matches!(
+            &blocks[2],
+            Block::Code(c) if c.language.as_deref() == Some("python") && c.text == "x = 1"
+        ));
+    }
+
+    #[test]
+    fn four_backtick_and_tilde_fences_handle_nested_blocks() {
+        // 4-backtick outer fence naturally contains 3-backtick inner fences (even without info).
+        let four = "````markdown\n```\nplain\n```\n```zsh\nls\n```\n````\nTail";
+        let blocks = parse(four);
+        assert_eq!(blocks.len(), 2, "{blocks:#?}");
+        let Block::Code(code) = &blocks[0] else {
+            panic!("{blocks:#?}");
+        };
+        assert_eq!(code.language.as_deref(), Some("markdown"));
+        assert_eq!(code.text, "```\nplain\n```\n```zsh\nls\n```");
+        assert_eq!(blocks[1], Block::Paragraph(vec![span("Tail", PLAIN)]));
+
+        // Tilde outer fence containing nested tilde block with info string.
+        let tildes = "~~~markdown\n~~~zsh\necho 1\n~~~\nAfter inner\n~~~\nOutside";
+        let blocks = parse(tildes);
+        assert_eq!(blocks.len(), 2, "{blocks:#?}");
+        let Block::Code(code) = &blocks[0] else {
+            panic!("{blocks:#?}");
+        };
+        assert_eq!(code.language.as_deref(), Some("markdown"));
+        assert_eq!(code.text, "~~~zsh\necho 1\n~~~\nAfter inner");
+        assert_eq!(blocks[1], Block::Paragraph(vec![span("Outside", PLAIN)]));
+
+        // Two levels of nesting inside backticks.
+        let deep = "```markdown\n```md\n```zsh\nid\n```\n```\nEnd\n```";
+        let blocks = parse(deep);
+        assert_eq!(blocks.len(), 1, "{blocks:#?}");
+        let Block::Code(code) = &blocks[0] else {
+            panic!("{blocks:#?}");
+        };
+        assert_eq!(code.text, "```md\n```zsh\nid\n```\n```\nEnd");
     }
 
     #[test]
