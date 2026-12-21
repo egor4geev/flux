@@ -31,7 +31,6 @@ mod model {
     pub(crate) mod rebase;
     pub(crate) mod stash;
     pub(crate) mod store;
-    pub(crate) mod store_keys;
     pub(crate) mod sync;
 }
 /// Views and dialogs: commit, log, branches, stash, push, rebase, compare, conflicts, sync, the Git window, the
@@ -102,7 +101,7 @@ pub(crate) mod log {
 /// The push dialog at its old path `git::push_dialog`: its logic and its view.
 pub(crate) mod push_dialog {
     pub(crate) use super::model::push::{age, now_seconds};
-    pub(crate) use super::ui::push::{init, note, open, open_for_branch};
+    pub(crate) use super::ui::push::{PushDialog, init, note};
 }
 
 /// The commit window at its old path `git::commit_panel`: its logic, its work outside the window and its view.
@@ -118,6 +117,7 @@ pub(crate) mod commit_panel {
 pub(crate) mod conflicts_dialog {
     pub(crate) use super::model::conflicts::opened_from_dialog;
     pub(crate) use super::ui::conflicts::{
-        init, notify_resolved, show_conflicts, workspace_actions,
+        ConflictsDialog, abort_operation, continue_operation, init, notify_resolved,
+        repo_in_progress, skip_commit,
     };
 }

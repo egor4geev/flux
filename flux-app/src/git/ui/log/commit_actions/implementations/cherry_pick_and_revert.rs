@@ -148,7 +148,7 @@ fn report_applied(
         }
     };
     if applied.outcome == Outcome::Conflicts {
-        crate::git::conflicts_dialog::show_conflicts(workspace, window, cx);
+        workspace.show_conflicts_dialog(window, cx);
         let title = if revert {
             tr("Revert stopped on conflicts")
         } else {

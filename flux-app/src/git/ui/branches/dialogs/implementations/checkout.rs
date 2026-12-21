@@ -335,7 +335,7 @@ fn checked_out(
         }
     }
     if let Some((Outcome::Conflicts, oid)) = unstash {
-        crate::git::conflicts_dialog::show_conflicts(workspace, window, cx);
+        workspace.show_conflicts_dialog(window, cx);
         let title = titled(
             workspace.git().read(cx),
             repo,

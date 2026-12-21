@@ -25,7 +25,7 @@ const DIALOG_WIDTH: f32 = 440.;
 impl EventEmitter<DismissEvent> for StashDialog {}
 
 impl StashDialog {
-    pub(in crate::git::ui::stash) fn new(
+    pub fn new(
         git: Entity<GitStore>,
         repo: usize,
         paths: Vec<String>,

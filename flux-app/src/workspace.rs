@@ -11,6 +11,7 @@ mod chats;
 mod chrome;
 mod close;
 mod editor_actions;
+mod git_actions;
 mod git_tabs;
 mod islands;
 mod left_island;
@@ -501,6 +502,7 @@ impl Workspace {
             GitEvent::Message(message) => self.show_message(message.clone(), cx),
             GitEvent::Notify(notification) => self.notify(notification.clone(), cx),
             GitEvent::WorkTreeChanged(repo) => self.work_tree_changed(*repo, window, cx),
+            GitEvent::ShowConflicts => self.show_conflicts_dialog(window, cx),
         }
     }
 

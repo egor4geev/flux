@@ -107,7 +107,7 @@ pub(in crate::git::ui::sync) fn show_conflicts(
     cx: &mut AsyncWindowContext,
 ) {
     this.update_in(cx, |workspace, window, cx| {
-        crate::git::conflicts_dialog::show_conflicts(workspace, window, cx)
+        workspace.show_conflicts_dialog(window, cx)
     })
     .ok();
 }

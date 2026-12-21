@@ -15,4 +15,7 @@ pub enum GitEvent {
     /// An operation of the store changed files of a repository's working tree (checkout, merge,
     /// stash…): open documents take the new content, those whose files are gone close.
     WorkTreeChanged(usize),
+    /// An operation stopped on merge conflicts: open the Conflicts dialog if it is not already
+    /// shown.
+    ShowConflicts,
 }

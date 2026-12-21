@@ -121,7 +121,7 @@ fn report(
     if ended.outcome == Outcome::Conflicts {
         let rebasing = ended.operation.state == RepoState::Rebasing;
         if ended.conflicts {
-            crate::git::conflicts_dialog::show_conflicts(workspace, window, cx);
+            workspace.show_conflicts_dialog(window, cx);
             let mut notification = Notification::warning(if rebasing {
                 tr("Rebase stopped on conflicts")
             } else {

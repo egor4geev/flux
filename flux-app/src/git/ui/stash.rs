@@ -9,8 +9,8 @@
 //!   (Drop, after a question), ⇧F10 (the context menu), Esc (back to the editor).
 //! - Stashes are read only while the tab is shown (`GitStore::stashes`), then they follow the refs.
 //!   A stash's files are read when it is opened and kept by its commit (a stash never changes).
-//! - The flows that need the window (the dialogs) go through actions the workspace handles
-//!   ([`workspace_actions`]); questions and git operations run right here.
+//! - The flows that need the window (the dialogs) go through actions the workspace handles;
+//!   questions and git operations run right here.
 //!
 //! Motion (`crate::base::motion`), as in the Commit tab: a node the user opens turns its chevron and
 //! unfolds its rows; a stash that arrives (a new one) unfolds, the empty state fades in, the
@@ -57,14 +57,15 @@ pub use implementations::stash_keys::SelectPrevious;
 pub use implementations::stash_keys::ShowContextMenu;
 pub use implementations::stash_keys::UnstashAsBranch;
 pub use implementations::stash_keys::init;
-pub use implementations::stash_keys::workspace_actions;
 pub(crate) use implementations::unstashing::confirm_drop;
+pub use implementations::unstashing::drop_by_oid;
+pub use implementations::unstashing::stash_by_oid;
 pub(crate) use implementations::unstashing::unstash;
+pub use implementations::unstashing::unstash_to_branch_dialog;
 pub use structs::stash_dialog::StashDialog;
 pub use structs::stash_panel::StashPanel;
 
 use implementations::panel_elements::{CHEVRON_WIDTH, chevron};
-use implementations::unstashing::{drop_by_oid, unstash_to_branch};
 use structs::menu::Menu;
 
 pub(crate) use crate::git::actions::StashSelected;

@@ -106,7 +106,7 @@ fn report_integration(
         }
     };
     if outcome == Outcome::Conflicts {
-        crate::git::conflicts_dialog::show_conflicts(workspace, window, cx);
+        workspace.show_conflicts_dialog(window, cx);
         let (title, body, abort) = match &kind {
             Integration::Rebase { branch, onto } => (
                 trf(

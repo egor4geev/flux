@@ -4,7 +4,7 @@ use flux_git::{ConflictSide, RepoState};
 use gpui::prelude::*;
 use gpui::{
     App, ClickEvent, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
-    FontWeight, InteractiveElement, Render, SharedString, WeakEntity, Window, div, px,
+    FontWeight, InteractiveElement, Render, SharedString, Window, div, px,
 };
 
 use crate::base::components::{self as ui, RADIUS_SM};
@@ -15,11 +15,11 @@ use crate::git::model::conflicts::{
 };
 use crate::git::ui::conflicts::{
     AcceptLeftColumn, AcceptRightColumn, ConflictsDialog, Dismiss, ExtendNext, ExtendPrevious,
-    MergeSelected, SelectNext, SelectPrevious, abort_operation, continue_operation,
+    MergeSelected, OnCommit, OnMerge, SelectNext, SelectPrevious, abort_operation,
+    continue_operation,
 };
 use crate::git::{Change, GitStore};
 use crate::i18n::tr;
-use crate::workspace::Workspace;
 
 const WIDTH: f32 = 760.;
 
@@ -35,9 +35,10 @@ const BUTTONS_WIDTH: f32 = 168.;
 impl EventEmitter<DismissEvent> for ConflictsDialog {}
 
 impl ConflictsDialog {
-    pub(in crate::git::ui::conflicts) fn new(
+    pub fn new(
         git: Entity<GitStore>,
-        workspace: WeakEntity<Workspace>,
+        on_merge: OnMerge,
+        on_commit: OnCommit,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -45,7 +46,8 @@ impl ConflictsDialog {
         let subscription = cx.observe(&git, |this, _, cx| this.rebuild(cx));
         let mut dialog = Self {
             git,
-            workspace,
+            on_merge,
+            on_commit,
             focus_handle: cx.focus_handle(),
             rows: Vec::new(),
             selected: Vec::new(),
@@ -235,39 +237,30 @@ impl ConflictsDialog {
             .0
             .insert(change.path.clone());
         cx.emit(DismissEvent);
-        self.workspace
-            .update(cx, |workspace, cx| {
-                workspace.open_merge(change.repo, change.path, window, cx)
-            })
-            .ok();
+        (self.on_merge)(change.repo, change.path, window, cx);
     }
 
     /// Commit… (a merge with nothing left to resolve): the commit window with the prepared message.
     fn commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.emit(DismissEvent);
-        self.workspace
-            .update(cx, |workspace, cx| {
-                workspace.show_commit_window(true, window, cx)
-            })
-            .ok();
+        (self.on_commit)(window, cx);
     }
 
     fn continue_operation(&mut self, repo: usize, window: &mut Window, cx: &mut Context<Self>) {
         cx.emit(DismissEvent);
-        self.workspace
-            .update(cx, |workspace, cx| {
-                continue_operation(workspace, repo, window, cx)
-            })
-            .ok();
+        let git = self.git.clone();
+        continue_operation(
+            git,
+            repo,
+            |window, cx| (self.on_commit)(window, cx),
+            window,
+            cx,
+        );
     }
 
     fn abort(&mut self, repo: usize, window: &mut Window, cx: &mut Context<Self>) {
         cx.emit(DismissEvent);
-        self.workspace
-            .update(cx, |workspace, cx| {
-                abort_operation(workspace, repo, window, cx)
-            })
-            .ok();
+        abort_operation(self.git.clone(), repo, window, cx);
     }
 
     // --- Rendering ---

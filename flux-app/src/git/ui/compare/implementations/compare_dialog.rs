@@ -32,7 +32,7 @@ const FILES_WIDTH: f32 = 300.;
 impl EventEmitter<DismissEvent> for CompareDialog {}
 
 impl CompareDialog {
-    pub(in crate::git::ui::compare) fn new(
+    pub fn new(
         git: Entity<GitStore>,
         repo: usize,
         target: String,

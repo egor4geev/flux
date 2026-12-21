@@ -43,6 +43,6 @@ pub fn workspace_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
         update_branch(this, action, window, cx)
     }))
     .on_action(cx.listener(|this, action: &git::PushBranch, window, cx| {
-        crate::git::push_dialog::open_for_branch(this, action.repo, action.name.clone(), window, cx)
+        this.open_push_for_branch(action.repo, action.name.clone(), window, cx)
     }))
 }

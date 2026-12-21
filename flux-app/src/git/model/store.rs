@@ -9,7 +9,6 @@ pub(crate) use crate::git::actions::{
     SkipRepoCommit, UndoCommit, UpdateBranch,
 };
 pub(crate) use crate::git::api::GitEvent;
-pub use crate::git::model::store_keys::workspace_actions;
 pub use flux_git_store::actions::AbortOperation;
 pub use flux_git_store::actions::Annotate;
 pub use flux_git_store::actions::Branches;

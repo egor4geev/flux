@@ -31,8 +31,6 @@ pub use implementations::push_keys::Dismiss;
 pub use implementations::push_keys::SelectNext;
 pub use implementations::push_keys::SelectPrevious;
 pub use implementations::push_keys::init;
-pub use implementations::push_keys::open;
-pub use implementations::push_keys::open_for_branch;
 pub use structs::push_dialog::PushDialog;
 
 use implementations::pushing::push_and_report;

@@ -324,7 +324,6 @@ fn	111	flux-app/src/git/ui/stash/implementations/stash_panel.rs	<StashPanel as R
 fn	130	flux-app/src/git/ui/stash/implementations/stash_panel.rs	StashPanel::render_row
 fn	103	flux-app/src/git/ui/sync/implementations/pull_dialog.rs	<PullDialog as Render>::render
 fn	106	flux-app/src/git/ui/sync/implementations/update_dialog.rs	<UpdateDialog as Render>::render
-fn	116	flux-app/src/git/ui/vcs_menu.rs	open
 fn	102	flux-app/src/git/ui/window/implementations/git_window.rs	GitWindow::render_tab
 fn	223	flux-app/src/main.rs	main
 fn	129	flux-app/src/plugins/model/conversation/markup/implementations/parsing.rs	parse

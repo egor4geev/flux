@@ -37,7 +37,7 @@ impl EventEmitter<DismissEvent> for PushDialog {}
 
 impl PushDialog {
     /// The dialog for every repository's current branch, or (`only`) for one chosen branch.
-    pub(in crate::git::ui::push) fn new(
+    pub fn new(
         git: Entity<GitStore>,
         only: Option<(usize, String)>,
         window: &mut Window,

@@ -456,7 +456,7 @@ impl Workspace {
                 CommitPanelEvent::OpenDiff(path) => this.open_diff(path.clone(), window, cx),
                 CommitPanelEvent::OpenFile(path) => this.open_file(path.clone(), true, window, cx),
                 CommitPanelEvent::FocusEditor => this.focus_active(window, cx),
-                CommitPanelEvent::Push => crate::git::push_dialog::open(this, window, cx),
+                CommitPanelEvent::Push => this.open_push(window, cx),
                 CommitPanelEvent::Removed(paths) => this.documents_removed(paths, window, cx),
                 // A file of a Claude changelist against its text before Claude (part 9.2).
                 CommitPanelEvent::OpenClaudeDiff {

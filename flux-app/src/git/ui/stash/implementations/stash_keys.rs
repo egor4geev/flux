@@ -1,13 +1,6 @@
-//! The keys of the stash panel and dialog, opening the dialog, the window-level actions.
+//! The keys of the stash panel and dialog.
 
-use gpui::prelude::*;
-use gpui::{App, Context, Div, KeyBinding, Window, actions};
-
-use crate::git;
-use crate::git::actions::{StashSelected, UnstashToBranch};
-use crate::git::ui::stash::{StashDialog, drop_by_oid, unstash_to_branch};
-use crate::i18n::tr;
-use crate::workspace::Workspace;
+use gpui::{App, KeyBinding, actions};
 
 // The list (context "StashList").
 actions!(
@@ -70,60 +63,4 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("up", PreviousRepo, dialog),
         ],
     );
-}
-
-/// Opens the Stash Changes dialog: for `repo` (`None` — the active file's repository) and `paths`
-/// (empty — every change).
-fn open_dialog(
-    workspace: &mut Workspace,
-    repo: Option<usize>,
-    paths: Vec<String>,
-    include_untracked: bool,
-    window: &mut Window,
-    cx: &mut Context<Workspace>,
-) {
-    let git = workspace.git().clone();
-    let active = workspace.active_path(cx);
-    let repo = repo.or_else(|| git.read(cx).current_repo(active.as_deref()));
-    let Some(repo) = repo else {
-        let message = tr("No Git repository");
-        return git.update(cx, |git, cx| {
-            git.report(git::GitEvent::Message(message.into()), cx)
-        });
-    };
-    workspace.toggle_dialog(window, cx, move |window, cx| {
-        StashDialog::new(git, repo, paths, include_untracked, window, cx)
-    });
-}
-
-/// The window-level actions: `StashChanges` (the dialog), `StashSelected` (the dialog for the
-/// commit window's selection), `UnstashChanges` (the Stash tab), `DropStash` (with the question),
-/// `UnstashToBranch` (the name dialog).
-pub fn workspace_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
-    root.on_action(cx.listener(|this, _: &git::StashChanges, window, cx| {
-        open_dialog(this, None, Vec::new(), false, window, cx)
-    }))
-    .on_action(cx.listener(|this, action: &StashSelected, window, cx| {
-        open_dialog(
-            this,
-            Some(action.repo),
-            action.paths.clone(),
-            action.untracked,
-            window,
-            cx,
-        )
-    }))
-    .on_action(cx.listener(|this, _: &git::UnstashChanges, window, cx| this.show_stash(window, cx)))
-    .on_action(cx.listener(|this, action: &git::DropStash, window, cx| {
-        drop_by_oid(
-            this.git().clone(),
-            action.repo,
-            action.oid.clone(),
-            window,
-            cx,
-        )
-    }))
-    .on_action(cx.listener(|this, action: &UnstashToBranch, window, cx| {
-        unstash_to_branch(this, action, window, cx)
-    }))
 }

@@ -34,7 +34,6 @@ pub use implementations::compare_keys::SelectNext;
 pub use implementations::compare_keys::SelectPrevious;
 pub use implementations::compare_keys::SwitchTab;
 pub use implementations::compare_keys::init;
-pub use implementations::compare_keys::workspace_actions;
 pub use structs::compare_dialog::CompareDialog;
 
 use enums::commit_row::CommitRow;

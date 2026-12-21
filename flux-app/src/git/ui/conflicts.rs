@@ -1,7 +1,7 @@
 //! Conflicts, as JetBrains IDEs resolve them.
 //!
 //! - **The Conflicts dialog** (`ResolveConflicts`, and right after an operation of the window stopped
-//!   on conflicts — [`show_conflicts`]): the conflicted files of every repository with what each
+//!   on conflicts via `GitEvent::ShowConflicts`): the conflicted files of every repository with what each
 //!   side did, Accept Yours / Accept Theirs for the selected files (several with ⇧ / ⌘), Merge… —
 //!   the merge tool for one file. The dialog follows the git status; when nothing is left it says
 //!   so and offers what concludes the operation: Commit… for a merge, Continue for a rebase, a
@@ -35,12 +35,11 @@ pub use implementations::conflicts_keys::MergeSelected;
 pub use implementations::conflicts_keys::SelectNext;
 pub use implementations::conflicts_keys::SelectPrevious;
 pub use implementations::conflicts_keys::init;
-pub use implementations::conflicts_keys::show_conflicts;
-pub use implementations::conflicts_keys::workspace_actions;
 pub use implementations::operation_in_progress::abort_operation;
 pub use implementations::operation_in_progress::continue_operation;
-pub(crate) use implementations::operation_in_progress::notify_resolved;
+pub use implementations::operation_in_progress::notify_resolved;
+pub use implementations::operation_in_progress::repo_in_progress;
 pub use implementations::operation_in_progress::skip_commit;
 pub use structs::conflicts_dialog::ConflictsDialog;
 
-use implementations::operation_in_progress::repo_in_progress;
+use structs::conflicts_dialog::{OnCommit, OnMerge};
