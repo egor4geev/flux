@@ -10,5 +10,7 @@ pub struct Target<'a> {
     pub(crate) word_start: usize,
     /// The text the item's edits refer to, and the changes since.
     pub(crate) origin: &'a Origin,
+    /// One indentation level of the document (spaces or `"\t"`), used to expand `\t` in snippets.
+    pub(crate) indent_unit: &'a str,
     pub(crate) line_ending: &'a str,
 }

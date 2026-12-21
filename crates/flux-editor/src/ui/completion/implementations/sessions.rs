@@ -15,8 +15,8 @@ use gpui::{Context, ScrollStrategy, UniformListScrollHandle, Window};
 use crate::Editor;
 use crate::model::completion::{
     Item, ItemEdit, ItemList, Mode, Origin, Source, Target, accept, additional_transaction,
-    documentation_blocks, invoked, query_at, query_groups, rank, request_context, source_matches,
-    word_start,
+    detect_indent_unit, documentation_blocks, invoked, query_at, query_groups, rank,
+    request_context, source_matches, word_start,
 };
 use crate::ui::completion::{CompletionMenu, Ghost, PendingEdits, Request, Session};
 use flux_base::markdown;
@@ -509,11 +509,13 @@ pub(in crate::ui::completion) fn confirm(
         .as_deref()
         .map(|edits| flux_lsp::edit::from_lsp(&list.origin.text, edits))
         .unwrap_or_default();
+    let indent_unit = detect_indent_unit(editor.document.text(), flux_base::theme::TAB_WIDTH);
     let target = Target {
         text: editor.document.text(),
         selection: editor.document.selection(),
         word_start: session.word_start,
         origin: &list.origin,
+        indent_unit: &indent_unit,
         line_ending: editor.document.line_ending(),
     };
     let tx = accept(&edit, parsed, &additional, mode, &target);

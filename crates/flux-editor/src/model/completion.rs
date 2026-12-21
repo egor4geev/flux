@@ -31,7 +31,7 @@ mod implementations {
 }
 
 pub use enums::mode::Mode;
-pub use implementations::accepting::{accept, additional_transaction};
+pub use implementations::accepting::{accept, additional_transaction, detect_indent_unit};
 pub use implementations::documentation::documentation_blocks;
 #[cfg(test)]
 use implementations::filtering::starts_with_ignoring_case;
