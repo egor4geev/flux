@@ -10,7 +10,7 @@ mod flows;
 mod frame;
 mod git;
 use flux_base::i18n;
-mod media;
+use flux_media_ui as media;
 mod plugins;
 mod project;
 mod search;

@@ -91,6 +91,8 @@ fn	126	crates/flux-lsp/src/services/client/implementations/initialization.rs	cli
 fn	151	crates/flux-lsp/tests/client.rs	lifecycle_requests_and_notifications
 fn	108	crates/flux-lsp/tests/fixtures/servers.rs	default_servers
 fn	107	crates/flux-lsp/tests/live.rs	exercise
+fn	177	crates/flux-media-ui/src/ui/image_view/implementations/picture_view.rs	<ImageView as Render>::render
+fn	181	crates/flux-media-ui/src/ui/video_view/implementations/player.rs	VideoView::render_bar
 fn	110	crates/flux-media/examples/video.rs	main
 fn	136	crates/flux-media/src/services/extract/macos.rs	decode_audio_16k
 fn	128	crates/flux-media/src/services/extract/windows/implementations/source_reader.rs	extract_video_frames
@@ -325,8 +327,6 @@ fn	106	flux-app/src/git/ui/sync/implementations/update_dialog.rs	<UpdateDialog a
 fn	116	flux-app/src/git/ui/vcs_menu.rs	open
 fn	102	flux-app/src/git/ui/window/implementations/git_window.rs	GitWindow::render_tab
 fn	223	flux-app/src/main.rs	main
-fn	177	flux-app/src/media/ui/image_view/implementations/picture_view.rs	<ImageView as Render>::render
-fn	181	flux-app/src/media/ui/video_view/implementations/player.rs	VideoView::render_bar
 fn	129	flux-app/src/plugins/model/conversation/markup/implementations/parsing.rs	parse
 fn	186	flux-app/src/plugins/model/conversation/view/implementations/formatting.rs	format_marks
 file	2206	flux-app/src/plugins/model/store/implementations/plugin_store.rs
