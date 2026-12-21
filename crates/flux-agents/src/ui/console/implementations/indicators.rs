@@ -1,11 +1,13 @@
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{Animation, AnimationExt, AnyElement, FontWeight, div, px};
+use gpui::{Animation, AnimationExt, AnyElement, FontWeight, SharedString, div, px};
 
 use crate as agents;
+use crate::model::console::AggregateStatus;
 use flux_base::components::{self as ui, RADIUS_MD, RADIUS_SM};
 use flux_base::i18n::tr;
+use flux_base::icons::{IconName, icon};
 use flux_base::motion;
 use flux_base::theme::{self, UiColors};
 
@@ -88,4 +90,102 @@ pub(in crate::ui::console) fn spinner_dot(ui: UiColors) -> AnyElement {
         |dot, delta| dot.opacity(0.3 + 0.7 * (1. - (2. * delta - 1.).abs())),
     )
     .into_any_element()
+}
+
+/// Bubbled aggregate status badges shown on collapsed folders, closed `History (N)` rows, and
+/// collapsed parent subagent chips.
+pub(in crate::ui::console) fn aggregate_badges(
+    agg: &AggregateStatus,
+    prefix: &str,
+    key: &str,
+    ui: UiColors,
+) -> Option<AnyElement> {
+    if !agg.has_indicator() {
+        return None;
+    }
+    let mut badges: Vec<AnyElement> = Vec::new();
+    if agg.any_waiting_permission {
+        badges.push(
+            div()
+                .id(SharedString::from(format!("{prefix}-perm-{key}")))
+                .flex_none()
+                .h(px(16.))
+                .px(px(4.))
+                .rounded(px(RADIUS_SM))
+                .bg(UiColors::tint(ui.warning, 0.16))
+                .flex()
+                .items_center()
+                .justify_center()
+                .tooltip(ui::tooltip(tr("Waiting for permission"), None))
+                .child(icon(IconName::Shield, ui.warning).size(px(11.)))
+                .into_any_element(),
+        );
+    }
+    if agg.any_waiting_question {
+        badges.push(
+            div()
+                .id(SharedString::from(format!("{prefix}-question-{key}")))
+                .flex_none()
+                .h(px(16.))
+                .px(px(4.))
+                .rounded(px(RADIUS_SM))
+                .bg(UiColors::tint(ui.warning, 0.16))
+                .flex()
+                .items_center()
+                .justify_center()
+                .tooltip(ui::tooltip(tr("Waiting for answer"), None))
+                .child(icon(IconName::Question, ui.warning).size(px(11.)))
+                .into_any_element(),
+        );
+    }
+    if agg.any_working {
+        let dot = div().size(px(7.)).rounded(px(4.)).bg(ui.accent);
+        let animated = if motion::enabled() {
+            dot.with_animation(
+                SharedString::from(format!("{prefix}-work-anim-{key}")),
+                Animation::new(Duration::from_millis(900)).repeat(),
+                |dot, delta| dot.opacity(0.35 + 0.65 * (1. - (2. * delta - 1.).abs())),
+            )
+            .into_any_element()
+        } else {
+            dot.into_any_element()
+        };
+        badges.push(
+            div()
+                .id(SharedString::from(format!("{prefix}-work-{key}")))
+                .flex_none()
+                .size(px(14.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .tooltip(ui::tooltip(tr("Working"), None))
+                .child(animated)
+                .into_any_element(),
+        );
+    } else if !agg.any_waiting_permission && !agg.any_waiting_question && agg.any_unseen {
+        badges.push(
+            div()
+                .id(SharedString::from(format!("{prefix}-unseen-{key}")))
+                .flex_none()
+                .size(px(14.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .tooltip(ui::tooltip(tr("Done"), None))
+                .child(div().size(px(7.)).rounded(px(4.)).bg(ui.success))
+                .into_any_element(),
+        );
+    }
+    if badges.is_empty() {
+        return None;
+    }
+    Some(
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap_1()
+            .children(badges)
+            .into_any_element(),
+    )
 }

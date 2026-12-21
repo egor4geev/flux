@@ -37,6 +37,14 @@ impl Workspace {
         }
         match event {
             AgentConsoleEvent::NewSession => self.new_claude_session(window, cx),
+            AgentConsoleEvent::NewSessionInFolder(folder_id) => {
+                let started = self.claude.update(cx, |store, cx| {
+                    store.new_session_in_folder(folder_id, None, None, cx)
+                });
+                if started.is_none() {
+                    self.show_console(window, cx);
+                }
+            }
             AgentConsoleEvent::Open(target) => self.open_session_ref(target, window, cx),
             AgentConsoleEvent::Show(target) => {
                 // A saved session resumes later ([`AgentStoreEvent::SessionAdded`]).

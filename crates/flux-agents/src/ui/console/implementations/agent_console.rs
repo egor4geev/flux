@@ -2,29 +2,28 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::time::{Instant, SystemTime};
 
-use flux_agent::{Answer, PendingKind};
+use flux_agent::PendingKind;
 use gpui::prelude::*;
 use gpui::{
-    Action, Animation, AnimationExt, AnyElement, App, ClickEvent, Context, DismissEvent, Entity,
-    EntityId, EventEmitter, FocusHandle, Focusable, FontWeight, MouseButton, MouseDownEvent,
-    Pixels, Point, Render, ScrollHandle, SharedString, Window, div, point, px,
+    Action, Animation, AnimationExt, AnyElement, App, ClickEvent, Context, Entity, EntityId,
+    EventEmitter, FocusHandle, Focusable, FontWeight, MouseButton, MouseDownEvent, Render,
+    ScrollHandle, SharedString, Window, div, point, px,
 };
 
 use crate::api::{AgentConsoleEvent, SessionRef};
 use crate::model::console::{
-    Picks, QuickQuestion, Row, RowId, RowKey, Section, agent_counts, group_counts,
-    next_selected_for_live_session, quick_question, row_names, rows, session_id, short_when,
-    worked_ago,
+    ConsoleRowKind, ProjectedRow, RowId, RowKey, Section, TreeOptions, TreeProjection,
+    build_console_tree, next_selected_for_live_session, row_names, session_id, short_when,
+    step_vertical, worked_ago,
 };
-use crate::session::AgentSession;
 use crate::status::{self, GlanceState, Tone};
 use crate::ui::console::{
-    AgentConsole, AnswerOption, ArchiveSelected, CONTEXT, CloseSelected, FilterAgent, FocusFilter,
-    Leave, Menu, NextQuestion, OpenSelected, OpenSelectedInTerminal, PluginAction, QuickPermission,
-    RenameSelected, SelectNext, SelectPrevious, ShowMenu, Shown, StopSelected, Waiting, hollow_dot,
-    install_option, row_element_id, spinner_dot, under,
+    AgentConsole, AnswerOption, ArchiveSelected, CONTEXT, CloseSelected, DraggedConsoleSession,
+    FOLDER_INDENT, FilterAgent, FocusFilter, FolderEditKind, Leave, NextQuestion, OpenSelected,
+    OpenSelectedInTerminal, PluginAction, RenameSelected, SelectNext, SelectPrevious, ShowMenu,
+    Shown, StopSelected, Waiting, hollow_dot, install_option, row_element_id, spinner_dot,
 };
-use crate::{self as agents, AgentStore, CliState, history, region_status};
+use crate::{self as agents, AgentStore, CliState, history};
 use flux_base::agent_registry;
 use flux_base::components::{self as ui, RADIUS_MD, RADIUS_SM};
 use flux_base::context_menu::ContextMenu;
@@ -36,7 +35,7 @@ use flux_base::region_guard::{self, Verdict};
 use flux_base::theme::{self, Theme, UiColors};
 
 /// The header, as the commit window's.
-const HEADER_HEIGHT: f32 = 46.;
+pub(in crate::ui::console) const HEADER_HEIGHT: f32 = 46.;
 
 /// Rows are inset from the island's edges; the highlight is a rounded box inside.
 pub(in crate::ui::console) const ROW_INSET: f32 = 8.;
@@ -55,7 +54,7 @@ const STATUS_GAP: f32 = 12.;
 const HISTORY_ROW_HEIGHT: f32 = 28.;
 
 /// The height a waiting question slides open to at most (`motion::SMOOTH`).
-const OPEN_HEIGHT: f32 = 600.;
+pub(in crate::ui::console) const OPEN_HEIGHT: f32 = 600.;
 
 /// How many options a question offers in the console (digits 1–9).
 pub(in crate::ui::console) const MAX_OPTIONS: usize = 9;
@@ -103,6 +102,9 @@ impl AgentConsole {
             week_open: true,
             all_open: false,
             show_archived: false,
+            folder_history_open: HashSet::new(),
+            collapsed_parents: HashSet::new(),
+            folder_edit: None,
             picks: HashMap::new(),
             menu: None,
             scroll: ScrollHandle::new(),
@@ -155,39 +157,47 @@ impl AgentConsole {
 
     // --- The rows ---
 
-    fn rows(&self, cx: &App) -> Vec<Row> {
-        let store = self.store.read(cx);
-        rows(
-            store,
-            cx,
-            self.agent_filter.as_deref(),
-            (self.recent_open, self.week_open, self.all_open),
-            self.show_archived,
-            &|| self.filter.read(cx).text(),
-        )
+    fn tree_options(&self, cx: &App) -> TreeOptions {
+        TreeOptions {
+            agent_filter: self.agent_filter.clone(),
+            recent_open: self.recent_open,
+            week_open: self.week_open,
+            all_open: self.all_open,
+            show_archived: self.show_archived,
+            query: if self.all_open {
+                self.filter.read(cx).text()
+            } else {
+                String::new()
+            },
+            folder_history_open: self.folder_history_open.clone(),
+            collapsed_parents: self.collapsed_parents.clone(),
+            editing_folder_id: self.folder_edit.as_ref().and_then(|edit| match &edit.kind {
+                FolderEditKind::Rename(id) => Some(id.clone()),
+                FolderEditKind::New => None,
+            }),
+        }
     }
 
-    fn selected_row(&self, cx: &App) -> Option<Row> {
+    fn projection(&self, cx: &App) -> TreeProjection {
+        let store = self.store.read(cx);
+        build_console_tree(store, cx, &self.tree_options(cx))
+    }
+
+    pub(in crate::ui::console) fn rows(&self, cx: &App) -> Vec<ProjectedRow> {
+        self.projection(cx).rows
+    }
+
+    pub(in crate::ui::console) fn selected_row(&self, cx: &App) -> Option<ProjectedRow> {
         let selected = self.selected.as_ref()?;
         self.rows(cx).into_iter().find(|row| &row.key == selected)
     }
 
     fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let rows = self.rows(cx);
-        if rows.is_empty() {
-            return;
+        let keys: Vec<RowKey> = self.rows(cx).into_iter().map(|row| row.key).collect();
+        if let Some(next) = step_vertical(&keys, self.selected.as_ref(), delta) {
+            self.selected = Some(next);
+            cx.notify();
         }
-        let current = self
-            .selected
-            .as_ref()
-            .and_then(|selected| rows.iter().position(|row| &row.key == selected));
-        let next = match current {
-            None if delta > 0 => 0,
-            None => rows.len() - 1,
-            Some(index) => (index as isize + delta).clamp(0, rows.len() as isize - 1) as usize,
-        };
-        self.selected = Some(rows[next].key.clone());
-        cx.notify();
     }
 
     // --- Actions ---
@@ -201,14 +211,46 @@ impl AgentConsole {
     }
 
     fn open_selected(&mut self, _: &OpenSelected, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(row) = self.selected_row(cx) {
-            cx.emit(AgentConsoleEvent::Open(row.item));
+        let Some(row) = self.selected_row(cx) else {
+            return;
+        };
+        match row.kind {
+            ConsoleRowKind::Folder { folder_id, .. } => {
+                self.store.update(cx, |store, cx| {
+                    store.toggle_folder_collapsed(&folder_id, cx)
+                });
+            }
+            ConsoleRowKind::FolderHistory { folder_id, .. } => {
+                if !self.folder_history_open.remove(&folder_id) {
+                    self.folder_history_open.insert(folder_id);
+                }
+                cx.notify();
+            }
+            ConsoleRowKind::Session { .. } | ConsoleRowKind::Subagent { .. } => {
+                if let Some(item) = row.item {
+                    cx.emit(AgentConsoleEvent::Open(item));
+                }
+            }
         }
     }
 
-    fn rename_selected(&mut self, _: &RenameSelected, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(row) = self.selected_row(cx) {
-            cx.emit(AgentConsoleEvent::Rename(row.item));
+    fn rename_selected(&mut self, _: &RenameSelected, window: &mut Window, cx: &mut Context<Self>) {
+        if self.folder_edit.is_some() || self.filter.focus_handle(cx).is_focused(window) {
+            return;
+        }
+        let Some(row) = self.selected_row(cx) else {
+            return;
+        };
+        match row.kind {
+            ConsoleRowKind::Folder { folder_id, .. } => {
+                self.start_rename_folder(folder_id, window, cx);
+            }
+            ConsoleRowKind::FolderHistory { .. } => {}
+            ConsoleRowKind::Session { .. } | ConsoleRowKind::Subagent { .. } => {
+                if let Some(item) = row.item {
+                    cx.emit(AgentConsoleEvent::Rename(item));
+                }
+            }
         }
     }
 
@@ -218,15 +260,16 @@ impl AgentConsole {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(row) = self.selected_row(cx) {
-            cx.emit(AgentConsoleEvent::OpenInTerminal(row.item));
+        if let Some(item) = self.selected_row(cx).and_then(|row| row.item) {
+            cx.emit(AgentConsoleEvent::OpenInTerminal(item));
         }
     }
 
     fn plugin_action(&mut self, action: &PluginAction, _: &mut Window, cx: &mut Context<Self>) {
         let id = self
             .selected_row(cx)
-            .and_then(|row| session_id(&row.item, cx));
+            .and_then(|row| row.item)
+            .and_then(|item| session_id(&item, cx));
         if let Some(id) = id {
             crate::hub::run_action(&action.plugin, id, action.action.clone());
         }
@@ -234,7 +277,10 @@ impl AgentConsole {
 
     /// The actions the window's running plugins add at a session (API 0.6): their titles in the
     /// interface language.
-    fn plugin_actions(&self, cx: &App) -> Vec<(SharedString, PluginAction)> {
+    pub(in crate::ui::console) fn plugin_actions(
+        &self,
+        cx: &App,
+    ) -> Vec<(SharedString, PluginAction)> {
         let Some(plugins) = self.store.read(cx).plugins() else {
             return Vec::new();
         };
@@ -254,33 +300,51 @@ impl AgentConsole {
     }
 
     fn stop_selected(&mut self, _: &StopSelected, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(SessionRef::Live(session)) = self.selected_row(cx).map(|row| row.item) {
+        if let Some(SessionRef::Live(session)) = self.selected_row(cx).and_then(|row| row.item) {
             cx.emit(AgentConsoleEvent::Stop(session));
         }
     }
 
-    fn close_selected(&mut self, _: &CloseSelected, _: &mut Window, cx: &mut Context<Self>) {
+    fn close_selected(&mut self, _: &CloseSelected, window: &mut Window, cx: &mut Context<Self>) {
+        if self.folder_edit.is_some() || self.filter.focus_handle(cx).is_focused(window) {
+            return;
+        }
         let Some(row) = self.selected_row(cx) else {
             return;
         };
-        // Only "Now" has something to close: the history is closed already.
-        if row.key.section != Section::Now {
+        let is_active = matches!(
+            row.kind,
+            ConsoleRowKind::Session {
+                is_active: true,
+                ..
+            } | ConsoleRowKind::Subagent {
+                is_active: true,
+                ..
+            }
+        );
+        if !is_active {
             return;
         }
+        let Some(item) = row.item.clone() else {
+            return;
+        };
         self.select_past(&row, cx);
-        cx.emit(AgentConsoleEvent::Close(row.item));
+        cx.emit(AgentConsoleEvent::Close(item));
     }
 
     fn archive_selected(&mut self, _: &ArchiveSelected, _: &mut Window, cx: &mut Context<Self>) {
         let Some(row) = self.selected_row(cx) else {
             return;
         };
+        let Some(item) = row.item.clone() else {
+            return;
+        };
         self.select_past(&row, cx);
-        self.archive(row.item, cx);
+        self.archive(item, cx);
     }
 
     /// The selection goes to the row after one that leaves (or before it, at the end).
-    fn select_past(&mut self, row: &Row, cx: &App) {
+    pub(in crate::ui::console) fn select_past(&mut self, row: &ProjectedRow, cx: &App) {
         let rows = self.rows(cx);
         if let Some(index) = rows.iter().position(|other| other.key == row.key) {
             self.selected = rows
@@ -307,13 +371,19 @@ impl AgentConsole {
     }
 
     fn show_menu_action(&mut self, _: &ShowMenu, window: &mut Window, cx: &mut Context<Self>) {
-        if self.selected_row(cx).is_none() {
+        let Some(row) = self.selected_row(cx) else {
             return;
-        }
+        };
         // Without a mouse position: at the top of the list, inset.
         let origin = self.scroll.bounds().origin;
         let position = point(origin.x + px(24.), origin.y + px(24.));
-        self.open_row_menu(position, window, cx);
+        match row.kind {
+            ConsoleRowKind::Folder { .. } => self.open_folder_menu(position, window, cx),
+            ConsoleRowKind::FolderHistory { .. } => {}
+            ConsoleRowKind::Session { .. } | ConsoleRowKind::Subagent { .. } => {
+                self.open_row_menu(position, window, cx);
+            }
+        }
     }
 
     fn focus_filter(&mut self, _: &FocusFilter, window: &mut Window, cx: &mut Context<Self>) {
@@ -328,6 +398,10 @@ impl AgentConsole {
     }
 
     fn leave(&mut self, _: &Leave, window: &mut Window, cx: &mut Context<Self>) {
+        if self.folder_edit.is_some() {
+            self.cancel_folder_edit(true, window, cx);
+            return;
+        }
         if self.filter.focus_handle(cx).is_focused(window) {
             window.focus(&self.focus_handle);
             cx.notify();
@@ -337,14 +411,14 @@ impl AgentConsole {
     }
 
     fn next_question_action(&mut self, _: &NextQuestion, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(SessionRef::Live(session)) = self.selected_row(cx).map(|row| row.item) else {
+        let Some(SessionRef::Live(session)) = self.selected_row(cx).and_then(|row| row.item) else {
             return;
         };
         self.next_question(&session, cx);
     }
 
     fn answer_option(&mut self, action: &AnswerOption, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(SessionRef::Live(session)) = self.selected_row(cx).map(|row| row.item) else {
+        let Some(SessionRef::Live(session)) = self.selected_row(cx).and_then(|row| row.item) else {
             return;
         };
         if self.quick_permission(&session, cx).is_some() {
@@ -354,585 +428,15 @@ impl AgentConsole {
         self.answer(&session, action.0, cx);
     }
 
-    /// A question's option `index` for the session, on the card's current step: one answer —
-    /// taken and the next question (the last one sends); several answers — toggled. The one past
-    /// the options opens the chat ("Other", a long answer).
-    fn answer(&mut self, session: &Entity<AgentSession>, index: usize, cx: &mut Context<Self>) {
-        let Some(quick) = self.quick_question(session, cx) else {
-            return;
-        };
-        let Some(question) = quick.questions.get(quick.step) else {
-            return;
-        };
-        let shown = question.options.len().min(MAX_OPTIONS - 1);
-        if index == shown {
-            cx.emit(AgentConsoleEvent::Open(SessionRef::Live(session.clone())));
-            return;
-        }
-        if index > shown {
-            return;
-        }
-        let picks = self
-            .picks
-            .entry(quick.request.clone())
-            .or_insert_with(|| Picks::new(quick.questions.len()));
-        let chosen = &mut picks.chosen[quick.step];
-        if question.multi_select {
-            match chosen.iter().position(|option| *option == index) {
-                Some(position) => {
-                    chosen.remove(position);
-                }
-                None => chosen.push(index),
-            }
-            cx.notify();
-            return;
-        }
-        *chosen = vec![index];
-        self.next_question(session, cx);
-    }
-
-    /// Next (Send on the last question): once the current step has an answer.
-    fn next_question(&mut self, session: &Entity<AgentSession>, cx: &mut Context<Self>) {
-        let Some(quick) = self.quick_question(session, cx) else {
-            return;
-        };
-        let Some(picks) = self.picks.get_mut(&quick.request) else {
-            return;
-        };
-        if picks.chosen.get(quick.step).is_none_or(Vec::is_empty) {
-            return;
-        }
-        if quick.step + 1 < quick.questions.len() {
-            picks.step = quick.step + 1;
-            cx.notify();
-            return;
-        }
-        let answers = crate::cards::question_answers(&quick.questions, &picks.chosen, &[]);
-        // The card leaves as it was answered: the last pick checked.
-        if let Some((_, Waiting::Question(shown))) = self.waiting.get_mut(&session.entity_id()) {
-            shown.step = quick.step;
-            shown.chosen = picks.chosen[quick.step].clone();
-        }
-        self.picks.remove(&quick.request);
-        let request = quick.request;
-        session.update(cx, |session, cx| {
-            session.answer(&request, Answer::Answers(answers), cx)
-        });
-    }
-
-    fn quick_question(&self, session: &Entity<AgentSession>, cx: &App) -> Option<QuickQuestion> {
-        let pending = session.read(cx).model().pending.first()?;
-        quick_question(pending, &self.picks)
-    }
-
-    /// The session's waiting tool/edit permission request for inline answering in the console.
-    fn quick_permission(
-        &self,
-        session: &Entity<AgentSession>,
-        cx: &App,
-    ) -> Option<QuickPermission> {
-        let pending = session.read(cx).model().pending.first()?;
-        match &pending.kind {
-            PendingKind::Tool | PendingKind::Edit(_) => {}
-            PendingKind::Questions(_) | PendingKind::Plan { .. } => return None,
-        }
-        let detail = pending
-            .input
-            .get("command")
-            .and_then(|v| v.as_str())
-            .map(crate::transcript::first_line)
-            .or_else(|| {
-                pending
-                    .input
-                    .get("file_path")
-                    .or_else(|| pending.input.get("path"))
-                    .and_then(|v| v.as_str())
-                    .map(str::to_string)
-            })
-            .or_else(|| pending.description.clone())
-            .unwrap_or_else(|| pending.display_name.clone());
-        let always_option_id = pending
-            .permission_options
-            .iter()
-            .find(|o| o.kind == flux_agent::PermissionOptionKind::AllowAlways)
-            .map(|o| (tr(&o.name).to_string(), o.option_id.clone()));
-        let always_label = if pending.suppress_always_allow {
-            None
-        } else if let Some((name, _)) = &always_option_id {
-            Some(name.clone())
-        } else if !pending.suggestions.is_empty() {
-            Some(trf("Always for {0}", &[&pending.display_name]))
-        } else {
-            None
-        };
-        Some(QuickPermission {
-            request: pending.id.clone(),
-            detail,
-            always_label,
-            always_option_id: always_option_id.map(|(_, id)| id),
-            allow_suggestions: pending.suggestions.clone(),
-        })
-    }
-
-    /// Answers an inline permission card from the console (0 = Allow, 1 = Always if present else
-    /// Deny, 2 = Deny when Always is present).
-    fn answer_permission(
-        &mut self,
-        session: &Entity<AgentSession>,
-        index: usize,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(perm) = self.quick_permission(session, cx) else {
-            return;
-        };
-        let has_always = perm.always_label.is_some();
-        let answer = match (index, has_always) {
-            (0, _) => Answer::Allow {
-                remember: Vec::new(),
-            },
-            (1, true) => {
-                if let Some(option_id) = perm.always_option_id {
-                    Answer::ChooseOption { option_id }
-                } else {
-                    Answer::Allow {
-                        remember: perm.allow_suggestions,
-                    }
-                }
-            }
-            (1, false) | (2, true) => Answer::Deny {
-                message: String::new(),
-                interrupt: false,
-            },
-            _ => return,
-        };
-        let request = perm.request;
-        session.update(cx, |session, cx| session.answer(&request, answer, cx));
-    }
-
-    /// A plan's approval from the console (the plain one: edits are still asked about).
-    fn approve_plan(&mut self, session: &Entity<AgentSession>, cx: &mut Context<Self>) {
-        let request = session
-            .read(cx)
-            .model()
-            .pending
-            .first()
-            .and_then(|pending| {
-                matches!(pending.kind, PendingKind::Plan { .. }).then(|| pending.id.clone())
-            });
-        if let Some(request) = request {
-            let answer = Answer::ApprovePlan {
-                accept_edits: false,
-            };
-            session.update(cx, |session, cx| session.answer(&request, answer, cx));
-        }
-    }
-
-    // --- Menus ---
-
-    /// The row's menu: it acts on the selected row.
-    fn open_row_menu(
-        &mut self,
-        position: Point<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(row) = self.selected_row(cx) else {
-            return;
-        };
-        let store = self.store.read(cx);
-        let ready = store.is_ready(cx);
-        let in_now = row.key.section == Section::Now;
-        let (working, archived) = match &row.item {
-            SessionRef::Live(session) => (session.read(cx).model().is_working(), false),
-            SessionRef::Saved(saved) => (false, store.is_archived(&saved.id)),
-        };
-        // A plugin's actions need the session's id.
-        let actions = match session_id(&row.item, cx) {
-            Some(_) => self.plugin_actions(cx),
-            None => Vec::new(),
-        };
-        window.focus(&self.focus_handle);
-        let menu = cx.new(|cx| {
-            let mut menu = ContextMenu::new(window, cx)
-                .entry_if(ready, tr("Open"), OpenSelected)
-                .entry(tr("Rename…"), RenameSelected)
-                .entry_if(ready, tr("Open in Terminal"), OpenSelectedInTerminal)
-                .separator()
-                .entry_if(working, tr("Stop"), StopSelected)
-                .entry_if(in_now, tr("Close"), CloseSelected)
-                .entry(
-                    if archived {
-                        tr("Restore from the Archive")
-                    } else {
-                        tr("Archive")
-                    },
-                    ArchiveSelected,
-                );
-            if !actions.is_empty() {
-                menu = menu.separator();
-                for (label, action) in actions {
-                    menu = menu.entry(label, action);
-                }
-            }
-            menu
-        });
-        self.show_menu(menu, position, window, cx);
-    }
-
-    /// Dropdown arrow on "+ New ▾" in the header: pick an agent for a new draft session (only the
-    /// connected ones: a new session of another can't start).
-    fn open_new_agent_menu(
-        &mut self,
-        position: Point<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let factories = crate::connected_factories(cx);
-        let default_id = flux_base::agent_registry::default_factory(cx)
-            .descriptor()
-            .id
-            .clone();
-        window.focus(&self.focus_handle);
-        let menu = cx.new(|cx| {
-            let ui = Theme::ui(cx);
-            let mut menu = ContextMenu::new(window, cx);
-            for factory in &factories {
-                let desc = factory.descriptor();
-                let is_default = desc.id == default_id;
-                let label = if is_default {
-                    trf("{0} (default)", &[&desc.name])
-                } else {
-                    desc.name.clone()
-                };
-                menu = menu.entry_with_icon(
-                    label,
-                    flux_base::icons::agent_icon_name(&desc.icon),
-                    flux_base::icons::agent_brand_color(desc, ui),
-                    agents::NewSessionWithAgent(desc.id.as_str().to_string()),
-                );
-            }
-            menu.separator()
-                .entry(tr("Agents Settings…"), agents::OpenSettings)
-        });
-        self.show_menu(menu, position, window, cx);
-    }
-
-    fn show_menu(
-        &mut self,
-        menu: Entity<ContextMenu>,
-        position: Point<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let focus = menu.focus_handle(cx);
-        let subscriptions = [
-            cx.subscribe_in(&menu, window, |this, menu, _: &DismissEvent, window, cx| {
-                this.close_menu(menu, window, cx)
-            }),
-            cx.on_focus_out(&focus, window, {
-                let menu = menu.clone();
-                move |this, _, window, cx| this.close_menu(&menu, window, cx)
-            }),
-        ];
-        window.focus(&focus);
-        self.menu = Some(Menu {
-            menu,
-            position,
-            _subscriptions: subscriptions,
-        });
-        cx.notify();
-    }
-
-    fn close_menu(
-        &mut self,
-        menu: &Entity<ContextMenu>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.menu.as_ref().is_none_or(|open| open.menu != *menu) {
-            return;
-        }
-        let had_focus = menu.focus_handle(cx).contains_focused(window, cx);
-        self.menu = None;
-        if had_focus {
-            window.focus(&self.focus_handle);
-        }
-        cx.notify();
-    }
-
     // --- Drawing ---
 
-    fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let ui = Theme::ui(cx);
-        let ready = self.store.read(cx).is_ready(cx);
-        let new_keys = ui::shortcut_for(&agents::NewSession, cx);
-        let split_new = ready.then(|| {
-            div()
-                .flex_none()
-                .h(px(26.))
-                .rounded(px(RADIUS_SM))
-                .bg(ui.accent_soft)
-                .border_1()
-                .border_color(UiColors::tint(ui.accent, 0.3))
-                .flex()
-                .items_center()
-                .overflow_hidden()
-                .child(
-                    div()
-                        .id("claude-console-new")
-                        .h_full()
-                        .px(px(8.))
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .whitespace_nowrap()
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(UiColors::tint(ui.accent, 0.22)))
-                        .text_size(px(theme::TEXT_SM))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(ui.foreground)
-                        .tooltip(ui::tooltip(tr("New Session"), new_keys))
-                        .child(icon(IconName::Plus, ui.accent_text).size(px(12.)))
-                        .child(tr("New Session"))
-                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
-                            cx.emit(AgentConsoleEvent::NewSession)
-                        })),
-                )
-                .child(
-                    div()
-                        .w(px(1.))
-                        .h(px(14.))
-                        .bg(UiColors::tint(ui.accent, 0.28)),
-                )
-                .child(
-                    div()
-                        .id("claude-console-new-menu")
-                        .h_full()
-                        .px(px(5.))
-                        .flex()
-                        .items_center()
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(UiColors::tint(ui.accent, 0.22)))
-                        .tooltip(ui::tooltip(tr("Choose Agent…"), None))
-                        .child(icon(IconName::ChevronDown, ui.text_muted).size(px(11.)))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                                cx.stop_propagation();
-                                this.open_new_agent_menu(under(event.position), window, cx)
-                            }),
-                        ),
-                )
-        });
-        div()
-            .flex_none()
-            .h(px(HEADER_HEIGHT))
-            .pl(px(ROW_INSET + ROW_PADDING - 2.))
-            .pr(px(ROW_INSET + 2.))
-            .flex()
-            .items_center()
-            .gap_1()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(theme::TEXT_MD))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(ui.foreground)
-                            .child(tr("Agents")),
-                    ),
-            )
-            .children(split_new)
-            .child(
-                ui::icon_button("claude-console-history", IconName::History, ui)
-                    .tooltip(ui::tooltip(tr("Resume Session…"), None))
-                    .on_click(|_, window, cx| {
-                        window.dispatch_action(Box::new(agents::ResumeSession), cx)
-                    }),
-            )
-    }
-
-    /// One filter below the header, with the current agent and session count.
-    fn render_agent_filters(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let factories = flux_base::agent_registry::all_factories(cx);
-        if factories.len() <= 1 {
-            return None;
-        }
-        let ui = Theme::ui(cx);
-        let store = self.store.read(cx);
-        let (counts, total) = agent_counts(store, cx);
-
-        let selected = factories
-            .iter()
-            .find(|factory| self.agent_filter.as_deref() == Some(factory.descriptor().id.as_str()));
-        let (glyph, name, count) = selected.map_or_else(
-            || {
-                (
-                    icon(IconName::Filter, ui.text_muted)
-                        .size(px(13.))
-                        .into_any_element(),
-                    tr("All agents").to_string(),
-                    total,
-                )
-            },
-            |factory| {
-                let desc = factory.descriptor();
-                (
-                    flux_base::icons::agent_brand_icon(desc, 13., ui).into_any_element(),
-                    desc.name.clone(),
-                    counts.get(desc.id.as_str()).copied().unwrap_or(0),
-                )
-            },
-        );
-
-        Some(
-            div()
-                .flex()
-                .px(px(ROW_INSET + 4.))
-                .pb(px(6.))
-                .child(
-                    ui::text_button("agents-filter-menu", "", false, ui)
-                        .gap_1p5()
-                        .child(glyph)
-                        .child(name)
-                        .child(div().text_color(ui.dim).child(count.to_string()))
-                        .child(icon(IconName::ChevronDown, ui.text_muted).size(px(12.)))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                                cx.stop_propagation();
-                                window.focus(&this.focus_handle);
-                                let menu = cx.new(|cx| {
-                                    let mut menu = ContextMenu::new(window, cx).entry_with_icon(
-                                        format!("{} · {total}", tr("All agents")),
-                                        IconName::Filter,
-                                        ui.text_muted,
-                                        FilterAgent(None),
-                                    );
-                                    for factory in &factories {
-                                        let desc = factory.descriptor();
-                                        let id = desc.id.as_str();
-                                        let count = counts.get(id).copied().unwrap_or(0);
-                                        menu = menu.entry_with_icon(
-                                            format!("{} · {count}", desc.name),
-                                            flux_base::icons::agent_icon_name(&desc.icon),
-                                            flux_base::icons::agent_brand_color(desc, ui),
-                                            FilterAgent(Some(id.to_string())),
-                                        );
-                                    }
-                                    menu
-                                });
-                                this.show_menu(menu, under(event.position), window, cx);
-                            }),
-                        ),
-                )
-                .into_any_element(),
-        )
-    }
-
-    /// Over the list while an enabled agent (or the filtered agent) is blocked: why, and Check
-    /// Again; asked again after a block — that Flux is checking.
-    fn render_region_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let ui = Theme::ui(cx);
-        let factories: Vec<_> = flux_base::agent_registry::enabled_factories(cx)
-            .into_iter()
-            .filter(|f| {
-                self.agent_filter
-                    .as_deref()
-                    .is_none_or(|id| f.descriptor().id.as_str() == id)
-            })
-            .collect();
-        let any_checking = factories.iter().any(|f| {
-            region_guard::verdict_for(f.descriptor().id.as_str(), cx) == Verdict::Checking
-        });
-        let blocked: Vec<(String, Verdict, region_guard::Refusal)> = factories
-            .iter()
-            .filter_map(|f| {
-                let desc = f.descriptor();
-                let verdict = region_guard::verdict_for(desc.id.as_str(), cx);
-                let refusal = verdict.refusal()?;
-                Some((desc.name.clone(), verdict, refusal))
-            })
-            .collect();
-        let banner = div()
-            .flex_none()
-            .mx(px(ROW_INSET))
-            .mt_0p5()
-            .mb_1()
-            .py(px(10.))
-            .px(px(ROW_PADDING))
-            .flex()
-            .gap(px(10.))
-            .rounded(px(RADIUS_MD))
-            .border_1()
-            .text_size(px(theme::TEXT_SM));
-        if any_checking && blocked.is_empty() && self.region_blocked {
-            return Some(
-                banner
-                    .items_center()
-                    .border_color(ui.island_border)
-                    .bg(ui.input_background)
-                    .text_color(ui.text_muted)
-                    .child(spinner_dot(ui))
-                    .child(tr("Checking the country…"))
-                    .into_any_element(),
-            );
-        }
-        let (_, verdict, refusal) = blocked.first()?;
-        let names = blocked
-            .iter()
-            .map(|(name, _, _)| name.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        let mark = region_status::mark(verdict, 15., "claude-console-banner-pulse", ui);
-        Some(
-            banner
-                .border_color(UiColors::tint(ui.error, 0.32))
-                .bg(UiColors::tint(ui.error, 0.09))
-                .child(
-                    div()
-                        .flex_none()
-                        .h(px(18.))
-                        .flex()
-                        .items_center()
-                        .children(mark),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .items_start()
-                        .gap(px(10.))
-                        .child(
-                            div()
-                                .line_height(px(18.))
-                                .text_color(ui.foreground)
-                                .child(refusal.message_for(&names)),
-                        )
-                        .child(
-                            ui::text_button(
-                                "claude-console-check-country",
-                                tr("Check Again"),
-                                false,
-                                ui,
-                            )
-                            .on_click(|_, _, cx| region_guard::check_again(cx)),
-                        ),
-                )
-                .into_any_element(),
-        )
-    }
-
     /// The highlight of a row: selected (focused or not), else hovered.
-    fn row_fill(&self, key: &RowKey, focused: bool, ui: UiColors) -> Option<gpui::Hsla> {
+    pub(in crate::ui::console) fn row_fill(
+        &self,
+        key: &RowKey,
+        focused: bool,
+        ui: UiColors,
+    ) -> Option<gpui::Hsla> {
         if self.selected.as_ref() == Some(key) {
             Some(if focused {
                 ui.list_selected
@@ -946,11 +450,13 @@ impl AgentConsole {
         }
     }
 
-    /// The common part of every row: selection, hover, click (open), right click (menu).
-    fn row_shell(
+    /// The common part of every session/subagent row: selection, hover, click (open), right click
+    /// (menu), and drag source for level-1 sessions.
+    pub(in crate::ui::console) fn row_shell(
         &self,
-        row: &Row,
+        row: &ProjectedRow,
         focused: bool,
+        left_margin: f32,
         ui: UiColors,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
@@ -960,16 +466,15 @@ impl AgentConsole {
             .row_fill(&key, focused, ui)
             .unwrap_or(gpui::transparent_black());
         let item = row.item.clone();
-        div()
+        let drag_payload = drag_payload_for(row, cx);
+        let shell = div()
             .id(row_element_id(&key))
             .relative()
-            .mx(px(ROW_INSET))
+            .ml(px(left_margin))
+            .mr(px(ROW_INSET))
             .px(px(ROW_PADDING))
             .rounded(px(RADIUS_MD))
             .cursor_pointer()
-            // The highlight, under the content: the selected row's fades between the focused and
-            // the unfocused color, a hovered row's in and out. Keyed by the selection — a
-            // selection moved with the keyboard jumps.
             .child(
                 div()
                     .absolute()
@@ -1008,14 +513,14 @@ impl AgentConsole {
                     }
                 }),
             )
-            // A click shows the tab and keeps the keyboard here (as the project tree); a double
-            // click goes into the chat.
             .on_click(cx.listener(move |_, event: &ClickEvent, _, cx| {
-                cx.emit(if event.click_count() >= 2 {
-                    AgentConsoleEvent::Open(item.clone())
-                } else {
-                    AgentConsoleEvent::Show(item.clone())
-                })
+                if let Some(item) = &item {
+                    cx.emit(if event.click_count() >= 2 {
+                        AgentConsoleEvent::Open(item.clone())
+                    } else {
+                        AgentConsoleEvent::Show(item.clone())
+                    });
+                }
             }))
             .on_mouse_down(
                 MouseButton::Right,
@@ -1024,22 +529,31 @@ impl AgentConsole {
                     this.selected = Some(key.clone());
                     this.open_row_menu(event.position, window, cx);
                 }),
-            )
+            );
+        match drag_payload {
+            Some(payload) => {
+                shell.on_drag(payload, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+            }
+            None => shell,
+        }
     }
 
     /// A session of "Now": its dot, its title, what it does; quick actions when hovered or selected.
     fn render_session(
         &mut self,
         index: usize,
-        row: &Row,
+        row: &ProjectedRow,
         focused: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let ui = Theme::ui(cx);
         let now = SystemTime::now();
+        let (in_folder, orphan_tag, sub_chip) =
+            self.session_meta_elements(index, row, false, ui, cx);
+        let left_margin = ROW_INSET + if in_folder { FOLDER_INDENT } else { 0. };
         let shell = self
-            .row_shell(row, focused, ui, cx)
+            .row_shell(row, focused, left_margin, ui, cx)
             .py(px(10.))
             .flex()
             .gap(px(STATUS_GAP));
@@ -1057,7 +571,10 @@ impl AgentConsole {
                 .text_color(color)
                 .child(text)
         };
-        match &row.item {
+        let Some(item) = &row.item else {
+            return div().into_any_element();
+        };
+        match item {
             SessionRef::Saved(saved) => {
                 let agent_badge = agent_registry::descriptor(saved.agent_id.as_str(), cx)
                     .map(|desc| flux_base::icons::agent_brand_icon(&desc, 13., ui));
@@ -1088,7 +605,9 @@ impl AgentConsole {
                                     .text_size(px(theme::TEXT_SM))
                                     .text_color(ui.text_muted)
                                     .child(worked_ago(saved.modified, now)),
-                            ),
+                            )
+                            .children(orphan_tag)
+                            .children(sub_chip),
                     )
                     .into_any_element()
             }
@@ -1261,67 +780,9 @@ impl AgentConsole {
                 }
                 // Compact labeled Review / Rollback buttons under a done session with changes.
                 if done && has_changes {
-                    let review = session.clone();
-                    let rollback = session.clone();
-                    let can_rollback = session.read(cx).capabilities().file_rollback;
-                    main = main.child(
-                        div()
-                            .mt_1()
-                            .flex()
-                            .items_center()
-                            .gap_1p5()
-                            .child(
-                                div()
-                                    .id(("claude-console-review", index))
-                                    .h(px(24.))
-                                    .px(px(8.))
-                                    .rounded(px(RADIUS_SM))
-                                    .bg(UiColors::tint(ui.foreground, 0.06))
-                                    .border_1()
-                                    .border_color(ui.island_border)
-                                    .cursor_pointer()
-                                    .hover(move |s| s.bg(ui.hover))
-                                    .flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .text_size(px(theme::TEXT_XS + 0.5))
-                                    .text_color(ui.foreground)
-                                    .child(icon(IconName::Diff, ui.text_muted).size(px(12.)))
-                                    .child(tr("Review"))
-                                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                                        cx.stop_propagation();
-                                        cx.emit(AgentConsoleEvent::Review(review.clone()))
-                                    })),
-                            )
-                            .when(can_rollback, |bar| {
-                                bar.child(
-                                    div()
-                                        .id(("claude-console-rollback", index))
-                                        .h(px(24.))
-                                        .px(px(8.))
-                                        .rounded(px(RADIUS_SM))
-                                        .bg(UiColors::tint(ui.foreground, 0.06))
-                                        .border_1()
-                                        .border_color(ui.island_border)
-                                        .cursor_pointer()
-                                        .hover(move |s| s.bg(ui.hover))
-                                        .flex()
-                                        .items_center()
-                                        .gap_1()
-                                        .text_size(px(theme::TEXT_XS + 0.5))
-                                        .text_color(ui.foreground)
-                                        .child(
-                                            icon(IconName::Rollback, ui.text_muted).size(px(12.)),
-                                        )
-                                        .child(tr("Rollback"))
-                                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                                            cx.stop_propagation();
-                                            cx.emit(AgentConsoleEvent::Rollback(rollback.clone()))
-                                        })),
-                                )
-                            }),
-                    );
+                    main = main.child(self.render_done_actions(index, session, ui, cx));
                 }
+                main = main.children(orphan_tag).children(sub_chip);
                 // No tooltip on a waiting session: its question is in the row, and a tooltip would
                 // cover the options.
                 shell
@@ -1346,125 +807,69 @@ impl AgentConsole {
         }
     }
 
-    /// Inline permission card right inside a waiting session row: command/target snippet + 1/2/3.
-    fn render_permission(
-        &self,
-        session: &Entity<AgentSession>,
-        perm: &QuickPermission,
-        ui: UiColors,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let mut choices: Vec<String> = vec![tr("Allow").to_string()];
-        if let Some(always) = &perm.always_label {
-            choices.push(always.clone());
-        }
-        choices.push(tr("Deny").to_string());
-        let option = |index: usize, label: String, primary: bool| {
-            let session = session.clone();
-            div()
-                .id(("claude-console-perm", index))
-                .px(px(8.))
-                .py(px(5.))
-                .rounded(px(RADIUS_SM))
-                .bg(if primary {
-                    ui.accent_soft
-                } else {
-                    UiColors::tint(ui.foreground, 0.04)
-                })
-                .hover(move |style| style.bg(ui.hover))
-                .flex()
-                .items_center()
-                .gap_2()
-                .text_size(px(theme::TEXT_SM))
-                .text_color(if primary {
-                    ui.foreground
-                } else {
-                    ui.text_muted
-                })
-                .child(
-                    div()
-                        .flex_none()
-                        .size(px(16.))
-                        .rounded(px(4.))
-                        .border_1()
-                        .border_color(ui.island_border)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .font_family(theme::code_font())
-                        .text_size(px(theme::TEXT_XS))
-                        .text_color(ui.dim)
-                        .child((index + 1).to_string()),
-                )
-                .child(div().flex_1().min_w_0().truncate().child(label))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    this.answer_permission(&session, index, cx)
-                }))
-        };
-        div()
-            .mt_1p5()
-            .p(px(8.))
-            .rounded(px(RADIUS_SM))
-            .bg(ui.input_background)
-            .border_1()
-            .border_color(ui.island_border)
-            .flex()
-            .flex_col()
-            .gap(px(5.))
-            .child(
-                div()
-                    .px(px(6.))
-                    .py(px(4.))
-                    .rounded(px(4.))
-                    .bg(UiColors::tint(ui.foreground, 0.05))
-                    .font_family(theme::code_font())
-                    .text_size(px(theme::TEXT_XS))
-                    .text_color(ui.foreground)
-                    .truncate()
-                    .child(perm.detail.clone()),
-            )
-            .children(
-                choices
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, label)| option(index, label, index == 0)),
-            )
-    }
-
-    /// A waiting plan's approval under its session: Approve, Open the Plan.
-    fn render_plan(
+    fn render_done_actions(
         &self,
         index: usize,
-        session: &Entity<AgentSession>,
+        session: &gpui::Entity<crate::session::AgentSession>,
         ui: UiColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let approve = session.clone();
-        let open = session.clone();
+        let review = session.clone();
+        let rollback = session.clone();
+        let can_rollback = session.read(cx).capabilities().file_rollback;
         div()
-            .mt_2()
+            .mt_1()
             .flex()
-            .gap_2()
+            .items_center()
+            .gap_1p5()
             .child(
-                ui::primary_button(("claude-console-approve", index), tr("Approve"), true, ui)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                div()
+                    .id(("claude-console-review", index))
+                    .h(px(24.))
+                    .px(px(8.))
+                    .rounded(px(RADIUS_SM))
+                    .bg(UiColors::tint(ui.foreground, 0.06))
+                    .border_1()
+                    .border_color(ui.island_border)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(ui.hover))
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .text_size(px(theme::TEXT_XS + 0.5))
+                    .text_color(ui.foreground)
+                    .child(icon(IconName::Diff, ui.text_muted).size(px(12.)))
+                    .child(tr("Review"))
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
-                        this.approve_plan(&approve, cx)
+                        cx.emit(AgentConsoleEvent::Review(review.clone()))
                     })),
             )
-            .child(
-                ui::text_button(
-                    ("claude-console-plan", index),
-                    tr("Open the Plan"),
-                    false,
-                    ui,
+            .when(can_rollback, |bar| {
+                bar.child(
+                    div()
+                        .id(("claude-console-rollback", index))
+                        .h(px(24.))
+                        .px(px(8.))
+                        .rounded(px(RADIUS_SM))
+                        .bg(UiColors::tint(ui.foreground, 0.06))
+                        .border_1()
+                        .border_color(ui.island_border)
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(ui.hover))
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .text_size(px(theme::TEXT_XS + 0.5))
+                        .text_color(ui.foreground)
+                        .child(icon(IconName::Rollback, ui.text_muted).size(px(12.)))
+                        .child(tr("Rollback"))
+                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            cx.emit(AgentConsoleEvent::Rollback(rollback.clone()))
+                        })),
                 )
-                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    cx.emit(AgentConsoleEvent::Open(SessionRef::Live(open.clone())))
-                })),
-            )
+            })
             .into_any_element()
     }
 
@@ -1488,7 +893,11 @@ impl AgentConsole {
 
     /// What a live session shows open under it this frame (`None` — nothing): a card that has gone
     /// leaves, collapsing; a new one takes the place of one leaving.
-    fn note_waiting(&mut self, id: EntityId, now: Option<(String, Waiting)>) {
+    pub(in crate::ui::console) fn note_waiting(
+        &mut self,
+        id: EntityId,
+        now: Option<(String, Waiting)>,
+    ) {
         let waits = now.is_some();
         let before = match now {
             Some(now) => self.waiting.insert(id, now),
@@ -1506,134 +915,43 @@ impl AgentConsole {
         }
     }
 
-    /// A waiting question's options under its session (the card's current step); the last one
-    /// opens the chat. Several answers toggle with a check and go on with Next / Send.
-    fn render_options(
-        &self,
-        session: &Entity<AgentSession>,
-        quick: &QuickQuestion,
-        ui: UiColors,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let question = quick.current();
-        let multi = question.multi_select;
-        let option = |index: usize, label: SharedString, picked: Option<bool>| {
-            let session = session.clone();
-            let muted = picked.is_none();
-            let mark = match picked {
-                Some(true) => icon(IconName::Check, ui.accent_text)
-                    .size(px(12.))
-                    .into_any_element(),
-                _ => div()
-                    .font_family(theme::code_font())
-                    .text_size(px(theme::TEXT_XS))
-                    .text_color(ui.dim)
-                    .child((index + 1).to_string())
-                    .into_any_element(),
-            };
-            div()
-                .id(("claude-console-option", index))
-                .px(px(10.))
-                .py(px(6.))
-                .rounded(px(RADIUS_SM))
-                .bg(if picked == Some(true) {
-                    ui.accent_soft
-                } else {
-                    UiColors::tint(ui.foreground, 0.04)
-                })
-                .hover(move |style| style.bg(ui.hover))
-                .flex()
-                .gap(px(10.))
-                .text_size(px(theme::TEXT_SM + 0.5))
-                .text_color(if muted { ui.text_muted } else { ui.foreground })
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(12.))
-                        .h(px(18.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(mark),
-                )
-                .child(div().flex_1().min_w_0().child(label))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    this.answer(&session, index, cx)
-                }))
-        };
-        let shown: Vec<SharedString> = question
-            .options
-            .iter()
-            .take(MAX_OPTIONS - 1)
-            .map(|option| option.label.clone().into())
-            .collect();
-        let count = shown.len();
-        let last = quick.step + 1 == quick.questions.len();
-        let next = multi.then(|| {
-            let session = session.clone();
-            div().flex().justify_end().child(
-                ui::primary_button(
-                    ("claude-console-next", quick.step),
-                    if last { tr("Send") } else { tr("Next") },
-                    !quick.chosen.is_empty(),
-                    ui,
-                )
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    this.next_question(&session, cx)
-                })),
-            )
-        });
-        div()
-            .mt_2()
-            .flex()
-            .flex_col()
-            .gap(px(5.))
-            .children(
-                shown.into_iter().enumerate().map(|(index, label)| {
-                    option(index, label, Some(quick.chosen.contains(&index)))
-                }),
-            )
-            .child(option(count, tr("Answer in the Chat…").into(), None))
-            .children(next)
-    }
-
-    /// A row of the history: the title, when it was last active; archived ones marked.
+    /// A row of the history or "All": title, subagent chip, context tags, and when it was active.
     fn render_saved(
         &self,
         index: usize,
-        row: &Row,
+        row: &ProjectedRow,
         focused: bool,
         now: i64,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let ui = Theme::ui(cx);
-        let SessionRef::Saved(saved) = &row.item else {
+        let Some(item) = &row.item else {
             return div().into_any_element();
         };
-        let archived = self.store.read(cx).is_archived(&saved.id);
+        let (title, agent_id, modified, archived, saved_for_restore) =
+            saved_row_fields(self.store.read(cx), item, cx);
+        let (in_folder, tags, sub_chip) =
+            self.session_meta_elements(index, row, row.key.section == Section::All, ui, cx);
         let active =
             self.selected.as_ref() == Some(&row.key) || self.hovered.as_ref() == Some(&row.key);
-        let restore = (archived && active).then(|| {
-            let saved = saved.clone();
-            ui::text_button(("claude-console-restore", index), tr("Restore"), false, ui).on_click(
-                cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    this.archive(SessionRef::Saved(saved.clone()), cx)
-                }),
-            )
-        });
-        let agent_glyph = flux_base::agent_registry::descriptor(saved.agent_id.as_str(), cx)
+        let restore = saved_for_restore
+            .filter(|_| archived && active)
+            .map(|saved| {
+                ui::text_button(("claude-console-restore", index), tr("Restore"), false, ui)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.archive(SessionRef::Saved(saved.clone()), cx)
+                    }))
+            });
+        let agent_glyph = flux_base::agent_registry::descriptor(&agent_id, cx)
             .map(|desc| flux_base::icons::agent_brand_icon(&desc, 12., ui))
             .unwrap_or_else(|| {
                 icon(IconName::Agents, ui.dim)
                     .size(px(12.))
                     .into_any_element()
             });
-        self.row_shell(row, focused, ui, cx)
-            .h(px(HISTORY_ROW_HEIGHT))
-            .pl(px(ROW_PADDING))
+        let left_margin = ROW_INSET + if in_folder { FOLDER_INDENT } else { 0. };
+        let top_line = div()
             .flex()
             .items_center()
             .gap_2()
@@ -1653,8 +971,9 @@ impl AgentConsole {
                     .truncate()
                     .text_size(px(theme::TEXT_SM + 0.5))
                     .text_color(if archived { ui.dim } else { ui.text_muted })
-                    .child(saved.title.clone()),
+                    .child(title),
             )
+            .children(sub_chip)
             .when(archived && restore.is_none(), |row| {
                 row.child(icon(IconName::Archive, ui.dim).size(px(13.)))
             })
@@ -1665,10 +984,29 @@ impl AgentConsole {
                         .flex_none()
                         .text_size(px(theme::TEXT_XS + 0.5))
                         .text_color(ui.dim)
-                        .child(short_when(now, history::seconds(saved.modified))),
+                        .child(short_when(now, history::seconds(modified))),
                 )
-            })
-            .into_any_element()
+            });
+        let shell = self
+            .row_shell(row, focused, left_margin, ui, cx)
+            .pl(px(ROW_PADDING));
+        if let Some(tags) = tags {
+            shell
+                .py(px(5.))
+                .flex()
+                .flex_col()
+                .gap(px(3.))
+                .child(top_line)
+                .child(div().pl(px(STATUS_WIDTH + 8.)).child(tags))
+                .into_any_element()
+        } else {
+            shell
+                .h(px(HISTORY_ROW_HEIGHT))
+                .flex()
+                .items_center()
+                .child(div().w_full().child(top_line))
+                .into_any_element()
+        }
     }
 
     /// Whether a history group is open.
@@ -1677,7 +1015,7 @@ impl AgentConsole {
             Section::Recent => self.recent_open,
             Section::Week => self.week_open,
             Section::All => self.all_open,
-            Section::Now => true,
+            Section::Folders | Section::Now | Section::FolderHistory => true,
         }
     }
 
@@ -1766,7 +1104,7 @@ impl AgentConsole {
     /// the first frame's, nor "All"'s — typed into its filter, rows come and go at once — nor
     /// those of a group just opened: they unfold); the groups' unfolding learns where their rows
     /// are; what has settled or gone is forgotten.
-    fn note_rows(&mut self, rows: &[Row], cx: &App) {
+    fn note_rows(&mut self, rows: &[ProjectedRow], cx: &App) {
         let open = (self.recent_open, self.week_open);
         // Until the history is read, "Now" lacks its unloaded sessions: they simply show.
         let history = self.store.read(cx).saved_sessions().is_some();
@@ -1782,7 +1120,7 @@ impl AgentConsole {
                     Section::Now => true,
                     Section::Recent => shown.open.0 == open.0,
                     Section::Week => shown.open.1 == open.1,
-                    Section::All => false,
+                    Section::Folders | Section::FolderHistory | Section::All => false,
                 };
                 if arrives && !names.iter().any(|name| shown.names.contains(name)) {
                     self.arrivals.insert(row.key.clone(), now);
@@ -1801,7 +1139,7 @@ impl AgentConsole {
             .iter()
             .filter_map(|row| match row.key.id {
                 RowId::Live(id) => Some(id),
-                RowId::Saved(_) => None,
+                RowId::Saved(_) | RowId::Folder(_) | RowId::FolderHistory(_) => None,
             })
             .collect();
         self.tones.retain(|id, _| live.contains(id));
@@ -1850,14 +1188,81 @@ impl AgentConsole {
         row
     }
 
-    fn render_list(&mut self, rows: &[Row], window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_projected_row(
+        &mut self,
+        index: usize,
+        row: &ProjectedRow,
+        focused: bool,
+        now_secs: i64,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let rendered = match &row.kind {
+            ConsoleRowKind::Folder { .. } => self.render_folder_row(row, focused, cx),
+            ConsoleRowKind::FolderHistory { .. } => {
+                self.render_folder_history_row(row, focused, cx)
+            }
+            ConsoleRowKind::Subagent { .. } => {
+                self.render_subagent_row(index, row, focused, now_secs, window, cx)
+            }
+            ConsoleRowKind::Session { is_active, .. } => {
+                if *is_active && row.key.section == Section::Now {
+                    self.render_session(index, row, focused, window, cx)
+                } else {
+                    self.render_saved(index, row, focused, now_secs, cx)
+                }
+            }
+        };
+        self.settle(index, &row.key, rendered, window)
+    }
+
+    fn render_now_header(&self, count: usize, ui: UiColors, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("claude-console-now-header")
+            .flex_none()
+            .mt(px(4.))
+            .mx(px(ROW_INSET))
+            .py(px(6.))
+            .px(px(ROW_PADDING - 2.))
+            .rounded(px(RADIUS_SM))
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .text_size(px(theme::TEXT_SM))
+            .text_color(ui.dim)
+            .drag_over::<DraggedConsoleSession>(move |style, dragged, _, _| {
+                if dragged.source_folder_id.is_some() {
+                    style
+                        .bg(ui.drop_target)
+                        .border_1()
+                        .border_color(UiColors::tint(ui.accent, 0.5))
+                } else {
+                    style
+                }
+            })
+            .on_drop(cx.listener(|this, dragged: &DraggedConsoleSession, _, cx| {
+                if dragged.source_folder_id.is_some() {
+                    this.store.update(cx, |store, cx| {
+                        store.move_session_to_folder(&dragged.target, None, cx);
+                    });
+                }
+            }))
+            .child(tr("Now"))
+            .when(count > 0, |c| {
+                c.child(div().text_color(ui.text_disabled).child(count.to_string()))
+            })
+            .into_any_element()
+    }
+
+    fn render_list(
+        &mut self,
+        projection: &TreeProjection,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let ui = Theme::ui(cx);
         let focused = self.focus_handle.contains_focused(window, cx);
-        let saved_count = self
-            .store
-            .read(cx)
-            .saved_sessions()
-            .map(|saved| saved.len());
+        let rows = &projection.rows;
         let now = history::now_seconds();
         let mut list = div()
             .id("claude-console-list")
@@ -1868,34 +1273,29 @@ impl AgentConsole {
             .pb_3()
             .flex()
             .flex_col();
-        // "Now": its sessions, apart from each other.
-        let now_rows: Vec<(usize, &Row)> = rows
+        list = list.children(self.render_new_folder_row(cx));
+        // Level-1 user folders with their active sessions, subagents, and inline History (N).
+        let mut folder_block = div().flex().flex_col().gap(px(2.));
+        let mut has_folder_rows = false;
+        for (index, row) in rows.iter().enumerate() {
+            if !is_folder_tree_row(row) {
+                continue;
+            }
+            has_folder_rows = true;
+            folder_block =
+                folder_block.child(self.render_projected_row(index, row, focused, now, window, cx));
+        }
+        if has_folder_rows {
+            list = list.child(folder_block);
+        }
+        // Root "Now": unfoldered active sessions (omit empty box when folders have active chats).
+        let root_now_rows: Vec<(usize, &ProjectedRow)> = rows
             .iter()
             .enumerate()
-            .filter(|(_, row)| row.key.section == Section::Now)
+            .filter(|(_, row)| row.key.section == Section::Now && !is_folder_tree_row(row))
             .collect();
-        list = list.child(
-            div()
-                .flex_none()
-                .pt(px(6.))
-                .pb(px(8.))
-                .px(px(ROW_INSET + ROW_PADDING - 2.))
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .text_size(px(theme::TEXT_SM))
-                .text_color(ui.dim)
-                .child(tr("Now"))
-                .when(!now_rows.is_empty(), |c| {
-                    c.child(
-                        div()
-                            .text_color(ui.text_disabled)
-                            .child(now_rows.len().to_string()),
-                    )
-                }),
-        );
-        if now_rows.is_empty() {
-            list = list.child(
+        if projection.total_active_count == 0 {
+            list = list.child(self.render_now_header(0, ui, cx)).child(
                 div()
                     .mx(px(ROW_INSET))
                     .px(px(ROW_PADDING))
@@ -1913,24 +1313,21 @@ impl AgentConsole {
                             })),
                     ),
             );
+        } else if projection.root_now_count > 0 {
+            list = list.child(self.render_now_header(projection.root_now_count, ui, cx));
+            let mut sessions = div().flex().flex_col().gap(px(SESSION_GAP));
+            for (index, row) in root_now_rows {
+                sessions =
+                    sessions.child(self.render_projected_row(index, row, focused, now, window, cx));
+            }
+            list = list.child(sessions);
+        } else if projection.has_any_folders && cx.has_active_drag() {
+            list = list.child(self.render_root_drop_zone(cx));
         }
-        let mut sessions = div().flex().flex_col().gap(px(SESSION_GAP));
-        for (index, row) in now_rows {
-            let session = self.render_session(index, row, focused, window, cx);
-            sessions = sessions.child(self.settle(index, &row.key, session, window));
-        }
-        list = list.child(sessions);
-        // The groups' sizes, also while closed (their rows aren't listed then).
-        let (recent_count, week_count, all_count) = group_counts(
-            self.store.read(cx),
-            cx,
-            self.agent_filter.as_deref(),
-            self.show_archived,
-            saved_count,
-        );
+        // Root history groups ("Recent", "This Week") — unfoldered closed sessions only.
         for (section, label, count) in [
-            (Section::Recent, tr("Recent"), recent_count),
-            (Section::Week, tr("This Week"), week_count),
+            (Section::Recent, tr("Recent"), projection.root_recent_count),
+            (Section::Week, tr("This Week"), projection.root_week_count),
         ] {
             if count == 0 {
                 continue;
@@ -1947,39 +1344,38 @@ impl AgentConsole {
                 .enumerate()
                 .filter(|(_, row)| row.key.section == section)
             {
-                let saved = self.render_saved(index, row, focused, now, cx);
-                list = list.child(self.settle(index, &row.key, saved, window));
+                list = list.child(self.render_projected_row(index, row, focused, now, window, cx));
             }
         }
         list = list.child(self.render_group_caption(
             Section::All,
             tr("All").into(),
-            all_count,
+            projection.all_count,
             window,
             cx,
         ));
         if self.all_open {
-            let all: Vec<(usize, &Row)> = rows
+            let all: Vec<(usize, &ProjectedRow)> = rows
                 .iter()
                 .enumerate()
                 .filter(|(_, row)| row.key.section == Section::All)
                 .collect();
-            // The filter and "Show archived" unfold with the group's first row.
             let unfold = all
                 .first()
                 .map_or(1., |(index, _)| self.disclosure.unfold(*index, window));
-            list = list.child(unfold_style(
-                div()
-                    .mx(px(ROW_INSET + 4.))
-                    .mt_1()
-                    .mb_1p5()
-                    .child(self.filter.clone()),
-                unfold,
-            ));
-            list = list.child(unfold_style(
-                div().child(self.render_show_archived(cx)),
-                unfold,
-            ));
+            list = list
+                .child(unfold_style(
+                    div()
+                        .mx(px(ROW_INSET + 4.))
+                        .mt_1()
+                        .mb_1p5()
+                        .child(self.filter.clone()),
+                    unfold,
+                ))
+                .child(unfold_style(
+                    div().child(self.render_show_archived(cx)),
+                    unfold,
+                ));
             if all.is_empty() {
                 list = list.child(
                     div()
@@ -1987,16 +1383,18 @@ impl AgentConsole {
                         .py_1()
                         .text_size(px(theme::TEXT_SM))
                         .text_color(ui.dim)
-                        .child(match saved_count {
+                        .child(match projection.all_count {
                             None => tr("Reading the sessions…"),
                             Some(_) => tr("Nothing found"),
                         }),
                 );
             }
             for (index, row) in all {
-                let saved = self.render_saved(index, row, focused, now, cx);
-                list = list.child(self.settle(index, &row.key, saved, window));
+                list = list.child(self.render_projected_row(index, row, focused, now, window, cx));
             }
+        }
+        if projection.has_any_folders {
+            list = list.child(self.render_root_tail_drop_zone(cx));
         }
         list.into_any_element()
     }
@@ -2197,9 +1595,9 @@ impl Render for AgentConsole {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ready = self.store.read(cx).is_ready(cx);
         let body = if ready {
-            let rows = self.rows(cx);
-            self.note_rows(&rows, cx);
-            self.render_list(&rows, window, cx)
+            let projection = self.projection(cx);
+            self.note_rows(&projection.rows, cx);
+            self.render_list(&projection, window, cx)
         } else {
             self.render_onboarding(cx)
         };
@@ -2208,11 +1606,18 @@ impl Render for AgentConsole {
             "claude-console-menu",
             self.menu.as_ref().map(|menu| (&menu.menu, menu.position)),
         ));
+        let key_context = if self.folder_edit.is_some() {
+            "ClaudeConsole editing"
+        } else {
+            CONTEXT
+        };
         div()
-            .key_context(CONTEXT)
+            .key_context(key_context)
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::select_previous))
             .on_action(cx.listener(Self::select_next))
+            .on_action(cx.listener(Self::collapse_or_parent))
+            .on_action(cx.listener(Self::expand_or_child))
             .on_action(cx.listener(Self::open_selected))
             .on_action(cx.listener(Self::rename_selected))
             .on_action(cx.listener(Self::open_selected_in_terminal))
@@ -2221,6 +1626,9 @@ impl Render for AgentConsole {
             .on_action(cx.listener(Self::close_selected))
             .on_action(cx.listener(Self::archive_selected))
             .on_action(cx.listener(Self::show_menu_action))
+            .on_action(cx.listener(Self::new_session_in_selected_folder))
+            .on_action(cx.listener(Self::delete_selected_folder))
+            .on_action(cx.listener(Self::move_selected_to_folder))
             .on_action(cx.listener(|this, action: &FilterAgent, _, cx| {
                 this.agent_filter = action.0.clone();
                 cx.notify();
@@ -2240,5 +1648,71 @@ impl Render for AgentConsole {
             .child(body)
             .children(limits)
             .children(menu)
+    }
+}
+
+fn drag_payload_for(row: &ProjectedRow, cx: &App) -> Option<DraggedConsoleSession> {
+    let (ConsoleRowKind::Session { folder_id, .. }, Some(target)) = (&row.kind, &row.item) else {
+        return None;
+    };
+    let (title, agent_id) = match target {
+        SessionRef::Live(session) => {
+            let s = session.read(cx);
+            (s.title(), s.agent_id().as_str().to_string())
+        }
+        SessionRef::Saved(saved) => (
+            saved.title.clone().into(),
+            saved.agent_id.as_str().to_string(),
+        ),
+    };
+    Some(DraggedConsoleSession {
+        target: target.clone(),
+        title,
+        agent_id,
+        source_folder_id: folder_id.clone(),
+    })
+}
+
+fn saved_row_fields(
+    store: &AgentStore,
+    item: &SessionRef,
+    cx: &App,
+) -> (
+    String,
+    String,
+    SystemTime,
+    bool,
+    Option<flux_agent::SavedSession>,
+) {
+    match item {
+        SessionRef::Saved(saved) => (
+            saved.title.clone(),
+            saved.agent_id.as_str().to_string(),
+            saved.modified,
+            store.is_archived(&saved.id),
+            Some(saved.clone()),
+        ),
+        SessionRef::Live(session) => {
+            let s = session.read(cx);
+            let modified = store
+                .last_worked(session, cx)
+                .unwrap_or_else(SystemTime::now);
+            (
+                s.title().to_string(),
+                s.agent_id().as_str().to_string(),
+                modified,
+                false,
+                None,
+            )
+        }
+    }
+}
+
+fn is_folder_tree_row(row: &ProjectedRow) -> bool {
+    match &row.kind {
+        ConsoleRowKind::Folder { .. } | ConsoleRowKind::FolderHistory { .. } => true,
+        ConsoleRowKind::Session { in_folder, .. } | ConsoleRowKind::Subagent { in_folder, .. } => {
+            *in_folder
+        }
     }
 }

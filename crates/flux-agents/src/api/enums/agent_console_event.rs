@@ -12,6 +12,8 @@ use crate::session::AgentSession;
 pub enum AgentConsoleEvent {
     /// "+" and the empty state: a new session in a new editor tab (default agent).
     NewSession,
+    /// Folder context menu: a new session bound to the given folder id.
+    NewSessionInFolder(String),
     /// Show the session's chat in its editor tab (opening one; a saved session is resumed) and go
     /// into it: ↵, a double click.
     Open(SessionRef),

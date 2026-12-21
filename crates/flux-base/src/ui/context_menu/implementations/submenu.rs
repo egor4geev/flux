@@ -53,6 +53,23 @@ impl Submenu {
         self
     }
 
+    /// A switch inside a submenu: the label with a check mark while `checked`.
+    pub fn check_entry(
+        mut self,
+        label: impl Into<SharedString>,
+        checked: bool,
+        action: impl Action,
+    ) -> Self {
+        self.items.push(Item::Entry {
+            label: label.into(),
+            action: Box::new(action),
+            enabled: true,
+            checked: Some(checked),
+            icon: None,
+        });
+        self
+    }
+
     /// A separator; not drawn at the start, at the end, or twice in a row.
     pub fn separator(mut self) -> Self {
         push_separator(&mut self.items);

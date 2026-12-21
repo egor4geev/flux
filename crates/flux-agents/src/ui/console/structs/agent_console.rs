@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use gpui::{Entity, EntityId, FocusHandle, ScrollHandle, Subscription};
@@ -6,7 +6,7 @@ use gpui::{Entity, EntityId, FocusHandle, ScrollHandle, Subscription};
 use crate::AgentStore;
 use crate::model::console::{Picks, RowKey, Section};
 use crate::status::Tone;
-use crate::ui::console::{Menu, Shown, Waiting};
+use crate::ui::console::{FolderEdit, Menu, Shown, Waiting};
 use flux_base::input::TextInput;
 use flux_base::motion::{Disclosure, Leaving};
 
@@ -26,6 +26,12 @@ pub struct AgentConsole {
     pub(in crate::ui::console) all_open: bool,
     /// "All" shows the archived sessions too.
     pub(in crate::ui::console) show_archived: bool,
+    /// Folders whose inline `History (N)` subsection is currently expanded (closed by default).
+    pub(in crate::ui::console) folder_history_open: HashSet<String>,
+    /// Level-1 parent keys whose level-2 subagents are currently collapsed.
+    pub(in crate::ui::console) collapsed_parents: HashSet<String>,
+    /// Active inline folder creation or rename input.
+    pub(in crate::ui::console) folder_edit: Option<FolderEdit>,
     /// The answers picked so far for a question card, by its request id: several questions go
     /// step by step, several answers toggle.
     pub(in crate::ui::console) picks: HashMap<String, Picks>,
