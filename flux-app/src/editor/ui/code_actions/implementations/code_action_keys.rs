@@ -1,11 +1,8 @@
-//! The keys of code actions, the popup drawn and the window's actions.
+//! The keys of code actions and the editor's placeholder hooks.
 
-use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, Div, KeyBinding, Window, actions};
 
 use crate::editor::Editor;
-use crate::editor::ui::code_actions::show;
-use crate::workspace::Workspace;
 
 actions!(
     code_actions,
@@ -44,8 +41,8 @@ pub fn init(cx: &mut App) {
     );
 }
 
-/// The editor's handlers: none — ⌥↵ goes up to the window ([`workspace_actions`]), where the popup
-/// lives and the edits of other files are applied.
+/// The editor's handlers: none — ⌥↵ goes up to the window (`workspace::lsp_edits`), where the
+/// popup lives and the edits of other files are applied.
 pub fn actions(root: Div, _editor: &Editor, _cx: &mut Context<Editor>) -> Div {
     root
 }
@@ -57,11 +54,4 @@ pub fn render(
     _cx: &mut Context<Editor>,
 ) -> Option<AnyElement> {
     None
-}
-
-/// The window's handlers: ⌥↵ from a focused editor.
-pub fn workspace_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
-    root.on_action(
-        cx.listener(|workspace, _: &ShowContextActions, window, cx| show(workspace, window, cx)),
-    )
 }

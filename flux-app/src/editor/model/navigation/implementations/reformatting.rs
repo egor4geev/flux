@@ -32,17 +32,13 @@ pub(crate) fn with_line_ending(text: &str, line_ending: &str) -> String {
 }
 
 /// A capability given as `true` or as options.
-pub(in crate::editor) fn supported<T>(capability: &Option<OneOf<bool, T>>) -> bool {
+pub fn supported<T>(capability: &Option<OneOf<bool, T>>) -> bool {
     matches!(capability, Some(OneOf::Left(true) | OneOf::Right(_)))
 }
 
 /// Applies formatting edits as one undo step; `false` if nothing changes. The cursor follows its
 /// text; if the server replaced the whole document, it keeps its line and column.
-pub(in crate::editor) fn apply_formatting(
-    editor: &mut Editor,
-    edits: &[TextEdit],
-    cx: &mut Context<Editor>,
-) -> bool {
+pub fn apply_formatting(editor: &mut Editor, edits: &[TextEdit], cx: &mut Context<Editor>) -> bool {
     let text = editor.document.text();
     let mut changes = server_edits(text, edits, editor.document.line_ending());
     // Some servers send edits that change nothing: they must not mark the file modified.

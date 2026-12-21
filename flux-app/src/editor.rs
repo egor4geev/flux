@@ -95,8 +95,10 @@ pub(crate) mod blame {
 
 /// ⌥↵ context actions: the rows and their order, the popup at the caret, the edits applied on disk.
 pub(crate) mod code_actions {
+    pub(crate) use super::model::code_actions::resolves_code_actions;
+    pub(crate) use super::services::code_actions::apply_on_disk;
     pub(crate) use super::ui::code_actions::{
-        ShowContextActions, actions, apply_server_edit, init, render, workspace_actions,
+        ContextActions, ShowContextActions, actions, build_popup, init, render,
     };
 }
 
@@ -148,20 +150,21 @@ pub(crate) mod lsp {
 /// jumps (cmd-[ / cmd-]). Handled at the Workspace level: results may be in other files.
 pub(crate) mod navigation {
     pub(crate) use super::model::navigation::{
-        NavState, Place, Request, error_message, server_edits, word_at,
+        NavState, Place, Request, apply_formatting, classify_error, current_place, error_message,
+        is_at_cursor, server_edits, supported, symbol_at, word_at,
     };
     pub(crate) use super::services::navigation::canonical;
     pub(crate) use super::ui::navigation::{
         FindUsages, GoToDefinition, NavigateBack, NavigateForward, ReformatCode, RenameSymbol,
-        actions, cmd_click, init, jump,
+        cmd_click, init,
     };
 }
 
 /// Rename (shift-f6): the field under the symbol, the server's edits applied in texts and on disk.
 pub(crate) mod rename {
-    pub(crate) use super::model::rename::difference;
+    pub(crate) use super::model::rename::{difference, document_edits};
     pub(crate) use super::services::rename::apply_to_file;
-    pub(crate) use super::ui::rename::{init, open};
+    pub(crate) use super::ui::rename::{RenameField, group_by_file, init, prepare_target, summary};
 }
 
 pub(crate) use model::view::{Autoscroll, Glide};

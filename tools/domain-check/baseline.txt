@@ -24,7 +24,6 @@ up	agents	workspace	Location
 up	agents	workspace	Workspace
 up	agents	workspace	open_project_window_in_background
 up	agents	workspace	project_window
-up	editor	workspace	Workspace
 up	flows	app	month_label
 up	flows	app	set_awake
 up	flows	app	state

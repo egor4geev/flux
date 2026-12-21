@@ -1,17 +1,26 @@
+use std::rc::Rc;
 use std::time::Instant;
 
-use gpui::{FocusHandle, SharedString, Task, WeakEntity};
+use flux_lsp::LanguageServer;
+use flux_lsp::lsp_types::CodeActionOrCommand;
+use gpui::{App, FocusHandle, SharedString, Task};
 
 use crate::editor::model::code_actions::Row;
-use crate::workspace::Workspace;
+
+/// Runs a selected LSP code action or command in the active window.
+pub type RunCodeActionFn = Rc<dyn Fn(LanguageServer, CodeActionOrCommand, &mut App)>;
+
+/// Displays a transient status message when a disabled code action row is selected.
+pub type CodeActionMessageFn = Rc<dyn Fn(SharedString, &mut App)>;
 
 // --- The popup ---
 
-pub(crate) struct ContextActions {
+pub struct ContextActions {
     pub(in crate::editor::ui::code_actions) focus_handle: FocusHandle,
     /// The editor: the chosen action is applied with the keyboard back there.
     pub(in crate::editor::ui::code_actions) previous_focus: Option<FocusHandle>,
-    pub(in crate::editor::ui::code_actions) workspace: WeakEntity<Workspace>,
+    pub(in crate::editor::ui::code_actions) on_run: RunCodeActionFn,
+    pub(in crate::editor::ui::code_actions) on_message: CodeActionMessageFn,
     pub(in crate::editor::ui::code_actions) rows: Vec<Row>,
     /// Servers still answering.
     pub(in crate::editor::ui::code_actions) pending: usize,

@@ -2,22 +2,22 @@ use std::collections::HashSet;
 
 use flux_search::match_list;
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, DismissEvent, SharedString, WeakEntity, Window, div, px};
+use gpui::{AnyElement, Context, DismissEvent, SharedString, Window, div, px};
 
 use crate::base::icons::file_icon;
 use crate::base::picker::{Picker, PickerDelegate, highlighted_text};
 use crate::base::theme::{self, Theme};
+use crate::editor::model::locations::structs::location_list::LocationConfirmFn;
 use crate::editor::model::locations::{ListKind, LocationList, LocationRow};
-use crate::editor::navigation::{self, Place};
+use crate::editor::navigation::Place;
 use crate::i18n::{tr, trf, trn};
-use crate::workspace::Workspace;
 
 impl LocationList {
-    pub(in crate::editor::model::locations) fn new(
+    pub fn new(
         kind: ListKind,
         rows: Vec<LocationRow>,
-        workspace: WeakEntity<Workspace>,
         origin: Option<Place>,
+        on_confirm: LocationConfirmFn,
     ) -> Self {
         let labels = rows
             .iter()
@@ -35,7 +35,7 @@ impl LocationList {
             matches: Vec::new(),
             filtering: false,
             files,
-            workspace,
+            on_confirm,
             origin,
         }
     }
@@ -68,11 +68,7 @@ impl PickerDelegate for LocationList {
         };
         let (target, origin) = (row.target.clone(), self.origin.clone());
         cx.emit(DismissEvent);
-        self.workspace
-            .update(cx, |workspace, cx| {
-                navigation::jump(workspace, target, origin, window, cx)
-            })
-            .ok();
+        (self.on_confirm)(target, origin, window, cx);
     }
 
     fn render_match(

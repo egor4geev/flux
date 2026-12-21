@@ -5,13 +5,9 @@ use std::ops::Range;
 use flux_core::text::{CharClass, char_class};
 use flux_core::{Rope, movement};
 use flux_lsp::{LanguageServer, RequestError};
-use gpui::Context;
 
-use crate::base::notification_center::NotificationGroup;
-use crate::base::notifications::Notification;
 use crate::editor::Editor;
 use crate::i18n::{tr, trf};
-use crate::workspace::Workspace;
 
 /// The JSON-RPC error of a method the server doesn't have.
 const METHOD_NOT_FOUND: i64 = -32601;
@@ -38,16 +34,14 @@ pub(crate) fn error_message(
     Some(trf(template, &[&reason]))
 }
 
-pub(in crate::editor) fn report(
-    workspace: &mut Workspace,
+/// Formats an LSP request error and reports whether it should be shown as a journaled error
+/// notification (`true`) or a transient status bar hint (`false`).
+pub fn classify_error(
     template: &str,
     error: &RequestError,
     server: &LanguageServer,
-    cx: &mut Context<Workspace>,
-) {
-    let Some(message) = error_message(template, error, server) else {
-        return;
-    };
+) -> Option<(String, bool)> {
+    let message = error_message(template, error, server)?;
     // The server failed the request: an error of its own, kept in the journal. "Starting", "doesn't
     // support this" and "has stopped" (told when it stopped) are hints at the action.
     let failed = match error {
@@ -55,18 +49,11 @@ pub(in crate::editor) fn report(
         RequestError::Decode(_) => true,
         _ => false,
     };
-    if failed {
-        let notification = Notification::error(message)
-            .body(server.name().to_string())
-            .group(NotificationGroup::LanguageServers);
-        workspace.notify(notification, cx);
-    } else {
-        workspace.show_message(message.into(), cx);
-    }
+    Some((message, failed))
 }
 
 /// The word under the cursor, for titles ("Filter usages of foo…").
-pub(in crate::editor) fn symbol_at(editor: &Editor, position: usize) -> Option<String> {
+pub fn symbol_at(editor: &Editor, position: usize) -> Option<String> {
     let text = editor.document.text();
     word_at(text, position).map(|word| text.slice(word).to_string())
 }

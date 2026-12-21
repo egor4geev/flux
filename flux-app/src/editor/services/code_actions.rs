@@ -11,9 +11,7 @@ use crate::editor::rename;
 
 /// The disk part of a workspace edit, in order; stops at the first failure (`failureHandling:
 /// abort`). The file events for the server, and the result.
-pub(in crate::editor) fn apply_on_disk(
-    changes: Vec<FileChange>,
-) -> (Vec<FileEvent>, Result<(), String>) {
+pub fn apply_on_disk(changes: Vec<FileChange>) -> (Vec<FileEvent>, Result<(), String>) {
     let mut events = Vec::new();
     let event = |path: &Path, typ| FileEvent {
         uri: position::uri_from_path(path),

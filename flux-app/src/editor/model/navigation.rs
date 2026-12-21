@@ -16,14 +16,12 @@ mod implementations {
     pub(super) mod server_requests;
 }
 
-pub(in crate::editor) use implementations::definitions_and_usages::is_at_cursor;
-pub(in crate::editor) use implementations::jumps::current_place;
-pub(in crate::editor) use implementations::reformatting::{apply_formatting, supported};
-pub(in crate::editor) use implementations::server_requests::{report, symbol_at};
-
-pub(crate) use implementations::reformatting::server_edits;
-pub(crate) use implementations::server_requests::error_message;
-pub(crate) use implementations::server_requests::word_at;
+pub(crate) use implementations::definitions_and_usages::is_at_cursor;
+pub(crate) use implementations::jumps::current_place;
+pub(crate) use implementations::reformatting::{apply_formatting, server_edits, supported};
+pub(crate) use implementations::server_requests::{
+    classify_error, error_message, symbol_at, word_at,
+};
 pub use structs::nav_state::NavState;
 pub(crate) use structs::place::Place;
 pub(crate) use structs::request::Request;

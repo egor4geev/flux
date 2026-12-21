@@ -1,32 +1,183 @@
-//! Applying an action: resolving it, running its command, its edits in texts and on disk.
+//! Window-level LSP code actions, server `workspace/applyEdit`, and multi-file rename edits.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use flux_lsp::edit::FileChange;
 use flux_lsp::lsp_types::notification::DidChangeWatchedFiles;
 use flux_lsp::lsp_types::request::{CodeActionResolveRequest, ExecuteCommand};
 use flux_lsp::lsp_types::{
     self, CodeAction, CodeActionOrCommand, Command, DidChangeWatchedFilesParams,
-    ExecuteCommandParams, WorkspaceEdit,
+    ExecuteCommandParams, FileChangeType, FileEvent, WorkspaceEdit,
 };
-use flux_lsp::{ApplyEdit, LanguageServer};
+use flux_lsp::{ApplyEdit, LanguageServer, position};
 use gpui::prelude::*;
-use gpui::{Context, Entity, Task, WeakEntity};
+use gpui::{App, Context, Div, Entity, SharedString, Task, WeakEntity, Window};
 
+use super::Workspace;
 use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
 use crate::editor::Editor;
-use crate::editor::model::code_actions::resolves_code_actions;
-use crate::editor::navigation::canonical;
-use crate::editor::services::code_actions::apply_on_disk;
-use crate::editor::ui::rename;
+use crate::editor::code_actions::{
+    ContextActions, ShowContextActions, apply_on_disk, build_popup, resolves_code_actions,
+};
+use crate::editor::navigation::{Request, canonical};
+use crate::editor::rename::{
+    RenameField, apply_to_file, document_edits, group_by_file, prepare_target, summary,
+};
 use crate::i18n::{tr, trf};
-use crate::workspace::Workspace;
 
-// --- Applying ---
+/// The window's handlers: ⌥↵ from a focused editor.
+pub(super) fn code_action_handlers(root: Div, cx: &mut Context<Workspace>) -> Div {
+    root.on_action(
+        cx.listener(|workspace, _: &ShowContextActions, window, cx| show(workspace, window, cx)),
+    )
+}
+
+/// ⌥↵: asks the servers of the focused document and shows the popup at the caret.
+fn show(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
+    let editor = workspace
+        .editors(cx)
+        .into_iter()
+        .find(|editor| editor.read(cx).focus_handle.is_focused(window))
+        .or_else(|| workspace.active_editor());
+    let Some(editor) = editor else {
+        return;
+    };
+    if editor.read(cx).read_only {
+        return;
+    }
+    let lsp = workspace.lsp.clone();
+    let anchor = Workspace::caret_point(workspace, window, cx);
+    let weak = cx.entity().downgrade();
+    let on_run = Rc::new({
+        let weak = weak.clone();
+        move |server, item, cx: &mut App| {
+            weak.update(cx, |workspace, cx| run_action(workspace, server, item, cx))
+                .ok();
+        }
+    });
+    let on_message = Rc::new(move |message: SharedString, cx: &mut App| {
+        weak.update(cx, |workspace, cx| workspace.show_message(message, cx))
+            .ok();
+    });
+    workspace.toggle_modal::<ContextActions>(window, cx, move |window, cx| {
+        build_popup(&editor, &lsp, on_run, on_message, window, cx)
+    });
+    if let Some(anchor) = anchor {
+        workspace.anchor_modal(anchor);
+    }
+}
+
+/// Opens the rename field for the symbol at the cursor.
+pub(super) fn open_rename(
+    workspace: &mut Workspace,
+    request: Request,
+    range: Option<lsp_types::Range>,
+    placeholder: Option<String>,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) {
+    let Some((name, anchor)) = prepare_target(&request, range, placeholder, cx) else {
+        return workspace.show_message(tr("Place the cursor on a symbol to rename it").into(), cx);
+    };
+    let weak = cx.entity().downgrade();
+    let on_apply = Rc::new(
+        move |edit: &WorkspaceEdit, server: LanguageServer, window: &mut Window, cx: &mut App| {
+            weak.update(cx, |workspace, cx| {
+                apply_rename_edit(workspace, edit, server, window, cx)
+            })
+            .unwrap_or(Ok(()))
+        },
+    );
+    workspace.toggle_modal(window, cx, move |window, cx| {
+        RenameField::new(request, name, on_apply, window, cx)
+    });
+    if let Some(anchor) = anchor {
+        workspace.anchor_modal(anchor);
+    }
+}
+
+/// Applies a rename workspace edit: open documents through their editors (one undo step each),
+/// other files on disk in the background; the status bar reports the result.
+fn apply_rename_edit(
+    workspace: &mut Workspace,
+    edit: &WorkspaceEdit,
+    server: LanguageServer,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> Result<(), String> {
+    let files = group_by_file(flux_lsp::edit::workspace_files(edit)?);
+    let editors: Vec<(PathBuf, Entity<Editor>)> = workspace
+        .editors(cx)
+        .into_iter()
+        .filter_map(|editor| {
+            let path = canonical(editor.read(cx).document.path()?);
+            Some((path, editor))
+        })
+        .collect();
+    let mut in_editors = 0;
+    let mut on_disk = Vec::new();
+    for (path, batches) in files {
+        let key = canonical(&path);
+        let open = editors
+            .iter()
+            .find(|(open, _)| *open == key)
+            .map(|(_, editor)| editor.clone());
+        match open {
+            Some(editor) => {
+                editor.update(cx, |editor, cx| {
+                    let document = &editor.document;
+                    let changes = document_edits(document.text(), &batches, document.line_ending());
+                    editor.replace_ranges(changes, cx);
+                });
+                in_editors += 1;
+            }
+            None => on_disk.push((path, batches)),
+        }
+    }
+    let written = cx.background_spawn(async move {
+        on_disk
+            .into_iter()
+            .map(|(path, batches)| {
+                let result = apply_to_file(&path, &batches);
+                (path, result)
+            })
+            .collect::<Vec<_>>()
+    });
+    cx.spawn_in(window, async move |this, cx| {
+        let written = written.await;
+        let changed: Vec<FileEvent> = written
+            .iter()
+            .filter(|(_, result)| result.is_ok())
+            .map(|(path, _)| FileEvent {
+                uri: position::uri_from_path(path),
+                typ: FileChangeType::CHANGED,
+            })
+            .collect();
+        let message = summary(in_editors + changed.len(), &written);
+        let failed = written.iter().any(|(_, result)| result.is_err());
+        if !changed.is_empty() {
+            server
+                .notify::<DidChangeWatchedFiles>(DidChangeWatchedFilesParams { changes: changed });
+        }
+        this.update(cx, |this, cx| {
+            if failed {
+                let notification =
+                    Notification::warning(message).group(NotificationGroup::LanguageServers);
+                this.notify(notification, cx)
+            } else {
+                this.show_message(message.into(), cx)
+            }
+        })
+        .ok();
+    })
+    .detach();
+    Ok(())
+}
 
 /// Runs a chosen code action or command of `server`: resolve, edit, command.
-pub(in crate::editor::ui::code_actions) fn run_action(
+fn run_action(
     _workspace: &mut Workspace,
     server: LanguageServer,
     item: CodeActionOrCommand,
@@ -64,7 +215,6 @@ pub(in crate::editor::ui::code_actions) fn run_action(
     .detach();
 }
 
-/// The action with its edit, when the server leaves it for `codeAction/resolve`.
 async fn resolve(server: &LanguageServer, action: CodeAction) -> CodeAction {
     let resolvable = action.edit.is_none()
         && action.data.is_some()
@@ -86,8 +236,6 @@ async fn resolve(server: &LanguageServer, action: CodeAction) -> CodeAction {
     }
 }
 
-/// `workspace/executeCommand`, when the server knows the command (client-side commands of a
-/// server's own editor plugin — "trigger parameter hints" — are skipped).
 async fn execute(
     server: &LanguageServer,
     command: Command,
@@ -128,7 +276,7 @@ fn report(workspace: &WeakEntity<Workspace>, message: String, cx: &mut gpui::Asy
 
 /// A server's `workspace/applyEdit` (while it runs a command): applied like a code action's edit,
 /// then answered.
-pub(crate) fn apply_server_edit(
+pub(super) fn apply_server_edit(
     workspace: &mut Workspace,
     server: LanguageServer,
     request: ApplyEdit,
@@ -143,10 +291,8 @@ pub(crate) fn apply_server_edit(
 }
 
 /// Applies a workspace edit: documents open in editors through their editors (one undo step
-/// each), everything else — files on disk, created, renamed, deleted — in the background, in the
-/// server's order; the server learns which files changed on disk. `Err` — why not everything was
-/// applied (the open documents may already have their edits).
-pub(crate) fn apply_edit(
+/// each), everything else — files on disk, created, renamed, deleted — in the background.
+fn apply_edit(
     workspace: &mut Workspace,
     edit: &WorkspaceEdit,
     server: LanguageServer,
@@ -156,7 +302,6 @@ pub(crate) fn apply_edit(
         Ok(changes) => changes,
         Err(error) => return Task::ready(Err(error)),
     };
-    // Files a file operation touches are left to the disk, after it.
     let operated: Vec<PathBuf> = changes
         .iter()
         .flat_map(|change| match change {
@@ -185,7 +330,6 @@ pub(crate) fn apply_edit(
             .find(|(open, _)| *open == key)
             .map(|(_, editor)| editor.clone())
     };
-    // Edits of open documents, by file in order: one undo step each.
     let mut in_editors: Vec<(Entity<Editor>, Vec<Vec<lsp_types::TextEdit>>)> = Vec::new();
     let mut on_disk: Vec<FileChange> = Vec::new();
     for change in changes {
@@ -203,7 +347,7 @@ pub(crate) fn apply_edit(
     for (editor, batches) in in_editors {
         editor.update(cx, |editor, cx| {
             let document = &editor.document;
-            let changes = rename::document_edits(document.text(), &batches, document.line_ending());
+            let changes = document_edits(document.text(), &batches, document.line_ending());
             if !changes.is_empty() {
                 editor.replace_ranges(changes, cx);
             }
@@ -226,7 +370,6 @@ pub(crate) fn apply_edit(
             server.notify::<DidChangeWatchedFiles>(DidChangeWatchedFilesParams { changes: events });
         }
         this.update(cx, |workspace, cx| {
-            // Open documents moved with their files.
             for (from, to) in &moves {
                 workspace.documents_moved(from, to, cx);
             }

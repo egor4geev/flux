@@ -12,7 +12,7 @@ pub(in crate::editor) fn offers_code_actions(capabilities: &ServerCapabilities) 
     }
 }
 
-pub(in crate::editor) fn resolves_code_actions(capabilities: &ServerCapabilities) -> bool {
+pub fn resolves_code_actions(capabilities: &ServerCapabilities) -> bool {
     matches!(
         &capabilities.code_action_provider,
         Some(CodeActionProviderCapability::Options(options)) if options.resolve_provider == Some(true)

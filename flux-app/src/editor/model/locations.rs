@@ -14,13 +14,11 @@ mod structs {
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
     pub(super) mod location_list;
-    pub(super) mod location_opening;
     pub(super) mod location_rows;
     pub(super) mod location_targets;
 }
 
 pub(crate) use enums::list_kind::ListKind;
-pub(crate) use implementations::location_opening::open;
 pub(crate) use implementations::location_rows::rows;
 pub(crate) use implementations::location_targets::from_definition;
 pub(crate) use implementations::location_targets::from_locations;

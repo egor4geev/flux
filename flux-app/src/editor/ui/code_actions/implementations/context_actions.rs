@@ -12,7 +12,7 @@ use crate::base::theme::{self, Theme};
 use crate::base::{motion, popup};
 use crate::editor::model::code_actions::{Group, Row, RowAction, is_divided, matches, sort_rows};
 use crate::editor::ui::code_actions::{
-    Confirm, ContextActions, Dismiss, SelectNext, SelectPrevious, run_action,
+    Confirm, ContextActions, Dismiss, SelectNext, SelectPrevious,
 };
 use crate::i18n::{tr, trf};
 
@@ -195,11 +195,7 @@ impl ContextActions {
         };
         if let Some(reason) = &row.disabled {
             let message = trf("Not available: {0}", &[reason]);
-            self.workspace
-                .update(cx, |workspace, cx| {
-                    workspace.show_message(message.into(), cx)
-                })
-                .ok();
+            (self.on_message)(message.into(), cx);
             return;
         }
         if let Some(focus) = &self.previous_focus {
@@ -210,9 +206,7 @@ impl ContextActions {
             RowAction::Dispatch(action) => window.dispatch_action(action.boxed_clone(), cx),
             RowAction::Lsp { server, item } => {
                 let (server, item) = (server.clone(), (**item).clone());
-                self.workspace
-                    .update(cx, |workspace, cx| run_action(workspace, server, item, cx))
-                    .ok();
+                (self.on_run)(server, item, cx);
             }
         }
     }

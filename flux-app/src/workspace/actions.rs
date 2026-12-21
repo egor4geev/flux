@@ -63,14 +63,14 @@ impl Workspace {
                 )
             })
             // Language server navigation and refactoring.
-            .map(|root| crate::editor::navigation::actions(root, cx))
+            .map(|root| super::lsp_navigation::actions(root, cx))
             .on_action(cx.listener(
                 |this, _: &crate::frame::settings_view::Toggle, window, cx| {
                     crate::frame::settings_view::toggle(this, window, cx)
                 },
             ))
             .map(|root| super::lsp::lsp_actions(root, cx))
-            .map(|root| crate::editor::code_actions::workspace_actions(root, cx))
+            .map(|root| super::lsp_edits::code_action_handlers(root, cx))
             .map(|root| crate::git::workspace_actions(root, cx))
             .map(|root| crate::git::vcs_menu::workspace_actions(root, cx))
             .map(|root| crate::git::branches_popup::workspace_actions(root, cx))

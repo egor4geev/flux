@@ -195,7 +195,6 @@ fn	110	flux-app/src/editor/model/markdown_preview/implementations/parser.rs	Pars
 fn	182	flux-app/src/editor/model/markdown_preview/implementations/parser.rs	Parser<'a>::line
 fn	129	flux-app/src/editor/ui/blame/implementations/blame_popups.rs	panel
 fn	154	flux-app/src/editor/ui/code_actions/implementations/context_actions.rs	<ContextActions as Render>::render
-fn	121	flux-app/src/editor/ui/code_actions/implementations/server_questions.rs	show
 file	1809	flux-app/src/editor/ui/diff/implementations/diff_view.rs
 fn	136	flux-app/src/editor/ui/diff/implementations/diff_view.rs	DiffView::render_divider
 fn	515	flux-app/src/editor/ui/element/implementations/editor_element.rs	<EditorElement as Element>::prepaint

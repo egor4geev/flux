@@ -23,7 +23,8 @@ pub(crate) use enums::group::Group;
 pub(in crate::editor) use enums::row_action::RowAction;
 pub(crate) use implementations::rows::matches;
 pub(in crate::editor) use implementations::rows::{is_divided, rows_of, sort_rows};
+pub use implementations::server_questions::resolves_code_actions;
 pub(in crate::editor) use implementations::server_questions::{
-    offers_code_actions, overlapping, resolves_code_actions, same_problem,
+    offers_code_actions, overlapping, same_problem,
 };
 pub(in crate::editor) use structs::row::Row;

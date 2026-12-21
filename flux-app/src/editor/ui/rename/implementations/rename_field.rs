@@ -2,8 +2,8 @@ use flux_lsp::lsp_types::RenameParams;
 use flux_lsp::lsp_types::request::Rename;
 use gpui::prelude::*;
 use gpui::{
-    App, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, Render, SharedString,
-    WeakEntity, Window, div, px,
+    App, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, Render, SharedString, Window,
+    div, px,
 };
 
 use crate::base::components as ui;
@@ -11,19 +11,17 @@ use crate::base::icons::{IconName, icon};
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::theme::{self, Theme};
 use crate::editor::navigation::{Request, error_message};
-use crate::editor::ui::rename::{
-    Confirm, Dismiss, RenameField, State, WIDTH, apply_workspace_edit,
-};
+use crate::editor::ui::rename::structs::rename_field::ApplyRenameFn;
+use crate::editor::ui::rename::{Confirm, Dismiss, RenameField, State, WIDTH};
 use crate::i18n::tr;
-use crate::workspace::Workspace;
 
 impl EventEmitter<DismissEvent> for RenameField {}
 
 impl RenameField {
-    pub(in crate::editor::ui::rename) fn new(
+    pub fn new(
         request: Request,
         name: String,
-        workspace: WeakEntity<Workspace>,
+        on_apply: ApplyRenameFn,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -47,7 +45,7 @@ impl RenameField {
             server: request.server,
             old_name: name,
             input,
-            workspace,
+            on_apply,
             state: State::Editing,
             _subscription: subscription,
         }
@@ -71,13 +69,12 @@ impl RenameField {
             work_done_progress_params: Default::default(),
         });
         let server = self.server.clone();
-        let workspace = self.workspace.clone();
+        let on_apply = self.on_apply.clone();
         let task = cx.spawn_in(window, async move |this, cx| {
             let failure: SharedString = match response.await {
                 Ok(Some(edit)) => {
-                    let applied = workspace.update_in(cx, |workspace, window, cx| {
-                        apply_workspace_edit(workspace, &edit, server.clone(), window, cx)
-                    });
+                    let applied =
+                        cx.update(|window, cx| on_apply(&edit, server.clone(), window, cx));
                     match applied {
                         Ok(Ok(())) => {
                             this.update(cx, |_, cx| cx.emit(DismissEvent)).ok();

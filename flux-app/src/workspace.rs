@@ -15,6 +15,8 @@ mod git_tabs;
 mod islands;
 mod left_island;
 mod lsp;
+mod lsp_edits;
+mod lsp_navigation;
 mod main_island;
 mod media;
 mod modals;
@@ -455,12 +457,7 @@ impl Workspace {
                 })
             }
             crate::editor::lsp::LspEvent::ApplyEdit { server, request } => {
-                crate::editor::code_actions::apply_server_edit(
-                    this,
-                    server.clone(),
-                    request.clone(),
-                    cx,
-                )
+                lsp_edits::apply_server_edit(this, server.clone(), request.clone(), cx)
             }
         })
         .detach();
