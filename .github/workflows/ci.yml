@@ -76,7 +76,7 @@ jobs:
   check:
     name: Clippy and tests (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -117,6 +117,9 @@ jobs:
       - name: Clippy (scenario feature)
         if: runner.os == 'macOS'
         run: cargo clippy -p flux-app --all-targets --features scenario --locked -- -D warnings
+
+      - name: Build tests
+        run: cargo test --workspace --locked --no-run
 
       - name: Tests
         # A test that hangs ends the step, not the whole job's hour.
