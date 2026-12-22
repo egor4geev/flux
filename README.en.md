@@ -1,104 +1,95 @@
 <div align="center">
 
-<img src="docs/images/icon.png" width="112" alt="Flux">
+<img src="docs/images/icon.png" width="88" alt="Flux">
 
 # Flux
 
-**A fast code editor with built-in AI agents and visual automations.**
+**A code editor where multiple AI agents work alongside you.**
 
-[Русский](README.md) · **English**
+While you build a feature, Claude investigates a failing test and Gemini reviews the latest commit.
 
-[![release](https://img.shields.io/github/v/release/egor4geev/flux?label=release&color=8590ff)](https://github.com/egor4geev/flux/releases/latest)
-![platform](https://img.shields.io/badge/macOS%20%7C%20Windows-a3abc3)
-![license](https://img.shields.io/badge/MIT-4fd18b)
+**[Download for macOS and Windows](https://github.com/egor4geev/flux/releases/latest)** · [Installation](#installation) · [Русский](README.md)
+
+[![Latest release](https://img.shields.io/github/v/release/egor4geev/flux?label=release&color=8590ff)](https://github.com/egor4geev/flux/releases/latest)
+[![MIT license](https://img.shields.io/badge/MIT-4fd18b)](LICENSE)
 
 </div>
 
-<p align="center">
-  <img src="docs/images/hero.png" alt="Flux — a code editor with built-in AI agents, quota control and Git" width="100%">
-</p>
+![The Agents console tracks four tasks on the left. Claude’s code changes and the rollback button are on the right.](docs/images/hero.png)
 
-## Why Flux
+## Close the tab. Your agent keeps working.
 
-Flux opens instantly, stays fast on large projects and brings code, Git, the terminal, AI agents and background automations together in one clean window — no lengthy setup, no clutter of tabs.
+The **Agents console** shows who's working, who's done and who needs an answer. You can reply and check each agent's remaining quota right there.
 
-### Agents work beside you — under your full control
+Flux groups changes by session. Open Claude's edits, compare them with your code and pick the lines you want to commit. Run the tests in the built-in terminal.
 
-Connect your own **Claude** and **Gemini** accounts — no API keys, no extra fees.
+**Try it on your own project.** Connect Claude or Gemini in **Settings → Agents**, open a project and send this in the chat.
 
-- **Several tasks at once.** Put one agent on a refactoring and another on a bug or a review. The single console (<kbd>⇧</kbd><kbd>⌘</kbd><kbd>1</kbd>) shows who is doing what and who is waiting for your answer. Closing a tab doesn't stop the work.
-- **Edits you can see.** Every code change shows up as a diff right away — accept it whole or roll back what you don't want. Each session's files gather in a changelist of their own for the commit, apart from your own edits.
-- **Limits, proxies and a country check.** The bottom of the window always shows what is left of your quotas and the flag of your IP's country. Each agent gets its own proxy and list of allowed countries — if the route changes, Flux stops the requests at once to protect your account.
+> Review the latest commit. What could it break? Find the tests that cover those cases and tell me what's missing. Don't change anything yet.
 
-### Visual automations
+The [0.9.0 beta](https://github.com/egor4geev/flux/releases) also lets you connect **ChatGPT** through the Codex CLI, give it tasks and generate images right in the chat. To try it, select the **Beta** channel in **Settings → Updates**.
+
+## Describe a routine. Flux turns it into a workflow.
+
+> When someone mentions me on Telegram, draft a short reply. Show it to me before sending.
+
+Your agent asks follow-up questions and builds the workflow on a canvas. You can change any step and test the whole workflow without sending a message.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/flows-dark-en.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/images/flows-light-en.png">
-    <img src="docs/images/flows-dark-en.png" alt="The Flux automations canvas: the Telegram Responder workflow during a run" width="100%">
+    <img src="docs/images/flows-dark-en.png" alt="A Flux workflow that turns a Telegram mention into a draft, waits for approval and sends the reply" width="100%">
   </picture>
 </p>
 
-Turn routine into a clear workflow (<kbd>⇧</kbd><kbd>⌘</kbd><kbd>2</kbd>) — build it from blocks, or just describe the job in your own words and the agent builds the workflow for you. The stages of a workflow sit in coloured groups (<kbd>⌘</kbd><kbd>G</kbd>).
+Connect **FluxGram** for Telegram and **Flux Remote** to edit and approve replies from your phone. You can also use your own Telegram bot to pick up a conversation with an agent where you left off in the editor.
 
-- **Background work that stays out of your way.** Automations can pick up tasks on their own, change code in an isolated branch, run the tests and send a short report while you work on another branch.
-- **Limits spent wisely.** Flux keeps the share of your quota you set aside for manual work, switches between agents when a limit runs low or the country check pauses one, and queues events neatly — and runs a queued one right away when you ask.
-- **Nothing goes out without your OK.** When a workflow reads a message or a task from another person, it can't answer outside without your confirmation — the draft comes to Pulse and to your phone, where you can edit or cancel it. **Stop All** works instantly.
+The same idea works for code. When someone assigns you an issue in **Yandex Tracker**, an agent can investigate, prepare a fix in a separate copy of the project and run the tests. You can keep working on your own branch.
 
-### Everything for code, already inside
+Find these plugins, languages and themes in the [Flux catalog](https://github.com/egor4geev/flux-plugins), or [build a plugin](docs/plugins.md) for your own service.
 
-Code intelligence brings in the language tools it needs, no configs to write. Built-in **Git** covers the whole cycle — from committing single lines, diffs and merging conflicts to the history graph and interactive rebase. The terminal lives right in the window. The interface is fully in English and Russian (every shortcut works in both layouts), with the dark **Flux Night** and the light **Flux Day**, the **Islands** style or a strict **Flat** one, and scaling from 80 to 200 %.
+## Installation
 
-### Plugin catalog
-
-Add new abilities in one click — plugins run isolated and can't break the editor. The catalog already has languages, themes, icons and ready integrations for work: messengers, task trackers and remote control of sessions and approvals from your phone. Want to connect your own service? [Write a plugin](docs/plugins.md).
-
----
-
-## Install
-
-### macOS (12 or later)
-
-Download the `.dmg` from the [latest release](https://github.com/egor4geev/flux/releases/latest) (`macos-aarch64` for Apple silicon, `macos-x86_64` for Intel) and drag Flux to Applications.
-
-On the first launch macOS asks you to confirm the app (Flux isn't notarized by Apple) — once:
-
-1. Open Flux and close the message.
-2. Open **System Settings → Privacy & Security** and click **Open Anyway**.
-3. Confirm with your password or Touch ID.
-
-From then on Flux updates itself. To try new features before the release — **Settings → Updates → Channel: Beta**.
-
-### Windows (10 and 11)
-
-Download the installer `Flux-<version>-windows-x86_64-setup.exe` (`windows-aarch64` for ARM) from the [latest release](https://github.com/egor4geev/flux/releases/latest) — no administrator rights needed (a portable `.zip` sits next to it). On the first launch, click **More info → Run anyway** in SmartScreen. Updates then arrive by themselves.
-
-On its first launch Flux walks you through a short guide: pick the theme and the language, connect your agents and find your way around. It is always at hand in **Help → Welcome Guide**.
-
----
-
-## Build from source
+[Download the latest release](https://github.com/egor4geev/flux/releases/latest). On first launch, Flux helps you choose a language and theme and connect your agents. Updates are automatic.
 
 <details>
-<summary>For developers who want to build Flux locally</summary>
+<summary><strong>macOS 12 or later</strong> · Apple silicon and Intel</summary>
 
-You need [Rust](https://rustup.rs) (`rustup target add wasm32-wasip2` for the built-in plugins), [CMake](https://cmake.org) and the Xcode Command Line Tools (on macOS).
+Download the `.dmg` marked `macos-aarch64` for Apple silicon or `macos-x86_64` for Intel. Drag Flux to Applications.
+
+If macOS shows a warning when you first open a build from the official release, dismiss it. Go to **System Settings → Privacy & Security**, click **Open Anyway** and confirm with your password or Touch ID.
+
+</details>
+
+<details>
+<summary><strong>Windows 10 and 11</strong> · x64 and ARM64</summary>
+
+Choose the installer ending in `windows-x86_64-setup.exe` for most PCs or `windows-aarch64-setup.exe` for ARM. You don't need administrator rights. A portable `.zip` is also available.
+
+If SmartScreen shows a warning, check that you downloaded the installer from the official Flux release and choose **More info → Run anyway**.
+
+</details>
+
+<details>
+<summary>Build from source</summary>
+
+To build on macOS, install [Rust](https://rustup.rs), [CMake](https://cmake.org) and the Xcode Command Line Tools.
 
 ```sh
 git clone https://github.com/egor4geev/flux.git
 cd flux
+rustup target add wasm32-wasip2
 scripts/bundle-macos.sh
 open target/release/Flux.app
 ```
 
-Building for Windows on a Mac (`rustup target add x86_64-pc-windows-gnu`, `brew install mingw-w64`): `scripts/bundle-windows.sh`. `main` follows the releases; development happens on `pre-release`.
+To build for Windows on a Mac, run `rustup target add x86_64-pc-windows-gnu`, `brew install mingw-w64` and `scripts/bundle-windows.sh`.
 
 </details>
 
-## Feedback
+## What would you hand off to Flux?
 
-- **A bug** — **Help → Report a Bug…** or [Issues](https://github.com/egor4geev/flux/issues/new/choose).
-- **An idea or a question** — **Help → Suggest a Feature…** and **Ask a Question…** or [Discussions](https://github.com/egor4geev/flux/discussions).
-- **Plugins from the catalog** — [flux-plugins](https://github.com/egor4geev/flux-plugins).
-- **A vulnerability** — [SECURITY.md](SECURITY.md) · **Contributing** — [CONTRIBUTING.md](CONTRIBUTING.md) · **License** — [MIT](LICENSE).
+[Tell us about a task](https://github.com/egor4geev/flux/discussions) you find yourself doing every day. If Flux already saves you time, a star on GitHub helps other developers find it.
+
+[Report a bug](https://github.com/egor4geev/flux/issues/new/choose) · [Contribute](CONTRIBUTING.md) · [Report a vulnerability](SECURITY.md) · [MIT](LICENSE)

@@ -1,0 +1,55 @@
+[package]
+name = "flux-base"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+scenario = []
+
+[dependencies]
+flux-acp.workspace = true
+flux-agent.workspace = true
+flux-claude.workspace = true
+flux-codex.workspace = true
+flux-core.workspace = true
+flux-lsp.workspace = true
+flux-platform.workspace = true
+flux-plugin.workspace = true
+flux-syntax.workspace = true
+flux-update.workspace = true
+anyhow = "1.0.104"
+regex = "1"
+serde_json = "1"
+toml = "1"
+log = "0.4"
+gpui = { version = "0.2.2", default-features = false, features = [
+    "font-kit",
+    "runtime_shaders",
+    "wayland",
+    "x11",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10.0"
+libc = "0.2"
+core-foundation-sys = "0.8.7"
+objc = "0.2.7"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Wdk_System_Threading",
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+
+# The tests' languages (`flux_syntax::standard`: native grammars of the catalog's languages): Flux
+# itself gets them from plugins.
+flux-syntax = { workspace = true, features = ["standard-languages"] }

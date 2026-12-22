@@ -1,0 +1,23 @@
+//! The decoded pictures Flux holds (the memory report, release 0.9.0 part B): plugins' pictures
+//! (FluxGram's avatars, photos and link previews), FluxGram's media playing (video frames,
+//! animated stickers), the picture viewer's and the video viewer's tabs, the pictures in agents'
+//! transcripts, gpui's cache of interface pictures. Each cache says how many pictures it holds decoded and what their pixels take;
+//! a picture also takes a tile in each window's sprite atlas while it is drawn — the report's
+//! window graphics count those.
+//!
+//! Read on the window's thread by the memory report: counting only, nothing is
+//! decoded or copied.
+
+/// The structs, one per file.
+mod structs {
+    pub(super) mod tally;
+}
+/// Methods, trait implementations and cache accounting.
+mod implementations {
+    pub(super) mod cache_usage;
+    mod tally;
+}
+
+pub use crate::api::{ImageCache, ImageCacheFacts};
+pub use implementations::cache_usage::render_image_bytes;
+pub use structs::tally::Tally;

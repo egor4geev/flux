@@ -1,0 +1,112 @@
+//! Conversation rows, grouping, labels, message parsing and thumbnail decoding.
+
+/// Enums, one per file.
+mod enums {
+    pub(super) mod background_run;
+    pub(super) mod fold_key;
+    pub(super) mod item;
+    pub(super) mod line_kind;
+    pub(super) mod segment;
+}
+/// Structs, one per file.
+mod structs {
+    pub(super) mod attachment_block;
+    pub(super) mod mention;
+    pub(super) mod open;
+    pub(super) mod patch_line;
+    pub(super) mod tool_summary;
+}
+/// Traits, one per file.
+mod traits {
+    pub(super) mod call_path;
+}
+/// Methods, trait implementations and free functions.
+mod implementations {
+    pub(super) mod activity;
+    pub(super) mod attachments;
+    pub(super) mod classification;
+    pub(super) mod command_results;
+    pub(super) mod formatting;
+    pub(super) mod grouping;
+    mod item;
+    pub(super) mod mentions;
+    pub(super) mod message_list;
+    pub(super) mod patches;
+    pub(super) mod segments;
+    pub(super) mod subagents;
+    pub(super) mod thumbnails;
+    pub(super) mod timestamps;
+    mod tool_entry;
+    pub(super) mod tool_labels;
+    pub(super) mod turn_labels;
+}
+
+pub(crate) use enums::background_run::BackgroundRun;
+pub(crate) use enums::fold_key::FoldKey;
+pub(crate) use enums::item::Item;
+pub(crate) use enums::line_kind::LineKind;
+pub(crate) use enums::segment::Segment;
+pub(crate) use implementations::activity::activity_label;
+pub(crate) use implementations::attachments::bubble_text;
+pub(crate) use implementations::attachments::leading_attachments;
+pub(crate) use implementations::classification::command_output;
+pub(crate) use implementations::classification::is_minor;
+pub(crate) use implementations::classification::leads_turn;
+pub(crate) use implementations::classification::shell_command_chain;
+pub(crate) use implementations::classification::top_gap;
+pub(crate) use implementations::command_results::background_run;
+pub(crate) use implementations::command_results::bash_body_texts;
+pub(crate) use implementations::command_results::exit_code;
+pub(crate) use implementations::command_results::group_summary;
+pub(crate) use implementations::formatting::clip_chars;
+pub(crate) use implementations::formatting::clip_lines;
+use implementations::formatting::compact_json;
+pub(crate) use implementations::formatting::first_line;
+use implementations::formatting::first_lines;
+pub(crate) use implementations::formatting::fits_in_row;
+pub use implementations::formatting::format_duration;
+pub(crate) use implementations::formatting::format_elapsed;
+pub(crate) use implementations::formatting::format_tokens;
+pub(crate) use implementations::formatting::host;
+use implementations::formatting::plain_text;
+pub(crate) use implementations::formatting::relative;
+pub(crate) use implementations::formatting::thinking_label;
+pub(crate) use implementations::grouping::chat_items;
+pub(crate) use implementations::grouping::find_tool;
+pub(crate) use implementations::grouping::find_user;
+pub(crate) use implementations::grouping::item_index;
+pub(crate) use implementations::grouping::items;
+pub(crate) use implementations::grouping::plugin_of;
+pub(crate) use implementations::grouping::scope_entries;
+pub(crate) use implementations::mentions::edge_mentions;
+pub(crate) use implementations::message_list::image_format;
+pub(crate) use implementations::message_list::is_hidden;
+use implementations::patches::first_changed_line;
+pub(crate) use implementations::patches::patch_counts;
+pub(crate) use implementations::patches::patch_lines;
+pub(crate) use implementations::segments::split_mentions;
+pub(crate) use implementations::subagents::agent_answer;
+pub(crate) use implementations::subagents::agent_card_answer;
+pub(crate) use implementations::subagents::agent_is_running;
+pub(crate) use implementations::subagents::agent_progress;
+pub(crate) use implementations::subagents::agent_running;
+pub(crate) use implementations::subagents::agent_totals;
+pub(crate) use implementations::subagents::agent_totals_label;
+pub(crate) use implementations::thumbnails::decode_thumbnail;
+pub(crate) use implementations::thumbnails::preview_dimensions;
+pub(crate) use implementations::thumbnails::tool_image_filename;
+pub(crate) use implementations::timestamps::time_label;
+pub(crate) use implementations::tool_labels::plugin_group_title;
+pub(crate) use implementations::tool_labels::plugin_icon;
+pub(crate) use implementations::tool_labels::plugin_summary;
+pub(crate) use implementations::tool_labels::tool_display_name;
+pub(crate) use implementations::tool_labels::tool_summary;
+pub(crate) use implementations::turn_labels::stopped;
+pub(crate) use implementations::turn_labels::turn_cost;
+pub(crate) use implementations::turn_labels::turn_label;
+pub(crate) use structs::attachment_block::AttachmentBlock;
+pub(crate) use structs::mention::Mention;
+use structs::open::Open;
+pub(crate) use structs::patch_line::PatchLine;
+pub(crate) use structs::tool_summary::ToolSummary;
+pub(crate) use traits::call_path::CallPath;

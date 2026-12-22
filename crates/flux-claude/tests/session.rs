@@ -203,7 +203,9 @@ fn a_changed_edit_runs_as_the_host_gave_it() {
     let edit = tools(&session, "Edit")[0];
     assert_eq!(edit.state, ToolState::Done);
     let result = edit.result.as_ref().unwrap().structured.as_ref().unwrap();
-    assert_eq!(result["newString"], "color = green");
+    // Only the fields Flux reads are kept (`slim_tool_result`): the patch shows the host's text.
+    assert_eq!(result["structuredPatch"][0]["lines"][1], "+color = green");
+    assert!(result.get("newString").is_none());
 }
 
 #[test]

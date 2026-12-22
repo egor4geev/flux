@@ -16,6 +16,8 @@ struct AnyViewState {
     paint_range: Range<PaintIndex>,
     cache_key: ViewCacheKey,
     accessed_entities: FxHashSet<EntityId>,
+    /// Flux patch: the image assets it drew, drawn again as it replays them (`asset_cache.rs`).
+    image_assets: Vec<crate::asset_cache::AssetId>,
 }
 
 #[derive(Default)]
@@ -216,6 +218,9 @@ impl Element for AnyView {
                         window.reuse_prepaint(element_state.prepaint_range.clone());
                         cx.entities
                             .extend_accessed(&element_state.accessed_entities);
+                        window
+                            .image_assets_drawn
+                            .extend_from_slice(&element_state.image_assets);
                         let prepaint_end = window.prepaint_index();
                         element_state.prepaint_range = prepaint_start..prepaint_end;
 
@@ -224,6 +229,7 @@ impl Element for AnyView {
 
                     let refreshing = mem::replace(&mut window.refreshing, true);
                     let prepaint_start = window.prepaint_index();
+                    let assets_start = window.image_assets_drawn.len();
                     let (mut element, accessed_entities) = cx.detect_accessed_entities(|cx| {
                         let mut element = (self.render)(self, window, cx);
                         element.layout_as_root(bounds.size.into(), window, cx);
@@ -238,6 +244,7 @@ impl Element for AnyView {
                         Some(element),
                         AnyViewState {
                             accessed_entities,
+                            image_assets: window.image_assets_drawn[assets_start..].to_vec(),
                             prepaint_range: prepaint_start..prepaint_end,
                             paint_range: PaintIndex::default()..PaintIndex::default(),
                             cache_key: ViewCacheKey {

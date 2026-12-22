@@ -1,0 +1,68 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use gpui::Global;
+
+#[cfg(test)]
+use crate::model::settings::parse;
+use crate::model::settings::{
+    AgentsSettings, AppearanceSettings, ClaudeSettings, EditorSettings, MarkdownLayout,
+    ProjectSettings, Settings, UpdatePreference, UpdateSettings, WelcomeSettings,
+};
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            auto_install_servers: true,
+            update_method: UpdatePreference::default(),
+            do_not_disturb: false,
+            notification_displays: BTreeMap::new(),
+            confirm_terminate: true,
+            disabled_plugins: BTreeSet::new(),
+            dev_plugins: Vec::new(),
+            plugin_values: BTreeMap::new(),
+            confirm_plugin_tools: BTreeMap::new(),
+            claude: ClaudeSettings::default(),
+            appearance: AppearanceSettings::default(),
+            check_plugin_updates: true,
+            ignored_suggestions: BTreeSet::new(),
+            projects: ProjectSettings::default(),
+            markdown_layout: MarkdownLayout::default(),
+            editor: EditorSettings::default(),
+            welcome: WelcomeSettings::default(),
+            updates: UpdateSettings::default(),
+            memory_in_status_bar: false,
+            lsp: serde_json::Map::new(),
+            agents: AgentsSettings::default(),
+            unknown: serde_json::Map::new(),
+            error: None,
+            path: None,
+        }
+    }
+}
+
+impl Global for Settings {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::notification_center::Display;
+
+    #[test]
+    fn broken_or_partial_files_give_defaults() {
+        assert_eq!(parse("not json"), Settings::default());
+        assert_eq!(parse("{}"), Settings::default());
+        assert_eq!(
+            parse(r#"{"language_servers": {"auto_install": "no"}}"#),
+            Settings::default()
+        );
+        // An unknown display or a wrong type drops only that entry.
+        let parsed = parse(
+            r#"{"notifications": {"do_not_disturb": 1, "groups": {"git": "log", "files": "loud", "terminal": 3}}}"#,
+        );
+        assert!(!parsed.do_not_disturb);
+        assert_eq!(
+            parsed.notification_displays,
+            BTreeMap::from([("git".to_string(), Display::LogOnly)])
+        );
+    }
+}

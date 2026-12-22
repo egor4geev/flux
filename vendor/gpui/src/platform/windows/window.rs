@@ -849,6 +849,10 @@ impl PlatformWindow for WindowsWindow {
         self.0.state.borrow().renderer.sprite_atlas()
     }
 
+    fn graphics_memory(&self) -> Option<GraphicsMemory> {
+        Some(self.0.state.borrow().renderer.graphics_memory())
+    }
+
     fn get_raw_handle(&self) -> HWND {
         self.0.hwnd
     }

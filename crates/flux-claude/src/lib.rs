@@ -12,18 +12,47 @@
 //! - [`region`]: Claude's `~/.claude/settings.json` proxy lookup over [`flux_agent::region`].
 //! - [`edits`], [`mcp`], [`session`]: re-exports of the shared [`flux_agent`] modules.
 
-pub mod cli;
-pub mod edits;
-pub mod factory;
-pub mod mcp;
-pub mod process;
-pub mod protocol;
-pub mod region;
-pub mod session;
-pub mod shell;
-pub mod transcript;
-pub mod translate;
-mod types;
+/// Contracts: the frames of the CLI other crates receive.
+mod api;
+/// Data and decisions without I/O: the protocol, the translator, the factory, the shared models.
+mod model {
+    pub mod edits;
+    pub mod factory;
+    pub mod mcp;
+    pub mod protocol;
+    pub mod shell;
+    pub mod translate;
+    pub(crate) mod types;
+}
+/// The outside world: the `claude` CLI and its process, past sessions on disk, the proxy settings.
+mod services {
+    pub mod cli;
+    pub mod process;
+    pub mod region;
+    pub mod transcript;
+}
+
+pub mod session {
+    //! Shared session model re-exported from [`flux_agent::session`] plus Claude-specific hook
+    //! constants and helpers.
+
+    pub use flux_agent::session::{
+        Activity, Answer, Change, ChangedFile, Entry, EntryId, EntryKind, FileDiff, FileRestore,
+        Notice, Pending, PendingKind, PermissionOption, PermissionOptionKind, Question,
+        QuestionOption, SavedSession, Session, SessionInfo, ShellEntry, ShellState, Status,
+        TaskItem, TaskProgress, TaskStatus, ToolCall, ToolEntry, ToolResult, ToolState, TurnFile,
+        TurnSummary, UserEntry,
+    };
+
+    pub use crate::translate::{
+        EDIT_HOOK, EDIT_HOOK_TIMEOUT, TOOLS_HOOK, initialize_request, parse_questions,
+        parse_tool_call, permission_response,
+    };
+}
+
+use model::types;
+pub use model::{edits, factory, mcp, protocol, shell, translate};
+pub use services::{cli, process, region, transcript};
 
 pub use cli::{AuthStatus, Cli, LaunchOptions};
 pub use factory::{AGENT_ID, ClaudeConnection, ClaudeFactory};

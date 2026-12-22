@@ -1,0 +1,2 @@
+{"from":"client","message":{"id":3,"method":"mcpServer/tool/call","params":{"threadId":"thread-1","server":"flux","tool":"probe","arguments":{}}}}
+{"from":"server","message":{"id":3,"result":{"content":[{"type":"text","text":"flux-ok"}],"isError":false}}}

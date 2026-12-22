@@ -1,0 +1,56 @@
+//! Console session tree projection, navigation, filters, selection, timestamps and question picks.
+
+/// Enums, one per file.
+mod enums {
+    pub(super) mod console_row_kind;
+    pub(super) mod nav_outcome;
+    pub(super) mod row_id;
+    pub(super) mod section;
+}
+/// Structs, one per file.
+mod structs {
+    pub(super) mod aggregate_status;
+    pub(super) mod picks;
+    pub(super) mod projected_row;
+    pub(super) mod pure_row;
+    pub(super) mod pure_tree;
+    pub(super) mod quick_question;
+    pub(super) mod row_key;
+    pub(super) mod session_node;
+    pub(super) mod tree_options;
+    pub(super) mod tree_projection;
+}
+/// Methods, trait implementations and free functions.
+mod implementations {
+    mod aggregate_status;
+    pub(super) mod navigation;
+    mod picks;
+    pub(super) mod quick_question;
+    pub(super) mod rows;
+    pub(super) mod selection;
+    pub(super) mod timestamps;
+    pub(super) mod tree;
+    #[cfg(test)]
+    mod tree_tests;
+}
+
+pub(crate) use enums::console_row_kind::ConsoleRowKind;
+pub(crate) use enums::nav_outcome::NavOutcome;
+pub(crate) use enums::row_id::RowId;
+pub(crate) use enums::section::Section;
+pub(crate) use implementations::navigation::{step_left, step_right, step_vertical};
+pub(crate) use implementations::quick_question::quick_question;
+pub(crate) use implementations::rows::{agent_counts, build_console_tree, row_names};
+pub(crate) use implementations::selection::{next_selected_for_live_session, session_id};
+pub(crate) use implementations::timestamps::{resets_at, seconds, short_when, worked_ago};
+use implementations::tree::{RECENT, project_tree};
+pub(crate) use structs::aggregate_status::AggregateStatus;
+pub(crate) use structs::picks::Picks;
+pub(crate) use structs::projected_row::ProjectedRow;
+use structs::pure_row::PureRow;
+use structs::pure_tree::PureTree;
+pub(crate) use structs::quick_question::QuickQuestion;
+pub(crate) use structs::row_key::RowKey;
+use structs::session_node::SessionNode;
+pub(crate) use structs::tree_options::TreeOptions;
+pub(crate) use structs::tree_projection::TreeProjection;

@@ -1,8 +1,9 @@
 use super::metal_atlas::MetalAtlas;
 use crate::{
-    AtlasTextureId, Background, Bounds, ContentMask, Corners, DevicePixels, MonochromeSprite,
-    PaintSurface, Path, Point, PolychromeSprite, PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow,
-    Size, Underline, point, size,
+    AtlasTextureId, Background, Bounds, ContentMask, Corners, DevicePixels, GraphicsMemory,
+    GraphicsPurpose, GraphicsTexture, MonochromeSprite, PaintSurface, Path, Point,
+    PolychromeSprite, PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow, Size, Underline, point,
+    size,
 };
 use anyhow::Result;
 use block::ConcreteBlock;
@@ -19,13 +20,19 @@ use core_video::{
 };
 use foreign_types::{ForeignType, ForeignTypeRef};
 use metal::{
-    CAMetalLayer, CommandQueue, MTLPixelFormat, MTLResourceOptions, NSRange,
+    CAMetalLayer, CommandQueue, MTLGPUFamily, MTLPixelFormat, MTLResourceOptions, NSRange,
     RenderPassColorAttachmentDescriptorRef,
 };
 use objc::{self, msg_send, sel, sel_impl};
 use parking_lot::Mutex;
 
-use std::{cell::Cell, ffi::c_void, mem, ptr, sync::Arc};
+use std::{
+    cell::Cell,
+    ffi::c_void,
+    mem, ptr,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 // Exported to metal
 pub(crate) type PointF = crate::Point<f32>;
@@ -37,6 +44,17 @@ const SHADERS_SOURCE_FILE: &str = include_str!(concat!(env!("OUT_DIR"), "/stitch
 // Use 4x MSAA, all devices support it.
 // https://developer.apple.com/documentation/metal/mtldevice/1433355-supportstexturesamplecount
 const PATH_SAMPLE_COUNT: u32 = 4;
+/// Flux patch (memory): the path textures ([`PathAtlas`]) grow in steps of this many device pixels…
+const PATH_ATLAS_STEP: u32 = 256;
+/// …and shrink to what a batch needs once no batch has used more than half of them for this long.
+const PATH_ATLAS_SHRINK_AFTER: Duration = Duration::from_secs(10);
+/// Flux patch (memory, 2026-12-18): a window that has drawn no frame for this long keeps only the
+/// drawable on screen; one that has drawn only now and then (a blinking cursor) keeps two
+/// ([`MetalRenderer::release_idle_drawables`]).
+const SPARE_DRAWABLES_AFTER: Duration = Duration::from_secs(10);
+/// Flux patch (memory): frames closer than this come back to back (an animation, scrolling) and
+/// may need all of the layer's drawables.
+const BACK_TO_BACK: Duration = Duration::from_millis(100);
 
 pub type Context = Arc<Mutex<InstanceBufferPool>>;
 pub type Renderer = MetalRenderer;
@@ -54,6 +72,8 @@ pub unsafe fn new_renderer(
 pub(crate) struct InstanceBufferPool {
     buffer_size: usize,
     buffers: Vec<metal::Buffer>,
+    /// Flux patch (memory report): the bytes of the buffers alive — in the pool and in frames.
+    live_bytes: usize,
 }
 
 impl Default for InstanceBufferPool {
@@ -61,6 +81,7 @@ impl Default for InstanceBufferPool {
         Self {
             buffer_size: 2 * 1024 * 1024,
             buffers: Vec::new(),
+            live_bytes: 0,
         }
     }
 }
@@ -72,12 +93,14 @@ pub(crate) struct InstanceBuffer {
 
 impl InstanceBufferPool {
     pub(crate) fn reset(&mut self, buffer_size: usize) {
+        self.live_bytes -= self.buffers.len() * self.buffer_size;
         self.buffer_size = buffer_size;
         self.buffers.clear();
     }
 
     pub(crate) fn acquire(&mut self, device: &metal::Device) -> InstanceBuffer {
         let buffer = self.buffers.pop().unwrap_or_else(|| {
+            self.live_bytes += self.buffer_size;
             device.new_buffer(
                 self.buffer_size as u64,
                 MTLResourceOptions::StorageModeManaged,
@@ -92,6 +115,8 @@ impl InstanceBufferPool {
     pub(crate) fn release(&mut self, buffer: InstanceBuffer) {
         if buffer.size == self.buffer_size {
             self.buffers.push(buffer.metal_buffer)
+        } else {
+            self.live_bytes -= buffer.size;
         }
     }
 }
@@ -114,9 +139,54 @@ pub(crate) struct MetalRenderer {
     instance_buffer_pool: Arc<Mutex<InstanceBufferPool>>,
     sprite_atlas: Arc<MetalAtlas>,
     core_video_texture_cache: core_video::metal_texture_cache::CVMetalTextureCache,
-    path_intermediate_texture: Option<metal::Texture>,
-    path_intermediate_msaa_texture: Option<metal::Texture>,
+    /// Flux patch (memory): replaces the window-sized `path_intermediate_texture` and
+    /// `path_intermediate_msaa_texture`.
+    path_atlas: PathAtlas,
     path_sample_count: u32,
+    /// Flux patch (memory report): the layer's drawables drawn into since the last resize — the
+    /// layer keeps up to `maximumDrawableCount` of them —, and the frames presented.
+    drawables: Vec<SeenDrawable>,
+    frames_presented: u64,
+    /// Flux patch (memory): when the last frame was drawn, when the last one that came right after
+    /// another ([`BACK_TO_BACK`]) was, and the texture of the drawable drawn last — the one on
+    /// screen.
+    last_frame: Option<Instant>,
+    last_back_to_back: Option<Instant>,
+    last_drawable: usize,
+}
+
+/// Flux patch (memory report): a drawable of the layer, told apart by its texture (the layer
+/// reuses its drawables).
+struct SeenDrawable {
+    texture: usize,
+    memory: GraphicsTexture,
+}
+
+/// Flux patch (memory, 2026-12-17): the textures paths are rasterized into (4× MSAA, resolved into
+/// `texture`) before they are copied into the frame. gpui 0.2.2 kept both the size of the window —
+/// ~160 MB for a 1800×1130 window at 2×, 130 MB of it the MSAA texture — while Flux's paths (an
+/// agent composer's context ring, the git gutter's wedges, the git graph, the diff's connectors, an
+/// Automations canvas's edges) cover a small part of it. The textures now cover a batch's region of
+/// the frame (`origin` is where it starts): they grow to fit a larger one, in steps of
+/// [`PATH_ATLAS_STEP`] and at most the frame, and shrink once no batch has used more than half of
+/// them for [`PATH_ATLAS_SHRINK_AFTER`]. On Apple GPUs the MSAA texture is memoryless: it lives in
+/// tile memory for the one pass that clears it and resolves it into `texture`, and takes no memory.
+struct PathAtlas {
+    texture: Option<metal::Texture>,
+    msaa_texture: Option<metal::Texture>,
+    memoryless_msaa: bool,
+    /// When a batch last used more than half of the textures (or they were made).
+    last_large_use: Instant,
+}
+
+/// Flux patch (memory): what [`MetalRenderer::draw_paths_to_intermediate`] did with a batch.
+enum PathsPass {
+    /// The paths cover no pixel of the frame: nothing to copy.
+    Empty,
+    /// Rasterized into the [`PathAtlas`], which starts at this region's origin.
+    Drawn(Bounds<DevicePixels>),
+    /// The instance buffer is full: the frame is drawn again with a larger one.
+    Failed,
 }
 
 #[repr(C)]
@@ -250,6 +320,13 @@ impl MetalRenderer {
         );
 
         let command_queue = device.new_command_queue();
+        let path_atlas = PathAtlas {
+            texture: None,
+            msaa_texture: None,
+            // Every Apple GPU has memoryless render targets, Apple silicon Macs start at Apple7.
+            memoryless_msaa: device.supports_family(MTLGPUFamily::Apple7),
+            last_large_use: Instant::now(),
+        };
         let sprite_atlas = Arc::new(MetalAtlas::new(device.clone()));
         let core_video_texture_cache =
             CVMetalTextureCache::new(None, device.clone(), None).unwrap();
@@ -271,9 +348,13 @@ impl MetalRenderer {
             instance_buffer_pool,
             sprite_atlas,
             core_video_texture_cache,
-            path_intermediate_texture: None,
-            path_intermediate_msaa_texture: None,
+            path_atlas,
             path_sample_count: PATH_SAMPLE_COUNT,
+            drawables: Vec::new(),
+            frames_presented: 0,
+            last_frame: None,
+            last_back_to_back: None,
+            last_drawable: 0,
         }
     }
 
@@ -306,40 +387,10 @@ impl MetalRenderer {
                 setDrawableSize: size
             ];
         }
-        let device_pixels_size = Size {
-            width: DevicePixels(size.width as i32),
-            height: DevicePixels(size.height as i32),
-        };
-        self.update_path_intermediate_textures(device_pixels_size);
-    }
-
-    fn update_path_intermediate_textures(&mut self, size: Size<DevicePixels>) {
-        // We are uncertain when this happens, but sometimes size can be 0 here. Most likely before
-        // the layout pass on window creation. Zero-sized texture creation causes SIGABRT.
-        // https://github.com/zed-industries/zed/issues/36229
-        if size.width.0 <= 0 || size.height.0 <= 0 {
-            self.path_intermediate_texture = None;
-            self.path_intermediate_msaa_texture = None;
-            return;
-        }
-
-        let texture_descriptor = metal::TextureDescriptor::new();
-        texture_descriptor.set_width(size.width.0 as u64);
-        texture_descriptor.set_height(size.height.0 as u64);
-        texture_descriptor.set_pixel_format(metal::MTLPixelFormat::BGRA8Unorm);
-        texture_descriptor
-            .set_usage(metal::MTLTextureUsage::RenderTarget | metal::MTLTextureUsage::ShaderRead);
-        self.path_intermediate_texture = Some(self.device.new_texture(&texture_descriptor));
-
-        if self.path_sample_count > 1 {
-            let mut msaa_descriptor = texture_descriptor;
-            msaa_descriptor.set_texture_type(metal::MTLTextureType::D2Multisample);
-            msaa_descriptor.set_storage_mode(metal::MTLStorageMode::Private);
-            msaa_descriptor.set_sample_count(self.path_sample_count as _);
-            self.path_intermediate_msaa_texture = Some(self.device.new_texture(&msaa_descriptor));
-        } else {
-            self.path_intermediate_msaa_texture = None;
-        }
+        // Flux patch (memory): the path textures are made for the paths drawn ([`PathAtlas`]), not
+        // for the window's size.
+        // Flux patch (memory report): the layer makes new drawables at the new size.
+        self.drawables.clear();
     }
 
     pub fn update_transparency(&self, _transparent: bool) {
@@ -366,6 +417,16 @@ impl MetalRenderer {
             );
             return;
         };
+        self.note_drawable(drawable.texture());
+        let now = Instant::now();
+        if self
+            .last_frame
+            .is_some_and(|last| now.duration_since(last) < BACK_TO_BACK)
+        {
+            self.last_back_to_back = Some(now);
+        }
+        self.last_frame = Some(now);
+        self.last_drawable = drawable.texture().as_ptr() as usize;
 
         loop {
             let mut instance_buffer = self.instance_buffer_pool.lock().acquire(&self.device);
@@ -402,6 +463,7 @@ impl MetalRenderer {
                         command_buffer.present_drawable(drawable);
                         command_buffer.commit();
                     }
+                    self.frames_presented += 1;
                     return;
                 }
                 Err(err) => {
@@ -410,6 +472,8 @@ impl MetalRenderer {
                         err
                     );
                     let mut instance_buffer_pool = self.instance_buffer_pool.lock();
+                    // Flux patch (memory report): back to the pool, which counts its bytes.
+                    instance_buffer_pool.release(instance_buffer);
                     let buffer_size = instance_buffer_pool.buffer_size;
                     if buffer_size >= 256 * 1024 * 1024 {
                         log::error!("instance buffer size grew too large: {}", buffer_size);
@@ -423,6 +487,115 @@ impl MetalRenderer {
                 }
             }
         }
+    }
+
+    /// Flux patch (memory report): the window's frames, path textures and atlases, the instance
+    /// buffers every window shares, and what Metal has allocated for the whole process.
+    pub fn graphics_memory(&self) -> GraphicsMemory {
+        let mut textures: Vec<GraphicsTexture> =
+            self.drawables.iter().map(|seen| seen.memory).collect();
+        if let Some(texture) = &self.path_atlas.texture {
+            textures.push(texture_memory(GraphicsPurpose::PathAtlas, texture));
+        }
+        if let Some(texture) = &self.path_atlas.msaa_texture {
+            let mut memory = texture_memory(GraphicsPurpose::PathAtlasMultisample, texture);
+            if self.path_atlas.memoryless_msaa {
+                memory.bytes = 0;
+            }
+            textures.push(memory);
+        }
+        textures.extend(self.sprite_atlas.memory());
+        let instance_bytes = self.instance_buffer_pool.lock().live_bytes as u64;
+        let shared = (instance_bytes > 0)
+            .then_some(GraphicsTexture {
+                purpose: GraphicsPurpose::InstanceBuffer,
+                width: 0,
+                height: 0,
+                bytes: instance_bytes,
+            })
+            .into_iter()
+            .collect();
+        GraphicsMemory {
+            textures,
+            shared,
+            frames_presented: self.frames_presented,
+            device_allocated: Some(self.device.current_allocated_size()),
+        }
+    }
+
+    /// Flux patch (memory, 2026-12-18): lets the drawables go that the window doesn't need now —
+    /// called on every tick of the display link. The layer keeps up to `maximumDrawableCount` (3)
+    /// drawables the size of the window — 33 MB each for a 1800×1130 window at 2× — however
+    /// rarely the window draws: after [`SPARE_DRAWABLES_AFTER`] without frames only the one on
+    /// screen is needed, and with frames only now and then (a blinking cursor) two. The layer makes
+    /// more again as frames come back to back.
+    pub fn release_idle_drawables(&mut self) {
+        let quiet = |at: Option<Instant>| at.is_none_or(|at| at.elapsed() >= SPARE_DRAWABLES_AFTER);
+        let needed = if quiet(self.last_frame) {
+            1
+        } else if quiet(self.last_back_to_back) {
+            2
+        } else {
+            return;
+        };
+        if self.drawables.len() > needed {
+            self.release_spare_drawables();
+        }
+    }
+
+    /// Flux patch (memory, 2026-12-18): lets go of the drawables the layer keeps for the next
+    /// frames — all but the one on screen, which the window server holds, so the window goes on
+    /// showing it. A hidden window (minimized, on another desktop, covered) calls this as it hides.
+    /// A change of `drawableSize` is what makes a layer drop its free drawables, at once — a smaller
+    /// `maximumDrawableCount` doesn't (`perf/memory-2026-12-17/drawables-2026-12-18`) —, so the
+    /// size goes away and straight back; the next frame makes a drawable of the same size.
+    pub fn release_spare_drawables(&mut self) {
+        if self.drawables.len() <= 1 {
+            return;
+        }
+        let size = self.layer.drawable_size();
+        let size = NSSize {
+            width: size.width,
+            height: size.height,
+        };
+        unsafe {
+            let _: () = msg_send![
+                self.layer(),
+                setDrawableSize: NSSize { width: 1., height: 1. }
+            ];
+            let _: () = msg_send![self.layer(), setDrawableSize: size];
+        }
+        let shown = self.last_drawable;
+        let before = self.drawables.len();
+        self.drawables.retain(|seen| seen.texture == shown);
+        log::debug!(
+            "released {} spare drawables",
+            before - self.drawables.len()
+        );
+    }
+
+    /// Flux patch (memory report): counts a drawable the layer gave, once.
+    fn note_drawable(&mut self, texture: &metal::TextureRef) {
+        let id = texture.as_ptr() as usize;
+        if self.drawables.iter().any(|seen| seen.texture == id) {
+            return;
+        }
+        // The layer keeps at most `maximumDrawableCount`: one more replaced one of them.
+        if self.drawables.len() >= self.layer.maximum_drawable_count() as usize {
+            self.drawables.remove(0);
+        }
+        let memory = texture_memory(GraphicsPurpose::Frame, texture);
+        log::debug!(
+            "drawable {}: {}×{}, {:.1} MB",
+            self.drawables.len() + 1,
+            memory.width,
+            memory.height,
+            memory.bytes as f64 / (1024. * 1024.)
+        );
+        self.drawables.push(SeenDrawable {
+            texture: id,
+            memory,
+        });
     }
 
     /// Flux patch (headless scenario screenshots): renders `scene` into an offscreen texture the
@@ -465,6 +638,7 @@ impl MetalRenderer {
                 Err(err) => {
                     log::error!("failed to render offscreen: {err}");
                     let mut instance_buffer_pool = self.instance_buffer_pool.lock();
+                    instance_buffer_pool.release(instance_buffer);
                     let buffer_size = instance_buffer_pool.buffer_size;
                     if buffer_size >= 256 * 1024 * 1024 {
                         return None;
@@ -530,7 +704,7 @@ impl MetalRenderer {
                 PrimitiveBatch::Paths(paths) => {
                     command_encoder.end_encoding();
 
-                    let did_draw = self.draw_paths_to_intermediate(
+                    let pass = self.draw_paths_to_intermediate(
                         paths,
                         instance_buffer,
                         &mut instance_offset,
@@ -547,16 +721,17 @@ impl MetalRenderer {
                         },
                     );
 
-                    if did_draw {
-                        self.draw_paths_from_intermediate(
+                    match pass {
+                        PathsPass::Empty => true,
+                        PathsPass::Drawn(region) => self.draw_paths_from_intermediate(
                             paths,
+                            region,
                             instance_buffer,
                             &mut instance_offset,
                             viewport_size,
                             command_encoder,
-                        )
-                    } else {
-                        false
+                        ),
+                        PathsPass::Failed => false,
                     }
                 }
                 PrimitiveBatch::Underlines(underlines) => self.draw_underlines(
@@ -621,19 +796,27 @@ impl MetalRenderer {
     }
 
     fn draw_paths_to_intermediate(
-        &self,
+        &mut self,
         paths: &[Path<ScaledPixels>],
         instance_buffer: &mut InstanceBuffer,
         instance_offset: &mut usize,
         viewport_size: Size<DevicePixels>,
         command_buffer: &metal::CommandBufferRef,
-    ) -> bool {
-        if paths.is_empty() {
-            return true;
-        }
-        let Some(intermediate_texture) = &self.path_intermediate_texture else {
-            return false;
+    ) -> PathsPass {
+        let Some(region) = paths_region(paths, viewport_size) else {
+            return PathsPass::Empty;
         };
+        self.path_atlas.prepare(
+            &self.device,
+            region.size,
+            viewport_size,
+            self.path_sample_count,
+        );
+        let Some(intermediate_texture) = &self.path_atlas.texture else {
+            return PathsPass::Empty;
+        };
+        let atlas_size = texture_size(intermediate_texture);
+        let atlas_origin = region_origin(region);
 
         let render_pass_descriptor = metal::RenderPassDescriptor::new();
         let color_attachment = render_pass_descriptor
@@ -643,7 +826,7 @@ impl MetalRenderer {
         color_attachment.set_load_action(metal::MTLLoadAction::Clear);
         color_attachment.set_clear_color(metal::MTLClearColor::new(0., 0., 0., 0.));
 
-        if let Some(msaa_texture) = &self.path_intermediate_msaa_texture {
+        if let Some(msaa_texture) = &self.path_atlas.msaa_texture {
             color_attachment.set_texture(Some(msaa_texture));
             color_attachment.set_resolve_texture(Some(intermediate_texture));
             color_attachment.set_store_action(metal::MTLStoreAction::MultisampleResolve);
@@ -669,7 +852,7 @@ impl MetalRenderer {
         let next_offset = *instance_offset + vertices_bytes_len;
         if next_offset > instance_buffer.size {
             command_encoder.end_encoding();
-            return false;
+            return PathsPass::Failed;
         }
         command_encoder.set_vertex_buffer(
             PathRasterizationInputIndex::Vertices as u64,
@@ -677,9 +860,19 @@ impl MetalRenderer {
             *instance_offset as u64,
         );
         command_encoder.set_vertex_bytes(
-            PathRasterizationInputIndex::ViewportSize as u64,
-            mem::size_of_val(&viewport_size) as u64,
-            &viewport_size as *const Size<DevicePixels> as *const _,
+            PathRasterizationInputIndex::AtlasSize as u64,
+            mem::size_of_val(&atlas_size) as u64,
+            &atlas_size as *const Size<DevicePixels> as *const _,
+        );
+        command_encoder.set_vertex_bytes(
+            PathRasterizationInputIndex::AtlasOrigin as u64,
+            mem::size_of_val(&atlas_origin) as u64,
+            &atlas_origin as *const PointF as *const _,
+        );
+        command_encoder.set_fragment_bytes(
+            PathRasterizationInputIndex::AtlasOrigin as u64,
+            mem::size_of_val(&atlas_origin) as u64,
+            &atlas_origin as *const PointF as *const _,
         );
         command_encoder.set_fragment_buffer(
             PathRasterizationInputIndex::Vertices as u64,
@@ -703,7 +896,7 @@ impl MetalRenderer {
         *instance_offset = next_offset;
 
         command_encoder.end_encoding();
-        true
+        PathsPass::Drawn(region)
     }
 
     fn draw_shadows(
@@ -831,6 +1024,7 @@ impl MetalRenderer {
     fn draw_paths_from_intermediate(
         &self,
         paths: &[Path<ScaledPixels>],
+        region: Bounds<DevicePixels>,
         instance_buffer: &mut InstanceBuffer,
         instance_offset: &mut usize,
         viewport_size: Size<DevicePixels>,
@@ -840,9 +1034,11 @@ impl MetalRenderer {
             return true;
         };
 
-        let Some(ref intermediate_texture) = self.path_intermediate_texture else {
+        let Some(ref intermediate_texture) = self.path_atlas.texture else {
             return false;
         };
+        let atlas_size = texture_size(intermediate_texture);
+        let atlas_origin = region_origin(region);
 
         command_encoder.set_render_pipeline_state(&self.path_sprites_pipeline_state);
         command_encoder.set_vertex_buffer(
@@ -854,6 +1050,17 @@ impl MetalRenderer {
             SpriteInputIndex::ViewportSize as u64,
             mem::size_of_val(&viewport_size) as u64,
             &viewport_size as *const Size<DevicePixels> as *const _,
+        );
+
+        command_encoder.set_vertex_bytes(
+            SpriteInputIndex::AtlasTextureSize as u64,
+            mem::size_of_val(&atlas_size) as u64,
+            &atlas_size as *const Size<DevicePixels> as *const _,
+        );
+        command_encoder.set_vertex_bytes(
+            SpriteInputIndex::AtlasOrigin as u64,
+            mem::size_of_val(&atlas_origin) as u64,
+            &atlas_origin as *const PointF as *const _,
         );
 
         command_encoder.set_fragment_texture(
@@ -1237,6 +1444,146 @@ impl MetalRenderer {
     }
 }
 
+/// Flux patch (memory report): a texture's size and what Metal allocated for it.
+fn texture_memory(purpose: GraphicsPurpose, texture: &metal::TextureRef) -> GraphicsTexture {
+    GraphicsTexture {
+        purpose,
+        width: texture.width() as u32,
+        height: texture.height() as u32,
+        bytes: texture.allocated_size(),
+    }
+}
+
+impl PathAtlas {
+    /// Makes the textures fit a batch covering `needed` device pixels of a frame of
+    /// `viewport_size` ([`path_atlas_resize`]).
+    fn prepare(
+        &mut self,
+        device: &metal::DeviceRef,
+        needed: Size<DevicePixels>,
+        viewport_size: Size<DevicePixels>,
+        sample_count: u32,
+    ) {
+        let now = Instant::now();
+        let current = self.texture.as_ref().map(|texture| texture_size(texture));
+        if let Some(current) = current
+            && uses_more_than_half(needed, current)
+        {
+            self.last_large_use = now;
+        }
+        let stale = now.duration_since(self.last_large_use) >= PATH_ATLAS_SHRINK_AFTER;
+        let Some(size) = path_atlas_resize(current, needed, viewport_size, stale) else {
+            return;
+        };
+
+        let descriptor = metal::TextureDescriptor::new();
+        descriptor.set_width(size.width.0 as u64);
+        descriptor.set_height(size.height.0 as u64);
+        descriptor.set_pixel_format(metal::MTLPixelFormat::BGRA8Unorm);
+        descriptor
+            .set_usage(metal::MTLTextureUsage::RenderTarget | metal::MTLTextureUsage::ShaderRead);
+        // Only the GPU touches it (macOS's default is managed: a copy in system memory on Intel).
+        descriptor.set_storage_mode(metal::MTLStorageMode::Private);
+        self.texture = Some(device.new_texture(&descriptor));
+        self.msaa_texture = (sample_count > 1).then(|| {
+            descriptor.set_texture_type(metal::MTLTextureType::D2Multisample);
+            descriptor.set_sample_count(sample_count as _);
+            if self.memoryless_msaa {
+                descriptor.set_storage_mode(metal::MTLStorageMode::Memoryless);
+                descriptor.set_usage(metal::MTLTextureUsage::RenderTarget);
+            }
+            device.new_texture(&descriptor)
+        });
+        self.last_large_use = now;
+        log::debug!(
+            "path atlas: {}×{} for a batch of {}×{} (frame {}×{}), memoryless MSAA: {}",
+            size.width.0,
+            size.height.0,
+            needed.width.0,
+            needed.height.0,
+            viewport_size.width.0,
+            viewport_size.height.0,
+            self.memoryless_msaa
+        );
+    }
+}
+
+/// Flux patch (memory): the size to remake the [`PathAtlas`] at for a batch covering `needed`
+/// device pixels, or `None` to keep the `current` textures. They grow to fit the batch — and what
+/// they fit already, so that alternately wide and tall batches don't remake them every frame — and
+/// shrink to it once they have been more than twice too large for a while (`stale`). Sides are
+/// rounded up to [`PATH_ATLAS_STEP`], at most the frame's.
+fn path_atlas_resize(
+    current: Option<Size<DevicePixels>>,
+    needed: Size<DevicePixels>,
+    viewport_size: Size<DevicePixels>,
+    stale: bool,
+) -> Option<Size<DevicePixels>> {
+    let side = |needed: DevicePixels, frame: DevicePixels| {
+        let rounded = (needed.0.max(1) as u32).div_ceil(PATH_ATLAS_STEP) * PATH_ATLAS_STEP;
+        DevicePixels((rounded as i32).min(frame.0.max(needed.0)).max(1))
+    };
+    let fitted = |needed: Size<DevicePixels>| {
+        size(
+            side(needed.width, viewport_size.width),
+            side(needed.height, viewport_size.height),
+        )
+    };
+    let Some(current) = current else {
+        return Some(fitted(needed));
+    };
+    if needed.width > current.width || needed.height > current.height {
+        return Some(fitted(size(
+            needed.width.max(current.width),
+            needed.height.max(current.height),
+        )));
+    }
+    let shrunk = fitted(needed);
+    (stale && !uses_more_than_half(shrunk, current)).then_some(shrunk)
+}
+
+/// Whether `needed` takes more than half of the area of `size`.
+fn uses_more_than_half(needed: Size<DevicePixels>, size: Size<DevicePixels>) -> bool {
+    let area = |size: Size<DevicePixels>| i64::from(size.width.0) * i64::from(size.height.0);
+    area(needed) * 2 > area(size)
+}
+
+/// Flux patch (memory): the device pixels a batch of paths covers in a frame of `viewport_size` —
+/// the union of their clipped bounds, rounded out to whole pixels and kept inside the frame (the
+/// sprites that copy them into the frame never reach further); `None` when that's nothing.
+fn paths_region(
+    paths: &[Path<ScaledPixels>],
+    viewport_size: Size<DevicePixels>,
+) -> Option<Bounds<DevicePixels>> {
+    let bounds = paths
+        .iter()
+        .map(|path| path.clipped_bounds())
+        .filter(|bounds| !bounds.is_empty())
+        .reduce(|region, bounds| region.union(&bounds))?;
+    let left = (bounds.origin.x.0.floor() as i32).max(0);
+    let top = (bounds.origin.y.0.floor() as i32).max(0);
+    let right =
+        ((bounds.origin.x.0 + bounds.size.width.0).ceil() as i32).min(viewport_size.width.0);
+    let bottom =
+        ((bounds.origin.y.0 + bounds.size.height.0).ceil() as i32).min(viewport_size.height.0);
+    (right > left && bottom > top).then(|| Bounds {
+        origin: point(DevicePixels(left), DevicePixels(top)),
+        size: size(DevicePixels(right - left), DevicePixels(bottom - top)),
+    })
+}
+
+fn texture_size(texture: &metal::TextureRef) -> Size<DevicePixels> {
+    size(
+        DevicePixels(texture.width() as i32),
+        DevicePixels(texture.height() as i32),
+    )
+}
+
+/// Where the [`PathAtlas`] starts in the frame, for the shaders.
+fn region_origin(region: Bounds<DevicePixels>) -> PointF {
+    point(region.origin.x.0 as f32, region.origin.y.0 as f32)
+}
+
 fn new_command_encoder<'a>(
     command_buffer: &'a metal::CommandBufferRef,
     target: &'a metal::TextureRef,
@@ -1404,6 +1751,8 @@ enum SpriteInputIndex {
     ViewportSize = 2,
     AtlasTextureSize = 3,
     AtlasTexture = 4,
+    /// Flux patch (memory): where the [`PathAtlas`] starts in the frame, for the path sprites.
+    AtlasOrigin = 5,
 }
 
 #[repr(C)]
@@ -1419,7 +1768,10 @@ enum SurfaceInputIndex {
 #[repr(C)]
 enum PathRasterizationInputIndex {
     Vertices = 0,
-    ViewportSize = 1,
+    /// Flux patch (memory): the [`PathAtlas`]'s size (gpui 0.2.2: the viewport's, `ViewportSize`)
+    /// and where it starts in the frame.
+    AtlasSize = 1,
+    AtlasOrigin = 2,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1436,4 +1788,194 @@ pub struct SurfaceBounds {
     /// Flux patch (FluxGram part 4): rounded corners and opacity.
     pub corner_radii: Corners<ScaledPixels>,
     pub opacity: f32,
+}
+
+/// Flux patch (memory): run from `vendor/gpui` with `cargo test --lib --features
+/// test-support,runtime_shaders path_atlas` — gpui isn't a member of Flux's workspace.
+#[cfg(test)]
+mod path_atlas_tests {
+    use super::*;
+    use crate::{Pixels, px};
+
+    fn device(width: i32, height: i32) -> Size<DevicePixels> {
+        size(DevicePixels(width), DevicePixels(height))
+    }
+
+    /// A triangle across `bounds`, clipped to `mask`, at a scale factor of 2.
+    fn path(bounds: Bounds<Pixels>, mask: Bounds<Pixels>) -> Path<ScaledPixels> {
+        let mut path = Path::new(bounds.origin);
+        path.push_triangle(
+            (bounds.origin, bounds.top_right(), bounds.bottom_left()),
+            (point(0., 1.), point(0., 1.), point(0., 1.)),
+        );
+        path.content_mask = ContentMask { bounds: mask };
+        path.scale(2.)
+    }
+
+    fn pixels(x: f32, y: f32, width: f32, height: f32) -> Bounds<Pixels> {
+        Bounds {
+            origin: point(px(x), px(y)),
+            size: size(px(width), px(height)),
+        }
+    }
+
+    #[test]
+    fn path_atlas_fits_a_batch_and_grows_with_it() {
+        let frame = device(2480, 1642);
+        // The first batch — an agent composer's context ring — takes one step.
+        assert_eq!(
+            path_atlas_resize(None, device(28, 28), frame, false),
+            Some(device(256, 256))
+        );
+        // A batch the textures fit keeps them.
+        assert_eq!(
+            path_atlas_resize(Some(device(256, 512)), device(10, 478), frame, false),
+            None
+        );
+        // A larger one grows them, keeping what they fit: alternately wide and tall batches
+        // don't remake them every frame.
+        assert_eq!(
+            path_atlas_resize(Some(device(256, 512)), device(1662, 286), frame, false),
+            Some(device(1792, 512))
+        );
+        assert_eq!(
+            path_atlas_resize(Some(device(1792, 256)), device(200, 900), frame, false),
+            Some(device(1792, 1024))
+        );
+        // Never larger than the frame, whose sides aren't multiples of the step.
+        assert_eq!(
+            path_atlas_resize(None, device(2470, 1640), frame, false),
+            Some(frame)
+        );
+        // Never zero-sized.
+        assert_eq!(
+            path_atlas_resize(None, device(1, 1), device(1, 1), false),
+            Some(device(1, 1))
+        );
+    }
+
+    #[test]
+    fn path_atlas_shrinks_once_too_large_for_a_while() {
+        let frame = device(2480, 1642);
+        assert_eq!(
+            path_atlas_resize(Some(frame), device(28, 28), frame, false),
+            None
+        );
+        assert_eq!(
+            path_atlas_resize(Some(frame), device(28, 28), frame, true),
+            Some(device(256, 256))
+        );
+        // A batch using more than half of them keeps them.
+        assert_eq!(
+            path_atlas_resize(Some(frame), device(2000, 1500), frame, true),
+            None
+        );
+        // The window got smaller than the textures.
+        assert_eq!(
+            path_atlas_resize(Some(frame), device(300, 300), device(800, 600), true),
+            Some(device(512, 512))
+        );
+    }
+
+    #[test]
+    fn paths_region_is_the_clipped_paths_inside_the_frame() {
+        let frame = device(2480, 1642);
+        let everywhere = pixels(0., 0., 10_000., 10_000.);
+        // Two paths: their union, in device pixels, rounded out to whole pixels.
+        let paths = [
+            path(pixels(10.25, 20., 7., 7.), everywhere),
+            path(pixels(100., 300.5, 20., 10.), everywhere),
+        ];
+        assert_eq!(
+            paths_region(&paths, frame),
+            Some(Bounds {
+                origin: point(DevicePixels(20), DevicePixels(40)),
+                size: device(220, 581),
+            })
+        );
+        // Clipped by its content mask, and by the frame.
+        let clipped = [path(
+            pixels(1000., 700., 500., 500.),
+            pixels(1100., 0., 50., 10_000.),
+        )];
+        assert_eq!(
+            paths_region(&clipped, frame),
+            Some(Bounds {
+                origin: point(DevicePixels(2200), DevicePixels(1400)),
+                size: device(100, 242),
+            })
+        );
+        // Masked out entirely, or off the frame: nothing to draw.
+        let hidden = [path(
+            pixels(10., 10., 20., 20.),
+            pixels(500., 500., 10., 10.),
+        )];
+        assert_eq!(paths_region(&hidden, frame), None);
+        let off_frame = [path(pixels(-100., -100., 20., 20.), everywhere)];
+        assert_eq!(paths_region(&off_frame, frame), None);
+        assert_eq!(paths_region(&[], frame), None);
+    }
+}
+
+/// Flux patch (memory report): run from `vendor/gpui` with `cargo test --lib --features
+/// test-support,runtime_shaders graphics_memory_tests`.
+#[cfg(test)]
+mod graphics_memory_tests {
+    use super::*;
+
+    /// The pool counts the bytes of every buffer alive — handed out or kept —, and forgets those
+    /// it drops: the kept ones when it grows, an old-size one given back after.
+    #[test]
+    fn instance_buffers_are_counted_while_alive() {
+        let Some(device) = metal::Device::system_default() else {
+            return;
+        };
+        const MB: usize = 1024 * 1024;
+        let mut pool = InstanceBufferPool::default();
+        let first = pool.acquire(&device);
+        let second = pool.acquire(&device);
+        assert_eq!(pool.live_bytes, 4 * MB);
+        pool.release(first);
+        assert_eq!(pool.live_bytes, 4 * MB, "a kept buffer is still alive");
+        pool.reset(4 * MB);
+        assert_eq!(
+            pool.live_bytes,
+            2 * MB,
+            "the kept one went, the one in a frame stays"
+        );
+        pool.release(second);
+        assert_eq!(pool.live_bytes, 0, "an old-size buffer is dropped");
+        let third = pool.acquire(&device);
+        assert_eq!(pool.live_bytes, 4 * MB);
+        pool.release(third);
+        let again = pool.acquire(&device);
+        assert_eq!(pool.live_bytes, 4 * MB, "a kept buffer is handed out again");
+        pool.release(again);
+    }
+
+    #[test]
+    fn graphics_memory_sums_by_purpose() {
+        let texture = |purpose, bytes| GraphicsTexture {
+            purpose,
+            width: 1,
+            height: 1,
+            bytes,
+        };
+        let memory = GraphicsMemory {
+            textures: vec![
+                texture(GraphicsPurpose::Frame, 10),
+                texture(GraphicsPurpose::Frame, 10),
+                texture(GraphicsPurpose::MonochromeAtlas, 3),
+            ],
+            shared: vec![texture(GraphicsPurpose::InstanceBuffer, 100)],
+            ..GraphicsMemory::default()
+        };
+        assert_eq!(
+            memory.bytes(None),
+            23,
+            "the shared buffers aren't the window's"
+        );
+        assert_eq!(memory.bytes(Some(GraphicsPurpose::Frame)), 20);
+        assert_eq!(memory.bytes(Some(GraphicsPurpose::PathAtlas)), 0);
+    }
 }

@@ -297,8 +297,8 @@ jobs:
   manifest:
     name: latest.json
     needs: [verify, build, build-windows]
-    # flux-release is built and checked where Flux runs.
-    runs-on: macos-15
+    # Pure Rust signing/manifest tool: run on Linux so it never waits for a macOS runner.
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       VERSION: ${{ needs.verify.outputs.version }}

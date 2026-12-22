@@ -1,0 +1,6 @@
+# The domain check's baseline (tools/domain-check, 0.9.0). Generated: don't edit by hand.
+# What doesn't follow the rules yet; entries may only go away.
+#   check:  cargo run --locked --manifest-path tools/domain-check/Cargo.toml
+#   update: cargo run --locked --manifest-path tools/domain-check/Cargo.toml -- update
+# layout<TAB>PATH — a file not yet in the layer structure
+# up<TAB>FROM<TAB>TO<TAB>ITEM — domain FROM uses ITEM of domain TO, which is above it

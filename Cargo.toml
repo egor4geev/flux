@@ -1,29 +1,39 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "flux-app"]
 # gpui with Flux's patch (`vendor/gpui`, see its FLUX-PATCH.md): a dependency, not a member.
 exclude = ["vendor"]
 
 [workspace.package]
-version = "0.8.1"
+version = "0.9.0"
 edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
+flux-base = { path = "crates/flux-base" }
 flux-acp = { path = "crates/flux-acp" }
 flux-agent = { path = "crates/flux-agent" }
+flux-agents = { path = "crates/flux-agents" }
 flux-claude = { path = "crates/flux-claude" }
+flux-codex = { path = "crates/flux-codex" }
 flux-core = { path = "crates/flux-core" }
+flux-editor = { path = "crates/flux-editor" }
 flux-flow = { path = "crates/flux-flow" }
+flux-flows = { path = "crates/flux-flows" }
 flux-fs = { path = "crates/flux-fs" }
 flux-git = { path = "crates/flux-git" }
+flux-git-store = { path = "crates/flux-git-store" }
+flux-git-ui = { path = "crates/flux-git-ui" }
 flux-lsp = { path = "crates/flux-lsp" }
 flux-media = { path = "crates/flux-media" }
+flux-media-ui = { path = "crates/flux-media-ui" }
 flux-platform = { path = "crates/flux-platform" }
+flux-plugins = { path = "crates/flux-plugins" }
 flux-plugin = { path = "crates/flux-plugin" }
 flux-syntax = { path = "crates/flux-syntax" }
 flux-search = { path = "crates/flux-search" }
 flux-term = { path = "crates/flux-term" }
+flux-terminal = { path = "crates/flux-terminal" }
 flux-update = { path = "crates/flux-update" }
 # `wasm`: grammars compiled to WebAssembly, run on wasmtime 48 (`wasmtime-c-api-impl`); the
 # plugins' wasmtime (flux-plugin) stays on the same major, so Flux has one. Building it needs cmake.

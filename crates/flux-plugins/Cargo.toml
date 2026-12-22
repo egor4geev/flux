@@ -1,0 +1,30 @@
+[package]
+name = "flux-plugins"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+scenario = ["flux-base/scenario"]
+
+[dependencies]
+flux-agent.workspace = true
+flux-agents.workspace = true
+flux-base.workspace = true
+flux-core.workspace = true
+flux-editor.workspace = true
+flux-git.workspace = true
+flux-git-ui.workspace = true
+flux-lsp.workspace = true
+flux-media.workspace = true
+flux-media-ui.workspace = true
+flux-platform.workspace = true
+flux-plugin.workspace = true
+flux-search.workspace = true
+flux-syntax.workspace = true
+futures = "0.3.34"
+gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "runtime_shaders", "wayland", "x11"] }
+image = "0.25"
+log = "0.4"
+qrcodegen = "1.8"
+serde_json = "1"

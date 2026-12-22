@@ -1,0 +1,120 @@
+[package]
+name = "flux-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "flux"
+path = "src/main.rs"
+
+[features]
+# UI check scenarios for agents: key presses and automatic dialog answers taken from environment
+# variables (`src/app/scenario.rs`; wrapper script: `scripts/ui-scenario.sh`).
+scenario = ["flux-base/scenario", "flux-media-ui/scenario", "flux-editor/scenario", "flux-agents/scenario", "flux-plugins/scenario", "flux-flows/scenario"]
+
+[dependencies]
+flux-base.workspace = true
+flux-media.workspace = true
+flux-media-ui.workspace = true
+flux-platform.workspace = true
+anyhow = "1.0.104"
+flux-acp.workspace = true
+flux-agent.workspace = true
+flux-agents.workspace = true
+flux-claude.workspace = true
+flux-codex.workspace = true
+flux-core.workspace = true
+flux-editor.workspace = true
+flux-flow.workspace = true
+flux-flows.workspace = true
+flux-fs.workspace = true
+flux-git.workspace = true
+flux-git-store.workspace = true
+flux-git-ui.workspace = true
+flux-lsp.workspace = true
+flux-plugin.workspace = true
+flux-plugins.workspace = true
+flux-search.workspace = true
+flux-syntax.workspace = true
+flux-term.workspace = true
+flux-terminal.workspace = true
+# Updates over the air (part 10.8): the newest release, its download and installing it.
+flux-update.workspace = true
+# Channels between the background search threads and gpui UI tasks.
+futures = "0.3.34"
+# `runtime_shaders`: the shaders are compiled when Flux starts (Metal; on Windows HLSL, Flux's
+# patch), so a build needs neither Xcode's Metal compiler nor fxc.exe. gpui's defaults without
+# `windows-manifest`: Flux.exe embeds its own manifest (`build.rs`), and a binary takes only one.
+gpui = { version = "0.2.2", default-features = false, features = [
+    "font-kit",
+    "runtime_shaders",
+    "wayland",
+    "x11",
+] }
+# Pictures in a tab (`media/image_view.rs`, part 10.2): decoding and SVG drawn at the shown size — both
+# already in the tree through gpui, with the same features.
+image = "0.25"
+resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
+# Settings file (`settings.json`) and agent probe cache (`agent-probe-cache.json`).
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Shell command grouping in the agent transcript.
+shlex = "1.3"
+tree-sitter.workspace = true
+tree-sitter-bash.workspace = true
+# Bundled release notes in the welcome window.
+toml = "1"
+# Flux's log (`app/log.rs`, part 10.6): gpui's records and Flux's own; already in the tree through gpui.
+log = "0.4"
+
+
+# The windows take the theme's appearance and read the system's (AppKit through `objc`, already in
+# the tree through gpui).
+[target.'cfg(target_os = "macos")'.dependencies]
+# Completion handlers of UserNotifications (`agents/system_notify.rs`, part 10.2); already in the tree
+# through gpui.
+block = "0.1.6"
+core-foundation = "0.10.0"
+# The Mac's facts for bug reports (`app/feedback.rs`, part 10.6: `sysctlbyname`) and the log's file
+# descriptors (`app/log.rs`: stderr into the log, a lock between two Flux processes).
+libc = "0.2"
+core-foundation-sys = "0.8.7"
+objc = "0.2.7"
+
+# Windows (part 10.9): a second launch hands its folders and files to the running Flux through a
+# named pipe (`app/second_launch.rs`); the process's AppUserModelID (`main.rs`) — the identity of its
+# windows, taskbar button and notifications, the Start menu shortcut's. Also the system version,
+# processor and memory for bug reports.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Wdk_System_SystemServices",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Pipes",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+# Toasts of Claude sessions (`agents/system_notify.rs`): WinRT's notifications, the same `windows` crate
+# gpui uses.
+windows = { version = "0.61", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications"] }
+
+[build-dependencies]
+# Flux.exe's manifest, icon and version (`build.rs`): rc.exe with MSVC, mingw-w64's windres in a
+# build from a Mac. The version gpui's build uses on Windows.
+embed-resource = "3.0"
+
+[dev-dependencies]
+# The tests' languages (`flux_syntax::standard`: native grammars of the catalog's languages): Flux
+# itself gets them from plugins.
+flux-syntax = { workspace = true, features = ["standard-languages"] }
