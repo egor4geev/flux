@@ -76,13 +76,14 @@ jobs:
   check:
     name: Clippy and tests (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: macOS
-            os: macos-15
+            # Intel pool avoids GitHub's saturated macOS arm64 queue timeouts.
+            os: macos-15-intel
           - name: Windows
             os: windows-2025
     steps:
@@ -116,6 +117,9 @@ jobs:
       - name: Clippy (scenario feature)
         if: runner.os == 'macOS'
         run: cargo clippy -p flux-app --all-targets --features scenario --locked -- -D warnings
+
+      - name: Build tests
+        run: cargo test --workspace --locked --no-run
 
       - name: Tests
         # A test that hangs ends the step, not the whole job's hour.
