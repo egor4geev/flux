@@ -94,6 +94,13 @@ def log_launch(argv: list[str]) -> None:
         fh.write(json.dumps(record) + "\n")
 
 
+def delegation(text, rpc, cwd):
+    import runpy
+    from pathlib import Path
+    script = Path(__file__).resolve().parents[3] / "scripts" / "subagent_fake.py"
+    return runpy.run_path(str(script))["turn"](text, rpc, cwd)
+
+
 def run_mcp_bridge(endpoint: str) -> None:
     token = os.environ.get("FLUX_MCP_TOKEN", "")
     if endpoint.startswith("fifo://"):
@@ -628,7 +635,9 @@ class FakeAppServer:
         cwd = thread["cwd"]
 
         try:
-            if "edit-all" in prompt_text:
+            if os.environ.get("FLUX_FAKE_DELEGATION"):
+                self._scenario_mcp(thread, turn_id, recorded_items, prompt_text)
+            elif "edit-all" in prompt_text:
                 self._scenario_edit_all(thread, turn_id, cwd, approval_policy, recorded_items)
             elif "run-chain" in prompt_text:
                 self._scenario_run_chain(thread, turn_id, cwd, recorded_items)
@@ -1089,7 +1098,7 @@ class FakeAppServer:
         self.notify("item/completed", {"threadId": tid, "turnId": turn_id, "item": wait_done})
         self._emit_agent_message(tid, turn_id, "Parent saw CHILD_OK", recorded)
 
-    def _scenario_mcp(self, thread: dict, turn_id: str, recorded: list[dict]) -> None:
+    def _scenario_mcp(self, thread: dict, turn_id: str, recorded: list[dict], delegation_prompt=None) -> None:
         tid = thread["id"]
         config = thread.get("config") or {}
         # Flux sends a dotted path (`mcp_servers.flux`), as Codex applies config keys.
@@ -1099,22 +1108,6 @@ class FakeAppServer:
             return
 
         item_id = f"mcp-{uuid.uuid4()}"
-        self.notify(
-            "item/started",
-            {
-                "threadId": tid,
-                "turnId": turn_id,
-                "item": {
-                    "type": "mcpToolCall",
-                    "id": item_id,
-                    "server": "flux",
-                    "tool": "echo_tool",
-                    "arguments": {"msg": "hello-bridge"},
-                    "status": "inProgress",
-                },
-            },
-        )
-
         env = os.environ.copy()
         for k, v in (flux_srv.get("env") or {}).items():
             env[k] = str(v)
@@ -1133,6 +1126,31 @@ class FakeAppServer:
             proc.stdin.write(json.dumps(obj) + "\n")
             proc.stdin.flush()
             return json.loads(proc.stdout.readline())
+
+        if delegation_prompt is not None:
+            try:
+                reply = delegation(delegation_prompt, rpc, thread["cwd"])
+            finally:
+                proc.stdin.close()
+                proc.wait(timeout=5)
+            self._emit_agent_message(tid, turn_id, reply, recorded)
+            return
+
+        self.notify(
+            "item/started",
+            {
+                "threadId": tid,
+                "turnId": turn_id,
+                "item": {
+                    "type": "mcpToolCall",
+                    "id": item_id,
+                    "server": "flux",
+                    "tool": "echo_tool",
+                    "arguments": {"msg": "hello-bridge"},
+                    "status": "inProgress",
+                },
+            },
+        )
 
         rpc({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}})
         tools_res = rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})

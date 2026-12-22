@@ -48,12 +48,16 @@ use crate::editor::navigation::canonical;
 /// Runs a tool Claude called ([`crate::agents::AgentStoreEvent::ToolCall`]).
 pub(super) fn call(
     workspace: &mut Workspace,
+    caller: gpui::EntityId,
     tool: &str,
     input: &Value,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> Task<ToolOutput> {
     let result = match tool {
+        name if crate::agents::tools::is_subagent_tool(name) => {
+            super::subagent_tools::call(workspace, caller, name, input, window, cx)
+        }
         "get_diagnostics" => get_diagnostics(workspace, input, cx),
         "open_file" => open_file(workspace, input, window, cx),
         "get_open_files" => Ok(Task::ready(ToolOutput::text(get_open_files(workspace, cx)))),

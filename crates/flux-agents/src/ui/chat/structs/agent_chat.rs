@@ -9,6 +9,7 @@ use crate::transcript::TranscriptState;
 use flux_base::region_guard::Refusal;
 
 pub struct AgentChat {
+    pub(in crate::ui::chat) store: Option<Entity<crate::AgentStore>>,
     pub(in crate::ui::chat) session: Entity<AgentSession>,
     pub(crate) transcript: TranscriptState,
     pub(crate) cards: CardsState,

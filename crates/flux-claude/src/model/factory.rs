@@ -18,6 +18,7 @@ mod implementations {
     pub(super) mod control_requests;
     pub(super) mod launch_environment;
     pub(super) mod state_lock;
+    pub(super) mod usage_refresh;
 }
 
 pub use implementations::claude_factory::AGENT_ID;
@@ -26,6 +27,10 @@ use implementations::control_requests::{
 };
 use implementations::launch_environment::{proxy_env, system_prompt_file};
 use implementations::state_lock::lock;
+use implementations::usage_refresh::{
+    USAGE_RETRY_BACKOFF, fetch_initial_usage, note_limits_event, spawn_post_turn_usage_fetch,
+    spawn_usage_fetch,
+};
 pub use structs::claude_connection::ClaudeConnection;
 pub use structs::claude_factory::ClaudeFactory;
 use structs::connection_state::ConnectionState;

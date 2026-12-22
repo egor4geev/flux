@@ -104,6 +104,7 @@ mod tests {
 
     fn user(text: &str) -> EntryKind {
         EntryKind::User(UserEntry {
+            sender: None,
             uuid: None,
             text: text.to_string(),
             images: Vec::new(),

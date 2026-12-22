@@ -22,10 +22,12 @@ mod enums {
     pub(super) mod ready_title_action;
     pub(super) mod rename_action;
     pub(super) mod session_origin;
+    pub(super) mod subagent_launch;
 }
 /// Structs, one per file.
 mod structs {
     pub(super) mod after_read;
+    pub(super) mod agent_prompt;
     pub(super) mod agent_session;
     pub(super) mod edit_point;
     pub(super) mod flow_session_policy;
@@ -34,18 +36,25 @@ mod structs {
     pub(super) mod restart;
     pub(super) mod session_history;
     pub(super) mod shell_run;
+    pub(super) mod subagent_policy;
     pub(super) mod title_state;
     pub(super) mod unload_facts;
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
+    pub(super) mod agent_prompt;
     mod agent_session;
     pub(super) mod attachments;
     mod flow_session_policy;
+    mod limits;
+    mod mailbox;
+    mod mcp;
     mod noop_session_tools;
     pub(super) mod permissions;
     mod session_history;
     pub(super) mod shell_output;
+    mod startup;
+    mod subagent;
     mod title_state;
     pub(super) mod unloading;
 }
@@ -55,13 +64,16 @@ pub(crate) use enums::history_state::HistoryState;
 use enums::ready_title_action::ReadyTitleAction;
 use enums::rename_action::RenameAction;
 pub(crate) use enums::session_origin::SessionOrigin;
+use enums::subagent_launch::SubagentLaunch;
+use implementations::agent_prompt::SUBAGENT_CONTEXT;
+pub(crate) use implementations::agent_prompt::restore_mailbox_prompts;
 pub use implementations::attachments::*;
-use implementations::permissions::flow_permission_decision;
 use implementations::permissions::is_web_tool;
 use implementations::shell_output::keep;
 use implementations::unloading::may_unload;
 pub(crate) use implementations::unloading::*;
 use structs::after_read::AfterRead;
+use structs::agent_prompt::AgentPrompt;
 pub use structs::agent_session::AgentSession;
 pub use structs::agent_session::HiddenContext;
 pub use structs::edit_point::EditPoint;
@@ -71,5 +83,6 @@ use structs::region_wait::RegionWait;
 use structs::restart::Restart;
 use structs::session_history::History;
 use structs::shell_run::ShellRun;
+pub use structs::subagent_policy::SubagentPolicy;
 use structs::title_state::TitleState;
 use structs::unload_facts::UnloadFacts;

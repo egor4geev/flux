@@ -12,7 +12,8 @@ use futures::channel::mpsc as async_mpsc;
 use serde_json::Value;
 
 use crate::model::factory::{
-    ConnectionState, QueuedCommand, RPC_TIMEOUT, dispatch_rename, dispatch_send, spawn_limits_fetch,
+    ConnectionState, QueuedCommand, RPC_TIMEOUT, SessionPolicy, dispatch_rename, dispatch_send,
+    spawn_limits_fetch,
 };
 use crate::private::{PrivateSession, apply_thread_config};
 use crate::process::{AppServerProcess, RpcError, lock};
@@ -138,33 +139,17 @@ pub(in crate::model::factory) fn run_handshake(
             guard.policy.clone(),
         )
     };
-    let (sandbox, approval_policy) = policy.effective_sandbox_and_approval(&active_mode);
-    let thread_cfg = ThreadConfigParams {
+    let thread_res = start_or_resume_thread(
+        process,
+        resume_id,
         cwd,
-        ephemeral: private.is_some(),
-        model: desired_model.as_deref(),
-        sandbox,
-        approval_policy,
+        desired_model.as_deref(),
+        &active_mode,
+        &policy,
         developer_instructions,
         mcp_server,
-        additional_dirs: &policy.additional_dirs,
-        image_generation: policy.image_generation,
-    };
-
-    let thread_res = match resume_id {
-        Some(id) => process.request_sync(
-            "thread/resume",
-            thread_resume_params(id, &thread_cfg),
-            RPC_TIMEOUT,
-        ),
-        None => {
-            let mut params = thread_start_params(&thread_cfg);
-            if private.is_some() {
-                apply_thread_config(&mut params);
-            }
-            process.request_sync("thread/start", params, RPC_TIMEOUT)
-        }
-    };
+        private.is_some(),
+    );
 
     let meta = match thread_res {
         Ok(Ok(val)) => parse_thread_metadata(&val),
@@ -250,6 +235,47 @@ pub(in crate::model::factory) fn run_handshake(
     }
 
     spawn_limits_fetch(process.clone(), state.clone(), events_tx.clone(), false);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn start_or_resume_thread(
+    process: &AppServerProcess,
+    resume_id: Option<&str>,
+    cwd: &Path,
+    model: Option<&str>,
+    active_mode: &str,
+    policy: &SessionPolicy,
+    developer_instructions: Option<&str>,
+    mcp_server: Option<&McpServerEntry>,
+    ephemeral: bool,
+) -> Result<Result<Value, RpcError>, AgentError> {
+    let (sandbox, approval_policy) = policy.effective_sandbox_and_approval(active_mode);
+    let thread_cfg = ThreadConfigParams {
+        cwd,
+        ephemeral,
+        model,
+        sandbox,
+        approval_policy,
+        developer_instructions,
+        mcp_server,
+        additional_dirs: &policy.additional_dirs,
+        image_generation: policy.image_generation,
+        request_user_input_in_default_mode: !policy.strip_user_extra_args,
+    };
+    match resume_id {
+        Some(id) => process.request_sync(
+            "thread/resume",
+            thread_resume_params(id, &thread_cfg),
+            RPC_TIMEOUT,
+        ),
+        None => {
+            let mut params = thread_start_params(&thread_cfg);
+            if ephemeral {
+                apply_thread_config(&mut params);
+            }
+            process.request_sync("thread/start", params, RPC_TIMEOUT)
+        }
+    }
 }
 
 fn fail_handshake(

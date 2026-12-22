@@ -96,6 +96,7 @@ impl AgentChat {
                 && session.session_id().is_some()
         };
         let mut chat = Self {
+            store: None,
             session,
             start_in_sight,
             view_only,
@@ -552,7 +553,7 @@ impl Render for AgentChat {
         };
         let search_bar = search::render_bar(self, window, cx);
         // A subagent in sight: its bar on top, its line at the bottom, no cards, its own field.
-        let agent_header = agent_view::render_header(self, cx);
+        let agent_header = self.render_header(cx);
         let agent_footer = agent_view::render_footer(self, cx);
         let in_agent = !self.agents.is_empty();
         let field = if self.view_only {

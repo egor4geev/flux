@@ -27,11 +27,11 @@ pub use implementations::modes_and_efforts::{
     collect_efforts_from_models, format_effort_name, mode_role_from_id,
 };
 pub use implementations::request_builders::{
-    account_read_params, encode_user_input, initialize_params, model_list_params,
-    rate_limits_read_params, sandbox_policy_json, skills_list_params, thread_delete_params,
-    thread_items_list_params, thread_list_params, thread_name_set_params, thread_read_params,
-    thread_resume_params, thread_start_params, thread_turns_list_params, thread_unsubscribe_params,
-    turn_interrupt_params, turn_start_params, turn_steer_params,
+    account_read_params, encode_user_input, ephemeral_ask_thread_start_params, initialize_params,
+    model_list_params, rate_limits_read_params, sandbox_policy_json, skills_list_params,
+    thread_delete_params, thread_items_list_params, thread_list_params, thread_name_set_params,
+    thread_read_params, thread_resume_params, thread_start_params, thread_turns_list_params,
+    thread_unsubscribe_params, turn_interrupt_params, turn_start_params, turn_steer_params,
 };
 pub(crate) use implementations::response_parsers::unix_ms_to_system_time;
 pub use implementations::response_parsers::{

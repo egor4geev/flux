@@ -197,7 +197,10 @@ impl Workspace {
     pub(super) fn show_console(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.leave_flows(window, cx);
         if self.left.show_console() {
-            self.claude.update(cx, |store, cx| store.refresh_saved(cx));
+            self.claude.update(cx, |store, cx| {
+                store.refresh_saved(cx);
+                store.refresh_limits_if_stale(cx);
+            });
         }
         let active_chat_session = match self.active_item() {
             Some(TabItem::Agent(chat)) => Some(chat.read(cx).session().entity_id()),
@@ -687,7 +690,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let output = super::agent_tools::call(self, tool, input, window, cx);
+        let output = super::agent_tools::call(self, session.entity_id(), tool, input, window, cx);
         let session = session.downgrade();
         let request = request.to_owned();
         cx.spawn(async move |_, cx| {
@@ -728,7 +731,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<AgentChat> {
-        let chat = cx.new(|cx| AgentChat::new(session.clone(), window, cx));
+        let chat =
+            cx.new(|cx| AgentChat::new(session.clone(), window, cx).with_mailbox(&self.claude, cx));
         let subscription = cx.subscribe_in(&chat, window, Self::on_claude_chat_event);
         self.claude_chat_subscriptions
             .push((chat.clone(), subscription));
@@ -777,7 +781,7 @@ impl Workspace {
         // session isn't persisted into the project's interactive tabs.
         let id_of = |chat: &Entity<AgentChat>, cx: &App| {
             let session = chat.read(cx).session().read(cx);
-            (!session.is_flow() && session.model().info.cwd == root)
+            (!session.is_flow() && self.claude.read(cx).session_in_project(session, &root))
                 .then(|| session.session_id().map(str::to_string))
                 .flatten()
         };
@@ -821,6 +825,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match event {
+            AgentChatEvent::OpenSession(target) => self.open_session_ref(target, window, cx),
             AgentChatEvent::OpenProposal(request) => {
                 let session = chat.read(cx).session().clone();
                 self.open_proposal_diff(session, request.clone(), true, window, cx);

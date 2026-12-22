@@ -8,7 +8,7 @@ use serde_json::Value;
 use crate::model::settings::{
     AgentConfig, AgentsSettings, AppearanceSettings, ClaudeSettings, EditorSettings, FileError,
     LanguageChoice, MarkdownLayout, NOT_AN_OBJECT, OpenProjectIn, ProjectSettings, Settings,
-    UiStyle, UpdatePreference, UpdateSettings, WelcomeSettings, known_json,
+    SubagentWorktree, UiStyle, UpdatePreference, UpdateSettings, WelcomeSettings, known_json,
     sync_claude_into_agents,
 };
 use crate::notification_center::Display;
@@ -396,6 +396,7 @@ const SHARED_AGENT_KEYS: &[&str] = &[
     "default",
     "diff_tabs",
     "flux_tools",
+    "subagent_worktree",
     "share_selection",
     "restore_sessions",
     "shell_commands",
@@ -446,6 +447,11 @@ fn parse_agents(value: &Value, legacy_claude: &Value) -> AgentsSettings {
                     .as_ref()
                     .map_or(defaults.flux_tools, |c| c.flux_tools)
             }),
+        subagent_worktree: obj
+            .get("subagent_worktree")
+            .and_then(Value::as_str)
+            .and_then(SubagentWorktree::from_key)
+            .unwrap_or(defaults.subagent_worktree),
         share_selection: obj
             .get("share_selection")
             .and_then(Value::as_bool)

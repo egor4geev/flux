@@ -1,0 +1,120 @@
+use std::time::SystemTime;
+
+use flux_agent::Status;
+use gpui::Context;
+
+use crate::api::{CallEnd, SessionEvent};
+use crate::model::mailbox::{
+    Envelope, EnvelopeKind, TurnInitiator, extract_turn_reply, should_reply_to_parent,
+};
+use crate::model::session::{AgentPrompt, AgentSession, HistoryState};
+
+impl AgentSession {
+    /// Who initiated the active or most recent turn of this session.
+    pub fn turn_initiator(&self) -> &TurnInitiator {
+        &self.turn_initiator
+    }
+
+    /// True if this session is ready in memory to receive a mailbox envelope immediately.
+    pub fn is_idle_for_mailbox(&self) -> bool {
+        matches!(
+            self.model.status,
+            Status::Draft | Status::Idle | Status::Exited { .. }
+        ) && self.model.pending.is_empty()
+            && self.restart.is_none()
+            && !self.region_wait.waiting
+            && self.region_wait.inputs.is_empty()
+            && self.history.state == HistoryState::InMemory
+            && self.launch_status().is_none()
+            && !self.history_only
+            && !self.is_flow()
+    }
+
+    /// True if this live session's saved transcript must finish loading before mailbox delivery.
+    pub fn needs_history_load_for_mailbox(&self) -> bool {
+        self.history.state != HistoryState::InMemory && !self.history_failed && !self.history_only
+    }
+
+    /// True while a parent-initiated turn still owes an automatic reply on completion or exit.
+    pub(crate) fn has_pending_parent_reply(&self) -> bool {
+        self.pending_parent_reply
+    }
+
+    /// Delivers a mailbox [`Envelope`] into this session, recording its [`TurnInitiator`] so
+    /// parent-initiated tasks automatically reply back once the turn ends.
+    pub fn send_mailbox_envelope(&mut self, envelope: Envelope, cx: &mut Context<Self>) {
+        if self.history_only || self.is_flow() || self.launch_status().is_some() {
+            return;
+        }
+        self.turn_interrupted = false;
+        match envelope.kind {
+            EnvelopeKind::ParentTask | EnvelopeKind::ParentFollowUp => {
+                self.turn_initiator = TurnInitiator::Parent {
+                    parent_session_id: envelope.from_session_id.clone(),
+                };
+                self.pending_parent_reply = true;
+            }
+            EnvelopeKind::SubagentReply => {
+                self.turn_initiator = TurnInitiator::SubagentReply {
+                    child_session_id: envelope.from_session_id.clone(),
+                };
+                self.pending_parent_reply = false;
+            }
+        }
+        let (input, prompt) = AgentPrompt::mailbox(envelope);
+        self.send_inner_as(input, Some(prompt), cx);
+    }
+
+    /// Stops the running turn (Esc), pausing automatic mailbox delivery for this session.
+    pub fn interrupt(&mut self, cx: &mut Context<Self>) {
+        self.interrupt_inner(true, cx);
+    }
+
+    /// Interrupts the running turn on behalf of a parent agent without pausing this session's
+    /// mailbox with `PauseReason::StoppedByUser`.
+    pub fn interrupt_from_parent(&mut self, cx: &mut Context<Self>) {
+        self.interrupt_inner(false, cx);
+    }
+
+    fn interrupt_inner(&mut self, by_user: bool, cx: &mut Context<Self>) {
+        if let Some(conn) = &self.connection {
+            let _ = conn.interrupt();
+        }
+        self.end_plugin_calls(None, CallEnd::Interrupted, cx);
+        self.turn_interrupted = true;
+        cx.emit(SessionEvent::Interrupted { by_user });
+        cx.notify();
+    }
+
+    /// Consumes the pending parent reply (if any) when a parent-initiated turn finishes or exits.
+    pub(crate) fn take_parent_reply(&mut self, is_error: bool) -> Option<(String, Envelope)> {
+        if !self.pending_parent_reply {
+            self.turn_interrupted = false;
+            return None;
+        }
+        self.pending_parent_reply = false;
+        let interrupted = std::mem::take(&mut self.turn_interrupted);
+        let parent_id = should_reply_to_parent(&self.turn_initiator)?.to_string();
+        let body = extract_turn_reply(
+            &self.model,
+            is_error,
+            interrupted,
+            &self.factory.descriptor().name,
+        );
+        let envelope = Envelope {
+            from_session_id: self.cli_id().unwrap_or_default().to_string(),
+            from_label: self.title().to_string(),
+            body,
+            created_at: SystemTime::now(),
+            kind: EnvelopeKind::SubagentReply,
+        };
+        Some((parent_id, envelope))
+    }
+
+    pub(in crate::model::session) fn note_user_send(&mut self, cx: &mut Context<Self>) {
+        self.turn_initiator = TurnInitiator::User;
+        self.pending_parent_reply = false;
+        self.turn_interrupted = false;
+        cx.emit(SessionEvent::UserSent);
+    }
+}

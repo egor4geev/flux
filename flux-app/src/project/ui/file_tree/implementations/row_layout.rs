@@ -1,12 +1,15 @@
 use gpui::prelude::*;
-use gpui::{Div, Stateful, div, px};
+use gpui::{AnyElement, Div, Stateful, deferred, div, px, relative};
 
-use crate::base::components::RADIUS_SM;
-use crate::base::icons::{self, ICON_SIZE, folder_icon};
+use crate::base::components::{self as ui, RADIUS_MD, RADIUS_SM};
+use crate::base::icons::{self, ICON_SIZE, IconName, folder_icon, icon};
 use crate::base::motion;
-use crate::base::theme::UiColors;
+use crate::base::theme::{self, UiColors};
 
-use crate::project::model::file_tree::{CHEVRON_WIDTH, ICON_GAP, INDENT, ROW_INSET, ROW_PADDING};
+use crate::project::model::file_tree::{
+    CHEVRON_WIDTH, ICON_GAP, INDENT, NAME_GAP, ROW_INSET, ROW_PADDING,
+};
+use crate::project::ui::file_tree::Edit;
 
 pub(in crate::project::ui::file_tree) const ROW_HEIGHT: f32 = 26.;
 
@@ -132,4 +135,56 @@ pub(in crate::project::ui::file_tree) fn drop_overlay(ui: UiColors) -> Div {
         .right(px(ROW_INSET))
         .rounded(px(RADIUS_SM))
         .bg(ui.drop_target)
+}
+
+/// Name edit field; an error is shown as a box under the field, on top of the neighboring rows.
+/// The box fades in ([`motion::Appear::fade`]); while it stays, another message fades in as the
+/// box grows or shrinks to it ([`motion::glide_height`]).
+pub(in crate::project::ui::file_tree) fn edit_field(
+    edit: Option<&Edit>,
+    ui: UiColors,
+) -> AnyElement {
+    let Some(edit) = edit else {
+        return div().into_any_element();
+    };
+    div()
+        .key_context("FileTreeEdit")
+        .relative()
+        .flex_1()
+        .min_w_0()
+        .ml(px(NAME_GAP - 2.))
+        .child(edit.input.clone())
+        .children(edit.error.clone().map(|error| {
+            let message = motion::Appear::fade().apply(
+                error.clone(),
+                div()
+                    .flex()
+                    .items_start()
+                    .gap_1p5()
+                    .child(icon(IconName::Error, ui.error).size(px(13.)).mt(px(1.)))
+                    .child(div().min_w_0().child(error)),
+            );
+            let error_box = div()
+                .absolute()
+                .top(relative(1.))
+                .mt_1()
+                .left_0()
+                .min_w(px(180.))
+                .max_w(px(320.))
+                .px_2()
+                .py_1p5()
+                .rounded(px(RADIUS_MD))
+                // Opaque: the text of the neighboring rows lies under the box.
+                .bg(UiColors::tint(ui.elevated, 1.))
+                .border_1()
+                .border_color(UiColors::tint(ui.error, 0.6))
+                .shadow(ui::popover_shadow(ui))
+                .whitespace_normal()
+                .text_size(px(theme::TEXT_SM))
+                .text_color(ui.foreground)
+                .child(motion::glide_height("file-tree-edit-error-height", message));
+            deferred(motion::Appear::fade().apply("file-tree-edit-error", error_box))
+                .with_priority(1)
+        }))
+        .into_any_element()
 }

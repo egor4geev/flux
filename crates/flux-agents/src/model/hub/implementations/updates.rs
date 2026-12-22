@@ -116,23 +116,18 @@ mod tests {
 
     #[test]
     fn collect_generated_images_only_forwards_completed_non_private_generations() {
-        use flux_agent::session::{Entry, ToolResult, UserEntry};
+        use flux_agent::session::{Entry, ToolResult};
         let mut model = Session::new(AgentId::from("chatgpt"), PathBuf::from("/project"));
         // 1. User-supplied image must NEVER be forwarded.
-        model.entries.push(Entry {
-            id: 1,
-            kind: EntryKind::User(UserEntry {
-                text: "look".into(),
-                images: vec![ImageAttachment {
-                    media_type: "image/png".into(),
-                    data: vec![1, 2, 3].into(),
-                }],
-                at: None,
-                uuid: None,
-                queued: false,
-                cancelled: false,
-            }),
-        });
+        model.restore_user(
+            None,
+            "look".into(),
+            vec![ImageAttachment {
+                media_type: "image/png".into(),
+                data: vec![1, 2, 3].into(),
+            }],
+            None,
+        );
         // 2. Non-generation MCP tool image (e.g. fluxgram_view_media) must NOT be forwarded.
         model.entries.push(Entry {
             id: 2,

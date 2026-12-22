@@ -16,10 +16,11 @@ use futures::StreamExt;
 use gpui::{AppContext, AsyncApp, Context, EventEmitter, SharedString, Task, WeakEntity};
 
 use crate::api::{AgentPluginHost, CallEnd, SessionDraft, SessionEvent, SessionToolHost};
+use crate::model::mailbox::TurnInitiator;
 use crate::model::session::{
-    AgentSession, EditPoint, FlowSessionPolicy, HiddenContext, History, HistoryState,
-    NoopSessionTools, ReadyTitleAction, RegionWait, RenameAction, Restart, SessionOrigin, ShellRun,
-    TitleState, UnloadFacts, flow_permission_decision, is_web_tool, keep, may_unload,
+    AgentPrompt, AgentSession, EditPoint, FlowSessionPolicy, HiddenContext, History, HistoryState,
+    NoopSessionTools, RegionWait, RenameAction, Restart, SessionOrigin, ShellRun, TitleState,
+    UnloadFacts, is_web_tool, keep, may_unload,
 };
 use crate::services::session::{find_edit_point, load_session, matches_original, spawn_shell};
 use flux_base::i18n::tr;
@@ -147,7 +148,7 @@ impl AgentSession {
     /// automatic report of what was wrong with its workflow). Builder chats only.
     pub fn send_as(&mut self, input: UserInput, agent_text: String, cx: &mut Context<Self>) {
         if self.builder {
-            self.send_inner_as(input, Some(agent_text), cx);
+            self.send_inner_as(input, Some(AgentPrompt::builder(agent_text)), cx);
         }
     }
 
@@ -271,7 +272,11 @@ impl AgentSession {
         Self {
             factory,
             origin: SessionOrigin::User,
+            launch: Default::default(),
             turn_read_foreign_text: false,
+            turn_initiator: TurnInitiator::User,
+            turn_interrupted: false,
+            pending_parent_reply: false,
             model,
             options,
             connection: None,
@@ -365,7 +370,7 @@ impl AgentSession {
         default_model: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        if !self.is_draft() {
+        if self.is_subagent() || !self.is_draft() {
             return;
         }
         let mut changed = false;
@@ -486,8 +491,11 @@ impl AgentSession {
         let cwd = self.options.cwd.clone();
         let settings = self.options.settings.clone();
         let session_id = self.cli_id().unwrap_or_default().to_string();
+        let parent = self.parent_session_id().map(str::to_owned);
         let read =
-            cx.background_spawn(async move { load_session(factory, settings, cwd, session_id) });
+            cx.background_spawn(
+                async move { load_session(factory, settings, cwd, session_id, parent) },
+            );
         #[cfg(feature = "scenario")]
         let since = std::time::Instant::now();
         self._load = Some(cx.spawn(async move |this, cx| {
@@ -770,7 +778,12 @@ impl AgentSession {
         self.emit(changes, cx);
     }
 
-    fn end_plugin_calls(&mut self, plugin: Option<&str>, end: CallEnd, cx: &mut Context<Self>) {
+    pub(in crate::model::session) fn end_plugin_calls(
+        &mut self,
+        plugin: Option<&str>,
+        end: CallEnd,
+        cx: &mut Context<Self>,
+    ) {
         let ended = self.plugin_tools.end_calls(plugin, end, cx);
         let mut changes = Vec::new();
         for (request, card) in ended {
@@ -853,6 +866,9 @@ impl AgentSession {
     /// Sends the user's message; a session whose backend exited starts again, resuming the
     /// conversation. Automated flow sessions opened via "Chat ↗" are read-only for the user.
     pub fn send(&mut self, input: UserInput, cx: &mut Context<Self>) {
+        if self.reject_reserved_input(&input, cx) {
+            return;
+        }
         if self.is_flow() && !self.builder {
             let changes = self.model.push_notice(Notice::Error {
                 kind: "flow_read_only".into(),
@@ -861,7 +877,8 @@ impl AgentSession {
             self.emit(changes, cx);
             return;
         }
-        self.send_inner(input, cx);
+        self.note_user_send(cx);
+        self.send_inner_as(input, None, cx);
     }
 
     /// Sends a prompt driven by `flux-flow` into a flow-owned session.
@@ -869,19 +886,15 @@ impl AgentSession {
         if !self.is_flow() {
             return;
         }
-        self.send_inner(input, cx);
-    }
-
-    fn send_inner(&mut self, input: UserInput, cx: &mut Context<Self>) {
         self.send_inner_as(input, None, cx);
     }
 
     /// Sends `input`; the agent reads `agent_text` instead of its text when given, and a builder's
     /// hidden context in front of it.
-    fn send_inner_as(
+    pub(in crate::model::session) fn send_inner_as(
         &mut self,
         input: UserInput,
-        agent_text: Option<String>,
+        agent_text: Option<AgentPrompt>,
         cx: &mut Context<Self>,
     ) {
         // The saved conversation first: the message goes once it is read.
@@ -890,7 +903,7 @@ impl AgentSession {
             return self.ensure_loaded(cx);
         }
         if !self.region_wait.inputs.is_empty() {
-            self.region_wait.inputs.push(input);
+            self.region_wait.inputs.push((input, agent_text));
             return;
         }
         let fresh = self.connection.is_none() || !self.model.is_working();
@@ -898,7 +911,7 @@ impl AgentSession {
         match region_guard::gate_for(agent_id.as_str(), fresh, cx) {
             Gate::Go => {}
             Gate::Wait => {
-                self.region_wait.inputs.push(input);
+                self.region_wait.inputs.push((input, agent_text));
                 self.wait_for_region(cx);
                 return;
             }
@@ -916,10 +929,7 @@ impl AgentSession {
             self.start(cx);
         }
         self.deliver_held(false, cx);
-        let mut sent = input.clone();
-        if let Some(text) = agent_text {
-            sent.text = text;
-        }
+        let (mut sent, sender) = AgentPrompt::prepare(&input, agent_text);
         if let Some(context) = self.hidden_context.as_ref().and_then(|context| context(cx)) {
             sent.text = format!("{context}\n\n{}", sent.text);
         }
@@ -928,7 +938,7 @@ impl AgentSession {
         };
         match conn.send(sent) {
             Ok(uuid) => {
-                let changes = self.model.push_user(uuid, &input);
+                let changes = self.model.push_user_from(uuid, &input, sender);
                 self.emit(changes, cx);
             }
             Err(err) => {
@@ -984,7 +994,7 @@ impl AgentSession {
     /// Sends an edited message: drops entries from `point.from` onward and restarts the backend
     /// cut at `point.resume_at`.
     pub fn send_edited(&mut self, point: EditPoint, input: UserInput, cx: &mut Context<Self>) {
-        if self.is_flow() {
+        if self.is_flow() || self.launch_status().is_some() {
             return;
         }
         self.held.retain(|id| *id < point.from);
@@ -1072,7 +1082,7 @@ impl AgentSession {
 
     /// Runs a `!` shell command in the project root with the user's login-shell environment.
     pub fn run_shell(&mut self, command: String, answer: bool, cx: &mut Context<Self>) {
-        if self.is_flow() {
+        if self.is_flow() || self.launch_status().is_some() {
             return;
         }
         let command = command.trim().to_string();
@@ -1298,14 +1308,6 @@ impl AgentSession {
         }));
     }
 
-    /// Stops the running turn (Esc).
-    pub fn interrupt(&mut self, cx: &mut Context<Self>) {
-        if let Some(conn) = &self.connection {
-            let _ = conn.interrupt();
-        }
-        self.end_plugin_calls(None, CallEnd::Interrupted, cx);
-    }
-
     /// Takes back a message queued while a turn runs.
     pub fn cancel_queued(&mut self, uuid: &str, _cx: &mut Context<Self>) {
         if let Some(conn) = &self.connection {
@@ -1328,7 +1330,7 @@ impl AgentSession {
     /// Sets the active mode by wire ID (`"acceptEdits"`, `"plan"`, …).
     /// Ignored on flow-owned sessions so opening "Chat ↗" can never weaken sandbox enforcement.
     pub fn set_mode(&mut self, mode_id: String, cx: &mut Context<Self>) {
-        if self.is_flow() {
+        if self.is_flow() || self.read_only_child() || self.launch_status().is_some() {
             return;
         }
         self.options.mode = Some(mode_id.clone());
@@ -1409,7 +1411,11 @@ impl AgentSession {
         }
     }
 
-    fn apply_custom_title(&mut self, title: String, cx: &mut Context<Self>) {
+    pub(in crate::model::session) fn apply_custom_title(
+        &mut self,
+        title: String,
+        cx: &mut Context<Self>,
+    ) {
         self.titles.set_custom(title.clone());
         if let Some(id) = self.cli_id() {
             crate::history::save_session_title(self.agent_id().as_str(), id, &title);
@@ -1459,7 +1465,7 @@ impl AgentSession {
 
     fn start(&mut self, cx: &mut Context<Self>) {
         // A flow step's history is only read: no backend, no resume.
-        if self.history_only {
+        if self.history_only || self.cannot_start_subagent(cx) {
             return;
         }
         // The saved conversation first: what the backend adds goes after it.
@@ -1484,39 +1490,7 @@ impl AgentSession {
             cx.emit(SessionEvent::Status);
             cx.notify();
         }
-        let claude_settings = flux_base::settings::claude(cx);
-        let mut options = self.options.clone();
-        options.settings =
-            flux_base::agent_registry::agent_settings(self.factory.descriptor().id.as_str(), cx);
-        match &self.origin {
-            SessionOrigin::User => {
-                options.report_edit_problems = claude_settings.report_problems;
-                if claude_settings.flux_tools && self.factory.capabilities().mcp_tools {
-                    let mut specs = crate::tools::specs();
-                    let taken: Vec<String> = specs.iter().map(|spec| spec.name.clone()).collect();
-                    specs.extend(self.plugin_tools.refresh(&taken, cx));
-                    options.mcp_tools = specs;
-                } else {
-                    options.mcp_tools.clear();
-                }
-            }
-            SessionOrigin::Flow(policy) => {
-                options.report_edit_problems = false;
-                options.strip_user_extra_args = true;
-                options.settings.extra_args.clear();
-                let (builtin_tools, disallowed_tools) = policy.cli_tool_restrictions();
-                options.builtin_tools = builtin_tools;
-                options.disallowed_tools = disallowed_tools;
-                if self.factory.capabilities().mcp_tools {
-                    // Only advertise plugin MCP tools allowed by `FlowToolFilter` (built-in
-                    // editor workspace tools are not available in detached background runs).
-                    options.mcp_tools = self.plugin_tools.refresh(&[], cx);
-                } else {
-                    options.mcp_tools.clear();
-                }
-            }
-        }
-
+        let options = self.start_options(cx);
         let (conn, events) = match self.factory.start_session(options) {
             Ok(started) => started,
             Err(err) => {
@@ -1554,25 +1528,11 @@ impl AgentSession {
             return;
         }
         match &event {
-            AgentEvent::PendingRequest(pending)
-                if matches!(self.origin, SessionOrigin::Flow(_)) =>
-            {
-                if let SessionOrigin::Flow(policy) = &self.origin {
-                    let (answer, foreign_text) =
-                        flow_permission_decision(pending, policy, self.plugin_tools.as_ref());
-                    if foreign_text {
-                        self.turn_read_foreign_text = true;
-                    }
-                    if let Some(conn) = &self.connection {
-                        let _ = conn.answer(&pending.id, answer);
-                    }
-                }
+            AgentEvent::PendingRequest(pending) if self.answer_restricted_request(pending) => {
                 return;
             }
-            AgentEvent::ToolStart { name, .. } if self.is_flow() => {
-                if is_web_tool(name) {
-                    self.turn_read_foreign_text = true;
-                }
+            AgentEvent::ToolStart { name, .. } if self.is_flow() && is_web_tool(name) => {
+                self.turn_read_foreign_text = true;
             }
             AgentEvent::McpToolCall {
                 request_id,
@@ -1580,66 +1540,7 @@ impl AgentSession {
                 arguments,
                 tool_use_id,
             } => {
-                if self.plugin_tools.tool(tool).is_some() {
-                    if self.is_flow() {
-                        match self.plugin_tools.check_flow_call(tool, arguments) {
-                            Ok(is_foreign) => {
-                                if is_foreign {
-                                    self.turn_read_foreign_text = true;
-                                }
-                            }
-                            Err(error) => {
-                                self.answer_tool(request_id, ToolOutput::error(error), cx);
-                                return;
-                            }
-                        }
-                    }
-                    let resolved_id = tool_use_id.clone().or_else(|| {
-                        // ACP's stdio MCP bridge does not receive ACP's `toolCallId`: match the
-                        // latest running/waiting tool entry for this Flux MCP tool so plugin step
-                        // summaries, excerpts, and confirmation cards attach to the right step.
-                        self.model.entries.iter().rev().find_map(|entry| {
-                            if let EntryKind::Tool(t) = &entry.kind
-                                && matches!(t.state, ToolState::Running | ToolState::Waiting)
-                                && flux_agent::mcp::flux_tool(&t.name) == Some(tool.as_str())
-                            {
-                                Some(t.tool_use_id.clone())
-                            } else {
-                                None
-                            }
-                        })
-                    });
-                    let session = cx.weak_entity();
-                    let started = self.plugin_tools.start_call(
-                        request_id,
-                        tool,
-                        arguments.clone(),
-                        resolved_id,
-                        session,
-                        cx,
-                    );
-                    if let Err(error) = started {
-                        self.answer_tool(request_id, ToolOutput::error(error), cx);
-                    }
-                } else {
-                    if let SessionOrigin::Flow(policy) = &self.origin
-                        && (tool == "open_file" || !policy.allow_workspace_tools || policy.tainted)
-                    {
-                        self.answer_tool(
-                            request_id,
-                            ToolOutput::error(
-                                "Workspace tools are disabled in this automation run.",
-                            ),
-                            cx,
-                        );
-                        return;
-                    }
-                    cx.emit(SessionEvent::ToolCall {
-                        request: request_id.clone(),
-                        tool: tool.clone(),
-                        input: arguments.clone(),
-                    });
-                }
+                self.handle_mcp(request_id, tool, arguments, tool_use_id.as_deref(), cx);
                 return;
             }
             AgentEvent::McpCallCancelled { request_id } => {
@@ -1697,26 +1598,7 @@ impl AgentSession {
                 _ => false,
             };
         let mut changes = self.model.apply_event(event);
-        if is_ready {
-            let native_rename = self.factory.capabilities().rename_session;
-            let session_id = self.model.info.session_id.as_deref();
-            match self.titles.on_ready(native_rename, session_id) {
-                ReadyTitleAction::SendNative(title) => {
-                    if let Some(conn) = &self.connection
-                        && matches!(
-                            conn.rename(&title),
-                            Err(flux_agent::AgentError::Unsupported(_))
-                        )
-                    {
-                        self.apply_custom_title(title, cx);
-                    }
-                }
-                ReadyTitleAction::PersistCustom { id, title } => {
-                    crate::history::save_session_title(self.agent_id().as_str(), &id, &title);
-                }
-                ReadyTitleAction::None => {}
-            }
-        }
+        self.after_agent_event(is_ready, cx);
         if catalog {
             cx.emit(SessionEvent::Catalog);
         }
@@ -1776,15 +1658,15 @@ impl AgentSession {
                 if start && self.connection.is_none() {
                     self.start(cx);
                 }
-                for input in inputs {
-                    self.send_inner(input, cx);
+                for (input, prompt) in inputs {
+                    self.send_inner_as(input, prompt, cx);
                 }
                 self.deliver_when_idle(cx);
             }
             Err(refusal) => {
                 self.refused(&refusal, cx);
                 if !inputs.is_empty() {
-                    cx.emit(SessionEvent::Unsent(inputs));
+                    cx.emit(SessionEvent::Unsent(AgentPrompt::unsent(inputs)));
                 }
             }
         }
@@ -1800,7 +1682,7 @@ impl AgentSession {
     }
 
     fn stop_for_region(&mut self, refusal: &Refusal, cx: &mut Context<Self>) {
-        let mut unsent = std::mem::take(&mut self.region_wait.inputs);
+        let mut unsent = AgentPrompt::unsent(std::mem::take(&mut self.region_wait.inputs));
         self.region_wait.start = false;
         if let Some(restart) = self.restart.take() {
             unsent.push(restart.input);

@@ -19,6 +19,7 @@ mod model {
     pub mod fix_request;
     pub mod history;
     pub mod hub;
+    pub mod mailbox;
     pub mod session;
     pub mod status;
     pub mod store;
@@ -94,11 +95,20 @@ pub mod hub {
     pub use super::ui::hub::handle_agents;
 }
 
+/// Inter-agent mailbox queues, loop protection, and reactive wakeup routing (`agents::mailbox`).
+pub mod mailbox {
+    pub use super::model::mailbox::{
+        EnqueueOutcome, Envelope, EnvelopeKind, MailboxAction, MailboxBook, MailboxState,
+        PauseReason, TargetAvailability, TurnInitiator, extract_turn_reply, format_envelope_prompt,
+        should_reply_to_parent,
+    };
+}
+
 /// A session at its old path `agents::session`: its model and unload timeout.
 pub mod session {
     pub use super::model::session::{
         AgentSession, Attachment, EditPoint, FlowSessionPolicy, HiddenContext, SessionDraft,
-        SessionEvent, with_attachments,
+        SessionEvent, SubagentPolicy, with_attachments,
     };
     #[cfg(doc)]
     pub(crate) use super::model::session::{UNLOAD_AFTER, attachments_text};
@@ -108,8 +118,9 @@ pub mod session {
 /// Flux's MCP tools at their old path `agents::tools`.
 pub mod tools {
     pub use super::model::tools::{
-        Problem, Query, diagnostics_text, document_problems, format_symbols, hover_text, line_col,
-        new_errors_note, normalized, one_file, open_request, places_heading, requested_path,
+        Problem, Query, agent_status, delegation, diagnostics_text, document_problems,
+        format_symbols, hover_text, is_subagent_tool, line_col, messages, new_errors_note,
+        normalized, one_file, open_request, owns_child, places_heading, requested_path,
         resolve_position, shown, sort_problems, sorted_places, specs, symbol_query, word_at,
         write_open_file, write_place,
     };
@@ -124,8 +135,8 @@ pub mod status {
 
 /// The history at its old path `agents::history`: its model, its files and its popup.
 pub mod history {
+    pub use super::model::history::{ChatFolder, OpenSessions, SessionPlace};
     pub(crate) use super::model::history::{ConsoleState, now_seconds, seconds, when};
-    pub use super::model::history::{OpenSessions, SessionPlace};
     pub(crate) use super::services::history::{
         apply_custom_titles, load_console, load_open, load_session_title, save_console, save_open,
         save_session_title,

@@ -39,6 +39,7 @@ mod implementations {
     mod decoded_thumb;
     mod fold;
     mod glide;
+    mod mailbox;
     pub(super) mod message_list;
     pub(super) mod notices;
     pub(super) mod registration;

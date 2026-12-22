@@ -21,6 +21,7 @@ mod implementations {
     pub(super) mod open_files;
     mod problem;
     mod step_output;
+    pub(super) mod subagent_tools;
     pub(super) mod symbols;
 }
 
@@ -39,5 +40,9 @@ pub use implementations::navigation::{
     hover_text, places_heading, sorted_places, word_at, write_place,
 };
 pub use implementations::open_files::{open_request, write_open_file};
+pub(crate) use implementations::subagent_tools::{NAMES as SUBAGENT_NAMES, specs_for};
+pub use implementations::subagent_tools::{
+    agent_status, delegation, is_subagent_tool, messages, owns_child,
+};
 pub use implementations::symbols::{format_symbols, symbol_query};
 pub use structs::problem::Problem;

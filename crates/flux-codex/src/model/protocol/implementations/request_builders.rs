@@ -62,6 +62,25 @@ pub fn thread_start_params(cfg: &ThreadConfigParams<'_>) -> Value {
     Value::Object(params)
 }
 
+/// Params for an internal one-shot ephemeral utility thread (e.g. commit messages): strictly
+/// read-only, no approvals, no MCP servers, no interactive user-input prompts.
+pub fn ephemeral_ask_thread_start_params(cwd: &Path, model: Option<&str>) -> Value {
+    thread_start_params(&ThreadConfigParams {
+        cwd,
+        ephemeral: true,
+        model,
+        sandbox: "read-only",
+        approval_policy: "never",
+        developer_instructions: Some(
+            "Answer the prompt directly in plain text. Do not run tools or edit files.",
+        ),
+        mcp_server: None,
+        additional_dirs: &[],
+        image_generation: false,
+        request_user_input_in_default_mode: false,
+    })
+}
+
 pub fn thread_resume_params(thread_id: &str, cfg: &ThreadConfigParams<'_>) -> Value {
     let mut params = Map::new();
     params.insert("threadId".into(), json!(thread_id));
@@ -102,6 +121,12 @@ fn build_thread_config_map(cfg: &ThreadConfigParams<'_>) -> Option<Map<String, V
     }
     if !cfg.image_generation {
         config.insert("features.image_generation".into(), json!(false));
+    }
+    if cfg.request_user_input_in_default_mode {
+        config.insert(
+            "features.default_mode_request_user_input".into(),
+            json!(true),
+        );
     }
     if !cfg.additional_dirs.is_empty() && cfg.sandbox == "workspace-write" {
         let roots: Vec<String> = cfg
@@ -282,6 +307,7 @@ mod tests {
             mcp_server: Some(&entry),
             additional_dirs: &[PathBuf::from("/fixture/extra")],
             image_generation: false,
+            request_user_input_in_default_mode: true,
         });
 
         assert_eq!(params["approvalsReviewer"], "user");
@@ -291,6 +317,10 @@ mod tests {
         );
         // Leaf paths only: a nested table would replace the user's whole table.
         assert_eq!(params["config"]["features.image_generation"], false);
+        assert_eq!(
+            params["config"]["features.default_mode_request_user_input"],
+            true
+        );
         assert!(params["config"].get("features").is_none());
         assert!(params["config"].get("mcp_servers").is_none());
         assert_eq!(
@@ -298,5 +328,24 @@ mod tests {
             "/fixture/extra"
         );
         assert_eq!(params["developerInstructions"], "Be concise.");
+
+        // Non-interactive / flow threads do not opt into default-mode interactive questions.
+        let flow_params = thread_start_params(&ThreadConfigParams {
+            cwd: Path::new("/fixture/project"),
+            ephemeral: true,
+            model: None,
+            sandbox: "read-only",
+            approval_policy: "untrusted",
+            developer_instructions: None,
+            mcp_server: None,
+            additional_dirs: &[],
+            image_generation: false,
+            request_user_input_in_default_mode: false,
+        });
+        assert!(
+            flow_params["config"]
+                .get("features.default_mode_request_user_input")
+                .is_none()
+        );
     }
 }

@@ -387,28 +387,7 @@ impl Workspace {
         }
         let ui = Theme::ui(cx);
         let store = self.claude.read(cx);
-        let active_chat_session = self
-            .tabs
-            .get(self.active)
-            .and_then(|tab| tab.item.claude())
-            .map(|chat| chat.read(cx).session().clone());
-        let focus_session = active_chat_session
-            .or_else(|| {
-                store
-                    .sessions()
-                    .iter()
-                    .find(|session| {
-                        session.read(cx).model().status == flux_agent::Status::WaitingForUser
-                    })
-                    .cloned()
-            })
-            .or_else(|| {
-                store
-                    .sessions()
-                    .iter()
-                    .find(|session| session.read(cx).model().is_working())
-                    .cloned()
-            });
+        let focus_session = self.claude_status_focus_session(store, cx);
         let desc = focus_session
             .as_ref()
             .map(|s| s.read(cx).descriptor().clone())
@@ -427,21 +406,7 @@ impl Workspace {
         if focus_session.is_none() && state_label.is_none() && limits.is_none() {
             return None;
         }
-        let target = focus_session.as_ref().map(|s| s.entity_id()).or_else(|| {
-            store
-                .sessions()
-                .iter()
-                .find(|session| {
-                    session.read(cx).model().status == flux_agent::Status::WaitingForUser
-                })
-                .or_else(|| {
-                    store
-                        .sessions()
-                        .iter()
-                        .find(|session| session.read(cx).model().is_working())
-                })
-                .map(|session| session.entity_id())
-        });
+        let target = focus_session.as_ref().map(|s| s.entity_id());
         let mut tooltip = desc.full_name.clone();
         if let Some(label) = state_label {
             tooltip.push_str(" — ");
@@ -452,6 +417,8 @@ impl Workspace {
             tooltip.push_str(&trf("Context {0}%", &[&pct]));
         }
         let windows = Self::claude_limit_windows(limits.as_ref(), ui, &mut tooltip);
+        let store_for_click = self.claude.clone();
+        let click_agent = agent_id;
         Some(
             div().flex_none().pr_1().child(
                 div()
@@ -466,15 +433,51 @@ impl Workspace {
                     .text_size(px(theme::TEXT_SM))
                     .hover(move |style| style.bg(ui.hover))
                     .tooltip(ui::tooltip(tooltip, None))
-                    .on_click(move |_, window, cx| match target {
-                        Some(id) => window.dispatch_action(Box::new(agents::ShowSession(id)), cx),
-                        None => window.dispatch_action(Box::new(agents::ToggleClaude), cx),
+                    .on_click(move |_, window, cx| {
+                        store_for_click.update(cx, |store, cx| {
+                            store.refresh_limits_now(&click_agent, cx);
+                        });
+                        match target {
+                            Some(id) => {
+                                window.dispatch_action(Box::new(agents::ShowSession(id)), cx)
+                            }
+                            None => window.dispatch_action(Box::new(agents::ToggleClaude), cx),
+                        }
                     })
                     .child(crate::base::icons::agent_brand_icon(&desc, 13., ui))
                     .child(div().text_color(ui.foreground).child(desc.name))
                     .children(windows),
             ),
         )
+    }
+
+    /// The session whose agent the status bar highlights: the active chat, else one waiting for
+    /// the user, else one currently working.
+    fn claude_status_focus_session(
+        &self,
+        store: &AgentStore,
+        cx: &App,
+    ) -> Option<Entity<crate::agents::session::AgentSession>> {
+        self.tabs
+            .get(self.active)
+            .and_then(|tab| tab.item.claude())
+            .map(|chat| chat.read(cx).session().clone())
+            .or_else(|| {
+                store
+                    .sessions()
+                    .iter()
+                    .find(|session| {
+                        session.read(cx).model().status == flux_agent::Status::WaitingForUser
+                    })
+                    .cloned()
+            })
+            .or_else(|| {
+                store
+                    .sessions()
+                    .iter()
+                    .find(|session| session.read(cx).model().is_working())
+                    .cloned()
+            })
     }
 
     /// What the status bar's agent item says of its session: the state ("Working…", "Waiting for

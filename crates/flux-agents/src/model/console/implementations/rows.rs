@@ -1,25 +1,24 @@
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
-use flux_agent::SavedSession;
-use gpui::App;
+use flux_agent::{PendingKind, SavedSession};
+use gpui::{App, Entity};
 
 use crate::api::SessionRef;
-use crate::model::console::{Row, RowId, RowKey, Section};
+use crate::model::console::{
+    ProjectedRow, RECENT, RowId, Section, SessionNode, TreeOptions, TreeProjection, project_tree,
+};
 use crate::model::store::{AgentStore, ConsoleItem};
-
-/// How long "Recent" and "This Week" reach back (the author: "Recent" — 12 hours).
-const RECENT: Duration = Duration::from_secs(12 * 60 * 60);
-
-const WEEK: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+use crate::session::AgentSession;
+use crate::status::{self, GlanceState};
 
 /// The names of a row in its group: a saved session by its id, a live one by its entity and its
 /// id once it has one — a session resumed in place, or one that has just got its id, is the
 /// same row.
-pub(crate) fn row_names(row: &Row, cx: &App) -> Vec<(Section, RowId)> {
+pub(crate) fn row_names(row: &ProjectedRow, cx: &App) -> Vec<(Section, RowId)> {
     let section = row.key.section;
     let mut names = vec![(section, row.key.id.clone())];
-    if let SessionRef::Live(session) = &row.item
+    if let Some(SessionRef::Live(session)) = &row.item
         && let Some(id) = session.read(cx).session_id()
     {
         names.push((section, RowId::Saved(id.to_string())));
@@ -27,104 +26,172 @@ pub(crate) fn row_names(row: &Row, cx: &App) -> Vec<(Section, RowId)> {
     names
 }
 
-/// Checks the active chip while building console rows on the app thread.
-/// Whether a session with `agent_id` passes the active agent filter chip.
-fn matches_agent(agent_filter: Option<&str>, agent_id: &str) -> bool {
-    agent_filter.is_none_or(|wanted| wanted == agent_id)
-}
-
-/// Builds the list on the app thread, reading the filter only for an open "All".
-/// Every row in its order: "Now", "Recent", "This Week", then "All" when open (filtered).
-pub(crate) fn rows(
+/// Projects the full console tree (folders, active sessions, nested subagents, history, and All)
+/// from `store`.
+pub(crate) fn build_console_tree(
     store: &AgentStore,
     cx: &App,
-    agent_filter: Option<&str>,
-    open: (bool, bool, bool),
-    show_archived: bool,
-    query: &dyn Fn() -> String,
-) -> Vec<Row> {
-    let (recent_open, week_open, all_open) = open;
-    let now_items = store.console(cx);
+    opts: &TreeOptions,
+) -> TreeProjection {
+    let saved_opt = store.saved_sessions();
+    let saved_list = saved_opt.unwrap_or_default();
+    let saved_by_id: HashMap<&str, &SavedSession> = saved_list
+        .iter()
+        .map(|saved| (saved.id.as_str(), saved))
+        .collect();
+
+    let (nodes, session_refs) = collect_nodes(store, saved_list, &saved_by_id, cx);
+    let mut effective_opts = opts.clone();
+    if saved_opt.is_none() {
+        effective_opts.all_open = false;
+    }
+    let pure = project_tree(store.folders(), &nodes, &effective_opts, SystemTime::now());
+    let rows = pure
+        .rows
+        .into_iter()
+        .map(|row| {
+            let item = if row.key.section == Section::All {
+                match &row.key.id {
+                    RowId::Saved(sid) => saved_by_id
+                        .get(sid.as_str())
+                        .map(|saved| SessionRef::Saved((*saved).clone()))
+                        .or_else(|| row.node_index.map(|idx| session_refs[idx].clone())),
+                    _ => row.node_index.map(|idx| session_refs[idx].clone()),
+                }
+            } else {
+                row.node_index.map(|idx| session_refs[idx].clone())
+            };
+            ProjectedRow {
+                key: row.key,
+                kind: row.kind,
+                item,
+            }
+        })
+        .collect();
+
+    TreeProjection {
+        rows,
+        has_any_folders: pure.has_any_folders,
+        total_active_count: pure.total_active_count,
+        now_aggregate: pure.now_aggregate,
+        root_recent_count: pure.root_recent_count,
+        root_week_count: pure.root_week_count,
+        all_count: saved_opt.map(|_| pure.all_count),
+    }
+}
+
+fn live_session_node(
+    store: &AgentStore,
+    session: &Entity<AgentSession>,
+    saved_by_id: &HashMap<&str, &SavedSession>,
+    now: SystemTime,
+    cx: &App,
+) -> SessionNode {
+    let entity_id = session.entity_id();
+    let read = session.read(cx);
+    let model = read.model();
+    let glance = status::glance(model);
+    let waiting_permission = model.pending.iter().any(|p| {
+        matches!(
+            p.kind,
+            PendingKind::Tool | PendingKind::Edit(_) | PendingKind::Plan { .. }
+        )
+    });
+    let waiting_question = model
+        .pending
+        .iter()
+        .any(|p| matches!(p.kind, PendingKind::Questions(_)));
+    let sid = read.session_id().map(str::to_string);
+    let agent_id = read.agent_id().as_str().to_string();
+    let title = read.title().to_string();
+    let parent_direct = read.parent_session_id().map(str::to_string);
+    let matched_saved = sid.as_deref().and_then(|id| saved_by_id.get(id).copied());
+    let modified = store
+        .last_worked(session, cx)
+        .or_else(|| matched_saved.map(|s| s.modified))
+        .unwrap_or(now);
+    SessionNode {
+        row_id: RowId::Live(entity_id),
+        session_id: sid,
+        agent_id,
+        title,
+        prompt: matched_saved.and_then(|s| s.prompt.clone()),
+        modified,
+        in_now: true,
+        archived: false,
+        folder_id: store.folder_of_live(session, cx).map(str::to_string),
+        parent_session_id: store
+            .parent_of_live(session, cx)
+            .map(str::to_string)
+            .or(parent_direct),
+        is_working: glance.is_live(),
+        waiting_permission,
+        waiting_question,
+        unseen: store.is_unseen(entity_id) && glance.state == GlanceState::Idle,
+    }
+}
+
+fn saved_session_node(store: &AgentStore, saved: &SavedSession, in_now: bool) -> SessionNode {
+    SessionNode {
+        row_id: RowId::Saved(saved.id.clone()),
+        session_id: Some(saved.id.clone()),
+        agent_id: saved.agent_id.as_str().to_string(),
+        title: saved.title.clone(),
+        prompt: saved.prompt.clone(),
+        modified: saved.modified,
+        in_now,
+        archived: store.is_archived(&saved.id),
+        folder_id: store.folder_of_session(&saved.id).map(str::to_string),
+        parent_session_id: store.parent_of_session(&saved.id).map(str::to_string),
+        is_working: false,
+        waiting_permission: false,
+        waiting_question: false,
+        unseen: false,
+    }
+}
+
+fn collect_nodes(
+    store: &AgentStore,
+    saved_list: &[SavedSession],
+    saved_by_id: &HashMap<&str, &SavedSession>,
+    cx: &App,
+) -> (Vec<SessionNode>, Vec<SessionRef>) {
+    let now = SystemTime::now();
     let mut in_now: HashSet<String> = HashSet::new();
-    let mut rows: Vec<Row> = Vec::new();
-    for item in now_items {
+    let mut nodes = Vec::new();
+    let mut refs = Vec::new();
+
+    for item in store.console(cx) {
         match item {
             ConsoleItem::Live(session) => {
-                if let Some(id) = session.read(cx).session_id() {
-                    in_now.insert(id.to_string());
+                let node = live_session_node(store, &session, saved_by_id, now, cx);
+                if let Some(id) = &node.session_id {
+                    in_now.insert(id.clone());
                 }
-                if !matches_agent(agent_filter, session.read(cx).agent_id().as_str()) {
-                    continue;
-                }
-                rows.push(Row {
-                    key: RowKey {
-                        section: Section::Now,
-                        id: RowId::Live(session.entity_id()),
-                    },
-                    item: SessionRef::Live(session),
-                });
+                nodes.push(node);
+                refs.push(SessionRef::Live(session));
             }
             ConsoleItem::Unloaded(saved) => {
                 in_now.insert(saved.id.clone());
-                if !matches_agent(agent_filter, saved.agent_id.as_str()) {
-                    continue;
-                }
-                rows.push(Row {
-                    key: RowKey {
-                        section: Section::Now,
-                        id: RowId::Saved(saved.id.clone()),
-                    },
-                    item: SessionRef::Saved(saved),
-                });
+                nodes.push(saved_session_node(store, &saved, true));
+                refs.push(SessionRef::Saved(saved));
             }
         }
     }
-    let saved = store.saved_sessions().unwrap_or_default();
-    let (recent, week) = group_history(
-        saved,
-        &in_now,
-        |id| store.is_archived(id),
-        SystemTime::now(),
-    );
-    let saved_row = |section, saved: &SavedSession| Row {
-        key: RowKey {
-            section,
-            id: RowId::Saved(saved.id.clone()),
-        },
-        item: SessionRef::Saved(saved.clone()),
-    };
-    if recent_open {
-        rows.extend(
-            recent
-                .into_iter()
-                .filter(|saved| matches_agent(agent_filter, saved.agent_id.as_str()))
-                .map(|saved| saved_row(Section::Recent, saved)),
-        );
+
+    for saved in saved_list {
+        if in_now.contains(&saved.id) {
+            continue;
+        }
+        nodes.push(saved_session_node(store, saved, false));
+        refs.push(SessionRef::Saved(saved.clone()));
     }
-    if week_open {
-        rows.extend(
-            week.into_iter()
-                .filter(|saved| matches_agent(agent_filter, saved.agent_id.as_str()))
-                .map(|saved| saved_row(Section::Week, saved)),
-        );
-    }
-    if all_open {
-        let query = query();
-        rows.extend(
-            saved
-                .iter()
-                .filter(|saved| matches_agent(agent_filter, saved.agent_id.as_str()))
-                .filter(|saved| show_archived || !store.is_archived(&saved.id))
-                .filter(|saved| matches_filter(saved, &query))
-                .map(|saved| saved_row(Section::All, saved)),
-        );
-    }
-    rows
+
+    (nodes, refs)
 }
 
-/// Counts sessions for the filter chips on the app thread.
+/// Counts sessions for the filter chips across Now + Recent (all folders and subagents).
 pub(crate) fn agent_counts(store: &AgentStore, cx: &App) -> (HashMap<String, usize>, usize) {
-    // Count sessions in Now + Recent per agent (matching the mockup).
     let now_items = store.console(cx);
     let mut in_now: HashSet<String> = HashSet::new();
     let mut counts: HashMap<String, usize> = HashMap::new();
@@ -145,149 +212,18 @@ pub(crate) fn agent_counts(store: &AgentStore, cx: &App) -> (HashMap<String, usi
         *counts.entry(aid).or_default() += 1;
         total += 1;
     }
-    let saved = store.saved_sessions().unwrap_or_default();
-    let (recent, _) = group_history(
-        saved,
-        &in_now,
-        |id| store.is_archived(id),
-        SystemTime::now(),
-    );
-    for s in recent {
-        *counts.entry(s.agent_id.as_str().to_string()).or_default() += 1;
-        total += 1;
-    }
-    (counts, total)
-}
-
-/// Counts the history groups on the app thread before drawing their captions.
-/// The groups' sizes, also while closed (their rows aren't listed then).
-pub(crate) fn group_counts(
-    store: &AgentStore,
-    cx: &App,
-    agent_filter: Option<&str>,
-    show_archived: bool,
-    saved_count: Option<usize>,
-) -> (usize, usize, Option<usize>) {
-    let in_now: HashSet<String> = store
-        .console(cx)
-        .iter()
-        .filter_map(|item| match item {
-            ConsoleItem::Live(session) => session.read(cx).session_id().map(str::to_string),
-            ConsoleItem::Unloaded(saved) => Some(saved.id.clone()),
-        })
-        .collect();
-    let saved = store.saved_sessions().unwrap_or_default();
-    let (recent, week) = group_history(
-        saved,
-        &in_now,
-        |id| store.is_archived(id),
-        SystemTime::now(),
-    );
-    let recent_len = recent
-        .iter()
-        .filter(|s| matches_agent(agent_filter, s.agent_id.as_str()))
-        .count();
-    let week_len = week
-        .iter()
-        .filter(|s| matches_agent(agent_filter, s.agent_id.as_str()))
-        .count();
-    let all = saved
-        .iter()
-        .filter(|saved| matches_agent(agent_filter, saved.agent_id.as_str()))
-        .filter(|saved| show_archived || !store.is_archived(&saved.id))
-        .count();
-    (recent_len, week_len, saved_count.map(|_| all))
-}
-
-/// The history in the console's groups: "Recent" — active in the last 12 hours, "This Week" —
-/// before that within 7 days; without the sessions of "Now" and the archived ones. `saved` is the
-/// latest first, and so are the groups.
-fn group_history<'a>(
-    saved: &'a [SavedSession],
-    in_now: &HashSet<String>,
-    archived: impl Fn(&str) -> bool,
-    now: SystemTime,
-) -> (Vec<&'a SavedSession>, Vec<&'a SavedSession>) {
-    let mut recent = Vec::new();
-    let mut week = Vec::new();
-    for session in saved {
-        if in_now.contains(&session.id) || archived(&session.id) {
+    let now = SystemTime::now();
+    for saved in store.saved_sessions().unwrap_or_default() {
+        if in_now.contains(&saved.id) || store.is_archived(&saved.id) {
             continue;
         }
-        let age = now.duration_since(session.modified).unwrap_or_default();
-        if age < RECENT {
-            recent.push(session);
-        } else if age < WEEK {
-            week.push(session);
+        let elapsed = now.duration_since(saved.modified).unwrap_or_default();
+        if elapsed < RECENT {
+            *counts
+                .entry(saved.agent_id.as_str().to_string())
+                .or_default() += 1;
+            total += 1;
         }
     }
-    (recent, week)
-}
-
-/// Whether a saved session matches the filter of "All": every word in its title or first prompt.
-fn matches_filter(saved: &SavedSession, query: &str) -> bool {
-    let haystack = format!(
-        "{} {}",
-        saved.title.to_lowercase(),
-        saved.prompt.as_deref().unwrap_or_default().to_lowercase()
-    );
-    query
-        .split_whitespace()
-        .all(|word| haystack.contains(&word.to_lowercase()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::path::PathBuf;
-
-    fn saved(id: &str, hours_ago: u64, now: SystemTime) -> SavedSession {
-        SavedSession {
-            id: id.to_string(),
-            agent_id: flux_agent::AgentId::from("claude"),
-            title: format!("Session {id}"),
-            prompt: Some(format!("Prompt of {id}")),
-            branch: None,
-            modified: now - Duration::from_secs(hours_ago * 3600),
-            size: Some(0),
-            path: Some(PathBuf::from(format!("/tmp/{id}.jsonl"))),
-        }
-    }
-
-    #[test]
-    fn the_history_splits_into_the_last_twelve_hours_and_the_week() {
-        let now = SystemTime::now();
-        let sessions = vec![
-            saved("a", 1, now),
-            saved("live", 2, now),
-            saved("b", 11, now),
-            saved("half", 13, now),
-            saved("archived", 30, now),
-            saved("c", 25, now),
-            saved("d", 24 * 6, now),
-            saved("old", 24 * 8, now),
-        ];
-        let in_now: HashSet<String> = ["live".to_string()].into();
-        let (recent, week) = group_history(&sessions, &in_now, |id| id == "archived", now);
-        let ids =
-            |group: Vec<&SavedSession>| group.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
-        assert_eq!(ids(recent), ["a", "b"]);
-        assert_eq!(ids(week), ["half", "c", "d"]);
-    }
-
-    #[test]
-    fn the_agent_chip_matches_only_the_selected_agent() {
-        assert!(matches_agent(None, "claude"));
-        assert!(matches_agent(Some("claude"), "claude"));
-        assert!(!matches_agent(Some("gemini"), "claude"));
-    }
-
-    #[test]
-    fn the_filter_takes_every_word_from_the_title_or_the_prompt() {
-        let session = saved("redis", 1, SystemTime::now());
-        assert!(matches_filter(&session, ""));
-        assert!(matches_filter(&session, "session REDIS"));
-        assert!(matches_filter(&session, "prompt"));
-        assert!(!matches_filter(&session, "session postgres"));
-    }
+    (counts, total)
 }

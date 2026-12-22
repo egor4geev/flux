@@ -6,9 +6,9 @@ use serde_json::Value;
 
 use crate::factory::AgentEvent;
 use crate::model::session::{
-    Activity, Answer, Change, ChangedFile, Entry, EntryId, EntryKind, FileRestore, Notice, Pending,
-    Session, SessionInfo, ShellEntry, ShellState, Status, TaskProgress, ToolEntry, ToolState,
-    TurnFile, UserEntry, collect_restores, collect_turn_changes, restore_of,
+    Activity, AgentSender, Answer, Change, ChangedFile, Entry, EntryId, EntryKind, FileRestore,
+    Notice, Pending, Session, SessionInfo, ShellEntry, ShellState, Status, TaskProgress, ToolEntry,
+    ToolState, TurnFile, UserEntry, collect_restores, collect_turn_changes, restore_of,
 };
 use crate::types::{AgentId, ImageAttachment, MessageLifecycle, Priority, UserInput};
 
@@ -131,6 +131,16 @@ impl Session {
     /// Messages sent while working without `Priority::Now` stay queued at the tail of `entries`
     /// only when tracked by a `uuid` so lifecycle events can settle them.
     pub fn push_user(&mut self, uuid: Option<String>, input: &UserInput) -> Vec<Change> {
+        self.push_user_from(uuid, input, None)
+    }
+
+    /// Records a prompt together with its mailbox sender, independently of CLI formatting.
+    pub fn push_user_from(
+        &mut self,
+        uuid: Option<String>,
+        input: &UserInput,
+        sender: Option<AgentSender>,
+    ) -> Vec<Change> {
         let queued = uuid.is_some() && self.is_working() && input.priority != Some(Priority::Now);
         if !queued {
             self.finish_streams();
@@ -138,14 +148,13 @@ impl Session {
         let id = self.alloc_id();
         self.entries.push(Entry {
             id,
-            kind: EntryKind::User(UserEntry {
+            kind: EntryKind::User(UserEntry::sent(
                 uuid,
-                text: input.text.clone(),
-                images: input.images.clone(),
+                input.text.clone(),
+                input.images.clone(),
                 queued,
-                cancelled: false,
-                at: Some(SystemTime::now()),
-            }),
+                sender,
+            )),
         });
         if !self.is_working() {
             self.set_working(Activity::Requesting);
@@ -165,14 +174,7 @@ impl Session {
         let id = self.alloc_id();
         self.entries.push(Entry {
             id,
-            kind: EntryKind::User(UserEntry {
-                uuid,
-                text,
-                images,
-                queued,
-                cancelled: false,
-                at: Some(SystemTime::now()),
-            }),
+            kind: EntryKind::User(UserEntry::sent(uuid, text, images, queued, None)),
         });
         if !queued {
             self.set_working(Activity::Requesting);
@@ -285,6 +287,7 @@ impl Session {
         at: Option<SystemTime>,
     ) {
         self.push(EntryKind::User(UserEntry {
+            sender: None,
             uuid,
             text,
             images,
@@ -564,14 +567,7 @@ impl Session {
                 at,
             } => {
                 self.finish_streams();
-                self.push(EntryKind::User(UserEntry {
-                    uuid,
-                    text,
-                    images,
-                    queued: false,
-                    cancelled: false,
-                    at,
-                }));
+                self.restore_user(uuid, text, images, at);
                 changes.push(Change::Entries);
             }
             AgentEvent::UserLifecycle { uuid, state } => {

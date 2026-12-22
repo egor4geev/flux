@@ -7,7 +7,7 @@ use flux_agent::types::{AgentId, Priority, UserInput};
 use futures::executor::block_on;
 use serde_json::json;
 
-use crate::model::factory::{ClaudeConnection, lock, send_fire_and_forget};
+use crate::model::factory::{ClaudeConnection, lock, send_fire_and_forget, spawn_usage_fetch};
 use crate::protocol::HostRequest;
 use crate::translate::ClaudeTranslator;
 use crate::types::{Effort, PermissionMode};
@@ -149,17 +149,11 @@ impl AgentConnection for ClaudeConnection {
     }
 
     fn fetch_limits(&self) -> Result<(), AgentError> {
-        let rx = self.process.request(&HostRequest::GetUsage);
-        let events = self.events.clone();
-        let _ = thread::Builder::new()
-            .name("claude-usage".into())
-            .spawn(move || {
-                if let Ok(Ok(response)) = block_on(rx)
-                    && let Some(event) = ClaudeTranslator::translate_usage(&response)
-                {
-                    let _ = events.unbounded_send(event);
-                }
-            });
+        spawn_usage_fetch(
+            self.process.clone(),
+            self.state.clone(),
+            self.events.clone(),
+        );
         Ok(())
     }
 

@@ -266,6 +266,12 @@ impl PickerDelegate for HistoryDelegate {
                     if let Ok(shown) = shown {
                         shown.await;
                     }
+                } else {
+                    store
+                        .update(cx, |store, cx| {
+                            store.forget_session(&saved.id, cx);
+                        })
+                        .ok();
                 }
             }
             // Back to the history, on the row that took the deleted one's place: the popup read

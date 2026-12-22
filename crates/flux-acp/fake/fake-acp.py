@@ -70,6 +70,13 @@ COMMANDS = [
 ]
 
 
+def delegation(text, rpc, cwd):
+    import runpy
+    from pathlib import Path
+    script = Path(__file__).resolve().parents[3] / "scripts" / "subagent_fake.py"
+    return runpy.run_path(str(script))["turn"](text, rpc, cwd)
+
+
 def run_mcp_bridge(endpoint: str) -> None:
     token = os.environ.get("FLUX_MCP_TOKEN", "")
     if endpoint.startswith("fifo://"):
@@ -397,7 +404,9 @@ class AcpServer:
                     self.send_result(req_id, {"stopReason": "cancelled"})
                     return
 
-            if "edit-file" in text:
+            if os.environ.get("FLUX_FAKE_DELEGATION"):
+                reply_text = delegation(text, lambda frame: self.mcp_rpc(sid, frame), sess["cwd"])
+            elif "edit-file" in text:
                 target = os.path.join(sess["cwd"], "hello.txt")
                 old_full = ""
                 if os.path.exists(target):

@@ -197,7 +197,7 @@ pub fn save_console(root: &Path, state: &ConsoleState) {
         return;
     };
     let mut projects = read_with_legacy(&file, "claude-console.json", read_console);
-    if state.now.is_empty() && state.archived.is_empty() {
+    if state.is_empty() {
         projects.remove(&key(root));
     } else {
         projects.insert(key(root), state.clone());
@@ -463,6 +463,7 @@ mod tests {
             now: vec!["a".into(), "b".into()],
             archived: vec!["c".into()],
             agents: BTreeMap::from([("b".into(), "gemini".into())]),
+            ..ConsoleState::default()
         };
         let projects = BTreeMap::from([("/Users/me/app".to_string(), state)]);
         write(&file, &serialize_console(&projects)).unwrap();
@@ -477,6 +478,7 @@ mod tests {
                     now: vec!["x".into()],
                     archived: vec!["y".into()],
                     agents: BTreeMap::from([("x".into(), "gemini".into())]),
+                    ..ConsoleState::default()
                 }
             )])
         );

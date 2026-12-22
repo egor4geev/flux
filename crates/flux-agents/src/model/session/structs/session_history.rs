@@ -1,3 +1,4 @@
+use crate::model::session::AgentPrompt;
 use flux_agent::UserInput;
 
 use crate::model::session::HistoryState;
@@ -10,6 +11,6 @@ pub(in crate::model::session) struct History {
     /// The backend starts once the conversation is read (its new turn goes after the old ones).
     pub(in crate::model::session) start: bool,
     /// Messages sent meanwhile, with the text the agent reads instead (when given).
-    pub(in crate::model::session) inputs: Vec<(UserInput, Option<String>)>,
+    pub(in crate::model::session) inputs: Vec<(UserInput, Option<AgentPrompt>)>,
     pub(in crate::model::session) waiters: Vec<futures::channel::oneshot::Sender<()>>,
 }

@@ -40,6 +40,8 @@ mod plugin_tasks;
 mod plugin_terminals;
 mod plugin_updates;
 mod state;
+mod subagent_tools;
+mod subagent_worktrees;
 mod sync;
 mod tab_bar;
 mod tab_face;

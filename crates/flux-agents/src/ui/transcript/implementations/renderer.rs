@@ -16,8 +16,8 @@ use crate::model::transcript::{
     clip_chars, clip_lines, command_output, edge_mentions, exit_code, first_line, fits_in_row,
     format_duration, format_elapsed, format_tokens, host, is_hidden, leading_attachments,
     patch_counts, patch_lines, plugin_icon, plugin_summary, preview_dimensions, relative,
-    shell_command_chain, split_mentions, stopped, thinking_label, time_label, tool_summary,
-    turn_cost, turn_label,
+    shell_command_chain, split_mentions, stopped, thinking_label, tool_summary, turn_cost,
+    turn_label,
 };
 use crate::services::transcript::existing_image_file;
 use crate::ui::selection::{self, Collect};
@@ -417,6 +417,7 @@ impl Renderer<'_> {
                 .children(chips)
                 .children(thumbnails)
         });
+        let (badge, tone, status) = self.message_style(user);
         let bubble = (!text.trim().is_empty()).then(|| {
             div()
                 .max_w(gpui::relative(BUBBLE_SHARE))
@@ -425,9 +426,9 @@ impl Renderer<'_> {
                 .pb(px(9.))
                 .rounded(px(16.))
                 .rounded_br(px(5.))
-                .bg(UiColors::tint(ui.accent, 0.17))
+                .bg(UiColors::tint(tone, 0.17))
                 .border_1()
-                .border_color(UiColors::tint(ui.accent, 0.26))
+                .border_color(UiColors::tint(tone, 0.26))
                 .cursor_text()
                 .on_mouse_down(
                     gpui::MouseButton::Left,
@@ -435,13 +436,6 @@ impl Renderer<'_> {
                 )
                 .child(self.user_text(id, text, user.cancelled))
         });
-        let status = if user.cancelled {
-            Some(tr("Cancelled").to_string())
-        } else if user.queued {
-            Some(tr("Queued").to_string())
-        } else {
-            user.at.map(time_label)
-        };
         let cancel = user
             .uuid
             .clone()
@@ -456,7 +450,7 @@ impl Renderer<'_> {
             });
         let group: SharedString = format!("claude-user-{id}").into();
         let actions = (!user.queued && !user.cancelled).then(|| {
-            let prompt = !user.text.trim_start().starts_with('/');
+            let prompt = user.sender.is_none() && !user.text.trim_start().starts_with('/');
             let copied = self.state.just_copied(id);
             let chat = self.chat.clone();
             let copy = small_button_frame(("claude-user-copy", id), ui)
@@ -521,6 +515,7 @@ impl Renderer<'_> {
             .items_end()
             .gap(px(5.))
             .when(user.queued || user.cancelled, |column| column.opacity(0.65))
+            .children(badge)
             .children(above)
             .children(bubble)
             .child(footer)
