@@ -72,7 +72,7 @@ pub(in crate::app::services::scenario) fn request_terminate() {
 /// scenario can't feed the mouse anyway; `click:` posts its clicks to Flux's own queue).
 #[allow(unexpected_cfgs)] // `msg_send!` of objc 0.2 checks a `cargo-clippy` feature.
 pub(in crate::app::services::scenario) fn let_the_mouse_through() {
-    use objc::runtime::{BOOL, Class, Object, YES};
+    use objc::runtime::{BOOL, Class, NO, Object, YES};
     use objc::{class, msg_send, sel, sel_impl};
 
     let Some(panel) = Class::get("GPUIPanel") else {
@@ -86,7 +86,7 @@ pub(in crate::app::services::scenario) fn let_the_mouse_through() {
         for index in 0..count {
             let window: *mut Object = msg_send![windows, objectAtIndex: index];
             let is_panel: BOOL = msg_send![window, isKindOfClass: panel];
-            if is_panel {
+            if is_panel != NO {
                 let _: () = msg_send![window, setIgnoresMouseEvents: YES];
                 // Headless, the frames and the shots are Flux's own: the panel is transparent too,
                 // so nothing of the scenario floats over the app the user works in.
