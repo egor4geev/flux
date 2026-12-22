@@ -117,7 +117,9 @@ jobs:
   build:
     name: Build (macOS ${{ matrix.arch }})
     needs: verify
-    runs-on: macos-15
+    # Intel pool avoids GitHub's saturated macOS arm64 queue timeouts; cargo, cc and cmake
+    # cross-compile aarch64-apple-darwin cleanly against the universal macOS SDK.
+    runs-on: macos-15-intel
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -125,7 +127,6 @@ jobs:
         include:
           - arch: aarch64
             target: aarch64-apple-darwin
-          # Built on the Apple silicon runner too: cargo, cc and cmake cross-compile cleanly.
           - arch: x86_64
             target: x86_64-apple-darwin
     env:

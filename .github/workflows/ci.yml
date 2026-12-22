@@ -82,7 +82,8 @@ jobs:
       matrix:
         include:
           - name: macOS
-            os: macos-15
+            # Intel pool avoids GitHub's saturated macOS arm64 queue timeouts.
+            os: macos-15-intel
           - name: Windows
             os: windows-2025
     steps:
