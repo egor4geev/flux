@@ -125,6 +125,9 @@ jobs:
         include:
           - arch: aarch64
             target: aarch64-apple-darwin
+          # Built on the Apple silicon runner too: cargo, cc and cmake cross-compile cleanly.
+          - arch: x86_64
+            target: x86_64-apple-darwin
     env:
       FLUX_BUILD_VERSION: ${{ needs.verify.outputs.version }}
       FLUX_SIGN_REQUIRED: "1"
@@ -330,8 +333,10 @@ jobs:
             notes=$RUNNER_TEMP/notes.md
             echo "Flux $VERSION — a dry run without release notes." >"$notes"
           fi
-          args=(--platform "macos-aarch64=dist/Flux-$VERSION-macos-aarch64.zip,dist/Flux-$VERSION-macos-aarch64.dmg")
+          args=()
           for arch in aarch64 x86_64; do
+            name=Flux-$VERSION-macos-$arch
+            args+=(--platform "macos-$arch=dist/$name.zip,dist/$name.dmg")
             # The keys are Flux's own (flux_update::platform_key): the system and the processor.
             name=Flux-$VERSION-windows-$arch
             args+=(--platform "windows-$arch=dist/$name.zip,dist/$name-setup.exe")
@@ -340,9 +345,11 @@ jobs:
             --notes "$notes" \
             --base-url "https://github.com/${{ github.repository }}/releases/download/v$VERSION" \
             "${args[@]}" >dist/latest.json
-          for key in macos-aarch64 windows-aarch64 windows-x86_64; do
-            signature=$(jq -er --arg key "$key" '.platforms[$key].signature' dist/latest.json)
-            target/release/flux-release verify "dist/Flux-$VERSION-$key.zip" "$signature"
+          for platform in macos windows; do
+            for arch in aarch64 x86_64; do
+              signature=$(jq -er --arg key "$platform-$arch" '.platforms[$key].signature' dist/latest.json)
+              target/release/flux-release verify "dist/Flux-$VERSION-$platform-$arch.zip" "$signature"
+            done
           done
           jq . dist/latest.json
           { echo '```json'; cat dist/latest.json; echo '```'; } >>"$GITHUB_STEP_SUMMARY"

@@ -2,6 +2,7 @@ use crate::services::memory::{MemoryKind, ProcessMemory};
 
 impl ProcessMemory {
     /// Sorts `parts` (zeros dropped) and adds what is left of `parts_of` as `Other`.
+    #[cfg(any(target_os = "macos", windows, test))]
     pub(in crate::services::memory) fn with_parts(
         mut self,
         parts: impl IntoIterator<Item = (MemoryKind, u64)>,
