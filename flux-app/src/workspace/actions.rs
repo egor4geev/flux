@@ -84,6 +84,8 @@ impl Workspace {
             .map(|root| crate::frame::editor_menu::workspace_actions(root, cx))
             .map(|root| crate::project::task_contexts::workspace_actions(root, cx))
             .map(|root| Self::claude_actions(root, claude_chat, cx))
+            .map(|root| super::home::home_actions(root, cx))
+            .map(|root| super::frame::frame_actions(root, cx))
             .on_action(
                 cx.listener(|this, _: &crate::flows::view::Toggle, window, cx| {
                     this.toggle_flows(window, cx)

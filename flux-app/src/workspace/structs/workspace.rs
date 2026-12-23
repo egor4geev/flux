@@ -24,8 +24,8 @@ use crate::terminal::TerminalPanel;
 #[cfg(doc)]
 use crate::workspace::ModalKind;
 use crate::workspace::{
-    BottomTool, CommitPanelHandle, GitWindowHandle, IslandGlide, LayoutKey, LeftIsland, LeftTool,
-    Modal, RightTool, Tab, TabItem, TabMenu, TreePanel,
+    BottomTool, CommitPanelHandle, GitWindowHandle, Home, IslandGlide, LayoutKey, LeftIsland,
+    LeftTool, Modal, RightTool, Tab, TabItem, TabMenu, TreePanel,
 };
 
 /// Root view of the window: the tabs (one editor per document, terminal tabs moved from the panel)
@@ -38,8 +38,6 @@ pub struct Workspace {
     /// Focus handle of the empty window: without it, cmd-o, cmd-n, cmd-w, and cmd-q would not work.
     pub(in crate::workspace) focus_handle: FocusHandle,
     pub(in crate::workspace) tab_scroll: ScrollHandle,
-    /// The start screen was in the last drawn frame (see `render_start`).
-    pub(in crate::workspace) start_drawn: bool,
     /// Unsaved documents are being reviewed: new close requests are ignored.
     pub(in crate::workspace) closing: bool,
     /// How many batches of files are still being read in the background.
@@ -128,6 +126,8 @@ pub struct Workspace {
     /// The window's plugins: their commands, tool windows (in the island on the right), status
     /// bar items; they learn what happens in the window.
     pub(crate) plugins: Entity<PluginStore>,
+    /// The start page over the whole window.
+    pub(in crate::workspace) home: Home,
     /// Full-content Automations workspace mode (ADR-045 Part 2, ⇧⌘2); not persisted in project layout.
     pub(in crate::workspace) flows_open: bool,
     pub(in crate::workspace) flows_transition: Option<(Instant, f32)>,

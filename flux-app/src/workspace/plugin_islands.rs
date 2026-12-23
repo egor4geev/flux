@@ -112,7 +112,7 @@ impl Workspace {
             return;
         }
         // Behind Automations: the window comes into sight as it was, not hidden by the toggle.
-        if self.leave_flows(window, cx) && self.plugin_tool_open(key) {
+        if self.uncover(window, cx) && self.plugin_tool_open(key) {
             if let Some(view) = self.plugin_tool_view(key, cx) {
                 window.focus(&view.focus_handle(cx));
             }
@@ -137,10 +137,10 @@ impl Workspace {
         self.show_right(RightTool::Plugin(key), window, cx);
     }
 
-    /// Whether a plugin's tool window is shown: its launchpad icon is highlighted (not while
-    /// Automations cover it).
+    /// Whether a plugin's tool window is shown: its launchpad icon is highlighted (not while it is
+    /// covered).
     pub(crate) fn plugin_tool_open(&self, key: ToolKey) -> bool {
-        !self.flows_open
+        !self.covered()
             && (self.right_tool == Some(RightTool::Plugin(key))
                 || self.left_tool() == Some(LeftTool::Plugin(key)))
     }
@@ -294,7 +294,7 @@ impl Workspace {
     }
 
     fn show_right(&mut self, tool: RightTool, window: &mut Window, cx: &mut Context<Self>) {
-        self.leave_flows(window, cx);
+        self.uncover(window, cx);
         // One window at a time in the island: the one shown before goes.
         if self.right_tool.is_some_and(|shown| shown != tool) {
             self.hide_right(window, cx);

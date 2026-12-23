@@ -107,7 +107,7 @@ impl Workspace {
         if let Some(index) = self.index_of_log(view) {
             return self.activate(index, window, cx);
         }
-        self.leave_flows(window, cx);
+        self.uncover(window, cx);
         let git_window = self.git_window(window, cx);
         self.git_open = true;
         git_window.update(cx, |git_window, cx| {
@@ -119,7 +119,7 @@ impl Workspace {
     /// ⌘9, as the Git tool window of JetBrains IDEs: shows the window with the log focused; from
     /// the window, hides it.
     pub(super) fn toggle_git_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.leave_flows(window, cx);
+        self.uncover(window, cx);
         let focused = self
             .git_window
             .as_ref()
@@ -279,7 +279,7 @@ impl Workspace {
     /// ⌥F12, as the Terminal tool window in JetBrains IDEs: shows the panel and focuses the
     /// terminal (starting one in an empty panel); from the terminal, hides the panel.
     pub(super) fn toggle_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.leave_flows(window, cx);
+        self.uncover(window, cx);
         if self.terminal_open && self.terminal_panel.read(cx).contains_focus(window, cx) {
             return self.hide_terminal(window, cx);
         }
@@ -294,7 +294,7 @@ impl Workspace {
         if self.tool_open(Tool::Terminal, cx) {
             return self.hide_terminal(window, cx);
         }
-        self.leave_flows(window, cx);
+        self.uncover(window, cx);
         self.show_terminal(window, cx);
     }
 
@@ -318,7 +318,7 @@ impl Workspace {
 
     /// ⌘T: a new terminal tab in the panel.
     pub(super) fn new_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.leave_flows(window, cx);
+        self.uncover(window, cx);
         self.terminal_open = true;
         self.git_open = false;
         self.terminal_panel
@@ -432,7 +432,7 @@ impl Workspace {
             .update(cx, |panel, cx| panel.show_group(group, focus, window, cx));
         if shown {
             if focus {
-                self.leave_flows(window, cx);
+                self.uncover(window, cx);
             }
             self.terminal_open = true;
             self.git_open = false;

@@ -13,9 +13,11 @@ mod chats;
 mod chrome;
 mod close;
 mod editor_actions;
+mod frame;
 mod git_actions;
 mod git_dialogs;
 mod git_tabs;
+mod home;
 mod islands;
 mod left_island;
 mod lsp;
@@ -58,6 +60,7 @@ mod enums {
 mod structs {
     pub(super) mod commit_panel_handle;
     pub(super) mod git_window_handle;
+    pub(super) mod home;
     pub(super) mod layout_key;
     pub(super) mod left_island;
     pub(super) mod modal;
@@ -92,7 +95,6 @@ use crate::editor::diff_view::DiffView;
 use crate::editor::find_bar::FindBar;
 use crate::editor::lsp::LspStore;
 use crate::editor::{self, Editor};
-use crate::frame::launchpad;
 use crate::frame::notifications_panel::NotificationsPanel;
 use crate::git::{GitEvent, GitStore};
 use crate::i18n::{tr, trf};
@@ -113,6 +115,7 @@ pub(crate) use lsp::init_lsp_settings;
 pub(crate) use plugin_host::init_plugin_host;
 use structs::commit_panel_handle::CommitPanelHandle;
 use structs::git_window_handle::GitWindowHandle;
+use structs::home::Home;
 use structs::layout_key::LayoutKey;
 use structs::left_island::LeftIsland;
 use structs::modal::Modal;
@@ -160,6 +163,8 @@ actions!(
         LastTab,
         /// Windows: the title bar's menu (`Alt+\`), the menu bar's menus (part 10.9).
         ShowMainMenu,
+        /// The start page over the window, or back to what it covers.
+        ShowHome,
     ]
 );
 
@@ -314,7 +319,6 @@ impl Workspace {
             tab_strip: crate::base::tab_strip::TabStrip::new(tab_scroll.clone()),
             fade_in: None,
             tab_scroll,
-            start_drawn: false,
             closing: false,
             loading: 0,
             notice: None,
@@ -358,6 +362,7 @@ impl Workspace {
             journal_open: false,
             plugins,
             flows_open: false,
+            home: Home::default(),
             flows_transition: None,
             flows_view: None,
             claude,
@@ -412,6 +417,7 @@ impl Workspace {
     /// A new project root (cmd-o with a directory).
     fn set_root(&mut self, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let root = flux_platform::path_style::canonicalize(&root).unwrap_or(root);
+        self.leave_home(window, cx);
         self.claude
             .update(cx, |store, cx| store.set_root(Some(root.clone()), cx));
         self.project_search
@@ -662,64 +668,24 @@ impl Render for Workspace {
             .font_family(theme::UI_FONT)
             .text_size(px(theme::TEXT_MD));
         let root = self.register_actions(root, claude_chat, cx);
-        // The window frame: the title bar, the launchpad and the islands (the tree on the left; on
-        // the right, the tabs, the find bar, and the text, a terminal tab, or the start screen; under
-        // them, the terminal panel), the status bar. On top: project search and overlay windows.
         if self.tab_drop.is_some() && !cx.has_active_drag() {
             self.tab_drop = None;
         }
         // The look of the window (part 10.4), as `IslandLook` has it.
         let look = IslandLook::new(ui, cx);
-        let IslandLook {
-            flat, gap, line, ..
-        } = look;
-        let main = self.render_main_island(look, window, cx);
-        // The islands of tool windows glide open and closed (`IslandGlide`, `island_slot`); their
-        // sizes across the window are their tools' and their borders.
-        let tree = self.render_left_island(look, window, cx);
-        let bottom = self.render_bottom_island(look, window, cx);
-        let main = div()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .flex()
-            .flex_col()
-            .gap(px(gap))
-            .child(main)
-            .children(bottom);
-        let right = self.render_right_island(look, window, cx);
+        // The start page over the whole window, or the window's frame with what is open in it. On
+        // top: the cards, the journal, project search and overlay windows.
+        let page = if self.home_shown() {
+            self.render_home(window, cx).into_any_element()
+        } else {
+            self.render_frame(look, window, cx).into_any_element()
+        };
         // The cards in the corner, unless the journal is in sight (then they go there).
         let cards = (!self.journal_open)
             .then(|| notifications::overlay(self.notification_center.read(cx).cards(), cx))
             .flatten();
         let journal = self.render_journal(look, cx);
-        let (workspace_islands, flows_island) = self.render_layers(tree, main, right, look, window);
-        // On the left, the launchpad (the tool strip) on the frame, followed by the islands. Flat:
-        // no glow, and lines under the title bar and over the status bar.
-        root.when(!flat, |root| root.child(ui::frame_glow(ui)))
-            .child(self.render_title_bar(window, cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .pl(px(if flat { 0. } else { 2. }))
-                    .pr(px(gap))
-                    .flex()
-                    .flex_row()
-                    .gap(px(gap))
-                    .when(flat, |row| row.border_y_1().border_color(line))
-                    .child(launchpad::render(self, cx))
-                    .child(
-                        div()
-                            .relative()
-                            .flex_1()
-                            .min_w_0()
-                            .min_h_0()
-                            .children(workspace_islands)
-                            .children(flows_island),
-                    ),
-            )
-            .child(self.render_status_row(window, cx))
+        root.child(page)
             .children(cards)
             .children(journal)
             .children(self.render_project_search(cx))

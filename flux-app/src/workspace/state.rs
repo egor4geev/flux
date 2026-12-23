@@ -192,7 +192,7 @@ impl Workspace {
         }
         if let Some(index) = activate {
             self.notice = None;
-            self.activate_unless_flows(index, window, cx);
+            self.activate_unless_covered(index, window, cx);
             self.retry_tab_scroll(window, cx);
         }
         cx.notify();
@@ -244,7 +244,7 @@ impl Workspace {
             .or_else(|| was_empty.then_some(0));
         if let Some(index) = index.filter(|index| *index < self.tabs.len()) {
             self.notice = None;
-            self.activate_unless_flows(index, window, cx);
+            self.activate_unless_covered(index, window, cx);
         }
         cx.notify();
     }
@@ -437,7 +437,7 @@ impl Workspace {
                     })
                 });
                 if let Some(index) = chat {
-                    this.activate_unless_flows(index, window, cx);
+                    this.activate_unless_covered(index, window, cx);
                 }
                 this.schedule_state_save(cx);
             })

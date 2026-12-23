@@ -264,13 +264,13 @@ impl Workspace {
     /// Whether a launchpad tool window is open: its button is highlighted.
     pub(crate) fn tool_open(&self, tool: Tool, cx: &App) -> bool {
         match tool {
-            Tool::Project => !self.flows_open && self.left.tree_open() && self.file_tree.is_some(),
-            Tool::Commit => !self.flows_open && self.left.commit_open(),
+            Tool::Project => !self.covered() && self.left.tree_open() && self.file_tree.is_some(),
+            Tool::Commit => !self.covered() && self.left.commit_open(),
             Tool::FindInFiles => self.project_search.read(cx).is_open(),
-            Tool::Terminal => !self.flows_open && self.terminal_open && !self.git_open,
-            Tool::Git => !self.flows_open && self.git_open,
-            Tool::Agents => !self.flows_open && self.left.console_open(),
-            Tool::Flows => self.flows_open,
+            Tool::Terminal => !self.covered() && self.terminal_open && !self.git_open,
+            Tool::Git => !self.covered() && self.git_open,
+            Tool::Agents => !self.covered() && self.left.console_open(),
+            Tool::Flows => self.flows_open && !self.home.open,
             Tool::Notifications => self.journal_open,
         }
     }
@@ -338,7 +338,7 @@ impl Workspace {
 
     /// Toggles the full-content Automations workspace mode (⇧⌘2).
     pub(crate) fn toggle_flows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.flows_open {
+        if self.flows_open && !self.home.open {
             self.leave_flows(window, cx);
         } else {
             self.open_flows(window, cx);
@@ -347,6 +347,7 @@ impl Workspace {
 
     /// Opens the full-content Automations view without toggling it closed if already open.
     pub(crate) fn open_flows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_home(window, cx);
         let root = self.root.clone();
         let view = self
             .flows_view
@@ -360,10 +361,21 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Automations go and the islands and the editor come back: any other tool, a tab, a file
-    /// brought forward leaves them first. The keyboard, if it was in them, goes to the editor.
-    /// `true` — they were open.
-    pub(crate) fn leave_flows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    /// What covers the islands and the editor goes — the start page, Automations: any other tool,
+    /// a tab, a file brought forward takes it away first. `true` — something covered them.
+    pub(crate) fn uncover(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let home = self.leave_home(window, cx);
+        self.leave_flows(window, cx) || home
+    }
+
+    /// The start page or Automations are over the islands and the editor.
+    pub(super) fn covered(&self) -> bool {
+        self.flows_open || self.home.open
+    }
+
+    /// Automations go and the islands and the editor come back. The keyboard, if it was in them,
+    /// goes to the editor. `true` — they were open.
+    fn leave_flows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.flows_open {
             return false;
         }
@@ -398,14 +410,14 @@ impl Workspace {
         })
     }
 
-    /// What Automations cover is out of sight while they are open, and back in sight after: the
-    /// plugins hear it (FluxGram notifies about a chat whose tab is behind them), and the journal on
-    /// the right lets the cards show in the corner. The left island's window follows as the window
-    /// draws ([`Self::sync_left_in_sight`]).
-    fn sync_covered(&mut self, cx: &mut Context<Self>) {
+    /// What Automations and the start page cover is out of sight while they are open, and back in
+    /// sight after: the plugins hear it (FluxGram notifies about a chat whose tab is behind them),
+    /// and the journal on the right lets the cards show in the corner. The left island's window
+    /// follows as the window draws ([`Self::sync_left_in_sight`]).
+    pub(super) fn sync_covered(&mut self, cx: &mut Context<Self>) {
         self.sync_tabs_in_sight(cx);
-        let in_sight = !self.flows_open;
-        // The journal floats over Automations too: it stays in sight.
+        let in_sight = !self.covered();
+        // The journal floats over them too: it stays in sight.
         match self.right_tool {
             Some(RightTool::Plugin(key)) => {
                 if let Some(view) = self.plugin_tool_view(key, cx) {
@@ -418,14 +430,14 @@ impl Workspace {
         }
     }
 
-    /// A plugin's tab is drawn only while it is the active one and Automations don't cover the
+    /// A plugin's tab is drawn only while it is the active one and nothing covers the
     /// editor: its elements' places (a picker under one) count then. A tab of a window with tabs
     /// is in sight then too (API 0.5).
     pub(super) fn sync_tabs_in_sight(&mut self, cx: &mut Context<Self>) {
         let mut in_sight = Vec::new();
         for (position, tab) in self.tabs.iter().enumerate() {
             if let TabItem::Plugin(key, view) = &tab.item {
-                let shown = !self.flows_open && position == self.active;
+                let shown = !self.covered() && position == self.active;
                 if view.read(cx).is_visible() != shown {
                     view.update(cx, |view, cx| view.set_visible(shown, cx));
                 }
@@ -457,7 +469,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.leave_flows(window, cx);
+        self.uncover(window, cx);
         if let Some(chat) = self.claude_chat(&session, cx)
             && let Some(index) = self
                 .tabs
@@ -488,7 +500,7 @@ impl Workspace {
         };
         // Brought forward with the keyboard (its icon, the plugin's own `show`): Automations go.
         if focus {
-            self.leave_flows(window, cx);
+            self.uncover(window, cx);
         }
         self.left
             .show_plugin(key, self.file_tree.is_some(), self.commit_panel.is_some());
@@ -528,7 +540,7 @@ impl Workspace {
     /// checked as the window draws.
     pub(super) fn sync_left_in_sight(&mut self, cx: &mut Context<Self>) {
         let shown = match self.left_tool() {
-            Some(LeftTool::Plugin(key)) if !self.flows_open => Some(key),
+            Some(LeftTool::Plugin(key)) if !self.covered() => Some(key),
             _ => None,
         };
         if shown == self.left_in_sight {
@@ -589,7 +601,7 @@ impl Workspace {
             );
         };
         // Behind Automations: the tree comes into sight as it was, not hidden by the toggle.
-        if self.leave_flows(window, cx) && self.left_tool() == Some(LeftTool::Tree) {
+        if self.uncover(window, cx) && self.left_tool() == Some(LeftTool::Tree) {
             return;
         }
         let focused = panel.focus_handle(cx).contains_focused(window, cx);
@@ -633,7 +645,7 @@ impl Workspace {
                 cx,
             );
         };
-        self.leave_flows(window, cx);
+        self.uncover(window, cx);
         let handle = panel.focus_handle(cx);
         if self.left.tree_open() && handle.contains_focused(window, cx) {
             return self.focus_active(window, cx);

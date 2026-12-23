@@ -150,11 +150,11 @@ impl Workspace {
     }
 
     /// The chat is on the screen and the window is active: no notification about it is needed.
-    /// Behind Automations it isn't on the screen.
+    /// Behind the start page or Automations it isn't on the screen.
     fn claude_chat_in_sight(&self, chat: &Entity<AgentChat>, window: &Window, cx: &App) -> bool {
         let _ = cx;
         window.is_window_active()
-            && !self.flows_open
+            && !self.covered()
             && matches!(self.active_item(), Some(TabItem::Agent(active)) if &active == chat)
     }
 
@@ -172,7 +172,7 @@ impl Workspace {
     /// ⌘Esc (part «Пульт Claude»): from the console — back to the last chat (else the editor);
     /// from anywhere else the console comes with the focus.
     fn toggle_claude(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.leave_flows(window, cx);
+        self.uncover(window, cx);
         if self.left.console_open() && self.claude_console.read(cx).contains_focus(window, cx) {
             return self.back_from_console(window, cx);
         }
@@ -182,7 +182,7 @@ impl Workspace {
     /// The launchpad's Claude icon: the console shows, or goes when shown.
     fn toggle_claude_icon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Behind Automations: the console comes into sight as it was.
-        if self.leave_flows(window, cx) && self.left.console_open() {
+        if self.uncover(window, cx) && self.left.console_open() {
             return self.show_console(window, cx);
         }
         if self.left.console_open() {
@@ -195,7 +195,7 @@ impl Workspace {
 
     /// The console in the left island, in place of the tree or the commit window, with the focus.
     pub(super) fn show_console(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.leave_flows(window, cx);
+        self.uncover(window, cx);
         if self.left.show_console() {
             self.claude.update(cx, |store, cx| {
                 store.refresh_saved(cx);
@@ -763,7 +763,7 @@ impl Workspace {
             self.notice = None;
         }
         if first || active {
-            self.activate_unless_flows(self.tabs.len() - 1, window, cx);
+            self.activate_unless_covered(self.tabs.len() - 1, window, cx);
         }
         self.update_claude_context(cx);
         cx.notify();

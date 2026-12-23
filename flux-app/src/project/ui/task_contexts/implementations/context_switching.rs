@@ -182,7 +182,7 @@ fn open(
 ) {
     // The user asked for the context: its tabs come into sight now. They arrive later, read and
     // resumed in the background, and an arrival doesn't take Automations away by itself.
-    workspace.leave_flows(window, cx);
+    workspace.uncover(window, cx);
     let tabs = &saved.tabs;
     workspace.open_saved_tabs(
         tabs.files.clone(),
