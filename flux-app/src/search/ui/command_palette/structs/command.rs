@@ -17,6 +17,4 @@ pub(in crate::search::ui::command_palette) struct Command {
     /// Key binding in the system's notation, if there is one.
     pub(in crate::search::ui::command_palette) keys: Option<SharedString>,
     pub(in crate::search::ui::command_palette) action: Box<dyn Action>,
-    /// A plugin grayed the command out: it is shown dimmed and doesn't run.
-    pub(in crate::search::ui::command_palette) enabled: bool,
 }

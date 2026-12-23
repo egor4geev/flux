@@ -2,19 +2,21 @@
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, BoxShadow, Div, ElementId, FontWeight, Hsla, IntoElement, SharedString, Stateful,
-    div, point, px,
+    AnyElement, Div, ElementId, FontWeight, Hsla, IntoElement, SharedString, Stateful, div, px,
 };
 
 use crate::icons::{self, IconName, icon};
 use crate::motion::{self, TransitionExt};
-use crate::theme::{self, UiColors};
+use crate::theme::UiColors;
 use crate::ui::components::{Copied, ICON_BUTTON_SIZE, RADIUS_SM};
 
 /// Button hover group: the icon changes color when the mouse is over the button.
 const BUTTON_GROUP: &str = "icon-button";
 
-/// 26×26 icon button: a muted icon, a backdrop on hover. The action is the caller's `on_click`, the
+/// The text of a button.
+const BUTTON_TEXT: f32 = 13.;
+
+/// A square icon button ([`ICON_BUTTON_SIZE`]): a muted icon, a backdrop on hover. The action is the caller's `on_click`, the
 /// tooltip is `tooltip(ui::tooltip(..))`.
 pub fn icon_button(id: impl Into<ElementId>, name: IconName, ui: UiColors) -> Stateful<Div> {
     button_base(id, ui)
@@ -122,8 +124,8 @@ fn toggle_icon(icon: gpui::Svg, on: bool, ui: UiColors) -> impl IntoElement {
         )
 }
 
-/// A button with a text label (Update, Delete in Settings): quiet, with a border; `danger` — the
-/// label in the error color.
+/// A button with a text label (Update, Delete in Settings): quiet, with a border, on a field's
+/// background; `danger` — the label in the error color.
 pub fn text_button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -139,21 +141,32 @@ fn text_button_frame(id: impl Into<ElementId>, danger: bool, ui: UiColors) -> St
         .id(id)
         .flex_none()
         .h(px(ICON_BUTTON_SIZE))
-        .px(px(10.))
+        .px(px(11.))
         .flex()
         .items_center()
+        .whitespace_nowrap()
         .rounded(px(RADIUS_SM))
         .border_1()
         .border_color(ui.input_border)
-        .text_size(px(theme::TEXT_SM))
+        .bg(ui.input_background)
+        .text_size(px(BUTTON_TEXT))
         .text_color(if danger { ui.error } else { ui.foreground })
         .cursor_pointer()
-        .hover(move |style| style.bg(ui.hover))
-        .active(move |style| motion::press(style.bg(ui.pressed)))
+        .hover(move |style| style.bg(over(ui.input_background, ui.hover)))
+        .active(move |style| motion::press(style.bg(over(ui.input_background, ui.pressed))))
+}
+
+/// `veil` (a hover, a press) laid over `background`, which may be translucent itself.
+fn over(background: Hsla, veil: Hsla) -> Hsla {
+    let blended = background.blend(veil);
+    Hsla {
+        a: background.a + veil.a * (1. - background.a),
+        ..blended
+    }
 }
 
 /// How much an unavailable button is dimmed ([`available`]).
-pub const UNAVAILABLE_OPACITY: f32 = 0.5;
+pub const UNAVAILABLE_OPACITY: f32 = 0.45;
 
 /// A button — [`text_button`], [`icon_button`], [`primary_button`] — available or not: unavailable,
 /// it is dimmed, takes no hover or press (no backdrop, no spring) and shows the arrow; the caller
@@ -202,13 +215,13 @@ pub fn copy_button(id: impl Into<ElementId>, copied: &Copied, ui: UiColors) -> S
         .child(motion::Appear::fade().apply(if copied { "copied" } else { "copy" }, label))
 }
 
-/// An on/off switch: a pill with a knob, accent when on. Flipped, the knob glides across with a
+/// An on/off switch: a pill with a muted knob, accent when on. Flipped, the knob glides across with a
 /// bounce ([`motion::BOUNCE`]), stretching on the way as a drop would and pressing into the end, and
 /// the track's color follows it.
 pub fn switch(id: impl Into<ElementId>, on: bool, ui: UiColors) -> Stateful<Div> {
     const WIDTH: f32 = 34.;
     const HEIGHT: f32 = 20.;
-    const KNOB: f32 = 16.;
+    const KNOB: f32 = 14.;
     /// How much wider the knob is halfway across.
     const STRETCH: f32 = 5.;
     let inset = (HEIGHT - KNOB) / 2.;
@@ -242,25 +255,16 @@ pub fn switch(id: impl Into<ElementId>, on: bool, ui: UiColors) -> Stateful<Div>
                         } else {
                             inset + KNOB / 2. + travel * along - width / 2.
                         };
-                        track
-                            .bg(motion::mix(ui.input_border, ui.accent, along))
-                            .child(
-                                div()
-                                    .absolute()
-                                    .top(px(inset))
-                                    .left(px(left))
-                                    .w(px(width))
-                                    .h(px(KNOB))
-                                    .rounded(px(KNOB / 2.))
-                                    .bg(ui.on_accent)
-                                    // The knob stands out of a light track too.
-                                    .shadow(vec![BoxShadow {
-                                        color: UiColors::tint(ui.shadow, 0.3),
-                                        offset: point(px(0.), px(1.)),
-                                        blur_radius: px(2.),
-                                        spread_radius: px(0.),
-                                    }]),
-                            )
+                        track.bg(motion::mix(ui.pressed, ui.accent, along)).child(
+                            div()
+                                .absolute()
+                                .top(px(inset))
+                                .left(px(left))
+                                .w(px(width))
+                                .h(px(KNOB))
+                                .rounded(px(KNOB / 2.))
+                                .bg(motion::mix(ui.text_muted, ui.on_accent, along)),
+                        )
                     },
                 ),
         )
@@ -280,7 +284,7 @@ fn button_base(id: impl Into<ElementId>, ui: UiColors) -> Stateful<Div> {
         .active(move |style| motion::press(style.bg(ui.pressed)))
 }
 
-/// The main button of a window (Commit, Push): an accent-tinted pill; dimmed when unavailable.
+/// The main button of a window (Commit, Push): solid accent; dimmed when unavailable.
 pub fn primary_button(
     id: impl Into<gpui::ElementId>,
     label: impl Into<SharedString>,
@@ -294,20 +298,21 @@ pub fn primary_button(
         .px(px(12.))
         .flex()
         .items_center()
+        .whitespace_nowrap()
         .rounded(px(RADIUS_SM))
-        .border_1()
-        .border_color(UiColors::tint(ui.accent, 0.55))
-        .bg(UiColors::tint(ui.accent, 0.24))
-        .text_size(px(theme::TEXT_SM))
+        .bg(ui.accent)
+        .text_size(px(BUTTON_TEXT))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(ui.accent_text)
+        .text_color(ui.accent_label())
         .when(enabled, move |button| {
             button
                 .cursor_pointer()
-                .hover(move |style| style.bg(UiColors::tint(ui.accent, 0.34)))
-                .active(move |style| motion::press(style.bg(UiColors::tint(ui.accent, 0.42))))
+                .hover(move |style| style.bg(motion::mix(ui.accent, gpui::black(), 0.07)))
+                .active(move |style| {
+                    motion::press(style.bg(motion::mix(ui.accent, gpui::black(), 0.14)))
+                })
         })
-        .when(!enabled, |button| button.opacity(0.5))
+        .when(!enabled, |button| button.opacity(UNAVAILABLE_OPACITY))
         .child(label.into())
 }
 
@@ -344,7 +349,11 @@ pub fn busy_button(
     let spinner = pulse_dot(
         ElementId::NamedChild(Box::new(id.clone()), "busy".into()),
         7.,
-        if primary { ui.accent_text } else { ui.accent },
+        if primary {
+            ui.accent_label()
+        } else {
+            ui.accent
+        },
     );
     let frame = div()
         .id(id)
@@ -355,22 +364,22 @@ pub fn busy_button(
         .justify_center()
         .gap_1p5()
         .rounded(px(RADIUS_SM))
-        .text_size(px(theme::TEXT_SM));
+        .whitespace_nowrap()
+        .text_size(px(BUTTON_TEXT));
     let frame = match &label {
         None => frame.w(px(ICON_BUTTON_SIZE)),
         Some(_) if primary => frame
             .pl(px(10.))
             .pr(px(12.))
-            .border_1()
-            .border_color(UiColors::tint(ui.accent, 0.55))
-            .bg(UiColors::tint(ui.accent, 0.24))
+            .bg(ui.accent)
             .font_weight(FontWeight::MEDIUM)
-            .text_color(ui.accent_text),
+            .text_color(ui.accent_label()),
         Some(_) => frame
             .pl(px(9.))
             .pr(px(10.))
             .border_1()
             .border_color(ui.input_border)
+            .bg(ui.input_background)
             .text_color(ui.foreground),
     };
     frame.child(spinner).children(label)

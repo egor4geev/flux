@@ -44,6 +44,8 @@ pub struct FileTreePanel {
     pub(in crate::project::ui::file_tree) glow: Option<Glow>,
     /// A redraw on the 30 fps grid is asked for: the glow fades on it.
     pub(in crate::project::ui::file_tree) glow_tick: bool,
+    /// How tall a row is (`ui::metrics`), as last drawn.
+    pub(in crate::project::ui::file_tree) row_height: f32,
     /// Rows gliding to their new places.
     pub(in crate::project::ui::file_tree) reflow: Reflow,
     /// The panel's own renames and moves (`from`, `to`) since the rows were last built: those rows

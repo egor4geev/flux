@@ -9,7 +9,9 @@ use crate::theme::UiColors;
 use crate::ui::components::CheckState;
 
 /// Size of a checkbox.
-const CHECKBOX_SIZE: f32 = 14.;
+const CHECKBOX_SIZE: f32 = 16.;
+
+const CHECKBOX_RADIUS: f32 = 5.;
 
 /// What a checkmark or a radio's dot grows from as it pops in.
 const MARK_SCALE: f32 = 0.4;
@@ -42,8 +44,8 @@ pub fn checkbox(id: impl Into<gpui::ElementId>, state: CheckState, ui: UiColors)
                 .justify_center()
                 .opacity(t.min(1.))
                 .child(
-                    icon(name, ui.on_accent)
-                        .size(px(11.))
+                    icon(name, ui.accent_label())
+                        .size(px(12.))
                         .transform_scale(motion::lerp(MARK_SCALE, 1., t)),
                 )
         })
@@ -53,13 +55,13 @@ pub fn checkbox(id: impl Into<gpui::ElementId>, state: CheckState, ui: UiColors)
         .flex_none()
         .relative()
         .size(px(CHECKBOX_SIZE))
-        .rounded(px(4.))
+        .rounded(px(CHECKBOX_RADIUS))
         .border_1()
         .cursor_pointer()
         .when(on, |check| check.border_color(ui.accent))
         .when(!on, move |check| {
             check
-                .border_color(ui.text_muted)
+                .border_color(ui.dim)
                 .hover(move |style| style.border_color(ui.foreground))
         })
         .child(
@@ -72,7 +74,7 @@ pub fn checkbox(id: impl Into<gpui::ElementId>, state: CheckState, ui: UiColors)
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(4.))
+                .rounded(px(CHECKBOX_RADIUS))
                 .with_transition(
                     "mark",
                     target,
@@ -106,7 +108,7 @@ pub fn radio(id: impl Into<gpui::ElementId>, selected: bool, ui: UiColors) -> St
         .when(selected, |radio| radio.border_color(ui.accent))
         .when(!selected, move |radio| {
             radio
-                .border_color(ui.text_muted)
+                .border_color(ui.dim)
                 .hover(move |style| style.border_color(ui.foreground))
         })
         .child(div().with_transition(
@@ -117,8 +119,8 @@ pub fn radio(id: impl Into<gpui::ElementId>, selected: bool, ui: UiColors) -> St
                 if t <= 0. {
                     return dot;
                 }
-                dot.size(px(6.))
-                    .rounded(px(3.))
+                dot.size(px(8.))
+                    .rounded(px(4.))
                     .bg(ui.accent)
                     .opacity(t.min(1.))
                     .transform_scale(motion::lerp(MARK_SCALE, 1., t))

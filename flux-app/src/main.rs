@@ -120,8 +120,7 @@ fn main() {
     // Dock icon): they may come right after the launch, before the windows have opened.
     let urls = app::open_urls::listen(&app);
     app.run(move |cx: &mut App| {
-        cx.set_global(Theme::flux_night());
-        base::theme::init_fonts(cx);
+        cx.set_global(Theme::native(base::theme::Appearance::Dark));
         editor::bind_keys(cx);
         workspace::init(cx);
         base::input::init(cx);
@@ -135,6 +134,7 @@ fn main() {
         editor::go_to_line::init(cx);
         search::project_search::init(cx);
         base::settings::init(cx);
+        base::theme::apply_code(cx);
         // Animations on or off, the hover and press fades with them (2026-10-28).
         base::motion::apply(cx);
         // The interface language, the theme and the icons as the settings choose them, from

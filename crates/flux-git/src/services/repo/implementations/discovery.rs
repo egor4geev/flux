@@ -2,6 +2,8 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
+use crate::GitError;
+use crate::cli::GitCommand;
 use crate::services::repo::Repo;
 
 /// How deep under the project root nested repositories are looked for.
@@ -55,6 +57,11 @@ pub fn find_repos(root: &Path) -> Vec<Repo> {
     repos
 }
 
+/// Makes `dir` a repository (`git init`); its first branch is called as the user's git says.
+pub fn create_repo(dir: &Path) -> Result<(), GitError> {
+    GitCommand::new(dir).args(["init", "-q"]).output().map(drop)
+}
+
 /// The innermost repository containing `path`.
 pub fn repo_for<'a>(repos: &'a [Repo], path: &Path) -> Option<&'a Repo> {
     repos
@@ -80,6 +87,15 @@ pub(crate) mod tests {
         // Git for Windows checks files out with `\r\n` by default.
         git(&["config", "core.autocrlf", "false"]);
         Repo::discover(dir).unwrap()
+    }
+
+    #[test]
+    fn a_created_repository_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = flux_platform::path_style::canonicalize(dir.path()).unwrap();
+        assert!(find_repos(&root).is_empty());
+        create_repo(&root).unwrap();
+        assert_eq!(find_repos(&root)[0].work_dir, root);
     }
 
     #[test]

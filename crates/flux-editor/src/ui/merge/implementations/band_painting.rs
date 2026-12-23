@@ -13,7 +13,7 @@ use flux_base::theme::{self, UiColors};
 /// The top of a strip button: at the block's first line on the side, or centered on its boundary
 /// when the side has no lines there.
 pub(in crate::ui::merge) fn button_top(lines: &Range<u32>, scroll: f32) -> f32 {
-    let lh = theme::LINE_HEIGHT;
+    let lh = theme::line_height();
     let top = lines.start as f32 * lh - scroll;
     if lines.is_empty() {
         top - STRIP_BUTTON / 2.

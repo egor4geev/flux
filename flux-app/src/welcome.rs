@@ -43,3 +43,4 @@ mod ui {
 }
 
 pub(crate) use ui::guide::{OpenGuide, ShowShortcuts, ShowWhatsNew, init, startup};
+pub(crate) use ui::shortcuts::open_keys;

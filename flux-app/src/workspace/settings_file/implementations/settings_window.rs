@@ -11,7 +11,7 @@ use crate::workspace::{Location, Workspace};
 impl Workspace {
     /// Opens `settings.json` in a tab of the window and selects `place` (a line and the columns of a
     /// key, 0-based); without it, the place the file broke at, or its start. A file that isn't there
-    /// yet is written first.
+    /// yet, or is an older Flux's, is written first.
     pub(crate) fn open_settings_file(
         &mut self,
         place: Option<(usize, usize, usize)>,
@@ -24,7 +24,8 @@ impl Workspace {
                     .group(NotificationGroup::General);
             return self.notify(notification, cx);
         };
-        if !path.exists() {
+        // An older Flux's file would show what isn't in use: a theme that gave way, no new keys.
+        if !path.exists() || settings::file_outdated(cx) {
             settings::save_file(cx);
         }
         let error = settings::file_error(cx).filter(|error| error.line > 0);

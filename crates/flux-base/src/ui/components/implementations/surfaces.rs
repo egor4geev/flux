@@ -44,7 +44,31 @@ pub fn popover(ui: UiColors) -> Div {
 /// The backdrop of a modal dialog: a light shade over the window that takes its clicks (the dialog
 /// is modal, as in JetBrains IDEs). No blur and no animation: the dialog simply appears.
 pub fn modal_backdrop(ui: UiColors) -> Div {
-    div().occlude().bg(UiColors::tint(ui.shadow, 0.18))
+    div().occlude().bg(ui.backdrop)
+}
+
+/// A big window over the workspace (settings, a review of changes): a column on the popups' color.
+/// The owner sizes it and lays it over [`window_backdrop`]. Rounding doesn't clip children: a
+/// background inside keeps away from the corners or has the radius ([`RADIUS_XL`]) itself.
+pub fn window(ui: UiColors) -> Div {
+    div()
+        .relative()
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .rounded(px(RADIUS_XL))
+        .bg(ui.elevated)
+        .border_1()
+        .border_color(ui.elevated_border)
+        .shadow(window_shadow(ui))
+        .font_family(theme::UI_FONT)
+        .text_size(px(theme::TEXT_MD))
+        .text_color(ui.foreground)
+}
+
+/// The shade under a [`window`]: the whole workspace, taking its clicks.
+pub fn window_backdrop(ui: UiColors) -> Div {
+    modal_backdrop(ui).absolute().inset_0()
 }
 
 /// Glass highlight: a light line along the top edge that fades out toward the corners. `inset` is
@@ -70,45 +94,36 @@ pub fn sheen(ui: UiColors, inset: f32) -> impl IntoElement {
         )))
 }
 
-/// Window frame background: glass tint and a colored glow from the top-left corner.
+/// Window frame background: a quiet tint of the accent from the top-left corner, gone before the
+/// middle.
 pub fn frame_glow(ui: UiColors) -> impl IntoElement {
     div().absolute().inset_0().bg(linear_gradient(
         135.,
         linear_color_stop(ui.frame_glow, 0.),
-        linear_color_stop(UiColors::tint(ui.frame_glow, 0.), 0.55),
+        linear_color_stop(UiColors::tint(ui.frame_glow, 0.), 0.4),
     ))
 }
 
-pub fn island_shadow(ui: UiColors) -> Vec<BoxShadow> {
-    vec![
-        BoxShadow {
-            color: UiColors::tint(ui.shadow, 0.25),
-            offset: point(px(0.), px(1.)),
-            blur_radius: px(2.),
-            spread_radius: px(0.),
-        },
-        BoxShadow {
-            color: UiColors::tint(ui.shadow, 0.22),
-            offset: point(px(0.), px(8.)),
-            blur_radius: px(24.),
-            spread_radius: px(-6.),
-        },
-    ]
+/// A shadow of the theme's color: `alpha` strong, `drop` px down, `blur` px soft.
+fn shadow(ui: UiColors, alpha: f32, drop: f32, blur: f32) -> BoxShadow {
+    BoxShadow {
+        color: UiColors::tint(ui.shadow, alpha),
+        offset: point(px(0.), px(drop)),
+        blur_radius: px(blur),
+        spread_radius: px(0.),
+    }
 }
 
+/// Islands lie on the frame: a hint of a shadow.
+pub fn island_shadow(ui: UiColors) -> Vec<BoxShadow> {
+    vec![shadow(ui, 0.07, 1., 4.)]
+}
+
+/// Popups float.
 pub fn popover_shadow(ui: UiColors) -> Vec<BoxShadow> {
-    vec![
-        BoxShadow {
-            color: UiColors::tint(ui.shadow, 0.35),
-            offset: point(px(0.), px(2.)),
-            blur_radius: px(6.),
-            spread_radius: px(0.),
-        },
-        BoxShadow {
-            color: ui.shadow,
-            offset: point(px(0.), px(18.)),
-            blur_radius: px(48.),
-            spread_radius: px(-8.),
-        },
-    ]
+    vec![shadow(ui, 0.13, 2., 9.), shadow(ui, 0.33, 15., 55.)]
+}
+
+fn window_shadow(ui: UiColors) -> Vec<BoxShadow> {
+    vec![shadow(ui, 0.13, 2., 10.), shadow(ui, 0.27, 24., 80.)]
 }

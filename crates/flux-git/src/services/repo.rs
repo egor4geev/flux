@@ -12,6 +12,7 @@ mod implementations {
     mod repository;
 }
 
+pub use implementations::discovery::create_repo;
 pub use implementations::discovery::find_repos;
 pub use implementations::discovery::repo_for;
 #[cfg(test)]

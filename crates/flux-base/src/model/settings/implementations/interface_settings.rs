@@ -24,6 +24,16 @@ pub fn update_appearance(cx: &mut App, change: impl FnOnce(&mut AppearanceSettin
     save(settings);
 }
 
+/// Puts the look back as a new profile has it ([`Settings::reset_look`]) and saves it. Returns the
+/// settings before, to apply what changed.
+pub fn reset_look(cx: &mut App) -> Settings {
+    let settings = cx.default_global::<Settings>();
+    let before = settings.clone();
+    settings.reset_look();
+    save(settings);
+    before
+}
+
 /// The look of the window (part 10.4).
 pub fn ui_style(cx: &App) -> UiStyle {
     cx.try_global::<Settings>()
@@ -115,8 +125,9 @@ pub fn set_memory_in_status_bar(on: bool, cx: &mut App) {
 mod tests {
     use super::*;
     use crate::model::settings::{
-        AgentConfig, AgentsSettings, ClaudeSettings, LanguageChoice, OpenProjectIn,
-        SubagentWorktree, UpdatePreference, UpdateSettings, to_json,
+        AgentConfig, AgentsSettings, ClaudeSettings, Density, FirstPanel, LandscapeScene,
+        LandscapeSettings, LandscapeTime, LanguageChoice, OpenProjectIn, PanelsSettings,
+        SubagentWorktree, ToolLayout, UpdatePreference, UpdateSettings, to_json,
     };
     use crate::notification_center::Display;
     use serde_json::json;
@@ -151,9 +162,42 @@ mod tests {
         }
     }
 
+    fn example_appearance() -> AppearanceSettings {
+        AppearanceSettings {
+            theme: Some("Flux Day".to_string()),
+            sync_with_os: true,
+            light_theme: Some("Solarized Light".to_string()),
+            dark_theme: Some("Flux Night".to_string()),
+            icon_theme: Some("Flux Icons".to_string()),
+            language: LanguageChoice::Russian,
+            ui_style: UiStyle::Flat,
+            ui_scale: 1.25,
+            density: Density::Compact,
+            icon_size: 20.,
+            code_font: Some("Menlo".to_string()),
+            code_size: Some(12.5),
+            animations: false,
+        }
+    }
+
+    fn example_panels() -> PanelsSettings {
+        PanelsSettings {
+            first: FirstPanel::Files,
+            console: false,
+            tools: ToolLayout {
+                left_top: vec!["project".to_string()],
+                right_bottom: vec!["plugin:flux.todo/todo".to_string()],
+                hidden: vec!["agents".to_string()],
+                ..ToolLayout::default()
+            },
+            status: BTreeMap::from([("branch".to_string(), true)]),
+        }
+    }
+
     #[test]
     fn settings_round_trip_through_the_file() {
         let off = Settings {
+            profile: 12,
             auto_install_servers: false,
             update_method: UpdatePreference::Rebase,
             do_not_disturb: true,
@@ -191,17 +235,13 @@ mod tests {
                 blocked_countries: vec!["RU".to_string(), "BY".to_string()],
                 proxy: flux_agent::ProxyConfig::Custom("http://127.0.0.1:7890".to_string()),
             },
-            appearance: AppearanceSettings {
-                theme: Some("Flux Day".to_string()),
-                sync_with_os: true,
-                light_theme: Some("Solarized Light".to_string()),
-                dark_theme: Some("Flux Night".to_string()),
-                icon_theme: Some("Flux Icons".to_string()),
-                language: LanguageChoice::Russian,
-                ui_style: UiStyle::Flat,
-                ui_scale: 1.25,
-                animations: false,
+            appearance: example_appearance(),
+            landscape: LandscapeSettings {
+                scene: LandscapeScene::Off,
+                time: LandscapeTime::Evening,
+                motion: false,
             },
+            panels: example_panels(),
             check_plugin_updates: false,
             ignored_suggestions: BTreeSet::from(["*.rs".to_string()]),
             projects: ProjectSettings {

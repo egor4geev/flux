@@ -147,7 +147,7 @@ pub fn follow(
     height: f32,
     from_old: bool,
 ) -> f32 {
-    let lh = theme::LINE_HEIGHT;
+    let lh = theme::line_height();
     if leader <= 0. {
         return 0.;
     }

@@ -129,7 +129,8 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
     (`src/elements/div.rs`; `None`, the default — stock behaviour). A tooltip asked for while
     another one shows, or less than `handoff` after one went because the mouse left its element,
     shows without the 500 ms delay (`handle_tooltip_mouse_move`, `Window::tooltip_warm`); not
-    after a click or the wheel hid one (`tooltip_dismissed`). The builder sees
+    after a click or the wheel hid one (`tooltip_dismissed`). A press cancels one still on its
+    way (2026-12-23), so it never covers the menu the press opens. The builder sees
     `Window::tooltip_handoff()` — Flux's tooltip then only fades in. `src/window.rs`: the tooltip
     drawn last frame is kept (`shown_tooltip`); once it is gone it fades out for `exit` where it
     was, inert (`prepaint_leaving_tooltip`, painted with its opacity); a new tooltip, a prompt or
@@ -446,6 +447,10 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
   shader of the renderer and the emoji rasterizer as at run time; Flux's Windows CI calls it in the
   test `the_windows_shaders_compile` (`crates/flux-app/src/main.rs`). It guards the path atlas for
   Windows («Path textures cover the paths»), which is written there blind.
+- **The app's own appearance** (2026-12-23, release 0.10.0, `src/window.rs`): Flux sets the
+  appearance of the app (light or dark) with its theme, while the app is being updated, and AppKit
+  tells every window at once. The window's update failed then ("RefCell already borrowed" in the
+  log) and it kept the old appearance; it hears of the change right after now.
 
 ## Moving to a newer gpui
 

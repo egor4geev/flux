@@ -140,7 +140,7 @@ impl LayoutCache {
         let origin = self.caret_point(text, pos)?;
         Some(Bounds::new(
             origin,
-            size(px(theme::FONT_SIZE * 0.6), self.line_height),
+            size(px(theme::font_size() * 0.6), self.line_height),
         ))
     }
 

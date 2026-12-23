@@ -85,8 +85,8 @@ impl Workspace {
 
     // --- Tabs ---
 
-    /// Makes the tab active and moves focus into it (its editor, or its terminal); Automations
-    /// covering the editor go.
+    /// Makes the tab active and moves focus into it (its editor, or its terminal); the start page
+    /// or Automations covering the editor go.
     pub(in crate::workspace) fn activate(
         &mut self,
         index: usize,
@@ -96,7 +96,7 @@ impl Workspace {
         if index < self.tabs.len() {
             self.active = index;
         }
-        self.leave_flows(window, cx);
+        self.uncover(window, cx);
         self.select_tab(index, true, window, cx);
     }
 
@@ -392,8 +392,8 @@ impl Workspace {
         drop(tab);
         if self.tabs.is_empty() {
             self.active = 0;
-            // Behind Automations the keyboard stays in them.
-            if !self.flows_open {
+            // Behind the start page or Automations the keyboard stays in them.
+            if !self.covered() {
                 window.focus(&self.focus_handle);
             }
             self.plugins
@@ -408,20 +408,20 @@ impl Workspace {
         } else {
             self.active.min(self.tabs.len() - 1)
         };
-        // A tab closed behind Automations (its plugin, its session): they stay.
-        self.activate_unless_flows(active, window, cx);
+        // A tab closed behind the start page or Automations (its plugin, its session): they stay.
+        self.activate_unless_covered(active, window, cx);
     }
 
     /// The tab becomes the active one without the user asking for it (a tab closed or a chat come
-    /// back): forward, as [`Self::activate`] does — but behind Automations open meanwhile it waits,
-    /// and they and the keyboard stay.
-    pub(in crate::workspace) fn activate_unless_flows(
+    /// back): forward, as [`Self::activate`] does — but behind the start page or Automations open
+    /// meanwhile it waits, and they and the keyboard stay.
+    pub(in crate::workspace) fn activate_unless_covered(
         &mut self,
         index: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.flows_open {
+        if self.covered() {
             self.select_tab(index, false, window, cx);
         } else {
             self.activate(index, window, cx);

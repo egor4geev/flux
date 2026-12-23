@@ -1,68 +1,160 @@
-use gpui::prelude::*;
-use gpui::{Context, ElementId, IntoElement, div, px};
+use std::cell::Cell;
+use std::rc::Rc;
 
-use crate::base::components as ui;
-use crate::base::icons::IconName;
+use gpui::prelude::*;
+use gpui::{AnyElement, Context, ElementId, MouseButton, MouseDownEvent, SharedString, div, px};
+
+use crate::base::components::{self as ui, Metrics, RADIUS_SM};
+use crate::base::icons::{IconName, icon_at};
 use crate::base::motion::{self, TransitionExt};
-use crate::base::settings::UiStyle;
 use crate::base::theme::{Theme, UiColors};
-use crate::frame::ui::launchpad::{Tool, WIDTH};
-use crate::plugins::{ToggleToolWindow, ToolWindow};
+use crate::frame::ui::launchpad::{
+    ChoiceMenu, DraggedTool, StripTool, open_all_tools, open_tool_menu,
+};
+use crate::i18n::tr;
 use crate::workspace::Workspace;
 
-/// A tool button is larger than a regular icon button: it is the window's main navigation.
-pub(in crate::frame::ui::launchpad) const BUTTON_SIZE: f32 = 32.;
+/// The hover group of a button: its icon brightens with it.
+const GROUP: &str = "strip-button";
 
-/// A tool button: the icon, highlighted when the tool's window is open, a count in the corner.
+/// A tool's button: the icon, on the accent while the tool's window is open, a count or a dot in
+/// the corner. It drags to another place; the right button opens its menu.
 pub(in crate::frame::ui::launchpad) fn tool_button(
-    workspace: &Workspace,
-    tool: Tool,
+    tool: StripTool,
     cx: &Context<Workspace>,
-) -> impl IntoElement + use<> {
+) -> AnyElement {
     let ui = Theme::ui(cx);
-    let open = workspace.tool_open(tool, cx);
-    let badge = workspace.tool_badge(tool, cx);
-    let alarm = workspace.tool_badge_alarm(tool, cx);
-    let dot = workspace.tool_dot(tool, cx);
-    let action = tool.action();
-    let keys = ui::shortcut_for(tool.keys_action().as_ref(), cx);
+    let metrics = ui::metrics(cx);
+    let StripTool {
+        id,
+        label,
+        icon,
+        keys,
+        open,
+        badge,
+        alarm,
+        dot,
+        run,
+        ..
+    } = tool;
+    let part = |name: &'static str| ElementId::NamedChild(Box::new(id.clone().into()), name.into());
+    let dragged = DraggedTool {
+        id: id.clone(),
+        icon: icon.clone(),
+    };
+    let this = cx.weak_entity();
+    let menu_id = id.clone();
+    let button = frame(part("tool"), icon, open, metrics, ui)
+        .tooltip(ui::tooltip(label, keys))
+        .on_click(move |_, window, cx| run(window, cx))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |workspace, event: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                open_tool_menu(workspace, menu_id.clone(), event.position, window, cx)
+            }),
+        )
+        .on_drag(dragged, move |dragged, _, _, cx| {
+            this.update(cx, |workspace, cx| {
+                workspace.strips.dragged = Some(dragged.id.clone());
+                cx.notify();
+            })
+            .ok();
+            cx.new(|_| dragged.clone())
+        });
     div()
+        .flex_none()
         .relative()
-        .child(pad(
-            ("tool-pad", tool as usize),
-            open,
-            ui,
-            ui::toggle_button(("tool", tool as usize), tool.icon(), open, ui)
-                .size(px(BUTTON_SIZE))
-                .rounded(px(ui::RADIUS_MD))
-                .tooltip(ui::tooltip(tool.label(), keys))
-                .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx)),
-        ))
-        // A count in the corner: changes waiting for a commit, unread notifications.
-        .child(count_badge(
-            ("tool-badge", tool as usize),
-            badge.map(|count| (count, count_text(count))),
-            alarm,
-            ui,
-        ))
-        // A dot in the corner: Claude working or waiting for the user.
-        .child(claude_dot(
-            ("tool-dot", tool as usize),
-            dot.filter(|_| badge.is_none()),
-            ui,
-        ))
-        .child(open_marker(
-            ("tool-marker", tool as usize),
-            open,
-            ui::style(cx) == UiStyle::Flat,
-            ui,
-        ))
+        .child(button)
+        // Changes waiting for a commit, unread notifications.
+        .child(count_badge(part("badge"), badge, alarm, ui))
+        // An agent working or waiting for the user.
+        .child(agent_dot(part("dot"), dot, ui))
+        .into_any_element()
 }
 
-/// A count in a tool button's corner. It bumps as it comes and grows (`crate::base::badge`): drawn
+/// The "…" of the strips: every tool, on a strip or not.
+pub fn more_button(cx: &Context<Workspace>) -> gpui::Stateful<gpui::Div> {
+    let ui = Theme::ui(cx);
+    let was_open = Rc::new(Cell::new(false));
+    frame(
+        "strip-more".into(),
+        IconName::More.path().into(),
+        false,
+        ui::metrics(cx),
+        ui,
+    )
+    .tooltip(ui::tooltip(tr("All Tools"), None))
+    // As a macOS pop-up button: the menu opens on the press. A press while it is open only closes
+    // it (the menu's own "click outside"): the capture phase sees it before it goes.
+    .capture_any_mouse_down({
+        let was_open = was_open.clone();
+        cx.listener(move |workspace, _, _, _| was_open.set(workspace.modal_is::<ChoiceMenu>()))
+    })
+    .on_mouse_down(
+        MouseButton::Left,
+        cx.listener(move |workspace, event: &MouseDownEvent, window, cx| {
+            cx.stop_propagation();
+            if !was_open.get() {
+                open_all_tools(workspace, event.position, window, cx)
+            }
+        }),
+    )
+}
+
+/// A button of the strips. Its accent pad fades in as the window opens and out as it closes.
+fn frame(
+    id: ElementId,
+    glyph: SharedString,
+    open: bool,
+    metrics: Metrics,
+    ui: UiColors,
+) -> gpui::Stateful<gpui::Div> {
+    let shown = if open { 1. } else { 0. };
+    div()
+        .id(id)
+        .group(GROUP)
+        .relative()
+        .flex_none()
+        .size(px(metrics.strip_button))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(RADIUS_SM))
+        .cursor_pointer()
+        .when(!open, |button| {
+            button.hover(move |style| style.bg(ui.hover))
+        })
+        .active(motion::press)
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(px(RADIUS_SM))
+                .with_transition("pad", shown, motion::FADE, move |pad, shown| {
+                    pad.bg(ui.accent.opacity(shown))
+                }),
+        )
+        .child(
+            icon_at(glyph, ui.text_muted)
+                .size(px(metrics.strip_icon))
+                .id("icon")
+                .when(!open, |icon| {
+                    icon.group_hover(GROUP, move |style| style.text_color(ui.foreground))
+                })
+                .with_transition(
+                    "icon-color",
+                    if open { ui.on_accent } else { ui.text_muted },
+                    motion::FADE,
+                    |icon, color| icon.text_color(color),
+                ),
+        )
+}
+
+/// A count in a button's corner. It bumps as it comes and grows (`crate::base::badge`): drawn
 /// empty while there is none, it keeps its count.
 fn count_badge(
-    id: impl Into<ElementId>,
+    id: ElementId,
     badge: Option<(usize, String)>,
     alarm: bool,
     ui: UiColors,
@@ -83,89 +175,23 @@ fn count_badge(
                 .items_center()
                 .justify_center()
                 .rounded(px(8.))
+                // Told from the accent pad of an open window.
+                .border_1()
+                .border_color(ui.frame)
                 .bg(if alarm { ui.error } else { ui.accent })
                 .text_size(px(crate::base::theme::TEXT_XS - 2.))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(ui.frame)
+                .text_color(ui.on_accent)
                 .child(text),
             None => div().absolute(),
         },
     )
 }
 
-/// A count as the corner shows it: «99+» past 99.
-fn count_text(count: usize) -> String {
-    if count > 99 {
-        "99+".to_string()
-    } else {
-        count.to_string()
-    }
-}
-
-/// A plugin's mark (`ui.set-badge`, API 0.5) as a count: a number shows as the corner shows
-/// counts; other text, its first few characters (the bump counts it as one).
-fn plugin_badge(badge: &str) -> (usize, String) {
-    match badge.parse::<usize>() {
-        Ok(count) => (count, count_text(count)),
-        Err(_) => (1, badge.chars().take(3).collect()),
-    }
-}
-
-/// A plugin's tool window: its icon from the manifest (a puzzle piece without one), its title and
-/// keys in the tooltip, its mark in the corner.
-pub(in crate::frame::ui::launchpad) fn plugin_tool_button(
-    workspace: &Workspace,
-    tool: &ToolWindow,
-    cx: &Context<Workspace>,
-) -> impl IntoElement + use<> {
-    let ui = Theme::ui(cx);
-    let open = workspace.plugin_tool_open(tool.key);
-    let action = ToggleToolWindow {
-        plugin: tool.plugin.clone(),
-        window: tool.id.clone(),
-    };
-    let keys = ui::shortcut_for(&action, cx);
-    let key = tool.key;
-    let path = tool
-        .icon
-        .clone()
-        .unwrap_or_else(|| IconName::Puzzle.path().into());
-    div()
-        .relative()
-        .child(pad(
-            ("plugin-tool-pad", tool.key.0 as usize),
-            open,
-            ui,
-            ui::toggle_button_at(("plugin-tool", tool.key.0 as usize), path, open, ui)
-                .size(px(BUTTON_SIZE))
-                .rounded(px(ui::RADIUS_MD))
-                .tooltip(ui::tooltip(tool.title.clone(), keys))
-                .on_click(cx.listener(move |workspace, _, window, cx| {
-                    workspace.toggle_plugin_tool(key, false, window, cx)
-                })),
-        ))
-        .child(count_badge(
-            ("plugin-tool-badge", tool.key.0 as usize),
-            tool.badge.as_ref().map(|badge| plugin_badge(badge)),
-            false,
-            ui,
-        ))
-        .child(open_marker(
-            ("plugin-tool-marker", tool.key.0 as usize),
-            open,
-            ui::style(cx) == UiStyle::Flat,
-            ui,
-        ))
-}
-
-/// The dot in a tool button's corner (Claude working or waiting for the user), drawn while there
-/// is none, too: it grows in with a bounce, shrinks away quickly (`motion::EXIT`), and its color
+/// The dot in a button's corner (an agent working or waiting for the user), drawn while there is
+/// none, too: it grows in with a bounce, shrinks away quickly (`motion::EXIT`), and its color
 /// crossfades as the sessions' state changes.
-fn claude_dot(
-    id: impl Into<ElementId>,
-    color: Option<gpui::Hsla>,
-    ui: UiColors,
-) -> impl IntoElement {
+fn agent_dot(id: ElementId, color: Option<gpui::Hsla>, ui: UiColors) -> impl IntoElement {
     let shown = color.is_some();
     let dot = div()
         .size_full()
@@ -197,51 +223,4 @@ fn claude_dot(
                     .transform_origin(0.5, 0.5)
             },
         )
-}
-
-/// A tool button whose accent pad fades in as its window opens and out as it closes (`motion`).
-fn pad(
-    id: impl Into<ElementId>,
-    open: bool,
-    ui: UiColors,
-    button: gpui::Stateful<gpui::Div>,
-) -> impl IntoElement {
-    let target = if open { 1. } else { 0. };
-    button.with_transition(id, target, motion::FADE, move |button, shown| {
-        button.bg(motion::mix(
-            gpui::transparent_black(),
-            ui.accent_soft,
-            shown,
-        ))
-    })
-}
-
-/// Marker of the open window: at the edge of the strip, like an IDE tool tab. The strip of Islands
-/// keeps 2 px from the window's edge; a Flat one starts at the edge and gives 1 px to its line. It
-/// grows in with a bounce as the window opens and shrinks away as it closes (`motion`).
-fn open_marker(id: impl Into<ElementId>, open: bool, flat: bool, ui: UiColors) -> impl IntoElement {
-    let left = if flat {
-        -(WIDTH - 1. - BUTTON_SIZE) / 2.
-    } else {
-        -(WIDTH - BUTTON_SIZE) / 2. - 1.
-    };
-    let (target, curve) = if open {
-        (1., motion::BOUNCE)
-    } else {
-        (0., motion::EXIT)
-    };
-    div()
-        .absolute()
-        .left(px(left))
-        .top(px(BUTTON_SIZE / 2. - 7.))
-        .w(px(3.))
-        .h(px(14.))
-        .rounded(px(2.))
-        .bg(ui.accent)
-        .with_transition(id, target, curve, |marker, grown| {
-            marker
-                .opacity((grown * 3.).clamp(0., 1.))
-                .transform_scale(grown.max(0.))
-                .transform_origin(0.5, 0.5)
-        })
 }

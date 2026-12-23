@@ -1,0 +1,143 @@
+{
+  "language_servers": {
+    "auto_install": false
+  },
+  "git": {
+    "update_method": "rebase"
+  },
+  "notifications": {
+    "do_not_disturb": true,
+    "groups": {
+      "git": "log",
+      "plugin:flux.todo": "hidden"
+    }
+  },
+  "terminal": {
+    "confirm_terminate": false
+  },
+  "plugins": {
+    "disabled": [
+      "flux.todo"
+    ],
+    "dev": [
+      "/Users/me/dev/hello"
+    ],
+    "settings": {
+      "flux.todo": {
+        "patterns": [
+          "TODO",
+          "FIXME"
+        ]
+      }
+    },
+    "confirm_tools": {
+      "flux.fluxgram": {
+        "send_message": false
+      }
+    },
+    "check_updates": false,
+    "ignored_suggestions": [
+      "*.rs"
+    ]
+  },
+  "appearance": {
+    "theme": "Flux Day",
+    "sync_with_os": true,
+    "light_theme": "Flux Day",
+    "dark_theme": "Flux Night",
+    "icon_theme": "Flux Tiles",
+    "language": "ru",
+    "ui_style": "flat",
+    "ui_scale": 1.25,
+    "animations": false
+  },
+  "claude": {
+    "enabled": false,
+    "path": "/opt/homebrew/bin/claude",
+    "model": "opus",
+    "effort": "high",
+    "permission_mode": "acceptEdits",
+    "diff_tabs": false,
+    "share_selection": false,
+    "show_limits": false,
+    "extra_args": [
+      "--verbose"
+    ],
+    "restore_sessions": false,
+    "flux_tools": false,
+    "report_problems": false,
+    "answer_commands": false,
+    "system_notifications": false,
+    "country_check": false,
+    "blocked_countries": [
+      "RU",
+      "BY"
+    ],
+    "proxy": "http://127.0.0.1:7890"
+  },
+  "agents": {
+    "default": "gemini",
+    "diff_tabs": false,
+    "flux_tools": false,
+    "subagent_worktree": "keep",
+    "share_selection": false,
+    "restore_sessions": false,
+    "shell_commands": false,
+    "system_notifications": false,
+    "gemini": {
+      "enabled": true,
+      "path": "/Users/me/.local/bin/agy",
+      "model": "neon",
+      "effort": "high",
+      "mode": "accept-edits",
+      "country_check": true,
+      "blocked_countries": [
+        "RU"
+      ],
+      "proxy": "direct",
+      "extra_args": [
+        "--sandbox"
+      ],
+      "custom": {
+        "disable_telemetry": true
+      }
+    }
+  },
+  "projects": {
+    "open_in": "new-window",
+    "reopen": false
+  },
+  "markdown": {
+    "layout": "preview"
+  },
+  "editor": {
+    "soft_wrap_files": [
+      "*.md",
+      "COMMIT_EDITMSG"
+    ],
+    "soft_wrap_indent": false,
+    "soft_wrap_extra_indent": 2,
+    "soft_wrap_signs_current_line_only": false
+  },
+  "welcome": {
+    "whats_new": false
+  },
+  "updates": {
+    "check_automatically": false,
+    "channel": "beta"
+  },
+  "memory": {
+    "status_bar": true
+  },
+  "lsp": {
+    "rust-analyzer": {
+      "settings": {
+        "rust-analyzer": {
+          "check": {
+            "command": "clippy"
+          }
+        }
+      }
+    }
+  }
+}

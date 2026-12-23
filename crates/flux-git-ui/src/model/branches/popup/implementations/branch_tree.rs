@@ -27,8 +27,12 @@ pub(crate) fn row_id(row: &Row) -> Option<RowId> {
 /// Local, Remote and Tags. Without a query, branches are a tree by prefix (remote ones under their
 /// remote) with the favorites flat on top of each section, and nodes open or closed as `toggled`
 /// says (it holds the nodes that differ from their default). With a query, everything that matches
-/// is listed flat by its full name, best matches first; the actions too.
+/// is listed flat by its full name, best matches first; the actions too. No repository — no rows:
+/// every action needs one.
 pub(crate) fn build_rows(repos: &[RepoInput], query: &str, toggled: &HashSet<NodeKey>) -> Vec<Row> {
+    if repos.is_empty() {
+        return Vec::new();
+    }
     let query = query.trim();
     let mut rows = Vec::new();
     let expanded = |key: &NodeKey| key.expanded_by_default() != toggled.contains(key);
@@ -56,7 +60,8 @@ pub(crate) fn build_rows(repos: &[RepoInput], query: &str, toggled: &HashSet<Nod
                 .chain(&refs.tags)
                 .any(|reference| reference.name == query)
         });
-        if !exists && !repos.is_empty() && flux_git::check_branch_name(query).is_ok() {
+        let can_start = repos.iter().any(|input| !input.unborn);
+        if !exists && can_start && flux_git::check_branch_name(query).is_ok() {
             rows.push(Row::new(
                 RowKind::CreateNamed(query.to_string()),
                 0,
@@ -105,7 +110,22 @@ pub(crate) fn build_rows(repos: &[RepoInput], query: &str, toggled: &HashSet<Nod
             tr("Nothing matches"),
         ));
     }
+    mark_groups(&mut rows, several);
     rows
+}
+
+/// The groups the popup parts with a line: the actions on the working tree and those on branches,
+/// then the repositories or, with one repository, its sections.
+fn mark_groups(rows: &mut [Row], several: bool) {
+    for (index, row) in rows.iter_mut().enumerate() {
+        row.rule = index > 0
+            && match &row.kind {
+                RowKind::Action(action) => *action == TopAction::NewBranch && index > 1,
+                RowKind::Repo { .. } => true,
+                RowKind::Section { .. } | RowKind::Note(_) => !several,
+                _ => false,
+            };
+    }
 }
 
 /// The sections of a repository without a query.
@@ -117,6 +137,10 @@ fn push_sections(
 ) {
     let refs = &input.refs;
     let repo = input.repo;
+    if input.unborn {
+        let text = tr("No branches before the first commit");
+        rows.push(Row::new(RowKind::Note(text.into()), depth, text));
+    }
     let favorite = |name: &str| input.favorites.contains(name);
     let recent: Vec<BranchRow> = refs
         .recent
@@ -270,6 +294,7 @@ fn emit_dir(
                 repo,
                 section,
                 path: path.clone(),
+                count: child.count(),
             },
             depth,
             name,
@@ -365,6 +390,7 @@ mod tests {
             repo,
             name: format!("repo{repo}"),
             branch: local.first().map(|name| name.to_string()),
+            unborn: local.is_empty(),
             refs: Arc::new(refs),
             favorites: HashSet::new(),
         }
@@ -512,6 +538,59 @@ mod tests {
         );
     }
 
+    /// The rows with a line above them.
+    fn ruled(rows: &[Row]) -> Vec<&str> {
+        rows.iter()
+            .filter(|row| row.rule)
+            .map(|row| row.label.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn lines_part_the_actions_and_the_sections() {
+        let repo = || input(0, &["main"], &["origin/main"], &["v1"]);
+        let rows = build_rows(&[repo()], "", &HashSet::new());
+        assert_eq!(ruled(&rows), ["New Branch…", "Local", "Remote", "Tags"]);
+        // Found by name, an action stands alone; the first row never has a line above.
+        let rows = build_rows(&[repo()], "main", &HashSet::new());
+        assert_eq!(ruled(&rows), ["Remote"]);
+        // With several repositories the lines part them, not their sections.
+        let rows = build_rows(&[repo(), input(1, &["dev"], &[], &[])], "", &HashSet::new());
+        assert_eq!(ruled(&rows), ["New Branch…", "repo0", "repo1"]);
+    }
+
+    #[test]
+    fn folders_count_the_branches_under_them() {
+        let repo = input(0, &["main", "feature/a", "feature/ui/b"], &[], &[]);
+        let rows = build_rows(&[repo], "", &HashSet::new());
+        let counts: Vec<(&str, usize)> = rows
+            .iter()
+            .filter_map(|row| match &row.kind {
+                RowKind::Folder { count, .. } => Some((row.label.as_str(), *count)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(counts, [("feature", 2), ("ui", 1)]);
+    }
+
+    #[test]
+    fn without_a_repository_there_is_nothing_to_run() {
+        assert!(build_rows(&[], "", &HashSet::new()).is_empty());
+        assert!(build_rows(&[], "push", &HashSet::new()).is_empty());
+    }
+
+    #[test]
+    fn a_repository_without_commits_says_so_and_offers_no_branch() {
+        let repo = || input(0, &[], &[], &[]);
+        let rows = build_rows(&[repo()], "", &HashSet::new());
+        assert_eq!(
+            &outline(&rows)[5..],
+            ["~No branches before the first commit"]
+        );
+        let rows = build_rows(&[repo()], "feature", &HashSet::new());
+        assert_eq!(outline(&rows), ["~Nothing matches"]);
+    }
+
     fn labels(items: &[Option<SubItem>]) -> Vec<String> {
         items
             .iter()
@@ -534,6 +613,24 @@ mod tests {
             behind: 0,
             upstream: upstream.then(|| format!("origin/{name}")),
         }
+    }
+
+    #[test]
+    fn long_names_lose_their_middle_in_a_submenu() {
+        let long = "feature/a-very-long-name-of-a-branch-that-does-not-fit";
+        let items = submenu_items(&branch(RefKind::Local, long, false, false), "main");
+        let merge = items
+            .iter()
+            .flatten()
+            .find(|item| item.label.contains("Merge"));
+        let merge = merge.unwrap();
+        assert_eq!(
+            merge.label,
+            "Merge 'feature/a-very-lo…hat-does-not-fit' into 'main'"
+        );
+        assert_eq!(merge.whole, Some(format!("Merge '{long}' into 'main'")));
+        // An item with nothing cut has no other label.
+        assert_eq!(items[0].as_ref().unwrap().whole, None);
     }
 
     #[test]
@@ -598,6 +695,12 @@ mod tests {
                 "Delete",
             ]
         );
+        // Only Delete takes something away.
+        for items in [&local, &current, &remote, &tag] {
+            for item in items.iter().flatten() {
+                assert_eq!(item.danger, item.label == "Delete", "{}", item.label);
+            }
+        }
         // Each item dispatches the action of its branch.
         let action = local[0].as_ref().unwrap().action.boxed_clone();
         assert!(action.partial_eq(&git::CheckoutRef {

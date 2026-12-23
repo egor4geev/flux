@@ -137,6 +137,7 @@ impl Workspace {
             border,
         } = look;
         let left_tool = self.left_tool();
+        self.last_left = left_tool.or(self.last_left);
         self.left_resizing &= cx.has_active_drag();
         self.left_glide.frame(left_tool, window).and_then(|frame| {
             let animating = frame.open < 1. || frame.replaced.is_some();
@@ -214,6 +215,7 @@ impl Workspace {
                     Some((self.render_bottom_tool(old, None)?, progress))
                 });
                 let island = ui::island(ui, style)
+                    .bg(ui.editor)
                     .flex_none()
                     .when(flat, |island| island.border_t_1().border_color(line))
                     .on_action(

@@ -45,12 +45,14 @@ impl Workspace {
             return self.notify(Notification::warning(message), cx);
         }
         if self.root.as_ref() == Some(&root) {
+            self.leave_home(window, cx);
             return self.open_paths(files, Source::Dialog, window, cx);
         }
         if let Some(handle) = project_window(&root, cx) {
             handle
                 .update(cx, |workspace, window, cx| {
                     window.activate_window();
+                    workspace.leave_home(window, cx);
                     workspace.open_paths(files, Source::Dialog, window, cx);
                 })
                 .ok();

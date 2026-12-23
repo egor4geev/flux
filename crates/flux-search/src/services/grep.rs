@@ -5,6 +5,7 @@
 mod structs {
     pub(super) mod collector;
     pub(super) mod counters;
+    pub(super) mod file_mask;
     pub(super) mod found_line;
     pub(super) mod grep_options;
 }
@@ -12,6 +13,7 @@ mod structs {
 mod implementations {
     mod collector;
     mod counters;
+    mod file_mask;
     mod grep_options;
     pub(super) mod line_matching;
     pub(super) mod project_search;
@@ -22,5 +24,6 @@ use implementations::line_matching::{line_match, trim_line_terminator};
 pub use implementations::project_search::search_project;
 use structs::collector::Collector;
 use structs::counters::Counters;
+pub use structs::file_mask::FileMask;
 use structs::found_line::FoundLine;
 pub use structs::grep_options::GrepOptions;

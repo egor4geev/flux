@@ -155,6 +155,12 @@ fn apply(old: &Settings, cx: &mut App) {
     if (before.ui_scale - now.ui_scale).abs() > f32::EPSILON {
         crate::base::ui_scale::set(now.ui_scale, cx);
     }
+    if before.density != now.density
+        || before.code_font != now.code_font
+        || before.code_size != now.code_size
+    {
+        crate::base::theme::apply_code(cx);
+    }
     if before.language != now.language {
         crate::frame::appearance_settings::apply_language(cx);
     }

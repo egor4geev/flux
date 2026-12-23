@@ -6,9 +6,11 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 use crate::model::settings::{
-    AgentConfig, AgentsSettings, AppearanceSettings, ClaudeSettings, EditorSettings, FileError,
-    LanguageChoice, MarkdownLayout, NOT_AN_OBJECT, OpenProjectIn, ProjectSettings, Settings,
-    SubagentWorktree, UiStyle, UpdatePreference, UpdateSettings, WelcomeSettings, known_json,
+    AgentConfig, AgentsSettings, AppearanceSettings, CODE_SIZES, ClaudeSettings, Density,
+    EditorSettings, FileError, FirstPanel, ICON_SIZES, LandscapeScene, LandscapeSettings,
+    LandscapeTime, LanguageChoice, MarkdownLayout, NOT_AN_OBJECT, OpenProjectIn, PROFILE,
+    PanelsSettings, ProjectSettings, Settings, SubagentWorktree, ToolLayout, ToolZone, UiStyle,
+    UpdatePreference, UpdateSettings, WelcomeSettings, known_json, migrate, profile,
     sync_claude_into_agents,
 };
 use crate::notification_center::Display;
@@ -16,7 +18,7 @@ use crate::notification_center::Display;
 /// Broken files fall back to the defaults.
 #[cfg(test)]
 pub(in crate::model::settings) fn parse(text: &str) -> Settings {
-    parse_value(&serde_json::from_str(text).unwrap_or(Value::Null))
+    parse_value(&migrate(&serde_json::from_str(text).unwrap_or(Value::Null)))
 }
 
 /// The settings `text` holds (part 10.5): a JSON object; an empty file is the defaults. Anything
@@ -26,7 +28,7 @@ pub fn parse_file(text: &str) -> Result<Settings, FileError> {
         return Ok(Settings::default());
     }
     match serde_json::from_str::<Value>(text) {
-        Ok(value) if value.is_object() => Ok(parse_value(&value)),
+        Ok(value) if value.is_object() => Ok(parse_value(&migrate(&value))),
         Ok(_) => Err(FileError {
             message: NOT_AN_OBJECT.to_string(),
             line: 1,
@@ -48,11 +50,13 @@ pub fn parse_file(text: &str) -> Result<Settings, FileError> {
     }
 }
 
-/// The settings of a parsed file: values of the wrong type fall back to the defaults; keys Flux
-/// doesn't know are kept ([`Settings::unknown`]).
+/// The settings of a parsed file, brought to this Flux's profile ([`migrate`]): values of the wrong
+/// type fall back to the defaults; keys Flux doesn't know are kept ([`Settings::unknown`]).
 fn parse_value(value: &Value) -> Settings {
     let defaults = Settings::default();
     let mut settings = Settings {
+        // A newer Flux's mark stays: it knows then that it has been here.
+        profile: profile(value).max(PROFILE),
         auto_install_servers: value["language_servers"]["auto_install"]
             .as_bool()
             .unwrap_or(defaults.auto_install_servers),
@@ -77,22 +81,10 @@ fn parse_value(value: &Value) -> Settings {
         confirm_terminate: value["terminal"]["confirm_terminate"]
             .as_bool()
             .unwrap_or(defaults.confirm_terminate),
-        disabled_plugins: value["plugins"]["disabled"]
-            .as_array()
-            .map(|ids| {
-                ids.iter()
-                    .filter_map(|id| Some(id.as_str()?.to_string()))
-                    .collect()
-            })
-            .unwrap_or_default(),
-        dev_plugins: value["plugins"]["dev"]
-            .as_array()
-            .map(|dirs| {
-                dirs.iter()
-                    .filter_map(|dir| Some(PathBuf::from(dir.as_str()?)))
-                    .collect()
-            })
-            .unwrap_or_default(),
+        disabled_plugins: strings(&value["plugins"]["disabled"]).collect(),
+        dev_plugins: strings(&value["plugins"]["dev"])
+            .map(PathBuf::from)
+            .collect(),
         plugin_values: value["plugins"]["settings"]
             .as_object()
             .map(|plugins| {
@@ -120,27 +112,13 @@ fn parse_value(value: &Value) -> Settings {
             .unwrap_or_default(),
         claude: parse_claude(&value["claude"]),
         appearance: parse_appearance(&value["appearance"]),
+        landscape: parse_landscape(&value["landscape"]),
+        panels: parse_panels(&value["panels"]),
         check_plugin_updates: value["plugins"]["check_updates"]
             .as_bool()
             .unwrap_or(defaults.check_plugin_updates),
-        ignored_suggestions: value["plugins"]["ignored_suggestions"]
-            .as_array()
-            .map(|kinds| {
-                kinds
-                    .iter()
-                    .filter_map(|kind| Some(kind.as_str()?.to_string()))
-                    .collect()
-            })
-            .unwrap_or_default(),
-        projects: ProjectSettings {
-            open_in: value["projects"]["open_in"]
-                .as_str()
-                .and_then(OpenProjectIn::from_key)
-                .unwrap_or(defaults.projects.open_in),
-            reopen: value["projects"]["reopen"]
-                .as_bool()
-                .unwrap_or(defaults.projects.reopen),
-        },
+        ignored_suggestions: strings(&value["plugins"]["ignored_suggestions"]).collect(),
+        projects: parse_projects(&value["projects"]),
         markdown_layout: value["markdown"]["layout"]
             .as_str()
             .and_then(MarkdownLayout::from_key)
@@ -167,64 +145,62 @@ fn parse_value(value: &Value) -> Settings {
         agents: parse_agents(&value["agents"], &value["claude"]),
         ..defaults
     };
-    settings.unknown = unknown_keys(value, &known_json(&settings));
+    settings.unknown = unknown_keys(value, &known_json(&settings), &mut Vec::new());
     settings
 }
 
-/// The keys of `raw` that the struct doesn't write (`known`): top-level ones, those inside the
-/// objects both have (`appearance.something_new`), and those inside each agent's entry
-/// (`agents.gemini.something_new`).
-fn unknown_keys(raw: &Value, known: &Value) -> serde_json::Map<String, Value> {
-    let (Some(raw), Some(known)) = (raw.as_object(), known.as_object()) else {
-        return serde_json::Map::new();
-    };
+/// The texts of a list; an empty one, or anything but a text, is left out.
+fn strings(list: &Value) -> impl Iterator<Item = String> + '_ {
+    let texts = list.as_array().into_iter().flatten();
+    texts
+        .filter_map(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .map(str::to_string)
+}
+
+/// The objects whose keys are the user's things (groups, plugins, items): Flux reads all of them, so
+/// what it doesn't write back is an entry with a broken value, not a key of another Flux.
+const READ_WHOLE: &[&[&str]] = &[
+    &["notifications", "groups"],
+    &["plugins", "settings"],
+    &["plugins", "confirm_tools"],
+    &["panels", "status"],
+];
+
+/// The keys of `raw` that the struct doesn't write (`known`), however deep: top-level ones and those
+/// inside the objects both have (`appearance.something_new`, `panels.tools.center`). `path` is where
+/// the two objects are.
+fn unknown_keys<'a>(
+    raw: &'a Value,
+    known: &Value,
+    path: &mut Vec<&'a str>,
+) -> serde_json::Map<String, Value> {
     let mut unknown = serde_json::Map::new();
+    let (Some(raw), Some(known)) = (raw.as_object(), known.as_object()) else {
+        return unknown;
+    };
     for (key, value) in raw {
+        path.push(key);
         match (known.get(key), value) {
+            // A legacy key Flux has read and writes anew under its own name isn't kept: it would
+            // come back over the new one.
+            (None, _) if matches!(path[..], ["agents", _, "permission_mode"]) => {}
             (None, _) => {
                 unknown.insert(key.clone(), value.clone());
             }
-            (Some(Value::Object(known)), Value::Object(value)) => {
-                let mut inner: serde_json::Map<String, Value> = value
-                    .iter()
-                    .filter(|(key, _)| !known.contains_key(*key))
-                    .map(|(key, value)| (key.clone(), value.clone()))
-                    .collect();
-                if key == "agents" {
-                    inner.extend(unknown_agent_keys(value, known));
-                }
+            (Some(known @ Value::Object(_)), Value::Object(_))
+                if !READ_WHOLE.contains(&path.as_slice()) =>
+            {
+                let inner = unknown_keys(value, known, path);
                 if !inner.is_empty() {
                     unknown.insert(key.clone(), Value::Object(inner));
                 }
             }
             _ => {}
         }
+        path.pop();
     }
     unknown
-}
-
-/// The unknown keys inside each `agents.<id>` entry, by agent id. A legacy key Flux has read and
-/// writes anew under its own name isn't kept: it would come back over the new one.
-fn unknown_agent_keys(
-    raw: &serde_json::Map<String, Value>,
-    known: &serde_json::Map<String, Value>,
-) -> serde_json::Map<String, Value> {
-    const READ_AS_OTHERS: &[&str] = &["permission_mode"];
-    raw.iter()
-        .filter_map(|(id, entry)| {
-            let (Some(Value::Object(known)), Value::Object(entry)) = (known.get(id), entry) else {
-                return None;
-            };
-            let kept: serde_json::Map<String, Value> = entry
-                .iter()
-                .filter(|(key, _)| {
-                    !known.contains_key(*key) && !READ_AS_OTHERS.contains(&key.as_str())
-                })
-                .map(|(key, value)| (key.clone(), value.clone()))
-                .collect();
-            (!kept.is_empty()).then(|| (id.clone(), Value::Object(kept)))
-        })
-        .collect()
 }
 
 /// Puts the kept unknown keys back among those the struct writes, objects into objects.
@@ -243,6 +219,17 @@ pub(in crate::model::settings) fn restore_unknown(
             (Some(inner @ Value::Object(_)), Value::Object(kept)) => restore_unknown(inner, kept),
             _ => {}
         }
+    }
+}
+
+fn parse_projects(value: &Value) -> ProjectSettings {
+    let defaults = ProjectSettings::default();
+    ProjectSettings {
+        open_in: value["open_in"]
+            .as_str()
+            .and_then(OpenProjectIn::from_key)
+            .unwrap_or(defaults.open_in),
+        reopen: value["reopen"].as_bool().unwrap_or(defaults.reopen),
     }
 }
 
@@ -272,16 +259,81 @@ fn parse_editor(value: &Value) -> EditorSettings {
     }
 }
 
+/// A size in pixels, kept within its limits; anything but a number is none.
+fn parse_size(value: &Value, limits: std::ops::RangeInclusive<f32>) -> Option<f32> {
+    value
+        .as_f64()
+        .map(|size| size as f32)
+        .filter(|size| size.is_finite())
+        .map(|size| size.clamp(*limits.start(), *limits.end()))
+}
+
+fn parse_landscape(value: &Value) -> LandscapeSettings {
+    let defaults = LandscapeSettings::default();
+    LandscapeSettings {
+        scene: value["scene"]
+            .as_str()
+            .and_then(LandscapeScene::from_key)
+            .unwrap_or(defaults.scene),
+        time: value["time"]
+            .as_str()
+            .and_then(LandscapeTime::from_key)
+            .unwrap_or(defaults.time),
+        motion: value["motion"].as_bool().unwrap_or(defaults.motion),
+    }
+}
+
+fn parse_panels(value: &Value) -> PanelsSettings {
+    let defaults = PanelsSettings::default();
+    PanelsSettings {
+        first: value["first"]
+            .as_str()
+            .and_then(FirstPanel::from_key)
+            .unwrap_or(defaults.first),
+        console: value["console"].as_bool().unwrap_or(defaults.console),
+        tools: parse_tools(&value["tools"]),
+        status: value["status"]
+            .as_object()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|(id, shown)| Some((id.clone(), shown.as_bool()?)))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
+}
+
+/// The places of the tools; a tool listed twice stands where it is named first.
+fn parse_tools(value: &Value) -> ToolLayout {
+    let mut layout = ToolLayout::default();
+    for zone in ToolZone::ALL {
+        for id in value[zone.key()].as_array().into_iter().flatten() {
+            let Some(id) = id.as_str().filter(|id| !id.is_empty()) else {
+                continue;
+            };
+            if layout.placed(id).is_none() {
+                layout.zone_mut(zone).push(id.to_string());
+            }
+        }
+    }
+    layout
+}
+
 fn parse_appearance(value: &Value) -> AppearanceSettings {
+    let defaults = AppearanceSettings::default();
     let text = |key: &str| {
         value[key]
             .as_str()
-            .filter(|text| !text.is_empty())
+            .filter(|text| !text.trim().is_empty())
             .map(str::to_string)
     };
     AppearanceSettings {
         theme: text("theme"),
-        sync_with_os: value["sync_with_os"].as_bool().unwrap_or(false),
+        // A file that names a theme and nothing else means that theme, not the system's.
+        sync_with_os: value["sync_with_os"]
+            .as_bool()
+            .unwrap_or_else(|| text("theme").is_none()),
         light_theme: text("light_theme"),
         dark_theme: text("dark_theme"),
         icon_theme: text("icon_theme"),
@@ -298,6 +350,13 @@ fn parse_appearance(value: &Value) -> AppearanceSettings {
             .map(|scale| scale as f32)
             .filter(|scale| scale.is_finite())
             .map_or(1., crate::ui_scale::clamp),
+        density: value["density"]
+            .as_str()
+            .and_then(Density::from_key)
+            .unwrap_or_default(),
+        icon_size: parse_size(&value["icon_size"], ICON_SIZES).unwrap_or(defaults.icon_size),
+        code_font: text("code_font"),
+        code_size: parse_size(&value["code_size"], CODE_SIZES),
         animations: value["animations"].as_bool().unwrap_or(true),
     }
 }

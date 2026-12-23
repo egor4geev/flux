@@ -8,7 +8,7 @@ use gpui::{
     canvas, div, point, px,
 };
 
-use crate::components::{self as ui, RADIUS_SM};
+use crate::components::{self as ui, RADIUS_POPUP};
 use crate::icons::{IconName, icon};
 use crate::motion::{self, Appear, Leaving};
 use crate::popup;
@@ -20,10 +20,13 @@ use crate::ui::context_menu::{
 
 pub const MENU_MIN_WIDTH: f32 = 240.;
 
-const ITEM_HEIGHT: f32 = 28.;
+const ITEM_HEIGHT: f32 = 30.;
+
+/// An item's icon, a switch's check mark.
+const ITEM_ICON: f32 = 15.;
 
 /// Inset of the items from the menu edge; item corner radius = menu corner radius − inset.
-pub(in crate::ui::context_menu) const MENU_PADDING: f32 = 5.;
+pub(in crate::ui::context_menu) const MENU_PADDING: f32 = 6.;
 
 /// The pointer rests on an item with ▸ this long before its submenu opens…
 const HOVER_OPEN_DELAY: Duration = Duration::from_millis(150);
@@ -420,17 +423,17 @@ impl ContextMenu {
             div()
                 .flex()
                 .items_center()
-                .gap_1p5()
+                .gap_2()
                 .child(
                     div()
                         .flex_none()
-                        .w(px(14.))
+                        .w(px(ITEM_ICON))
                         .when(checked == Some(true), |slot| {
-                            slot.child(icon(IconName::Check, ui.accent_text).size(px(14.)))
+                            slot.child(icon(IconName::Check, ui.accent_text).size(px(ITEM_ICON)))
                         })
                         .when(checked.is_none() && glyph.is_some(), |slot| {
                             let (name, color) = glyph.unwrap();
-                            slot.child(crate::icons::glyph(name, color, 13.))
+                            slot.child(crate::icons::glyph(name, color, ITEM_ICON))
                         }),
                 )
                 .child(label.clone())
@@ -440,7 +443,7 @@ impl ContextMenu {
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(crate::icons::glyph(name, color, 13.))
+                .child(crate::icons::glyph(name, color, ITEM_ICON))
                 .child(label.clone())
                 .into_any_element()
         } else {
@@ -647,16 +650,18 @@ fn item_row(
         .items_center()
         .justify_between()
         .gap_6()
-        .rounded(px(RADIUS_SM))
+        .rounded(px(RADIUS_POPUP - MENU_PADDING))
         .whitespace_nowrap()
-        .text_color(if enabled {
+        .text_color(if enabled && selected {
             ui.foreground
+        } else if enabled {
+            ui.text_soft
         } else {
             ui.text_disabled
         })
-        .when(enabled && selected, |item| item.bg(ui.list_selected))
+        .when(enabled && selected, |item| item.bg(ui.pressed))
         .when(enabled && !selected, |item| {
-            item.hover(|style| style.bg(ui.hover))
+            item.hover(|style| style.bg(ui.pressed).text_color(ui.foreground))
         })
         .when(enabled, |item| item.cursor_pointer())
 }
@@ -740,27 +745,27 @@ impl Render for ContextMenu {
                             (true, Some((name, color))) => div()
                                 .flex()
                                 .items_center()
-                                .gap_1p5()
+                                .gap_2()
                                 .child(
                                     div()
                                         .flex_none()
-                                        .w(px(14.))
-                                        .child(crate::icons::glyph(name, color, 13.)),
+                                        .w(px(ITEM_ICON))
+                                        .child(crate::icons::glyph(name, color, ITEM_ICON)),
                                 )
                                 .child(label.clone())
                                 .into_any_element(),
                             (true, None) => div()
                                 .flex()
                                 .items_center()
-                                .gap_1p5()
-                                .child(div().flex_none().w(px(14.)))
+                                .gap_2()
+                                .child(div().flex_none().w(px(ITEM_ICON)))
                                 .child(label.clone())
                                 .into_any_element(),
                             (false, Some((name, color))) => div()
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .child(crate::icons::glyph(name, color, 13.))
+                                .child(crate::icons::glyph(name, color, ITEM_ICON))
                                 .child(label.clone())
                                 .into_any_element(),
                             (false, None) => label.clone().into_any_element(),

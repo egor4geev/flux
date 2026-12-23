@@ -3,41 +3,11 @@ use std::time::Instant;
 use gpui::{AnyElement, AnyView, Context, Div, StyleRefinement, Window, div, prelude::*};
 
 use super::{IslandLook, TabItem, Workspace};
-use crate::frame::start_screen::{self, StartScreen};
 use crate::git::window::DraggedLogTab;
 use crate::terminal::api::DraggedTerminal;
 use crate::{base::components as ui, git::window as git_window, terminal::actions};
 
 impl Workspace {
-    pub(super) fn render_start(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        // Shortcut hints are looked up along the focus path of the last drawn frame. When the start
-        // screen appears (the last tab closed), that frame didn't have it, and the hints would stay
-        // empty until something else redraws the window: draw it once more. Callbacks for the next
-        // frame run before that frame is drawn, so this is scheduled from the drawing itself.
-        if !self.start_drawn {
-            self.start_drawn = true;
-            cx.on_next_frame(window, |_, _, cx| cx.notify());
-        }
-        // No tab strip meanwhile: the next tabs pop in.
-        self.tab_strip.clear();
-        let branch = self.git.read(cx).branch_label(None);
-        let screen = StartScreen {
-            root: self.root.as_deref(),
-            branch: branch.as_ref().map(|branch| branch.as_ref()),
-            recent: &self.recent,
-            notice: self.notice.as_ref(),
-            loading: self.loading > 0,
-        };
-        div()
-            .flex_1()
-            .min_h_0()
-            .child(start_screen::render(screen, cx))
-    }
-
     /// The editor island: the active tab — its strip, the banners, the find bar and the item —
     /// or the start screen.
     pub(super) fn render_main_island(
@@ -50,6 +20,7 @@ impl Workspace {
         // The island clips what doesn't fit (the start screen above an open terminal panel);
         // popups are deferred and escape it.
         let main = ui::island(ui, style)
+            .bg(ui.editor)
             .flex_1()
             .min_h_0()
             .overflow_hidden()
@@ -78,7 +49,7 @@ impl Workspace {
         };
         match self.active_item() {
             Some(item) => main.child(self.render_tab_area(item, body, window, cx)),
-            None => main.child(body(self.render_start(window, cx).into_any_element())),
+            None => main.child(body(self.render_empty_editor(window, cx))),
         }
     }
 
@@ -92,7 +63,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Div {
         // The first tab in place of the start screen: the editor area fades in.
-        if std::mem::take(&mut self.start_drawn) && crate::base::motion::enabled() {
+        if std::mem::take(&mut self.home.drawn) && crate::base::motion::enabled() {
             self.fade_in = Some(Instant::now());
         }
         let fade = self

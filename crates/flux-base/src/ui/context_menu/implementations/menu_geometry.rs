@@ -109,12 +109,14 @@ mod tests {
     fn a_child_menu_goes_right_unless_the_window_ends() {
         let panel = Bounds::new(point(px(100.), px(50.)), gpui::size(px(250.), px(300.)));
         let item = Bounds::new(point(px(105.), px(120.)), gpui::size(px(240.), px(28.)));
+        // The child's first row is level with the item: above it are the padding and the border.
+        let top = px(120. - MENU_PADDING - 1.);
         let right = child_origin(panel, item, px(240.), px(1200.));
-        assert_eq!(right, point(px(352.), px(114.)));
+        assert_eq!(right, point(px(352.), top));
         // No room on the right: to the left of the menu.
         let far = Bounds::new(point(px(300.), px(50.)), gpui::size(px(250.), px(300.)));
         let left = child_origin(far, item, px(240.), px(560.));
-        assert_eq!(left, point(px(300. - 2. - 240.), px(114.)));
+        assert_eq!(left, point(px(300. - 2. - 240.), top));
         // No room on either side: right, the window shifts it in.
         let narrow = Bounds::new(point(px(20.), px(50.)), gpui::size(px(250.), px(300.)));
         assert_eq!(

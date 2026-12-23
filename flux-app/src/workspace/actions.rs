@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use flux_core::Document;
 use gpui::{Action, Context, Div, prelude::*};
 
-use super::{LastTab, NewFile, ShowMainMenu, Workspace};
+use super::{LastTab, NewFile, ShowMainMenu, ToggleAppearance, Workspace};
 use crate::base::keymap::KeyOs;
 use crate::base::tab_strip::{NextTab, PrevTab};
 use crate::media::image_view::{self, ImageSource};
@@ -84,6 +84,8 @@ impl Workspace {
             .map(|root| crate::frame::editor_menu::workspace_actions(root, cx))
             .map(|root| crate::project::task_contexts::workspace_actions(root, cx))
             .map(|root| Self::claude_actions(root, claude_chat, cx))
+            .map(|root| super::home::home_actions(root, cx))
+            .map(|root| super::frame::frame_actions(root, cx))
             .on_action(
                 cx.listener(|this, _: &crate::flows::view::Toggle, window, cx| {
                     this.toggle_flows(window, cx)
@@ -102,6 +104,7 @@ impl Workspace {
                     this.open_file(action.0.clone(), true, window, cx)
                 }),
             )
+            .on_action(|_: &ToggleAppearance, _, cx| crate::base::theme::toggle_appearance(cx))
             .on_action(cx.listener(|this, _: &NewFile, window, cx| {
                 this.add_document(Document::from_text(""), window, cx)
             }))
@@ -254,9 +257,14 @@ impl Workspace {
                 return;
             }
             this.dismiss_modal(window, cx);
-            let seed = this
-                .active_editor()
-                .and_then(|editor| editor.read(cx).search_seed());
+            // The word under the caret starts a first search; after that only a selection takes the
+            // place of the query the window keeps.
+            let kept = this.project_search.read(cx).has_query(cx);
+            let seed = this.active_editor().and_then(|editor| {
+                let editor = editor.read(cx);
+                let selected = !editor.document().selection().primary().is_empty();
+                (selected || !kept).then(|| editor.search_seed()).flatten()
+            });
             this.project_search
                 .update(cx, |search, cx| search.toggle(seed, window, cx))
         }))

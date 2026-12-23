@@ -266,7 +266,7 @@ fn render_preview(
                 let line_height = editor
                     .layout
                     .as_ref()
-                    .map_or(theme::LINE_HEIGHT, |layout| f32::from(layout.line_height));
+                    .map_or(theme::line_height(), |layout| f32::from(layout.line_height));
                 // The display row at the top, and the line it is in with how far into it (soft
                 // wraps, part 10.5: a line may take several rows).
                 let top_row = editor.scroll.y.max(0.) / line_height;

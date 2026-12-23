@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::cell::RefCell;
 
 use gpui::prelude::*;
 use gpui::{
@@ -10,7 +10,7 @@ use crate::base::contributions::Contributions;
 use crate::base::icon_themes::{self, IconThemeInfo};
 use crate::base::icons::{FileIcon, IconName, icon};
 use crate::base::settings::{self, LanguageChoice, UiStyle};
-use crate::base::theme::{self, Appearance, FLUX_DAY, FLUX_NIGHT, Theme, ThemeInfo, UiColors};
+use crate::base::theme::{self, Appearance, NATIVE_DARK, NATIVE_LIGHT, Theme, ThemeInfo, UiColors};
 use crate::base::{components as ui, ui_scale};
 use crate::frame::ui::appearance_settings::{
     AppearancePage, Page, STYLES, card_base, card_check, card_selection, header, marketplace_link,
@@ -32,7 +32,8 @@ impl AppearancePage {
         Self {
             page,
             focus_handle: cx.focus_handle(),
-            scale_steps: Rc::default(),
+            segments: RefCell::default(),
+            fonts: None,
             _subscriptions: subscriptions,
         }
     }
@@ -41,6 +42,7 @@ impl AppearancePage {
     pub fn show(&mut self, page: Page, cx: &mut Context<Self>) {
         if self.page != page {
             self.page = page;
+            self.fonts = None;
             cx.notify();
         }
     }
@@ -69,12 +71,12 @@ impl AppearancePage {
         let dark_choice = preferred(
             Appearance::Dark,
             appearance.dark_theme.as_deref(),
-            FLUX_NIGHT,
+            NATIVE_DARK,
         );
         let light_choice = preferred(
             Appearance::Light,
             appearance.light_theme.as_deref(),
-            FLUX_DAY,
+            NATIVE_LIGHT,
         );
         let system = theme::system_appearance(cx);
         let groups = [Appearance::Dark, Appearance::Light].map(|group| {
@@ -138,7 +140,7 @@ impl AppearancePage {
             .child(header(
                 tr("Theme"),
                 tr(
-                    "The colors of the window and of the code. Themes come with plugins: Flux has Flux Night and Flux Day, more are in the Marketplace.",
+                    "The colors of the window and of the code. Flux has the palettes Native, Graphite, Carbon and Warm Gray, more themes are in the Marketplace.",
                 ),
                 ui,
             ))
@@ -255,6 +257,22 @@ impl AppearancePage {
 
     fn render_interface(&self, cx: &mut Context<Self>) -> Div {
         let ui = Theme::ui(cx);
+        let scale = settings::ui_scale(cx);
+        let steps = self.segmented(
+            "scale",
+            ui_scale::STEPS
+                .iter()
+                .enumerate()
+                .map(|(index, step)| (Some(index), ui_scale::label(*step).into()))
+                .collect(),
+            scale_step(scale),
+            |step, cx| {
+                if let Some(step) = step {
+                    ui_scale::set(ui_scale::STEPS[step], cx);
+                }
+            },
+            cx,
+        );
         let current = ui::style(cx);
         // The window drawn small in the theme's own colors, glass included: the global theme's
         // surfaces are already opaque while Flat is on.
@@ -305,43 +323,6 @@ impl AppearancePage {
                 );
             card_selection(card, ("style-card-border", index), selected, ui)
         });
-        let scale = settings::ui_scale(cx);
-        let step = scale_step(scale);
-        // The selected step's pill, under the steps; until their places are known (the first
-        // frame), the step has a backdrop of its own.
-        let pill = self.scale_steps.pill(step, "scale-pill", ui);
-        let own_backdrop = pill.is_none();
-        let steps = ui_scale::STEPS.iter().enumerate().map(|(index, value)| {
-            let value = *value;
-            let selected = step == Some(index);
-            div()
-                .id(("scale-step", index))
-                .flex_none()
-                .min_w(px(52.))
-                .h(px(28.))
-                .px_2()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(ui::RADIUS_SM))
-                .cursor_pointer()
-                .text_color(if selected {
-                    ui.accent_text
-                } else {
-                    ui.text_muted
-                })
-                .when(selected, |chip| chip.font_weight(FontWeight::SEMIBOLD))
-                .when(selected && own_backdrop, |chip| chip.bg(ui.list_selected))
-                .when(!selected, |chip| {
-                    chip.hover(move |style| style.bg(ui.hover).text_color(ui.foreground))
-                })
-                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                    ui_scale::set(value, cx);
-                    cx.notify();
-                }))
-                .child(self.scale_steps.measure(index))
-                .child(ui_scale::label(value))
-        });
         // The keys of Zoom In / Zoom Out / Reset, as their commands have them.
         let hints: Vec<(SharedString, &'static str)> = [
             (ui::shortcut_for(&ui_scale::ZoomIn, cx), tr("Zoom In")),
@@ -357,7 +338,9 @@ impl AppearancePage {
             .gap_4()
             .child(header(
                 tr("Interface"),
-                tr("The look of the window and its scale. Both change at once, in every window."),
+                tr(
+                    "The look of the window, its sizes and fonts. Everything changes at once, in every window.",
+                ),
                 ui,
             ))
             .child(
@@ -389,24 +372,7 @@ impl AppearancePage {
                     .child(div().text_color(ui.text_muted).child(tr(
                         "Everything in the window — panels, icons, the code — larger or smaller.",
                     )))
-                    // The steps as one segmented control, as wide as they are (they wrap in a
-                    // narrow window: at 200 % the page has half the room).
-                    .child(
-                        div().flex().child(
-                            div()
-                                .relative()
-                                .flex()
-                                .flex_wrap()
-                                .gap_1()
-                                .p_1()
-                                .rounded(px(ui::RADIUS_MD))
-                                .border_1()
-                                .border_color(ui.island_border)
-                                .child(self.scale_steps.measure_origin())
-                                .children(pill)
-                                .children(steps),
-                        ),
-                    )
+                    .child(steps)
                     .when(!hints.is_empty(), |section| {
                         section.child(
                             div()
@@ -426,7 +392,11 @@ impl AppearancePage {
                         )
                     }),
             )
+            .child(self.render_sizes(cx))
+            .child(self.render_fonts(cx))
             .child(self.render_motion(cx))
+            .child(self.render_landscape(cx))
+            .child(self.render_project_start(cx))
     }
 
     /// Animations on or off (2026-10-28, `crate::base::motion`); macOS's "Reduce motion" keeps them off

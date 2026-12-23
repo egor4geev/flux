@@ -38,6 +38,7 @@ mod structs {
 mod implementations {
     pub(super) mod file_transfer;
     pub(super) mod file_tree_panel;
+    mod header;
     pub(super) mod key_bindings;
     mod reflow;
     pub(super) mod row_layout;
@@ -58,8 +59,8 @@ use implementations::key_bindings::{
     CopyPath, CopyRelativePath, MoveToTrash, NewFile, NewFolder, Open,
 };
 use implementations::row_layout::{
-    MUTED_ICON_ALPHA, ROW_GROUP, ROW_HEIGHT, drop_overlay, edit_field, folder_icon_turning,
-    reflow_style, row_body, row_shell,
+    MUTED_ICON_ALPHA, ROW_GROUP, drop_overlay, edit_field, folder_icon_turning, reflow_style,
+    row_body, row_shell,
 };
 use structs::edit::Edit;
 pub(crate) use structs::file_tree_panel::FileTreePanel;

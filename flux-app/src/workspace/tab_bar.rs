@@ -13,7 +13,7 @@ use crate::agents::chat::DraggedAgentChat;
 use crate::base::components::{self as ui, GAP, RADIUS_MD};
 use crate::base::icons::{IconName, file_icon, icon};
 use crate::base::motion::TransitionExt;
-use crate::base::theme::Theme;
+use crate::base::theme::{Theme, UiColors};
 use crate::editor::diff_view::DiffView;
 use crate::editor::merge_view::MergeView;
 use crate::editor::{DraggedEditorTab, Editor};
@@ -26,9 +26,6 @@ use crate::plugins::view::PluginView;
 use crate::terminal::TerminalGroup;
 use crate::terminal::api::DraggedTerminal;
 
-/// The tab strip inside the editor island, and the tabs themselves.
-pub(super) const TAB_BAR_HEIGHT: f32 = 40.;
-
 /// The tab strip's inset and the gap between tabs.
 pub(super) const TAB_STRIP_INSET: f32 = 6.;
 pub(super) const TAB_GAP: f32 = 4.;
@@ -36,6 +33,7 @@ pub(super) const TAB_GAP: f32 = 4.;
 impl Workspace {
     pub(super) fn render_tab_bar(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
+        let metrics = ui::metrics(cx);
         let details = self.tab_details(cx);
         let ids: Vec<EntityId> = self.tabs.iter().map(|tab| tab.item.entity_id()).collect();
         let faces = self
@@ -78,7 +76,8 @@ impl Workspace {
             .enumerate()
             .map(|(index, (tab, id))| {
                 let room = crate::base::tab_strip::Room::at(index, count, drop);
-                self.tab_strip.tab(*id, room, tab)
+                self.tab_strip
+                    .tab(*id, room, div().h(px(metrics.tab)).child(tab))
             })
             .collect();
         // The highlight of the active tab and the marker of a dragged one, behind the tabs:
@@ -89,7 +88,7 @@ impl Workspace {
         div()
             .relative()
             .flex_none()
-            .h(px(TAB_BAR_HEIGHT))
+            .h(px(metrics.tab_strip))
             .on_drag_move(
                 cx.listener(|this, event: &DragMoveEvent<DraggedTerminal>, _, cx| {
                     this.drag_over_tabs(event.event.position, event.bounds, cx)
@@ -122,21 +121,7 @@ impl Workspace {
             .on_drop(cx.listener(|this, dragged: &DraggedAgentChat, window, cx| {
                 this.drop_claude(dragged.chat.clone(), window, cx)
             }))
-            // The line under the tabs runs from edge to edge of the island, inset from the rounded
-            // corners; a Flat panel has no corners to keep away from (part 10.4).
-            .child({
-                let inset = match ui::style(cx) {
-                    crate::base::settings::UiStyle::Islands => GAP,
-                    crate::base::settings::UiStyle::Flat => 0.,
-                };
-                div()
-                    .absolute()
-                    .left(px(inset))
-                    .right(px(inset))
-                    .bottom_0()
-                    .h(px(1.))
-                    .bg(ui.divider)
-            })
+            .child(tab_strip_line(ui, cx))
             .child(highlight)
             .child(
                 div()
@@ -593,4 +578,20 @@ impl Workspace {
         self.tabs.insert(to, tab);
         self.activate(to, window, cx);
     }
+}
+
+/// The line under the tabs runs from edge to edge of the island, inset from the rounded corners; a
+/// Flat panel has no corners to keep away from (part 10.4).
+fn tab_strip_line(ui: UiColors, cx: &App) -> impl IntoElement + use<> {
+    let inset = match ui::style(cx) {
+        crate::base::settings::UiStyle::Islands => GAP,
+        crate::base::settings::UiStyle::Flat => 0.,
+    };
+    div()
+        .absolute()
+        .left(px(inset))
+        .right(px(inset))
+        .bottom_0()
+        .h(px(1.))
+        .bg(ui.divider)
 }

@@ -575,9 +575,9 @@ impl TerminalView {
     }
 
     fn scroll_wheel(&mut self, event: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let line_height = px(theme::TERMINAL_LINE_HEIGHT);
+        let line_height = px(theme::terminal_line_height());
         let delta = event.delta.pixel_delta(line_height);
-        self.scroll_remainder += f32::from(delta.y) / theme::TERMINAL_LINE_HEIGHT;
+        self.scroll_remainder += f32::from(delta.y) / theme::terminal_line_height();
         let lines = self.scroll_remainder.trunc() as i32;
         if lines == 0 {
             return;
@@ -873,7 +873,9 @@ impl Render for TerminalView {
         let glide = self.step_scroll_glide(window).map(|lines| {
             let line_height = self
                 .layout
-                .map_or(px(theme::TERMINAL_LINE_HEIGHT), |layout| layout.line_height);
+                .map_or(px(theme::terminal_line_height()), |layout| {
+                    layout.line_height
+                });
             line_height * lines
         });
         div()

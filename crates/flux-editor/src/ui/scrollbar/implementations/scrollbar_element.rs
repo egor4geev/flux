@@ -101,7 +101,7 @@ impl Element for ScrollbarElement {
                 .map(|marks| marks.marks.clone())
         });
 
-        let line_height = theme::LINE_HEIGHT;
+        let line_height = theme::line_height();
         let viewport = f32::from(bounds.size.height);
         let editor = self.editor.read(cx);
         let kind = kind(editor);

@@ -1,6 +1,6 @@
 //! The interface's colors: the list of tokens, and the struct made of it.
 
-use gpui::Hsla;
+use gpui::{Hsla, Rgba};
 
 /// The UI color tokens, each by its name in a theme file: [`UiColors`] and the table of tokens
 /// come from one list, so a theme file can name every token and nothing else.
@@ -45,8 +45,11 @@ ui_colors! {
     frame,
     /// Colored glow of the frame (a gradient from the top-left corner).
     frame_glow,
-    /// Island: a self-contained panel (tree, editor).
+    /// Island: a self-contained panel (the tree, the terminals, a tool window).
     island,
+    /// The middle island: the background of the code, a chat, a diff, the empty editor. A theme that
+    /// doesn't name it has `island` there.
+    editor,
     island_border,
     /// Glass sheen along the top edge of an island and of a popover.
     sheen,
@@ -61,6 +64,9 @@ ui_colors! {
 
     // --- Text ---
     foreground,
+    /// Between the main text and the secondary: what is read, but isn't the point. A theme that
+    /// doesn't name it has it between its `foreground` and `text_muted`.
+    text_soft,
     /// Secondary text: paths, labels, inactive tabs.
     text_muted,
     /// Tertiary: line numbers, hints, placeholders.
@@ -164,5 +170,55 @@ impl UiColors {
     /// Returns `color` with opacity `alpha`, for shade backgrounds (badges, icon tiles).
     pub fn tint(color: Hsla, alpha: f32) -> Hsla {
         Hsla { a: alpha, ..color }
+    }
+
+    /// The color of a label on a solid accent fill (a primary button): `on_accent`, unless the theme
+    /// has one that doesn't read there — made for a knob or a tick, as Flux Night's — then black or
+    /// white, whichever reads better.
+    pub fn accent_label(&self) -> Hsla {
+        /// The least contrast of a large or bold text (WCAG).
+        const LEAST: f32 = 3.;
+        let against = |color: Hsla| contrast(color, self.accent);
+        if against(self.on_accent) >= LEAST {
+            return self.on_accent;
+        }
+        let (dark, light) = (Hsla::from(gpui::rgb(0x161717)), gpui::white());
+        if against(dark) > against(light) {
+            dark
+        } else {
+            light
+        }
+    }
+}
+
+/// WCAG contrast of two opaque colors, 1 to 21.
+pub(in crate::model::theme) fn contrast(one: Hsla, other: Hsla) -> f32 {
+    let luminance = |color: Hsla| {
+        let color = Rgba::from(color);
+        let linear = |value: f32| match value <= 0.03928 {
+            true => value / 12.92,
+            false => ((value + 0.055) / 1.055).powf(2.4),
+        };
+        0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+    };
+    let (one, other) = (luminance(one), luminance(other));
+    (one.max(other) + 0.05) / (one.min(other) + 0.05)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::Appearance;
+    use crate::model::theme::Theme;
+
+    #[test]
+    fn a_label_on_the_accent_reads() {
+        for appearance in [Appearance::Dark, Appearance::Light] {
+            let native = Theme::native(appearance).ui;
+            assert_eq!(native.accent_label(), native.on_accent);
+            for ui in [native, Theme::base(appearance).ui] {
+                assert!(contrast(ui.accent_label(), ui.accent) >= 3.);
+            }
+        }
     }
 }

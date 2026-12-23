@@ -8,7 +8,7 @@ use gpui::{
 
 use crate::base::icons::{IconName, icon};
 use crate::base::notifications::{Progress, progress_bar};
-use crate::base::theme::{self, Appearance, FLUX_DAY, FLUX_NIGHT, Theme, UiColors};
+use crate::base::theme::{self, Appearance, NATIVE_DARK, NATIVE_LIGHT, Theme, UiColors};
 use crate::base::{components as ui, settings};
 use crate::frame::appearance_settings::theme_preview;
 use crate::i18n::{lang_code, tr};
@@ -49,12 +49,12 @@ pub(in crate::welcome::ui::appearance) fn themes_section(
     let dark = choice(
         Appearance::Dark,
         appearance.dark_theme.as_deref(),
-        FLUX_NIGHT,
+        NATIVE_DARK,
     );
     let light = choice(
         Appearance::Light,
         appearance.light_theme.as_deref(),
-        FLUX_DAY,
+        NATIVE_LIGHT,
     );
     let groups = [Appearance::Dark, Appearance::Light].map(|group| {
         let marked = match (sync, group) {

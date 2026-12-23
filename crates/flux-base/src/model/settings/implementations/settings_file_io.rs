@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::App;
 
-use crate::model::settings::{FileError, Reload, Settings, parse_file, to_json};
+use crate::model::settings::{FileError, Reload, Settings, outdated, parse_file, to_json};
 
 /// [`FileError::message`] of a file that is valid JSON, but not an object (the windows show it
 /// translated).
@@ -100,8 +100,21 @@ pub fn file_error(cx: &App) -> Option<FileError> {
         .and_then(|settings| settings.error.clone())
 }
 
-/// Writes the settings in use to the file now (it is about to be opened in a tab and doesn't exist
-/// yet: nothing was ever changed).
+/// Whether the file is still as an older Flux left it: what it says isn't quite what is in use
+/// (`settings_migration`). A missing or a broken file isn't.
+pub fn file_outdated(cx: &App) -> bool {
+    file_path(cx).is_some_and(|path| outdated_at(&path))
+}
+
+fn outdated_at(path: &Path) -> bool {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .is_some_and(|raw| outdated(&raw))
+}
+
+/// Writes the settings in use to the file now (it is about to be opened in a tab, and isn't there
+/// yet or is an older Flux's).
 pub fn save_file(cx: &App) {
     if let Some(settings) = cx.try_global::<Settings>() {
         save(settings);
@@ -220,6 +233,34 @@ mod tests {
             read_file(&dir.join("none.json")).unwrap(),
             Settings::default()
         );
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_file_of_an_older_flux_is_told_until_it_is_written() {
+        let dir = std::env::temp_dir().join(format!("flux-outdated-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        assert!(!outdated_at(&path));
+        for (text, old) in [
+            ("", false),
+            ("{}", false),
+            ("{ broken", false),
+            ("[1]", false),
+        ] {
+            fs::write(&path, text).unwrap();
+            assert_eq!(outdated_at(&path), old, "{text}");
+        }
+        fs::write(&path, r#"{"appearance": {"theme": "Flux Day"}}"#).unwrap();
+        // Reading it leaves the file alone.
+        let read = read_file(&path).unwrap();
+        assert!(outdated_at(&path));
+        save(&Settings {
+            path: Some(path.clone()),
+            ..read.clone()
+        });
+        assert!(!outdated_at(&path));
+        assert_eq!(read_file(&path).unwrap(), read);
         fs::remove_dir_all(&dir).ok();
     }
 }

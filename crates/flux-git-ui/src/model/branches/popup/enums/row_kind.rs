@@ -19,6 +19,8 @@ pub(crate) enum RowKind {
         repo: usize,
         section: Section,
         path: String,
+        /// The branches under it, at any depth.
+        count: usize,
     },
     Branch(BranchRow),
     /// A quiet line in place of rows: nothing matches.

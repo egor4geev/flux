@@ -5,7 +5,15 @@ use crate::search::ui::file_finder::PathRow;
 impl PathRow {
     /// `PathMatch` positions are `char` indices into the whole relative path `dir/name`.
     pub(in crate::search::ui::file_finder) fn new(found: &PathMatch) -> Self {
-        let path: &str = &found.path;
+        Self::split(&found.path, &found.positions)
+    }
+
+    /// A file that wasn't looked for: nothing in its path is matched.
+    pub(in crate::search::ui::file_finder) fn plain(path: &str) -> Self {
+        Self::split(path, &[])
+    }
+
+    fn split(path: &str, positions: &[usize]) -> Self {
         let (dir, name) = match path.rfind('/') {
             Some(slash) => (&path[..slash], &path[slash + 1..]),
             None => ("", path),
@@ -14,15 +22,13 @@ impl PathRow {
         let name_start = path.chars().count() - name.chars().count();
         Self {
             name: name.to_string(),
-            name_positions: found
-                .positions
+            name_positions: positions
                 .iter()
                 .filter_map(|&p| p.checked_sub(name_start))
                 .collect(),
             // Shown in the system's separators (one character for one: the positions hold).
             dir: flux_platform::PathStyle::NATIVE.native(dir).into_owned(),
-            dir_positions: found
-                .positions
+            dir_positions: positions
                 .iter()
                 .copied()
                 .filter(|&p| p < dir_chars)

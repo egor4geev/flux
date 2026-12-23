@@ -241,7 +241,7 @@ impl DialogLayer {
                 ui::text_button(id, button.label.clone(), false, ui)
             }
         };
-        let element = element.h(px(28.)).px(px(14.)).text_size(px(theme::TEXT_MD));
+        let element = element.h(px(30.)).px(px(14.));
         // The ring moves with ← → and Tab: it comes in around the next button as the last fades.
         ui::focus_halo(element, ("dialog-button-ring", index), selected, ui).on_click(
             cx.listener(move |this, _: &ClickEvent, window, cx| this.answer(index, window, cx)),
@@ -260,7 +260,7 @@ impl DialogLayer {
             .rounded(px(RADIUS_MD))
             .border_1()
             .border_color(ui.input_border)
-            .bg(ui.island)
+            .bg(ui.input_background)
             .child(
                 div()
                     .id("dialog-details")

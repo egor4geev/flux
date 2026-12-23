@@ -124,6 +124,7 @@ mod tests {
     #[test]
     fn keys_flux_doesnt_know_are_kept() {
         let text = r#"{
+            "profile": 10,
             "from_the_future": { "x": [1, 2] },
             "appearance": { "theme": "Flux Day", "glow": 0.5 },
             "claude": { "later": true },

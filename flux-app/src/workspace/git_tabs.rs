@@ -390,7 +390,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.leave_flows(window, cx);
+        self.uncover(window, cx);
         let panel = self.commit_panel(window, cx);
         self.left.show_commit(self.file_tree.is_some());
         panel.update(cx, |panel, cx| {

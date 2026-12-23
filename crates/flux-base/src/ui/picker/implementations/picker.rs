@@ -4,44 +4,62 @@ use std::time::{Duration, Instant};
 use gpui::prelude::*;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, ClickEvent, Context, DismissEvent, Entity,
-    EventEmitter, FocusHandle, Focusable, Hsla, Render, ScrollStrategy, UniformListScrollHandle,
-    Window, div, px, uniform_list,
+    EventEmitter, FocusHandle, Focusable, Hsla, Render, ScrollStrategy, SharedString,
+    UniformListScrollHandle, Window, div, px, uniform_list,
 };
 
 use crate::api::PickerDelegate;
-use crate::components::{self as ui, RADIUS_MD};
+use crate::components::{self as ui, RADIUS_SM};
 use crate::i18n::tr;
-use crate::icons::{IconName, icon};
+use crate::icons::icon;
 use crate::input::{InputEvent, TextInput};
 use crate::motion::{self, TransitionExt as _};
-use crate::theme::{self, Theme};
+use crate::theme::{self, Theme, UiColors};
 use crate::ui::picker::{
-    Confirm, DeleteSelected, Dismiss, ListHeight, Picker, SelectNext, SelectNextPage,
-    SelectPrevious, SelectPreviousPage,
+    Confirm, DeleteSelected, Dismiss, ListHeight, Picker, SelectFirst, SelectLast, SelectNext,
+    SelectNextPage, SelectPrevious, SelectPreviousPage,
 };
 
 /// Height of a list row.
-pub const ROW_HEIGHT: f32 = 34.;
+pub const ROW_HEIGHT: f32 = 32.;
 
-/// How many rows are visible without scrolling.
-pub const MAX_VISIBLE_ROWS: usize = 10;
+/// How many rows are visible without scrolling; a low window shows fewer (`visible_rows`).
+pub const MAX_VISIBLE_ROWS: usize = 12;
 
-pub const PICKER_WIDTH: f32 = 640.;
+const MIN_VISIBLE_ROWS: usize = 3;
+
+pub const PICKER_WIDTH: f32 = 620.;
+
+/// The share of the window's height the rows may take.
+const ROWS_SHARE: f32 = 0.52;
+
+/// What stays free at the sides of a window narrower than the list.
+const SIDE_MARGIN: f32 = 16.;
 
 /// Header with the query and footer with hints.
-pub const HEADER_HEIGHT: f32 = 50.;
+pub const HEADER_HEIGHT: f32 = 46.;
 
-pub const FOOTER_HEIGHT: f32 = 36.;
+pub const FOOTER_HEIGHT: f32 = 34.;
 
 /// Inset of the rows from the panel edges, and of the list from the header and footer.
 pub const LIST_INSET: f32 = 6.;
 
-/// The height of the message shown instead of an empty list.
-const EMPTY_HEIGHT: f32 = ROW_HEIGHT * 2.;
+/// The height of the message shown instead of an empty list: under a query, and in a short menu.
+const EMPTY_HEIGHT: f32 = 168.;
+
+const EMPTY_MENU_HEIGHT: f32 = ROW_HEIGHT * 2.;
+
+/// The rows of an empty list that is still loading, by their widths.
+const SKELETON_WIDTHS: [f32; 4] = [280., 372., 228., 324.];
 
 /// A new height of the list this soon after the query changed is still the typing's (a search
 /// finishing in steps): it comes at once.
 const TYPING_SETTLE: Duration = Duration::from_millis(300);
+
+/// The rows, `row` px high, that show without scrolling in a window `height` px high.
+fn visible_rows(height: f32, row: f32) -> usize {
+    ((height * ROWS_SHARE / row) as usize).clamp(MIN_VISIBLE_ROWS, MAX_VISIBLE_ROWS)
+}
 
 impl<D: PickerDelegate> EventEmitter<DismissEvent> for Picker<D> {}
 
@@ -209,23 +227,75 @@ impl<D: PickerDelegate> Picker<D> {
         self.select(self.selected.saturating_sub(1), cx);
     }
 
-    fn select_next_page(&mut self, _: &SelectNextPage, _: &mut Window, cx: &mut Context<Self>) {
-        self.select(self.selected + MAX_VISIBLE_ROWS - 1, cx);
+    /// A page is what shows, less a row: the last one seen stays in sight.
+    fn page(&self, window: &Window) -> usize {
+        let height = f32::from(window.viewport_size().height);
+        visible_rows(height, self.delegate.row_height()) - 1
+    }
+
+    fn select_next_page(
+        &mut self,
+        _: &SelectNextPage,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.select(self.selected + self.page(window), cx);
     }
 
     fn select_previous_page(
         &mut self,
         _: &SelectPreviousPage,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.select(self.selected.saturating_sub(MAX_VISIBLE_ROWS - 1), cx);
+        self.select(self.selected.saturating_sub(self.page(window)), cx);
+    }
+
+    fn select_first_row(&mut self, _: &SelectFirst, _: &mut Window, cx: &mut Context<Self>) {
+        self.select(0, cx);
+    }
+
+    fn select_last_row(&mut self, _: &SelectLast, _: &mut Window, cx: &mut Context<Self>) {
+        self.select(self.delegate.match_count().saturating_sub(1), cx);
     }
 
     fn confirm(&mut self, _: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected < self.delegate.match_count() && self.delegate.selectable(self.selected) {
             self.delegate.confirm(self.selected, window, cx);
         }
+    }
+
+    /// What stands in place of the rows, and its height: bars while they are coming, else a message.
+    fn render_empty(&self, ui: UiColors) -> (AnyElement, f32) {
+        let loading = self.delegate.loading();
+        let message = self.delegate.empty_message();
+        if !self.delegate.searchable() {
+            let menu = div()
+                .h(px(EMPTY_MENU_HEIGHT))
+                .px_4()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap_2()
+                .text_color(ui.dim)
+                .when(loading, |empty| empty.child(pulse(ui.accent)))
+                .child(div().truncate().child(message));
+            return (menu.into_any_element(), EMPTY_MENU_HEIGHT);
+        }
+        let empty = if loading {
+            div()
+                .h(px(EMPTY_HEIGHT))
+                .px_4()
+                .pt_3()
+                .flex()
+                .flex_col()
+                .gap(px(21.))
+                .children(SKELETON_WIDTHS.map(|width| ui::skeleton(width, ui)))
+        } else {
+            let icon = self.delegate.query_icon();
+            ui::empty_state(icon, message, self.delegate.empty_detail(), ui).h(px(EMPTY_HEIGHT))
+        };
+        (empty.into_any_element(), EMPTY_HEIGHT)
     }
 
     fn render_row(
@@ -247,7 +317,7 @@ impl<D: PickerDelegate> Picker<D> {
             .flex()
             .items_center()
             .overflow_hidden()
-            .rounded(px(RADIUS_MD));
+            .rounded(px(RADIUS_SM));
         let row = if selectable {
             row.cursor_pointer()
                 .when(selected, |row| row.bg(ui.list_selected))
@@ -286,24 +356,12 @@ impl<D: PickerDelegate> Render for Picker<D> {
         let searchable = self.delegate.searchable();
         let loading = self.delegate.loading();
         let row_height = self.delegate.row_height();
+        let viewport = window.viewport_size();
         let (list, height) = if count == 0 {
-            let empty = div()
-                .h(px(EMPTY_HEIGHT))
-                .px_4()
-                .flex()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .text_color(ui.dim)
-                .when(loading, |empty| empty.child(pulse(ui.accent)))
-                .when(!loading && searchable, |empty| {
-                    empty.child(icon(IconName::Search, ui.dim).size(px(14.)))
-                })
-                .child(div().truncate().child(self.delegate.empty_message()))
-                .into_any_element();
-            (empty, EMPTY_HEIGHT)
+            self.render_empty(ui)
         } else {
-            let height = row_height * count.min(MAX_VISIBLE_ROWS) as f32;
+            let rows = visible_rows(f32::from(viewport.height), row_height);
+            let height = row_height * count.min(rows) as f32;
             let list = uniform_list(
                 "picker-matches",
                 count,
@@ -340,8 +398,8 @@ impl<D: PickerDelegate> Render for Picker<D> {
                 .px_4()
                 .flex()
                 .items_center()
-                .gap_3()
-                .child(icon(IconName::Search, ui.text_muted))
+                .gap(px(10.))
+                .child(icon(self.delegate.query_icon(), ui.text_muted).size(px(16.)))
                 .child(div().flex_1().min_w_0().child(self.query.clone()))
                 .when(loading, |header| header.child(pulse(ui.accent)))
         });
@@ -366,16 +424,17 @@ impl<D: PickerDelegate> Render for Picker<D> {
                     ui,
                 ))
         });
-        let popover = ui::popover(ui)
+        let room = f32::from(viewport.width) - 2. * SIDE_MARGIN;
+        let popover = ui::window(ui)
             .key_context(self.delegate.key_context())
             .when(!searchable, |popover| popover.track_focus(&self.focus))
-            .w(px(self.delegate.width()))
-            .flex()
-            .flex_col()
+            .w(px(self.delegate.width().min(room)))
             .on_action(cx.listener(Self::select_next))
             .on_action(cx.listener(Self::select_previous))
             .on_action(cx.listener(Self::select_next_page))
             .on_action(cx.listener(Self::select_previous_page))
+            .on_action(cx.listener(Self::select_first_row))
+            .on_action(cx.listener(Self::select_last_row))
             .on_action(cx.listener(Self::confirm))
             .on_action(cx.listener(|_, _: &Dismiss, _, cx| cx.emit(DismissEvent)))
             .on_action(cx.listener(Self::delete_selected))
@@ -395,6 +454,17 @@ impl<D: PickerDelegate> Render for Picker<D> {
     }
 }
 
+/// The heading of a group of rows, in place of a row ([`PickerDelegate::selectable`] says no).
+pub fn picker_heading(text: impl Into<SharedString>, ui: UiColors) -> AnyElement {
+    div()
+        .size_full()
+        .flex()
+        .items_end()
+        .pb(px(5.))
+        .child(ui::section_label(text, ui).truncate())
+        .into_any_element()
+}
+
 /// A pulsing dot: the matches are still coming (as Find in Files' search in progress); still when
 /// motion is off.
 fn pulse(color: Hsla) -> AnyElement {
@@ -408,4 +478,16 @@ fn pulse(color: Hsla) -> AnyElement {
         |dot, delta| dot.opacity(0.3 + 0.7 * (1. - (2. * delta - 1.).abs())),
     )
     .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_low_window_shows_fewer_rows() {
+        assert_eq!(visible_rows(820., ROW_HEIGHT), MAX_VISIBLE_ROWS);
+        assert_eq!(visible_rows(410., ROW_HEIGHT), 6);
+        assert_eq!(visible_rows(120., ROW_HEIGHT), MIN_VISIBLE_ROWS);
+    }
 }

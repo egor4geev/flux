@@ -1,0 +1,11 @@
+{
+  "from_the_future": { "x": [1, 2] },
+  "git": { "update_method": "merge", "signing": { "key": "main" } },
+  "appearance": { "theme": "Flux Night", "glow": 0.5 },
+  "panels": { "tools": { "left_top": ["project"], "center": ["agents"] }, "splits": 2 },
+  "agents": {
+    "default": "claude",
+    "claude": { "enabled": true, "model": "opus", "later": { "depth": 4 }, "permission_mode": "plan" }
+  },
+  "lsp": { "gopls": { "settings": { "gopls": { "staticcheck": true } } } }
+}

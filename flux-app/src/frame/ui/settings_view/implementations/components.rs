@@ -1,8 +1,5 @@
 use gpui::prelude::*;
-use gpui::{
-    AnyElement, BoxShadow, Context, Div, FontWeight, SharedString, div, img, linear_color_stop,
-    linear_gradient, point, px,
-};
+use gpui::{AnyElement, BoxShadow, Context, Div, FontWeight, SharedString, div, img, point, px};
 
 use crate::base::settings::{self, SubagentWorktree};
 use crate::base::theme::{self, Theme, UiColors};
@@ -18,17 +15,7 @@ pub(in crate::frame::ui::settings_view) fn logo_tile(size: f32, ui: UiColors) ->
         .relative()
         .flex_none()
         .size(px(size))
-        .flex()
-        .items_center()
-        .justify_center()
         .rounded(px(radius))
-        .bg(linear_gradient(
-            180.,
-            linear_color_stop(ui.elevated, 0.),
-            linear_color_stop(UiColors::tint(ui.island, 1.), 1.),
-        ))
-        .border_1()
-        .border_color(ui.elevated_border)
         .shadow(vec![
             BoxShadow {
                 color: UiColors::tint(ui.accent, 0.30),
@@ -43,8 +30,7 @@ pub(in crate::frame::ui::settings_view) fn logo_tile(size: f32, ui: UiColors) ->
                 spread_radius: px(0.),
             },
         ])
-        .child(ui::sheen(ui, radius))
-        .child(img(icons::LOGO).size(px(size * 0.68)))
+        .child(img(icons::LOGO).size(px(size)))
 }
 
 /// A section's title and its description.

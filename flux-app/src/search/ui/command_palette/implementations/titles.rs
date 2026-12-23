@@ -6,6 +6,11 @@ use crate::i18n::{tr, trf};
 /// The chip's namespace of the plugins' commands: one color for all of them.
 pub(in crate::search::ui::command_palette) const PLUGIN_NAMESPACE: &str = "plugin";
 
+/// The parts of the agents («claude composer», «claude turns») are one area for the reader.
+pub(in crate::search::ui::command_palette) fn is_agents(namespace: &str) -> bool {
+    namespace == "claude" || namespace.starts_with("claude ")
+}
+
 /// Chip color: each area of the app has its own shade.
 pub(in crate::search::ui::command_palette) fn namespace_color(
     namespace: &str,
@@ -19,7 +24,8 @@ pub(in crate::search::ui::command_palette) fn namespace_color(
         "project search" => ui.orange,
         "command palette" | "file finder" | "go to line" | "picker" => ui.teal,
         PLUGIN_NAMESPACE | "plugins" => ui.pink,
-        "claude" | "claude composer" | "claude panel" => ui.orange,
+        "git" | "git window" | "git log" | "git sync" => ui.lime,
+        namespace if is_agents(namespace) => ui.orange,
         "flows" => ui.indigo,
         _ => ui.indigo,
     }
@@ -85,6 +91,8 @@ pub(in crate::search::ui::command_palette) fn own_title(action: &str) -> Option<
         "help::ShowShortcuts" => Some("Keyboard Shortcuts"),
         "help::ShowWhatsNew" => Some("What's New"),
         "updates::CheckForUpdates" => Some("Check for Updates…"),
+        "workspace::ShowHome" => Some("Start Page"),
+        "workspace::ToggleAppearance" => Some("Light or Dark Theme"),
         _ => None,
     }
 }

@@ -3,7 +3,7 @@
 use gpui::App;
 
 use crate::api::Appearance;
-use crate::model::theme::{Themes, apply};
+use crate::model::theme::{Themes, apply, chosen, followed_pair};
 use crate::settings;
 
 /// The system switched between light and dark (a window's appearance observer): a theme that
@@ -47,10 +47,22 @@ fn scenario_appearance() -> Option<Appearance> {
     }
 }
 
-/// Settings → Appearance → Sync with OS: the theme follows macOS (the light and the dark one are
-/// chosen apart, [`select_for`](crate::model::theme::implementations::theme_choice::select_for)).
+/// Settings → Appearance → Sync with OS: the theme follows the system (the light and the dark one
+/// can be chosen apart, [`select_for`](crate::model::theme::implementations::theme_choice::select_for)).
+/// The colors stay either way: turned on, it follows with the pair of the chosen theme
+/// ([`followed_pair`]); turned off, the theme shown until now is the chosen one.
 pub fn set_sync_with_os(on: bool, cx: &mut App) {
-    settings::update_appearance(cx, |appearance| appearance.sync_with_os = on);
+    let (light, dark) = followed_pair(cx);
+    let theme = chosen(cx).to_string();
+    settings::update_appearance(cx, |appearance| {
+        if on {
+            appearance.light_theme = Some(light);
+            appearance.dark_theme = Some(dark);
+        } else if appearance.sync_with_os {
+            appearance.theme = Some(theme);
+        }
+        appearance.sync_with_os = on;
+    });
     cx.default_global::<Themes>().preview = None;
     apply(cx);
 }

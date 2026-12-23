@@ -30,7 +30,7 @@ pub(in crate::ui::merge) fn is_last_conflict(
 /// The furthest an editor scrolls: until its last line is at the top (as its element clamps).
 pub(in crate::ui::merge) fn max_scroll(editor: &Entity<Editor>, cx: &App) -> f32 {
     let lines = editor.read(cx).document.text().len_lines();
-    lines.saturating_sub(1) as f32 * theme::LINE_HEIGHT
+    lines.saturating_sub(1) as f32 * theme::line_height()
 }
 
 /// Scrolls a follower: no autoscroll of its own this frame, the offset clamped as the editor would.

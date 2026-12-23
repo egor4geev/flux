@@ -9,4 +9,6 @@ pub(in crate::search) enum Status {
     Searching,
     Done(GrepSummary),
     Error(String),
+    /// The file mask is broken: nothing is searched.
+    BadMask(String),
 }

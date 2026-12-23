@@ -1,5 +1,6 @@
 use gpui::{
-    AnyElement, InteractiveElement, IntoElement, ParentElement, Styled, WindowControlArea, div,
+    AnyElement, InteractiveElement, IntoElement, MouseButton, ParentElement, Styled,
+    WindowControlArea, div,
 };
 
 use crate::base::components::GAP;
@@ -51,8 +52,10 @@ pub fn caption<E: InteractiveElement>(os: KeyOs, element: E) -> E {
 }
 
 /// Something clickable on the caption: on Windows it blocks the mouse, so it is the window's client
-/// area — clicked, with its pointer, instead of moving the window. As it is on macOS.
+/// area — clicked, with its pointer, instead of moving the window. A press leaves the focus where it
+/// was: what a button opens acts on that place and gives the focus back to it.
 pub fn clickable<E: InteractiveElement>(os: KeyOs, element: E) -> E {
+    let element = element.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default());
     match os {
         KeyOs::Mac => element,
         KeyOs::Windows => element.occlude(),

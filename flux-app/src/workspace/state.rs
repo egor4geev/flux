@@ -8,6 +8,7 @@ use super::structs::layout_key::LayoutKey;
 use super::windows::{other_project_windows, remember_open_projects};
 use super::{OpenError, Source, Tab, TabItem, Workspace, canonical, is_modified, read_document};
 use crate::agents;
+use crate::base::settings::FirstPanel;
 use crate::base::theme;
 use crate::media::image_view::{self, ImageSource, ImageView};
 use crate::project::state::{
@@ -32,6 +33,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let Some(state) = state else {
+            self.first_layout(cx);
             if !files.is_empty() {
                 self.open_paths(files, source, window, cx);
             }
@@ -78,6 +80,20 @@ impl Workspace {
             .ok();
         })
         .detach();
+    }
+
+    /// A project with no state of its own opens as the settings say: with the console of the
+    /// agents on the left, over the tree, or with its files.
+    fn first_layout(&mut self, cx: &App) {
+        let panels = crate::base::settings::panels(cx);
+        if self.root.is_none() || panels.first != FirstPanel::Agents || !agents::enabled(cx) {
+            return;
+        }
+        if panels.console {
+            self.left.restore_console();
+        } else {
+            self.left.set_tree(false);
+        }
     }
 
     /// The islands as they were: the tree or the commit window, the terminal panel (a new shell in
@@ -177,7 +193,7 @@ impl Workspace {
                 editor
                     .document_mut()
                     .set_selection(Selection::point(position));
-                editor.set_scroll_offset(point(0., saved.scroll * theme::LINE_HEIGHT));
+                editor.set_scroll_offset(point(0., saved.scroll * theme::line_height()));
                 editor.clear_autoscroll();
                 cx.notify();
             });
@@ -192,7 +208,7 @@ impl Workspace {
         }
         if let Some(index) = activate {
             self.notice = None;
-            self.activate_unless_flows(index, window, cx);
+            self.activate_unless_covered(index, window, cx);
             self.retry_tab_scroll(window, cx);
         }
         cx.notify();
@@ -244,7 +260,7 @@ impl Workspace {
             .or_else(|| was_empty.then_some(0));
         if let Some(index) = index.filter(|index| *index < self.tabs.len()) {
             self.notice = None;
-            self.activate_unless_flows(index, window, cx);
+            self.activate_unless_covered(index, window, cx);
         }
         cx.notify();
     }
@@ -310,7 +326,7 @@ impl Workspace {
                 path: path.to_path_buf(),
                 line,
                 column: head - text.line_to_char(line),
-                scroll: (editor.scroll_offset().y / theme::LINE_HEIGHT).max(0.),
+                scroll: (editor.scroll_offset().y / theme::line_height()).max(0.),
             });
         }
         let left_plugin = self.left.plugin().and_then(|key| {
@@ -437,7 +453,7 @@ impl Workspace {
                     })
                 });
                 if let Some(index) = chat {
-                    this.activate_unless_flows(index, window, cx);
+                    this.activate_unless_covered(index, window, cx);
                 }
                 this.schedule_state_save(cx);
             })

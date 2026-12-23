@@ -5,7 +5,7 @@ use flux_base::theme;
 
 impl BandGeometry {
     pub(in crate::ui::diff) fn new(hunk: &Hunk, left_scroll: f32, right_scroll: f32) -> Self {
-        let lh = theme::LINE_HEIGHT;
+        let lh = theme::line_height();
         Self {
             left_top: hunk.old.start as f32 * lh - left_scroll,
             left_bottom: hunk.old.end as f32 * lh - left_scroll,
@@ -26,7 +26,7 @@ impl BandGeometry {
         } else {
             (self.right_top, self.right_bottom)
         };
-        let lh = theme::LINE_HEIGHT;
+        let lh = theme::line_height();
         if bottom > top {
             top + (lh - DIVIDER_BUTTON) / 2.
         } else {

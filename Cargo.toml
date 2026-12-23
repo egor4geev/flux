@@ -49,6 +49,17 @@ tree-sitter-toml-ng = "0.7.0"
 tree-sitter-typescript = "0.23.2"
 tree-sitter-yaml = "0.7.2"
 
+# The landscapes are SVG rasterized in the background: ~2.5 s in a debug build without optimizations,
+# ~60 ms with them.
+[profile.dev.package.resvg]
+opt-level = 3
+[profile.dev.package.usvg]
+opt-level = 3
+[profile.dev.package.tiny-skia]
+opt-level = 3
+[profile.dev.package.tiny-skia-path]
+opt-level = 3
+
 # Parsing and queries in tree-sitter are C code; without optimizations a debug build parses several
 # times slower. Only these crates are optimized.
 [profile.dev.package.tree-sitter]

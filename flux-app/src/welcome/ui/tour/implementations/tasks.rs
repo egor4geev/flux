@@ -50,9 +50,14 @@ mod tests {
     #[test]
     fn pressing_the_keys_marks_the_task_and_replays_the_picture() {
         let mut tasks = Tasks::default();
+        let before = Instant::now();
         tasks.shown(Tour::Git);
         assert!(tasks.animating());
-        assert_eq!(tasks.progress(Tour::Git), 0.);
+        // Asked about a moment of its own: a busy machine may get here after the delay.
+        let start = tasks.played[&Tour::Git];
+        assert!(start >= before + AUTOPLAY_DELAY);
+        let progress = progress_at(Some(start), show_duration(Tour::Git), before, false);
+        assert_eq!(progress, 0.);
         assert!(!tasks.done.contains_key(&Tour::Git));
         tasks.try_task(Tour::Git);
         assert!(tasks.done.contains_key(&Tour::Git));

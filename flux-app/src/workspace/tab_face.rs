@@ -14,8 +14,6 @@ use crate::base::tab_strip::shorten;
 use crate::base::theme::{Theme, UiColors};
 use crate::i18n::tr;
 
-pub(super) const TAB_HEIGHT: f32 = 30.;
-
 /// Long file and directory names on a tab are shortened in the middle.
 pub(super) const TAB_LABEL_MAX_CHARS: usize = 32;
 
@@ -160,7 +158,7 @@ pub(super) fn tab_face(
             .gap_2()
             .border_1()
             .border_color(gpui::transparent_black())
-            .text_color(if active { ui.foreground } else { ui.text_muted })
+            .text_color(tab_text(active, ui))
             .when(active, |face| face.font_weight(FontWeight::MEDIUM))
             .child(glyph)
             .child(label(&title))
@@ -173,14 +171,23 @@ pub(super) fn tab_face(
     })
 }
 
-/// A tab: a rounded pill; the strip highlights the active one.
+/// The color of a tab's name.
+fn tab_text(active: bool, ui: UiColors) -> gpui::Hsla {
+    if active {
+        ui.accent_text
+    } else {
+        ui.text_muted
+    }
+}
+
+/// A tab: a rounded pill of the height the strip gives it; the strip highlights the active one.
 pub(super) fn tab_shell(id: EntityId, active: bool, ui: UiColors) -> gpui::Stateful<gpui::Div> {
     div()
         .id(("tab", id))
         .group("tab")
         .relative()
         .flex_none()
-        .h(px(TAB_HEIGHT))
+        .h_full()
         .pl_2p5()
         .pr_1p5()
         .flex()
@@ -189,7 +196,7 @@ pub(super) fn tab_shell(id: EntityId, active: bool, ui: UiColors) -> gpui::State
         .rounded(px(RADIUS_MD))
         .border_1()
         .border_color(gpui::transparent_black())
-        .text_color(if active { ui.foreground } else { ui.text_muted })
+        .text_color(tab_text(active, ui))
         // The active tab's highlight is the strip's, gliding from tab to tab
         // (`TabStrip::highlight`).
         .when(active, |el| el.font_weight(FontWeight::MEDIUM))

@@ -1,6 +1,6 @@
 //! Reading a theme file: its base, its colors, its syntax styles.
 
-use gpui::{Hsla, SharedString, rgb, rgba};
+use gpui::{Hsla, Rgba, SharedString, rgb, rgba};
 
 use crate::api::Appearance;
 use crate::model::theme::{SyntaxStyle, TerminalColors, Theme, ThemeFile, UI_TOKENS, UiColors};
@@ -12,6 +12,14 @@ pub(in crate::model::theme) const FLUX_NIGHT_FILE: &str =
 pub(in crate::model::theme) const FLUX_DAY_FILE: &str =
     include_str!("../../../../../../plugins/themes/themes/flux-day.toml");
 
+/// The files of Native, the default palette: Flux has a theme before the plugins are read, and when
+/// the chosen one is gone.
+pub(in crate::model::theme) const NATIVE_DARK_FILE: &str =
+    include_str!("../../../../../../plugins/themes/themes/native-dark.toml");
+
+pub(in crate::model::theme) const NATIVE_LIGHT_FILE: &str =
+    include_str!("../../../../../../plugins/themes/themes/native-light.toml");
+
 /// Reads a theme file (`docs/themes.md`): what it doesn't name comes from the base of its
 /// appearance — Flux Night for a dark theme, Flux Day for a light one.
 pub fn parse_theme(text: &str) -> Result<Theme, String> {
@@ -21,7 +29,7 @@ pub fn parse_theme(text: &str) -> Result<Theme, String> {
     Ok(theme)
 }
 
-/// A theme that names everything: the bundled bases.
+/// A theme that names everything: the bundled ones.
 pub(in crate::model::theme) fn parse_base(text: &str) -> Result<Theme, String> {
     let file = read_theme_file(text)?;
     let unset: Hsla = gpui::transparent_black();
@@ -79,7 +87,7 @@ fn read_theme_file(text: &str) -> Result<ThemeFile, String> {
 }
 
 /// Puts what the file names into `theme`. `complete`: the file must name every token, the whole
-/// terminal and some scopes (a base theme).
+/// terminal and some scopes (a bundled theme).
 fn apply_theme_file(file: ThemeFile, theme: &mut Theme, complete: bool) -> Result<(), String> {
     theme.name = file.name.into();
     theme.appearance = file.appearance;
@@ -93,6 +101,15 @@ fn apply_theme_file(file: ThemeFile, theme: &mut Theme, complete: bool) -> Resul
             .token_mut(key)
             .ok_or_else(|| format!("ui: unknown token `{key}`"))?;
         *slot = color(value, &format!("ui.{key}"))?;
+    }
+    // Tokens newer than most themes: a theme with an island or a text of its own that doesn't name
+    // them has them from its own colors, not from those of the base.
+    let names = |token: &str| file.ui.contains_key(token);
+    if names("island") && !names("editor") {
+        theme.ui.editor = theme.ui.island;
+    }
+    if (names("foreground") || names("text_muted")) && !names("text_soft") {
+        theme.ui.text_soft = halfway(theme.ui.foreground, theme.ui.text_muted);
     }
     for (scope, value) in &file.syntax {
         let valid = !scope.is_empty()
@@ -144,6 +161,17 @@ fn apply_theme_file(file: ThemeFile, theme: &mut Theme, complete: bool) -> Resul
         }
     }
     Ok(())
+}
+
+/// The color halfway between two.
+fn halfway(one: Hsla, other: Hsla) -> Hsla {
+    let (one, other) = (Rgba::from(one), Rgba::from(other));
+    Hsla::from(Rgba {
+        r: (one.r + other.r) / 2.,
+        g: (one.g + other.g) / 2.,
+        b: (one.b + other.b) / 2.,
+        a: (one.a + other.a) / 2.,
+    })
 }
 
 /// "#rrggbb" or "#rrggbbaa".
@@ -248,6 +276,25 @@ mod tests {
         assert_eq!(scopes.last(), Some(&"markup.heading"));
         let light = parse_theme("name = \"Dawn\"\nappearance = \"light\"\n").unwrap();
         assert_eq!(light.ui, Theme::flux_day().ui);
+    }
+
+    /// Themes made before 0.10.0 don't name the newer tokens: they get them from their own colors.
+    #[test]
+    fn a_theme_without_the_newer_tokens_has_them_from_its_own() {
+        let head = "name = \"Dusk\"\nappearance = \"dark\"\n[ui]\n";
+        let old = parse_theme(&format!(
+            "{head}island = \"#101010\"\nforeground = \"#ffffff\"\ntext_muted = \"#010101\"\n"
+        ))
+        .unwrap();
+        assert_eq!(old.ui.editor, Hsla::from(rgb(0x101010)));
+        let soft = Rgba::from(old.ui.text_soft);
+        assert!((soft.r - 128. / 255.).abs() < 0.01, "{soft:?}");
+        let new = parse_theme(&format!(
+            "{head}island = \"#101010\"\neditor = \"#202020\"\ntext_soft = \"#abcdef\"\n"
+        ))
+        .unwrap();
+        assert_eq!(new.ui.editor, Hsla::from(rgb(0x202020)));
+        assert_eq!(new.ui.text_soft, Hsla::from(rgb(0xabcdef)));
     }
 
     #[test]

@@ -1,13 +1,38 @@
 # Flux's own color themes (stage 8.3): the bundled plugin, part of Flux — it can't be turned off,
 # and the themes of other plugins sit next to them in Settings → Appearance → Theme. The format of a
-# theme file is in `docs/themes.md`.
+# theme file is in `docs/themes.md`. The palettes (Native, the default, and the three others) are
+# pairs of a light and a dark theme; Flux Night and Flux Day are the bases of the plugins' themes.
 id = "flux.themes"
 name = "Flux Themes"
-version = "0.1.0"
+version = "0.2.0"
 api = "0.3"
 authors = ["Egor Ageev"]
-description = "Flux Night and Flux Day: the color themes of Flux, dark and light, on frosted glass."
+description = "The color themes of Flux: Native, Graphite, Carbon and Warm Gray, light and dark, and Flux Night and Flux Day."
 repository = "https://github.com/egor4geev/flux"
+
+[[themes]]
+file = "themes/native-dark.toml"
+
+[[themes]]
+file = "themes/native-light.toml"
+
+[[themes]]
+file = "themes/graphite-dark.toml"
+
+[[themes]]
+file = "themes/graphite-light.toml"
+
+[[themes]]
+file = "themes/carbon-dark.toml"
+
+[[themes]]
+file = "themes/carbon-light.toml"
+
+[[themes]]
+file = "themes/warm-gray-dark.toml"
+
+[[themes]]
+file = "themes/warm-gray-light.toml"
 
 [[themes]]
 file = "themes/flux-night.toml"
