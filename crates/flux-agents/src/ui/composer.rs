@@ -47,6 +47,7 @@ mod implementations {
     pub(super) mod layout;
     mod message_composer;
     mod open_menu;
+    mod replies;
 }
 
 pub(crate) use crate::actions::{ChooseAgent, ChooseEffort, ChooseMode, ChooseModel};

@@ -290,6 +290,7 @@ impl Workspace {
             index,
             Tab {
                 item,
+                area: self.areas.focused(),
                 _subscriptions: subscriptions,
             },
         );

@@ -40,6 +40,8 @@ impl Workspace {
             return;
         };
         self.restore_layout(&state, window, cx);
+        self.areas
+            .restore(state.focused_area, state.area_widths, state.chats);
         if state.tabs.is_empty() {
             self.restore_plugin_tabs(&state.plugin_tabs, window, cx);
             if !files.is_empty() {
@@ -166,8 +168,12 @@ impl Workspace {
                 }
                 let view = cx.new(|cx| ImageView::new(source, cx));
                 let subscriptions = self.image_tab_subscriptions(&view, window, cx);
+                if saved.shown {
+                    self.areas.show(saved.area, view.entity_id());
+                }
                 self.tabs.push(Tab {
                     item: TabItem::Image(view),
+                    area: saved.area,
                     _subscriptions: subscriptions,
                 });
                 if active == Some(index) || activate.is_none() {
@@ -198,8 +204,12 @@ impl Workspace {
                 cx.notify();
             });
             let subscriptions = self.editor_tab_subscriptions(&editor, cx);
+            if saved.shown {
+                self.areas.show(saved.area, editor.entity_id());
+            }
             self.tabs.push(Tab {
                 item: TabItem::Editor(editor),
+                area: saved.area,
                 _subscriptions: subscriptions,
             });
             if active == Some(index) || activate.is_none() {
@@ -244,10 +254,14 @@ impl Workspace {
             if !was_empty && at <= self.active {
                 self.active += 1;
             }
+            if tab.shown {
+                self.areas.show(tab.area, view.entity_id());
+            }
             self.tabs.insert(
                 at,
                 Tab {
                     item: TabItem::Plugin(key, view),
+                    area: tab.area,
                     _subscriptions: Vec::new(),
                 },
             );
@@ -271,6 +285,9 @@ impl Workspace {
         let mut active = None;
         let mut plugin_tabs = Vec::new();
         for (index, tab) in self.tabs.iter().enumerate() {
+            let area = tab.area;
+            // The active tab says it by itself; the rest is written only with several areas.
+            let shown = index != self.active && self.areas.is_shown(area, tab.item.entity_id());
             // A tab of a plugin's window with tabs: its plugin, its name and its title.
             if let Some(key) = tab.item.plugin_tool() {
                 let store = self.plugins.read(cx);
@@ -287,6 +304,8 @@ impl Workspace {
                         title: tool.title.to_string(),
                         index: tabs.len() + plugin_tabs.len(),
                         active: index == self.active,
+                        area,
+                        shown,
                     });
                 }
                 continue;
@@ -298,9 +317,9 @@ impl Workspace {
                 }
                 tabs.push(SavedTab {
                     path: path.to_path_buf(),
-                    line: 0,
-                    column: 0,
-                    scroll: 0.,
+                    area,
+                    shown,
+                    ..Default::default()
                 });
                 continue;
             }
@@ -327,6 +346,8 @@ impl Workspace {
                 line,
                 column: head - text.line_to_char(line),
                 scroll: (editor.scroll_offset().y / theme::line_height()).max(0.),
+                area,
+                shown,
             });
         }
         let left_plugin = self.left.plugin().and_then(|key| {
@@ -341,6 +362,9 @@ impl Workspace {
         ProjectState {
             tabs,
             active,
+            focused_area: self.areas.focused(),
+            area_widths: self.areas.widths(),
+            chats: self.chat_places(cx),
             left,
             left_plugin: left_plugin.filter(|_| left == LeftIsland::Plugin),
             plugin_tabs,
@@ -464,8 +488,10 @@ impl Workspace {
 
     pub(super) fn layout_key(&self) -> LayoutKey {
         LayoutKey {
-            tabs: self.tabs.iter().map(|tab| tab.item.entity_id()).collect(),
+            tabs: self.tab_places(),
             active: self.active,
+            shown: self.areas.in_sight(),
+            widths: self.areas.widths(),
             islands: [
                 self.left.tree_open(),
                 self.left.commit_open(),

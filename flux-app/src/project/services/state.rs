@@ -26,7 +26,8 @@ mod implementations {
 }
 
 pub(crate) use crate::project::api::{
-    LeftIsland, OpenProjects, ProjectState, RightIsland, SavedPluginTab, SavedTab, SavedWindow,
+    LeftIsland, OpenProjects, ProjectState, RightIsland, SavedChatPlace, SavedPluginTab, SavedTab,
+    SavedWindow, TabArea,
 };
 pub(crate) use enums::window_mode::WindowMode;
 pub(crate) use implementations::storage::load;

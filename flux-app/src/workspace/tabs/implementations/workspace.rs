@@ -15,7 +15,7 @@ use crate::editor::{Editor, EditorEvent};
 use crate::i18n::{tr, trf};
 use crate::terminal::TerminalGroup;
 use crate::workspace::tabs::{Tab, TabItem, TabMenu};
-use crate::workspace::{CloseTab, Workspace, owned_editor};
+use crate::workspace::{CloseTab, Workspace, area_entries, owned_editor};
 
 impl Workspace {
     /// The documents of the window: in tabs, and the working copies diffs opened without a tab.
@@ -117,6 +117,7 @@ impl Workspace {
             window.focus(&item.focus_handle(cx));
         }
         self.active = index;
+        self.areas.focus(tab.area, item.entity_id());
         // ⌘Esc from the console comes back here.
         if let TabItem::Agent(chat) = &item {
             self.claude_last_chat = Some(chat.downgrade());
@@ -316,6 +317,7 @@ impl Workspace {
             index,
             Tab {
                 item,
+                area: self.areas.focused(),
                 _subscriptions: subscriptions,
             },
         );
@@ -347,6 +349,7 @@ impl Workspace {
             index,
             Tab {
                 item,
+                area: self.areas.focused(),
                 _subscriptions: subscriptions,
             },
         );
@@ -378,6 +381,7 @@ impl Workspace {
         if index >= self.tabs.len() {
             return;
         }
+        self.areas.close(&self.tab_places(), index);
         let tab = self.tabs.remove(index);
         // A plugin's window closed with its tab: the plugin hears `tool-window-hidden` — and, for
         // a tab of a window with tabs, `tab-closed` (API 0.5).
@@ -403,11 +407,7 @@ impl Workspace {
             self.update_claude_context(cx);
             return cx.notify();
         }
-        let active = if index < self.active {
-            self.active - 1
-        } else {
-            self.active.min(self.tabs.len() - 1)
-        };
+        let active = self.focused_tab().unwrap_or(0);
         // A tab closed behind the start page or Automations (its plugin, its session): they stay.
         self.activate_unless_covered(active, window, cx);
     }
@@ -439,6 +439,7 @@ impl Workspace {
     ) {
         self.activate_editor(editor, window, cx);
         let path = editor.read(cx).document().path().map(Path::to_path_buf);
+        let area = self.areas.focused();
         let claude = crate::agents::actions::offered(cx);
         let plugins = self.plugins.clone();
         let menu = cx.new(|cx| {
@@ -450,6 +451,7 @@ impl Workspace {
                 selection: false,
                 paths: path.iter().cloned().collect(),
             };
+            let menu = area_entries(menu, area);
             let Some(path) = path else {
                 return crate::plugins::menus::append(menu, &plugins, &target, cx);
             };

@@ -755,8 +755,18 @@ impl Workspace {
         // (part 10.3). A chat whose history loads for seconds (ChatGPT) may come after the user
         // opened Automations: they stay.
         let first = self.tabs.is_empty();
+        // Back to the area it stood in, in sight there as it was; the keyboard stays where it is.
+        let place = session
+            .read(cx)
+            .session_id()
+            .and_then(|id| self.areas.take_chat(id));
+        let area = place.as_ref().map(|place| place.area).unwrap_or_default();
+        if place.is_some_and(|place| place.shown) && area != self.areas.focused() {
+            self.areas.show(area, item.entity_id());
+        }
         self.tabs.push(Tab {
             item,
+            area,
             _subscriptions: subscriptions,
         });
         if first {

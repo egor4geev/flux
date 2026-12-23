@@ -27,39 +27,43 @@ impl EventEmitter<AgentChatEvent> for AgentChat {}
 impl AgentChat {
     pub fn new(session: Entity<AgentSession>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let composer = cx.new(|cx| Composer::new(session.clone(), window, cx));
-        let subscriptions = vec![cx.subscribe_in(
-            &session,
-            window,
-            |this: &mut Self, session, event: &SessionEvent, window, cx| {
-                this.invalidate_transcripts();
-                this.update_ticker(cx);
-                this.watch_sight(cx);
-                let agent_id = session.read(cx).agent_id().clone();
-                follow_block(
-                    &mut this.region_refusal,
-                    &region_guard::verdict_for(agent_id.as_str(), cx),
-                );
-                match event {
-                    // A question takes the keyboard, unless the user is typing a message. Not
-                    // in a subagent's view: the questions aren't drawn there.
-                    SessionEvent::PendingAdded(_)
-                        if this.agents.is_empty() && this.composer.read(cx).is_empty(cx) =>
-                    {
-                        cards::take_focus(&mut this.cards, session.read(cx).model(), window)
+        let replies = cx.subscribe_in(&composer, window, Self::on_composer_event);
+        let subscriptions = vec![
+            replies,
+            cx.subscribe_in(
+                &session,
+                window,
+                |this: &mut Self, session, event: &SessionEvent, window, cx| {
+                    this.invalidate_transcripts();
+                    this.update_ticker(cx);
+                    this.watch_sight(cx);
+                    let agent_id = session.read(cx).agent_id().clone();
+                    follow_block(
+                        &mut this.region_refusal,
+                        &region_guard::verdict_for(agent_id.as_str(), cx),
+                    );
+                    match event {
+                        // A question takes the keyboard, unless the user is typing a message. Not
+                        // in a subagent's view: the questions aren't drawn there.
+                        SessionEvent::PendingAdded(_)
+                            if this.agents.is_empty() && this.composer.read(cx).is_empty(cx) =>
+                        {
+                            cards::take_focus(&mut this.cards, session.read(cx).model(), window)
+                        }
+                        // The last one answered: back to the message field.
+                        SessionEvent::PendingRemoved(_)
+                            if session.read(cx).model().pending.is_empty()
+                                && cards::has_focus(&this.cards, window) =>
+                        {
+                            this.focus_composer(window, cx)
+                        }
+                        SessionEvent::Unsent(inputs) => this.put_back(inputs, cx),
+                        _ => {}
                     }
-                    // The last one answered: back to the message field.
-                    SessionEvent::PendingRemoved(_)
-                        if session.read(cx).model().pending.is_empty()
-                            && cards::has_focus(&this.cards, window) =>
-                    {
-                        this.focus_composer(window, cx)
-                    }
-                    SessionEvent::Unsent(inputs) => this.put_back(inputs, cx),
-                    _ => {}
-                }
-                cx.notify();
-            },
-        )];
+                    cx.notify();
+                },
+            ),
+        ];
         // The chat's tab is a cached view: the notes of the conversation follow the country check
         // by themselves (part «Флаг страны»).
         let mut subscriptions = subscriptions;
@@ -460,6 +464,22 @@ impl AgentChat {
         )
     }
 
+    /// Says how long the chat took from the first frame to its conversation.
+    #[cfg(feature = "scenario")]
+    fn note_loading(&mut self, loading: bool) {
+        match (loading, self.loading_since) {
+            (true, None) => self.loading_since = Some(std::time::Instant::now()),
+            (false, Some(since)) => {
+                self.loading_since = None;
+                eprintln!(
+                    "flux: scenario: chat shown → drawn in {} ms",
+                    since.elapsed().as_millis()
+                );
+            }
+            _ => {}
+        }
+    }
+
     pub fn contains_focus(&self, window: &Window, cx: &App) -> bool {
         self.focus_handle.contains_focused(window, cx)
     }
@@ -520,17 +540,8 @@ impl Render for AgentChat {
             session.is_loading() && session.model().entries.is_empty()
         };
         #[cfg(feature = "scenario")]
-        match (loading, self.loading_since) {
-            (true, None) => self.loading_since = Some(std::time::Instant::now()),
-            (false, Some(since)) => {
-                self.loading_since = None;
-                eprintln!(
-                    "flux: scenario: chat shown → drawn in {} ms",
-                    since.elapsed().as_millis()
-                );
-            }
-            _ => {}
-        }
+        self.note_loading(loading);
+        self.sync_reply(cx);
         self.refresh_search(cx);
         let session = self.session.clone();
         transcript::sync(self.shown_transcript_mut(), &session, cx);

@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use gpui::{Bounds, Entity, Image, Pixels, Point, SharedString, Subscription};
 
+use crate::model::cards::Reply;
 use crate::model::composer::{AgentTarget, Choice, Editing, EditorContext, Sent, Suggestions};
 use crate::session::{AgentSession, Attachment};
 use crate::ui::composer::{Chips, OpenMenu, Picker};
@@ -58,6 +59,8 @@ pub struct Composer {
     pub(in crate::ui::composer) editing: Option<Editing>,
     /// The field of a subagent's view: messages go to Claude for the agent.
     pub(in crate::ui::composer) agent: Option<AgentTarget>,
+    /// What a message answers while the agent waits; `None` — it is a message as any other.
+    pub(in crate::ui::composer) reply: Option<Reply>,
     /// Why the country check blocks Claude, as the banner on top of the card says it; kept while
     /// the country is checked again after a block (part «Флаг страны»).
     pub(in crate::ui::composer) region_refusal: Option<Refusal>,

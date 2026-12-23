@@ -6,13 +6,18 @@ use std::{fs, io};
 use serde_json::{Map, Value, json};
 
 use crate::project::api::{
-    LeftIsland, OpenProjects, ProjectState, RightIsland, SavedPluginTab, SavedTab, SavedWindow,
+    AreaWidths, LeftIsland, OpenProjects, ProjectState, RightIsland, SavedChatPlace,
+    SavedPluginTab, SavedTab, SavedWindow, TabArea,
 };
+use crate::project::model::tab_places::{area_name, parse_area, parse_place, put_place};
 use crate::project::services::state::{SavedBounds, WindowMode};
 
 /// How many projects are remembered: those saved longest ago are forgotten first (the open ones
 /// never).
 const MAX_PROJECTS: usize = 50;
+
+/// The least and the greatest share of the editor area a side area is saved with.
+const AREA_SHARES: std::ops::RangeInclusive<f32> = 0.05..=0.9;
 
 /// How the project's window was left; `None` — never saved (or forgotten).
 pub fn load(root: &Path) -> Option<ProjectState> {
@@ -105,10 +110,11 @@ fn read(file: &Path) -> Value {
     }
 }
 
-/// `{"tabs": [{"path", "line", "column", "scroll"}], "active", "left", "left_plugin": {"plugin",
-/// "window"}, "plugin_tabs": [{"plugin", "window", "title", "index", "active"}], "terminal",
-/// "right", "bounds": {"x", "y", "width", "height", "mode"}, "saved_at"}`; what doesn't fit is
-/// skipped.
+/// `{"tabs": [{"path", "line", "column", "scroll", "area", "shown"}], "active", "areas": {"focused",
+/// "left", "right", "chats": [{"session", "area", "shown"}]}, "left", "left_plugin": {"plugin",
+/// "window"}, "plugin_tabs": [{"plugin", "window", "title", "index", "active", "area", "shown"}],
+/// "terminal", "right", "bounds": {"x", "y", "width", "height", "mode"}, "saved_at"}`; what doesn't
+/// fit is skipped.
 fn parse_project(value: &Value) -> Option<ProjectState> {
     if !value.is_object() {
         return None;
@@ -119,7 +125,10 @@ fn parse_project(value: &Value) -> Option<ProjectState> {
         .flatten()
         .filter_map(|tab| {
             let path = PathBuf::from(tab["path"].as_str()?);
+            let (area, shown) = parse_place(tab);
             path.is_absolute().then(|| SavedTab {
+                area,
+                shown,
                 path,
                 line: tab["line"].as_u64().unwrap_or(0) as usize,
                 column: tab["column"].as_u64().unwrap_or(0) as usize,
@@ -146,7 +155,10 @@ fn parse_project(value: &Value) -> Option<ProjectState> {
         .filter_map(|tab| {
             let window = parse_window(tab)?;
             window.window.split_once('/')?;
+            let (area, shown) = parse_place(tab);
             Some(SavedPluginTab {
+                area,
+                shown,
                 window,
                 title: tab["title"].as_str().unwrap_or_default().to_string(),
                 index: tab["index"].as_u64().unwrap_or(u64::MAX) as usize,
@@ -158,15 +170,71 @@ fn parse_project(value: &Value) -> Option<ProjectState> {
         Some("notifications") => Some(RightIsland::Notifications),
         _ => None,
     };
+    let areas = &value["areas"];
     Some(ProjectState {
         tabs,
         active,
+        focused_area: parse_area(&areas["focused"]),
+        area_widths: AreaWidths {
+            left: parse_share(&areas["left"]),
+            right: parse_share(&areas["right"]),
+        },
+        chats: parse_chats(&areas["chats"]),
         left,
         left_plugin: left_plugin.filter(|_| left == LeftIsland::Plugin),
         plugin_tabs,
         terminal: value["terminal"].as_bool().unwrap_or(false),
         right,
         bounds: parse_bounds(&value["bounds"]),
+    })
+}
+
+/// The share of the editor area a side area takes.
+fn parse_share(value: &Value) -> Option<f32> {
+    value
+        .as_f64()
+        .map(|share| share as f32)
+        .filter(|share| AREA_SHARES.contains(share))
+}
+
+fn parse_chats(value: &Value) -> Vec<SavedChatPlace> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|chat| {
+            let (area, shown) = parse_place(chat);
+            Some(SavedChatPlace {
+                session: chat["session"].as_str()?.to_string(),
+                area,
+                shown,
+            })
+        })
+        .collect()
+}
+
+/// The areas of tabs; `null` when the window has only the center, which nothing was moved from.
+fn areas_json(state: &ProjectState) -> Value {
+    if state.focused_area == TabArea::Center
+        && state.area_widths == AreaWidths::default()
+        && state.chats.is_empty()
+    {
+        return Value::Null;
+    }
+    let chats: Vec<Value> = state
+        .chats
+        .iter()
+        .map(|chat| {
+            let mut value = json!({ "session": chat.session });
+            put_place(&mut value, chat.area, chat.shown);
+            value
+        })
+        .collect();
+    json!({
+        "focused": area_name(state.focused_area),
+        "left": state.area_widths.left,
+        "right": state.area_widths.right,
+        "chats": chats,
     })
 }
 
@@ -209,12 +277,14 @@ fn project_json(state: &ProjectState, saved_at: u64) -> Value {
         .tabs
         .iter()
         .map(|tab| {
-            json!({
+            let mut value = json!({
                 "path": tab.path.to_string_lossy(),
                 "line": tab.line,
                 "column": tab.column,
                 "scroll": tab.scroll,
-            })
+            });
+            put_place(&mut value, tab.area, tab.shown);
+            value
         })
         .collect();
     let left = match state.left {
@@ -234,13 +304,15 @@ fn project_json(state: &ProjectState, saved_at: u64) -> Value {
         .plugin_tabs
         .iter()
         .map(|tab| {
-            json!({
+            let mut value = json!({
                 "plugin": tab.window.plugin,
                 "window": tab.window.window,
                 "title": tab.title,
                 "index": tab.index,
                 "active": tab.active,
-            })
+            });
+            put_place(&mut value, tab.area, tab.shown);
+            value
         })
         .collect();
     let right = state.right.map(|right| match right {
@@ -263,6 +335,7 @@ fn project_json(state: &ProjectState, saved_at: u64) -> Value {
     json!({
         "tabs": tabs,
         "active": state.active,
+        "areas": areas_json(state),
         "left": left,
         "left_plugin": left_plugin,
         "plugin_tabs": plugin_tabs,
@@ -372,15 +445,17 @@ pub(super) mod tests {
                     line: 12,
                     column: 4,
                     scroll: 3.5,
+                    ..Default::default()
                 },
                 SavedTab {
                     path: PathBuf::from(abs("/p/README.md")),
-                    line: 0,
-                    column: 0,
-                    scroll: 0.,
+                    ..Default::default()
                 },
             ],
             active: Some(1),
+            focused_area: TabArea::Center,
+            area_widths: AreaWidths::default(),
+            chats: Vec::new(),
             left: LeftIsland::Claude,
             left_plugin: None,
             plugin_tabs: vec![SavedPluginTab {
@@ -391,6 +466,8 @@ pub(super) mod tests {
                 title: "Anna".into(),
                 index: 1,
                 active: false,
+                area: TabArea::Center,
+                shown: false,
             }],
             terminal: true,
             right: Some(RightIsland::Notifications),
@@ -451,6 +528,49 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn the_areas_of_tabs_round_trip() {
+        let mut state = state();
+        state.tabs[0].area = TabArea::Left;
+        state.tabs[0].shown = true;
+        state.plugin_tabs[0].area = TabArea::Right;
+        state.plugin_tabs[0].shown = true;
+        state.focused_area = TabArea::Left;
+        state.area_widths = AreaWidths {
+            left: Some(0.25),
+            right: None,
+        };
+        state.chats = vec![SavedChatPlace {
+            session: "5f0c".into(),
+            area: TabArea::Center,
+            shown: true,
+        }];
+        let json = project_json(&state, 1);
+        assert_eq!(parse_project(&json), Some(state));
+        // 0.9.0 reads every tab from the same list, whatever its area.
+        assert_eq!(json["tabs"].as_array().unwrap().len(), 2);
+        assert_eq!(json["active"], 1);
+    }
+
+    #[test]
+    fn a_window_with_only_the_center_is_saved_as_before_the_areas() {
+        let json = project_json(&state(), 1);
+        assert_eq!(json["areas"], Value::Null);
+        assert_eq!(json["tabs"][0].get("area"), None);
+        assert_eq!(json["tabs"][0].get("shown"), None);
+        // Broken places fall back to the center.
+        let value = json!({
+            "tabs": [{"path": abs("/p/a.rs"), "area": "top", "shown": 1}],
+            "areas": {"focused": 3, "left": 7, "right": "wide", "chats": [{"area": "left"}, 5]},
+        });
+        let back = parse_project(&value).unwrap();
+        assert_eq!(back.tabs[0].area, TabArea::Center);
+        assert!(!back.tabs[0].shown);
+        assert_eq!(back.focused_area, TabArea::Center);
+        assert_eq!(back.area_widths, AreaWidths::default());
+        assert!(back.chats.is_empty());
+    }
+
+    #[test]
     fn a_plugins_window_on_the_left_and_its_tabs_round_trip() {
         let state = ProjectState {
             left: LeftIsland::Plugin,
@@ -494,9 +614,7 @@ pub(super) mod tests {
             state.tabs,
             vec![SavedTab {
                 path: PathBuf::from(abs("/p/a.rs")),
-                line: 0,
-                column: 0,
-                scroll: 0.,
+                ..Default::default()
             }]
         );
         assert_eq!(state.active, None);

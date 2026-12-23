@@ -1,6 +1,9 @@
 //! The saved layout and tabs of a project window.
 
-use crate::project::api::{LeftIsland, RightIsland, SavedPluginTab, SavedTab, SavedWindow};
+use crate::project::api::{
+    AreaWidths, LeftIsland, RightIsland, SavedChatPlace, SavedPluginTab, SavedTab, SavedWindow,
+    TabArea,
+};
 use crate::project::state::SavedBounds;
 
 /// A project's window as it was left.
@@ -10,6 +13,11 @@ pub struct ProjectState {
     pub tabs: Vec<SavedTab>,
     /// The active one among `tabs`.
     pub active: Option<usize>,
+    /// The area that had the keyboard last; new tabs open in it.
+    pub focused_area: TabArea,
+    pub area_widths: AreaWidths,
+    /// Where the chats stand: those out of the center or in sight in their area.
+    pub chats: Vec<SavedChatPlace>,
     pub left: LeftIsland,
     /// The plugin's window of [`LeftIsland::Plugin`].
     pub left_plugin: Option<SavedWindow>,

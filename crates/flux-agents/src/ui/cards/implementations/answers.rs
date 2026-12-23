@@ -12,7 +12,12 @@ use flux_base::i18n::{tr, trf};
 use flux_base::input::TextInput;
 
 /// Sends the answer of a card.
-fn answer(chat: &mut AgentChat, id: &str, answer: Answer, cx: &mut Context<AgentChat>) {
+pub(in crate::ui::cards) fn send_answer(
+    chat: &mut AgentChat,
+    id: &str,
+    answer: Answer,
+    cx: &mut Context<AgentChat>,
+) {
     let session = chat.session().clone();
     let id = id.to_string();
     session.update(cx, |session, cx| session.answer(&id, answer, cx));
@@ -48,9 +53,9 @@ pub(in crate::ui::cards) fn take_row(
         card.highlighted = index;
     }
     match row.choice {
-        Choice::Allow { remember } => answer(chat, id, Answer::Allow { remember }, cx),
+        Choice::Allow { remember } => send_answer(chat, id, Answer::Allow { remember }, cx),
         Choice::Approve { accept_edits } => {
-            answer(chat, id, Answer::ApprovePlan { accept_edits }, cx)
+            send_answer(chat, id, Answer::ApprovePlan { accept_edits }, cx)
         }
         Choice::Deny | Choice::KeepPlanning => open_field(chat, id, window, cx),
     }
@@ -105,7 +110,7 @@ pub(in crate::ui::cards) fn submit_field(
         PendingKind::Plan { .. } => keep_planning(&text),
         _ => deny(&text),
     };
-    answer(chat, id, reply, cx);
+    send_answer(chat, id, reply, cx);
 }
 
 /// Esc in a card's text field: the field closes, the rows get the keys.
@@ -146,7 +151,7 @@ pub(in crate::ui::cards) fn dismiss(chat: &mut AgentChat, id: &str, cx: &mut Con
         },
         _ => deny(""),
     };
-    answer(chat, id, reply, cx);
+    send_answer(chat, id, reply, cx);
 }
 
 /// A number key or a click on an option of Claude's questions: one answer — taken and the next
@@ -242,7 +247,35 @@ pub(in crate::ui::cards) fn next_question(
         return;
     }
     let answers = question_answers(questions, &card.chosen, &other);
-    answer(chat, id, Answer::Answers(answers), cx);
+    send_answer(chat, id, Answer::Answers(answers), cx);
+}
+
+/// A message as the user's own answer to the question on screen; the next one comes, or the answers
+/// go.
+pub(in crate::ui::cards) fn reply_to_question(
+    chat: &mut AgentChat,
+    id: &str,
+    questions: &[Question],
+    text: &str,
+    window: &mut Window,
+    cx: &mut Context<AgentChat>,
+) {
+    let Some(pending) = pending_of(chat, id, cx) else {
+        return;
+    };
+    let Some(card) = chat.cards.cards.get_mut(id) else {
+        return;
+    };
+    let step = card.step.min(questions.len().saturating_sub(1));
+    let (Some(chosen), Some(other)) = (card.chosen.get_mut(step), card.other.get_mut(step)) else {
+        return;
+    };
+    chosen.clear();
+    let field = other
+        .get_or_insert_with(|| cx.new(|cx| TextInput::new(tr("Your answer"), cx)))
+        .clone();
+    field.update(cx, |field, cx| field.set_text(text, cx));
+    next_question(chat, id, &pending, questions, window, cx);
 }
 
 /// The number of rows the keys move through on a card.

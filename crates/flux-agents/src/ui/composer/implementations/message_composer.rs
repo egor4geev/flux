@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-use flux_agent::{ImageAttachment, ModeOption, ModeRole, ModelOption, Priority, Status, UserInput};
+use flux_agent::{ImageAttachment, ModeOption, ModeRole, ModelOption, Priority, UserInput};
 use flux_search::{PathMatcher, walk_files};
 use futures::StreamExt;
 use futures::channel::mpsc;
@@ -77,7 +77,7 @@ impl Composer {
                 .max_rows(MESSAGE_ROWS)
                 .takes_files()
         });
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.subscribe_in(
                 &input,
                 window,
@@ -125,7 +125,6 @@ impl Composer {
         ];
         // The banner and Send follow this session's agent country check: the chat's tab is a
         // cached view, it isn't drawn again with the window.
-        let mut subscriptions = subscriptions;
         let mut region_refusal = None;
         let initial_agent_id = session.read(cx).agent_id().clone();
         follow_block(
@@ -181,6 +180,7 @@ impl Composer {
             was_empty: true,
             editing: None,
             agent: None,
+            reply: None,
             region_refusal,
             sent: Vec::new(),
             _subscriptions: subscriptions,
@@ -395,19 +395,9 @@ impl Composer {
         let text = self.input.read(cx).text();
         let body = text.trim();
         if self.shell_mode {
-            if body.is_empty() {
-                return;
-            }
-            let command = body.to_string();
-            // ⌘↵ (`SendNow`) runs it the other way than Settings → Claude Code says.
-            let answer = settings::claude(cx).answer_commands != priority.is_some();
-            self.session
-                .update(cx, |session, cx| session.run_shell(command, answer, cx));
-            self.shell_mode = false;
-            self.input.update(cx, |input, cx| input.set_text("", cx));
-            self.was_empty = true;
-            self.focus(window, cx);
-            cx.notify();
+            return self.run_command(body, priority.is_some(), window, cx);
+        }
+        if self.send_reply(body, priority.is_some(), cx) {
             return;
         }
         if body.is_empty() && self.images.is_empty() && self.attachments.is_empty() {
@@ -844,7 +834,7 @@ impl Composer {
         }
     }
 
-    fn close_suggestions(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::ui::composer) fn close_suggestions(&mut self, cx: &mut Context<Self>) {
         if self.suggestions.take().is_some() {
             cx.notify();
         }
@@ -1914,14 +1904,6 @@ impl Focusable for Composer {
 impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
-        let (working, waiting, exited) = {
-            let model = self.session.read(cx).model();
-            (
-                model.is_working(),
-                !model.pending.is_empty(),
-                matches!(model.status, Status::Exited { .. }),
-            )
-        };
         // The country check: per-agent verdict, keeping its refusal while checking again.
         let (agent_id, agent_name) = {
             let s = self.session.read(cx);
@@ -1934,35 +1916,7 @@ impl Render for Composer {
         follow_block(&mut self.region_refusal, &verdict);
         let blocked = verdict.blocks();
         let rechecking = self.region_refusal.is_some() && verdict == Verdict::Checking;
-        let placeholder: SharedString = if (blocked || rechecking) && !self.shell_mode {
-            trf("The text stays here until {0} is unblocked", &[&agent_name]).into()
-        } else if let Some(agent) = &self.agent {
-            if agent.waits {
-                tr("Delivered when the agent is done").into()
-            } else {
-                tr("A message for the agent").into()
-            }
-        } else if self.shell_mode {
-            tr("A command, e.g. git status").into()
-        } else if waiting {
-            trf("Answer {0} above, or write here", &[&agent_name]).into()
-        } else if working {
-            trf("{0} is working — your message will wait", &[&agent_name]).into()
-        } else if exited {
-            trf(
-                "{0} stopped — a message resumes the session",
-                &[&agent_name],
-            )
-            .into()
-        } else if settings::agents(cx).shell_commands {
-            trf(
-                "Write to {0}… (@ — file, / — commands, ! — shell command)",
-                &[&agent_name],
-            )
-            .into()
-        } else {
-            trf("Write to {0}… (@ — file, / — commands)", &[&agent_name]).into()
-        };
+        let placeholder = self.placeholder(&agent_name, blocked || rechecking, cx);
         self.input
             .update(cx, |input, _| input.set_placeholder(placeholder));
         let has_message =

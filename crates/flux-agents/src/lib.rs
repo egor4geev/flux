@@ -31,6 +31,7 @@ mod model {
 /// the remote-work hub's settings handler.
 mod ui {
     pub mod agent_view;
+    pub mod blocks;
     pub mod cards;
     pub mod chat;
     pub mod composer;

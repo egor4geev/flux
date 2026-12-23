@@ -5,6 +5,7 @@
 mod actions;
 mod agent_actions;
 mod agent_tools;
+mod areas;
 mod bottom_island;
 mod chat_console;
 mod chat_mentions;
@@ -106,6 +107,7 @@ use crate::terminal::{TerminalGroup, TerminalPanel};
 
 pub use crate::editor::api::Location;
 pub use actions::{ActivateTab, OpenProject};
+use areas::{TabArea, TabAreas, area_entries};
 #[cfg(doc)]
 pub(crate) use enums::modal_kind::ModalKind;
 use enums::processes::Processes;
@@ -306,15 +308,15 @@ impl Workspace {
         if let Some(flows) = crate::flows::service::global(cx) {
             subscriptions.push(cx.observe(&flows, |_, _, cx| cx.notify()));
         }
-        let recent = match &root {
-            Some(root) => record_recent(root, cx),
-            None => recent::load(),
-        };
+        let recent = root
+            .as_ref()
+            .map_or_else(recent::load, |root| record_recent(root, cx));
         let tab_scroll = ScrollHandle::new();
         let mut workspace = Self {
             root,
             tabs: Vec::new(),
             active: 0,
+            areas: TabAreas::default(),
             focus_handle,
             tab_strip: crate::base::tab_strip::TabStrip::new(tab_scroll.clone()),
             fade_in: None,

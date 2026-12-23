@@ -40,6 +40,8 @@ use implementations::answers::dismiss;
 use implementations::answers::move_highlight;
 use implementations::answers::next_question;
 use implementations::answers::pending_of;
+use implementations::answers::reply_to_question;
+use implementations::answers::send_answer;
 use implementations::answers::submit_field;
 use implementations::answers::take_row;
 pub(crate) use implementations::bindings::CloseField;

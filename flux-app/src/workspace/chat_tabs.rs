@@ -1,12 +1,13 @@
 use gpui::{
-    ClickEvent, Context, Entity, MouseButton, MouseDownEvent, MouseUpEvent, SharedString, Window,
-    div, prelude::*, px,
+    ClickEvent, Context, Entity, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point,
+    SharedString, Window, div, prelude::*, px,
 };
 
-use super::{TabItem, Workspace, close_button, label, tab_shell};
+use super::{CloseTab, TabItem, Workspace, area_entries, close_button, label, tab_shell};
 use crate::agents::chat::{AgentChat, DraggedAgentChat};
 use crate::agents::{self, AgentStore};
 use crate::base::components::RADIUS_SM;
+use crate::base::context_menu::ContextMenu;
 use crate::base::theme::{self, Theme, UiColors};
 use crate::i18n::tr;
 
@@ -253,6 +254,33 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The menu of a chat's tab: the session's own entries (part 2B), then the areas (part 2A).
+    fn open_claude_tab_menu(
+        &mut self,
+        chat: &Entity<AgentChat>,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(index) = self
+            .tabs
+            .iter()
+            .position(|tab| tab.item.claude() == Some(chat))
+        else {
+            return;
+        };
+        self.activate(index, window, cx);
+        let area = self.areas.focused();
+        let menu = cx.new(|cx| {
+            let menu = ContextMenu::new(window, cx)
+                .entry(tr("Rename…"), agents::RenameSession)
+                .separator()
+                .entry(tr("Close Tab"), CloseTab);
+            area_entries(menu, area)
+        });
+        self.show_menu(menu, position, window, cx);
+    }
+
     // --- Drawing ---
 
     /// An agent chat in the editor's tabs: its agent glyph, title (or "New session" for
@@ -283,24 +311,8 @@ impl Workspace {
             chat: chat.clone(),
             title: title.clone(),
         };
-        let (activate, middle_close) = (chat.clone(), chat.clone());
-        let draft_badge = is_draft.then(|| {
-            let brand = crate::base::icons::agent_brand_color(&desc, ui);
-            let tint = if matches!(desc.icon, flux_agent::AgentIcon::ChatGpt) {
-                0.10
-            } else {
-                0.16
-            };
-            div()
-                .flex_none()
-                .px(px(6.))
-                .py(px(1.))
-                .rounded(px(RADIUS_SM))
-                .bg(UiColors::tint(brand, tint))
-                .text_size(px(theme::TEXT_XS))
-                .text_color(brand)
-                .child(desc.name.clone())
-        });
+        let (activate, middle_close, menu_for) = (chat.clone(), chat.clone(), chat.clone());
+        let draft_badge = is_draft.then(|| draft_badge(&desc, ui));
         // The session's status (part 10.2): what works or waits; a click shows it in the chat.
         let status = (!is_draft).then(|| {
             let chat = chat.clone();
@@ -346,6 +358,12 @@ impl Workspace {
                     }
                 }),
             )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    this.open_claude_tab_menu(&menu_for, event.position, window, cx)
+                }),
+            )
             // A double click renames the session (as "Rename…" in its menu).
             .on_click(|event: &ClickEvent, window, cx| {
                 if event.click_count() == 2 {
@@ -373,4 +391,23 @@ impl Workspace {
             .children(status)
             .child(close)
     }
+}
+
+/// The agent's name on the tab of a chat that hasn't begun.
+fn draft_badge(desc: &flux_agent::AgentDescriptor, ui: UiColors) -> gpui::Div {
+    let brand = crate::base::icons::agent_brand_color(desc, ui);
+    let tint = if matches!(desc.icon, flux_agent::AgentIcon::ChatGpt) {
+        0.10
+    } else {
+        0.16
+    };
+    div()
+        .flex_none()
+        .px(px(6.))
+        .py(px(1.))
+        .rounded(px(RADIUS_SM))
+        .bg(UiColors::tint(brand, tint))
+        .text_size(px(theme::TEXT_XS))
+        .text_color(brand)
+        .child(desc.name.clone())
 }

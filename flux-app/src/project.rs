@@ -6,6 +6,7 @@ pub(crate) mod api;
 /// File tree rows, navigation and transfers, and the tabs kept for each task.
 mod model {
     pub(crate) mod file_tree;
+    pub(crate) mod tab_places;
     pub(crate) mod task_contexts;
 }
 /// The file tree, the project popup, the task context picker and the commands that switch contexts.

@@ -25,7 +25,7 @@ use crate::terminal::TerminalPanel;
 use crate::workspace::ModalKind;
 use crate::workspace::{
     BottomTool, CommitPanelHandle, GitWindowHandle, Home, IslandGlide, LayoutKey, LeftIsland,
-    LeftTool, Modal, RightTool, Tab, TabItem, TabMenu, TreePanel,
+    LeftTool, Modal, RightTool, Tab, TabAreas, TabItem, TabMenu, TreePanel,
 };
 
 /// Root view of the window: the tabs (one editor per document, terminal tabs moved from the panel)
@@ -34,7 +34,10 @@ pub struct Workspace {
     /// Project root: files (cmd-p) and text (cmd-shift-f) are searched within it.
     pub(in crate::workspace) root: Option<PathBuf>,
     pub(in crate::workspace) tabs: Vec<Tab>,
+    /// The tab with the keyboard, or that had it last: the one in sight in the focused area.
     pub(in crate::workspace) active: usize,
+    /// The areas the tabs stand in: what each shows and which has the keyboard.
+    pub(in crate::workspace) areas: TabAreas,
     /// Focus handle of the empty window: without it, cmd-o, cmd-n, cmd-w, and cmd-q would not work.
     pub(in crate::workspace) focus_handle: FocusHandle,
     pub(in crate::workspace) tab_scroll: ScrollHandle,

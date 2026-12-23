@@ -4,10 +4,12 @@
 mod enums {
     pub(super) mod choice;
     pub(super) mod preview_kind;
+    pub(super) mod reply_kind;
 }
 /// Structs, one per file.
 mod structs {
     pub(super) mod card_state;
+    pub(super) mod reply;
     pub(super) mod row;
 }
 /// Methods, trait implementations and free functions.
@@ -17,11 +19,13 @@ mod implementations {
     pub(super) mod interaction;
     pub(super) mod options;
     pub(super) mod preview;
+    pub(super) mod replies;
     pub(super) mod tasks;
 }
 
 pub(crate) use enums::choice::Choice;
 pub(crate) use enums::preview_kind::PreviewKind;
+pub use enums::reply_kind::ReplyKind;
 pub(crate) use implementations::answers::DECLINED;
 pub(crate) use implementations::answers::{deny, keep_planning, question_answers};
 use implementations::details::compact_preview;
@@ -33,6 +37,8 @@ pub(crate) use implementations::interaction::{
 pub(crate) use implementations::options::suggestion_label;
 pub(crate) use implementations::options::{rows, short_path};
 pub(crate) use implementations::preview::{line_counts, preview_lines};
+pub(crate) use implementations::replies::{message_answer, reply_to};
 pub(crate) use implementations::tasks::{file_name, reason_text, task_call};
 pub(crate) use structs::card_state::CardState;
+pub use structs::reply::Reply;
 pub(crate) use structs::row::Row;
