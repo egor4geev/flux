@@ -52,7 +52,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Open Latest", "Открыть последнюю"),
     ("Cycle Mode", "Следующий режим"),
     // Find in Files.
-    ("File mask: *.rs, !tests/", "Маска: *.rs, !tests/"),
+    ("Mask: *.rs, !tests/", "Маска: *.rs, !tests/"),
     ("file mask", "маска файлов"),
     ("Invalid file mask", "Некорректная маска файлов"),
     ("Open in Editor", "Открыть в редакторе"),

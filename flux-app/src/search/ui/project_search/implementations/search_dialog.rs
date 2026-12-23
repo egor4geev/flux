@@ -37,7 +37,7 @@ impl ProjectSearch {
                 .borderless()
         });
         let mask = cx.new(|cx| {
-            TextInput::new(tr("File mask: *.rs, !tests/"), cx)
+            TextInput::new(tr("Mask: *.rs, !tests/"), cx)
                 .code()
                 .borderless()
         });
