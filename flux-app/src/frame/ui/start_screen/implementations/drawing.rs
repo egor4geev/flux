@@ -1,532 +1,119 @@
-use std::path::Path;
-use std::time::Duration;
+//! The whole page: its title bar, and under it, scrolling together, the mountains, the logo, the
+//! card and the lists.
 
-use flux_platform::paths::tilde;
 use gpui::prelude::*;
-use gpui::{
-    Action, AnyElement, BoxShadow, Context, Div, FontWeight, Hsla, SharedString, Stateful, div,
-    linear_color_stop, linear_gradient, point, px,
-};
+use gpui::{Context, FontWeight, Render, Window, div, px};
 
-use crate::base::components::{self as ui, RADIUS_LG, RADIUS_MD};
+use crate::base::components as ui;
+use crate::base::context_menu::ContextMenu;
 use crate::base::icons::{IconName, icon};
-use crate::base::motion::{self, Appear};
-use crate::base::theme::{self, Theme, UiColors};
-use crate::frame::ui::start_screen::{QuickAction, StartScreen, display_name, shorten_path};
+use crate::base::landscape::{Surface, landscape};
+use crate::base::motion;
+use crate::base::theme::Theme;
+use crate::frame::settings_view;
+use crate::frame::ui::start_screen::StartPage;
 use crate::i18n::tr;
-use crate::project::file_tree;
-use crate::search::{command_palette, file_finder, project_search};
-use crate::workspace::{self, OpenProject, Workspace};
 
-/// Width of the content, centered in the island; if the island is narrower, the content takes its
-/// full width with margins.
-const CONTENT_WIDTH: f32 = 720.;
+const WIDTH: f32 = 750.;
 
-/// The "Start" and "Recent Projects" columns sit side by side as long as this width is enough for
-/// each; otherwise they stack on top of each other.
-const COLUMN_WIDTH: f32 = 300.;
-
-/// How many recent projects to show.
-const RECENT_SHOWN: usize = 6;
-
-const ACTION_ROW_HEIGHT: f32 = 36.;
-
-const RECENT_ROW_HEIGHT: f32 = 44.;
-
-/// The action icon tiles.
-const TILE_SIZE: f32 = 26.;
-
-/// Longer paths are shortened in the middle ("~/…/flux-dev/flux"): the gpui ellipsis does not work
-/// in rows with flexible width, and the end of a path matters more than its beginning.
-const CARD_PATH_CHARS: usize = 64;
-
-const RECENT_PATH_CHARS: usize = 44;
-
-/// The entrance: how far apart the pieces come in, and how far each slides up.
-const ENTRANCE_STEP: Duration = Duration::from_millis(30);
-
-const ENTRANCE_RISE: f32 = 8.;
-
-/// The `index`th piece of the screen coming in: after the ones above it, at most a few steps late.
-fn entrance(index: usize) -> Appear {
-    Appear::slide(0., ENTRANCE_RISE).delay(motion::stagger(index, ENTRANCE_STEP, 8))
-}
-
-fn quick_actions(ui: &UiColors) -> Vec<QuickAction> {
-    let action = |id, label, icon, hue, action: &dyn Action, needs_project| QuickAction {
-        id,
-        label,
-        icon,
-        hue,
-        action: action.boxed_clone(),
-        needs_project,
-    };
-    vec![
-        action(
-            "find-file",
-            tr("Find File"),
-            IconName::Search,
-            ui.blue,
-            &file_finder::Toggle,
-            true,
-        ),
-        action(
-            "find-in-files",
-            tr("Find in Files"),
-            IconName::FindInFiles,
-            ui.amber,
-            &project_search::Toggle,
-            true,
-        ),
-        action(
-            "command-palette",
-            tr("Command Palette"),
-            IconName::Command,
-            ui.violet,
-            &command_palette::Toggle,
-            false,
-        ),
-        action(
-            "new-file",
-            tr("New File"),
-            IconName::FilePlus,
-            ui.green,
-            &workspace::NewFile,
-            false,
-        ),
-        action(
-            "open",
-            tr("Open…"),
-            IconName::FolderOpen,
-            ui.cyan,
-            &workspace::Open,
-            false,
-        ),
-        action(
-            "toggle-tree",
-            tr("Toggle Project Tree"),
-            IconName::Sidebar,
-            ui.pink,
-            &file_tree::ToggleOpen,
-            true,
-        ),
-    ]
-}
-
-pub fn render(screen: StartScreen, cx: &mut Context<Workspace>) -> AnyElement {
-    let ui = Theme::ui(cx);
-    if screen.loading {
-        return div().size_full().into_any_element();
+/// The distances down the page for a window this high: to the logo, from it to the card, from the
+/// card to the lists.
+fn distances(height: f32) -> (f32, f32, f32) {
+    let lists = (height * 0.05).clamp(24., 54.);
+    if height <= 650. {
+        (56., 20., 22.)
+    } else if height <= 780. {
+        (height * 0.115, 23., 26.)
+    } else if height >= 1050. {
+        ((height * 0.2).min(320.), 32., lists)
+    } else {
+        ((height * 0.17 - 12.).clamp(78., 208.), 32., lists)
     }
-    let actions: Vec<QuickAction> = quick_actions(&ui)
-        .into_iter()
-        .filter(|action| screen.root.is_some() || !action.needs_project)
-        .collect();
-    let shortcuts: Vec<Option<SharedString>> = actions
-        .iter()
-        .map(|action| ui::shortcut_for(action.action.as_ref(), cx))
-        .collect();
+}
 
-    // The card comes in first, the column titles next, then the rows of both columns side by side.
-    let action_rows =
-        actions
-            .into_iter()
-            .zip(shortcuts)
-            .enumerate()
-            .map(|(index, (action, keys))| {
-                entrance(index + 2).apply(("start-action-in", index), action_row(action, keys, ui))
-            });
-    let recent: Vec<AnyElement> = screen
-        .recent
-        .iter()
-        .take(RECENT_SHOWN)
-        .enumerate()
-        .map(|(index, path)| {
-            let current = screen.root == Some(path.as_path());
-            entrance(index + 2).apply(
-                ("start-recent-in", index),
-                recent_row(index, path, current, ui),
+impl Render for StartPage {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let ui = Theme::ui(cx);
+        let viewport = window.viewport_size();
+        let (to_logo, to_card, to_lists) = distances(viewport.height.into());
+        let margin = if f32::from(viewport.width) < 650. {
+            13.
+        } else {
+            22.
+        };
+        let logo = div()
+            .id("start-logo")
+            .flex()
+            .items_center()
+            .gap_2p5()
+            .rounded(px(ui::RADIUS_LG))
+            .px_2()
+            .child(icon(IconName::Logo, ui.accent).size(px(56.)))
+            .child(
+                div()
+                    .text_size(px(45.))
+                    .line_height(px(56.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(ui.foreground)
+                    .child("Flux"),
             )
-        })
-        .collect();
-    let recent = if recent.is_empty() {
-        vec![entrance(2).apply("start-recent-empty-in", empty_recent(ui))]
-    } else {
-        recent
-    };
-
-    let content = div()
-        .w_full()
-        .max_w(px(CONTENT_WIDTH))
-        .flex()
-        .flex_col()
-        .gap_7()
-        .children(
-            screen
-                .notice
-                .map(|notice| entrance(0).apply("start-notice-in", notice_banner(notice, ui))),
-        )
-        .child(match screen.root {
-            Some(root) => entrance(0).apply("start-card-in", project_card(root, screen.branch, ui)),
-            None => entrance(0).apply(
-                "start-card-in",
-                open_folder_card(ui::shortcut_for(&workspace::Open, cx), ui),
-            ),
-        })
-        .child(
-            div()
-                .w_full()
-                .flex()
-                .flex_wrap()
-                .gap_x_8()
-                .gap_y_6()
-                .child(column("start-start-in", tr("Start"), action_rows, ui))
-                .child(column("start-recent-in", tr("Recent Projects"), recent, ui)),
-        );
-    // The content sits a little above the middle, where the eye expects it; if it does not fit in
-    // height, it scrolls (the spacers shrink to zero).
-    div()
-        .id("start-screen")
-        .size_full()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col()
-        .items_center()
-        .px_10()
-        .py_10()
-        .font_family(theme::UI_FONT)
-        .child(spacer(2.))
-        .child(content)
-        .child(spacer(3.))
-        .into_any_element()
-}
-
-/// Free space above and below the content, shared in proportion to `grow`.
-fn spacer(grow: f32) -> Div {
-    let mut spacer = div().flex_basis(px(0.));
-    spacer.style().flex_grow = Some(grow);
-    spacer
-}
-
-/// Card background: slightly lighter than the island.
-fn card(ui: UiColors) -> Div {
-    div()
-        .w_full()
-        .rounded(px(RADIUS_LG))
-        .bg(UiColors::tint(ui.foreground, 0.03))
-        .border_1()
-        .border_color(ui.island_border)
-}
-
-/// The current project: icon, name, path, and branch.
-fn project_card(root: &Path, branch: Option<&str>, ui: UiColors) -> Div {
-    card(ui)
-        .flex()
-        .items_center()
-        .gap_3()
-        .p_3()
-        .child(
-            div()
-                .flex_none()
-                .size(px(40.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(10.))
-                .bg(UiColors::tint(ui.folder, 0.14))
-                .child(icon(IconName::Folder, ui.folder).size(px(20.))),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap_0p5()
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(px(theme::TEXT_LG))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(ui.foreground)
-                        .child(display_name(root)),
-                )
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(px(theme::TEXT_SM))
-                        .text_color(ui.text_muted)
-                        .child(shorten_path(&tilde(root), CARD_PATH_CHARS)),
-                ),
-        )
-        .children(branch.map(|branch| branch_chip(branch, ui)))
-}
-
-/// Git branch: a purple chip, as in the window title bar.
-fn branch_chip(branch: &str, ui: UiColors) -> Div {
-    div()
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap_1()
-        .h(px(24.))
-        .px_2()
-        .rounded(px(12.))
-        .bg(UiColors::tint(ui.violet, 0.12))
-        .text_size(px(theme::TEXT_SM))
-        .text_color(ui.violet)
-        .child(icon(IconName::Branch, ui.violet).size(px(12.)))
-        .child(branch.to_string())
-}
-
-/// No project: the same card as for a project, with an invitation and a prominent primary button.
-fn open_folder_card(keys: Option<SharedString>, ui: UiColors) -> Div {
-    // Dark text reads better than white on the light accent.
-    let on_accent = UiColors::tint(ui.island, 1.);
-    card(ui)
-        .flex()
-        .items_center()
-        .gap_3()
-        .p_3()
-        .child(
-            div()
-                .flex_none()
-                .size(px(40.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(10.))
-                .bg(UiColors::tint(ui.folder, 0.14))
-                .child(icon(IconName::FolderOpen, ui.folder).size(px(20.))),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap_0p5()
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(px(theme::TEXT_LG))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(ui.foreground)
-                        .child(tr("No project open")),
-                )
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(px(theme::TEXT_SM))
-                        .text_color(ui.text_muted)
-                        .child(tr(
-                            "Open a folder to browse, search and keep it in recent projects",
-                        )),
-                ),
-        )
-        .child(
-            div()
-                .id("open-folder")
-                .flex_none()
-                .h(px(32.))
-                .px_3p5()
-                .flex()
-                .items_center()
-                .gap_2()
-                .rounded(px(RADIUS_MD))
-                .bg(linear_gradient(
-                    135.,
-                    linear_color_stop(ui.accent, 0.),
-                    linear_color_stop(ui.violet, 1.),
-                ))
-                .shadow(vec![BoxShadow {
-                    color: UiColors::tint(ui.accent, 0.3),
-                    offset: point(px(0.), px(4.)),
-                    blur_radius: px(14.),
-                    spread_radius: px(-4.),
-                }])
-                .cursor_pointer()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(on_accent)
-                .hover(|style| style.opacity(0.9))
-                // Shrinks while held, springs back when let go.
-                .active(|style| motion::press(style.opacity(0.8)))
-                .tooltip(ui::tooltip(tr("Open a folder or files"), keys))
-                .on_click(|_, window, cx| window.dispatch_action(workspace::Open.boxed_clone(), cx))
-                .child(icon(IconName::FolderOpen, on_accent).size(px(14.)))
-                .child(tr("Open Folder…")),
-        )
-}
-
-/// A column with a section label (coming in after the card: `id` keys its entrance).
-fn column(
-    id: &'static str,
-    title: &'static str,
-    rows: impl IntoIterator<Item = AnyElement>,
-    ui: UiColors,
-) -> Div {
-    div()
-        .flex_grow()
-        .flex_shrink()
-        .flex_basis(px(COLUMN_WIDTH))
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .child(entrance(1).apply(id, ui::section_label(title, ui).px_2().pb_1()))
-        .children(rows)
-}
-
-/// A quick action row: icon tile, label, keys.
-fn action_row(action: QuickAction, keys: Option<SharedString>, ui: UiColors) -> Stateful<Div> {
-    let QuickAction {
-        id,
-        label,
-        icon: name,
-        hue,
-        action,
-        ..
-    } = action;
-    div()
-        .id(id)
-        .h(px(ACTION_ROW_HEIGHT))
-        .px_2()
-        .flex()
-        .items_center()
-        .gap_3()
-        .rounded(px(RADIUS_MD))
-        .cursor_pointer()
-        .hover(move |style| style.bg(ui.hover))
-        .active(move |style| style.bg(ui.pressed))
-        .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
-        .child(tile(name, hue))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_color(ui.foreground)
-                .child(label),
-        )
-        .children(keys.map(|keys| ui::keys(&keys, ui)))
-}
-
-/// A colored tile with an icon: the backing and the icon are the same hue.
-fn tile(name: IconName, hue: Hsla) -> Div {
-    div()
-        .flex_none()
-        .size(px(TILE_SIZE))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(7.))
-        .bg(UiColors::tint(hue, 0.15))
-        .child(icon(name, hue).size(px(14.)))
-}
-
-/// A recent project: name and path; the current one gets a badge and is not clickable.
-fn recent_row(index: usize, path: &Path, current: bool, ui: UiColors) -> Stateful<Div> {
-    let row = div()
-        .id(("recent-project", index))
-        .h(px(RECENT_ROW_HEIGHT))
-        .px_2()
-        .flex()
-        .items_center()
-        .gap_3()
-        .rounded(px(RADIUS_MD))
-        // The project's own tile, as in the title bar's project popup (part 10.4).
-        .child(crate::project::popup::project_tile(path, &ui).size(px(TILE_SIZE)))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .truncate()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(ui.foreground)
-                        .child(display_name(path)),
-                )
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(px(theme::TEXT_SM))
-                        .text_color(ui.dim)
-                        .child(shorten_path(&tilde(path), RECENT_PATH_CHARS)),
-                ),
-        );
-    if current {
-        return row.child(ui::badge(tr("current"), ui.accent_text));
+            .active(motion::press)
+            .tooltip(ui::tooltip(tr("About Flux"), None))
+            .on_click(|_, window, cx| window.dispatch_action(Box::new(settings_view::About), cx));
+        let column = div()
+            .w_full()
+            .max_w(px(WIDTH + 2. * margin))
+            .px(px(margin))
+            .pt(px(to_logo))
+            .pb(px(35.))
+            .flex()
+            .flex_col()
+            .items_center()
+            .child(logo)
+            .child(div().h(px(to_card)))
+            .child(self.render_card(window, cx))
+            .child(div().h(px(to_lists)))
+            .child(self.render_shelves(window, cx));
+        let page = div()
+            .id("start-scroll")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .children(landscape(Surface::Start, window, cx))
+                    .child(column),
+            );
+        div()
+            .key_context("StartPage")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::on_key))
+            .on_action(cx.listener(Self::choose_project))
+            .on_action(cx.listener(Self::choose_folder))
+            .on_action(cx.listener(Self::choose_agent))
+            .on_action(cx.listener(Self::choose_mode))
+            .on_action(cx.listener(Self::open_in_new_window))
+            .on_action(cx.listener(Self::reveal_project))
+            .on_action(cx.listener(Self::pin_project))
+            .on_action(cx.listener(Self::forget_project))
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(ui.editor)
+            .text_color(ui.foreground)
+            .child(self.render_header(window, cx))
+            .child(page)
+            .child(ContextMenu::slot(
+                "start-menu-open",
+                self.menu.as_ref().map(|menu| (&menu.menu, menu.position)),
+            ))
     }
-    let path = path.to_path_buf();
-    row.cursor_pointer()
-        .hover(move |style| style.bg(ui.hover))
-        .active(move |style| style.bg(ui.pressed))
-        .on_click(move |_, window, cx| {
-            window.dispatch_action(Box::new(OpenProject(path.clone())), cx)
-        })
-}
-
-fn empty_recent(ui: UiColors) -> Div {
-    div()
-        .px_2()
-        .py_2()
-        .flex()
-        .items_center()
-        .gap_2()
-        .text_color(ui.dim)
-        .child(icon(IconName::Clock, ui.dim).size(px(14.)))
-        .child(tr("Projects you open will appear here"))
-}
-
-/// Window message: an error is shown as a red banner, anything else as an informational one.
-fn notice_banner(notice: &SharedString, ui: UiColors) -> Div {
-    let (name, color) = if looks_like_error(notice) {
-        (IconName::Error, ui.error)
-    } else {
-        (IconName::Info, ui.info)
-    };
-    div()
-        .w_full()
-        .flex()
-        .items_center()
-        .gap_2()
-        .px_3()
-        .py_2()
-        .rounded(px(RADIUS_MD))
-        .bg(UiColors::tint(color, 0.10))
-        .border_1()
-        .border_color(UiColors::tint(color, 0.28))
-        .child(icon(name, color).size(px(15.)))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_color(ui.foreground)
-                .child(notice.clone()),
-        )
-}
-
-/// Window messages have no severity levels, so an error is recognized by its wording (Cannot
-/// open…).
-fn looks_like_error(message: &str) -> bool {
-    let message = message.to_lowercase();
-    [
-        "cannot",
-        "error",
-        "failed",
-        "denied",
-        "not found",
-        "no such",
-        // Russian messages (`i18n::tr`).
-        "не удалось",
-        "не найден",
-        "ошибк",
-    ]
-    .iter()
-    .any(|word| message.contains(word))
 }
 
 #[cfg(test)]
@@ -534,23 +121,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn errors_are_told_from_information() {
-        assert!(looks_like_error("Cannot open a.rs: Permission denied"));
-        assert!(looks_like_error("Save failed"));
-        assert!(!looks_like_error("Project: ~/dev/flux"));
-        assert!(!looks_like_error(
-            "Deleted files with unsaved changes stay open — save to restore them"
-        ));
-    }
-
-    #[test]
-    fn actions_needing_a_project_are_marked() {
-        let ui = Theme::flux_night().ui;
-        let without_project: Vec<&str> = quick_actions(&ui)
-            .iter()
-            .filter(|action| !action.needs_project)
-            .map(|action| action.label)
-            .collect();
-        assert_eq!(without_project, ["Command Palette", "New File", "Open…"]);
+    fn a_low_window_keeps_the_card_near_the_top() {
+        let (short, ..) = distances(500.);
+        let (usual, ..) = distances(820.);
+        let (tall, ..) = distances(1400.);
+        assert!(short < usual && usual < tall);
+        assert!(tall <= 320.);
     }
 }

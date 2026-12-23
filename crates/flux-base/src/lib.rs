@@ -21,6 +21,7 @@ mod model {
     pub mod icon_themes;
     pub mod icons;
     pub mod keymap;
+    pub mod landscape;
     pub mod links;
     pub mod markdown;
     pub mod motion;
