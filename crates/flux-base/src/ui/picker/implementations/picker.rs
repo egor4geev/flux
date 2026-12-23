@@ -9,7 +9,7 @@ use gpui::{
 };
 
 use crate::api::PickerDelegate;
-use crate::components::{self as ui, RADIUS_MD};
+use crate::components::{self as ui, RADIUS_SM};
 use crate::i18n::tr;
 use crate::icons::{IconName, icon};
 use crate::input::{InputEvent, TextInput};
@@ -247,7 +247,7 @@ impl<D: PickerDelegate> Picker<D> {
             .flex()
             .items_center()
             .overflow_hidden()
-            .rounded(px(RADIUS_MD));
+            .rounded(px(RADIUS_SM));
         let row = if selectable {
             row.cursor_pointer()
                 .when(selected, |row| row.bg(ui.list_selected))

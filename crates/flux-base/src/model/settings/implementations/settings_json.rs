@@ -99,6 +99,7 @@ pub(in crate::model::settings) fn to_json(settings: &Settings) -> String {
 /// What the struct writes: every key Flux knows.
 pub(in crate::model::settings) fn known_json(settings: &Settings) -> Value {
     json!({
+        "profile": settings.profile,
         "language_servers": { "auto_install": settings.auto_install_servers },
         "git": { "update_method": settings.update_method.key() },
         "notifications": {

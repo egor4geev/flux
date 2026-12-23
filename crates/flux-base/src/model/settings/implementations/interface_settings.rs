@@ -24,6 +24,16 @@ pub fn update_appearance(cx: &mut App, change: impl FnOnce(&mut AppearanceSettin
     save(settings);
 }
 
+/// Puts the look back as a new profile has it ([`Settings::reset_look`]) and saves it. Returns the
+/// settings before, to apply what changed.
+pub fn reset_look(cx: &mut App) -> Settings {
+    let settings = cx.default_global::<Settings>();
+    let before = settings.clone();
+    settings.reset_look();
+    save(settings);
+    before
+}
+
 /// The look of the window (part 10.4).
 pub fn ui_style(cx: &App) -> UiStyle {
     cx.try_global::<Settings>()
@@ -187,6 +197,7 @@ mod tests {
     #[test]
     fn settings_round_trip_through_the_file() {
         let off = Settings {
+            profile: 12,
             auto_install_servers: false,
             update_method: UpdatePreference::Rebase,
             do_not_disturb: true,

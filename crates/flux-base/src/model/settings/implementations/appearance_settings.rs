@@ -4,7 +4,7 @@ impl Default for AppearanceSettings {
     fn default() -> Self {
         Self {
             theme: None,
-            sync_with_os: false,
+            sync_with_os: true,
             light_theme: None,
             dark_theme: None,
             icon_theme: None,

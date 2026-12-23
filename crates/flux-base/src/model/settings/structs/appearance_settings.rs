@@ -4,14 +4,14 @@ use crate::model::settings::{Density, LanguageChoice, UiStyle};
 /// turned-on plugins bring; a name that is gone falls back to the default.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AppearanceSettings {
-    /// The chosen theme; `None` — Flux Night.
+    /// The chosen theme; `None` — Native Dark.
     pub theme: Option<String>,
     /// The theme follows macOS: [`AppearanceSettings::light_theme`] or
-    /// [`AppearanceSettings::dark_theme`] (Sync with OS, as in JetBrains IDEs).
+    /// [`AppearanceSettings::dark_theme`] (Sync with OS, as in JetBrains IDEs). On in a new profile.
     pub sync_with_os: bool,
-    /// The theme for macOS's light appearance; `None` — Flux Day.
+    /// The theme for macOS's light appearance; `None` — Native Light.
     pub light_theme: Option<String>,
-    /// The theme for macOS's dark appearance; `None` — Flux Night.
+    /// The theme for macOS's dark appearance; `None` — Native Dark.
     pub dark_theme: Option<String>,
     /// The chosen set of file icons; `None` — Flux's own.
     pub icon_theme: Option<String>,

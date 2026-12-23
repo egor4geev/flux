@@ -5,7 +5,8 @@ use gpui::{App, Global};
 
 use crate::api::Appearance;
 use crate::model::theme::{
-    FLUX_DAY_FILE, FLUX_NIGHT_FILE, SyntaxStyle, Theme, UiColors, parse_base,
+    FLUX_DAY_FILE, FLUX_NIGHT_FILE, NATIVE_DARK_FILE, NATIVE_LIGHT_FILE, SyntaxStyle, Theme,
+    UiColors, parse_base,
 };
 
 impl Global for Theme {}
@@ -32,8 +33,22 @@ impl Theme {
         self.syntax.get(highlight.0).map(|(_, style)| *style)
     }
 
-    /// The dark theme "Flux Night", the base of dark themes and the fallback: the bundled plugin's
-    /// file (`plugins/themes/themes/flux-night.toml`), read once.
+    /// The default theme of this appearance, Native Dark or Native Light, and the fallback when the
+    /// chosen one is gone: the bundled plugin's file, read once.
+    pub fn native(appearance: Appearance) -> Self {
+        static DARK: OnceLock<Theme> = OnceLock::new();
+        static LIGHT: OnceLock<Theme> = OnceLock::new();
+        let (theme, file) = match appearance {
+            Appearance::Dark => (&DARK, NATIVE_DARK_FILE),
+            Appearance::Light => (&LIGHT, NATIVE_LIGHT_FILE),
+        };
+        theme
+            .get_or_init(|| parse_base(file).expect("the bundled Native is a complete theme"))
+            .clone()
+    }
+
+    /// The dark theme "Flux Night", the base of dark themes: the bundled plugin's file
+    /// (`plugins/themes/themes/flux-night.toml`), read once.
     pub fn flux_night() -> Self {
         static NIGHT: OnceLock<Theme> = OnceLock::new();
         NIGHT
@@ -86,7 +101,11 @@ mod tests {
     #[test]
     fn flat_surfaces_are_opaque() {
         use settings::UiStyle;
-        for theme in [Theme::flux_night(), Theme::flux_day()] {
+        let native = [Appearance::Dark, Appearance::Light].map(Theme::native);
+        for theme in [Theme::flux_night(), Theme::flux_day()]
+            .into_iter()
+            .chain(native)
+        {
             assert_eq!(with_surfaces_for(UiStyle::Islands, theme.clone()), theme);
             let flat = with_surfaces_for(UiStyle::Flat, theme.clone());
             assert_eq!(flat.ui.frame.a, 1.);

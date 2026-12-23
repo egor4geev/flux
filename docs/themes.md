@@ -1,10 +1,24 @@
 # Color themes for Flux
 
 A Flux theme is a file: the colors of the window's glass and islands, of text and states, of version
-control and diffs, of the code's highlighting and of the terminal. Themes come with plugins — Flux's
-own Flux Night and Flux Day are the bundled plugin `flux.themes`
-([`plugins/themes`](../plugins/themes)) — and the user picks one in **Settings → Appearance →
-Theme**, or a light and a dark one that follow macOS (**Sync with OS**).
+control and diffs, of the code's highlighting and of the terminal. Themes come with plugins, and the
+user picks one in **Settings → Appearance → Theme**, or a light and a dark one that follow macOS
+(**Sync with OS**).
+
+Flux's own themes are the bundled plugin `flux.themes` ([`plugins/themes`](../plugins/themes)):
+
+| Palette | Themes |
+|---------|--------|
+| Native — the default | Native Light, Native Dark |
+| Graphite | Graphite Light, Graphite Dark |
+| Carbon | Carbon Light, Carbon Dark |
+| Warm Gray | Warm Gray Light, Warm Gray Dark |
+| | Flux Night (dark), Flux Day (light) |
+
+A palette is a pair of themes in one style, a light and a dark one. Choosing a palette keeps the mode:
+light stays light, dark stays dark, and following macOS goes on. Flux Night and Flux Day are ordinary
+themes in the list and, besides, the bases other themes are completed from (below). When the chosen
+theme isn't there — its plugin is off or removed — Flux shows Native.
 
 A theme is chosen by its name; the theme changes at once, without a restart.
 
@@ -36,7 +50,11 @@ cursor = "#ffab91"
 - **A theme names only what it changes.** Everything else comes from the base of its appearance: Flux
   Night for a dark theme, Flux Day for a light one. The bases are complete themes — read
   [`flux-night.toml`](../plugins/themes/themes/flux-night.toml) and
-  [`flux-day.toml`](../plugins/themes/themes/flux-day.toml) to start from one.
+  [`flux-day.toml`](../plugins/themes/themes/flux-day.toml) to start from one. The bases stay these
+  two whatever theme is the default, so a theme looks the same from one Flux to the next.
+  [`native-dark.toml`](../plugins/themes/themes/native-dark.toml) and
+  [`native-light.toml`](../plugins/themes/themes/native-light.toml) are complete too: copy one to make
+  a theme in the default style.
 - Colors are `"#rrggbb"` or `"#rrggbbaa"`. The alpha matters for the surfaces: the window is glass, and
   the blurred desktop shows through what isn't opaque.
 - A key Flux doesn't know is an error, with its name: a misspelled token doesn't silently do nothing.
@@ -125,6 +143,12 @@ The tokens of the design system, by name.
 | `blue`, `indigo`, `violet`, `pink`, `red`, `orange`, `amber`, `lime`, `green`, `teal`, `cyan` | the palette's shades; sets of file icons color their icons with them by name |
 | `claude` | Claude's own orange: its avatar in the chat |
 | `folder` | a folder's icon |
+
+**Readable colors.** Flux's own palettes are tested for contrast, and the same numbers are a good
+measure for yours: `foreground`, `text_soft`, `text_muted` and `accent_text` at least 4.5 : 1 on
+`editor`, `island` and `elevated`; `dim` at least 3 : 1; every color of `[syntax]` at least 4.5 : 1 on
+`editor`. Text on a solid `accent` is `on_accent`; when the two are too close, Flux takes a dark or a
+light label by itself.
 
 ### `[syntax]` — the code
 

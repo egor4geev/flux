@@ -111,8 +111,9 @@ pub fn set(scale: f32, cx: &mut App) {
 /// Where the macOS traffic lights go at `scale`: the close button's top-left corner in the window's
 /// points. The buttons keep their size while the title bar scales, so they are placed anew: on the
 /// middle of the title bar, at the same distance from the middle of the room the title bar leaves
-/// for them. Above ~105 % the middle is lower than the system's own title bar, out of which macOS
-/// doesn't take clicks on them: gpui keeps them inside it, a little above the middle.
+/// for them. Above ~87 % the middle is lower than the middle of the lowest place in the system's own
+/// title bar (28 pt), out of which macOS doesn't take clicks on them: gpui keeps them inside it, at
+/// 100 % three points above the middle.
 pub fn traffic_lights(scale: f32) -> Point<Pixels> {
     point(
         px(TRAFFIC_LIGHTS_LEFT + TRAFFIC_LIGHTS_WIDTH * (scale - 1.) / 2.),
@@ -175,7 +176,7 @@ mod tests {
     #[test]
     fn traffic_lights_stay_centered_in_the_scaled_title_bar() {
         // 100 %: where the window was created before the scale existed.
-        assert_eq!(traffic_lights(1.), point(px(16.), px(13.)));
+        assert_eq!(traffic_lights(1.), point(px(16.), px(17.)));
         // The middle of the close button is the middle of the title bar.
         for scale in STEPS {
             let lights = traffic_lights(*scale);

@@ -20,6 +20,7 @@ impl Workspace {
         // The island clips what doesn't fit (the start screen above an open terminal panel);
         // popups are deferred and escape it.
         let main = ui::island(ui, style)
+            .bg(ui.editor)
             .flex_1()
             .min_h_0()
             .overflow_hidden()

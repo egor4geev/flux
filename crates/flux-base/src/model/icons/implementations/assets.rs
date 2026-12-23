@@ -4,8 +4,8 @@ use gpui::{AssetSource, SharedString};
 
 use crate::model::icons::{Assets, IconName, PLUGIN_ASSETS, PLUGIN_FILES};
 
-/// The flux logo is a color SVG (facets and gradients); it is drawn with `img(icons::LOGO)`, not as
-/// a mask.
+/// The Flux app tile: the white «Flow» mark over mountains on blue. A color SVG, drawn with
+/// `img(icons::LOGO)`, not as a mask; the mark alone in one color is `IconName::Logo`.
 pub const LOGO: &str = "brand/logo.svg";
 
 /// Official full-color Google Gemini 2025 icon SVG.

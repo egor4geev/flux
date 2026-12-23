@@ -120,7 +120,7 @@ fn main() {
     // Dock icon): they may come right after the launch, before the windows have opened.
     let urls = app::open_urls::listen(&app);
     app.run(move |cx: &mut App| {
-        cx.set_global(Theme::flux_night());
+        cx.set_global(Theme::native(base::theme::Appearance::Dark));
         editor::bind_keys(cx);
         workspace::init(cx);
         base::input::init(cx);

@@ -86,6 +86,7 @@ pub(in crate::search::ui::command_palette) fn own_title(action: &str) -> Option<
         "help::ShowWhatsNew" => Some("What's New"),
         "updates::CheckForUpdates" => Some("Check for Updates…"),
         "workspace::ShowHome" => Some("Start Page"),
+        "workspace::ToggleAppearance" => Some("Light or Dark Theme"),
         _ => None,
     }
 }

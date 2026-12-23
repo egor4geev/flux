@@ -54,7 +54,7 @@ pub const TEXT_XS: f32 = 11.;
 
 pub const TEXT_SM: f32 = 12.;
 
-pub const TEXT_MD: f32 = 13.;
+pub const TEXT_MD: f32 = 13.5;
 
 pub const TEXT_LG: f32 = 15.;
 

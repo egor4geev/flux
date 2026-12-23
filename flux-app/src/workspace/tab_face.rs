@@ -160,7 +160,7 @@ pub(super) fn tab_face(
             .gap_2()
             .border_1()
             .border_color(gpui::transparent_black())
-            .text_color(if active { ui.foreground } else { ui.text_muted })
+            .text_color(tab_text(active, ui))
             .when(active, |face| face.font_weight(FontWeight::MEDIUM))
             .child(glyph)
             .child(label(&title))
@@ -171,6 +171,15 @@ pub(super) fn tab_face(
             )
             .into_any_element()
     })
+}
+
+/// The color of a tab's name.
+fn tab_text(active: bool, ui: UiColors) -> gpui::Hsla {
+    if active {
+        ui.accent_text
+    } else {
+        ui.text_muted
+    }
 }
 
 /// A tab: a rounded pill; the strip highlights the active one.
@@ -189,7 +198,7 @@ pub(super) fn tab_shell(id: EntityId, active: bool, ui: UiColors) -> gpui::State
         .rounded(px(RADIUS_MD))
         .border_1()
         .border_color(gpui::transparent_black())
-        .text_color(if active { ui.foreground } else { ui.text_muted })
+        .text_color(tab_text(active, ui))
         // The active tab's highlight is the strip's, gliding from tab to tab
         // (`TabStrip::highlight`).
         .when(active, |el| el.font_weight(FontWeight::MEDIUM))

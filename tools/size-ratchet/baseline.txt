@@ -65,7 +65,6 @@ fn	176	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer
 fn	123	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user_text
 fn	160	crates/flux-agents/src/ui/transcript/implementations/scrolling.rs	sync
 fn	165	crates/flux-base/src/model/markdown/implementations/inline_parsing.rs	inline
-fn	114	crates/flux-base/src/model/settings/implementations/settings_parsing.rs	parse_value
 fn	155	crates/flux-base/src/ui/context_menu/implementations/context_menu.rs	<ContextMenu as Render>::render
 fn	142	crates/flux-base/src/ui/dialog/implementations/dialog_layer.rs	DialogLayer::render_card
 fn	110	crates/flux-base/src/ui/input/implementations/input_element.rs	<InputElement as Element>::prepaint
@@ -342,7 +341,7 @@ fn	192	flux-app/src/app/services/scenario/implementations/steps.rs	run_step
 fn	103	flux-app/src/app/ui/update_notes/implementations/release_notes.rs	ReleaseNotes::render_footer
 fn	122	flux-app/src/app/ui/update_settings/implementations/updates_settings_page.rs	<UpdatesSettingsPage as Render>::render
 fn	135	flux-app/src/frame/model/editor_menu/implementations/menu_items.rs	build
-fn	175	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page.rs	AppearancePage::render_interface
+fn	143	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page.rs	AppearancePage::render_interface
 fn	101	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page.rs	AppearancePage::render_language
 fn	124	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page.rs	AppearancePage::render_theme
 fn	196	flux-app/src/frame/ui/appearance_settings/implementations/previews.rs	style_preview

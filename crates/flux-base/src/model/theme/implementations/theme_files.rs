@@ -12,6 +12,14 @@ pub(in crate::model::theme) const FLUX_NIGHT_FILE: &str =
 pub(in crate::model::theme) const FLUX_DAY_FILE: &str =
     include_str!("../../../../../../plugins/themes/themes/flux-day.toml");
 
+/// The files of Native, the default palette: Flux has a theme before the plugins are read, and when
+/// the chosen one is gone.
+pub(in crate::model::theme) const NATIVE_DARK_FILE: &str =
+    include_str!("../../../../../../plugins/themes/themes/native-dark.toml");
+
+pub(in crate::model::theme) const NATIVE_LIGHT_FILE: &str =
+    include_str!("../../../../../../plugins/themes/themes/native-light.toml");
+
 /// Reads a theme file (`docs/themes.md`): what it doesn't name comes from the base of its
 /// appearance — Flux Night for a dark theme, Flux Day for a light one.
 pub fn parse_theme(text: &str) -> Result<Theme, String> {
@@ -21,7 +29,7 @@ pub fn parse_theme(text: &str) -> Result<Theme, String> {
     Ok(theme)
 }
 
-/// A theme that names everything: the bundled bases.
+/// A theme that names everything: the bundled ones.
 pub(in crate::model::theme) fn parse_base(text: &str) -> Result<Theme, String> {
     let file = read_theme_file(text)?;
     let unset: Hsla = gpui::transparent_black();
@@ -79,7 +87,7 @@ fn read_theme_file(text: &str) -> Result<ThemeFile, String> {
 }
 
 /// Puts what the file names into `theme`. `complete`: the file must name every token, the whole
-/// terminal and some scopes (a base theme).
+/// terminal and some scopes (a bundled theme).
 fn apply_theme_file(file: ThemeFile, theme: &mut Theme, complete: bool) -> Result<(), String> {
     theme.name = file.name.into();
     theme.appearance = file.appearance;

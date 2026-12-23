@@ -214,6 +214,7 @@ impl Workspace {
                     Some((self.render_bottom_tool(old, None)?, progress))
                 });
                 let island = ui::island(ui, style)
+                    .bg(ui.editor)
                     .flex_none()
                     .when(flat, |island| island.border_t_1().border_color(line))
                     .on_action(

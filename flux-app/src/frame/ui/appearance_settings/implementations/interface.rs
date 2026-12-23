@@ -20,6 +20,21 @@ pub(in crate::frame::ui::appearance_settings) fn scale_step(scale: f32) -> Optio
         .position(|step| (step - scale).abs() < 0.001)
 }
 
+/// The sizes to offer: the `steps`, and among them the one in use when the file holds another.
+pub(in crate::frame::ui::appearance_settings) fn with_current(
+    steps: &[f32],
+    current: Option<f32>,
+) -> Vec<f32> {
+    let mut sizes = steps.to_vec();
+    if let Some(current) = current
+        && !sizes.contains(&current)
+    {
+        let place = sizes.partition_point(|size| *size < current);
+        sizes.insert(place, current);
+    }
+    sizes
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -39,5 +54,13 @@ mod tests {
         assert_eq!(scale_step(1.2500001), scale_step(1.25));
         assert_eq!(scale_step(1.05), None);
         assert_eq!(STYLES, [UiStyle::Islands, UiStyle::Flat]);
+    }
+
+    #[test]
+    fn a_size_of_the_file_stands_among_the_steps() {
+        assert_eq!(with_current(&[12., 14.], None), [12., 14.]);
+        assert_eq!(with_current(&[12., 14.], Some(14.)), [12., 14.]);
+        assert_eq!(with_current(&[12., 14.], Some(12.5)), [12., 12.5, 14.]);
+        assert_eq!(with_current(&[12., 14.], Some(30.)), [12., 14., 30.]);
     }
 }

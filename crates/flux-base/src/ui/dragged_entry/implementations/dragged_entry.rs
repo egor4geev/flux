@@ -1,7 +1,7 @@
 use gpui::prelude::*;
 use gpui::{Context, Render, Window, div, px};
 
-use crate::components::{self as ui, RADIUS_MD};
+use crate::components::{self as ui, RADIUS_SM};
 use crate::icons::{file_icon, folder_icon};
 use crate::motion;
 use crate::theme::{self, Theme, UiColors};
@@ -27,7 +27,7 @@ impl Render for DraggedEntry {
             .h(px(ROW_HEIGHT))
             .pl_2()
             .pr_2p5()
-            .rounded(px(RADIUS_MD))
+            .rounded(px(RADIUS_SM))
             // Opaque: the box floats over the rows, and their text must not show through.
             .bg(UiColors::tint(ui.elevated, 1.))
             .border_1()

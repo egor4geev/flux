@@ -24,6 +24,9 @@ use crate::ui::input::{
 /// Font size and line height of the field; the large field is the query in a popover header.
 const INPUT_TEXT_SIZE: f32 = 13.;
 
+/// The corners of the compact field: a list row leaves it less room.
+const COMPACT_RADIUS: f32 = 6.;
+
 const INPUT_LINE_HEIGHT: f32 = 20.;
 
 const LARGE_LINE_HEIGHT: f32 = 22.;
@@ -500,17 +503,17 @@ impl Render for TextInput {
             (false, true) => field
                 .h(px(COMPACT_HEIGHT))
                 .px_1p5()
-                .rounded(px(ui::RADIUS_SM))
+                .rounded(px(COMPACT_RADIUS))
                 .bg(ui.input_background)
                 .border_1(),
             (false, false) => field
                 .h(px(FIELD_HEIGHT))
                 .px_2p5()
-                .rounded(px(ui::RADIUS_MD))
+                .rounded(px(ui::RADIUS_SM))
                 .bg(ui.input_background)
                 .border_1()
                 .when(!focused, |field| {
-                    field.hover(move |style| style.border_color(ui.elevated_border))
+                    field.hover(move |style| style.border_color(ui.text_disabled))
                 }),
         };
         let icon_color = if focused { ui.text_muted } else { ui.dim };

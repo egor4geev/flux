@@ -12,6 +12,8 @@ use crate::notification_center::Display;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
+    /// Whose profile the file is (`profile`): at least this Flux's, a newer one's as it was.
+    pub(in crate::model::settings) profile: u64,
     /// Install a missing language server when a file needs it.
     pub auto_install_servers: bool,
     /// How Update Project brings the incoming commits into the current branch.
@@ -62,7 +64,7 @@ pub struct Settings {
     /// (`updates`).
     pub updates: UpdateSettings,
     /// Settings → Memory (release 0.9.0): Flux's memory shown in every window's status bar
-    /// (`memory.status_bar`); off by default.
+    /// (`memory.status_bar`); on in a new profile, as it was in one of 0.9.0.
     pub memory_in_status_bar: bool,
     /// The user's settings of language servers (part 10.5), by server name, as written in
     /// `settings.json` (`lsp`): `settings`, `initialization_options`, the command and its arguments
@@ -72,8 +74,8 @@ pub struct Settings {
     /// overrides (path, model, effort, mode, country check, proxy, agent-specific custom keys).
     pub agents: AgentsSettings,
     /// Keys of the file this Flux doesn't know (a newer Flux's, the user's own), kept as written
-    /// (part 10.5): top-level keys, and keys inside the objects Flux reads (`appearance`…). The
-    /// file is written from the struct, which would lose them.
+    /// (part 10.5): top-level keys, and keys inside the objects Flux reads, however deep
+    /// (`panels.tools.…`). The file is written from the struct, which would lose them.
     pub(in crate::model::settings) unknown: serde_json::Map<String, Value>,
     /// What is wrong with the file while it can't be read (broken JSON): Flux keeps the settings it
     /// has and doesn't write the file until it is fixed (part 10.5).

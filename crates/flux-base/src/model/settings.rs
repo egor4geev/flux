@@ -2,7 +2,8 @@
 //! (`FLUX_SETTINGS_FILE` — another file; in a scenario without it, nothing is read or written).
 //! Edited in the Settings window (`settings_view`) and, since part 10.5, in the file
 //! itself: Flux reads it again when it changes ([`reload`], the file watcher). Keys Flux
-//! doesn't know are kept as written; a file that isn't valid JSON is left alone — Flux keeps the
+//! doesn't know are kept as written; a file of Flux 0.9.0 is read as the user had it there
+//! (`settings_migration`); a file that isn't valid JSON is left alone — Flux keeps the
 //! settings it has and doesn't write the file until it is fixed.
 
 /// The enums, one per file.
@@ -63,6 +64,7 @@ mod implementations {
     pub(super) mod settings;
     pub(super) mod settings_file_io;
     pub(super) mod settings_json;
+    pub(super) mod settings_migration;
     pub(super) mod settings_parsing;
     pub(super) mod subagent_worktree;
     pub(super) mod tool_ids;
@@ -97,6 +99,7 @@ pub use implementations::interface_settings::editor;
 pub use implementations::interface_settings::markdown_layout;
 pub use implementations::interface_settings::memory_in_status_bar;
 pub use implementations::interface_settings::projects;
+pub use implementations::interface_settings::reset_look;
 pub use implementations::interface_settings::set_markdown_layout;
 pub use implementations::interface_settings::set_memory_in_status_bar;
 pub use implementations::interface_settings::ui_scale;
@@ -147,6 +150,7 @@ pub use implementations::service_settings::update_updates;
 pub use implementations::service_settings::updates;
 pub use implementations::settings_file_io::NOT_AN_OBJECT;
 pub use implementations::settings_file_io::file_error;
+pub use implementations::settings_file_io::file_outdated;
 pub use implementations::settings_file_io::file_path;
 pub use implementations::settings_file_io::first_run;
 pub use implementations::settings_file_io::init;
@@ -177,6 +181,7 @@ pub use structs::welcome_settings::WelcomeSettings;
 use implementations::agent_settings::sync_claude_into_agents;
 use implementations::settings_file_io::save;
 use implementations::settings_json::{known_json, to_json};
+use implementations::settings_migration::{PROFILE, migrate, outdated, profile};
 #[cfg(test)]
 use implementations::settings_parsing::parse;
 use implementations::settings_parsing::restore_unknown;

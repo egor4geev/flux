@@ -2,29 +2,32 @@
 
 use gpui::Window;
 
-/// Corner radii: keys and badges · buttons, fields, rows · cards · islands · overlay windows. A
-/// nested radius = the outer radius − the inset (island 12, a row with a 6 inset → 6).
-pub const RADIUS_XS: f32 = 4.;
+/// Corner radii: keys and tags · buttons, fields, rows · cards · islands · overlay windows. A nested
+/// radius = the outer radius − the inset (island 14, a row with a 6 inset → 8).
+pub const RADIUS_XS: f32 = 5.;
 
-pub const RADIUS_SM: f32 = 6.;
+pub const RADIUS_SM: f32 = 8.;
 
-pub const RADIUS_MD: f32 = 8.;
+pub const RADIUS_MD: f32 = 10.;
 
-pub const RADIUS_LG: f32 = 12.;
+pub const RADIUS_LG: f32 = 14.;
 
-pub const RADIUS_XL: f32 = 16.;
+pub const RADIUS_XL: f32 = 14.;
+
+/// The corners of a menu and of a small popup: a compact list with a 6 inset, its rows → 6.
+pub const RADIUS_POPUP: f32 = 12.;
 
 /// The gap between islands and from the islands to the window edge.
-pub const GAP: f32 = 8.;
+pub const GAP: f32 = 9.;
 
 /// The window title bar (macOS traffic lights, project, buttons) and the status bar live on the
 /// frame, with no island.
-pub const TITLE_BAR_HEIGHT: f32 = 40.;
+pub const TITLE_BAR_HEIGHT: f32 = 48.;
 
-pub const STATUS_BAR_HEIGHT: f32 = 28.;
+pub const STATUS_BAR_HEIGHT: f32 = 29.;
 
-/// Icon button and toggle.
-pub const ICON_BUTTON_SIZE: f32 = 26.;
+/// The height of a button: an icon one (a square), a toggle, one with a label.
+pub const ICON_BUTTON_SIZE: f32 = 28.;
 
 /// Dialogs and search windows open this far from the top of the window, under the title bar.
 pub const DIALOG_TOP: f32 = TITLE_BAR_HEIGHT + 32.;

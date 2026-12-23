@@ -1,0 +1,93 @@
+{
+  "language_servers": {
+    "auto_install": true
+  },
+  "git": {
+    "update_method": "merge"
+  },
+  "notifications": {
+    "do_not_disturb": false,
+    "groups": {}
+  },
+  "terminal": {
+    "confirm_terminate": true
+  },
+  "plugins": {
+    "disabled": [],
+    "dev": [],
+    "settings": {},
+    "confirm_tools": {},
+    "check_updates": true,
+    "ignored_suggestions": []
+  },
+  "appearance": {
+    "theme": null,
+    "sync_with_os": false,
+    "light_theme": null,
+    "dark_theme": null,
+    "icon_theme": null,
+    "language": "system",
+    "ui_style": "islands",
+    "ui_scale": 1.0,
+    "animations": true
+  },
+  "claude": {
+    "enabled": true,
+    "path": null,
+    "model": null,
+    "effort": null,
+    "permission_mode": null,
+    "diff_tabs": true,
+    "share_selection": true,
+    "show_limits": true,
+    "extra_args": [],
+    "restore_sessions": true,
+    "flux_tools": true,
+    "report_problems": true,
+    "answer_commands": true,
+    "system_notifications": true,
+    "country_check": true,
+    "blocked_countries": [
+      "RU"
+    ],
+    "proxy": "system"
+  },
+  "agents": {
+    "diff_tabs": true,
+    "flux_tools": true,
+    "subagent_worktree": "ask",
+    "share_selection": true,
+    "restore_sessions": true,
+    "shell_commands": true,
+    "system_notifications": true
+  },
+  "projects": {
+    "open_in": "ask",
+    "reopen": true
+  },
+  "markdown": {
+    "layout": "split"
+  },
+  "editor": {
+    "soft_wrap_files": [
+      "*.md",
+      "*.txt",
+      "*.rst",
+      "*.adoc"
+    ],
+    "soft_wrap_indent": true,
+    "soft_wrap_extra_indent": 0,
+    "soft_wrap_signs_current_line_only": true
+  },
+  "welcome": {
+    "whats_new": true
+  },
+  "updates": {
+    "check_automatically": true,
+    "channel": "stable"
+  },
+  "memory": {
+    "status_bar": false
+  },
+  "lsp": {}
+}

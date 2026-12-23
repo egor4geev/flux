@@ -1,0 +1,133 @@
+# Carbon Light — cold coal with a soft turquoise accent. One of the palettes of Flux (`flux.themes`):
+# the light and the dark theme of a palette go together, and every palette has the same tokens.
+# Tokens: `docs/themes.md`.
+name = "Carbon Light"
+appearance = "light"
+
+[ui]
+# Surfaces
+frame = "#e9edf0eb"
+frame_glow = "#52828714"
+island = "#f7f9fac4"
+editor = "#f7f9fa"
+island_border = "#23272b1a"
+sheen = "#ffffff00"
+elevated = "#ffffff"
+elevated_border = "#23272b24"
+shadow = "#00000055"
+backdrop = "#15203442"
+divider = "#23272b1a"
+# Text
+foreground = "#23272b"
+text_soft = "#525559"
+text_muted = "#606971"
+dim = "#7a8188"
+text_disabled = "#a4aaaf"
+# Interaction
+accent = "#528287"
+accent_text = "#436c72"
+accent_soft = "#52828726"
+on_accent = "#ffffff"
+hover = "#23272b0f"
+pressed = "#23272b1a"
+list_selected = "#5282872e"
+list_selected_inactive = "#5282871c"
+input_background = "#f7f9fa"
+input_border = "#23272b24"
+focus_border = "#528287b2"
+focus_ring = "#5282872e"
+drop_target = "#52828726"
+keycap = "#23272b0f"
+keycap_border = "#23272b1f"
+# States
+success = "#237851"
+warning = "#995c0e"
+error = "#b93e49"
+info = "#4b72aa"
+modified = "#995c0e"
+# Editor
+current_line = "#23272b0f"
+selection = "#52828738"
+cursor = "#528287"
+match_text = "#436c72"
+search_match = "#f0b40047"
+search_match_active = "#f09a008f"
+# Version control: names in the tree, the tabs, the commit window
+vcs_modified = "#4b72aa"
+vcs_added = "#237851"
+vcs_deleted = "#6f777f"
+vcs_renamed = "#2b7c77"
+vcs_untracked = "#996442"
+vcs_conflict = "#b93e49"
+# Diffs: gutter markers, blocks, changed words; the merge tool
+diff_added = "#237851"
+diff_modified = "#537cb9"
+diff_deleted = "#6f777f"
+diff_added_bg = "#2378511c"
+diff_modified_bg = "#537cb91c"
+diff_deleted_bg = "#6f777f21"
+diff_added_word = "#23785147"
+diff_modified_word = "#537cb945"
+diff_deleted_word = "#6f777f4c"
+diff_conflict = "#b93e49"
+diff_conflict_bg = "#b93e491c"
+diff_conflict_word = "#b93e4947"
+diff_resolved_bg = "#6f777f14"
+# Git history
+graph_lanes = ["#537cb9", "#237851", "#846bb9", "#b7754b", "#468fae", "#b76188", "#995c0e", "#328f87"]
+blame_recent = "#5282872e"
+# Shades: meaning, not decoration (file types, categories, counters)
+blue = "#537cb9"
+indigo = "#666fbd"
+violet = "#846bb9"
+pink = "#b76188"
+red = "#b93e49"
+orange = "#b7754b"
+amber = "#995c0e"
+lime = "#778f4e"
+green = "#237851"
+teal = "#328f87"
+cyan = "#468fae"
+folder = "#528287"
+# Claude's own orange: its avatar in the chat
+claude = "#c96442"
+
+[syntax]
+attribute = "#2c5391"
+boolean = "#8b477d"
+comment = { color = "#6c7379", italic = true }
+constant = "#8b477d"
+constructor = "#216566"
+# Code inside `${…}` and f-strings is not a string.
+embedded = "#23272b"
+escape = "#8b477d"
+function = "#2c5391"
+keyword = "#256375"
+label = "#216566"
+number = "#8b477d"
+operator = "#23272b"
+property = "#23272b"
+punctuation = "#23272b"
+"punctuation.special" = "#256375"
+string = "#41752a"
+"string.escape" = "#8b477d"
+"string.special" = "#237851"
+tag = "#256375"
+"text.literal" = "#8b477d"
+"text.reference" = "#41752a"
+"text.title" = { color = "#2c5391", bold = true }
+"text.uri" = "#41752a"
+type = "#216566"
+"type.builtin" = "#216566"
+variable = "#23272b"
+"variable.builtin" = "#256375"
+"variable.parameter" = "#23272b"
+
+[terminal]
+foreground = "#23272b"
+background = "#f7f9fa"
+cursor = "#528287"
+ansi = [
+    "#23272b", "#b93e49", "#237851", "#995c0e", "#4c73ac", "#7c65af", "#2c7e79", "#606971",
+    "#6c7379", "#c0515b", "#398662", "#a36c26", "#6084b9", "#8e77bd", "#418e89", "#7a8188",
+]

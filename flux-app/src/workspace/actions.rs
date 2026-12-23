@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use flux_core::Document;
 use gpui::{Action, Context, Div, prelude::*};
 
-use super::{LastTab, NewFile, ShowMainMenu, Workspace};
+use super::{LastTab, NewFile, ShowMainMenu, ToggleAppearance, Workspace};
 use crate::base::keymap::KeyOs;
 use crate::base::tab_strip::{NextTab, PrevTab};
 use crate::media::image_view::{self, ImageSource};
@@ -104,6 +104,7 @@ impl Workspace {
                     this.open_file(action.0.clone(), true, window, cx)
                 }),
             )
+            .on_action(|_: &ToggleAppearance, _, cx| crate::base::theme::toggle_appearance(cx))
             .on_action(cx.listener(|this, _: &NewFile, window, cx| {
                 this.add_document(Document::from_text(""), window, cx)
             }))

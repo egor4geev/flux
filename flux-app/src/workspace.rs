@@ -165,6 +165,8 @@ actions!(
         ShowMainMenu,
         /// The start page over the window, or back to what it covers.
         ShowHome,
+        /// The light theme of the pair for the dark one, or back.
+        ToggleAppearance,
     ]
 );
 

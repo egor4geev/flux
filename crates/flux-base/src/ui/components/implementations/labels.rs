@@ -22,13 +22,13 @@ pub fn badge(text: impl Into<SharedString>, color: Hsla) -> Div {
         .child(text.into())
 }
 
-/// Section label: small uppercase, semibold, muted.
+/// Section label: small, semibold, muted.
 pub fn section_label(text: impl Into<SharedString>, ui: UiColors) -> Div {
     div()
         .text_size(px(theme::TEXT_XS))
         .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(ui.dim)
-        .child(text.into().to_uppercase())
+        .text_color(ui.text_muted)
+        .child(text.into())
 }
 
 /// A horizontal divider inside an island or a panel.
