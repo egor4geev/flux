@@ -84,7 +84,7 @@ pub use push::{
     CommitInfo, PushProgress, PushRequest, PushResult, Remote, commit_files, outgoing, remotes,
 };
 pub use rebase::{RebaseAction, RebaseEntry, interactive_rebase, rebase_plan, reword};
-pub use repo::{Repo, find_repos, repo_for};
+pub use repo::{Repo, create_repo, find_repos, repo_for};
 pub use rollback::{RollbackFile, rollback};
 pub use services::{
     blame, blob, branch, cli, commit, conflict, history, ignore, log, ops, push, rebase, repo,

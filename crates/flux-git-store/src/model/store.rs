@@ -39,6 +39,7 @@ mod structs {
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
     pub(super) mod checkout_target;
+    pub(super) mod creating;
     pub(super) mod debug_log;
     pub(super) mod document_contract;
     pub(super) mod error_cards;

@@ -1,7 +1,9 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use gpui::{Entity, FocusHandle, Subscription, Task, UniformListScrollHandle};
+use gpui::{
+    Entity, FocusHandle, Pixels, Point, SharedString, Subscription, Task, UniformListScrollHandle,
+};
 
 use crate::GitStore;
 use crate::model::branches::popup::{NodeKey, Row, RowId};
@@ -21,6 +23,10 @@ pub struct BranchesPopup {
     pub(in crate::ui::branches::popup) submenu: Option<Submenu>,
     /// Where the popup and its submenu were drawn: the submenu's side.
     pub(in crate::ui::branches::popup) placement: Rc<SubmenuPlacement>,
+    /// Where the window shows the popup: the rows take the room under it.
+    pub(in crate::ui::branches::popup) anchor: Point<Pixels>,
+    /// What git failed at while the popup is open.
+    pub(in crate::ui::branches::popup) failure: Option<SharedString>,
     /// The row under the pointer, and what resting on it will do (open its submenu, close another).
     pub(in crate::ui::branches::popup) hovered: Option<RowId>,
     pub(in crate::ui::branches::popup) hover_task: Option<Task<()>>,

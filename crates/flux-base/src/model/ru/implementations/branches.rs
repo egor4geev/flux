@@ -34,14 +34,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     // Checkout.
     ("Already on '{0}'", "Вы уже на «{0}»"),
     ("Checkout failed", "Не удалось перейти"),
-    (
-        "Your local changes would be overwritten by checkout of '{0}'",
-        "Переход на «{0}» перезапишет ваши локальные изменения",
-    ),
-    (
-        "Smart Checkout stashes them, checks out and brings them back. Force Checkout throws them away.",
-        "«Перейти с изменениями» уберёт их в stash, перейдёт и вернёт их обратно. «Перейти без изменений» их отбросит.",
-    ),
     ("Smart Checkout", "Перейти с изменениями"),
     ("Force Checkout", "Перейти без изменений"),
     ("Don’t Checkout", "Не переходить"),

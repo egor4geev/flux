@@ -215,11 +215,6 @@ fn	157	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView
 fn	189	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_top_right_hud
 fn	202	crates/flux-flows/src/ui/targets/implementations/flows_view.rs	FlowsView::render_target_picker
 file	1482	crates/flux-git-store/src/model/store/implementations/git_store.rs
-fn	157	crates/flux-git-ui/src/model/branches/popup/implementations/branch_submenu.rs	submenu_items
-fn	154	crates/flux-git-ui/src/ui/branches/dialogs/implementations/new_branch_dialog.rs	<NewBranchDialog as Render>::render
-file	1095	crates/flux-git-ui/src/ui/branches/popup/implementations/branches_popup.rs
-fn	101	crates/flux-git-ui/src/ui/branches/popup/implementations/branches_popup.rs	<BranchesPopup as Render>::render
-fn	191	crates/flux-git-ui/src/ui/branches/popup/implementations/branches_popup.rs	BranchesPopup::render_row
 fn	153	crates/flux-git-ui/src/ui/commit/details/implementations/commit_details_view.rs	CommitDetailsView::render_info
 file	2792	crates/flux-git-ui/src/ui/commit/panel/implementations/commit_panel.rs
 fn	117	crates/flux-git-ui/src/ui/commit/panel/implementations/commit_panel.rs	CommitPanel::commit

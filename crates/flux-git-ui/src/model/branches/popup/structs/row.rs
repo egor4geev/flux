@@ -12,4 +12,6 @@ pub(crate) struct Row {
     /// How well a branch matches the query (higher is better).
     pub score: u32,
     pub expanded: bool,
+    /// A line above it parts it from the group before.
+    pub rule: bool,
 }

@@ -90,7 +90,7 @@ impl<E: GitDocument> GitStore<E> {
         self.commit_templates.last()
     }
 
-    fn discover(&mut self, root: PathBuf, cx: &mut Context<Self>) {
+    pub(in crate::model::store) fn discover(&mut self, root: PathBuf, cx: &mut Context<Self>) {
         let found = cx.background_spawn(async move { flux_git::find_repos(&root) });
         cx.spawn(async move |this, cx| {
             let repos = found.await;

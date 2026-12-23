@@ -219,11 +219,11 @@ fn ask_smart_checkout(
     cx: &mut App,
 ) {
     let answer = Dialog::warning(trf(
-        "Your local changes would be overwritten by checkout of '{0}'",
+        "Checking out '{0}' would overwrite local changes",
         &[&target.name()],
     ))
     .message(tr(
-        "Smart Checkout stashes them, checks out and brings them back. Force Checkout throws them away.",
+        "They can be stashed and brought back after the checkout, or thrown away.",
     ))
     .details(listed(&files))
     .primary(tr("Smart Checkout"))

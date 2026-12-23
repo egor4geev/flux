@@ -13,7 +13,7 @@ use crate::git::branch_dialogs::{
     checkout_revision_dialog, current_repo, delete_ref, initial_branch_name, merge, rebase,
     rename_dialog, restore_ref,
 };
-use crate::git::branches_popup::{BranchesPopup, WIDTH as BRANCHES_WIDTH};
+use crate::git::branches_popup::{BranchesPopup, WIDTH as BRANCHES_WIDTH, place};
 use crate::git::log_actions::{ResetDialog, apply, new_tag_dialog, run_skip_applied, undo_commit};
 use crate::git::rebase_dialog::{
     Loaded, MessageDialog, RebaseDialog, drop_commits, edit_message, meld, open_interactive,
@@ -34,10 +34,11 @@ impl Workspace {
         let git = self.git().clone();
         let anchor =
             anchor.unwrap_or_else(|| Self::where_the_work_is(self, BRANCHES_WIDTH, window, cx));
+        let anchor = place(anchor, window.viewport_size());
         let active = self.active_path(cx);
         let current_repo = git.read(cx).current_repo(active.as_deref());
         self.toggle_modal(window, cx, move |window, cx| {
-            BranchesPopup::new(git, current_repo, window, cx)
+            BranchesPopup::new(git, current_repo, anchor, window, cx)
         });
         // A second ⇧⌘B closed the popup: then there is nothing to place.
         self.anchor_modal(anchor);

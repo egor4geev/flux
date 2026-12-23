@@ -23,7 +23,7 @@ use crate::ui::picker::{
 /// Height of a list row.
 pub const ROW_HEIGHT: f32 = 32.;
 
-/// How many rows are visible without scrolling; a low window shows fewer ([`visible_rows`]).
+/// How many rows are visible without scrolling; a low window shows fewer (`visible_rows`).
 pub const MAX_VISIBLE_ROWS: usize = 12;
 
 const MIN_VISIBLE_ROWS: usize = 3;
