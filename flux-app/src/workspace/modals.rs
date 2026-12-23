@@ -1,24 +1,32 @@
 use gpui::{
-    AnyElement, Context, Corner, DismissEvent, Entity, Focusable, ManagedView, Pixels, Point,
-    Subscription, Window, anchored, deferred, div, prelude::*, px, relative,
+    AnyElement, App, Context, Corner, DismissEvent, Entity, Focusable, ManagedView, MouseDownEvent,
+    Pixels, Point, Subscription, Window, anchored, deferred, div, prelude::*, px,
 };
 
 use super::Workspace;
 use super::enums::modal_kind::ModalKind;
 use super::structs::modal::Modal;
-use crate::base::components::{self as ui, GAP, STATUS_BAR_HEIGHT, TITLE_BAR_HEIGHT};
+use crate::base::components::{self as ui, TITLE_BAR_HEIGHT};
 use crate::base::motion::TransitionExt;
 use crate::base::theme::{Theme, UiColors};
 use crate::editor::find_bar::FindBar;
 
 use crate::search::project_search::{ProjectSearch, ProjectSearchEvent};
+use crate::search::recent_files;
 
-/// Offset of the overlay window (palette, file search) from the top of the window.
+/// Offset of a dialog from the top of the window.
 const MODAL_TOP: f32 = TITLE_BAR_HEIGHT + 32.;
 
-/// Project search is an overlay window: its share of the window width, and the upper limit.
-const SEARCH_WIDTH: f32 = 0.84;
-const SEARCH_MAX_WIDTH: f32 = 1080.;
+/// Offset of a popup (the palette, the file finder, Quick Switch) from the top of the window: a
+/// share of its height, within the limits — under the title bar, and not too low in a tall window.
+const POPUP_TOP_SHARE: f32 = 0.13;
+const POPUP_TOP_MAX: f32 = 120.;
+const POPUP_TOP_MIN: f32 = TITLE_BAR_HEIGHT + 4.;
+
+/// How far from the top a popup opens in a window `height` high.
+fn popup_top(height: f32) -> f32 {
+    (height * POPUP_TOP_SHARE).clamp(POPUP_TOP_MIN, POPUP_TOP_MAX)
+}
 
 impl Workspace {
     // --- Overlay windows ---
@@ -77,16 +85,10 @@ impl Workspace {
             }
             return;
         }
-        // Project search is also an overlay window: it gives way without restoring focus.
+        // Project search is also an overlay window: it gives way, and the next window opens from
+        // where it was opened.
         if self.project_search.read(cx).is_open() {
-            self.project_search.update(cx, |search, cx| search.hide(cx));
-            if self
-                .project_search
-                .focus_handle(cx)
-                .contains_focused(window, cx)
-            {
-                self.focus_active(window, cx);
-            }
+            self.hide_project_search(window, cx);
         }
         if let Some(over) = self.over.take() {
             self.leave_over(over, cx);
@@ -94,6 +96,11 @@ impl Workspace {
         let previous_focus = match self.modal.take() {
             Some(modal) => {
                 let previous_focus = modal.previous_focus.clone();
+                // The next window is built from the place the first was opened from: the palette
+                // collects the actions of that place, not of the window it replaces.
+                if let Some(previous) = &previous_focus {
+                    window.focus(previous);
+                }
                 self.leave(modal, cx);
                 previous_focus
             }
@@ -321,6 +328,8 @@ impl Workspace {
         {
             self.leaving_modal = None;
         }
+        let height = f32::from(window.viewport_size().height);
+        let popup_top = popup_top(height);
         let mut layers = self.render_modal_backdrops(ui);
         if let Some(leaving) = &self.leaving_modal {
             let progress = leaving.progress(window);
@@ -338,20 +347,33 @@ impl Workspace {
                         .into_any_element()
                 }
             };
-            layers.push(Self::place_modal(modal, crate::base::motion::inert(view)));
+            layers.push(Self::place_modal(
+                modal,
+                popup_top,
+                crate::base::motion::inert(view),
+            ));
         }
         if let Some(modal) = &self.modal {
+            if modal.kind == ModalKind::Popup && modal.anchor.is_none() {
+                layers.push(Self::click_shield(
+                    "popup-shield",
+                    cx.listener(|this, _, window, cx| this.dismiss_modal(window, cx)),
+                ));
+            }
             // The popup takes the mouse: a click on its row must not reach what lies under it (a
             // plugin's board tab, a tree) — that would take the focus and close the popup before
             // the click's mouse-up chose the row.
             let view = div()
                 .occlude()
                 .when(modal.kind == ModalKind::Viewer, |view| view.size_full())
-                .when(modal.kind == ModalKind::Popup, |view| {
-                    view.on_mouse_down_out(
-                        cx.listener(|this, _, window, cx| this.dismiss_modal(window, cx)),
-                    )
-                })
+                .when(
+                    modal.kind == ModalKind::Popup && modal.anchor.is_some(),
+                    |view| {
+                        view.on_mouse_down_out(
+                            cx.listener(|this, _, window, cx| this.dismiss_modal(window, cx)),
+                        )
+                    },
+                )
                 .child(modal.view.clone());
             // It grows out of where it was called: its anchor point (wherever the window's edges
             // moved it), or the top middle of the window.
@@ -361,7 +383,7 @@ impl Workspace {
                     .apply_from(id, anchor, view),
                 None => crate::base::motion::Appear::dialog().apply(id, view),
             };
-            layers.push(Self::place_modal(modal, view));
+            layers.push(Self::place_modal(modal, popup_top, view));
         }
         layers.extend(self.render_over(ui, window));
         layers
@@ -488,7 +510,11 @@ impl Workspace {
                 .when(over.kind == ModalKind::Viewer, |view| view.size_full())
                 .child(over.view.clone());
             let view = crate::base::motion::leaving_style(view, progress, Self::modal_origin(over));
-            layers.push(Self::place_modal(over, crate::base::motion::inert(view)));
+            layers.push(Self::place_modal(
+                over,
+                MODAL_TOP,
+                crate::base::motion::inert(view),
+            ));
         }
         if let Some(over) = &self.over {
             let view = div()
@@ -497,7 +523,7 @@ impl Workspace {
                 .child(over.view.clone());
             let view = crate::base::motion::Appear::dialog()
                 .apply(("over", over.view.entity_id().as_u64()), view);
-            layers.push(Self::place_modal(over, view));
+            layers.push(Self::place_modal(over, MODAL_TOP, view));
         }
         layers
     }
@@ -515,8 +541,9 @@ impl Workspace {
     }
 
     /// An overlay window's place: a dialog under the title bar in the middle (over the backdrop),
-    /// a viewer over everything under the title bar, a popup at its anchor or under the title bar.
-    pub(super) fn place_modal(modal: &Modal, view: impl IntoElement) -> AnyElement {
+    /// a viewer over everything under the title bar, a popup at its anchor or `popup_top` from the
+    /// top of the window.
+    pub(super) fn place_modal(modal: &Modal, popup_top: f32, view: impl IntoElement) -> AnyElement {
         if modal.kind == ModalKind::Viewer {
             return div()
                 .absolute()
@@ -552,7 +579,7 @@ impl Workspace {
             .into_any_element(),
             None => div()
                 .absolute()
-                .top(px(MODAL_TOP))
+                .top(px(popup_top))
                 .left_0()
                 .right_0()
                 .flex()
@@ -562,39 +589,57 @@ impl Workspace {
         }
     }
 
-    /// Project search is a window over the islands; a click outside closes it.
-    /// Closed, it fades out a moment, taking no input.
-    pub(super) fn render_project_search(
-        &self,
-        cx: &Context<Self>,
-    ) -> Option<impl IntoElement + use<>> {
-        let search = self.project_search.read(cx).present(
-            div()
-                .w(relative(SEARCH_WIDTH))
-                .max_w(px(SEARCH_MAX_WIDTH))
-                .h_full()
-                .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                    if this.project_search.read(cx).is_open() {
-                        this.hide_project_search(window, cx)
-                    }
-                }))
-                .child(self.project_search.clone()),
-        )?;
-        Some(
-            div()
-                .absolute()
-                .top(px(TITLE_BAR_HEIGHT + GAP))
-                .bottom(px(STATUS_BAR_HEIGHT + GAP))
-                .left_0()
-                .right_0()
-                .flex()
-                .justify_center()
-                .child(search),
-        )
+    /// Everything under the title bar while a popup or project search is over it: a click there only
+    /// closes the window, whatever it lands on — the text's selection and scrolling stay. Nothing is
+    /// dimmed: the window's own shadow sets it apart. The title bar stays in reach — its buttons
+    /// put one search window in place of another.
+    fn click_shield(
+        id: &'static str,
+        on_click: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+    ) -> AnyElement {
+        div()
+            .id(id)
+            .occlude()
+            .absolute()
+            .top(px(TITLE_BAR_HEIGHT))
+            .bottom_0()
+            .left_0()
+            .right_0()
+            .on_any_mouse_down(move |event, window, cx| {
+                // The focus goes back where it was, not to what is under the shield.
+                window.prevent_default();
+                on_click(event, window, cx);
+            })
+            .into_any_element()
     }
 
-    /// Hides project search (on a click outside): focus returns to the editor only if it was still
-    /// in the search; otherwise it is already wherever was clicked.
+    /// Project search is a window over the islands (it sizes and places itself under the title bar);
+    /// a click outside closes it. Closed, it fades out a moment, taking no input.
+    pub(super) fn render_project_search(&self, cx: &Context<Self>) -> Vec<AnyElement> {
+        let search = self.project_search.read(cx);
+        let Some(view) = search.present(div().child(self.project_search.clone())) else {
+            return Vec::new();
+        };
+        let shield = search.is_open().then(|| {
+            Self::click_shield(
+                "project-search-shield",
+                cx.listener(|this, _, window, cx| this.hide_project_search(window, cx)),
+            )
+        });
+        let view = div()
+            .absolute()
+            .top(px(TITLE_BAR_HEIGHT))
+            .left_0()
+            .right_0()
+            .flex()
+            .justify_center()
+            .child(view)
+            .into_any_element();
+        shield.into_iter().chain([view]).collect()
+    }
+
+    /// Hides project search (a click outside, another window in its place): the keyboard goes back
+    /// where it was, if it was still in the search.
     fn hide_project_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let inside = self
             .project_search
@@ -602,7 +647,19 @@ impl Workspace {
             .contains_focused(window, cx);
         self.project_search.update(cx, |search, cx| search.hide(cx));
         if inside || window.focused(cx).is_none() {
-            self.focus_active(window, cx);
+            self.leave_project_search(window, cx);
+        }
+    }
+
+    /// The keyboard goes back where project search was opened from — a chat's draft, the tree, the
+    /// editor; to the active tab when a result has been opened.
+    fn leave_project_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let previous = self
+            .project_search
+            .update(cx, |search, _| search.take_previous_focus());
+        match previous {
+            Some(previous) => window.focus(&previous),
+            None => self.focus_active(window, cx),
         }
     }
 
@@ -614,6 +671,12 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Vec<Subscription> {
         vec![
+            // The file finder offers the files looked at lately.
+            cx.observe_self(|this, cx| {
+                if let (Some(root), Some(path)) = (this.root(), this.active_path(cx)) {
+                    recent_files::record(root, &path, cx);
+                }
+            }),
             cx.observe(find_bar, |_, _, cx| cx.notify()),
             cx.observe(project_search, |_, _, cx| cx.notify()),
             cx.subscribe_in(
@@ -626,9 +689,21 @@ impl Workspace {
                     ProjectSearchEvent::OpenFile(path) => {
                         this.open_file(path.clone(), true, window, cx)
                     }
-                    ProjectSearchEvent::FocusEditor => this.focus_active(window, cx),
+                    ProjectSearchEvent::FocusEditor => this.leave_project_search(window, cx),
                 },
             ),
         ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_opens_under_the_title_bar_and_not_too_low() {
+        assert!((popup_top(820.) - 106.6).abs() < 0.01);
+        assert_eq!(popup_top(1400.), POPUP_TOP_MAX);
+        assert_eq!(popup_top(320.), POPUP_TOP_MIN);
     }
 }

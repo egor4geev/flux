@@ -257,9 +257,14 @@ impl Workspace {
                 return;
             }
             this.dismiss_modal(window, cx);
-            let seed = this
-                .active_editor()
-                .and_then(|editor| editor.read(cx).search_seed());
+            // The word under the caret starts a first search; after that only a selection takes the
+            // place of the query the window keeps.
+            let kept = this.project_search.read(cx).has_query(cx);
+            let seed = this.active_editor().and_then(|editor| {
+                let editor = editor.read(cx);
+                let selected = !editor.document().selection().primary().is_empty();
+                (selected || !kept).then(|| editor.search_seed()).flatten()
+            });
             this.project_search
                 .update(cx, |search, cx| search.toggle(seed, window, cx))
         }))

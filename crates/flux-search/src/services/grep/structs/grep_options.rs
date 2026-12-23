@@ -1,3 +1,5 @@
+use crate::services::grep::FileMask;
+
 /// Project search limits.
 #[derive(Debug, Clone)]
 pub struct GrepOptions {
@@ -8,4 +10,6 @@ pub struct GrepOptions {
     pub max_line_chars: usize,
     /// Larger files are skipped.
     pub max_file_bytes: u64,
+    /// Only the files that fit are searched; `None` — all of them.
+    pub files: Option<FileMask>,
 }

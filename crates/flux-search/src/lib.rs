@@ -39,5 +39,5 @@ pub use model::fuzzy::{
 pub use model::query::{QueryError, SearchQuery};
 pub use model::{buffer, fuzzy};
 pub use services::files::{MAX_FILES, find_vcs_root, walk_files};
-pub use services::grep::{GrepOptions, search_project};
+pub use services::grep::{FileMask, GrepOptions, search_project};
 pub use services::{files, grep};

@@ -3,6 +3,7 @@
 use gpui::{AnyElement, Context, SharedString, Window};
 
 use crate::i18n::tr;
+use crate::icons::IconName;
 use crate::picker::{PICKER_WIDTH, Picker, ROW_HEIGHT};
 
 /// What the selection list displays. The delegate knows nothing about keys, selection, or
@@ -46,6 +47,16 @@ pub trait PickerDelegate: Sized + 'static {
     /// Text shown instead of an empty list.
     fn empty_message(&self) -> SharedString {
         tr("No matches").into()
+    }
+
+    /// What the reader can do about an empty list, under [`Self::empty_message`].
+    fn empty_detail(&self) -> SharedString {
+        SharedString::default()
+    }
+
+    /// The icon before the query, also over the message of an empty list.
+    fn query_icon(&self) -> IconName {
+        IconName::Search
     }
 
     /// What Enter does: the label in the footer hint ("open", "run").

@@ -71,7 +71,7 @@ fn	110	crates/flux-base/src/ui/input/implementations/input_element.rs	<InputElem
 fn	133	crates/flux-base/src/ui/input/implementations/text_input.rs	<TextInput as Render>::render
 fn	104	crates/flux-base/src/ui/input_dialog/implementations/input_dialog.rs	<InputDialog as Render>::render
 fn	136	crates/flux-base/src/ui/notifications/implementations/notifications.rs	Notifications::render_card
-fn	114	crates/flux-base/src/ui/picker/implementations/picker.rs	<Picker<D> as Render>::render
+fn	103	crates/flux-base/src/ui/picker/implementations/picker.rs	<Picker<D> as Render>::render
 fn	108	crates/flux-base/src/ui/prompt_input/field/implementations/prompt_element.rs	<PromptElement as Element>::prepaint
 fn	117	crates/flux-base/src/ui/prompt_input/field/implementations/prompt_input.rs	<PromptInput as Render>::render
 fn	149	crates/flux-claude/src/model/factory/implementations/claude_factory.rs	<ClaudeFactory as AgentFactory>::start_session
@@ -363,10 +363,6 @@ file	1832	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs
 fn	172	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	<FileTreePanel as Render>::render
 fn	148	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::render_row
 fn	107	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::secondary_click
-file	1295	flux-app/src/search/ui/project_search/implementations/search_dialog.rs
-fn	115	flux-app/src/search/ui/project_search/implementations/search_dialog.rs	ProjectSearch::render_preview
-fn	216	flux-app/src/search/ui/project_search/implementations/search_dialog.rs	ProjectSearch::render_row_content
-fn	154	flux-app/src/search/ui/quick_switch/implementations/switch_popup.rs	<QuickSwitch as Render>::render
 fn	125	flux-app/src/welcome/ui/agents/implementations/agent_step.rs	<AgentStep as Render>::render
 fn	341	flux-app/src/welcome/ui/agents/implementations/agent_step.rs	AgentStep::render_agent_card
 fn	118	flux-app/src/welcome/ui/appearance/implementations/theme_cards.rs	theme_card

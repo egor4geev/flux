@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use flux_core::Document;
 use flux_search::{
-    FileMatches, GrepOptions, GrepSummary, QueryError, SearchQuery, match_file_names,
+    FileMask, FileMatches, GrepOptions, GrepSummary, QueryError, SearchQuery, match_file_names,
     search_project, walk_files,
 };
 use futures::channel::mpsc::UnboundedSender;
@@ -19,10 +19,15 @@ use crate::search::model::project_search::{FileHit, NAMED_FILES_EXPANDED};
 pub(in crate::search) fn run_search(
     root: PathBuf,
     query: SearchQuery,
+    files: Option<FileMask>,
     cancel: Arc<AtomicBool>,
     sender: UnboundedSender<FileMatches>,
 ) -> Result<GrepSummary, QueryError> {
-    search_project(&root, &query, &GrepOptions::default(), &cancel, |file| {
+    let options = GrepOptions {
+        files,
+        ..Default::default()
+    };
+    search_project(&root, &query, &options, &cancel, |file| {
         sender.unbounded_send(file).ok();
     })
 }
@@ -40,8 +45,16 @@ pub(in crate::search) fn project_paths(root: PathBuf, cancel: Arc<AtomicBool>) -
 /// Matches names in the background and pairs the hits with their paths.
 pub(in crate::search) fn match_names(
     query: String,
+    files: Option<FileMask>,
     paths: Arc<Vec<Arc<str>>>,
 ) -> (Vec<FileHit>, usize) {
+    let paths = match files {
+        Some(mask) => {
+            let fits = |path: &&Arc<str>| mask.fits(Path::new(&***path));
+            Arc::new(paths.iter().filter(fits).cloned().collect())
+        }
+        None => paths,
+    };
     let (found, total) = match_file_names(&query, &paths, NAMED_FILES_EXPANDED);
     let hits: Vec<FileHit> = found
         .into_iter()
@@ -83,7 +96,9 @@ mod tests {
     #[test]
     fn name_hits_keep_the_matched_path_and_its_character_positions() {
         let paths = Arc::new(vec!["other.rs".into(), "src/main.rs".into()]);
-        let (hits, total) = match_names("main".into(), paths);
+        let (hits, total) = match_names("main".into(), None, paths.clone());
+        let toml = FileMask::parse("*.toml").unwrap();
+        assert_eq!(match_names("main".into(), toml, paths).1, 0);
         assert_eq!((hits.len(), total), (1, 1));
         assert_eq!(&*hits[0].path, "src/main.rs");
         assert_eq!(hits[0].positions, [4, 5, 6, 7]);
@@ -102,7 +117,7 @@ mod tests {
             text: "needle".into(),
             ..Default::default()
         };
-        let summary = run_search(root.clone(), query, cancel, sender).unwrap();
+        let summary = run_search(root.clone(), query, None, cancel, sender).unwrap();
         let preview = read_preview(&path).unwrap();
         fs::remove_file(path).unwrap();
         fs::remove_dir(root).unwrap();

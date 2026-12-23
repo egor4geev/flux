@@ -50,6 +50,10 @@ pub fn search_project(
                 let Some(entry) = file_entry(entry) else {
                     return WalkState::Continue;
                 };
+                let path = relative(root, entry.path());
+                if options.files.as_ref().is_some_and(|mask| !mask.fits(path)) {
+                    return WalkState::Continue;
+                }
                 let lines = search_file(&mut searcher, matcher, entry.path(), options, cancel);
                 counters.files_searched.fetch_add(1, Ordering::Relaxed);
                 let Some(lines) = counters.take(lines, options.max_matches) else {
@@ -57,7 +61,7 @@ pub fn search_project(
                 };
                 counters.files_matched.fetch_add(1, Ordering::Relaxed);
                 sink(FileMatches {
-                    path: relative(root, entry.path()).to_path_buf(),
+                    path: path.to_path_buf(),
                     lines,
                 });
                 if counters.truncated.load(Ordering::Relaxed) {

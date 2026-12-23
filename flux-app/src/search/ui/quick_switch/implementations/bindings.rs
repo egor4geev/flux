@@ -9,6 +9,9 @@ actions!(
     [
         Toggle,
         SelectTheme,
+        SelectLandscape,
+        SelectDensity,
+        SelectScale,
         SelectInterfaceStyle,
         SelectFileIcons,
         SelectLanguage
@@ -53,6 +56,15 @@ pub fn workspace_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
                 open(workspace, Level::Style, window, cx)
             }),
         )
+        .on_action(cx.listener(|workspace, _: &SelectLandscape, window, cx| {
+            open(workspace, Level::Landscape, window, cx)
+        }))
+        .on_action(cx.listener(|workspace, _: &SelectDensity, window, cx| {
+            open(workspace, Level::Density, window, cx)
+        }))
+        .on_action(cx.listener(|workspace, _: &SelectScale, window, cx| {
+            open(workspace, Level::Scale, window, cx)
+        }))
         .on_action(cx.listener(|workspace, _: &SelectFileIcons, window, cx| {
             open(workspace, Level::FileIcons, window, cx)
         }))
@@ -68,7 +80,5 @@ pub fn toggle(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<W
 
 /// Opens Quick Switch on a level (the palette's Select Theme… opens the themes right away).
 fn open(workspace: &mut Workspace, level: Level, window: &mut Window, cx: &mut Context<Workspace>) {
-    workspace.toggle_modal(window, cx, move |window, cx| {
-        QuickSwitch::new(level, window, cx)
-    });
+    workspace.toggle_modal(window, cx, move |_, cx| QuickSwitch::new(level, cx));
 }

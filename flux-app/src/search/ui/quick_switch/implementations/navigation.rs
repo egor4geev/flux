@@ -1,4 +1,4 @@
-use crate::base::theme::Appearance;
+use crate::base::theme::{Appearance, PALETTES, ThemeInfo, palette_of};
 use crate::frame::appearance_settings::Page;
 use crate::i18n::tr;
 use crate::search::ui::quick_switch::{Level, ThemeChoice};
@@ -21,22 +21,44 @@ pub(in crate::search::ui::quick_switch) fn digit_row(key: &str, count: usize) ->
     (1..=count.min(9)).contains(&digit).then(|| digit - 1)
 }
 
-/// The page of Settings → Appearance a level switches: its title is the level's.
-pub(in crate::search::ui::quick_switch) fn page_of(level: Level) -> Page {
-    match level {
-        Level::Style => Page::Interface,
-        Level::FileIcons => Page::FileIcons,
-        Level::Language => Page::Language,
-        _ => Page::Theme,
+/// The theme that shows `name`'s colors in the other appearance: its palette's, the one named alike
+/// («Solarized Dark» → «Solarized Light»), the one chosen for that appearance, else Native.
+pub(in crate::search::ui::quick_switch) fn other_theme<'a>(
+    name: &str,
+    appearance: Appearance,
+    paired: Option<&str>,
+    themes: impl Iterator<Item = &'a ThemeInfo> + Clone,
+) -> String {
+    if let Some(palette) = palette_of(name) {
+        return palette.theme(appearance).to_string();
     }
+    let alike = match appearance {
+        Appearance::Light => name.replace("Dark", "Light").replace("Night", "Day"),
+        Appearance::Dark => name.replace("Light", "Dark").replace("Day", "Night"),
+    };
+    let known = |name: &&str| {
+        let mut themes = themes.clone();
+        themes.any(|theme| theme.name == *name && theme.appearance == appearance)
+    };
+    [Some(alike.as_str()), paired]
+        .into_iter()
+        .flatten()
+        .find(known)
+        .unwrap_or(PALETTES[0].theme(appearance))
+        .to_string()
 }
 
-/// A level's name in the first level: its page's title, or — for the look of the window, which
-/// shares the Interface page with the scale — what it switches.
+/// A level's name, as Settings → Appearance calls what it switches.
 pub(in crate::search::ui::quick_switch) fn level_title(level: Level) -> &'static str {
     match level {
+        Level::Root | Level::Theme => Page::Theme.title(),
+        Level::Appearance => tr("Light or Dark"),
+        Level::Landscape => tr("Landscape"),
         Level::Style => tr("Interface Style"),
-        _ => page_of(level).title(),
+        Level::Density => tr("Row density"),
+        Level::Scale => tr("Scale"),
+        Level::FileIcons => Page::FileIcons.title(),
+        Level::Language => Page::Language.title(),
     }
 }
 
@@ -70,5 +92,30 @@ mod tests {
         assert_eq!(digit_row("9", 12), Some(8));
         assert_eq!(digit_row("a", 3), None);
         assert_eq!(digit_row("1", 0), None);
+    }
+
+    #[test]
+    fn the_other_appearance_keeps_the_colors() {
+        use Appearance::{Dark, Light};
+        let themes = [
+            ("Solarized Light", Light),
+            ("Dawn", Light),
+            ("Flux Night", Dark),
+        ]
+        .map(|(name, appearance)| ThemeInfo {
+            name: name.into(),
+            appearance,
+            plugin: None,
+        });
+        let other = |name, appearance, paired| other_theme(name, appearance, paired, themes.iter());
+        assert_eq!(other("Graphite Dark", Light, None), "Graphite Light");
+        assert_eq!(other("Graphite Dark", Dark, None), "Graphite Dark");
+        assert_eq!(
+            other("Solarized Dark", Light, Some("Dawn")),
+            "Solarized Light"
+        );
+        assert_eq!(other("Flux Day", Dark, None), "Flux Night");
+        assert_eq!(other("Monokai", Light, Some("Dawn")), "Dawn");
+        assert_eq!(other("Monokai", Light, Some("Gone")), "Native Light");
     }
 }
