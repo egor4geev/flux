@@ -1,0 +1,47 @@
+# What's New in Flux 0.10
+version = "0.10.0"
+date = "2026-12-23"
+
+[[items]]
+icon = "logo"
+color = "blue"
+action = "quick_switch::SelectTheme"
+title = "A new look"
+text = "Native: calm panels, one accent and a new mark. Four palettes — Native, Graphite, Carbon and Warm Gray — each light and dark. Pick one here or in Settings → Theme."
+ru.title = "Новый облик"
+ru.text = "Native — спокойные панели, один акцент и новый знак. Четыре палитры: Native, Graphite, Carbon и Warm Gray, каждая светлая и тёмная. Выберите здесь или в «Настройки → Тема»."
+
+[[items]]
+icon = "sparkle"
+color = "orange"
+action = "workspace::ShowHome"
+title = "Start with a task"
+text = "Describe a task on the start page, choose a project and an agent, and the chat opens there. The chats of your recent projects wait below, over a landscape that follows the time of day."
+ru.title = "Начните с задачи"
+ru.text = "Опишите задачу на стартовом экране, выберите проект и агента — там и откроется чат. Ниже ждут чаты недавних проектов, а фоном служит пейзаж, который меняется в течение дня."
+
+[[items]]
+icon = "sidebar"
+color = "violet"
+title = "Tools where you want them"
+text = "Drag a tool's button to any corner of the window and hide the ones you don't need under “…”. A right click on the status bar chooses what it shows."
+ru.title = "Инструменты на своих местах"
+ru.text = "Перетащите кнопку инструмента в любой угол окна, а лишние спрячьте в «…». Правая кнопка мыши на строке состояния выбирает, что в ней видно."
+
+[[items]]
+icon = "search"
+color = "green"
+action = "file_finder::Toggle"
+title = "Search over your work"
+text = "Files, the whole project and commands each open in a window of their own. Nothing moves underneath, and Esc puts the cursor back. The project search shows every match in its file."
+ru.title = "Поиск поверх работы"
+ru.text = "Файлы, весь проект и команды — три отдельных окна. Под ними ничего не сдвигается, Esc возвращает курсор на место, а поиск по проекту показывает каждое совпадение в его файле."
+
+[[items]]
+icon = "keyboard"
+color = "foreground"
+action = "help::ShowShortcuts"
+title = "All shortcuts in one window"
+text = "Find a shortcut by the name of its command or by the keys themselves."
+ru.title = "Все сочетания в одном окне"
+ru.text = "Найдите сочетание по названию команды или по самим клавишам."
