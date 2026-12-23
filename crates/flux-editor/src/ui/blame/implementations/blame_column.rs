@@ -15,7 +15,9 @@ use flux_base::theme::{self, UiColors};
 const DATE_CHARS: usize = 10;
 
 /// Labels are a little smaller than the code.
-const LABEL_FONT_SIZE: f32 = theme::FONT_SIZE - 2.;
+fn label_font_size() -> f32 {
+    theme::font_size() - 2.
+}
 
 // --- The column ---
 
@@ -26,7 +28,7 @@ pub fn column_width(state: &BlameState, em: Pixels, window: &Window) -> Pixels {
         Some(annotations) => {
             let chars = DATE_CHARS + 2 + annotations.author_chars.max(6);
             // The labels are smaller than the code: their characters are narrower.
-            f32::from(em * (chars as f32 * LABEL_FONT_SIZE / theme::FONT_SIZE) + px(12.))
+            f32::from(em * (chars as f32 * label_font_size() / theme::font_size()) + px(12.))
         }
         None => 0.,
     };
@@ -69,7 +71,7 @@ pub fn prepaint(
         .map_or(1., |since| motion::animate(since, motion::FADE, window));
     let text_system = window.text_system().clone();
     let font = font(theme::code_font());
-    let font_size = px(LABEL_FONT_SIZE);
+    let font_size = px(label_font_size());
     let run = |len: usize, color| TextRun {
         len,
         font: font.clone(),

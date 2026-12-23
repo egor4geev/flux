@@ -52,7 +52,8 @@ The tokens of the design system, by name.
 |-------|--------|
 | `frame` | the window's frame: under the islands, the title bar, the status bar (translucent: the glass) |
 | `frame_glow` | the glow of the frame from its top left corner |
-| `island` | an island: the project tree, the editor, the terminal panel, tool windows |
+| `island` | an island: the project tree, the terminal panel, tool windows |
+| `editor` | the middle island: the code, a chat, a diff; without it, `island` |
 | `island_border` | the edge of an island, of the active tab |
 | `sheen` | the highlight along the top edge of an island and a popup |
 | `elevated` | popups: menus, the palette, pickers, tooltips, dialogs (make it opaque: there is no blur behind a popup) |
@@ -66,6 +67,7 @@ The tokens of the design system, by name.
 | Token | Colors |
 |-------|--------|
 | `foreground` | text: the editor's plain text is the theme's `[syntax]`, everything else this |
+| `text_soft` | between the text and the secondary text; without it, halfway between the two |
 | `text_muted` | secondary text: paths, labels, inactive tabs, the status bar |
 | `dim` | tertiary text: line numbers, placeholders, section labels, excluded files |
 | `text_disabled` | what can't be used now |

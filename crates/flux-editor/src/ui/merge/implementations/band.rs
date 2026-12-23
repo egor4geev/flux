@@ -10,7 +10,7 @@ impl Band {
         right: &Range<u32>,
         right_scroll: f32,
     ) -> Self {
-        let lh = theme::LINE_HEIGHT;
+        let lh = theme::line_height();
         Self {
             left_top: left.start as f32 * lh - left_scroll,
             left_bottom: left.end as f32 * lh - left_scroll,

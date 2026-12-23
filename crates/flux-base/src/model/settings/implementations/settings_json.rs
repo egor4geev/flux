@@ -2,7 +2,9 @@
 
 use serde_json::{Value, json};
 
-use crate::model::settings::{AgentsSettings, EditorSettings, Settings, restore_unknown};
+use crate::model::settings::{
+    AgentsSettings, EditorSettings, PanelsSettings, Settings, ToolZone, restore_unknown,
+};
 
 fn editor_json(editor: &EditorSettings) -> Value {
     json!({
@@ -11,6 +13,29 @@ fn editor_json(editor: &EditorSettings) -> Value {
         "soft_wrap_extra_indent": editor.soft_wrap_extra_indent,
         "soft_wrap_signs_current_line_only": editor.soft_wrap_signs_current_line_only,
     })
+}
+
+fn panels_json(panels: &PanelsSettings) -> Value {
+    let zones: serde_json::Map<String, Value> = ToolZone::ALL
+        .into_iter()
+        .map(|zone| (zone.key().to_string(), Value::from(panels.tools.zone(zone))))
+        .collect();
+    json!({
+        "first": panels.first.key(),
+        "console": panels.console,
+        "tools": zones,
+        "status": panels.status,
+    })
+}
+
+/// A size as it was typed: 12.5, not the f32's own digits.
+fn size_json(size: f32) -> Value {
+    let size = (f64::from(size) * 100.).round() / 100.;
+    if size.fract() == 0. {
+        Value::from(size as i64)
+    } else {
+        Value::from(size)
+    }
 }
 
 fn proxy_json(proxy: &flux_agent::ProxyConfig) -> Value {
@@ -107,8 +132,18 @@ pub(in crate::model::settings) fn known_json(settings: &Settings) -> Value {
             "ui_style": settings.appearance.ui_style.key(),
             // 0.9, not the f32's 0.8999999761581421.
             "ui_scale": (f64::from(settings.appearance.ui_scale) * 100.).round() / 100.,
+            "density": settings.appearance.density.key(),
+            "icon_size": size_json(settings.appearance.icon_size),
+            "code_font": settings.appearance.code_font,
+            "code_size": settings.appearance.code_size.map(size_json),
             "animations": settings.appearance.animations,
         },
+        "landscape": {
+            "scene": settings.landscape.scene.key(),
+            "time": settings.landscape.time.key(),
+            "motion": settings.landscape.motion,
+        },
+        "panels": panels_json(&settings.panels),
         "claude": {
             "enabled": settings.claude.enabled,
             "path": settings.claude.path.as_ref().map(|path| path.to_string_lossy()),

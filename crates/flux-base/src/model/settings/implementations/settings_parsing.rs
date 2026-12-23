@@ -6,10 +6,11 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 use crate::model::settings::{
-    AgentConfig, AgentsSettings, AppearanceSettings, ClaudeSettings, EditorSettings, FileError,
-    LanguageChoice, MarkdownLayout, NOT_AN_OBJECT, OpenProjectIn, ProjectSettings, Settings,
-    SubagentWorktree, UiStyle, UpdatePreference, UpdateSettings, WelcomeSettings, known_json,
-    sync_claude_into_agents,
+    AgentConfig, AgentsSettings, AppearanceSettings, CODE_SIZES, ClaudeSettings, Density,
+    EditorSettings, FileError, FirstPanel, ICON_SIZES, LandscapeScene, LandscapeSettings,
+    LandscapeTime, LanguageChoice, MarkdownLayout, NOT_AN_OBJECT, OpenProjectIn, PanelsSettings,
+    ProjectSettings, Settings, SubagentWorktree, ToolLayout, ToolZone, UiStyle, UpdatePreference,
+    UpdateSettings, WelcomeSettings, known_json, sync_claude_into_agents,
 };
 use crate::notification_center::Display;
 
@@ -120,6 +121,8 @@ fn parse_value(value: &Value) -> Settings {
             .unwrap_or_default(),
         claude: parse_claude(&value["claude"]),
         appearance: parse_appearance(&value["appearance"]),
+        landscape: parse_landscape(&value["landscape"]),
+        panels: parse_panels(&value["panels"]),
         check_plugin_updates: value["plugins"]["check_updates"]
             .as_bool()
             .unwrap_or(defaults.check_plugin_updates),
@@ -132,15 +135,7 @@ fn parse_value(value: &Value) -> Settings {
                     .collect()
             })
             .unwrap_or_default(),
-        projects: ProjectSettings {
-            open_in: value["projects"]["open_in"]
-                .as_str()
-                .and_then(OpenProjectIn::from_key)
-                .unwrap_or(defaults.projects.open_in),
-            reopen: value["projects"]["reopen"]
-                .as_bool()
-                .unwrap_or(defaults.projects.reopen),
-        },
+        projects: parse_projects(&value["projects"]),
         markdown_layout: value["markdown"]["layout"]
             .as_str()
             .and_then(MarkdownLayout::from_key)
@@ -246,6 +241,17 @@ pub(in crate::model::settings) fn restore_unknown(
     }
 }
 
+fn parse_projects(value: &Value) -> ProjectSettings {
+    let defaults = ProjectSettings::default();
+    ProjectSettings {
+        open_in: value["open_in"]
+            .as_str()
+            .and_then(OpenProjectIn::from_key)
+            .unwrap_or(defaults.open_in),
+        reopen: value["reopen"].as_bool().unwrap_or(defaults.reopen),
+    }
+}
+
 fn parse_editor(value: &Value) -> EditorSettings {
     let defaults = EditorSettings::default();
     EditorSettings {
@@ -272,7 +278,69 @@ fn parse_editor(value: &Value) -> EditorSettings {
     }
 }
 
+/// A size in pixels, kept within its limits; anything but a number is none.
+fn parse_size(value: &Value, limits: std::ops::RangeInclusive<f32>) -> Option<f32> {
+    value
+        .as_f64()
+        .map(|size| size as f32)
+        .filter(|size| size.is_finite())
+        .map(|size| size.clamp(*limits.start(), *limits.end()))
+}
+
+fn parse_landscape(value: &Value) -> LandscapeSettings {
+    let defaults = LandscapeSettings::default();
+    LandscapeSettings {
+        scene: value["scene"]
+            .as_str()
+            .and_then(LandscapeScene::from_key)
+            .unwrap_or(defaults.scene),
+        time: value["time"]
+            .as_str()
+            .and_then(LandscapeTime::from_key)
+            .unwrap_or(defaults.time),
+        motion: value["motion"].as_bool().unwrap_or(defaults.motion),
+    }
+}
+
+fn parse_panels(value: &Value) -> PanelsSettings {
+    let defaults = PanelsSettings::default();
+    PanelsSettings {
+        first: value["first"]
+            .as_str()
+            .and_then(FirstPanel::from_key)
+            .unwrap_or(defaults.first),
+        console: value["console"].as_bool().unwrap_or(defaults.console),
+        tools: parse_tools(&value["tools"]),
+        status: value["status"]
+            .as_object()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|(id, shown)| Some((id.clone(), shown.as_bool()?)))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
+}
+
+/// The places of the tools; a tool listed twice stands where it is named first.
+fn parse_tools(value: &Value) -> ToolLayout {
+    let mut layout = ToolLayout::default();
+    for zone in ToolZone::ALL {
+        for id in value[zone.key()].as_array().into_iter().flatten() {
+            let Some(id) = id.as_str().filter(|id| !id.is_empty()) else {
+                continue;
+            };
+            if layout.placed(id).is_none() {
+                layout.zone_mut(zone).push(id.to_string());
+            }
+        }
+    }
+    layout
+}
+
 fn parse_appearance(value: &Value) -> AppearanceSettings {
+    let defaults = AppearanceSettings::default();
     let text = |key: &str| {
         value[key]
             .as_str()
@@ -298,6 +366,13 @@ fn parse_appearance(value: &Value) -> AppearanceSettings {
             .map(|scale| scale as f32)
             .filter(|scale| scale.is_finite())
             .map_or(1., crate::ui_scale::clamp),
+        density: value["density"]
+            .as_str()
+            .and_then(Density::from_key)
+            .unwrap_or_default(),
+        icon_size: parse_size(&value["icon_size"], ICON_SIZES).unwrap_or(defaults.icon_size),
+        code_font: text("code_font"),
+        code_size: parse_size(&value["code_size"], CODE_SIZES),
         animations: value["animations"].as_bool().unwrap_or(true),
     }
 }

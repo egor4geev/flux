@@ -69,8 +69,8 @@ impl Element for EditorElement {
         cx: &mut App,
     ) -> PrepaintState {
         let font = font(theme::code_font());
-        let font_size = px(theme::FONT_SIZE);
-        let line_height = px(theme::LINE_HEIGHT);
+        let font_size = px(theme::font_size());
+        let line_height = px(theme::line_height());
         let text_system = window.text_system().clone();
         let em = text_system
             .em_advance(text_system.resolve_font(&font), font_size)
@@ -138,7 +138,7 @@ impl Element for EditorElement {
         let total_lines = text.len_lines();
         let total_rows = wrap.row_count();
         let height = f32::from(bounds.size.height);
-        let lh = theme::LINE_HEIGHT;
+        let lh = theme::line_height();
 
         let primary = selection.primary();
         let head_line = text.char_to_line(primary.head);

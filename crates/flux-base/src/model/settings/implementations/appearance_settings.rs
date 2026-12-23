@@ -1,4 +1,4 @@
-use crate::model::settings::{AppearanceSettings, LanguageChoice, UiStyle};
+use crate::model::settings::{AppearanceSettings, Density, ICON_SIZE, LanguageChoice, UiStyle};
 
 impl Default for AppearanceSettings {
     fn default() -> Self {
@@ -11,6 +11,10 @@ impl Default for AppearanceSettings {
             language: LanguageChoice::default(),
             ui_style: UiStyle::default(),
             ui_scale: 1.,
+            density: Density::default(),
+            icon_size: ICON_SIZE,
+            code_font: None,
+            code_size: None,
             animations: true,
         }
     }

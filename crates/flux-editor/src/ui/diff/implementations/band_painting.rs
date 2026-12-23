@@ -57,8 +57,8 @@ pub(in crate::ui::diff) fn unified_gutter(
         |_, _, _| (),
         move |bounds, (), window, cx| {
             let scroll = editor.read(cx).scroll.y;
-            let lh = theme::LINE_HEIGHT;
-            let font_size = px(theme::FONT_SIZE - 1.);
+            let lh = theme::line_height();
+            let font_size = px(theme::font_size() - 1.);
             let first = (scroll / lh).floor().max(0.) as usize;
             let visible = (f32::from(bounds.size.height) / lh).ceil() as usize + 1;
             let text_system = window.text_system().clone();

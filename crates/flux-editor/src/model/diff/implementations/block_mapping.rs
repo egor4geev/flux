@@ -138,7 +138,7 @@ pub fn follow(
     height: f32,
     from_old: bool,
 ) -> f32 {
-    let lh = theme::LINE_HEIGHT;
+    let lh = theme::line_height();
     if leader <= 0. {
         return 0.;
     }
@@ -182,7 +182,7 @@ mod tests {
 
     #[test]
     fn the_follower_keeps_the_middle_and_the_edges() {
-        let lh = theme::LINE_HEIGHT;
+        let lh = theme::line_height();
         // The whole file deleted: at the top, both sides are at the top.
         let deleted = vec![hunk(0..1, 0..0)];
         assert_eq!(follow(&deleted, 0., 0., lh, 10. * lh, false), 0.);

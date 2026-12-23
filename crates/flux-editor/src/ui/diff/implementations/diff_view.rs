@@ -867,7 +867,7 @@ impl DiffView {
         if unified == self.unified || !self.comparable() {
             return;
         }
-        let lh = theme::LINE_HEIGHT;
+        let lh = theme::line_height();
         self.unified = unified;
         self.switched = motion::enabled().then(Instant::now);
         if unified {

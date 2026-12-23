@@ -106,6 +106,12 @@ pub(in crate::model) const STRINGS: &[&[(&str, &str)]] = &[
     fluxgram_windows::STRINGS,
     fluxgram_media::STRINGS,
     fluxgram_panel::STRINGS,
+    native_theme::STRINGS,
+    native_profile::STRINGS,
+    native_frame::STRINGS,
+    native_start::STRINGS,
+    native_search::STRINGS,
+    native_branches::STRINGS,
 ];
 
 /// Plural forms (`trn`): the English singular → "1 файл", "2 файла", "5 файлов"; one table per
@@ -193,4 +199,10 @@ pub(in crate::model) const PLURALS: &[&[(&str, [&str; 3])]] = &[
     fluxgram_windows::PLURALS,
     fluxgram_media::PLURALS,
     fluxgram_panel::PLURALS,
+    native_theme::PLURALS,
+    native_profile::PLURALS,
+    native_frame::PLURALS,
+    native_start::PLURALS,
+    native_search::PLURALS,
+    native_branches::PLURALS,
 ];

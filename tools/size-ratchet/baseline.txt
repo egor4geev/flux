@@ -65,7 +65,7 @@ fn	176	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer
 fn	123	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user_text
 fn	160	crates/flux-agents/src/ui/transcript/implementations/scrolling.rs	sync
 fn	165	crates/flux-base/src/model/markdown/implementations/inline_parsing.rs	inline
-fn	120	crates/flux-base/src/model/settings/implementations/settings_parsing.rs	parse_value
+fn	114	crates/flux-base/src/model/settings/implementations/settings_parsing.rs	parse_value
 fn	155	crates/flux-base/src/ui/context_menu/implementations/context_menu.rs	<ContextMenu as Render>::render
 fn	142	crates/flux-base/src/ui/dialog/implementations/dialog_layer.rs	DialogLayer::render_card
 fn	110	crates/flux-base/src/ui/input/implementations/input_element.rs	<InputElement as Element>::prepaint

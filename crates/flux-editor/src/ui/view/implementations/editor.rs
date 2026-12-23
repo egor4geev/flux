@@ -310,7 +310,7 @@ impl Editor {
             .primary()
             .head
             .min(text.len_chars());
-        let on_screen = self.wrap.row_of(text, head) as f32 * theme::LINE_HEIGHT - self.scroll.y;
+        let on_screen = self.wrap.row_of(text, head) as f32 * theme::line_height() - self.scroll.y;
         let height = self
             .layout
             .as_ref()
@@ -946,7 +946,7 @@ impl Editor {
     }
 
     fn on_scroll(&mut self, event: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let delta = event.delta.pixel_delta(px(theme::LINE_HEIGHT));
+        let delta = event.delta.pixel_delta(px(theme::line_height()));
         self.scroll.x -= f32::from(delta.x);
         self.scroll.y -= f32::from(delta.y);
         self.autoscroll = None;
@@ -1164,7 +1164,7 @@ impl Render for Editor {
             .flex_col()
             .text_color(ui.foreground)
             .font_family(theme::code_font())
-            .text_size(px(theme::FONT_SIZE))
+            .text_size(px(theme::font_size()))
             // Movement
             .on_action(cx.listener(|this, _: &MoveLeft, _, cx| {
                 this.motion(cx, |t, r| {

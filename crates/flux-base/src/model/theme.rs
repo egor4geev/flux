@@ -1,6 +1,6 @@
 //! The theme is data: UI colors and highlight scope styles. It is set globally (`cx.set_global`)
-//! and read via [`Theme::get`] and [`Theme::ui`]. Font metrics, tab width, and blinking are
-//! constants: they are future settings, not part of the theme.
+//! and read via [`Theme::get`] and [`Theme::ui`]. The code's font and sizes come from the settings
+//! ([`apply_code`]); tab width and blinking are constants. None of them is part of the theme.
 //!
 //! UI colors are the design system's tokens (wiki: "Design System"): glass surfaces (window frame,
 //! islands, popovers), text at three levels, accent, states, and a palette of shades that carry
@@ -49,12 +49,8 @@ pub use implementations::theme_choice::select_for;
 pub use implementations::theme_choice::with_surfaces_for;
 pub use implementations::theme_files::parse_theme;
 pub use implementations::typography::CURSOR_BLINK;
-pub use implementations::typography::FONT_SIZE;
-pub use implementations::typography::LINE_HEIGHT;
 pub use implementations::typography::SCROLL_MARGIN_LINES;
 pub use implementations::typography::TAB_WIDTH;
-pub use implementations::typography::TERMINAL_FONT_SIZE;
-pub use implementations::typography::TERMINAL_LINE_HEIGHT;
 pub use implementations::typography::TEXT_LG;
 pub use implementations::typography::TEXT_MD;
 pub use implementations::typography::TEXT_PADDING;
@@ -62,8 +58,12 @@ pub use implementations::typography::TEXT_SM;
 pub use implementations::typography::TEXT_XL;
 pub use implementations::typography::TEXT_XS;
 pub use implementations::typography::UI_FONT;
+pub use implementations::typography::apply_code;
 pub use implementations::typography::code_font;
-pub use implementations::typography::init_fonts;
+pub use implementations::typography::font_size;
+pub use implementations::typography::line_height;
+pub use implementations::typography::terminal_font_size;
+pub use implementations::typography::terminal_line_height;
 pub use structs::syntax_style::SyntaxStyle;
 pub use structs::terminal_colors::TerminalColors;
 pub use structs::theme::Theme;

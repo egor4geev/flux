@@ -5,8 +5,9 @@ use gpui::Global;
 #[cfg(test)]
 use crate::model::settings::parse;
 use crate::model::settings::{
-    AgentsSettings, AppearanceSettings, ClaudeSettings, EditorSettings, MarkdownLayout,
-    ProjectSettings, Settings, UpdatePreference, UpdateSettings, WelcomeSettings,
+    AgentsSettings, AppearanceSettings, ClaudeSettings, EditorSettings, LandscapeSettings,
+    MarkdownLayout, PanelsSettings, ProjectSettings, Settings, UpdatePreference, UpdateSettings,
+    WelcomeSettings,
 };
 
 impl Default for Settings {
@@ -23,6 +24,8 @@ impl Default for Settings {
             confirm_plugin_tools: BTreeMap::new(),
             claude: ClaudeSettings::default(),
             appearance: AppearanceSettings::default(),
+            landscape: LandscapeSettings::default(),
+            panels: PanelsSettings::default(),
             check_plugin_updates: true,
             ignored_suggestions: BTreeSet::new(),
             projects: ProjectSettings::default(),

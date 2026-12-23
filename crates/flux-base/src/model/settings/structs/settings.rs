@@ -4,8 +4,9 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 use crate::model::settings::{
-    AgentsSettings, AppearanceSettings, ClaudeSettings, EditorSettings, FileError, MarkdownLayout,
-    ProjectSettings, UpdatePreference, UpdateSettings, WelcomeSettings,
+    AgentsSettings, AppearanceSettings, ClaudeSettings, EditorSettings, FileError,
+    LandscapeSettings, MarkdownLayout, PanelsSettings, ProjectSettings, UpdatePreference,
+    UpdateSettings, WelcomeSettings,
 };
 use crate::notification_center::Display;
 
@@ -37,6 +38,10 @@ pub struct Settings {
     pub claude: ClaudeSettings,
     /// Settings → Appearance (stage 8.3): the theme, the file icons, the interface language.
     pub appearance: AppearanceSettings,
+    /// The landscapes behind the start page and the empty screens (`landscape`, release 0.10.0).
+    pub landscape: LandscapeSettings,
+    /// The panels, the strips and the status bar (`panels`, release 0.10.0).
+    pub panels: PanelsSettings,
     /// Look for updates of the installed plugins in the catalog when Flux starts
     /// (`plugins.check_updates`).
     pub check_plugin_updates: bool,

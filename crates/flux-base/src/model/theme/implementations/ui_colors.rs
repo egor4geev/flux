@@ -45,8 +45,11 @@ ui_colors! {
     frame,
     /// Colored glow of the frame (a gradient from the top-left corner).
     frame_glow,
-    /// Island: a self-contained panel (tree, editor).
+    /// Island: a self-contained panel (the tree, the terminals, a tool window).
     island,
+    /// The middle island: the background of the code, a chat, a diff, the empty editor. A theme that
+    /// doesn't name it has `island` there.
+    editor,
     island_border,
     /// Glass sheen along the top edge of an island and of a popover.
     sheen,
@@ -61,6 +64,9 @@ ui_colors! {
 
     // --- Text ---
     foreground,
+    /// Between the main text and the secondary: what is read, but isn't the point. A theme that
+    /// doesn't name it has it between its `foreground` and `text_muted`.
+    text_soft,
     /// Secondary text: paths, labels, inactive tabs.
     text_muted,
     /// Tertiary: line numbers, hints, placeholders.

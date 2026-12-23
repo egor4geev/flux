@@ -45,6 +45,7 @@ mod ui {
     pub mod find_bar;
     pub mod input;
     pub mod input_dialog;
+    pub mod landscape;
     pub mod links;
     pub mod markdown;
     pub mod motion;
@@ -81,8 +82,8 @@ pub use services::{power, system_open};
 pub use ui::dragged_entry::DraggedEntry;
 
 pub use ui::{
-    components, context_menu, dialog, find_bar, input, input_dialog, notifications, picker, popup,
-    tab_strip,
+    components, context_menu, dialog, find_bar, input, input_dialog, landscape, notifications,
+    picker, popup, tab_strip,
 };
 
 /// Markdown at its original path, from parsing to drawing.

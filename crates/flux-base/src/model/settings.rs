@@ -7,11 +7,16 @@
 
 /// The enums, one per file.
 mod enums {
+    pub(super) mod density;
+    pub(super) mod first_panel;
+    pub(super) mod landscape_scene;
+    pub(super) mod landscape_time;
     pub(super) mod language_choice;
     pub(super) mod markdown_layout;
     pub(super) mod open_project_in;
     pub(super) mod reload;
     pub(super) mod subagent_worktree;
+    pub(super) mod tool_zone;
     pub(super) mod ui_style;
     pub(super) mod update_preference;
 }
@@ -23,8 +28,13 @@ mod structs {
     pub(super) mod claude_settings;
     pub(super) mod editor_settings;
     pub(super) mod file_error;
+    pub(super) mod landscape_settings;
+    pub(super) mod panels_settings;
     pub(super) mod project_settings;
     pub(super) mod settings;
+    pub(super) mod status_item;
+    pub(super) mod tool_layout;
+    pub(super) mod tool_spec;
     pub(super) mod update_settings;
     pub(super) mod welcome_settings;
 }
@@ -35,11 +45,18 @@ mod implementations {
     pub(super) mod agents_settings;
     pub(super) mod appearance_settings;
     pub(super) mod claude_settings;
+    pub(super) mod density;
     pub(super) mod editor_settings;
+    pub(super) mod first_panel;
     pub(super) mod interface_settings;
+    pub(super) mod landscape_scene;
+    pub(super) mod landscape_settings;
+    pub(super) mod landscape_time;
     pub(super) mod language_choice;
     pub(super) mod markdown_layout;
     pub(super) mod open_project_in;
+    pub(super) mod panel_settings;
+    pub(super) mod panels_settings;
     pub(super) mod plugin_settings;
     pub(super) mod project_settings;
     pub(super) mod service_settings;
@@ -48,17 +65,25 @@ mod implementations {
     pub(super) mod settings_json;
     pub(super) mod settings_parsing;
     pub(super) mod subagent_worktree;
+    pub(super) mod tool_ids;
+    pub(super) mod tool_layout;
+    pub(super) mod tool_zone;
     pub(super) mod ui_style;
     pub(super) mod update_preference;
     pub(super) mod update_settings;
     pub(super) mod welcome_settings;
 }
 
+pub use enums::density::Density;
+pub use enums::first_panel::FirstPanel;
+pub use enums::landscape_scene::LandscapeScene;
+pub use enums::landscape_time::LandscapeTime;
 pub use enums::language_choice::LanguageChoice;
 pub use enums::markdown_layout::MarkdownLayout;
 pub use enums::open_project_in::OpenProjectIn;
 pub use enums::reload::Reload;
 pub use enums::subagent_worktree::SubagentWorktree;
+pub use enums::tool_zone::ToolZone;
 pub use enums::ui_style::UiStyle;
 pub use enums::update_preference::UpdatePreference;
 pub use implementations::agent_settings::agent_config;
@@ -81,6 +106,17 @@ pub use implementations::interface_settings::update_editor;
 pub use implementations::interface_settings::update_projects;
 pub use implementations::interface_settings::update_welcome;
 pub use implementations::interface_settings::welcome;
+pub use implementations::panel_settings::CODE_SIZES;
+pub use implementations::panel_settings::ICON_SIZE;
+pub use implementations::panel_settings::ICON_SIZES;
+pub use implementations::panel_settings::density;
+pub use implementations::panel_settings::icon_size;
+pub use implementations::panel_settings::landscape;
+pub use implementations::panel_settings::panels;
+pub use implementations::panel_settings::set_status_shown;
+pub use implementations::panel_settings::status_shown;
+pub use implementations::panel_settings::update_landscape;
+pub use implementations::panel_settings::update_panels;
 pub use implementations::plugin_settings::add_dev_plugin;
 pub use implementations::plugin_settings::check_plugin_updates;
 pub use implementations::plugin_settings::confirm_plugin_tool;
@@ -119,14 +155,22 @@ pub use implementations::settings_file_io::save_file;
 pub use implementations::settings_file_io::support_file;
 pub use implementations::settings_parsing::parse_file;
 pub use implementations::settings_parsing::proxy_url_valid;
+pub use implementations::tool_ids::TOOLS;
+pub use implementations::tool_ids::plugin_tool_id;
+pub use implementations::tool_ids::status_items;
 pub use structs::agent_config::AgentConfig;
 pub use structs::agents_settings::AgentsSettings;
 pub use structs::appearance_settings::AppearanceSettings;
 pub use structs::claude_settings::ClaudeSettings;
 pub use structs::editor_settings::EditorSettings;
 pub use structs::file_error::FileError;
+pub use structs::landscape_settings::LandscapeSettings;
+pub use structs::panels_settings::PanelsSettings;
 pub use structs::project_settings::ProjectSettings;
 pub use structs::settings::Settings;
+pub use structs::status_item::StatusItem;
+pub use structs::tool_layout::ToolLayout;
+pub use structs::tool_spec::ToolSpec;
 pub use structs::update_settings::UpdateSettings;
 pub use structs::welcome_settings::WelcomeSettings;
 

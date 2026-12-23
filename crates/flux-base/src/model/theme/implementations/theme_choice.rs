@@ -217,6 +217,7 @@ pub fn with_surfaces_for(style: settings::UiStyle, mut theme: Theme) -> Theme {
         let frame = Hsla { a: 1., ..ui.frame };
         ui.frame = frame;
         ui.island = frame.blend(ui.island);
+        ui.editor = frame.blend(ui.editor);
         ui.frame_glow = Hsla {
             a: 0.,
             ..ui.frame_glow

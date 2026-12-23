@@ -57,6 +57,12 @@ mod implementations {
     pub(super) mod menu;
     pub(super) mod messages;
     pub(super) mod motion;
+    pub(super) mod native_branches;
+    pub(super) mod native_frame;
+    pub(super) mod native_profile;
+    pub(super) mod native_search;
+    pub(super) mod native_start;
+    pub(super) mod native_theme;
     pub(super) mod navigation;
     pub(super) mod notification_center;
     pub(super) mod notifications_panel;

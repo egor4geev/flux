@@ -13,6 +13,7 @@ mod structs {
     pub(super) mod copied;
     pub(super) mod dragged_left_island_edge;
     pub(super) mod left_island_width;
+    pub(super) mod metrics;
     pub(super) mod right_island_width;
     pub(super) mod segments;
     pub(super) mod tooltip;
@@ -28,6 +29,7 @@ mod implementations {
     pub(super) mod focus_rings;
     pub(super) mod labels;
     pub(super) mod left_island_width;
+    pub(super) mod metrics;
     pub(super) mod right_island_width;
     pub(super) mod segments;
     pub(super) mod shortcuts;
@@ -60,6 +62,7 @@ pub use implementations::labels::divider;
 pub use implementations::labels::hint_bar;
 pub use implementations::labels::section_label;
 pub use implementations::labels::tooltip;
+pub use implementations::metrics::metrics;
 pub use implementations::shortcuts::action_binding;
 pub use implementations::shortcuts::keycap;
 pub use implementations::shortcuts::keys;
@@ -94,6 +97,7 @@ pub use structs::bottom_island_height::BottomIslandHeight;
 pub use structs::copied::Copied;
 pub use structs::dragged_left_island_edge::DraggedLeftIslandEdge;
 pub use structs::left_island_width::LeftIslandWidth;
+pub use structs::metrics::Metrics;
 pub use structs::right_island_width::RightIslandWidth;
 pub use structs::segments::Segments;
 

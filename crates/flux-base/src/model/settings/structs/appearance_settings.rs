@@ -1,4 +1,4 @@
-use crate::model::settings::{LanguageChoice, UiStyle};
+use crate::model::settings::{Density, LanguageChoice, UiStyle};
 
 /// Settings → Appearance (stage 8.3): themes and icons are chosen by name among those the
 /// turned-on plugins bring; a name that is gone falls back to the default.
@@ -22,6 +22,20 @@ pub struct AppearanceSettings {
     /// The interface scale (part 10.4), 1.0 — 100 %: the whole window, the code included, as Zoom
     /// IDE of JetBrains IDEs (`crate::ui_scale`).
     pub ui_scale: f32,
+    /// How tall the rows are: lists, the tree, the code, the tabs (release 0.10.0).
+    pub density: Density,
+    /// The size of the strips' icons in pixels, within [`ICON_SIZES`]; the buttons around them stay
+    /// large enough to click.
+    ///
+    /// [`ICON_SIZES`]: crate::model::settings::ICON_SIZES
+    pub icon_size: f32,
+    /// The font of the code: the editor, the diffs, the terminal; `None` — the first installed one
+    /// Flux knows. A font that is gone falls back to it too.
+    pub code_font: Option<String>,
+    /// The size of the code in pixels, within [`CODE_SIZES`]; `None` — by the density.
+    ///
+    /// [`CODE_SIZES`]: crate::model::settings::CODE_SIZES
+    pub code_size: Option<f32>,
     /// Animations (2026-10-28, `crate::motion`): off, things simply appear. macOS's "Reduce
     /// motion" turns them off too.
     pub animations: bool,

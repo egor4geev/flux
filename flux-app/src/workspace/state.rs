@@ -177,7 +177,7 @@ impl Workspace {
                 editor
                     .document_mut()
                     .set_selection(Selection::point(position));
-                editor.set_scroll_offset(point(0., saved.scroll * theme::LINE_HEIGHT));
+                editor.set_scroll_offset(point(0., saved.scroll * theme::line_height()));
                 editor.clear_autoscroll();
                 cx.notify();
             });
@@ -310,7 +310,7 @@ impl Workspace {
                 path: path.to_path_buf(),
                 line,
                 column: head - text.line_to_char(line),
-                scroll: (editor.scroll_offset().y / theme::LINE_HEIGHT).max(0.),
+                scroll: (editor.scroll_offset().y / theme::line_height()).max(0.),
             });
         }
         let left_plugin = self.left.plugin().and_then(|key| {
