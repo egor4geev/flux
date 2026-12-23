@@ -102,9 +102,16 @@ impl QuickSwitch {
         Some(found.0.appearance)
     }
 
-    /// The theme of the light or dark look: the counterpart of the current one.
+    /// The theme of the light or dark look: the counterpart of the current one. As the system is
+    /// (`None`) — what following it would show now.
     fn theme_for(&self, appearance: Option<Appearance>, cx: &App) -> String {
-        let appearance = appearance.unwrap_or_else(|| theme::system_appearance(cx));
+        let Some(appearance) = appearance else {
+            let (light, dark) = theme::followed_pair(cx);
+            return match theme::system_appearance(cx) {
+                Appearance::Light => light,
+                Appearance::Dark => dark,
+            };
+        };
         let settings = settings::appearance(cx);
         let paired = match appearance {
             Appearance::Light => settings.light_theme,
@@ -188,7 +195,9 @@ impl QuickSwitch {
         let system = theme::system_appearance(cx);
         match theme_choice(sync, system, picked.appearance) {
             ThemeChoice::Select => theme::select(&picked.name, cx),
-            ThemeChoice::SelectFor(appearance) => theme::select_for(appearance, &picked.name, cx),
+            ThemeChoice::SelectFor(appearance) => {
+                theme::select_with_pair(&picked.name, appearance, cx)
+            }
             ThemeChoice::StopSyncAndSelect => {
                 theme::set_sync_with_os(false, cx);
                 theme::select(&picked.name, cx);

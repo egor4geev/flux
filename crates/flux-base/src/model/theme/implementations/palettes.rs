@@ -3,7 +3,9 @@
 use gpui::App;
 
 use crate::api::Appearance;
-use crate::model::theme::{FLUX_DAY, FLUX_NIGHT, Palette, Theme, Themes, apply, available};
+use crate::model::theme::{
+    FLUX_DAY, FLUX_NIGHT, Palette, Theme, Themes, apply, available, chosen, same_theme, select_for,
+};
 use crate::settings;
 
 /// The default dark theme, and the fallback when the chosen one is gone.
@@ -119,6 +121,68 @@ fn counterpart(
         .find(|theme| known.iter().any(|known| known == theme))
         .unwrap_or(PALETTES[0].theme(appearance))
         .to_string()
+}
+
+/// Chooses the theme `name` of `appearance` while Flux follows the system: the one that goes with
+/// it takes the other appearance, unless a light and a dark theme were chosen apart.
+pub fn select_with_pair(name: &str, appearance: Appearance, cx: &mut App) {
+    let (light, dark) = pair_with(name, cx);
+    settings::update_appearance(cx, |settings| {
+        settings.light_theme = Some(light);
+        settings.dark_theme = Some(dark);
+    });
+    select_for(appearance, name, cx);
+}
+
+/// The light and the dark theme Flux follows the system with, or would if it was told to now.
+pub fn followed_pair(cx: &App) -> (String, String) {
+    pair_with(&chosen(cx), cx)
+}
+
+fn pair_with(theme: &str, cx: &App) -> (String, String) {
+    let settings = settings::appearance(cx);
+    let themes: Vec<_> = available(cx)
+        .into_iter()
+        .map(|theme| (theme.name.to_string(), theme.appearance))
+        .collect();
+    pair_to_follow(
+        settings.light_theme.as_deref(),
+        settings.dark_theme.as_deref(),
+        theme,
+        &themes,
+    )
+}
+
+/// The `chosen` theme with the one that goes with it: following the system starts with the colors
+/// there are. A light and a dark theme chosen apart — not the two of one palette — stay. `themes` —
+/// the ones there are.
+fn pair_to_follow(
+    light: Option<&str>,
+    dark: Option<&str>,
+    chosen: &str,
+    themes: &[(String, Appearance)],
+) -> (String, String) {
+    let light = light.unwrap_or(NATIVE_LIGHT);
+    let dark = dark.unwrap_or(NATIVE_DARK);
+    if palette_of(light).is_none_or(|palette| palette.light != light || palette.dark != dark) {
+        return (light.to_string(), dark.to_string());
+    }
+    let (chosen, shown) = themes
+        .iter()
+        .find(|(name, _)| same_theme(name, chosen))
+        .map_or((NATIVE_DARK, Appearance::Dark), |(name, appearance)| {
+            (name.as_str(), *appearance)
+        });
+    let theme = |appearance: Appearance| {
+        if appearance == shown {
+            return chosen.to_string();
+        }
+        let mut known = themes.to_vec();
+        known.retain(|(_, of)| *of == appearance);
+        let known: Vec<_> = known.into_iter().map(|(name, _)| name).collect();
+        counterpart(chosen, appearance, None, &known)
+    };
+    (theme(Appearance::Light), theme(Appearance::Dark))
 }
 
 /// Puts `palette` into the settings; `shown` — the appearance of the theme chosen until now.
@@ -276,6 +340,47 @@ mod tests {
                 assert!(found >= 4.5, "{}: {scope}: {found:.2}", theme.name);
             }
         }
+    }
+
+    #[test]
+    fn following_the_system_starts_with_the_colors_there_are() {
+        let themes = [
+            ("Native Light", Appearance::Light),
+            ("Native Dark", Appearance::Dark),
+            ("Graphite Light", Appearance::Light),
+            ("Graphite Dark", Appearance::Dark),
+            ("Solarized Light", Appearance::Light),
+            ("Solarized Dark", Appearance::Dark),
+            ("Monokai", Appearance::Dark),
+        ]
+        .map(|(name, appearance)| (name.to_string(), appearance));
+        let pair = |light, dark, chosen| {
+            let (light, dark) = pair_to_follow(light, dark, chosen, &themes);
+            format!("{light} + {dark}")
+        };
+        // Nothing chosen for the system yet, or a whole palette: the chosen theme's pair.
+        for chosen in ["Graphite Light", "Graphite Dark"] {
+            assert_eq!(pair(None, None, chosen), "Graphite Light + Graphite Dark");
+        }
+        assert_eq!(
+            pair(Some("Graphite Light"), Some("Graphite Dark"), "Native Dark"),
+            "Native Light + Native Dark"
+        );
+        assert_eq!(
+            pair(None, None, "Solarized Dark"),
+            "Solarized Light + Solarized Dark"
+        );
+        assert_eq!(pair(None, None, "Monokai"), "Native Light + Monokai");
+        assert_eq!(pair(None, None, "Gone"), "Native Light + Native Dark");
+        // Chosen apart: they stay, also while the plugin of one is off.
+        assert_eq!(
+            pair(None, Some("Graphite Dark"), "Native Dark"),
+            "Native Light + Graphite Dark"
+        );
+        assert_eq!(
+            pair(Some("Gone Light"), Some("Monokai"), "Graphite Dark"),
+            "Gone Light + Monokai"
+        );
     }
 
     #[test]
