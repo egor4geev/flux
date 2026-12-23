@@ -129,11 +129,12 @@ fn over_backdrop(mut image: image::RgbaImage, dark: bool) -> image::RgbaImage {
 /// where Flux puts them ([`crate::base::ui_scale::traffic_lights`], kept inside the system's title bar as
 /// gpui keeps them), in the system's colors — a shot looks like the window (README screenshots).
 fn paint_traffic_lights(image: &mut image::RgbaImage, device: f32, ui_scale: f32) {
-    /// The button's frame, the circle in it and the step between buttons, in points (macOS 26).
+    /// The button's frame, the circle in it, the step between buttons and the height of the
+    /// system's title bar, in points (macOS 27; 28 before it).
     const FRAME: f32 = 14.;
     const DIAMETER: f32 = 13.5;
     const STEP: f32 = 23.;
-    const SYSTEM_TITLE_BAR: f32 = 28.;
+    const SYSTEM_TITLE_BAR: f32 = 32.;
     const COLORS: [[f32; 3]; 3] = [[255., 95., 87.], [254., 188., 46.], [40., 200., 64.]];
     let origin = crate::base::ui_scale::traffic_lights(ui_scale);
     let left = f32::from(origin.x);

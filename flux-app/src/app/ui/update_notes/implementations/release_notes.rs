@@ -18,7 +18,7 @@ const WIDTH: f32 = 600.;
 
 const HEIGHT: f32 = 560.;
 
-/// The tile with the spark, left of the version.
+/// The tile with the mark, left of the version.
 const TILE: f32 = 44.;
 
 impl ReleaseNotes {

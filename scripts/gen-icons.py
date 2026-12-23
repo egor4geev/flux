@@ -32,23 +32,12 @@ def knockout(shape, cut, sw="1.4"):
             f'</mask></defs><g mask="url(#k)" fill="#000">{shape}</g>')
 
 
-def spark_silhouette():
-    """The flux logo in one colour: six ribbon rays of different lengths with rounded tips and a
-    dot in the middle — the same geometry as the colour logo (`scripts/gen-logo.py`, table `RAYS`;
-    change them together), scaled 100 → 16."""
-    import math
-    k = 0.16
-    spec = [(-96, 45), (-37, 35), (14, 42), (70, 33), (122, 44), (178, 36)]
-    out = []
-    for ang, length in spec:
-        ax = (math.cos(math.radians(ang)), math.sin(math.radians(ang)))
-        nx = (-ax[1], ax[0])
-        L, base, tip = length * k, 17 * k, 9 * k
-        p = lambda d, s: (8 + ax[0] * d + nx[0] * s, 8 + ax[1] * d + nx[1] * s)
-        f = lambda q: f"{q[0]:.2f} {q[1]:.2f}"
-        r = tip / 2
-        out.append(f'<path d="M{f(p(0, base / 2))} L{f(p(L - r, r))} A{r:.2f} {r:.2f} 0 0 0 {f(p(L - r, -r))} L{f(p(0, -base / 2))}Z"/>')
-    return "".join(out) + '<circle cx="8" cy="8" r="1.3"/>'
+# The flux mark, "the flow": three streams, one under another. The colour logo is drawn with the same
+# paths on its tile (`flux-app/assets/brand/logo.svg`, the source of the app icon): change them
+# together.
+FLOW = ('<g transform="scale(.25)">\n<path d="M4 28C16 26 21 9 36 9H62C57 20 52 22 42 22H34C23 22 17 33 4 28Z"/>'
+        '<path opacity=".78" d="M4 42C16 40 21 24 36 24H53C47 35 44 37 34 37C23 37 17 47 4 42Z"/>'
+        '<path opacity=".52" d="M4 56C19 53 21 40 37 40C32 50 18 62 4 56Z"/>\n</g>')
 
 ICONS = {
   # ---------- Interface ----------
@@ -165,8 +154,9 @@ ICONS = {
   "gauge": (S, '<path d="M2.6 11.4a5.8 5.8 0 1 1 10.8 0"/><path d="M8 10.2 10.8 6.4"/><circle cx="8" cy="10.4" r="1.2" fill="#000" stroke="none"/>'),
   "phone": (S, '<rect x="4.2" y="2" width="7.6" height="12" rx="1.6"/><path d="M7.2 11.6h1.6"/>'),
   "send": (S, '<path d="M14.25 1.75 1.75 6.9l4.6 1.95L14.25 1.75 8.35 13.9l-2-5.05"/><path d="M6.35 8.85 8.6 11"/>'),
-  # The flux mark: a flow of three lines converging into the stem of an "f".
-  "logo": (F, spark_silhouette()),
+  "note": (S, '<path d="M3.25 1.75h9.5a1 1 0 0 1 1 1v7.5l-4 4h-6.5a1 1 0 0 1-1-1V2.75a1 1 0 0 1 1-1z"/><path d="M9.75 14v-3.75h3.75M5.25 5.25h5.5M5.25 8h3"/>'),
+  "lock": (S, '<rect x="2.75" y="6.75" width="10.5" height="7.5" rx="1.5"/><path d="M5 6.75V5a3 3 0 0 1 6 0v1.75M8 9.75v1.5"/>'),
+  "logo": (F, FLOW),
   "folder": (F, '<path d="M1.25 4.25c0-1.1.9-2 2-2h2.55c.53 0 1.04.21 1.41.59l.99.99c.14.14.33.22.53.22h4.02c1.1 0 2 .9 2 2v6.2c0 1.1-.9 2-2 2H3.25c-1.1 0-2-.9-2-2z"/>'),
   "folder-open": (F, '<path d="M1.25 4.25c0-1.1.9-2 2-2h2.55c.53 0 1.04.21 1.41.59l.99.99c.14.14.33.22.53.22h3.52c1.1 0 2 .9 2 2v.45H5.4c-.86 0-1.62.55-1.9 1.36l-1.73 5.1A2 2 0 0 1 1.25 12z"/><path d="M4.45 8.15c.14-.4.52-.65.94-.65h9.12c.68 0 1.16.67.95 1.32l-1.3 3.95c-.27.83-1.04 1.38-1.9 1.38H2.98c-.34 0-.58-.34-.47-.66z"/>'),
 

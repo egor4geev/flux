@@ -8,7 +8,9 @@
 #   scripts/windows/make-icon.sh [out.ico]
 set -euo pipefail
 root=${0:A:h}/../..
-out=${${1:-$root/flux-app/resources/windows/flux.ico}:A}
+# In two steps: nested, zsh leaves its own token in place of the path's hyphen.
+out=${1:-$root/flux-app/resources/windows/flux.ico}
+out=${out:A}
 cd "$root"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

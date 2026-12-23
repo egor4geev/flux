@@ -1,3 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="#000"><g transform="scale(.25)">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="#000">
+<g transform="scale(.25)">
 <path d="M4 28C16 26 21 9 36 9H62C57 20 52 22 42 22H34C23 22 17 33 4 28Z"/><path opacity=".78" d="M4 42C16 40 21 24 36 24H53C47 35 44 37 34 37C23 37 17 47 4 42Z"/><path opacity=".52" d="M4 56C19 53 21 40 37 40C32 50 18 62 4 56Z"/>
-</g></svg>
+</g>
+</svg>
