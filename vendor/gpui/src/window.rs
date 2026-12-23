@@ -1270,12 +1270,18 @@ impl Window {
                     .log_err();
             }
         }));
+        // Flux patch (appearance, 2026-12-23): an app that sets its own appearance does it while it is
+        // being updated, and AppKit tells every window at once — the update failed ("RefCell already
+        // borrowed") and the window kept the old appearance. The window hears it right after.
         platform_window.on_appearance_changed(Box::new({
-            let mut cx = cx.to_async();
+            let cx = cx.to_async();
             move || {
-                handle
-                    .update(&mut cx, |_, window, cx| window.appearance_changed(cx))
-                    .log_err();
+                cx.spawn(async move |cx| {
+                    handle
+                        .update(cx, |_, window, cx| window.appearance_changed(cx))
+                        .log_err();
+                })
+                .detach();
             }
         }));
         platform_window.on_active_status_change(Box::new({

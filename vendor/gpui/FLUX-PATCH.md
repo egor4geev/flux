@@ -446,6 +446,10 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
   shader of the renderer and the emoji rasterizer as at run time; Flux's Windows CI calls it in the
   test `the_windows_shaders_compile` (`crates/flux-app/src/main.rs`). It guards the path atlas for
   Windows («Path textures cover the paths»), which is written there blind.
+- **The app's own appearance** (2026-12-23, release 0.10.0, `src/window.rs`): Flux sets the
+  appearance of the app (light or dark) with its theme, while the app is being updated, and AppKit
+  tells every window at once. The window's update failed then ("RefCell already borrowed" in the
+  log) and it kept the old appearance; it hears of the change right after now.
 
 ## Moving to a newer gpui
 
