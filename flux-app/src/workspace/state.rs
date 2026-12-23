@@ -4,6 +4,7 @@ use std::time::Duration;
 use flux_core::{Document, Selection};
 use gpui::{App, AppContext, Context, Window, point};
 
+use super::areas::read_working_copy;
 use super::structs::layout_key::LayoutKey;
 use super::windows::{other_project_windows, remember_open_projects};
 use super::{OpenError, Source, Tab, TabItem, Workspace, canonical, is_modified, read_document};
@@ -19,6 +20,15 @@ use crate::project::state::{
 /// The project's state is saved this long after its tabs or layout changed (part 10.1): a burst of
 /// changes is one write, and a crash loses little.
 const STATE_SAVE_DELAY: Duration = Duration::from_millis(1500);
+
+/// A saved tab's file; a picture isn't read as a document: `restore_tabs` opens it in its tab.
+fn read_tab(path: PathBuf) -> Result<Document, OpenError> {
+    if image_view::is_image(&path) {
+        let reason = "a picture".into();
+        return Err(OpenError { path, reason });
+    }
+    read_document(path)
+}
 
 impl Workspace {
     /// Brings the project's window back as it was left (part 10.1): the islands at once, the
@@ -42,39 +52,33 @@ impl Workspace {
         self.restore_layout(&state, window, cx);
         self.areas
             .restore(state.focused_area, state.area_widths, state.chats);
-        if state.tabs.is_empty() {
+        if state.tabs.is_empty() && state.diffs.is_empty() {
             self.restore_plugin_tabs(&state.plugin_tabs, window, cx);
             if !files.is_empty() {
                 self.open_paths(files, source, window, cx);
             }
             return;
         }
-        let plugin_tabs = state.plugin_tabs;
+        let (plugin_tabs, diffs) = (state.plugin_tabs, state.diffs);
         self.restoring = true;
         self.loading += 1;
         let tabs = state.tabs;
         let active = state.active;
         let paths: Vec<PathBuf> = tabs.iter().map(|tab| tab.path.clone()).collect();
-        // Pictures aren't read as documents: `restore_tabs` opens them in their tabs.
+        let changed: Vec<PathBuf> = diffs.iter().map(|diff| diff.path.clone()).collect();
         let read = cx.background_executor().spawn(async move {
-            paths
-                .into_iter()
-                .map(|path| {
-                    if image_view::is_image(&path) {
-                        let reason = "a picture".into();
-                        return Err(OpenError { path, reason });
-                    }
-                    read_document(path)
-                })
-                .collect::<Vec<_>>()
+            let documents: Vec<_> = paths.into_iter().map(read_tab).collect();
+            let copies: Vec<_> = changed.iter().map(|path| read_working_copy(path)).collect();
+            (documents, copies)
         });
         cx.spawn_in(window, async move |this, cx| {
-            let results = read.await;
+            let (results, copies) = read.await;
             this.update_in(cx, |this, window, cx| {
                 this.loading -= 1;
                 this.restoring = false;
                 this.restore_tabs(&tabs, active, results, window, cx);
                 this.restore_plugin_tabs(&plugin_tabs, window, cx);
+                this.restore_diffs(&diffs, copies, window, cx);
                 if !files.is_empty() {
                     this.open_paths(files, source, window, cx);
                 }
@@ -152,6 +156,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let mut activate = None;
+        // The chat that had the keyboard is back before the documents: they come behind it.
+        let chat_forward = active.is_none() && self.areas.untouched() && self.chat_in_front();
         for (index, (saved, result)) in tabs.iter().zip(results).enumerate() {
             if image_view::is_image(&saved.path) {
                 if !saved.path.is_file() {
@@ -216,10 +222,9 @@ impl Workspace {
                 activate = Some(self.tabs.len() - 1);
             }
         }
-        if let Some(index) = activate {
+        if let Some(index) = activate.filter(|_| !chat_forward) {
             self.notice = None;
             self.activate_unless_covered(index, window, cx);
-            self.retry_tab_scroll(window, cx);
         }
         cx.notify();
     }
@@ -361,6 +366,7 @@ impl Workspace {
         let right = self.journal_open.then_some(RightIsland::Notifications);
         ProjectState {
             tabs,
+            diffs: self.saved_diffs(cx),
             active,
             focused_area: self.areas.focused(),
             area_widths: self.areas.widths(),
@@ -451,18 +457,9 @@ impl Workspace {
         }
         self.loading += 1;
         let paths: Vec<PathBuf> = tabs.iter().map(|tab| tab.path.clone()).collect();
-        let read = cx.background_executor().spawn(async move {
-            paths
-                .into_iter()
-                .map(|path| {
-                    if image_view::is_image(&path) {
-                        let reason = "a picture".into();
-                        return Err(OpenError { path, reason });
-                    }
-                    read_document(path)
-                })
-                .collect::<Vec<_>>()
-        });
+        let read = cx
+            .background_executor()
+            .spawn(async move { paths.into_iter().map(read_tab).collect::<Vec<_>>() });
         cx.spawn_in(window, async move |this, cx| {
             let results = read.await;
             this.update_in(cx, |this, window, cx| {

@@ -1,4 +1,4 @@
-use gpui::{App, Entity, EntityId, FocusHandle, Focusable};
+use gpui::{App, Entity, EntityId, FocusHandle, Focusable, Window};
 
 use crate::agents::chat::AgentChat;
 use crate::editor::Editor;
@@ -93,6 +93,11 @@ impl TabItem {
             TabItem::Image(view) => view.focus_handle(cx),
             TabItem::Plugin(_, view) => view.focus_handle(cx),
         }
+    }
+
+    /// The keyboard is in the tab.
+    pub(in crate::workspace) fn contains_focused(&self, window: &Window, cx: &App) -> bool {
+        self.focus_handle(cx).contains_focused(window, cx)
     }
 
     /// Unsaved changes: a document's, or those of the working copy a diff opened without a tab.

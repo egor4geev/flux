@@ -6,7 +6,7 @@ use std::{fs, io};
 use serde_json::{Map, Value, json};
 
 use crate::project::api::{
-    AreaWidths, LeftIsland, OpenProjects, ProjectState, RightIsland, SavedChatPlace,
+    AreaWidths, LeftIsland, OpenProjects, ProjectState, RightIsland, SavedChatPlace, SavedDiff,
     SavedPluginTab, SavedTab, SavedWindow, TabArea,
 };
 use crate::project::model::tab_places::{area_name, parse_area, parse_place, put_place};
@@ -110,7 +110,8 @@ fn read(file: &Path) -> Value {
     }
 }
 
-/// `{"tabs": [{"path", "line", "column", "scroll", "area", "shown"}], "active", "areas": {"focused",
+/// `{"tabs": [{"path", "line", "column", "scroll", "area", "shown"}], "diffs": [{"path", "index",
+/// "active", "area", "shown"}], "active", "areas": {"focused",
 /// "left", "right", "chats": [{"session", "area", "shown"}]}, "left", "left_plugin": {"plugin",
 /// "window"}, "plugin_tabs": [{"plugin", "window", "title", "index", "active", "area", "shown"}],
 /// "terminal", "right", "bounds": {"x", "y", "width", "height", "mode"}, "saved_at"}`; what doesn't
@@ -173,6 +174,7 @@ fn parse_project(value: &Value) -> Option<ProjectState> {
     let areas = &value["areas"];
     Some(ProjectState {
         tabs,
+        diffs: parse_diffs(&value["diffs"]),
         active,
         focused_area: parse_area(&areas["focused"]),
         area_widths: AreaWidths {
@@ -195,6 +197,41 @@ fn parse_share(value: &Value) -> Option<f32> {
         .as_f64()
         .map(|share| share as f32)
         .filter(|share| AREA_SHARES.contains(share))
+}
+
+fn parse_diffs(value: &Value) -> Vec<SavedDiff> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|diff| {
+            let path = PathBuf::from(diff["path"].as_str()?);
+            let (area, shown) = parse_place(diff);
+            path.is_absolute().then(|| SavedDiff {
+                path,
+                index: diff["index"].as_u64().unwrap_or(u64::MAX) as usize,
+                active: diff["active"].as_bool().unwrap_or(false),
+                area,
+                shown,
+            })
+        })
+        .collect()
+}
+
+fn diffs_json(state: &ProjectState) -> Vec<Value> {
+    state
+        .diffs
+        .iter()
+        .map(|diff| {
+            let mut value = json!({
+                "path": diff.path.to_string_lossy(),
+                "index": diff.index,
+                "active": diff.active,
+            });
+            put_place(&mut value, diff.area, diff.shown);
+            value
+        })
+        .collect()
 }
 
 fn parse_chats(value: &Value) -> Vec<SavedChatPlace> {
@@ -334,6 +371,7 @@ fn project_json(state: &ProjectState, saved_at: u64) -> Value {
     });
     json!({
         "tabs": tabs,
+        "diffs": diffs_json(state),
         "active": state.active,
         "areas": areas_json(state),
         "left": left,
@@ -452,6 +490,7 @@ pub(super) mod tests {
                     ..Default::default()
                 },
             ],
+            diffs: Vec::new(),
             active: Some(1),
             focused_area: TabArea::Center,
             area_widths: AreaWidths::default(),
@@ -542,6 +581,13 @@ pub(super) mod tests {
         state.chats = vec![SavedChatPlace {
             session: "5f0c".into(),
             area: TabArea::Center,
+            shown: true,
+        }];
+        state.diffs = vec![SavedDiff {
+            path: PathBuf::from(abs("/p/src/main.rs")),
+            index: 2,
+            active: false,
+            area: TabArea::Right,
             shown: true,
         }];
         let json = project_json(&state, 1);

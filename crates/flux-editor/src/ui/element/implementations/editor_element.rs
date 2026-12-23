@@ -8,6 +8,7 @@ use gpui::{
 };
 
 use crate::ui::blame;
+use crate::ui::element::implementations::sharing::share_layout;
 use crate::ui::element::{EditorElement, LayoutCache, LineRows, PrepaintState, RowLayout};
 use crate::wrap::WrapParams;
 use crate::{Autoscroll, Editor, Glide, diagnostics};
@@ -640,7 +641,6 @@ impl Element for EditorElement {
             }
         });
 
-        self.editor
-            .update(cx, |editor, _| editor.layout = Some(layout));
+        share_layout(&self.editor, layout, bounds, window, cx);
     }
 }

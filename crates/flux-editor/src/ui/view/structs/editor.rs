@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use std::time::Instant;
 
 use flux_core::{Document, TextChange};
@@ -27,14 +28,15 @@ pub struct Editor {
     pub(crate) glide_next: bool,
     /// Text currently being typed through the IME (not yet committed).
     pub(crate) marked_range: Option<std::ops::Range<usize>>,
-    pub(crate) layout: Option<LayoutCache>,
+    /// The text on screen, of the view the mouse is in when the editor is in sight twice.
+    pub(crate) layout: Option<Rc<LayoutCache>>,
     /// The document's syntax highlighting and its background parsing.
     pub(crate) highlighter: Highlighter,
     /// Blink phase: the cursor is currently drawn.
     pub(crate) cursor_visible: bool,
     /// Blink timer; exists only while the editor is focused and the window is active.
     pub(in crate::ui::view) blink_task: Option<Task<()>>,
-    pub(in crate::ui::view) selecting: bool,
+    pub(in crate::ui) selecting: bool,
     pub(in crate::ui::view) status: Option<SharedString>,
     /// Highlighting of the matches found by the find bar.
     pub(crate) search: SearchHighlights,

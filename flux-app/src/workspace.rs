@@ -79,8 +79,8 @@ use std::time::Duration;
 use flux_core::Document;
 use flux_platform::paths::tilde;
 use gpui::{
-    Action, App, Context, Entity, FocusHandle, Focusable, KeyBinding, Render, ScrollHandle,
-    SharedString, Subscription, Window, actions, div, prelude::*, px,
+    Action, App, Context, Entity, FocusHandle, Focusable, KeyBinding, Render, SharedString,
+    Subscription, Window, actions, div, prelude::*, px,
 };
 
 use crate::agents::AgentStore;
@@ -107,7 +107,7 @@ use crate::terminal::{TerminalGroup, TerminalPanel};
 
 pub use crate::editor::api::Location;
 pub use actions::{ActivateTab, OpenProject};
-use areas::{TabArea, TabAreas, area_entries};
+use areas::{AreaViews, TabArea, TabAreas, TabDrop, area_entries};
 #[cfg(doc)]
 pub(crate) use enums::modal_kind::ModalKind;
 use enums::processes::Processes;
@@ -311,16 +311,14 @@ impl Workspace {
         let recent = root
             .as_ref()
             .map_or_else(recent::load, |root| record_recent(root, cx));
-        let tab_scroll = ScrollHandle::new();
         let mut workspace = Self {
             root,
             tabs: Vec::new(),
             active: 0,
             areas: TabAreas::default(),
             focus_handle,
-            tab_strip: crate::base::tab_strip::TabStrip::new(tab_scroll.clone()),
+            tab_strip: AreaViews::new(),
             fade_in: None,
-            tab_scroll,
             closing: false,
             loading: 0,
             notice: None,

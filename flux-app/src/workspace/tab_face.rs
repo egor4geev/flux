@@ -7,6 +7,7 @@ use gpui::{
 };
 
 use super::enums::face_icon::FaceIcon;
+use super::tabs::TabLook;
 use super::{TabItem, Workspace, document_name};
 use crate::base::components::{self as ui, RADIUS_MD};
 use crate::base::icons::{IconName, file_icon, icon};
@@ -73,7 +74,7 @@ pub(super) fn status_text(text: &str, element: gpui::Div) -> AnyElement {
 /// the place of the tab's own, without the item (a closed document's editor is released at once).
 pub(super) fn tab_face(
     item: &TabItem,
-    active: bool,
+    look: TabLook,
     detail: &Option<String>,
     ui: UiColors,
     cx: &App,
@@ -111,7 +112,7 @@ pub(super) fn tab_face(
         TabItem::Agent(chat) => {
             let session = chat.read(cx).session().read(cx);
             let desc = session.descriptor();
-            let color = if active {
+            let color = if look.in_sight() {
                 crate::base::icons::agent_brand_color(desc, ui)
             } else {
                 ui.dim
@@ -142,7 +143,7 @@ pub(super) fn tab_face(
             FaceIcon::File(file) => file.render().size(px(14.)).into_any_element(),
             FaceIcon::Glyph(name, color) => div()
                 .flex_none()
-                .when(!active && *name == IconName::Gemini, |slot| {
+                .when(!look.in_sight() && *name == IconName::Gemini, |slot| {
                     slot.opacity(0.65)
                 })
                 .child(crate::base::icons::glyph(*name, *color, 14.))
@@ -158,8 +159,8 @@ pub(super) fn tab_face(
             .gap_2()
             .border_1()
             .border_color(gpui::transparent_black())
-            .text_color(tab_text(active, ui))
-            .when(active, |face| face.font_weight(FontWeight::MEDIUM))
+            .text_color(look.text(ui))
+            .when(look.in_sight(), |face| face.font_weight(FontWeight::MEDIUM))
             .child(glyph)
             .child(label(&title))
             .children(
@@ -171,17 +172,14 @@ pub(super) fn tab_face(
     })
 }
 
-/// The color of a tab's name.
-fn tab_text(active: bool, ui: UiColors) -> gpui::Hsla {
-    if active {
-        ui.accent_text
-    } else {
-        ui.text_muted
-    }
-}
-
-/// A tab: a rounded pill of the height the strip gives it; the strip highlights the active one.
-pub(super) fn tab_shell(id: EntityId, active: bool, ui: UiColors) -> gpui::Stateful<gpui::Div> {
+/// A tab: a rounded pill of the height the strip gives it; the strip highlights the one in sight.
+pub(super) fn tab_shell(
+    id: EntityId,
+    look: impl Into<TabLook>,
+    ui: UiColors,
+) -> gpui::Stateful<gpui::Div> {
+    let look = look.into();
+    let in_sight = look.in_sight();
     div()
         .id(("tab", id))
         .group("tab")
@@ -196,21 +194,21 @@ pub(super) fn tab_shell(id: EntityId, active: bool, ui: UiColors) -> gpui::State
         .rounded(px(RADIUS_MD))
         .border_1()
         .border_color(gpui::transparent_black())
-        .text_color(tab_text(active, ui))
+        .text_color(look.text(ui))
         // The active tab's highlight is the strip's, gliding from tab to tab
         // (`TabStrip::highlight`).
-        .when(active, |el| el.font_weight(FontWeight::MEDIUM))
-        .when(!active, |el| {
+        .when(in_sight, |el| el.font_weight(FontWeight::MEDIUM))
+        .when(!in_sight, |el| {
             el.hover(|style| style.bg(ui.hover).text_color(ui.foreground))
         })
 }
 
 /// Right edge of a tab: a dot in `dot`'s color (unsaved changes, a terminal's bell), "×" on hover
-/// (always on an active tab without a dot). The dot pops in and shrinks away; under the pointer, it
+/// (always on a tab in sight without a dot). The dot pops in and shrinks away; under the pointer, it
 /// and the "×" crossfade (`crate::base::motion`).
 pub(super) fn close_button(
     item: TabItem,
-    active: bool,
+    look: impl Into<TabLook>,
     dot: Option<gpui::Hsla>,
     cx: &Context<Workspace>,
 ) -> impl IntoElement {
@@ -221,7 +219,7 @@ pub(super) fn close_button(
         TabItem::Plugin(..) => ui.accent,
         _ => ui.modified,
     });
-    let hidden = dot.is_some() || !active;
+    let hidden = dot.is_some() || !look.into().in_sight();
     let close = div()
         .id("close")
         .group("tab-close")

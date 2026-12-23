@@ -15,4 +15,12 @@ pub(in crate::workspace) struct TabAreas {
     pub(in crate::workspace::areas) widths: AreaWidths,
     /// Where the chats of the saved state stood: each takes its place as its session comes back.
     pub(in crate::workspace::areas) awaited: Vec<SavedChatPlace>,
+    /// There is no room for the side areas: all tabs show in the center's strip.
+    pub(in crate::workspace::areas) folded: bool,
+    /// The area the next tab lands in, whatever has the keyboard.
+    pub(in crate::workspace::areas) landing: Option<TabArea>,
+    /// The area that had the keyboard at the last quit, until the user touches the tabs.
+    pub(in crate::workspace::areas) restored: Option<TabArea>,
+    /// The chat that had the keyboard at the last quit is back: it is to come forward.
+    pub(in crate::workspace::areas) returned: Option<String>,
 }

@@ -4,10 +4,10 @@ use crate::project::api::{AreaWidths, SavedChatPlace};
 use crate::workspace::areas::{TabArea, TabAreas};
 
 /// The areas from left to right.
-#[allow(dead_code, reason = "part 2A of beta 2 draws the areas")]
-const COLUMNS: [TabArea; 3] = [TabArea::Left, TabArea::Center, TabArea::Right];
+pub(in crate::workspace::areas) const COLUMNS: [TabArea; 3] =
+    [TabArea::Left, TabArea::Center, TabArea::Right];
 
-fn column(area: TabArea) -> usize {
+pub(in crate::workspace::areas) fn column(area: TabArea) -> usize {
     match area {
         TabArea::Left => 0,
         TabArea::Center => 1,
@@ -25,7 +25,6 @@ impl TabAreas {
         self.widths
     }
 
-    #[allow(dead_code, reason = "part 2A of beta 2 draws the areas")]
     pub(in crate::workspace) fn set_widths(&mut self, widths: AreaWidths) {
         self.widths = widths;
     }
@@ -51,6 +50,126 @@ impl TabAreas {
         self.shown[column(area)] = Some(id);
     }
 
+    /// No tab of the area comes into sight: the center left empty takes the keyboard, so that the
+    /// next file opens there.
+    pub(in crate::workspace) fn focus_empty(&mut self, area: TabArea) {
+        self.focused = area;
+        self.shown[column(area)] = None;
+    }
+
+    /// The side areas don't fit: their tabs show in the strip of the center, each keeping its area.
+    pub(in crate::workspace) fn folded(&self) -> bool {
+        self.folded
+    }
+
+    pub(in crate::workspace) fn set_folded(&mut self, folded: bool) {
+        self.folded = folded;
+    }
+
+    /// Whether the tab is drawn: the one in sight in its area; folded, only the one with the
+    /// keyboard.
+    pub(in crate::workspace) fn in_view(&self, area: TabArea, id: EntityId) -> bool {
+        self.is_shown(area, id) && (!self.folded || area == self.focused)
+    }
+
+    /// The tabs of the strip an area's tabs are in, in its order: the area's own; folded, those of
+    /// all areas from left to right.
+    pub(in crate::workspace) fn strip(
+        &self,
+        tabs: &[(EntityId, TabArea)],
+        area: TabArea,
+    ) -> Vec<usize> {
+        if !self.folded {
+            return Self::tabs_of(tabs, area);
+        }
+        COLUMNS
+            .into_iter()
+            .flat_map(|area| Self::tabs_of(tabs, area))
+            .collect()
+    }
+
+    /// The next tab goes to this area whatever has the keyboard: it was dropped there, or the
+    /// command says so.
+    pub(in crate::workspace) fn land_in(&mut self, area: TabArea) {
+        self.landing = Some(area);
+    }
+
+    /// Where the tab about to land goes, asked once.
+    pub(in crate::workspace) fn take_landing(&mut self) -> Option<TabArea> {
+        self.landing.take()
+    }
+
+    /// The area a tab nobody placed opens in: the one with the keyboard, unless it is a side one
+    /// left without tabs.
+    pub(in crate::workspace) fn opening_in(&self, tabs: &[(EntityId, TabArea)]) -> TabArea {
+        match tabs.iter().any(|tab| tab.1 == self.focused) {
+            true => self.focused,
+            false => TabArea::Center,
+        }
+    }
+
+    /// The place in the list of a tab that lands in `area` at `place` among its tabs (`None` —
+    /// after the one in sight), counted before it leaves the place it has now.
+    pub(in crate::workspace) fn landing_place(
+        &self,
+        tabs: &[(EntityId, TabArea)],
+        area: TabArea,
+        place: Option<usize>,
+    ) -> usize {
+        let of_area = Self::tabs_of(tabs, area);
+        let after = |index: usize| index + 1;
+        match place {
+            Some(place) => match of_area.get(place) {
+                Some(index) => *index,
+                None => of_area.last().copied().map_or(tabs.len(), after),
+            },
+            None => self.shown_in(tabs, area).map_or(tabs.len(), after),
+        }
+    }
+
+    /// Folded, the strip holds the tabs of several areas: a tab dropped at `place` of it stays in
+    /// its area while a neighbor there is of the same one, and otherwise joins the neighbor's.
+    pub(in crate::workspace) fn folded_landing(
+        &self,
+        tabs: &[(EntityId, TabArea)],
+        from: Option<usize>,
+        place: usize,
+    ) -> (TabArea, usize) {
+        let strip = self.strip(tabs, TabArea::Center);
+        let before = place.checked_sub(1).and_then(|place| strip.get(place));
+        let neighbors = [before, strip.get(place)];
+        let areas = neighbors.map(|index| index.map(|index| tabs[*index].1));
+        let own = from.map(|from| tabs[from].1);
+        let area = match own.filter(|own| areas.contains(&Some(*own))) {
+            Some(own) => own,
+            None => areas[0].or(areas[1]).unwrap_or_default(),
+        };
+        let place = strip[..place.min(strip.len())]
+            .iter()
+            .filter(|index| tabs[**index].1 == area)
+            .count();
+        (area, place)
+    }
+
+    /// The area ⌥⇥ goes to from the one with the keyboard, wrapping around: `step` = 1 is the next
+    /// one to the right. `None` — there is no other one with tabs in sight.
+    pub(in crate::workspace) fn neighbor(
+        &self,
+        tabs: &[(EntityId, TabArea)],
+        step: isize,
+    ) -> Option<TabArea> {
+        if self.folded {
+            return None;
+        }
+        let open: Vec<TabArea> = COLUMNS
+            .into_iter()
+            .filter(|area| *area == self.focused || tabs.iter().any(|tab| tab.1 == *area))
+            .collect();
+        let at = open.iter().position(|area| *area == self.focused)? as isize;
+        let next = open[(at + step).rem_euclid(open.len() as isize) as usize];
+        (next != self.focused).then_some(next)
+    }
+
     /// The places of an area's tabs in the window's list.
     pub(in crate::workspace) fn tabs_of(tabs: &[(EntityId, TabArea)], area: TabArea) -> Vec<usize> {
         let of_area =
@@ -59,7 +178,6 @@ impl TabAreas {
     }
 
     /// The areas in sight from left to right: those with tabs, and the center.
-    #[allow(dead_code, reason = "part 2A of beta 2 draws the areas")]
     pub(in crate::workspace) fn open(tabs: &[(EntityId, TabArea)]) -> Vec<TabArea> {
         COLUMNS
             .into_iter()
@@ -113,6 +231,25 @@ impl TabAreas {
         self.focused = focused;
         self.widths = widths;
         self.awaited = chats;
+        self.restored = Some(focused);
+    }
+
+    /// The user went to a tab or typed in one: a chat that comes back later stays behind.
+    pub(in crate::workspace) fn touch(&mut self) {
+        self.restored = None;
+        self.returned = None;
+    }
+
+    /// The window is as it was restored; nothing the user did would be undone by a tab coming
+    /// forward.
+    pub(in crate::workspace) fn untouched(&self) -> bool {
+        self.restored.is_some()
+    }
+
+    /// The session of the chat that had the keyboard when the project closed, once it is back;
+    /// asked once.
+    pub(in crate::workspace) fn take_returned(&mut self) -> Option<String> {
+        self.returned.take()
     }
 
     /// Where a chat coming back stood, by its session; asked once.
@@ -121,7 +258,11 @@ impl TabAreas {
             .awaited
             .iter()
             .position(|chat| chat.session == session)?;
-        Some(self.awaited.remove(place))
+        let place = self.awaited.remove(place);
+        if place.shown && self.restored == Some(place.area) {
+            self.returned = Some(place.session.clone());
+        }
+        Some(place)
     }
 }
 
@@ -211,5 +352,104 @@ mod tests {
         assert_eq!(areas.take_chat("other"), None);
         assert_eq!(areas.take_chat("5f0c"), Some(place));
         assert_eq!(areas.take_chat("5f0c"), None);
+    }
+
+    #[test]
+    fn folded_areas_share_one_strip_from_left_to_right() {
+        let mut areas = TabAreas::default();
+        areas.focus(TabArea::Center, id(3));
+        areas.show(TabArea::Left, id(5));
+        assert_eq!(areas.strip(&tabs(), TabArea::Left), [1, 4]);
+        assert!(areas.in_view(TabArea::Left, id(5)));
+        areas.set_folded(true);
+        assert_eq!(areas.strip(&tabs(), TabArea::Left), [1, 4, 0, 2, 3]);
+        assert!(!areas.in_view(TabArea::Left, id(5)));
+        assert!(areas.in_view(TabArea::Center, id(3)));
+        assert_eq!(areas.neighbor(&tabs(), 1), None);
+        // Unfolded, everything is where it was.
+        areas.set_folded(false);
+        assert!(areas.in_view(TabArea::Left, id(5)));
+    }
+
+    #[test]
+    fn a_tab_lands_at_the_marker_or_after_the_one_in_sight() {
+        let mut areas = TabAreas::default();
+        areas.show(TabArea::Left, id(2));
+        assert_eq!(areas.landing_place(&tabs(), TabArea::Left, Some(1)), 4);
+        assert_eq!(areas.landing_place(&tabs(), TabArea::Left, Some(2)), 5);
+        assert_eq!(areas.landing_place(&tabs(), TabArea::Left, None), 2);
+        // The first tab of an area goes after all of them.
+        assert_eq!(
+            areas.landing_place(&tabs()[..1], TabArea::Right, Some(0)),
+            1
+        );
+        assert_eq!(areas.landing_place(&[], TabArea::Center, None), 0);
+    }
+
+    #[test]
+    fn a_folded_strip_keeps_the_area_of_a_tab_moved_within_it() {
+        let mut areas = TabAreas::default();
+        areas.set_folded(true);
+        // The strip: left 2 and 5, center 1 and 3, right 4.
+        let lands = |from, place| areas.folded_landing(&tabs(), from, place);
+        assert_eq!(lands(Some(4), 0), (TabArea::Left, 0));
+        // At the border of two areas it stays in its own.
+        assert_eq!(lands(Some(1), 2), (TabArea::Left, 2));
+        assert_eq!(lands(Some(0), 2), (TabArea::Center, 0));
+        assert_eq!(lands(Some(1), 3), (TabArea::Center, 1));
+        assert_eq!(lands(None, 5), (TabArea::Right, 1));
+    }
+
+    #[test]
+    fn the_keyboard_goes_around_the_areas_with_tabs() {
+        let mut areas = TabAreas::default();
+        areas.focus(TabArea::Center, id(1));
+        assert_eq!(areas.neighbor(&tabs(), 1), Some(TabArea::Right));
+        assert_eq!(areas.neighbor(&tabs(), -1), Some(TabArea::Left));
+        areas.focus(TabArea::Right, id(4));
+        assert_eq!(areas.neighbor(&tabs(), 1), Some(TabArea::Left));
+        assert_eq!(areas.neighbor(&tabs()[..1], 1), Some(TabArea::Center));
+        areas.focus(TabArea::Center, id(1));
+        assert_eq!(areas.neighbor(&tabs()[..1], 1), None);
+        // From the empty center to the only side, and not back into it.
+        let side = [(id(2), TabArea::Left)];
+        areas.focus_empty(TabArea::Center);
+        assert_eq!(areas.neighbor(&side, 1), Some(TabArea::Left));
+        areas.focus(TabArea::Left, id(2));
+        assert_eq!(areas.neighbor(&side, 1), None);
+    }
+
+    #[test]
+    fn a_new_tab_opens_where_the_keyboard_is() {
+        let mut areas = TabAreas::default();
+        areas.focus(TabArea::Right, id(4));
+        assert_eq!(areas.opening_in(&tabs()), TabArea::Right);
+        // The files of the side area are gone since the last start.
+        assert_eq!(areas.opening_in(&tabs()[..3]), TabArea::Center);
+        areas.land_in(TabArea::Left);
+        assert_eq!(areas.take_landing(), Some(TabArea::Left));
+        assert_eq!(areas.take_landing(), None);
+    }
+
+    #[test]
+    fn the_chat_that_had_the_keyboard_comes_forward_unless_the_user_went_on() {
+        let place = SavedChatPlace {
+            session: "5f0c".into(),
+            area: TabArea::Center,
+            shown: true,
+        };
+        let mut areas = TabAreas::default();
+        areas.restore(TabArea::Center, AreaWidths::default(), vec![place.clone()]);
+        areas.take_chat("5f0c");
+        assert_eq!(areas.take_returned().as_deref(), Some("5f0c"));
+        assert_eq!(areas.take_returned(), None);
+        areas.restore(TabArea::Center, AreaWidths::default(), vec![place.clone()]);
+        areas.touch();
+        areas.take_chat("5f0c");
+        assert_eq!(areas.take_returned(), None);
+        // In another area it only comes into sight there.
+        areas.restore(TabArea::Left, AreaWidths::default(), vec![place]);
+        areas.take_chat("5f0c");
+        assert_eq!(areas.take_returned(), None);
     }
 }

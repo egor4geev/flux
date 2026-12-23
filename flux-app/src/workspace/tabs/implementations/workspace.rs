@@ -14,8 +14,9 @@ use crate::base::theme::Theme;
 use crate::editor::{Editor, EditorEvent};
 use crate::i18n::{tr, trf};
 use crate::terminal::TerminalGroup;
+use crate::workspace::areas::{ShowInProjectTree, TabArea, area_entries, closing_entries};
 use crate::workspace::tabs::{Tab, TabItem, TabMenu};
-use crate::workspace::{CloseTab, Workspace, area_entries, owned_editor};
+use crate::workspace::{Workspace, owned_editor};
 
 impl Workspace {
     /// The documents of the window: in tabs, and the working copies diffs opened without a tab.
@@ -93,6 +94,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.areas.touch();
+        self.bring_forward(index, window, cx);
+    }
+
+    /// [`Self::activate`] that isn't the user's: a tab coming back with the project.
+    fn bring_forward(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if index < self.tabs.len() {
             self.active = index;
         }
@@ -102,7 +109,7 @@ impl Workspace {
 
     /// The tab becomes the active one; `focus` — the keyboard goes into it (a tab closed behind
     /// Automations leaves the keyboard in them).
-    fn select_tab(
+    pub(in crate::workspace) fn select_tab(
         &mut self,
         index: usize,
         focus: bool,
@@ -128,9 +135,15 @@ impl Workspace {
             self.claude_console
                 .update(cx, |console, cx| console.select_live_session(session, cx));
         }
-        self.sync_tabs_in_sight(cx);
+        self.sync_areas_in_sight(cx);
         // Into view, gliding (`TabStrip::reveal`).
-        self.tab_strip.reveal(index);
+        let strip = match self.areas.folded() {
+            true => TabArea::Center,
+            false => self.areas.focused(),
+        };
+        if let Some(place) = self.focused_strip().iter().position(|tab| *tab == index) {
+            self.tab_strip.of(strip).motion.reveal(place);
+        }
         self.status_message = None;
         if let TabItem::Terminal(group) = &item {
             group.update(cx, |group, cx| group.clear_bell(cx));
@@ -161,19 +174,45 @@ impl Workspace {
         }
     }
 
-    /// gpui scrolls the strip to a tab only if the strip has already been drawn; the request is
-    /// lost in its first frame (launching with many files). In that case we repeat it before the
-    /// next frame.
-    pub(in crate::workspace) fn retry_tab_scroll(
-        &self,
+    /// No tab has the keyboard: there are none, or it is in the center left empty beside open areas.
+    pub(in crate::workspace) fn select_none(
+        &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.tab_scroll.bounds().size.width > px(0.) {
+        self.active = self.tabs.len();
+        // Behind the start page or Automations the keyboard stays in them.
+        if !self.covered() {
+            window.focus(&self.focus_handle);
+        }
+        self.plugins
+            .update(cx, |store, cx| store.set_active_editor(None, cx));
+        self.find_bar
+            .update(cx, |bar, cx| bar.set_active_editor(None, window, cx));
+        self.update_claude_context(cx);
+        cx.notify();
+    }
+
+    /// gpui scrolls the strip to a tab only if the strip has already been drawn; the request is
+    /// lost in its first frame (launching with many files, an area that has just opened). In that
+    /// case we repeat it before the next frame.
+    pub(in crate::workspace) fn retry_tab_scroll(
+        &self,
+        area: TabArea,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.tab_strip.of(area).scroll.bounds().size.width > px(0.) {
             return;
         }
-        cx.on_next_frame(window, |this, _, cx| {
-            this.tab_scroll.scroll_to_item(this.active);
+        cx.on_next_frame(window, move |this, _, cx| {
+            let strip = this.areas.strip(&this.tab_places(), area);
+            let shown = strip
+                .iter()
+                .position(|index| this.tab_look(*index).in_sight());
+            if let Some(shown) = shown {
+                this.tab_strip.of(area).scroll.scroll_to_item(shown);
+            }
             cx.notify();
         });
     }
@@ -189,17 +228,35 @@ impl Workspace {
         }
     }
 
-    /// The adjacent tab, wrapping around: `step` = 1 is the next one, -1 the previous one.
+    /// The adjacent tab of the strip, wrapping around: `step` = 1 is the next one, -1 the previous
+    /// one.
     pub(in crate::workspace) fn cycle(
         &mut self,
         step: isize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let len = self.tabs.len() as isize;
-        if len > 0 {
-            let index = (self.active as isize + step).rem_euclid(len);
-            self.activate(index as usize, window, cx);
+        let strip = self.focused_strip();
+        if let Some(at) = strip.iter().position(|index| *index == self.active) {
+            let next = (at as isize + step).rem_euclid(strip.len() as isize);
+            self.activate(strip[next as usize], window, cx);
+        }
+    }
+
+    /// The tab at `place` of the strip with the keyboard; `None` — its last one.
+    pub(in crate::workspace) fn activate_place(
+        &mut self,
+        place: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let strip = self.focused_strip();
+        let index = match place {
+            Some(place) => strip.get(place),
+            None => strip.last(),
+        };
+        if let Some(index) = index {
+            self.activate(*index, window, cx);
         }
     }
 
@@ -255,6 +312,7 @@ impl Workspace {
             if matches!(event, EditorEvent::SelectionsChanged)
                 && this.active_editor().as_ref() == Some(&editor)
             {
+                this.areas.touch();
                 this.update_claude_context(cx);
             }
             if let EditorEvent::SaveFailed(reason) = event {
@@ -312,12 +370,12 @@ impl Workspace {
             }
             return;
         }
-        let index = (self.active + 1).min(self.tabs.len());
+        let (index, area) = self.opening_place(&item);
         self.tabs.insert(
             index,
             Tab {
                 item,
-                area: self.areas.focused(),
+                area,
                 _subscriptions: subscriptions,
             },
         );
@@ -330,6 +388,17 @@ impl Workspace {
             .is_some_and(|item| item.focus_handle(cx).contains_focused(window, cx))
     }
 
+    /// Where a new tab opens: next to the one in sight in the area it was put in, else in the area
+    /// with the keyboard; a chat — in the center, wherever the keyboard is.
+    pub(in crate::workspace) fn opening_place(&mut self, item: &TabItem) -> (usize, TabArea) {
+        let places = self.tab_places();
+        let area = self.areas.take_landing().unwrap_or_else(|| match item {
+            TabItem::Agent(_) => TabArea::Center,
+            _ => self.areas.opening_in(&places),
+        });
+        (self.areas.landing_place(&places, area, None), area)
+    }
+
     pub(in crate::workspace) fn insert_tab(
         &mut self,
         item: TabItem,
@@ -338,18 +407,13 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let index = index
-            .unwrap_or(if self.tabs.is_empty() {
-                0
-            } else {
-                self.active + 1
-            })
-            .min(self.tabs.len());
+        let (next, area) = self.opening_place(&item);
+        let index = index.unwrap_or(next).min(self.tabs.len());
         self.tabs.insert(
             index,
             Tab {
                 item,
-                area: self.areas.focused(),
+                area,
                 _subscriptions: subscriptions,
             },
         );
@@ -394,22 +458,12 @@ impl Workspace {
             });
         }
         drop(tab);
-        if self.tabs.is_empty() {
-            self.active = 0;
-            // Behind the start page or Automations the keyboard stays in them.
-            if !self.covered() {
-                window.focus(&self.focus_handle);
-            }
-            self.plugins
-                .update(cx, |store, cx| store.set_active_editor(None, cx));
-            self.find_bar
-                .update(cx, |bar, cx| bar.set_active_editor(None, window, cx));
-            self.update_claude_context(cx);
-            return cx.notify();
+        match self.focused_tab() {
+            // A tab closed behind the start page or Automations (its plugin, its session): they
+            // stay.
+            Some(active) => self.activate_unless_covered(active, window, cx),
+            None => self.select_none(window, cx),
         }
-        let active = self.focused_tab().unwrap_or(0);
-        // A tab closed behind the start page or Automations (its plugin, its session): they stay.
-        self.activate_unless_covered(active, window, cx);
     }
 
     /// The tab becomes the active one without the user asking for it (a tab closed or a chat come
@@ -424,7 +478,7 @@ impl Workspace {
         if self.covered() {
             self.select_tab(index, false, window, cx);
         } else {
-            self.activate(index, window, cx);
+            self.bring_forward(index, window, cx);
         }
     }
 
@@ -440,11 +494,13 @@ impl Workspace {
         self.activate_editor(editor, window, cx);
         let path = editor.read(cx).document().path().map(Path::to_path_buf);
         let area = self.areas.focused();
+        let (at, count) = self.place_in_strip();
+        let in_tree = self.tree_panel().is_some();
         let claude = crate::agents::actions::offered(cx);
         let plugins = self.plugins.clone();
         let menu = cx.new(|cx| {
-            let menu = crate::base::context_menu::ContextMenu::new(window, cx)
-                .entry(tr("Close Tab"), CloseTab);
+            let menu = crate::base::context_menu::ContextMenu::new(window, cx);
+            let menu = closing_entries(menu, at, count);
             // The plugins' items for the tab's file (part 8.2).
             let target = crate::plugins::menus::MenuTarget {
                 location: flux_plugin::manifest::MenuLocation::Tab,
@@ -468,6 +524,7 @@ impl Workspace {
                     )
                     .entry(tr("File Name"), crate::frame::editor_menu::CopyFileName)
                 })
+                .entry_if(in_tree, tr("Show in Project Tree"), ShowInProjectTree)
                 .entry(
                     tr("Reveal in Finder"),
                     crate::frame::editor_menu::RevealInFinder,

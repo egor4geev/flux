@@ -14,6 +14,7 @@ mod structs {
     pub(super) mod project_state;
     pub(super) mod saved_chat;
     pub(super) mod saved_chat_place;
+    pub(super) mod saved_diff;
     pub(super) mod saved_plugin_tab;
     pub(super) mod saved_tab;
     pub(super) mod saved_window;
@@ -29,6 +30,7 @@ pub(crate) use structs::open_projects::OpenProjects;
 pub(crate) use structs::project_state::ProjectState;
 pub(crate) use structs::saved_chat::SavedChat;
 pub(crate) use structs::saved_chat_place::SavedChatPlace;
+pub(crate) use structs::saved_diff::SavedDiff;
 pub(crate) use structs::saved_plugin_tab::SavedPluginTab;
 pub(crate) use structs::saved_tab::SavedTab;
 pub(crate) use structs::saved_window::SavedWindow;
