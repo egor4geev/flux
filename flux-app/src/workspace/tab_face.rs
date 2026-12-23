@@ -14,8 +14,6 @@ use crate::base::tab_strip::shorten;
 use crate::base::theme::{Theme, UiColors};
 use crate::i18n::tr;
 
-pub(super) const TAB_HEIGHT: f32 = 30.;
-
 /// Long file and directory names on a tab are shortened in the middle.
 pub(super) const TAB_LABEL_MAX_CHARS: usize = 32;
 
@@ -182,14 +180,14 @@ fn tab_text(active: bool, ui: UiColors) -> gpui::Hsla {
     }
 }
 
-/// A tab: a rounded pill; the strip highlights the active one.
+/// A tab: a rounded pill of the height the strip gives it; the strip highlights the active one.
 pub(super) fn tab_shell(id: EntityId, active: bool, ui: UiColors) -> gpui::Stateful<gpui::Div> {
     div()
         .id(("tab", id))
         .group("tab")
         .relative()
         .flex_none()
-        .h(px(TAB_HEIGHT))
+        .h_full()
         .pl_2p5()
         .pr_1p5()
         .flex()

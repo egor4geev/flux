@@ -4,8 +4,8 @@
 //! mouse or the focus, and never stands behind code, messages, a terminal or a tree.
 //!
 //! The mountains are one picture, prepared in the background for a step of sizes and kept by the
-//! screen while it is drawn ([`LandscapePicture`]): typing over it repaints a ready picture, and
-//! once the screen is gone, so is the picture. The birds ([`Flock`]) are a layer of their own, the
+//! screen while it is drawn (`LandscapePicture`): typing over it repaints a ready picture, and
+//! once the screen is gone, so is the picture. The birds (`Flock`) are a layer of their own, the
 //! only thing here that ever moves.
 
 /// The enums, one per file.

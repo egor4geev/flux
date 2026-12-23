@@ -118,7 +118,7 @@ file	1263	crates/flux-editor/src/ui/merge/implementations/merge_view.rs
 fn	173	crates/flux-editor/src/ui/scrollbar/implementations/problems_widget.rs	widget
 fn	214	crates/flux-editor/src/ui/scrollbar/implementations/scrollbar_element.rs	<ScrollbarElement as Element>::prepaint
 fn	169	crates/flux-editor/src/ui/settings_page/implementations/editor_settings_page.rs	<EditorSettingsPage as Render>::render
-file	1320	crates/flux-editor/src/ui/view/implementations/editor.rs
+file	1298	crates/flux-editor/src/ui/view/implementations/editor.rs
 fn	184	crates/flux-editor/src/ui/view/implementations/editor.rs	<Editor as Render>::render
 file	4435	crates/flux-flow/src/model/engine/implementations/flow_engine.rs
 fn	259	crates/flux-flow/src/model/engine/implementations/flow_engine.rs	FlowEngine::check_still_paused
@@ -220,7 +220,6 @@ fn	154	crates/flux-git-ui/src/ui/branches/dialogs/implementations/new_branch_dia
 file	1095	crates/flux-git-ui/src/ui/branches/popup/implementations/branches_popup.rs
 fn	101	crates/flux-git-ui/src/ui/branches/popup/implementations/branches_popup.rs	<BranchesPopup as Render>::render
 fn	191	crates/flux-git-ui/src/ui/branches/popup/implementations/branches_popup.rs	BranchesPopup::render_row
-fn	117	crates/flux-git-ui/src/ui/branches/popup/implementations/popup_opening.rs	branch_chip
 fn	153	crates/flux-git-ui/src/ui/commit/details/implementations/commit_details_view.rs	CommitDetailsView::render_info
 file	2792	crates/flux-git-ui/src/ui/commit/panel/implementations/commit_panel.rs
 fn	117	crates/flux-git-ui/src/ui/commit/panel/implementations/commit_panel.rs	CommitPanel::commit
@@ -345,8 +344,8 @@ fn	143	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page
 fn	101	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page.rs	AppearancePage::render_language
 fn	124	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page.rs	AppearancePage::render_theme
 fn	196	flux-app/src/frame/ui/appearance_settings/implementations/previews.rs	style_preview
-fn	169	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	<NotificationsPanel as Render>::render
-fn	229	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	NotificationsPanel::render_entry
+fn	162	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	<NotificationsPanel as Render>::render
+fn	224	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	NotificationsPanel::render_entry
 file	3078	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs
 fn	124	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	<SettingsView as Render>::render
 fn	128	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::new
@@ -360,8 +359,8 @@ fn	165	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	Sett
 fn	151	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_sidebar
 fn	124	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_system
 fn	211	flux-app/src/main.rs	main
-file	1897	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs
-fn	173	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	<FileTreePanel as Render>::render
+file	1832	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs
+fn	172	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	<FileTreePanel as Render>::render
 fn	148	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::render_row
 fn	107	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::secondary_click
 file	1295	flux-app/src/search/ui/project_search/implementations/search_dialog.rs
@@ -378,9 +377,8 @@ fn	239	flux-app/src/welcome/ui/scenes_vcs/implementations/agent_show.rs	chat_isl
 fn	134	flux-app/src/welcome/ui/scenes_vcs/implementations/commit_window.rs	commit_window
 fn	163	flux-app/src/workspace.rs	Workspace::new
 fn	116	flux-app/src/workspace/chat_tabs.rs	Workspace::render_claude_tab
-fn	156	flux-app/src/workspace/chrome.rs	Workspace::render_status_bar
 fn	132	flux-app/src/workspace/plugin_agent_sessions.rs	new_session
 fn	133	flux-app/src/workspace/plugin_calls.rs	window_call
 fn	103	flux-app/src/workspace/plugin_islands.rs	Workspace::on_plugin_store_event
-fn	118	flux-app/src/workspace/tab_bar.rs	Workspace::render_tab_bar
+fn	106	flux-app/src/workspace/tab_bar.rs	Workspace::render_tab_bar
 fn	103	tools/size-ratchet/src/ratchet.rs	functions

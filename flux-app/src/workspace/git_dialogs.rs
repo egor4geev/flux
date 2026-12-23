@@ -5,6 +5,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, ClipboardItem, Context, Div, Pixels, Point, Window};
 
 use super::Workspace;
+use crate::frame::title_bar::branch_chip;
 use crate::git;
 use crate::git::actions::{CopyRevisionNumber, NewBranchNamed, OpenCommitFile, SkipApplied};
 use crate::git::branch_dialogs::{
@@ -12,7 +13,7 @@ use crate::git::branch_dialogs::{
     checkout_revision_dialog, current_repo, delete_ref, initial_branch_name, merge, rebase,
     rename_dialog, restore_ref,
 };
-use crate::git::branches_popup::{BranchesPopup, WIDTH as BRANCHES_WIDTH, branch_chip};
+use crate::git::branches_popup::{BranchesPopup, WIDTH as BRANCHES_WIDTH};
 use crate::git::log_actions::{ResetDialog, apply, new_tag_dialog, run_skip_applied, undo_commit};
 use crate::git::rebase_dialog::{
     Loaded, MessageDialog, RebaseDialog, drop_commits, edit_message, meld, open_interactive,
@@ -42,14 +43,19 @@ impl Workspace {
         self.anchor_modal(anchor);
     }
 
-    /// Title-bar branch chip for the active file's repository.
-    pub(super) fn render_branch_chip(&self, cx: &Context<Self>) -> Option<AnyElement> {
+    /// Title-bar branch chip for the active file's repository; `label_width` — the longest name.
+    pub(super) fn render_branch_chip(
+        &self,
+        label_width: Option<f32>,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
         let active = self.active_path(cx);
         let is_open_ws = cx.weak_entity();
         let open_ws = cx.weak_entity();
         branch_chip(
             self.git().read(cx),
             active.as_deref(),
+            label_width,
             move |cx| {
                 is_open_ws
                     .upgrade()

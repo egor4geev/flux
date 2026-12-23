@@ -3,10 +3,13 @@
 use std::time::SystemTime;
 
 use flux_core::Document;
+use flux_core::text::line_start;
 use gpui::{Point, SharedString, Window};
 
 use crate::diagnostics::Diagnostics;
-use crate::ui::view::Editor;
+use crate::model::completion::detect_indent_unit;
+use crate::ui::view::{Editor, StatusInfo};
+use flux_base::theme::TAB_WIDTH;
 
 impl Editor {
     /// The underlying text document.
@@ -100,5 +103,28 @@ impl Editor {
     /// Whether this editor currently holds keyboard focus in `window`.
     pub fn is_focused(&self, window: &Window) -> bool {
         self.focus_handle.is_focused(window)
+    }
+
+    /// What the window's status bar shows of this document (the workspace draws it).
+    pub fn status_info(&self) -> StatusInfo {
+        let text = self.document.text();
+        let primary = self.document.selection().primary();
+        let line = text.char_to_line(primary.head);
+        let column = primary.head - line_start(text, line);
+        StatusInfo {
+            message: self.status.clone(),
+            line: line + 1,
+            column: column + 1,
+            cursors: self.document.selection().len(),
+            language: self.highlighter.status(),
+            line_ending: match self.document.line_ending() {
+                "\r\n" => "CRLF",
+                _ => "LF",
+            },
+            indent: match detect_indent_unit(text, TAB_WIDTH).as_str() {
+                "\t" => None,
+                spaces => Some(spaces.len()),
+            },
+        }
     }
 }

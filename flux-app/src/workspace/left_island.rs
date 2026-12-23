@@ -78,6 +78,16 @@ impl LeftIsland {
         self.plugin = None;
     }
 
+    /// The island goes with whatever it shows; nothing comes back in its place.
+    pub(super) fn close(&mut self) {
+        self.uncover_tree();
+        self.tree = false;
+        self.pending_plugin = None;
+        self.forget_tree_before_commit();
+        self.forget_before_console();
+        self.forget_before_plugin();
+    }
+
     /// The tree alone: whatever was over it goes.
     pub(super) fn show_tree(&mut self) {
         self.uncover_tree();
@@ -272,6 +282,7 @@ impl Workspace {
             Tool::Agents => !self.covered() && self.left.console_open(),
             Tool::Flows => self.flows_open && !self.home.open,
             Tool::Notifications => self.journal_open,
+            Tool::Settings => crate::frame::settings_view::is_open(self),
         }
     }
 
@@ -527,6 +538,32 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The title bar's button: the island goes, or the window it last showed comes back.
+    pub(super) fn toggle_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Behind Automations: the island comes into sight as it was.
+        if self.uncover(window, cx) && self.left_tool().is_some() {
+            return;
+        }
+        if self.left_tool().is_some() {
+            self.left.close();
+            self.focus_active(window, cx);
+            return cx.notify();
+        }
+        match self.last_left {
+            Some(LeftTool::Console) if agents::enabled(cx) => self.show_console(window, cx),
+            Some(LeftTool::Commit) => self.show_commit_window(false, window, cx),
+            Some(LeftTool::Plugin(key)) if self.plugin_tool_view(key, cx).is_some() => {
+                self.show_left_plugin(key, true, window, cx)
+            }
+            _ => {
+                self.left.show_tree();
+                self.revealed = None;
+                self.reveal_active(cx);
+                cx.notify();
+            }
+        }
+    }
+
     /// The keyboard is in the plugin's window of the left island.
     fn left_plugin_focused(&self, window: &Window, cx: &App) -> bool {
         self.left
@@ -767,6 +804,17 @@ mod tests {
         left.restore_plugin(Some(("todo".into(), "board".into())));
         left.forget_project();
         assert_eq!(left.take_pending_plugin(), None);
+    }
+
+    #[test]
+    fn the_closed_island_brings_nothing_back() {
+        let mut left = LeftIsland::new();
+        left.show_console();
+        left.close();
+        assert_eq!(left.tool(true, true), None);
+        left.show_console();
+        left.hide_console(true, true);
+        assert_eq!(left.tool(true, true), None);
     }
 
     #[test]

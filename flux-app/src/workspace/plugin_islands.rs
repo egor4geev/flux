@@ -1,13 +1,17 @@
 use gpui::{
     App, Context, Div, Entity, Focusable, MouseButton, Stateful, Subscription, Window, div,
-    prelude::*, px,
+    prelude::*, px, relative,
 };
 
-use super::{IslandLook, LeftTool, RightTool, TabItem, Workspace};
+use super::{LeftTool, RightTool, TabItem, Workspace};
 use crate::base::notification_center::NotificationCenter;
+use crate::base::theme::UiColors;
 use crate::frame::notifications_panel::NotificationsPanel;
 use crate::plugins::{PluginStore, PluginStoreEvent, ToolKey};
 use crate::{base::components as ui, frame::notifications_panel};
+
+/// The width of the notifications at the bell.
+const JOURNAL_WIDTH: f32 = 390.;
 
 impl Workspace {
     /// The tab of a plugin's window in the editor.
@@ -341,31 +345,32 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The journal over everything on the right; a click beside it hides it.
+    /// The notifications at the bell of the status bar, over everything; a click beside them hides
+    /// them.
     pub(super) fn render_journal(
         &self,
-        look: IslandLook,
+        ui: UiColors,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        let IslandLook { ui, style, gap, .. } = look;
         self.journal_open.then(|| {
             div()
                 .id("journal-backdrop")
                 .absolute()
                 .inset_0()
+                // The press that closes them doesn't reach the bell, which would open them again.
+                .occlude()
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| this.close_journal(window, cx)),
                 )
                 .child(
-                    ui::island(ui, style)
+                    ui::popover(ui)
                         .id("journal")
                         .absolute()
-                        .top(px(ui::TITLE_BAR_HEIGHT + gap))
-                        .right(px(gap))
-                        .bottom(px(ui::STATUS_BAR_HEIGHT + gap))
-                        .w(px(self.right_width.get()))
-                        .shadow_lg()
+                        .right(px(ui::GAP))
+                        .bottom(px(ui::metrics(cx).status_bar + 4.))
+                        .w(px(JOURNAL_WIDTH))
+                        .max_w(relative(0.94))
                         .overflow_hidden()
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_action(cx.listener(

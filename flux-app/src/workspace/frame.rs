@@ -5,11 +5,20 @@ use gpui::{Context, Div, IntoElement, Window, div, prelude::*, px};
 
 use super::{IslandLook, Workspace};
 use crate::base::components as ui;
-use crate::frame::launchpad;
+use crate::frame::launchpad::{self, RestorePanelLayout, StripViews, ToggleSidebar};
 
 /// The actions of the strips and the status bar, registered on the window's root.
-pub(super) fn frame_actions(root: Div, _: &mut Context<Workspace>) -> Div {
-    root
+pub(super) fn frame_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
+    root.on_action(|_: &RestorePanelLayout, _, cx| launchpad::restore_layout(cx))
+        .on_action(
+            cx.listener(|this, _: &ToggleSidebar, window, cx| this.toggle_sidebar(window, cx)),
+        )
+        // With no project's window in front, the welcome guide shows them (`welcome::init`).
+        .on_action(
+            cx.listener(|this, _: &crate::welcome::ShowShortcuts, window, cx| {
+                crate::welcome::open_keys(this, window, cx)
+            }),
+        )
 }
 
 impl Workspace {
@@ -45,8 +54,14 @@ impl Workspace {
             .children(bottom);
         let right = self.render_right_island(look, window, cx);
         let (workspace_islands, flows_island) = self.render_layers(tree, main, right, look, window);
-        // On the left, the launchpad (the tool strip) on the frame, followed by the islands. Flat:
-        // no glow, and lines under the title bar and over the status bar.
+        // The tool strips stand on the frame at the sides of the islands. Flat: no glow, and lines
+        // under the title bar and over the status bar.
+        let StripViews {
+            left,
+            right: right_strip,
+            vacant,
+        } = launchpad::render(self, cx);
+        let edge = |strip: bool| if strip || flat { 0. } else { gap };
         div()
             .relative()
             .size_full()
@@ -56,15 +71,16 @@ impl Workspace {
             .child(self.render_title_bar(window, cx))
             .child(
                 div()
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .pl(px(if flat { 0. } else { 2. }))
-                    .pr(px(gap))
+                    .pl(px(edge(left.is_some())))
+                    .pr(px(edge(right_strip.is_some())))
                     .flex()
                     .flex_row()
                     .gap(px(gap))
                     .when(flat, |row| row.border_y_1().border_color(line))
-                    .child(launchpad::render(self, cx))
+                    .children(left)
                     .child(
                         div()
                             .relative()
@@ -73,7 +89,9 @@ impl Workspace {
                             .min_h_0()
                             .children(workspace_islands)
                             .children(flows_island),
-                    ),
+                    )
+                    .children(right_strip)
+                    .children(vacant),
             )
             .child(self.render_status_row(window, cx))
     }

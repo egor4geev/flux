@@ -8,6 +8,7 @@ use super::structs::layout_key::LayoutKey;
 use super::windows::{other_project_windows, remember_open_projects};
 use super::{OpenError, Source, Tab, TabItem, Workspace, canonical, is_modified, read_document};
 use crate::agents;
+use crate::base::settings::FirstPanel;
 use crate::base::theme;
 use crate::media::image_view::{self, ImageSource, ImageView};
 use crate::project::state::{
@@ -32,6 +33,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let Some(state) = state else {
+            self.first_layout(cx);
             if !files.is_empty() {
                 self.open_paths(files, source, window, cx);
             }
@@ -78,6 +80,20 @@ impl Workspace {
             .ok();
         })
         .detach();
+    }
+
+    /// A project with no state of its own opens as the settings say: with the console of the
+    /// agents on the left, over the tree, or with its files.
+    fn first_layout(&mut self, cx: &App) {
+        let panels = crate::base::settings::panels(cx);
+        if self.root.is_none() || panels.first != FirstPanel::Agents || !agents::enabled(cx) {
+            return;
+        }
+        if panels.console {
+            self.left.restore_console();
+        } else {
+            self.left.set_tree(false);
+        }
     }
 
     /// The islands as they were: the tree or the commit window, the terminal panel (a new shell in

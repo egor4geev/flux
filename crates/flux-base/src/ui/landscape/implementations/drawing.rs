@@ -6,8 +6,9 @@ use gpui::{
 use crate::api::Appearance;
 use crate::model::landscape::{DayPeriod, PictureSpec, SceneColors};
 use crate::motion;
-use crate::settings::{self, LandscapeScene};
+use crate::settings::{self, LandscapeScene, UiStyle};
 use crate::theme::Theme;
+use crate::ui::components::RADIUS_LG;
 use crate::ui::landscape::implementations::landscape_picture::picture_size;
 use crate::ui::landscape::{LandscapePicture, Surface};
 
@@ -57,7 +58,7 @@ pub fn landscape(surface: Surface, window: &mut Window, cx: &mut App) -> Option<
     Some(
         place
             .opacity(appeared)
-            .child(mountains(surface, wanted.scene, period, picture))
+            .child(mountains(surface, wanted.scene, period, picture, cx))
             .children(birds.map(|birds| div().absolute().inset_0().child(birds)))
             .into_any_element(),
     )
@@ -93,8 +94,14 @@ fn mountains(
     scene: LandscapeScene,
     period: DayPeriod,
     picture: Entity<LandscapePicture>,
-) -> impl IntoElement {
+    cx: &App,
+) -> impl IntoElement + use<> {
     let asked = picture.clone();
+    let radius = match (surface, settings::ui_style(cx)) {
+        // At the bottom of an island, inside its border.
+        (Surface::EmptyEditor, UiStyle::Islands) => RADIUS_LG - 1.,
+        _ => 0.,
+    };
     canvas(
         move |bounds, window, cx| {
             let theme = Theme::get(cx);
@@ -122,14 +129,43 @@ fn mountains(
                 point(bounds.center().x - width / 2., bounds.origin.y),
                 size(width, bounds.size.height),
             );
-            window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                window
-                    .paint_image(whole, Default::default(), image, 0, false)
-                    .ok();
-            });
+            for bounds in rounded_parts(bounds, radius, window.scale_factor()) {
+                window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                    window
+                        .paint_image(whole, Default::default(), image.clone(), 0, false)
+                        .ok();
+                });
+            }
         },
     )
     .size_full()
+}
+
+/// `bounds` with round corners of `radius` at the bottom, in rectangles: a clip can be nothing else.
+/// Along the corners — a row of the screen's pixels each, the rest is one piece.
+fn rounded_parts(bounds: Bounds<Pixels>, radius: f32, scale: f32) -> Vec<Bounds<Pixels>> {
+    let rows = (radius * scale).round() as usize;
+    if rows == 0 {
+        return vec![bounds];
+    }
+    let row = 1. / scale;
+    // On the grid of the screen, so that no pixel falls into two rows.
+    let bottom = (f32::from(bounds.bottom()) * scale).round() / scale;
+    let corners = px(bottom - rows as f32 * row);
+    let mut parts = vec![Bounds::from_corners(
+        bounds.origin,
+        point(bounds.right(), corners),
+    )];
+    parts.extend((0..rows).map(|index| {
+        let down = (index as f32 + 0.5) * row;
+        let inset = px(radius - (radius * radius - down * down).max(0.).sqrt());
+        let top = corners + px(index as f32 * row);
+        Bounds::from_corners(
+            point(bounds.left() + inset, top),
+            point(bounds.right() - inset, top + px(row)),
+        )
+    }));
+    parts
 }
 
 fn birds_color(dark: bool, period: DayPeriod) -> Hsla {
@@ -146,4 +182,31 @@ fn birds_place(scene: LandscapeScene, period: DayPeriod) -> (f32, f32) {
         _ => 0.62,
     };
     (left, 0.15)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn square_corners_are_one_piece() {
+        let bounds = Bounds::new(point(px(10.), px(20.)), size(px(300.), px(200.)));
+        assert_eq!(rounded_parts(bounds, 0., 2.), vec![bounds]);
+    }
+
+    #[test]
+    fn round_corners_are_cut_by_rows_without_gaps() {
+        let bounds = Bounds::new(point(px(10.), px(20.)), size(px(300.), px(200.)));
+        let parts = rounded_parts(bounds, 13., 2.);
+        assert_eq!(parts.len(), 27);
+        assert_eq!(parts[0].size.width, bounds.size.width);
+        assert_eq!(parts[26].bottom(), bounds.bottom());
+        for pair in parts.windows(2) {
+            assert_eq!(pair[0].bottom(), pair[1].top());
+            assert!(pair[1].size.width <= pair[0].size.width);
+            assert!((pair[1].center().x - bounds.center().x).abs() < px(0.01));
+        }
+        // The lowest row begins almost a radius away from the side.
+        assert!(parts[26].left() - bounds.left() > px(9.));
+    }
 }

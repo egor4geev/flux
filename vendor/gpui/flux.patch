@@ -1078,7 +1078,15 @@ diff -ruN a/src/elements/div.rs b/src/elements/div.rs
  }
  
  /// Whether or not the element or a group that contains it is clicked by the mouse.
-@@ -2630,6 +3001,8 @@
+@@ -2624,12 +2995,15 @@
+ ) {
+     let should_clear = match active_tooltip.borrow().as_ref() {
+         None => false,
+-        Some(ActiveTooltip::WaitingForShow { .. }) => false,
++        // Flux patch: a press while it is on its way — a menu opens, the tooltip would cover it.
++        Some(ActiveTooltip::WaitingForShow { .. }) => true,
+         Some(ActiveTooltip::Visible { is_hoverable, .. }) => !is_hoverable,
+         Some(ActiveTooltip::WaitingForHide { .. }) => false,
      };
      if should_clear {
          active_tooltip.borrow_mut().take();
@@ -1087,7 +1095,7 @@ diff -ruN a/src/elements/div.rs b/src/elements/div.rs
          window.refresh();
      }
  }
-@@ -2749,13 +3122,21 @@
+@@ -2749,13 +3123,21 @@
              active_tooltip.borrow_mut().take();
          }
          Action::ScheduleShow => {
@@ -1110,7 +1118,7 @@ diff -ruN a/src/elements/div.rs b/src/elements/div.rs
                          let new_tooltip =
                              build_tooltip(window, cx).map(|(view, tooltip_is_hoverable)| {
                                  let active_tooltip = active_tooltip.clone();
-@@ -2779,6 +3160,7 @@
+@@ -2779,6 +3161,7 @@
                                      is_hoverable: tooltip_is_hoverable,
                                  }
                              });

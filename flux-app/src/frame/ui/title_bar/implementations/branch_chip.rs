@@ -1,4 +1,4 @@
-//! The branch chip of the title bar that opens the branches popup.
+//! The branch in the title bar.
 
 use std::cell::Cell;
 use std::path::Path;
@@ -7,27 +7,27 @@ use std::rc::Rc;
 use flux_git::RepoState;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Bounds, MouseButton, Pixels, Point, SharedString, Window, div, point, px,
+    AnyElement, App, Bounds, ElementId, Hsla, MouseButton, Pixels, Point, SharedString, Window,
+    div, point, px,
 };
 
-use crate::{self as git, GitStore};
-use flux_base::components as ui;
-use flux_base::i18n::{tr, trf};
-use flux_base::icons::{IconName, icon};
-use flux_base::theme::{self, Theme, UiColors};
+use crate::base::components::{self as ui, RADIUS_SM};
+use crate::base::icons::{IconName, icon};
+use crate::base::motion::{self, Appear};
+use crate::base::theme::{self, Theme};
+use crate::git::{self, GitStore};
+use crate::i18n::{tr, trf};
 
-/// The popover, its parts and its rows.
-pub const WIDTH: f32 = 440.;
-
-/// Where the popover goes under the branch chip.
+/// Where the popover goes under the chip.
 const CHIP_GAP: f32 = 4.;
 
-/// The branch chip of the title bar: the branch of the active file's repository (or the
-/// project's), the commits to pull ↓ and to push ↑, an operation in progress; a click opens the
-/// popup under it.
+/// The branch of the active file's repository (or the project's), the commits to pull ↓ and to
+/// push ↑, an operation in progress; a press opens the branches under it. `label_width` — the
+/// longest name; `None` — the icon and the counts alone.
 pub fn branch_chip(
     git: &GitStore,
     active: Option<&Path>,
+    label_width: Option<f32>,
     is_open: impl Fn(&App) -> bool + 'static,
     on_open: impl Fn(Option<Point<Pixels>>, &mut Window, &mut App) + 'static,
     cx: &App,
@@ -61,31 +61,24 @@ pub fn branch_chip(
     });
     let bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));
     let was_open = Rc::new(Cell::new(false));
-    let keys = ui::shortcut_for(&git::Branches, cx);
-    let counter = |glyph: IconName, count: u32, color| {
-        div()
-            .flex()
-            .items_center()
-            .gap(px(1.))
-            .text_color(color)
-            .child(icon(glyph, color).size(px(10.)))
-            .child(count.to_string())
-    };
+    // The name may be cut short: the tooltip has it whole.
+    let tooltip = trf("Branch: {0}", &[&label]);
     let chip = div()
         .id("title-branch")
         .flex()
         .items_center()
-        .gap_1()
-        .h(px(22.))
-        .px_2()
-        .rounded(px(11.))
-        .bg(UiColors::tint(ui.violet, 0.12))
-        .text_size(px(theme::TEXT_SM))
-        .text_color(ui.violet)
+        .gap(px(6.))
+        .h(px(28.))
+        .pl_2()
+        .pr_1p5()
+        .rounded(px(RADIUS_SM))
+        .whitespace_nowrap()
+        .text_size(px(theme::TEXT_MD))
+        .text_color(ui.text_soft)
         .cursor_pointer()
-        .hover(move |style| style.bg(UiColors::tint(ui.violet, 0.2)))
-        .active(flux_base::motion::press)
-        .tooltip(ui::tooltip(tr("Branches"), keys))
+        .hover(move |style| style.bg(ui.hover).text_color(ui.foreground))
+        .active(motion::press)
+        .tooltip(ui::tooltip(tooltip, ui::shortcut_for(&git::Branches, cx)))
         // A press while the popup is open only closes it (the popup's own "click outside"): the
         // capture phase sees the popup before it goes.
         .capture_any_mouse_down({
@@ -106,32 +99,20 @@ pub fn branch_chip(
                 on_open(anchor, window, cx);
             }
         })
-        .child(icon(IconName::Branch, ui.violet).size(px(12.)))
-        // Another branch checked out: its name fades in (`flux_base::motion`).
-        .child(flux_base::motion::Appear::fade().apply(
-            gpui::ElementId::NamedChild(Box::new("name".into()), label.clone()),
-            div().child(label),
-        ))
-        // A commit, a push, a fetch: a count that grew bumps (`flux_base::badge`); out of the flow
-        // while it is zero, it keeps its count to bump when it comes.
-        .child(flux_base::badge::bump(
-            "behind",
-            behind as usize,
-            match behind {
-                0 => div().absolute(),
-                _ => counter(IconName::ArrowDown, behind, ui.vcs_modified),
-            },
-        ))
-        .child(flux_base::badge::bump(
-            "ahead",
-            ahead as usize,
-            match ahead {
-                0 => div().absolute(),
-                _ => counter(IconName::ArrowUp, ahead, ui.vcs_added),
-            },
-        ));
+        .child(icon(IconName::Branch, ui.text_muted).size(px(14.)))
+        // Another branch checked out: its name fades in (`crate::base::motion`).
+        .children(label_width.map(|width| {
+            Appear::fade().apply(
+                ElementId::NamedChild(Box::new("name".into()), label.clone()),
+                div().max_w(px(width)).truncate().child(label.clone()),
+            )
+        }))
+        .child(counter("behind", IconName::ArrowDown, behind, ui.info))
+        .child(counter("ahead", IconName::ArrowUp, ahead, ui.vcs_added))
+        .child(icon(IconName::ChevronDown, ui.dim).size(px(10.)));
     Some(
         div()
+            .flex_none()
             .flex()
             .items_center()
             .gap_1p5()
@@ -140,5 +121,25 @@ pub fn branch_chip(
             .child(chip)
             .children(state.map(|state| ui::badge(state, ui.warning)))
             .into_any_element(),
+    )
+}
+
+/// A commit, a push, a fetch: a count that grew bumps (`crate::base::badge`); out of the flow while
+/// it is zero, it keeps its count to bump when it comes.
+fn counter(id: &'static str, glyph: IconName, count: u32, color: Hsla) -> impl IntoElement {
+    crate::base::badge::bump(
+        id,
+        count as usize,
+        match count {
+            0 => div().absolute(),
+            _ => div()
+                .flex()
+                .items_center()
+                .gap(px(1.))
+                .text_size(px(theme::TEXT_SM))
+                .text_color(color)
+                .child(icon(glyph, color).size(px(10.)))
+                .child(count.to_string()),
+        },
     )
 }

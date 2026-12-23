@@ -23,7 +23,7 @@ use crate::ui::view::{
     MoveLineEnd, MoveLineStart, MoveRight, MoveUp, MoveWordLeft, MoveWordRight, Newline, PageDown,
     PageUp, Paste, Redo, Save, SearchHighlights, SelectAll, SelectDocumentEnd, SelectDocumentStart,
     SelectDown, SelectLeft, SelectLineEnd, SelectLineStart, SelectRight, SelectUp, SelectWordLeft,
-    SelectWordRight, StatusInfo, Tab, Undo, file_mtime, reloaded_position,
+    SelectWordRight, Tab, Undo, file_mtime, reloaded_position,
 };
 use crate::wrap::ToggleSoftWrap;
 use flux_base::i18n::{tr, trf};
@@ -954,28 +954,6 @@ impl Editor {
         self.glide = None;
         self.glide_x = None;
         cx.notify();
-    }
-
-    // --- Display ---
-
-    /// The window status bar for this editor: Workspace draws it at the bottom of the window, below
-    /// the panels. What to show in the window status bar about this document (drawn by Workspace).
-    pub fn status_info(&self) -> StatusInfo {
-        let text = self.document.text();
-        let primary = self.document.selection().primary();
-        let line = text.char_to_line(primary.head);
-        let column = primary.head - line_start(text, line);
-        StatusInfo {
-            message: self.status.clone(),
-            line: line + 1,
-            column: column + 1,
-            cursors: self.document.selection().len(),
-            language: self.highlighter.status(),
-            line_ending: match self.document.line_ending() {
-                "\r\n" => "CRLF",
-                _ => "LF",
-            },
-        }
     }
 
     // --- UTF-16 ↔ characters: IME and macOS count positions in UTF-16 ---

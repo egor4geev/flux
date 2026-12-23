@@ -137,6 +137,7 @@ impl Workspace {
             border,
         } = look;
         let left_tool = self.left_tool();
+        self.last_left = left_tool.or(self.last_left);
         self.left_resizing &= cx.has_active_drag();
         self.left_glide.frame(left_tool, window).and_then(|frame| {
             let animating = frame.open < 1. || frame.replaced.is_some();

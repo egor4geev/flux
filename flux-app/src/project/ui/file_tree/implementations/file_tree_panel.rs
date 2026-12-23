@@ -10,10 +10,9 @@ use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui::prelude::*;
 use gpui::{
-    Action, AnyElement, App, ClickEvent, ClipboardItem, Context, DismissEvent, DragMoveEvent,
-    Entity, EventEmitter, ExternalPaths, FocusHandle, Focusable, MouseButton, MouseDownEvent,
-    Pixels, Point, Render, ScrollStrategy, Task, UniformListScrollHandle, Window, div, px,
-    uniform_list,
+    AnyElement, App, ClickEvent, ClipboardItem, Context, DismissEvent, DragMoveEvent, Entity,
+    EventEmitter, ExternalPaths, FocusHandle, Focusable, MouseButton, MouseDownEvent, Pixels,
+    Point, Render, ScrollStrategy, Task, UniformListScrollHandle, Window, div, px, uniform_list,
 };
 
 use crate::base::components::{self as ui, RADIUS_SM};
@@ -35,14 +34,11 @@ use crate::project::services::file_tree::{apply_edit, paste_paths};
 use crate::project::ui::file_tree::{
     Cancel, CancelEdit, Collapse, CollapseAll, ConfirmEdit, Copy, CopyPath, CopyRelativePath, Cut,
     DraggedEntry, Duplicate, Edit, Expand, FileTreePanel, Glow, MUTED_ICON_ALPHA, Menu,
-    MoveToTrash, NewFile, NewFolder, Open, OpenKeepFocus, Paste, ROW_GROUP, ROW_HEIGHT, Reflow,
-    Rename, RevealInFinder, SelectFirst, SelectLast, SelectNext, SelectNextPage, SelectPrevious,
+    MoveToTrash, NewFile, NewFolder, Open, OpenKeepFocus, Paste, ROW_GROUP, Reflow, Rename,
+    RevealInFinder, SelectFirst, SelectLast, SelectNext, SelectNextPage, SelectPrevious,
     SelectPreviousPage, ShowContextMenu, drop_overlay, edit_field, files_drag_exit,
     folder_icon_turning, reflow_style, row_body, row_shell,
 };
-
-/// Title bar: the project label and icon buttons.
-const HEADER_HEIGHT: f32 = 40.;
 
 const TEXT_SIZE: f32 = 13.;
 
@@ -85,6 +81,7 @@ impl FileTreePanel {
             selected: None,
             reveal_target: None,
             focus_handle: cx.focus_handle(),
+            row_height: ui::metrics(cx).row,
             scroll: UniformListScrollHandle::new(),
             width,
             reads: HashMap::new(),
@@ -173,7 +170,7 @@ impl FileTreePanel {
     /// the motion of a change is for.
     fn near_rows(&self) -> (Range<usize>, f32) {
         let page = self.page_rows() + 2;
-        let top = -f32::from(self.scroll.0.borrow().base_handle.offset().y) / ROW_HEIGHT;
+        let top = -f32::from(self.scroll.0.borrow().base_handle.offset().y) / self.row_height;
         let top = top.max(0.) as usize;
         (top.saturating_sub(page)..top + 2 * page, page as f32)
     }
@@ -367,7 +364,9 @@ impl FileTreePanel {
         if height <= 0. {
             return DEFAULT_PAGE_ROWS;
         }
-        ((height / ROW_HEIGHT) as usize).saturating_sub(1).max(1)
+        ((height / self.row_height) as usize)
+            .saturating_sub(1)
+            .max(1)
     }
 
     /// Scrolls by the minimum amount: down, the row ends up at the bottom edge; up, at the top
@@ -447,7 +446,12 @@ impl FileTreePanel {
         }
     }
 
-    fn collapse_all(&mut self, _: &CollapseAll, _: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::project::ui::file_tree) fn collapse_all(
+        &mut self,
+        _: &CollapseAll,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.tree.collapse_all();
         keep_selection_visible(&self.tree, &mut self.selected);
         self.changed_quietly(true, cx);
@@ -470,7 +474,12 @@ impl FileTreePanel {
 
     // --- Name editing: new file, new directory, rename ---
 
-    fn new_entry(&mut self, kind: EntryKind, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::project::ui::file_tree) fn new_entry(
+        &mut self,
+        kind: EntryKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let dir = self.tree.target_dir(self.selected.as_deref());
         if dir != self.root {
             self.tree.reveal(&dir);
@@ -963,7 +972,7 @@ impl FileTreePanel {
     // --- Mouse ---
 
     /// Clears the selection (clicking empty space in the list or title bar).
-    fn clear_selection(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::project::ui::file_tree) fn clear_selection(&mut self, cx: &mut Context<Self>) {
         let had_selection = self.selected.take().is_some();
         let had_target = self.reveal_target.take().is_some();
         if had_selection || had_target {
@@ -1015,7 +1024,7 @@ impl FileTreePanel {
 
     /// Right-click: selects the row (`None` means empty space, i.e. the root) and opens the menu at
     /// the cursor.
-    fn secondary_click(
+    pub(in crate::project::ui::file_tree) fn secondary_click(
         &mut self,
         path: Option<PathBuf>,
         position: Point<Pixels>,
@@ -1177,7 +1186,7 @@ impl FileTreePanel {
         };
         let position = gpui::point(
             bounds.left() + px(name_offset(depth)),
-            bounds.top() + offset.y + px(top * ROW_HEIGHT),
+            bounds.top() + offset.y + px(top * self.row_height),
         );
         self.secondary_click(self.selected.clone(), position, window, cx);
     }
@@ -1196,7 +1205,11 @@ impl FileTreePanel {
 
     /// How strongly the drop highlight shows on what `inside` says yes to (a target directory),
     /// 0 → 1: it crossfades ([`motion::FADE`]) from the previous target to the new one.
-    fn drop_strength(&self, inside: impl Fn(&Path) -> bool, window: &Window) -> f32 {
+    pub(in crate::project::ui::file_tree) fn drop_strength(
+        &self,
+        inside: impl Fn(&Path) -> bool,
+        window: &Window,
+    ) -> f32 {
         let now = self.drop_target.as_deref().is_some_and(&inside);
         let Some((before, since)) = &self.drop_fade else {
             return if now { 1. } else { 0. };
@@ -1217,7 +1230,7 @@ impl FileTreePanel {
             return None;
         }
         let y = f32::from(position.y - bounds.top() - state.base_handle.offset().y);
-        let index = (y / ROW_HEIGHT).floor();
+        let index = (y / self.row_height).floor();
         (index >= 0.).then_some(index as usize)
     }
 
@@ -1277,89 +1290,11 @@ impl FileTreePanel {
 
     // --- Rendering ---
 
-    /// Title bar: the "new file", "new folder" and "collapse all" buttons on the right (the project's
-    /// name is in the window's title bar, not repeated here). A drop on it moves into the root, a
-    /// left click on its empty area clears the selection, and a right click opens the root's menu.
-    fn render_header(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let ui = Theme::ui(cx);
-        let dropping_root = self.drop_strength(|target| target == self.root, window);
-        div()
-            .id("file-tree-header")
-            .relative()
-            .flex_none()
-            .h(px(HEADER_HEIGHT))
-            .pr(px(ROW_INSET))
-            .flex()
-            .items_center()
-            .gap_0p5()
-            .when(dropping_root > 0., |header| {
-                header.child(
-                    drop_overlay(ui)
-                        .top(px(ROW_INSET))
-                        .bottom(px(2.))
-                        .opacity(dropping_root),
-                )
-            })
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                    this.secondary_click(None, event.position, window, cx)
-                }),
-            )
-            .child(
-                div()
-                    .id("file-tree-header-empty")
-                    .flex_1()
-                    .h_full()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, window, cx| {
-                            window.focus(&this.focus_handle);
-                            this.clear_selection(cx);
-                        }),
-                    ),
-            )
-            .child(self.header_button(
-                ("new-file", IconName::FilePlus, tr("New File")),
-                &NewFile,
-                window,
-                cx,
-                |this, window, cx| this.new_entry(EntryKind::File, window, cx),
-            ))
-            .child(self.header_button(
-                ("new-folder", IconName::FolderPlus, tr("New Folder")),
-                &NewFolder,
-                window,
-                cx,
-                |this, window, cx| this.new_entry(EntryKind::Dir, window, cx),
-            ))
-            .child(self.header_button(
-                ("collapse-all", IconName::CollapseAll, tr("Collapse All")),
-                &CollapseAll,
-                window,
-                cx,
-                |this, window, cx| this.collapse_all(&CollapseAll, window, cx),
-            ))
-    }
-
-    /// Title bar button: the tooltip shows the key binding from the tree's keymap; a click moves
-    /// focus to the tree and runs the action.
-    fn header_button(
-        &self,
-        (id, name, label): (&'static str, IconName, &'static str),
-        action: &dyn Action,
-        window: &Window,
-        cx: &mut Context<Self>,
-        run: fn(&mut Self, &mut Window, &mut Context<Self>),
-    ) -> impl IntoElement + use<> {
-        let ui = Theme::ui(cx);
-        let keys = ui::shortcut_in(action, &self.focus_handle, window, cx);
-        ui::icon_button(id, name, ui)
-            .tooltip(ui::tooltip(label, keys))
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                window.focus(&this.focus_handle);
-                run(this, window, cx)
-            }))
+    /// What each drawing starts with: the height of the rows, the glow, the finished motion.
+    fn settle(&mut self, cx: &mut Context<Self>) {
+        self.row_height = ui::metrics(cx).row;
+        self.glow_on_tick(cx);
+        self.reflow.settle();
     }
 
     fn render_item(
@@ -1501,8 +1436,8 @@ impl FileTreePanel {
                 .into_any_element(),
         };
         if renaming {
-            let shell = row_shell(list_index).child(body);
-            return reflow_style(shell, unfold, shift, cover).into_any_element();
+            let shell = row_shell(list_index, self.row_height).child(body);
+            return reflow_style(shell, unfold, shift, cover, self.row_height).into_any_element();
         }
         let (click, secondary) = (row.path.clone(), row.path.clone());
         let dragged = DraggedEntry {
@@ -1510,7 +1445,7 @@ impl FileTreePanel {
             name: row.name.clone().into(),
             is_dir: row.kind == EntryKind::Dir,
         };
-        let shell = row_shell(list_index)
+        let shell = row_shell(list_index, self.row_height)
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.click_row(click.clone(), event.click_count(), window, cx)
             }))
@@ -1523,7 +1458,7 @@ impl FileTreePanel {
             )
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
             .child(body);
-        reflow_style(shell, unfold, shift, cover).into_any_element()
+        reflow_style(shell, unfold, shift, cover, self.row_height).into_any_element()
     }
 
     /// A row's name: a changed file in its Git status color, a directory with changes inside in the
@@ -1541,7 +1476,8 @@ impl FileTreePanel {
         let color = match status {
             _ if muted => ui.dim,
             Some(status) => crate::git::status_color(status, &ui),
-            None => ui.foreground,
+            None if self.selected.as_ref() == Some(&row.path) => ui.foreground,
+            None => ui.text_soft,
         };
         div()
             .ml(px(NAME_GAP))
@@ -1613,7 +1549,7 @@ impl FileTreePanel {
             EntryKind::Dir => folder_icon(false, &ui),
             EntryKind::File => file_icon(&typed, &ui),
         };
-        row_shell(list_index)
+        row_shell(list_index, self.row_height)
             .child(
                 row_body(
                     depth,
@@ -1698,8 +1634,8 @@ impl FileTreePanel {
             .absolute()
             .left_0()
             .right_0()
-            .top(px(top * ROW_HEIGHT))
-            .h(px(ROW_HEIGHT))
+            .top(px(top * self.row_height))
+            .h(px(self.row_height))
             .px(px(ROW_INSET))
             .whitespace_nowrap()
             .opacity(opacity)
@@ -1723,8 +1659,7 @@ impl Focusable for FileTreePanel {
 impl Render for FileTreePanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
-        self.glow_on_tick(cx);
-        self.reflow.settle();
+        self.settle(cx);
         let slot = self.new_entry_slot();
         let count = self.rows.len() + usize::from(slot.is_some());
         let list = uniform_list(

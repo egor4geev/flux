@@ -259,9 +259,7 @@ impl Workspace {
         let notification_center = cx.new(NotificationCenter::new);
         // The width of the right island: its tool windows share one cell (`ui::RightIslandWidth`).
         let right_width = ui::RightIslandWidth::new();
-        let notifications_panel = cx.new(|cx| {
-            NotificationsPanel::new(notification_center.clone(), right_width.clone(), cx)
-        });
+        let notifications_panel = cx.new(|cx| NotificationsPanel::new(&notification_center, cx));
         let claude = cx.new(|cx| AgentStore::new(root.clone(), cx));
         let claude_console = cx.new(|cx| AgentConsole::new(claude.clone(), window, cx));
         let plugins = cx.new(|cx| PluginStore::new(root.clone(), right_width.clone(), cx));
@@ -341,6 +339,8 @@ impl Workspace {
             revealed: None,
             git,
             _git_subscription: git_subscription,
+            last_left: None,
+            strips: Default::default(),
             left_width,
             left_resizing: false,
             commit_panel: None,
@@ -686,7 +686,7 @@ impl Render for Workspace {
         let cards = (!self.journal_open)
             .then(|| notifications::overlay(self.notification_center.read(cx).cards(), cx))
             .flatten();
-        let journal = self.render_journal(look, cx);
+        let journal = self.render_journal(ui, cx);
         root.child(page)
             .children(cards)
             .children(journal)

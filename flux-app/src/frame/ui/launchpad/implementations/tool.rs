@@ -2,8 +2,8 @@ use gpui::Action;
 
 use crate::base::icons::IconName;
 use crate::flows::view;
-use crate::frame::notifications_panel;
 use crate::frame::ui::launchpad::{ToggleClaude, ToggleCommit, ToggleTerminal, Tool};
+use crate::frame::{notifications_panel, settings_view};
 use crate::git;
 use crate::i18n::tr;
 use crate::project::file_tree;
@@ -11,19 +11,21 @@ use crate::search::project_search;
 use crate::terminal::actions::TogglePanel;
 
 impl Tool {
-    /// The tools at the bottom of the strip, above Settings: the windows of the right island.
-    pub const BOTTOM: [Tool; 1] = [Tool::Notifications];
-
-    /// Order in the strip, top to bottom.
-    pub const ALL: [Tool; 7] = [
-        Tool::Project,
-        Tool::Commit,
-        Tool::Agents,
-        Tool::Flows,
-        Tool::FindInFiles,
-        Tool::Terminal,
-        Tool::Git,
-    ];
+    /// The tool of a stable id ([`TOOLS`](crate::base::settings::TOOLS)).
+    pub(in crate::frame::ui::launchpad) fn from_id(id: &str) -> Option<Self> {
+        Some(match id {
+            "agents" => Tool::Agents,
+            "project" => Tool::Project,
+            "search" => Tool::FindInFiles,
+            "commit" => Tool::Commit,
+            "flows" => Tool::Flows,
+            "terminal" => Tool::Terminal,
+            "git" => Tool::Git,
+            "notifications" => Tool::Notifications,
+            "settings" => Tool::Settings,
+            _ => return None,
+        })
+    }
 
     pub(in crate::frame::ui::launchpad) fn icon(self) -> IconName {
         match self {
@@ -35,6 +37,7 @@ impl Tool {
             Tool::Agents => IconName::Agents,
             Tool::Flows => IconName::Flows,
             Tool::Notifications => IconName::Bell,
+            Tool::Settings => IconName::Settings,
         }
     }
 
@@ -48,6 +51,7 @@ impl Tool {
             Tool::Agents => tr("Agents"),
             Tool::Flows => tr("Automations"),
             Tool::Notifications => tr("Notifications"),
+            Tool::Settings => tr("Settings"),
         }
     }
 
@@ -62,6 +66,7 @@ impl Tool {
             Tool::Agents => Box::new(ToggleClaude),
             Tool::Flows => Box::new(view::Toggle),
             Tool::Notifications => Box::new(notifications_panel::Toggle),
+            Tool::Settings => Box::new(settings_view::Toggle),
         }
     }
 
@@ -73,5 +78,19 @@ impl Tool {
             Tool::Agents => Box::new(crate::agents::ToggleClaude),
             tool => tool.action(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::base::settings::TOOLS;
+
+    #[test]
+    fn every_stable_id_has_its_tool() {
+        for spec in TOOLS {
+            assert!(Tool::from_id(spec.id).is_some(), "{}", spec.id);
+        }
+        assert_eq!(Tool::from_id("plugin:notes/main"), None);
     }
 }

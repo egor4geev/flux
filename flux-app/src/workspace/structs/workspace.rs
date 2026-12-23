@@ -80,6 +80,10 @@ pub struct Workspace {
     /// root.
     pub(in crate::workspace) git: Entity<GitStore>,
     pub(in crate::workspace) _git_subscription: Subscription,
+    /// The window the left island last showed: the title bar's button brings it back.
+    pub(in crate::workspace) last_left: Option<LeftTool>,
+    /// The tool strips: a button being dragged over them.
+    pub(crate) strips: crate::frame::launchpad::Strips,
     /// The width shared by the tools in the left island.
     pub(in crate::workspace) left_width: ui::LeftIslandWidth,
     pub(in crate::workspace) left_resizing: bool,

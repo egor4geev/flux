@@ -31,7 +31,7 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("enter", RunAction, context),
             KeyBinding::new("backspace", Remove, context),
             KeyBinding::new("delete", Remove, context),
-            KeyBinding::new("escape", FocusEditor, context),
+            KeyBinding::new("escape", Hide, context),
             KeyBinding::new("shift-escape", Hide, context),
         ],
     );

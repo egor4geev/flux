@@ -1,4 +1,4 @@
-//! The branches popup (⇧⌘B, a click on the branch chip in the title bar, "Branches…" in ⌃V), as
+//! The branches popup (⇧⌘B, a click on the branch in the title bar, "Branches…" in ⌃V), as
 //! the Git Branches popup of JetBrains IDEs: a search field over a tree of the actions (Update
 //! Project, Commit, Push, New Branch, Checkout Tag or Revision), the recent, local and remote
 //! branches (by prefix: `feature/…` is a folder; remote branches under their remote) and tags;
@@ -20,11 +20,12 @@ mod structs {
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
     pub(super) mod branches_popup;
+    pub(super) mod measures;
     pub(super) mod popup_keys;
-    pub(super) mod popup_opening;
     pub(super) mod submenu;
 }
 
+pub use implementations::measures::WIDTH;
 pub use implementations::popup_keys::Collapse;
 pub use implementations::popup_keys::Confirm;
 pub use implementations::popup_keys::Dismiss;
@@ -35,8 +36,6 @@ pub use implementations::popup_keys::SelectPrevious;
 pub use implementations::popup_keys::SelectPreviousPage;
 pub use implementations::popup_keys::ToggleFavorite;
 pub use implementations::popup_keys::init;
-pub use implementations::popup_opening::WIDTH;
-pub use implementations::popup_opening::branch_chip;
 pub use structs::branches_popup::BranchesPopup;
 
 use structs::submenu::Submenu;

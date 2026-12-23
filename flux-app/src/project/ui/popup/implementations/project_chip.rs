@@ -44,11 +44,16 @@ pub fn open(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Wor
 
 /// The project in the title bar: its folder, its name and ▾; a press opens the popup under it (as
 /// a macOS pop-up button), a press while it is open closes it. A window without a project shows
-/// «Open Folder…» in its place, opening the same popup.
-pub fn project_chip(workspace: &Workspace, cx: &Context<Workspace>) -> AnyElement {
+/// «Open Folder…» in its place, opening the same popup. `label_width` — the longest name; `None` —
+/// the icon alone.
+pub fn project_chip(
+    workspace: &Workspace,
+    label_width: Option<f32>,
+    cx: &Context<Workspace>,
+) -> AnyElement {
     let ui = Theme::ui(cx);
     let (glyph, label, tooltip, named) = match workspace.root() {
-        Some(root) => (IconName::Folder, display_name(root), tilde(root), true),
+        Some(root) => (IconName::Project, display_name(root), tilde(root), true),
         None => (
             IconName::FolderPlus,
             tr("Open Folder…").to_string(),
@@ -63,7 +68,8 @@ pub fn project_chip(workspace: &Workspace, cx: &Context<Workspace>) -> AnyElemen
         .flex()
         .items_center()
         .gap_1p5()
-        .h(px(26.))
+        .h(px(28.))
+        .whitespace_nowrap()
         .pl_2()
         .pr_1p5()
         .rounded(px(RADIUS_SM))
@@ -94,17 +100,20 @@ pub fn project_chip(workspace: &Workspace, cx: &Context<Workspace>) -> AnyElemen
             this.update(cx, |workspace, cx| open(workspace, window, cx))
                 .ok();
         })
-        .child(icon(glyph, ui.folder).size(px(14.)))
-        .child(
+        .child(icon(glyph, ui.text_muted).size(px(15.)))
+        .children(label_width.map(|width| {
             div()
+                .max_w(px(width))
+                .truncate()
                 .when(named, |name| {
                     name.font_weight(FontWeight::SEMIBOLD)
                         .text_color(ui.foreground)
                 })
-                .child(label),
-        )
+                .child(label)
+        }))
         .child(icon(IconName::ChevronDown, ui.dim).size(px(10.)));
     div()
+        .flex_none()
         // The chip's place on screen, for the popup to open right under it.
         .on_children_prepainted(|children, window, _| {
             if let Some(bounds) = children.first() {
