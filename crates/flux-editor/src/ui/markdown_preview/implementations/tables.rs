@@ -116,7 +116,8 @@ fn measure(table: &Table, columns: usize, ui: UiColors, window: &Window) -> Vec<
         .collect()
 }
 
-/// The width of a text's longest word (within [`WORD_MAX`]) and of the text on one line.
+/// The width of a text's longest word (within [`WORD_MAX`]) and of the text on one line. A word takes
+/// the space after it along: without room for it, the space would start the next row.
 fn text_widths(spans: &[Span], weight: FontWeight, ui: UiColors, window: &Window) -> (f32, f32) {
     let (spans, _) = with_pills(spans);
     let (text, runs) = markdown::styled_parts(&spans, ui.foreground, ui, weight, false, None);
@@ -132,10 +133,10 @@ fn text_widths(spans: &[Span], weight: FontWeight, ui: UiColors, window: &Window
         width = width.max(f32::from(line.width()));
         let mut start = 0;
         for word in line.text.split(' ') {
-            let end = start + word.len();
+            let next = (start + word.len() + 1).min(line.text.len());
             let x = |index| f32::from(line.unwrapped_layout.x_for_index(index));
-            word_width = word_width.max((x(end) - x(start)).min(WORD_MAX));
-            start = end + 1;
+            word_width = word_width.max((x(next) - x(start)).min(WORD_MAX));
+            start = next;
         }
     }
     (word_width, width)

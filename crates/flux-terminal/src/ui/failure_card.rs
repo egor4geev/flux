@@ -59,8 +59,8 @@ pub(crate) fn failure_card(
                 .child(
                     ui::text_button("terminal-configure", tr("Configure…"), false, ui).on_click(
                         |_, window, cx| {
-                            let page = OpenSettingsSection(SettingsSection::Editor);
-                            window.dispatch_action(Box::new(page), cx)
+                            let settings = OpenSettingsSection(SettingsSection::Terminal);
+                            window.dispatch_action(Box::new(settings), cx)
                         },
                     ),
                 )

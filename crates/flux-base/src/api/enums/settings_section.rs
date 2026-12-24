@@ -5,6 +5,8 @@ use gpui::SharedString;
 pub enum SettingsSection {
     /// Editor and Terminal.
     Editor,
+    /// The terminal's parameters on that page.
+    Terminal,
     LanguageServers,
     Agents,
     Plugins,

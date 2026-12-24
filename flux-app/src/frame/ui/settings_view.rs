@@ -106,7 +106,7 @@ use implementations::components::logo_tile;
 pub(crate) use implementations::key_bindings::{About, Dismiss, Toggle, init};
 use implementations::key_bindings::{Find, FoldGroup, NextRow, OpenRow, PreviousRow, UnfoldGroup};
 use implementations::overlay::open_in_active_window;
-pub(crate) use implementations::overlay::{is_open, open, open_plugin, toggle};
+pub(crate) use implementations::overlay::{is_open, open, open_at, open_plugin, toggle};
 use implementations::servers::server_rows;
 use structs::agent_facts::AgentFacts;
 use structs::handles::Handles;
