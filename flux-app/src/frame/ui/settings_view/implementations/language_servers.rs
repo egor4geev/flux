@@ -6,22 +6,23 @@ use flux_platform::paths::tilde;
 use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, DismissEvent, Div, FontWeight, Window, div, px};
+use gpui::{AnyElement, App, Context, DismissEvent, Div, Hsla, Stateful, Window, div, px};
 
 use crate::base::components as ui;
-use crate::base::icons::{IconName, file_icon, icon};
+use crate::base::icons::{IconName, file_icon};
+use crate::base::params::{Extra, Line, Param, ParamList, Section as Part, card, column, note};
 use crate::base::settings;
 use crate::base::theme::{self, Theme};
 use crate::editor::lsp;
 use crate::frame::model::settings_view::{Group, Operation, Section, languages};
 use crate::frame::services::settings_view::{check_servers, dirs_label, run_server_job};
 use crate::frame::ui::settings_view::{
-    Body, Job, Page, PageIcon, SettingsView, section_header, server_rows,
+    Body, Job, Page, PageIcon, ServerRow, SettingsView, server_rows,
 };
 use crate::i18n::{tr, trf};
 
 pub(super) fn page() -> Page {
-    let body = Body::Drawn(|view, _, _, cx| view.render_language_servers(cx).into_any_element());
+    let body = Body::Drawn(|view, _, _, cx| view.render_language_servers(cx));
     let icon = PageIcon::Named(IconName::Command);
     Page::new(
         Section::LanguageServers,
@@ -30,6 +31,16 @@ pub(super) fn page() -> Page {
         icon,
         body,
     )
+    .lead(tr(
+        "Flux starts the server for the language of an open file: errors, completion, go to definition.",
+    ))
+    .params(|view, _, cx| vec![view.auto_install(cx)])
+    .extras(|view, _, _| view.server_extras())
+}
+
+/// Where a link leads on the page: to a server by its name.
+fn server_place(name: &str) -> String {
+    format!("lsp.{name}")
 }
 
 impl SettingsView {
@@ -79,14 +90,35 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn set_auto_install(&mut self, on: bool, cx: &mut Context<Self>) {
-        settings::set_auto_install_servers(on, cx);
-        if on {
-            self.store
-                .update(cx, |store, cx| store.retry_not_installed(cx))
-                .ok();
-        }
-        cx.notify();
+    fn auto_install(&self, cx: &App) -> Param {
+        let store = self.store.clone();
+        Param::switch(
+            "lsp_auto_install",
+            tr("Install missing servers automatically"),
+            settings::auto_install_servers(cx),
+            true,
+            move |on, _, cx| {
+                settings::set_auto_install_servers(on, cx);
+                if on {
+                    store
+                        .update(cx, |store, cx| store.retry_not_installed(cx))
+                        .ok();
+                }
+            },
+        )
+        .hint(trf("Flux downloads them to {0}.", &[&dirs_label()]))
+        .words(tr("language servers download lsp"))
+    }
+
+    fn server_extras(&self) -> Vec<Extra> {
+        let extra = |row: &ServerRow| {
+            let config = &row.config;
+            let files = languages(&config.extensions, &config.file_names, &row.plugin);
+            Extra::new(server_place(&config.name), config.name.clone())
+                .hint(trf("{0} · language server", &[&files]))
+                .words(tr("install update turn off"))
+        };
+        self.servers.iter().map(extra).collect()
     }
 
     /// Install, update, or delete in the background; then the window's servers follow.
@@ -153,29 +185,10 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn render_server(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// What a server is doing or where it comes from, with its color.
+    fn server_status(&self, row: &ServerRow, cx: &App) -> (String, Hsla) {
         let ui = Theme::ui(cx);
-        let row = &self.servers[index];
-        let config = &row.config;
-        let languages = languages(&config.extensions, &config.file_names, &row.plugin);
-        let file = file_icon(
-            &format!("x.{}", config.extensions.first().map_or("", String::as_str)),
-            &ui,
-        );
-        let job = self.jobs.get(&config.name);
-        let enabled = row.effective.is_some();
-        let own_command = lsp::settings::own_command(&config.name, cx);
-        // The user's settings change something (an empty key "Configure…" added doesn't).
-        let custom = row
-            .effective
-            .as_ref()
-            .is_some_and(|effective| effective != config);
-        let (status, status_color): (String, _) = match (job, &row.source) {
-            (None, _) if !enabled => (tr("Turned off: Flux doesn't start it").to_string(), ui.dim),
-            (None, Some(Source::Missing)) if own_command.is_some() => (
-                trf("Not found: {0}", &[&own_command.unwrap_or_default()]),
-                ui.error,
-            ),
+        match (self.jobs.get(&row.config.name), &row.source) {
             (Some(Job::Working { what, progress }), _) => {
                 let mut text = match what {
                     Operation::Install => tr("Installing…").to_string(),
@@ -187,13 +200,17 @@ impl SettingsView {
                 }
                 (text, ui.accent_text)
             }
+            (None, _) if row.effective.is_none() => (
+                tr("Turned off: Flux doesn't start it").to_string(),
+                ui.text_muted,
+            ),
             (Some(Job::Failed(reason)), _) => {
                 let first = reason.lines().next().unwrap_or_default();
                 (trf("Failed: {0}", &[&first]), ui.error)
             }
-            (None, None) => (tr("Checking…").to_string(), ui.dim),
+            (None, None) => (tr("Checking…").to_string(), ui.text_muted),
             (None, Some(Source::System(path))) => {
-                (trf("On this Mac · {0}", &[&tilde(path)]), ui.text_muted)
+                (trf("On this Mac · {0}", &[&tilde(path)]), ui.success)
             }
             (None, Some(Source::Flux { version })) => (
                 match version {
@@ -202,41 +219,73 @@ impl SettingsView {
                 },
                 ui.success,
             ),
-            (None, Some(Source::Missing)) => match &row.installable {
-                Ok(()) => (tr("Not installed").to_string(), ui.dim),
-                Err(reason) => (
-                    trf("Not installed: {0}", &[&lsp::install_reason(reason)]),
-                    ui.dim,
-                ),
-            },
+            (None, Some(Source::Missing)) => {
+                if let Some(command) = lsp::settings::own_command(&row.config.name, cx) {
+                    return (trf("Not found: {0}", &[&command]), ui.error);
+                }
+                match &row.installable {
+                    Ok(()) => (tr("Not installed").to_string(), ui.text_muted),
+                    Err(reason) => (
+                        trf("Not installed: {0}", &[&lsp::install_reason(reason)]),
+                        ui.warning,
+                    ),
+                }
+            }
+        }
+    }
+
+    /// What can be done with a server now; nothing while something is being done.
+    fn server_buttons(&self, index: usize, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        let ui = Theme::ui(cx);
+        let row = &self.servers[index];
+        let job = self.jobs.get(&row.config.name);
+        if matches!(job, Some(Job::Working { .. })) {
+            return Vec::new();
+        }
+        let button = |id: &'static str, label, what, danger, cx: &mut Context<Self>| {
+            ui::text_button((id, index), label, danger, ui)
+                .on_click(cx.listener(move |this, _, _, cx| this.run(index, what, cx)))
         };
-        let idle = !matches!(job, Some(Job::Working { .. }));
-        let buttons: Vec<gpui::AnyElement> = match &row.source {
-            _ if !idle => Vec::new(),
+        match &row.source {
             Some(Source::Flux { .. }) => vec![
-                ui::text_button(("update", index), tr("Update"), false, ui)
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.run(index, Operation::Update, cx)),
-                    )
-                    .into_any_element(),
-                ui::text_button(("delete", index), tr("Delete"), true, ui)
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.run(index, Operation::Delete, cx)),
-                    )
-                    .into_any_element(),
+                button("update", tr("Update"), Operation::Update, false, cx),
+                button("delete", tr("Delete"), Operation::Delete, true, cx),
             ],
-            Some(Source::Missing) if row.installable.is_ok() && enabled => vec![
-                ui::text_button(("install", index), tr("Install"), false, ui)
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.run(index, Operation::Install, cx)),
-                    )
-                    .into_any_element(),
-            ],
+            Some(Source::Missing) if row.installable.is_ok() && row.effective.is_some() => {
+                let label = if matches!(job, Some(Job::Failed(_))) {
+                    tr("Retry")
+                } else {
+                    tr("Install")
+                };
+                vec![button("install", label, Operation::Install, false, cx)]
+            }
             _ => Vec::new(),
+        }
+    }
+
+    fn server_row(&self, index: usize, cx: &mut Context<Self>) -> Line {
+        let ui = Theme::ui(cx);
+        let row = &self.servers[index];
+        let config = &row.config;
+        let enabled = row.effective.is_some();
+        // The user's settings change something (an empty key "Configure…" added doesn't).
+        let custom = row
+            .effective
+            .as_ref()
+            .is_some_and(|effective| effective != config);
+        let mark = if !enabled {
+            Some(tr("Off"))
+        } else if custom {
+            Some(tr("Custom"))
+        } else {
+            None
         };
+        let (status, color) = self.server_status(row, cx);
+        let extension = config.extensions.first().map_or("", String::as_str);
         // Its key in `settings.json` (part 10.5), and on or off.
         let name = config.name.clone();
-        let configure = ui::text_button(("configure", index), tr("Configure…"), false, ui)
+        let configure = ui::icon_button(("configure", index), IconName::Settings, ui)
+            .tooltip(ui::tooltip(tr("Configure…"), None))
             .on_click(
                 cx.listener(move |this, _, window, cx| this.configure(name.clone(), window, cx)),
             );
@@ -253,68 +302,50 @@ impl SettingsView {
             .on_click(
                 cx.listener(move |_, _, _, cx| lsp::settings::set_enabled(&name, !enabled, cx)),
             );
-        let mark = if !enabled {
-            Some(ui::badge(tr("Off"), ui.dim))
-        } else if custom {
-            Some(ui::badge(tr("Custom"), ui.accent_text))
-        } else {
-            None
-        };
-        div()
-            // The id lets the hover fade.
-            .id(("server-row", index))
-            .flex()
-            .items_center()
-            .gap_3()
-            .px_3()
-            .py_2()
-            .rounded(px(ui::RADIUS_MD))
-            .hover(move |style| style.bg(ui.hover))
-            .child(file.render().size(px(16.)))
-            .child(
+        Line::new(config.name.clone())
+            .strong()
+            .place(server_place(&config.name))
+            .icon(
+                file_icon(&format!("x.{extension}"), &ui)
+                    .render()
+                    .size(px(16.)),
+            )
+            .beside(
                 div()
-                    .flex_1()
                     .min_w_0()
                     .flex()
-                    .flex_col()
-                    .gap_0p5()
+                    .items_center()
+                    .gap_2()
+                    .children(mark.map(|mark| ui::tag(mark, ui)))
                     .child(
                         div()
-                            .flex()
-                            .items_baseline()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .when(!enabled, |name| name.text_color(ui.text_muted))
-                                    .child(config.name.clone()),
-                            )
-                            .children(mark)
-                            .child(
-                                div()
-                                    .text_size(px(theme::TEXT_XS))
-                                    .text_color(ui.dim)
-                                    .truncate()
-                                    .child(languages),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(theme::TEXT_SM))
-                            .text_color(status_color)
+                            .min_w_0()
                             .truncate()
-                            .child(status),
+                            .text_size(px(theme::TEXT_XS))
+                            .text_color(ui.text_muted)
+                            .child(languages(
+                                &config.extensions,
+                                &config.file_names,
+                                &row.plugin,
+                            )),
                     ),
             )
-            .child(
+            .hint(
                 div()
-                    .flex_none()
                     .flex()
                     .items_center()
                     .gap_1p5()
-                    .children(buttons)
+                    .text_color(color)
+                    .child(div().flex_none().size(px(6.)).rounded(px(3.)).bg(color))
+                    .child(div().min_w_0().truncate().child(status)),
+            )
+            .control(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .children(self.server_buttons(index, cx))
                     .child(configure)
-                    .child(div().w(px(6.)))
                     .child(switch),
             )
     }
@@ -333,7 +364,7 @@ impl SettingsView {
     }
 
     /// "Open settings.json" (Language Servers): Settings close, the file opens in a tab.
-    fn open_settings_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_settings_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(workspace) = self.workspace.upgrade() else {
             return;
         };
@@ -345,137 +376,49 @@ impl SettingsView {
         });
     }
 
-    pub(super) fn render_language_servers(&self, cx: &mut Context<Self>) -> Div {
+    fn render_language_servers(&self, cx: &mut Context<Self>) -> AnyElement {
         let ui = Theme::ui(cx);
-        let auto = settings::auto_install_servers(cx);
-        let servers_dir = dirs_label();
-        let rows: Vec<AnyElement> = (0..self.servers.len())
-            .map(|index| self.render_server(index, cx).into_any_element())
-            .collect();
-        // No language plugin brings a server: they are in the Marketplace.
-        let rows = if rows.is_empty() {
-            vec![
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .p_3()
-                    .rounded(px(ui::RADIUS_MD))
-                    .border_1()
-                    .border_color(ui.island_border)
-                    .child(icon(IconName::Puzzle, ui.dim).size(px(16.)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap_0p5()
-                            .child(tr("No language servers yet"))
-                            .child(
-                                div()
-                                    .text_size(px(theme::TEXT_SM))
-                                    .text_color(ui.dim)
-                                    .child(tr(
-                                        "Language plugins bring them: install one for your language in Settings → Plugins.",
-                                    )),
-                            ),
-                    )
-                    .child(
-                        ui::text_button("open-plugins", tr("Open Plugins"), false, ui).on_click(
-                            cx.listener(|this, _, window, cx| {
-                                this.select(Section::Plugins, window, cx)
-                            }),
-                        ),
-                    )
-                    .into_any_element(),
-            ]
-        } else {
-            rows
-        };
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(section_header(
-                tr("Language Servers"),
-                tr(
-                    "Flux starts the server for the language of an open file: errors, completion, go to definition. Servers installed on this Mac are used as they are; those Flux installed can be updated or deleted here.",
-                ),
-                ui,
+        // Part 10.5: what each server is given lives in `settings.json`.
+        let file = Line::new(tr("Server settings"))
+            .hint(tr(
+                "The command, the environment and the options of each server are in settings.json, under “lsp”.",
             ))
-            .child(
-                div()
-                    .id("auto-install")
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .p_3()
-                    .rounded(px(ui::RADIUS_MD))
-                    .border_1()
-                    .border_color(ui.island_border)
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_auto_install(!auto, cx)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap_0p5()
-                            .child(tr("Install missing servers automatically"))
-                            .child(
-                                div()
-                                    .text_size(px(theme::TEXT_SM))
-                                    .text_color(ui.dim)
-                                    .child(tr(
-                                        "When a file needs a server that isn't on this Mac, Flux downloads it to:",
-                                    ))
-                                    .child(
-                                        div()
-                                            .font_family(theme::code_font())
-                                            .text_size(px(theme::TEXT_XS))
-                                            .child(servers_dir),
-                                    ),
-                            ),
-                    )
-                    .child(ui::switch("auto-install-switch", auto, ui)),
-            )
-            // Part 10.5: what each server is given lives in `settings.json`.
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .p_3()
-                    .rounded(px(ui::RADIUS_MD))
-                    .border_1()
-                    .border_color(ui.island_border)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap_0p5()
-                            .child(tr("Server settings"))
-                            .child(
-                                div()
-                                    .text_size(px(theme::TEXT_SM))
-                                    .text_color(ui.dim)
-                                    .child(tr(
-                                        "Each server's settings, command and environment are in settings.json, under “lsp”: Configure… opens a server's key.",
-                                    )),
-                            ),
-                    )
-                    .child(
-                        ui::text_button("open-settings-file", tr("Open settings.json"), false, ui)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.open_settings_file(window, cx)
-                            })),
+            .control(
+                ui::text_button("open-settings-file", tr("Open settings.json"), false, ui)
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.open_settings_file(window, cx)),
                     ),
+            );
+        let auto = self.auto_install(cx);
+        let install = ParamList::new(vec![auto]).after("lsp_auto_install", file);
+        // No language plugin brings a server: they are in the Marketplace.
+        let servers = if self.servers.is_empty() {
+            ui::empty_state(
+                IconName::Command,
+                tr("No language servers yet"),
+                tr("Language plugins bring them. Install one for your language."),
+                ui,
             )
-            .child(ui::divider(ui))
-            .child(div().flex().flex_col().gap_0p5().children(rows))
+            .child(div().pt_2().child(
+                ui::text_button("open-plugins", tr("Open Plugins"), false, ui).on_click(
+                    cx.listener(|this, _, window, cx| this.go(Section::Plugins, None, window, cx)),
+                ),
+            ))
+            .into_any_element()
+        } else {
+            let rows: Vec<Line> = (0..self.servers.len())
+                .map(|index| self.server_row(index, cx))
+                .collect();
+            Part::new(tr("Servers"))
+                .child(card(rows, ui))
+                .child(note(
+                    tr(
+                        "Servers installed on this Mac are used as they are. Those Flux installed can be updated or deleted here.",
+                    ),
+                    ui,
+                ))
+                .into_any_element()
+        };
+        column().child(install).child(servers).into_any_element()
     }
 }

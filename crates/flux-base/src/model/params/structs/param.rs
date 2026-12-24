@@ -25,7 +25,12 @@ pub struct Param {
     /// Off, the row is dimmed and its control doesn't answer; `hint` says why.
     pub enabled: bool,
     pub(in crate::model::params) set: Setter,
+    /// What is wrong with a value being typed; none — anything goes.
+    pub(in crate::model::params) check: Option<Check>,
 }
 
 /// Saves the new value and applies it.
 pub(in crate::model::params) type Setter = Rc<dyn Fn(&Value, &mut Window, &mut App)>;
+
+/// Says what is wrong with a value, in a short sentence.
+pub(in crate::model::params) type Check = Rc<dyn Fn(&Value) -> Option<SharedString>>;

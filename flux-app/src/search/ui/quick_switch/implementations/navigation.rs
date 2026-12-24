@@ -58,7 +58,7 @@ pub(in crate::search::ui::quick_switch) fn level_title(level: Level) -> &'static
         Level::Density => tr("Row density"),
         Level::Scale => tr("Scale"),
         Level::FileIcons => Page::FileIcons.title(),
-        Level::Language => Page::Language.title(),
+        Level::Language => tr("Language"),
     }
 }
 

@@ -12,7 +12,6 @@ impl Section {
             Section::FileIcons => "file-icons".into(),
             Section::Panels => "panels".into(),
             Section::System => "system".into(),
-            Section::Language => "language".into(),
             Section::Notifications => "notifications".into(),
             Section::Agents => "agents".into(),
             Section::Agent(id) => format!("agent-{id}").into(),

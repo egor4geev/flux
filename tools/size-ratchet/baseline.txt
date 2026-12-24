@@ -94,7 +94,6 @@ fn	106	crates/flux-editor/src/ui/markdown_preview/implementations/preview_render
 file	1263	crates/flux-editor/src/ui/merge/implementations/merge_view.rs
 fn	173	crates/flux-editor/src/ui/scrollbar/implementations/problems_widget.rs	widget
 fn	214	crates/flux-editor/src/ui/scrollbar/implementations/scrollbar_element.rs	<ScrollbarElement as Element>::prepaint
-fn	169	crates/flux-editor/src/ui/settings_page/implementations/editor_settings_page.rs	<EditorSettingsPage as Render>::render
 file	1298	crates/flux-editor/src/ui/view/implementations/editor.rs
 fn	184	crates/flux-editor/src/ui/view/implementations/editor.rs	<Editor as Render>::render
 file	4435	crates/flux-flow/src/model/engine/implementations/flow_engine.rs
@@ -313,7 +312,6 @@ fn	103	flux-app/src/app/ui/update_notes/implementations/release_notes.rs	Release
 fn	122	flux-app/src/app/ui/update_settings/implementations/updates_settings_page.rs	<UpdatesSettingsPage as Render>::render
 fn	135	flux-app/src/frame/model/editor_menu/implementations/menu_items.rs	build
 fn	143	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page.rs	AppearancePage::render_interface
-fn	101	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page.rs	AppearancePage::render_language
 fn	124	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page.rs	AppearancePage::render_theme
 fn	196	flux-app/src/frame/ui/appearance_settings/implementations/previews.rs	style_preview
 fn	162	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	<NotificationsPanel as Render>::render
@@ -322,12 +320,6 @@ fn	110	flux-app/src/frame/ui/settings_view/implementations/about.rs	SettingsView
 fn	103	flux-app/src/frame/ui/settings_view/implementations/agent_country.rs	SettingsView::render_countries_for
 fn	831	flux-app/src/frame/ui/settings_view/implementations/agent_detail.rs	SettingsView::render_agent_detail
 fn	358	flux-app/src/frame/ui/settings_view/implementations/agents.rs	SettingsView::render_claude
-fn	133	flux-app/src/frame/ui/settings_view/implementations/language_servers.rs	SettingsView::render_language_servers
-fn	165	flux-app/src/frame/ui/settings_view/implementations/language_servers.rs	SettingsView::render_server
-fn	149	flux-app/src/frame/ui/settings_view/implementations/notifications.rs	SettingsView::render_notifications
-fn	106	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	<SettingsView as Render>::render
-fn	122	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::new
-fn	124	flux-app/src/frame/ui/settings_view/implementations/system.rs	SettingsView::render_system
 fn	211	flux-app/src/main.rs	main
 file	1826	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs
 fn	163	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	<FileTreePanel as Render>::render

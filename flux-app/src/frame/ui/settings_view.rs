@@ -3,10 +3,12 @@
 //! **A page is declared once, in its own file** (`implementations/<page>.rs`, its `page()`), and listed in
 //! `implementations/pages.rs`. A [`Page`] says what it is called, its group and icon, how it is drawn
 //! ([`Body`]: by the window or by a view of its own), what [parameters](crate::base::params) it has and what
-//! else the search finds on it. The sidebar and the window know nothing of a page besides that. An agent's
+//! else the search finds on it. The sidebar and the window know nothing of a page besides that: the search
+//! ([`crate::frame::model::settings_view::find`]), the changed parameters, the reset and the links to a place
+//! are made from it. An agent's
 //! page and a plugin's are made for each agent and each plugin with settings.
 //!
-//! - Appearance, Interface, File Icons, Language: [`crate::frame::appearance_settings`].
+//! - Appearance, Interface, File Icons: [`crate::frame::appearance_settings`].
 //! - Landscape, Panels, Diagnostics (release 0.10.0).
 //! - System Settings (part 10.1): reopening the projects on startup, and where another project
 //!   opens — a new window, this one, or ask (JetBrains: Appearance & Behavior → System Settings).
@@ -44,6 +46,7 @@ mod enums {
 mod structs {
     pub(super) mod handles;
     pub(super) mod page;
+    pub(super) mod remembered;
     pub(super) mod server_row;
     pub(super) mod settings_view;
 }
@@ -57,17 +60,23 @@ mod implementations {
     pub(super) mod components;
     mod diagnostics;
     mod editor;
+    pub(super) mod frame;
     mod interface;
     pub(super) mod key_bindings;
     mod landscape;
     mod language_servers;
+    pub(super) mod listed;
     mod memory;
+    pub(super) mod navigation;
     mod notifications;
     pub(super) mod overlay;
     mod page;
+    mod page_icon;
     mod pages;
     mod panels;
     mod plugins;
+    mod remembered;
+    mod reset;
     mod section;
     pub(super) mod servers;
     mod settings_view;
@@ -82,10 +91,12 @@ use enums::job::Job;
 use enums::page_icon::PageIcon;
 use implementations::components::{logo_tile, plain, section_header};
 pub(crate) use implementations::key_bindings::{About, Dismiss, Toggle, init};
+use implementations::key_bindings::{Find, FoldGroup, NextRow, OpenRow, PreviousRow, UnfoldGroup};
 use implementations::overlay::open_in_active_window;
 pub(crate) use implementations::overlay::{is_open, open, open_plugin, toggle};
 use implementations::servers::server_rows;
 use structs::handles::Handles;
 use structs::page::Page;
+use structs::remembered::Remembered;
 use structs::server_row::ServerRow;
 pub(crate) use structs::settings_view::SettingsView;

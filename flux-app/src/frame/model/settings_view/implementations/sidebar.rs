@@ -1,18 +1,45 @@
-use crate::frame::model::settings_view::{Group, Section};
+#[cfg(any(feature = "scenario", test))]
+use crate::frame::model::settings_view::Section;
+use crate::frame::model::settings_view::{Group, NavRow};
 
-/// The row of the page `selected` in the sidebar, where every group begins with a row for its name.
-/// `pages` — all of them, in the sidebar's order.
-pub(in crate::frame) fn sidebar_row(
-    selected: &Section,
-    pages: &[(Group, Section)],
-) -> Option<usize> {
-    let page = pages.iter().position(|(_, section)| section == selected)?;
+/// The rows of the sidebar: the pages under the names of their groups. `pages` — the group of each one
+/// in order, and whether it is listed (the search leaves only the pages that answer).
+pub(in crate::frame) fn nav_rows(
+    pages: impl IntoIterator<Item = (Group, bool)>,
+    folded: impl Fn(Group) -> bool,
+) -> Vec<NavRow> {
+    let mut rows = Vec::new();
     let mut last = None;
-    let headings = pages[..=page]
+    for (index, (group, listed)) in pages.into_iter().enumerate() {
+        if !listed {
+            continue;
+        }
+        let folded = folded(group);
+        if last.replace(group) != Some(group) {
+            rows.push(NavRow::Group { group, folded });
+        }
+        if !folded {
+            rows.push(NavRow::Page(index));
+        }
+    }
+    rows
+}
+
+/// The page after (`down`) or before the page `from` among the rows; from a hidden one — the first or
+/// the last of them.
+pub(in crate::frame) fn next_page(rows: &[NavRow], from: usize, down: bool) -> Option<usize> {
+    let pages: Vec<usize> = rows
         .iter()
-        .filter(|(group, _)| last.replace(*group) != Some(*group))
-        .count();
-    Some(page + headings)
+        .filter_map(|row| match row {
+            NavRow::Page(page) => Some(*page),
+            NavRow::Group { .. } => None,
+        })
+        .collect();
+    if down {
+        pages.iter().copied().find(|page| *page > from)
+    } else {
+        pages.iter().rev().copied().find(|page| *page < from)
+    }
 }
 
 /// Parses the requested page before a scenario opens Settings.
@@ -24,8 +51,7 @@ pub(in crate::frame) fn parse_section(section: String) -> Option<Section> {
         "interface" => Section::Interface,
         "file-icons" => Section::FileIcons,
         "panels" => Section::Panels,
-        "system" => Section::System,
-        "language" => Section::Language,
+        "system" | "language" => Section::System,
         "notifications" => Section::Notifications,
         "agents" | "claude" => Section::Agents,
         "editor" => Section::Editor,
@@ -48,22 +74,59 @@ pub(in crate::frame) fn parse_section(section: String) -> Option<Section> {
 mod tests {
     use super::*;
 
+    const PAGES: [(Group, bool); 5] = [
+        (Group::Basics, true),
+        (Group::Basics, true),
+        (Group::Extensions, true),
+        (Group::Extensions, true),
+        (Group::Flux, true),
+    ];
+
+    fn name(group: Group, folded: bool) -> NavRow {
+        NavRow::Group { group, folded }
+    }
+
     #[test]
-    fn the_names_of_the_groups_take_rows_of_their_own() {
-        let pages = [
-            (Group::Basics, Section::Appearance),
-            (Group::Basics, Section::System),
-            (Group::Extensions, Section::Plugins),
-            (Group::Extensions, Section::Plugin("todo".into())),
-            (Group::Flux, Section::About),
-        ];
-        let row = |section| sidebar_row(&section, &pages);
-        assert_eq!(row(Section::Appearance), Some(1));
-        assert_eq!(row(Section::System), Some(2));
-        assert_eq!(row(Section::Plugins), Some(4));
-        assert_eq!(row(Section::Plugin("todo".into())), Some(5));
-        assert_eq!(row(Section::Plugin("gone".into())), None);
-        assert_eq!(row(Section::About), Some(7));
+    fn the_pages_stand_under_their_groups_and_a_folded_group_hides_them() {
+        use NavRow::Page;
+        assert_eq!(
+            nav_rows(PAGES, |group| group == Group::Extensions),
+            [
+                name(Group::Basics, false),
+                Page(0),
+                Page(1),
+                name(Group::Extensions, true),
+                name(Group::Flux, false),
+                Page(4),
+            ]
+        );
+        // The search: a group without answers is not named.
+        let mut found = PAGES;
+        found[0].1 = false;
+        found[1].1 = false;
+        found[2].1 = false;
+        assert_eq!(
+            nav_rows(found, |_| false),
+            [
+                name(Group::Extensions, false),
+                Page(3),
+                name(Group::Flux, false),
+                Page(4),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_arrows_go_past_what_is_folded() {
+        let rows = nav_rows(PAGES, |group| group == Group::Extensions);
+        assert_eq!(next_page(&rows, 0, true), Some(1));
+        assert_eq!(next_page(&rows, 1, true), Some(4));
+        assert_eq!(next_page(&rows, 4, true), None);
+        assert_eq!(next_page(&rows, 4, false), Some(1));
+        assert_eq!(next_page(&rows, 0, false), None);
+        // The open page is in the folded group.
+        assert_eq!(next_page(&rows, 2, true), Some(4));
+        assert_eq!(next_page(&rows, 2, false), Some(1));
     }
 
     #[test]
@@ -71,6 +134,8 @@ mod tests {
         let parsed = |name: &str| parse_section(name.to_string());
         assert_eq!(parsed("theme"), Some(Section::Appearance));
         assert_eq!(parsed("claude"), Some(Section::Agents));
+        // The language is on the page of the system.
+        assert_eq!(parsed("language"), Some(Section::System));
         assert_eq!(
             parsed("agent:claude"),
             Some(Section::Agent("claude".into()))

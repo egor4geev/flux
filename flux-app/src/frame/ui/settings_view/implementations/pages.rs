@@ -16,7 +16,6 @@ impl SettingsView {
     pub(super) fn pages(&self, cx: &App) -> Vec<Page> {
         let mut pages = vec![
             system::page(),
-            system::language_page(),
             appearance::page(),
             landscape::page(),
             interface::page(),

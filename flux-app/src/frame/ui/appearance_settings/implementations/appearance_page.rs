@@ -9,15 +9,14 @@ use gpui::{
 use crate::base::contributions::Contributions;
 use crate::base::icon_themes::{self, IconThemeInfo};
 use crate::base::icons::{FileIcon, IconName, icon};
-use crate::base::settings::{self, LanguageChoice, UiStyle};
-use crate::base::theme::{self, Appearance, NATIVE_DARK, NATIVE_LIGHT, Theme, ThemeInfo, UiColors};
+use crate::base::settings::{self, UiStyle};
+use crate::base::theme::{self, Appearance, NATIVE_DARK, NATIVE_LIGHT, Theme, ThemeInfo};
 use crate::base::{components as ui, ui_scale};
 use crate::frame::ui::appearance_settings::{
     AppearancePage, Page, STYLES, card_base, card_check, card_selection, header, marketplace_link,
-    plugin_name, sample_icons, scale_step, set_language, style_name, style_preview, switch_row,
-    theme_preview,
+    plugin_name, sample_icons, scale_step, style_name, style_preview, switch_row, theme_preview,
 };
-use crate::i18n::{self, Lang, tr, trf};
+use crate::i18n::tr;
 
 /// A theme card: the preview window and the name under it.
 const CARD_WIDTH: f32 = 200.;
@@ -530,110 +529,6 @@ impl AppearancePage {
                     .children(samples.iter().map(FileIcon::render)),
             )
     }
-
-    // --- Language ---
-
-    fn render_language(&self, cx: &mut Context<Self>) -> Div {
-        let ui = Theme::ui(cx);
-        let current = settings::appearance(cx).language;
-        let system = i18n::lang_name(i18n::system_lang());
-        let choices = [
-            (
-                LanguageChoice::System,
-                SharedString::from(tr("System")),
-                Some(trf("Now: {0}", &[&system])),
-            ),
-            (
-                LanguageChoice::English,
-                i18n::lang_name(Lang::En).into(),
-                None,
-            ),
-            (
-                LanguageChoice::Russian,
-                i18n::lang_name(Lang::Ru).into(),
-                None,
-            ),
-        ];
-        let rows = choices
-            .into_iter()
-            .enumerate()
-            .map(|(index, (choice, title, detail))| {
-                let selected = choice == current;
-                div()
-                    .id(("language-choice", index))
-                    .flex()
-                    .gap_3()
-                    .px_3()
-                    .py_2()
-                    .rounded(px(ui::RADIUS_MD))
-                    .cursor_pointer()
-                    .hover(move |style| style.bg(ui.hover))
-                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                        set_language(choice, cx);
-                        cx.notify();
-                    }))
-                    .child(div().pt(px(2.)).child(ui::radio(
-                        ("language-radio", index),
-                        selected,
-                        ui,
-                    )))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap_0p5()
-                            .child(title)
-                            .children(detail.map(|detail| {
-                                div()
-                                    .text_size(px(theme::TEXT_SM))
-                                    .text_color(ui.dim)
-                                    .child(detail)
-                            })),
-                    )
-            });
-        let pinned = i18n::override_lang().map(|(value, _)| {
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_3()
-                .py_2()
-                .rounded(px(ui::RADIUS_MD))
-                .bg(UiColors::tint(ui.warning, 0.12))
-                .text_size(px(theme::TEXT_SM))
-                .text_color(ui.foreground)
-                .child(icon(IconName::Warning, ui.warning).size(px(14.)))
-                .child(div().flex_1().min_w_0().child(trf(
-                    "FLUX_LANG={0} sets the language of this run; the choice applies without it.",
-                    &[&value],
-                )))
-        });
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(header(
-                tr("Language"),
-                tr(
-                    "The language of menus, windows and messages. It changes at once; what is already shown, such as notifications, stays as it was.",
-                ),
-                ui,
-            ))
-            .children(pinned)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .p_1()
-                    .rounded(px(ui::RADIUS_MD))
-                    .border_1()
-                    .border_color(ui.island_border)
-                    .children(rows),
-            )
-    }
 }
 
 impl Focusable for AppearancePage {
@@ -648,7 +543,6 @@ impl Render for AppearancePage {
             Page::Theme => self.render_theme(window, cx),
             Page::Interface => self.render_interface(cx),
             Page::FileIcons => self.render_file_icons(window, cx),
-            Page::Language => self.render_language(cx),
         }
     }
 }

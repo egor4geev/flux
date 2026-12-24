@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -9,6 +9,7 @@ use gpui::{
 use crate::agents::AgentStore;
 use crate::base::components as ui;
 use crate::base::input::TextInput;
+use crate::base::params::Query;
 use crate::editor::lsp::LspStore;
 use crate::frame::model::settings_view::Section;
 use crate::frame::ui::settings_view::{Job, ServerRow};
@@ -18,12 +19,28 @@ use crate::workspace::Workspace;
 pub struct SettingsView {
     pub(in crate::frame::ui::settings_view) focus_handle: FocusHandle,
     pub(in crate::frame::ui::settings_view) section: Section,
-    /// The sidebar, when its rows don't fit (a small window, many plugins' pages): the row chosen
-    /// comes into view.
-    pub(in crate::frame::ui::settings_view) sidebar_scroll: ScrollHandle,
-    /// The sidebar's row to bring into view once the sidebar is laid out: before its first frame
-    /// the scroll doesn't know its size and drops the request.
-    pub(in crate::frame::ui::settings_view) reveal: Option<usize>,
+    /// The sidebar with the search field: the arrows walk through the pages while it has the focus.
+    pub(in crate::frame::ui::settings_view) nav_focus: FocusHandle,
+    pub(in crate::frame::ui::settings_view) nav_scroll: ScrollHandle,
+    /// The open page's row comes into view once the sidebar is laid out.
+    pub(in crate::frame::ui::settings_view) reveal: bool,
+    pub(in crate::frame::ui::settings_view) search: Entity<TextInput>,
+    /// As of the last frame.
+    pub(in crate::frame::ui::settings_view) search_focused: bool,
+    /// What is looked for; empty — the page is shown.
+    pub(in crate::frame::ui::settings_view) query: Query,
+    /// The answer the keyboard is at, among all of them.
+    pub(in crate::frame::ui::settings_view) chosen: usize,
+    /// The arrows chose another answer: it comes into view when it is laid out.
+    pub(in crate::frame::ui::settings_view) follow_chosen: Rc<Cell<bool>>,
+    /// Only the changed parameters are shown, of all the pages.
+    pub(in crate::frame::ui::settings_view) only_changed: bool,
+    /// Where the pages are scrolled to.
+    pub(in crate::frame::ui::settings_view) scrolls: HashMap<Section, ScrollHandle>,
+    /// Where the found and the changed parameters are.
+    pub(in crate::frame::ui::settings_view) list_scroll: ScrollHandle,
+    /// The open page is in sight: nothing covers it.
+    pub(in crate::frame::ui::settings_view) shown: bool,
     /// The window's language servers: restarted after an install or update, stopped on delete.
     pub(in crate::frame::ui::settings_view) store: WeakEntity<LspStore>,
     /// The window's plugins: the manager and the plugins' pages follow them.
@@ -57,11 +74,6 @@ pub struct SettingsView {
     pub(in crate::frame::ui::settings_view) proxy_commit: Option<Task<()>>,
     /// When About → Copy was last clicked: it says «Copied» for a moment.
     pub(in crate::frame::ui::settings_view) about_copied: ui::Copied,
-    /// Where the segments of each segmented choice were drawn — a notification group's display, a
-    /// default of Claude's new sessions — by the group's key or the choice's id: the chosen one's
-    /// pill glides between them.
-    pub(in crate::frame::ui::settings_view) display_choices:
-        RefCell<HashMap<String, Rc<ui::Segments>>>,
     pub(in crate::frame::ui::settings_view) _tasks: Vec<Task<()>>,
     /// Redraws Claude Code's page every second: when the country was checked.
     pub(in crate::frame::ui::settings_view) _clock: Task<()>,

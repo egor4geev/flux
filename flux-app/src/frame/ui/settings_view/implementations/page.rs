@@ -18,6 +18,8 @@ impl Page {
             title: title.into(),
             icon,
             parent: None,
+            lead: None,
+            wide: false,
             whole: false,
             params: |_, _, _| Vec::new(),
             extras: |_, _, _| Vec::new(),
@@ -29,6 +31,21 @@ impl Page {
     /// Listed under another page.
     pub(in crate::frame::ui::settings_view) fn parent(mut self, parent: Section) -> Self {
         self.parent = Some(parent);
+        self
+    }
+
+    /// The window draws its name and this sentence about it (may be empty), and Reset Section.
+    pub(in crate::frame::ui::settings_view) fn lead(
+        mut self,
+        lead: impl Into<SharedString>,
+    ) -> Self {
+        self.lead = Some(lead.into());
+        self
+    }
+
+    /// Its column is wider: tables, cards.
+    pub(in crate::frame::ui::settings_view) fn wide(mut self) -> Self {
+        self.wide = true;
         self
     }
 
@@ -48,7 +65,6 @@ impl Page {
     }
 
     /// What else the search finds on it.
-    #[expect(dead_code, reason = "the parts of beta 3 name them")]
     pub(in crate::frame::ui::settings_view) fn extras(
         mut self,
         extras: fn(&SettingsView, &Section, &App) -> Vec<Extra>,

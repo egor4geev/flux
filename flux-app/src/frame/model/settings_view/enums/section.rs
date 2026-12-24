@@ -12,9 +12,8 @@ pub enum Section {
     FileIcons,
     /// What a project opens with, the tools' places, the status bar (release 0.10.0).
     Panels,
-    /// How projects open (part 10.1).
+    /// How projects open (part 10.1), the language.
     System,
-    Language,
     Notifications,
     /// All the coding agents: which is the default, what they share.
     Agents,

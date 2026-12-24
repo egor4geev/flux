@@ -147,6 +147,7 @@ pub use implementations::service_settings::notification_display;
 pub use implementations::service_settings::set_auto_install_servers;
 pub use implementations::service_settings::set_confirm_terminate;
 pub use implementations::service_settings::set_do_not_disturb;
+pub use implementations::service_settings::set_ignored_suggestions;
 pub use implementations::service_settings::set_notification_display;
 pub use implementations::service_settings::set_update_method;
 pub use implementations::service_settings::suggestion_ignored;

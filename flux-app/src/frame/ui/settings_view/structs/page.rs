@@ -8,7 +8,6 @@ use crate::frame::ui::settings_view::{Body, PageIcon, SettingsView};
 /// is in `implementations/pages.rs`). The sidebar, the search, the changed parameters and the window
 /// are all built from it.
 #[derive(Clone)]
-#[expect(dead_code, reason = "part 3A reads `params` and `extras`")]
 pub(in crate::frame::ui::settings_view) struct Page {
     pub(in crate::frame::ui::settings_view) section: Section,
     pub(in crate::frame::ui::settings_view) group: Group,
@@ -16,6 +15,11 @@ pub(in crate::frame::ui::settings_view) struct Page {
     pub(in crate::frame::ui::settings_view) icon: PageIcon,
     /// Listed under this page in the sidebar.
     pub(in crate::frame::ui::settings_view) parent: Option<Section>,
+    /// What it is about, in a sentence (may be empty). With it the window draws the page's name, this
+    /// sentence and Reset Section; without it (`None`) the page begins with a header of its own.
+    pub(in crate::frame::ui::settings_view) lead: Option<SharedString>,
+    /// Its column is wider than others': tables, cards.
+    pub(in crate::frame::ui::settings_view) wide: bool,
     /// It scrolls its parts itself and takes the whole window (the plugin manager).
     pub(in crate::frame::ui::settings_view) whole: bool,
     /// Its parameters as they are now, in the page's order; those that make no sense now are left out.

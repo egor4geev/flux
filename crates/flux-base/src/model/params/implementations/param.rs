@@ -3,6 +3,7 @@ use std::rc::Rc;
 use gpui::{App, SharedString, Window};
 use serde_json::Value;
 
+use crate::i18n::trf;
 use crate::model::params::implementations::values::{in_words, same};
 use crate::model::params::{Control, Param, Query};
 
@@ -28,6 +29,7 @@ impl Param {
             default: Some(default.into()),
             enabled: true,
             set: Rc::new(set),
+            check: None,
         }
     }
 
@@ -94,6 +96,23 @@ impl Param {
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
+    }
+
+    /// Values the user may type but that can't be saved: `check` says what is wrong with one. The row
+    /// shows it and keeps what was typed.
+    pub fn check(mut self, check: impl Fn(&Value) -> Option<SharedString> + 'static) -> Self {
+        self.check = Some(Rc::new(check));
+        self
+    }
+
+    /// Why the value can't be saved; `None` — it can.
+    pub fn error(&self, value: &Value) -> Option<SharedString> {
+        if let Control::Number { min, max, .. } = &self.control
+            && !value.as_i64().is_some_and(|n| (*min..=*max).contains(&n))
+        {
+            return Some(trf("A whole number from {0} to {1}", &[min, max]).into());
+        }
+        self.check.as_ref().and_then(|check| check(value))
     }
 
     /// It differs from what it is out of the box.
@@ -177,6 +196,29 @@ mod tests {
         assert!(!secret.changed());
         assert_eq!(secret.default_in_words(), None);
         assert_eq!(secret.value, json!(true));
+    }
+
+    #[test]
+    fn a_wrong_value_is_told_before_it_is_saved() {
+        let number = Control::Number {
+            min: 1,
+            max: 8,
+            unit: SharedString::default(),
+        };
+        let number = param(number, json!(4), json!(4));
+        assert!(number.error(&json!(8)).is_none());
+        for wrong in [json!(0), json!(9), json!("four"), json!(1.5)] {
+            assert!(number.error(&wrong).is_some(), "{wrong}");
+        }
+        let text = Control::Text {
+            placeholder: SharedString::default(),
+            code: false,
+        };
+        let text = param(text, json!(""), json!(""));
+        assert!(text.error(&json!("anything")).is_none());
+        let checked = text.check(|value| (value == "").then(|| "Empty".into()));
+        assert_eq!(checked.error(&json!("")), Some("Empty".into()));
+        assert!(checked.error(&json!("x")).is_none());
     }
 
     #[test]

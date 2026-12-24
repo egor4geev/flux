@@ -7,7 +7,6 @@ impl Page {
             Page::Theme => tr("Theme"),
             Page::Interface => tr("Interface"),
             Page::FileIcons => tr("File Icons"),
-            Page::Language => tr("Language"),
         }
     }
 }

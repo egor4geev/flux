@@ -52,6 +52,7 @@ mod ui {
     pub mod markdown;
     pub mod motion;
     pub mod notifications;
+    pub mod params;
     pub mod picker;
     pub mod popup;
     pub mod prompt_input;
@@ -74,7 +75,7 @@ mod services {
 
 pub use model::{
     agent_registry, badge, contributions, display, i18n, icon_themes, icons, keymap,
-    notification_center, params, settings, theme, ui_scale,
+    notification_center, settings, theme, ui_scale,
 };
 
 #[cfg(feature = "scenario")]
@@ -87,6 +88,15 @@ pub use ui::{
     components, context_menu, dialog, find_bar, input, input_dialog, landscape, notifications,
     picker, popup, tab_strip,
 };
+
+/// The parameters of Settings: what they are and the rows that show them.
+pub mod params {
+    pub use super::model::params::{Choice, Control, Extra, Param, Query, same};
+    pub use super::ui::params::{
+        FocusNext, FocusPrevious, Line, ParamList, ParamRow, Section, card, column, keyboard,
+        lead_to, link, marked, note, place, reset_button,
+    };
+}
 
 /// Markdown at its original path, from parsing to drawing.
 pub mod markdown {

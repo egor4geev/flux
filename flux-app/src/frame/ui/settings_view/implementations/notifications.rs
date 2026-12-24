@@ -1,19 +1,34 @@
 //! Settings → Notifications: Do Not Disturb and every group's display.
 
 use gpui::prelude::*;
-use gpui::{Context, Div, SharedString, div, px};
+use gpui::{AnyElement, App, Context, Div, SharedString, Window, div, px};
 
 use crate::base::components as ui;
 use crate::base::icons::IconName;
-use crate::base::notification_center::{self, Display};
+use crate::base::notification_center::{self, Display, NotificationGroup};
+use crate::base::notifications::Notification;
+use crate::base::params::{
+    Choice, Control, Param, ParamList, Section as Part, column, link, note, place, reset_button,
+};
 use crate::base::settings;
-use crate::base::theme::{self, Theme};
+use crate::base::theme::{self, Theme, UiColors};
 use crate::frame::model::settings_view::{Group, Section};
-use crate::frame::ui::settings_view::{Body, Page, PageIcon, SettingsView, section_header};
+use crate::frame::ui::settings_view::{Body, Page, PageIcon, SettingsView};
 use crate::i18n::tr;
 
+/// The columns of the table: a way to show each, the way back to the default.
+const MARK_WIDTH: f32 = 92.;
+
+const RESET_WIDTH: f32 = 26.;
+
+/// In a window narrower than this the table is a list of menus.
+const TABLE_FROM: f32 = 820.;
+
+/// The parameter of Do Not Disturb; the rest are the groups.
+const QUIET: &str = "notifications.do_not_disturb";
+
 pub(super) fn page() -> Page {
-    let body = Body::Drawn(|view, _, _, cx| view.render_notifications(cx).into_any_element());
+    let body = Body::Drawn(|view, _, window, cx| view.render_notifications(window, cx));
     let icon = PageIcon::Named(IconName::Bell);
     Page::new(
         Section::Notifications,
@@ -22,157 +37,180 @@ pub(super) fn page() -> Page {
         icon,
         body,
     )
+    .lead(tr(
+        "Results of operations, errors and background tasks go to the Notifications window. A card in the corner shows them at once.",
+    ))
+    .wide()
+    .params(|_, _, cx| params(cx))
+}
+
+fn params(cx: &App) -> Vec<Param> {
+    let quiet = Param::switch(
+        QUIET,
+        tr("Do not disturb"),
+        settings::do_not_disturb(cx),
+        false,
+        |on, _, cx| settings::set_do_not_disturb(on, cx),
+    )
+    .hint(tr(
+        "No cards in the corner; notifications still go to the Notifications window.",
+    ))
+    .words(tr("quiet silence mute"));
+    let ways = Display::ALL.map(|display| Choice::new(display.key(), display.label()));
+    let groups = notification_center::groups(cx).into_iter().map(|info| {
+        let key = info.group.key();
+        Param::new(
+            format!("notifications.groups.{key}"),
+            info.title,
+            Control::Select(ways.to_vec()),
+            notification_center::display_of(&info.group, cx).key(),
+            info.default_display.key(),
+            move |value, _, cx| {
+                if let Some(display) = value.as_str().and_then(Display::from_key) {
+                    settings::set_notification_display(&key, display, cx);
+                }
+            },
+        )
+        .heading(tr("How they show"))
+        .words(tr("notifications group card journal"))
+    });
+    std::iter::once(quiet).chain(groups).collect()
 }
 
 impl SettingsView {
-    /// Notifications: Do Not Disturb, then a row per group with its display.
-    pub(super) fn render_notifications(&self, cx: &mut Context<Self>) -> Div {
+    fn render_notifications(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let ui = Theme::ui(cx);
-        let quiet = settings::do_not_disturb(cx);
-        let rows: Vec<_> = notification_center::groups(cx)
-            .into_iter()
+        let mut params = params(cx);
+        let groups = params.split_off(1);
+        let example = link("notification-example", tr("Show an example"), ui)
+            .on_click(cx.listener(|this, _, _, cx| this.show_example(cx)));
+        let told = note(
+            tr(
+                "An ordinary card goes away by itself. Errors and unfinished tasks stay until they are closed; a sticky card always does.",
+            ),
+            ui,
+        );
+        let quiet = ParamList::new(params);
+        if window.viewport_size().width < px(TABLE_FROM) {
+            let list = ParamList::new(groups)
+                .side(tr("How they show"), example)
+                .under(tr("How they show"), told);
+            return column().child(quiet).child(list).into_any_element();
+        }
+        // The cards don't show at all now: the choice waits for them.
+        let dim = settings::do_not_disturb(cx);
+        let last = groups.len().saturating_sub(1);
+        let rows = groups
+            .iter()
             .enumerate()
-            .map(|(index, info)| {
-                let key = info.group.key();
-                let current = notification_center::display_of(&info.group, cx);
-                let segments = self
-                    .display_choices
-                    .borrow_mut()
-                    .entry(key.to_string())
-                    .or_default()
-                    .clone();
-                let pill = segments.pill(
-                    Display::ALL.iter().position(|display| *display == current),
-                    "display-pill",
-                    ui,
-                );
-                let own_backdrop = pill.is_none();
-                let choices = Display::ALL
-                    .into_iter()
-                    .enumerate()
-                    .map(|(place, display)| {
-                        let key = key.clone();
-                        let selected = display == current;
-                        div()
-                            .id(SharedString::from(format!(
-                                "display-{index}-{}",
-                                display.key()
-                            )))
-                            .px_2()
-                            .h(px(24.))
-                            .flex()
-                            .items_center()
-                            .rounded(px(ui::RADIUS_SM))
-                            .text_size(px(theme::TEXT_SM))
-                            .cursor_pointer()
-                            .when(selected, |choice| choice.text_color(ui.foreground))
-                            .when(selected && own_backdrop, |choice| {
-                                choice.bg(ui.list_selected)
-                            })
-                            .when(!selected, |choice| {
-                                choice.text_color(ui.text_muted).hover(move |style| {
-                                    style.bg(ui.hover).text_color(ui.foreground)
-                                })
-                            })
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                settings::set_notification_display(&key, display, cx);
-                                cx.notify();
-                            }))
-                            .child(segments.measure(place))
-                            .child(display.label())
-                    });
-                div()
-                    // The id lets the hover fade.
-                    .id(("notification-group", index))
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .px_3()
-                    .py_1p5()
-                    .rounded(px(ui::RADIUS_MD))
-                    .hover(move |style| style.bg(ui.hover))
-                    .child(div().flex_1().min_w_0().truncate().child(info.title))
-                    // A segmented choice: one of four, the chosen one highlighted.
-                    .child(
-                        div()
-                            .flex_none()
-                            .relative()
-                            .flex()
-                            .gap_0p5()
-                            .p_0p5()
-                            .rounded(px(ui::RADIUS_MD))
-                            .bg(ui.input_background)
-                            .border_1()
-                            .border_color(ui.input_border)
-                            .child(segments.measure_origin())
-                            .children(pill)
-                            .children(choices),
-                    )
-            })
-            .collect();
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(section_header(
-                tr("Notifications"),
-                tr(
-                    "Results of operations, errors and background tasks go to the Notifications window; a card in the corner shows them as they happen. Choose how each group shows.",
-                ),
-                ui,
-            ))
-            .child(
-                div()
-                    .id("do-not-disturb")
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .p_3()
-                    .rounded(px(ui::RADIUS_MD))
-                    .border_1()
-                    .border_color(ui.island_border)
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        settings::set_do_not_disturb(!quiet, cx);
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap_0p5()
-                            .child(tr("Do not disturb"))
-                            .child(
-                                div()
-                                    .text_size(px(theme::TEXT_SM))
-                                    .text_color(ui.dim)
-                                    .child(tr(
-                                        "No cards in the corner; notifications still go to the Notifications window.",
-                                    )),
-                            ),
-                    )
-                    .child(ui::switch("do-not-disturb-switch", quiet, ui)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .p_1()
-                    .rounded(px(ui::RADIUS_MD))
-                    .border_1()
-                    .border_color(ui.island_border)
-                    .when(quiet, |groups| groups.opacity(0.6))
-                    .child(
-                        div()
-                            .px_3()
-                            .pt_2()
-                            .pb_1()
-                            .child(ui::section_label(tr("Groups"), ui)),
-                    )
-                    .children(rows),
-            )
+            .map(|(index, param)| table_row(param, index == last, ui));
+        let table = div()
+            .w_full()
+            .rounded(px(ui::RADIUS_MD))
+            .bg(ui.island)
+            .border_1()
+            .border_color(ui.island_border)
+            .when(dim, |table| table.opacity(0.6))
+            .child(table_head(ui))
+            .children(rows);
+        let table = Part::new(tr("How they show"))
+            .side(example)
+            .child(table)
+            .child(told);
+        column().child(quiet).child(table).into_any_element()
     }
+
+    /// A card as the first group shows it now.
+    fn show_example(&mut self, cx: &mut Context<Self>) {
+        let example = Notification::info(tr("Tests finished"))
+            .group(NotificationGroup::General)
+            .body(tr("This is how a notification looks."));
+        self.workspace
+            .update(cx, |workspace, cx| workspace.notify(example, cx))
+            .ok();
+    }
+}
+
+fn table_head(ui: UiColors) -> Div {
+    let names = Display::ALL.map(|display| {
+        div()
+            .flex_none()
+            .w(px(MARK_WIDTH))
+            .px(px(5.))
+            .text_center()
+            .line_height(px(14.5))
+            .child(display.label())
+    });
+    div()
+        .w_full()
+        .min_h(px(44.))
+        .px(px(14.))
+        .flex()
+        .items_center()
+        .text_size(px(theme::TEXT_XS))
+        .text_color(ui.text_muted)
+        .child(div().flex_1())
+        .children(names)
+        .child(div().flex_none().w(px(RESET_WIDTH)))
+}
+
+/// A group with a radio button in the column of each way.
+fn table_row(param: &Param, last: bool, ui: UiColors) -> impl IntoElement + use<> {
+    let marks: Vec<_> = param
+        .control
+        .choices()
+        .iter()
+        .enumerate()
+        .map(|(index, choice)| {
+            let chosen = param.control.chosen(&param.value) == Some(index);
+            let (value, param) = (choice.value.clone(), param.clone());
+            let tip = format!("{}: {}", param.label, choice.label);
+            div()
+                .id(("way", index))
+                .flex_none()
+                .w(px(MARK_WIDTH))
+                .h(px(34.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .tooltip(ui::tooltip(SharedString::from(tip), None))
+                .on_click(move |_, window, cx| param.set(&value, window, cx))
+                .child(ui::radio("mark", chosen, ui))
+        })
+        .collect();
+    div()
+        .id(param.id.clone())
+        .relative()
+        .w_full()
+        .min_h(px(38.))
+        .px(px(14.))
+        .flex()
+        .items_center()
+        .border_t_1()
+        .border_color(ui.divider)
+        .when(last, |row| row.rounded_b(px(ui::RADIUS_MD - 1.)))
+        .hover(move |style| style.bg(UiColors::tint(ui.foreground, 0.025)))
+        .child(place(param.id.clone()))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(7.))
+                .child(div().min_w_0().truncate().child(param.label.clone()))
+                .when(param.changed(), |name| {
+                    name.child(div().flex_none().size(px(6.)).rounded(px(3.)).bg(ui.accent))
+                }),
+        )
+        .children(marks)
+        .child(
+            div()
+                .flex_none()
+                .w(px(RESET_WIDTH))
+                .flex()
+                .justify_end()
+                .children(param.changed().then(|| reset_button(param, ui))),
+        )
 }

@@ -3,15 +3,17 @@ use gpui::{App, Context, SharedString, Window};
 use crate::frame::model::settings_view::Section;
 #[cfg(feature = "scenario")]
 use crate::frame::services::settings_view::scenario_section;
-use crate::frame::ui::settings_view::{Handles, SettingsView};
+use crate::frame::ui::settings_view::{Handles, Remembered, SettingsView};
 use crate::workspace::Workspace;
 
-/// Opens Settings, or closes them if open (the gear, ⌘,).
+/// Opens Settings on the page they were closed on in this run, or closes them if open (the gear, ⌘,).
 pub fn toggle(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
+    let last = cx
+        .try_global::<Remembered>()
+        .and_then(|last| last.section.clone());
     #[cfg(feature = "scenario")]
-    let section = scenario_section().unwrap_or(Section::Appearance);
-    #[cfg(not(feature = "scenario"))]
-    let section = Section::Appearance;
+    let last = last.or_else(scenario_section);
+    let section = last.unwrap_or(Section::Appearance);
     show(workspace, section, None, window, cx, false);
 }
 

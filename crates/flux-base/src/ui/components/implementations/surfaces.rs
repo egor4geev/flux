@@ -119,6 +119,11 @@ pub fn island_shadow(ui: UiColors) -> Vec<BoxShadow> {
     vec![shadow(ui, 0.07, 1., 4.)]
 }
 
+/// The chosen segment lies on its control.
+pub(in crate::ui::components) fn segment_shadow(ui: UiColors) -> Vec<BoxShadow> {
+    vec![shadow(ui, 0.13, 1., 2.)]
+}
+
 /// Popups float.
 pub fn popover_shadow(ui: UiColors) -> Vec<BoxShadow> {
     vec![shadow(ui, 0.13, 2., 9.), shadow(ui, 0.33, 15., 55.)]
