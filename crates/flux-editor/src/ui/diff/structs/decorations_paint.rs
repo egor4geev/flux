@@ -5,4 +5,6 @@ use gpui::PaintQuad;
 pub struct DecorationsPaint {
     pub(in crate::ui::diff) lines: Vec<PaintQuad>,
     pub(in crate::ui::diff) words: Vec<PaintQuad>,
+    /// Over the text.
+    pub(in crate::ui::diff) veils: Vec<PaintQuad>,
 }

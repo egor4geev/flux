@@ -36,7 +36,7 @@ fn marker_area(hunk: &Hunk, layout: &LayoutCache, gutter_right: Pixels) -> Bound
     let top = layout.line_top(hunk.new.start as usize);
     let (top, bottom) = match hunk.kind() {
         HunkKind::Deleted => (top - px(HIT_WEDGE), top + px(HIT_WEDGE)),
-        _ => (top, layout.line_top(hunk.new.end as usize)),
+        _ => (top, layout.bottom_before(hunk.new.end as usize)),
     };
     Bounds::from_corners(
         point(gutter_right - px(HIT_LEFT), top),
@@ -90,7 +90,7 @@ pub fn prepaint(
                     true => MARKER_HOVER_WIDTH,
                     false => MARKER_WIDTH,
                 };
-                let height = layout.line_top(hunk.new.end as usize) - top;
+                let height = layout.bottom_before(hunk.new.end as usize) - top;
                 let color = match kind {
                     HunkKind::Added => ui.diff_added,
                     _ => ui.diff_modified,
@@ -119,7 +119,8 @@ pub fn mouse_down(
     _window: &mut Window,
     cx: &mut Context<Editor>,
 ) -> bool {
-    if editor.message.is_some() || editor.git.hunks.is_empty() || event.click_count != 1 {
+    let marked = editor.message.is_none() && !editor.is_hosted();
+    if !marked || editor.git.hunks.is_empty() || event.click_count != 1 {
         return false;
     }
     let Some(layout) = &editor.layout else {

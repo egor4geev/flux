@@ -12,25 +12,28 @@ impl LayoutCache {
     }
 
     pub(in crate::ui::element) fn line_rows(&self, line: usize) -> Option<&LineRows> {
-        self.lines.get(line.checked_sub(self.first_line)?)
+        let index = self.lines.binary_search_by_key(&line, |rows| rows.line);
+        index.ok().map(|index| &self.lines[index])
+    }
+
+    /// The lines with rows on screen.
+    pub fn shown_lines(&self) -> impl Iterator<Item = usize> + '_ {
+        self.lines.iter().map(|rows| rows.line)
     }
 
     /// The top of `line`'s first row. A line off screen gets a top past the screen's edge on its
-    /// side, counting a row per line between: enough for what spans to it (a Git change).
+    /// side, counting a row per line between: enough for what spans to it (a Git change). A hidden
+    /// line is where the next one shown is.
     pub fn line_top(&self, line: usize) -> Pixels {
-        if let Some(rows) = self.line_rows(line) {
-            return self.row_top(rows.row);
-        }
+        let index = self.lines.partition_point(|rows| rows.line < line);
         let lh = self.line_height;
-        match (self.lines.first(), self.lines.last()) {
-            (Some(first), _) if line < self.first_line => {
-                self.row_top(first.row) - lh * (self.first_line - line) as f32
+        match (self.lines.get(index), self.lines.last()) {
+            (Some(rows), _) if index > 0 || rows.line == line => self.row_top(rows.row),
+            (Some(first), _) => self.row_top(first.row) - lh * (first.line - line) as f32,
+            (None, Some(last)) => {
+                self.row_top(last.row + last.count) + lh * (line - last.line - 1) as f32
             }
-            (_, Some(last)) if line > self.first_line => {
-                let last_line = self.first_line + self.lines.len() - 1;
-                self.row_top(last.row + last.count) + lh * (line - last_line - 1) as f32
-            }
-            _ => self.row_top(self.first_row),
+            (None, None) => self.row_top(self.first_row),
         }
     }
 
@@ -39,6 +42,15 @@ impl LayoutCache {
         match self.line_rows(line) {
             Some(rows) => self.row_top(rows.row + rows.count),
             None => self.line_top(line) + self.line_height,
+        }
+    }
+
+    /// The bottom of the lines before `end`: where they end, not where `end` starts, as a host may
+    /// keep empty rows between them.
+    pub fn bottom_before(&self, end: usize) -> Pixels {
+        match end.checked_sub(1) {
+            Some(last) => self.line_bottom(last),
+            None => self.line_top(end),
         }
     }
 
@@ -76,19 +88,19 @@ impl LayoutCache {
         let column = pos.min(text.len_chars()) - line_start(text, row.line);
         Some(point(
             self.origin.x + row.x_for_column(column),
-            self.row_top(self.first_row + index),
+            self.row_top(row.row),
         ))
     }
 
-    /// The row on screen at window `y` (its index in `rows`).
+    /// The row of text on screen at window `y` (its index in `rows`).
     pub fn row_at_y(&self, y: Pixels) -> Option<usize> {
         let row = ((y - self.origin.y) / self.line_height).floor();
         if row < 0. {
             return None;
         }
-        (row as usize)
-            .checked_sub(self.first_row)
-            .filter(|&index| index < self.rows.len())
+        self.rows
+            .binary_search_by_key(&(row as usize), |shown| shown.row)
+            .ok()
     }
 
     /// The line of the row on screen at window `y`.
@@ -99,11 +111,14 @@ impl LayoutCache {
     /// The text position under a screen point.
     pub fn position_for_point(&self, text: &Rope, p: Point<Pixels>) -> usize {
         let x = p.x - self.origin.x;
-        if let Some(index) = self.row_at_y(p.y) {
-            let row = &self.rows[index];
-            return line_start(text, row.line) + row.column_for_x(x);
-        }
         let row = ((p.y - self.origin.y) / self.line_height).floor();
+        // On an empty row a host keeps among the text: the row of text below it.
+        let below = self.rows.partition_point(|shown| (shown.row as f32) < row);
+        if let Some(shown) = self.rows.get(below)
+            && (below > 0 || shown.row as f32 == row || row >= self.first_row as f32)
+        {
+            return line_start(text, shown.line) + shown.column_for_x(x);
+        }
         let last_line = text.len_lines() - 1;
         // Above the screen (the selection is being dragged past the edge): the start of the line
         // there, counting a row per line above the first one.
@@ -117,13 +132,15 @@ impl LayoutCache {
             let above = (first.row as f32 - row).ceil() as usize;
             return line_start(text, self.first_line.saturating_sub(above));
         }
-        // Below the rows on screen. Under the end of the text: on its last row, as a click there.
+        // Below the rows on screen. Under the end of the text, and on the empty rows a host keeps at
+        // the bottom of the screen: on the last row, as a click there.
         let (Some(last), Some(last_row)) = (self.lines.last(), self.rows.last()) else {
             return text.len_chars();
         };
-        let lines_end = self.first_line + self.lines.len() - 1;
-        if lines_end == last_line && !last_row.wraps && last_row.line == last_line {
-            return line_start(text, last_line) + last_row.column_for_x(x);
+        let lines_end = last.line;
+        let text_ends = lines_end == last_line && !last_row.wraps && last_row.line == last_line;
+        if text_ends || p.y < self.text_bounds.bottom() {
+            return line_start(text, last_row.line) + last_row.column_for_x(x);
         }
         // Otherwise the end of the line there.
         let end_row = (last.row + last.count) as f32;
@@ -176,12 +193,12 @@ impl LayoutCache {
         let (from, to) = (from.min(len), to.min(len));
         let from_line = text.char_to_line(from);
         let to_line = text.char_to_line(to);
-        let lines_end = self.first_line + self.lines.len() - 1;
-        for line in from_line.max(self.first_line)..=to_line.min(lines_end) {
-            let start = line_start(text, line);
-            let Some(rows) = self.line_rows(line) else {
-                continue;
-            };
+        let first = self.lines.partition_point(|rows| rows.line < from_line);
+        for rows in &self.lines[first..] {
+            if rows.line > to_line {
+                break;
+            }
+            let start = line_start(text, rows.line);
             for index in rows.first..rows.first + rows.shown {
                 let row = &self.rows[index];
                 let (row_from, row_to) = (start + row.start, start + row.end);
@@ -206,7 +223,7 @@ impl LayoutCache {
                     continue;
                 }
                 segments.push(Segment {
-                    top: self.row_top(self.first_row + index),
+                    top: self.row_top(row.row),
                     left: self.origin.x + left,
                     right: self.origin.x + right,
                 });

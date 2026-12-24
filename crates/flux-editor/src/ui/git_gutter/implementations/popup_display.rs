@@ -146,7 +146,7 @@ pub(in crate::ui::git_gutter) fn place(
     let layout = editor.layout.as_ref()?;
     let bounds = layout.text_bounds;
     let top = layout.line_top(popup.hunk.new.start as usize);
-    let bottom = layout.line_top(popup.hunk.new.end as usize);
+    let bottom = layout.bottom_before(popup.hunk.new.end as usize);
     // The change scrolled out of view: the popup waits for it.
     if bottom < bounds.top() || top > bounds.bottom() {
         return None;

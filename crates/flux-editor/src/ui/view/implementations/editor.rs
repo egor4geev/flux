@@ -99,6 +99,12 @@ impl Editor {
             glide_next: false,
             marked_range: None,
             layout: None,
+            host: None,
+            behind: false,
+            no_scrollbar: false,
+            sights: Vec::new(),
+            seen: Vec::new(),
+            seen_over: false,
             highlighter,
             cursor_visible: true,
             blink_task: None,
@@ -223,6 +229,7 @@ impl Editor {
     fn text_changed(&mut self, changes: &[TextChange], cx: &mut Context<Self>) {
         self.reload_tint = None;
         self.wrap.edited(self.document.text(), changes);
+        self.edit_views_behind(changes);
         for change in changes {
             self.highlighter.edit(change);
             if !self.search.matches.is_empty() {
@@ -252,6 +259,7 @@ impl Editor {
         !self.preview
             && self.message.is_none()
             && !self.read_only
+            && !self.is_hosted()
             && self.frame_decorations.is_none()
             && self.recorded_changes.is_none()
     }
@@ -291,6 +299,7 @@ impl Editor {
     pub fn can_toggle_soft_wrap(&self) -> bool {
         self.message.is_none()
             && !self.read_only
+            && !self.is_hosted()
             && self.frame_decorations.is_none()
             && self.recorded_changes.is_none()
     }
@@ -365,18 +374,34 @@ impl Editor {
     /// ↑ / ↓ (`count` rows, Page Up / Page Down): by display rows when the lines wrap, keeping the
     /// caret's x; otherwise by lines, keeping its column.
     fn vertical(&mut self, dir: Direction, count: usize, extend: bool, cx: &mut Context<Self>) {
-        if !self.wrap.laid_out() {
-            return self.motion(cx, |text, range| {
-                movement::move_vertically(text, range, dir, count, extend)
-            });
-        }
         let text = self.document.text().clone();
-        let wrap = &mut self.wrap;
-        let selection = self
-            .document
-            .selection()
-            .transform(|range| wrap.move_vertically(&text, *range, dir, count, extend));
+        let selection = self.document.selection().clone();
+        let selection =
+            selection.transform(|range| self.rows_away(&text, *range, dir, count, extend));
         self.set_selection(selection, cx);
+    }
+
+    /// `range` with its head `count` rows up or down.
+    fn rows_away(
+        &mut self,
+        text: &Rope,
+        range: Range,
+        dir: Direction,
+        count: usize,
+        extend: bool,
+    ) -> Range {
+        if self.wrap.laid_out() {
+            return self.wrap.move_vertically(text, range, dir, count, extend);
+        }
+        // Over the lines a host hides and the empty rows it adds.
+        let count = match self.wrap.has_gaps() {
+            true => {
+                let line = text.char_to_line(range.head.min(text.len_chars()));
+                self.wrap.lines_by_rows(line, dir, count)
+            }
+            false => count,
+        };
+        movement::move_vertically(text, range, dir, count, extend)
     }
 
     /// Home: on a wrapped part of a line, first to the start of its row, then as on the line
@@ -426,12 +451,7 @@ impl Editor {
             Direction::Backward => selection.ranges()[0],
             Direction::Forward => *selection.ranges().last().unwrap(),
         };
-        let new = if self.wrap.laid_out() {
-            self.wrap
-                .move_vertically(&text, Range::point(edge.head), dir, 1, false)
-        } else {
-            movement::move_vertically(&text, Range::point(edge.head), dir, 1, false)
-        };
+        let new = self.rows_away(&text, Range::point(edge.head), dir, 1, false);
         let selection = self.document.selection();
         if new.head == edge.head {
             return;
@@ -1131,8 +1151,8 @@ impl Render for Editor {
         crate::git_gutter::extend_key_context(self, &mut key_context);
         let root = div().key_context(key_context);
         // The preview doesn't take focus: otherwise a click on it would pull input away from the
-        // search field.
-        let root = if self.preview {
+        // search field. Nor does the view behind the one with the keyboard.
+        let root = if self.preview || self.behind {
             root
         } else {
             root.track_focus(&self.focus_handle)
@@ -1260,6 +1280,9 @@ impl Render for Editor {
                     .overflow_hidden()
                     .when(!self.preview, |area| {
                         area.cursor(CursorStyle::IBeam)
+                            .when(!self.behind, |area| {
+                                area.on_mouse_move(cx.listener(Self::on_mouse_move))
+                            })
                             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
                             .on_mouse_down(
                                 MouseButton::Right,
@@ -1267,7 +1290,6 @@ impl Render for Editor {
                                     editor_menu::secondary_click(this, event, window, cx)
                                 }),
                             )
-                            .on_mouse_move(cx.listener(Self::on_mouse_move))
                             .on_mouse_up(
                                 MouseButton::Left,
                                 cx.listener(|this, _, _, _| this.selecting = false),
@@ -1287,12 +1309,15 @@ impl Render for Editor {
                     None => text_area.into_any_element(),
                 }
             })
-            .children(crate::completion::render(self, window, cx))
-            .children(crate::hover::render(self, window, cx))
-            .children(crate::git_gutter::render(self, window, cx))
-            .children(crate::blame::render(self, window, cx))
-            .children(crate::code_actions::render(self, window, cx))
-            .children(editor_menu::render(self))
+            // The popups are at the view with the keyboard.
+            .when(!self.behind, |root| {
+                root.children(crate::completion::render(self, window, cx))
+                    .children(crate::hover::render(self, window, cx))
+                    .children(crate::git_gutter::render(self, window, cx))
+                    .children(crate::blame::render(self, window, cx))
+                    .children(crate::code_actions::render(self, window, cx))
+                    .children(editor_menu::render(self))
+            })
             .into_any_element()
     }
 }

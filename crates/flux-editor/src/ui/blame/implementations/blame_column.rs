@@ -86,7 +86,7 @@ pub fn prepaint(
     let author_x = date_x
         + (column.size.width - px(12.))
             * ((DATE_CHARS + 2) as f32 / (DATE_CHARS + 2 + annotations.author_chars.max(6)) as f32);
-    for line in first..last_line {
+    for line in layout.shown_lines().take_while(|line| *line < last_line) {
         let Some(commit) = annotations.lines.get(line).copied().flatten() else {
             continue;
         };

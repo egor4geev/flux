@@ -1,15 +1,15 @@
 //! One editor may be in sight twice: a file and its diff in areas side by side (release 0.10.0).
-//! Each view lays the text out in its own place, and the mouse works with the one under it.
+//! Each view lays the text out in its own place; a press brings a view in front, and the wheel
+//! scrolls the one under it.
 
 use std::rc::Rc;
 
-use gpui::{App, Bounds, Entity, MouseDownEvent, MouseMoveEvent, Pixels, Window};
+use gpui::{App, Bounds, Entity, MouseDownEvent, Pixels, ScrollWheelEvent, Window};
 
 use crate::Editor;
 use crate::ui::element::LayoutCache;
 
-/// Gives the editor the layout of a view drawn in `bounds`: now, and again when the mouse comes to
-/// this view. While the mouse selects, the view it began in keeps its layout.
+/// Gives the editor the layout of a view drawn in `bounds`, and the mouse there to this view.
 pub(in crate::ui::element) fn share_layout(
     editor: &Entity<Editor>,
     layout: LayoutCache,
@@ -17,27 +17,32 @@ pub(in crate::ui::element) fn share_layout(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let layout = Rc::new(layout);
-    let (weak, own) = (editor.downgrade(), layout.clone());
-    window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-        let here = event.pressed_button.is_none() && bounds.contains(&event.position);
-        if phase.capture() && here {
-            weak.update(cx, |editor, _| editor.layout = Some(own.clone()))
-                .ok();
-        }
+    let host = editor.update(cx, |editor, _| {
+        editor.layout = Some(Rc::new(layout));
+        editor.host
     });
-    let (weak, own) = (editor.downgrade(), layout.clone());
+    let pressed = editor.downgrade();
     window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
         if phase.capture() && bounds.contains(&event.position) {
-            weak.update(cx, |editor, _| editor.layout = Some(own.clone()))
+            pressed
+                .update(cx, |editor, cx| editor.come_forward(host, cx))
                 .ok();
         }
     });
-    editor.update(cx, |editor, _| {
-        let shown = editor.layout.as_ref().map(|shown| shown.text_bounds);
-        let another = shown.is_some_and(|shown| shown != layout.text_bounds);
-        if !(editor.selecting && another) {
-            editor.layout = Some(layout);
+    let scrolled = editor.downgrade();
+    window.on_mouse_event(move |event: &ScrollWheelEvent, phase, _, cx| {
+        if !phase.capture() || !bounds.contains(&event.position) {
+            return;
+        }
+        let was = scrolled.update(cx, |editor, _| editor.enter(host));
+        if let Ok(was) = was
+            && was != host
+        {
+            // The event scrolls this view; then the one with the keyboard is in front again.
+            let editor = scrolled.clone();
+            cx.defer(move |cx| {
+                editor.update(cx, |editor, _| editor.enter(was)).ok();
+            });
         }
     });
 }

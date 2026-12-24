@@ -1,4 +1,4 @@
-use crate::model::wrap::{Item, LineWraps, Widths, WrapParams};
+use crate::model::wrap::{Gaps, Item, LineWraps, Widths, WrapParams};
 
 /// The display rows of a document. Rows are what the editor draws, scrolls and moves the cursor
 /// up and down by; the scrollbar maps them to its height.
@@ -17,6 +17,8 @@ pub struct WrapMap {
     /// over several frames.
     pub(in crate::model::wrap) pending: Option<usize>,
     pub(in crate::model::wrap) widths: Option<Widths>,
+    /// What the view's host draws apart: hidden lines, empty rows.
+    pub(in crate::model::wrap) gaps: Gaps,
     /// A line's characters while it is being wrapped.
     pub(in crate::model::wrap) scratch: Vec<Item>,
 }

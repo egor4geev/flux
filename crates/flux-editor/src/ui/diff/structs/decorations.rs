@@ -14,4 +14,8 @@ pub struct Decorations {
     /// Places where the other side has a block and this one has no lines: a thin line at the top of
     /// the line (at the end of the text past the last line).
     pub boundaries: Vec<(usize, Hsla)>,
+    /// Whole lines whose numbers stand out in a color: the current block.
+    pub numbers: Option<(Range<usize>, Hsla)>,
+    /// Whole lines at half strength: what the commit leaves out.
+    pub quiet: Vec<Range<usize>>,
 }

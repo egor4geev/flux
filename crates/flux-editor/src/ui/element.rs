@@ -11,13 +11,16 @@ mod structs {
     pub(super) mod prepaint_state;
     pub(super) mod row_layout;
     pub(super) mod segment;
+    pub(super) mod shown;
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
     pub(super) mod editor_element;
     pub(super) mod layout_cache;
+    pub(super) mod line_numbers;
     pub(super) mod row_layout;
     pub(super) mod sharing;
+    pub(super) mod shown;
 }
 
 pub use structs::editor_element::EditorElement;
@@ -25,5 +28,6 @@ pub use structs::layout_cache::LayoutCache;
 pub use structs::prepaint_state::PrepaintState;
 pub use structs::row_layout::RowLayout;
 pub use structs::segment::Segment;
+pub use structs::shown::Shown;
 
 use structs::line_rows::LineRows;
