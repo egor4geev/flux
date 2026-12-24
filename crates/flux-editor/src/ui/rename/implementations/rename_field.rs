@@ -1,14 +1,16 @@
-use flux_lsp::lsp_types::request::{References, Rename};
+use flux_lsp::lsp_types::request::{PrepareRenameRequest, References, Rename};
 use flux_lsp::lsp_types::{ReferenceContext, ReferenceParams, RenameParams};
 use gpui::prelude::*;
 use gpui::{
-    App, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, Render, SharedString, Window,
+    App, AsyncApp, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, Render,
+    SharedString, WeakEntity, Window,
 };
 
 use crate::locations::from_locations;
-use crate::model::rename::places_note;
+use crate::model::rename::{places_note, symbol_name};
 use crate::navigation::{Request, error_message, supported};
 use crate::ui::popup::form;
+use crate::ui::rename::implementations::rename_keys::names_symbols;
 use crate::ui::rename::structs::rename_field::ApplyRenameFn;
 use crate::ui::rename::{Confirm, Dismiss, Places, RenameField, State};
 use flux_base::i18n::tr;
@@ -40,7 +42,7 @@ impl RenameField {
                 }
             }
         });
-        let places = look_for_places(&request, cx);
+        let places = ask_about_symbol(&request, cx);
         Self {
             places,
             position: request.position_params(),
@@ -51,6 +53,20 @@ impl RenameField {
             state: State::Editing,
             _subscription: subscription,
         }
+    }
+
+    /// The server's name of the symbol, unless a new one is being typed already.
+    fn set_old_name(&mut self, name: String, cx: &mut Context<Self>) {
+        if name == self.old_name {
+            return;
+        }
+        if self.input.read(cx).text() == self.old_name {
+            self.input.update(cx, |input, cx| {
+                input.set_text(&name, cx);
+                input.select_all(cx);
+            });
+        }
+        self.old_name = name;
     }
 
     fn confirm(&mut self, _: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
@@ -125,26 +141,52 @@ impl Render for RenameField {
     }
 }
 
-/// Asks where the symbol is used: the note says how much the new name changes.
-fn look_for_places(request: &Request, cx: &mut Context<RenameField>) -> Places {
-    let finds = request
-        .server
+/// Asks what the symbol is called, if the server says it, and where it is used: the note tells how
+/// much the new name changes, or why there can't be one.
+fn ask_about_symbol(request: &Request, cx: &mut Context<RenameField>) -> Places {
+    let server = request.server.clone();
+    let finds = server
         .capabilities()
         .is_some_and(|capabilities| supported(&capabilities.references_provider));
-    if !finds {
+    let names = names_symbols(&server);
+    if !finds && !names {
         return Places::Found(tr("Type a new name").into());
     }
-    let server = request.server.clone();
-    let response = server.request::<References>(ReferenceParams {
-        text_document_position: request.position_params(),
-        work_done_progress_params: Default::default(),
-        partial_result_params: Default::default(),
-        context: ReferenceContext {
-            include_declaration: true,
-        },
-    });
+    let editor = request.editor.clone();
+    let position = request.position_params();
     let task = cx.spawn(async move |this, cx| {
-        let places = match response.await {
+        if names {
+            let answer = server.request::<PrepareRenameRequest>(position.clone());
+            let refusal = match answer.await {
+                Ok(Some(answer)) => {
+                    this.update(cx, |this, cx| {
+                        let name = symbol_name(answer, editor.read(cx).document.text());
+                        if let Some(name) = name {
+                            this.set_old_name(name, cx);
+                        }
+                    })
+                    .ok();
+                    None
+                }
+                Ok(None) => Some(tr("This symbol can't be renamed").to_string()),
+                Err(error) => error_message("Can't rename: {0}", &error, &server),
+            };
+            if let Some(refusal) = refusal {
+                return show_places(&this, Places::Failed(refusal.into()), cx);
+            }
+        }
+        if !finds {
+            return show_places(&this, Places::Found(tr("Type a new name").into()), cx);
+        }
+        let locations = server.request::<References>(ReferenceParams {
+            text_document_position: position,
+            work_done_progress_params: Default::default(),
+            partial_result_params: Default::default(),
+            context: ReferenceContext {
+                include_declaration: true,
+            },
+        });
+        let places = match locations.await {
             Ok(locations) => {
                 let targets = from_locations(locations.unwrap_or_default());
                 Places::Found(places_note(&targets).into())
@@ -154,11 +196,15 @@ fn look_for_places(request: &Request, cx: &mut Context<RenameField>) -> Places {
                 None => Places::Found(tr("Type a new name").into()),
             },
         };
-        this.update(cx, |this, cx| {
-            this.places = places;
-            cx.notify();
-        })
-        .ok();
+        show_places(&this, places, cx);
     });
     Places::Looking { _task: task }
+}
+
+fn show_places(form: &WeakEntity<RenameField>, places: Places, cx: &mut AsyncApp) {
+    form.update(cx, |form, cx| {
+        form.places = places;
+        cx.notify();
+    })
+    .ok();
 }

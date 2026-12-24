@@ -5,18 +5,15 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
-use flux_lsp::lsp_types::request::{
-    Formatting, GotoDefinition, PrepareRenameRequest, RangeFormatting, References,
-};
+use flux_lsp::lsp_types::request::{Formatting, GotoDefinition, RangeFormatting, References};
 use flux_lsp::lsp_types::{
     DocumentFormattingParams, DocumentRangeFormattingParams, FormattingOptions,
-    GotoDefinitionParams, OneOf, PrepareRenameResponse, ReferenceContext, ReferenceParams,
-    RenameOptions,
+    GotoDefinitionParams, ReferenceContext, ReferenceParams,
 };
 use flux_lsp::{LanguageServer, RequestError, position};
 use futures::future::{Either, select};
 use gpui::prelude::*;
-use gpui::{AsyncWindowContext, Context, Div, WeakEntity, Window};
+use gpui::{AsyncWindowContext, Context, Div, Task, WeakEntity, Window};
 
 use super::Workspace;
 use super::lsp_edits;
@@ -425,7 +422,8 @@ fn reformat(
     workspace.navigation.set_pending(task);
 }
 
-/// Renaming a symbol.
+/// Renaming a symbol: the form opens at once, a busy server is waited for in it. Until then what is
+/// typed would go into the code.
 fn rename_symbol(
     workspace: &mut Workspace,
     _: &RenameSymbol,
@@ -435,37 +433,7 @@ fn rename_symbol(
     let Some(request) = active_request(workspace, cx) else {
         return;
     };
-    let prepare = request.server.capabilities().is_some_and(|capabilities| {
-        matches!(
-            capabilities.rename_provider,
-            Some(OneOf::Right(RenameOptions {
-                prepare_provider: Some(true),
-                ..
-            }))
-        )
-    });
-    if !prepare {
-        return lsp_edits::open_rename(workspace, request, None, None, window, cx);
-    }
-    let response = request
-        .server
-        .request::<PrepareRenameRequest>(request.position_params());
-    let task = cx.spawn_in(window, async move |this, cx| {
-        let result = response.await;
-        this.update_in(cx, |this, window, cx| match result {
-            Ok(Some(PrepareRenameResponse::Range(range))) => {
-                lsp_edits::open_rename(this, request, Some(range), None, window, cx)
-            }
-            Ok(Some(PrepareRenameResponse::RangeWithPlaceholder { range, placeholder })) => {
-                lsp_edits::open_rename(this, request, Some(range), Some(placeholder), window, cx)
-            }
-            Ok(Some(PrepareRenameResponse::DefaultBehavior { .. })) => {
-                lsp_edits::open_rename(this, request, None, None, window, cx)
-            }
-            Ok(None) => this.show_message(tr("This symbol can't be renamed").into(), cx),
-            Err(error) => report(this, "Can't rename: {0}", &error, &request.server, cx),
-        })
-        .ok();
-    });
-    workspace.navigation.set_pending(task);
+    // A jump asked for before must not take the file from under the form.
+    workspace.navigation.set_pending(Task::ready(()));
+    lsp_edits::open_rename(workspace, request, window, cx);
 }

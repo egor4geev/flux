@@ -1,9 +1,11 @@
-//! Applying a server's edits: in texts, the span that differs; how many places a name is in.
+//! Applying a server's edits: in texts, the span that differs; what the symbol is called and how many
+//! places its name is in.
 
 use std::ops::Range;
 
 use flux_core::{ChangeSet, Rope};
-use flux_lsp::lsp_types::TextEdit;
+use flux_lsp::lsp_types::{PrepareRenameResponse, TextEdit};
+use flux_lsp::position;
 
 use crate::api::NavTarget;
 use crate::model::locations::in_files;
@@ -14,6 +16,19 @@ use flux_base::i18n::trn;
 pub fn places_note(targets: &[NavTarget]) -> String {
     let places = trn(targets.len(), "{n} place", "{n} places");
     format!("{places} {}", in_files(targets.iter()))
+}
+
+/// The name in the server's answer, which can be more than a word: `--accent`. `None`: the word at the
+/// cursor is the name.
+pub fn symbol_name(answer: PrepareRenameResponse, text: &Rope) -> Option<String> {
+    match answer {
+        PrepareRenameResponse::Range(range) => {
+            let name = text.slice(position::range_from_lsp(text, range));
+            Some(name.to_string())
+        }
+        PrepareRenameResponse::RangeWithPlaceholder { placeholder, .. } => Some(placeholder),
+        PrepareRenameResponse::DefaultBehavior { .. } => None,
+    }
 }
 
 /// Edits of the original text that the batches amount to, with the document's line endings. One
@@ -88,6 +103,27 @@ mod tests {
             place("c.rs", 9),
         ];
         assert_eq!(places_note(&places), "5 places in 3 files");
+    }
+
+    #[test]
+    fn the_server_can_call_the_symbol_more_than_a_word() {
+        let text = Rope::from_str("a {\n  --accent: red;\n}\n");
+        let range = edit(1, 2, 10, "").range;
+        let name = |answer| symbol_name(answer, &text);
+        assert_eq!(
+            name(PrepareRenameResponse::Range(range)).as_deref(),
+            Some("--accent")
+        );
+        let placeholder = "accent".to_string();
+        assert_eq!(
+            name(PrepareRenameResponse::RangeWithPlaceholder { range, placeholder }).as_deref(),
+            Some("accent")
+        );
+        let default_behavior = true;
+        assert_eq!(
+            name(PrepareRenameResponse::DefaultBehavior { default_behavior }),
+            None
+        );
     }
 
     #[test]

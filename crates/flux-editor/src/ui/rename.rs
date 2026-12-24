@@ -1,5 +1,6 @@
 //! Rename (shift-f6): a form at the symbol with its name and how many places it is in; Enter asks
-//! the language server to rename and applies its edit to every file.
+//! the language server to rename and applies its edit to every file. The form doesn't wait for the
+//! server: it opens at once with the word at the cursor.
 
 /// The enums, one per file.
 mod enums {

@@ -78,12 +78,10 @@ fn show(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspa
 pub(super) fn open_rename(
     workspace: &mut Workspace,
     request: Request,
-    range: Option<lsp_types::Range>,
-    placeholder: Option<String>,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) {
-    let Some((name, anchor)) = prepare_target(&request, range, placeholder, cx) else {
+    let Some((name, anchor)) = prepare_target(&request, cx) else {
         return workspace.show_message(tr("Place the cursor on a symbol to rename it").into(), cx);
     };
     let weak = cx.entity().downgrade();
