@@ -23,47 +23,24 @@ fn	115	crates/flux-agents/src/model/hub/implementations/updates.rs	tests::collec
 file	1819	crates/flux-agents/src/model/session/implementations/agent_session.rs
 fn	102	crates/flux-agents/src/model/session/implementations/permissions.rs	check_worktree_shell_command
 fn	277	crates/flux-agents/src/model/session/implementations/permissions.rs	tests::flow_permission_decision_enforces_read_only_and_taint_isolation
-file	1336	crates/flux-agents/src/model/store/implementations/agent_store.rs
+file	1334	crates/flux-agents/src/model/store/implementations/agent_store.rs
 fn	110	crates/flux-agents/src/model/store/implementations/agent_store.rs	AgentStore::on_session_event
 fn	200	crates/flux-agents/src/model/transcript/implementations/tool_labels.rs	tool_summary
 fn	238	crates/flux-agents/src/services/hub_fake/implementations/simulation.rs	handle
-fn	111	crates/flux-agents/src/ui/agent_view/implementations/header.rs	render_header
-fn	114	crates/flux-agents/src/ui/cards/implementations/details.rs	render_header
-fn	139	crates/flux-agents/src/ui/cards/implementations/questions.rs	render_question_options
-fn	138	crates/flux-agents/src/ui/cards/implementations/selection.rs	render_card
-fn	199	crates/flux-agents/src/ui/cards/implementations/selection.rs	render_plugin_card
 fn	107	crates/flux-agents/src/ui/cards/implementations/tasks.rs	render_background
 fn	133	crates/flux-agents/src/ui/cards/implementations/tasks.rs	render_tasks
-fn	132	crates/flux-agents/src/ui/chat/implementations/agent_chat.rs	<AgentChat as Render>::render
-fn	217	crates/flux-agents/src/ui/chat/implementations/agent_chat.rs	AgentChat::render_draft
-file	2252	crates/flux-agents/src/ui/composer/implementations/message_composer.rs
-fn	337	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	<Composer as Render>::render
-fn	120	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::new
-fn	127	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::open_menu
-fn	171	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_chips
-fn	209	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_footer
-fn	106	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_list
-fn	135	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_send
-fn	156	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::send
-file	1611	crates/flux-agents/src/ui/console/implementations/agent_console.rs
-fn	183	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_onboarding
-fn	238	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_session
+fn	113	crates/flux-agents/src/ui/chat/implementations/agent_chat.rs	<AgentChat as Render>::render
+fn	133	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::send
+fn	102	crates/flux-agents/src/ui/composer/implementations/suggestions.rs	Composer::render_list
 fn	245	crates/flux-agents/src/ui/region_status/implementations/region_popover.rs	<RegionPopover as Render>::render
-fn	123	crates/flux-agents/src/ui/search/implementations/search_bar.rs	render_bar
 fn	118	crates/flux-agents/src/ui/status/implementations/status_tooltip.rs	<StatusTooltip as Render>::render
 fn	120	crates/flux-agents/src/ui/transcript/implementations/message_list.rs	render
-file	3196	crates/flux-agents/src/ui/transcript/implementations/renderer.rs
-fn	161	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::agent_card
-fn	224	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::details_body
-fn	142	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::done_card
-fn	149	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::edit_card
+file	1714	crates/flux-agents/src/ui/transcript/implementations/renderer.rs
 fn	183	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::image_generation_card
 fn	127	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::shell
-fn	146	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::tool
 fn	155	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::tool_images_strip
-fn	176	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user
-fn	123	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user_text
-fn	160	crates/flux-agents/src/ui/transcript/implementations/scrolling.rs	sync
+fn	175	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user
+fn	108	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::user_text
 fn	165	crates/flux-base/src/model/markdown/implementations/inline_parsing.rs	inline
 fn	155	crates/flux-base/src/ui/context_menu/implementations/context_menu.rs	<ContextMenu as Render>::render
 fn	142	crates/flux-base/src/ui/dialog/implementations/dialog_layer.rs	DialogLayer::render_card
@@ -354,10 +331,10 @@ fn	165	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	Sett
 fn	151	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_sidebar
 fn	124	flux-app/src/frame/ui/settings_view/implementations/settings_view.rs	SettingsView::render_system
 fn	211	flux-app/src/main.rs	main
-file	1832	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs
-fn	172	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	<FileTreePanel as Render>::render
+file	1826	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs
+fn	163	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	<FileTreePanel as Render>::render
 fn	148	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::render_row
-fn	107	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::secondary_click
+fn	105	flux-app/src/project/ui/file_tree/implementations/file_tree_panel.rs	FileTreePanel::secondary_click
 fn	125	flux-app/src/welcome/ui/agents/implementations/agent_step.rs	<AgentStep as Render>::render
 fn	341	flux-app/src/welcome/ui/agents/implementations/agent_step.rs	AgentStep::render_agent_card
 fn	118	flux-app/src/welcome/ui/appearance/implementations/theme_cards.rs	theme_card
@@ -366,10 +343,9 @@ fn	140	flux-app/src/welcome/ui/guide/implementations/welcome_guide.rs	<WelcomeGu
 fn	127	flux-app/src/welcome/ui/languages/implementations/languages_step.rs	LanguagesStep::render_tile
 fn	239	flux-app/src/welcome/ui/scenes_vcs/implementations/agent_show.rs	chat_island
 fn	134	flux-app/src/welcome/ui/scenes_vcs/implementations/commit_window.rs	commit_window
-fn	163	flux-app/src/workspace.rs	Workspace::new
-fn	116	flux-app/src/workspace/chat_tabs.rs	Workspace::render_claude_tab
+fn	161	flux-app/src/workspace.rs	Workspace::new
+fn	105	flux-app/src/workspace/chat_tabs.rs	Workspace::render_claude_tab
 fn	132	flux-app/src/workspace/plugin_agent_sessions.rs	new_session
 fn	133	flux-app/src/workspace/plugin_calls.rs	window_call
 fn	103	flux-app/src/workspace/plugin_islands.rs	Workspace::on_plugin_store_event
-fn	106	flux-app/src/workspace/tab_bar.rs	Workspace::render_tab_bar
 fn	103	tools/size-ratchet/src/ratchet.rs	functions

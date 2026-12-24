@@ -34,6 +34,8 @@ pub enum AgentConsoleEvent {
     Review(Entity<AgentSession>),
     /// A done session's Rollback: its changes undone (asked first).
     Rollback(Entity<AgentSession>),
+    /// The header's "Hide": the console goes.
+    Hide,
     /// Focus goes back to the editor (Esc).
     Dismiss,
 }

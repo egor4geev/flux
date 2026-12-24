@@ -3,52 +3,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use flux_agent::session::UserEntry;
-use flux_agent::{Entry, EntryId, EntryKind, Session, ToolCall, ToolEntry, ToolState};
+use flux_agent::{Entry, EntryId, EntryKind, Session, ToolEntry};
 
 use crate::api::SessionToolHost;
 use crate::model::transcript::{Item, is_hidden, is_minor};
 
-/// A foreground command can share a chain with its neighbors. Keep background tasks,
-/// approvals, errors and file changes on their own cards.
-fn chain_command(entry: &Entry) -> bool {
-    let EntryKind::Tool(tool) = &entry.kind else {
-        return false;
-    };
-    matches!(
-        tool.call,
-        ToolCall::Command {
-            background: false,
-            ..
-        }
-    ) && matches!(
-        tool.state,
-        ToolState::Done | ToolState::Running | ToolState::Streaming
-    ) && tool.result.as_ref().is_none_or(|result| {
-        !result.is_error
-            && result.diffs.is_empty()
-            && result.images.is_empty()
-            && result.structured.as_ref().is_none_or(|value| {
-                value["exitCode"].as_i64().is_none_or(|code| code == 0)
-                    && value["interrupted"] != true
-            })
-    }) && crate::model::transcript::exit_code(tool).is_none_or(|code| code == 0)
-}
-
-/// Keep the remote step stream limited to the same minor actions as before.
-pub(crate) fn items(entries: &[Entry], owner: &dyn Fn(&Entry) -> Option<Arc<str>>) -> Vec<Item> {
-    grouped_items(entries, owner, false)
-}
-
-/// Local chat also folds consecutive shell calls, including multi-statement scripts.
-pub(crate) fn chat_items(
-    entries: &[Entry],
-    owner: &dyn Fn(&Entry) -> Option<Arc<str>>,
-) -> Vec<Item> {
-    grouped_items(entries, owner, true)
-}
-
-/// The list's items over `entries`: one per shown entry, Claude's minor steps in a row as one
-/// group. Hidden entries (thinking without text, an empty text) belong to no item and don't break
+/// The steps remote work hears about (the chat has its own timeline, `step_rows`): one item per
+/// shown entry, Claude's minor steps in a row as one group. Hidden entries (thinking without text, an empty text) belong to no item and don't break
 /// a group. A lone minor step is its own item: a group of one thought would be «Thought» opening
 /// to another «Thought» (the author, after 10.2).
 ///
@@ -56,11 +17,7 @@ pub(crate) fn chat_items(
 /// thoughts between a plugin's steps stay in its group — Claude thinks between the calls, and
 /// «FluxGram · 5 steps» would otherwise never form (FluxGram part 6); one after its last step
 /// (more may come) stays while nothing else follows it.
-fn grouped_items(
-    entries: &[Entry],
-    owner: &dyn Fn(&Entry) -> Option<Arc<str>>,
-    local: bool,
-) -> Vec<Item> {
+pub(crate) fn items(entries: &[Entry], owner: &dyn Fn(&Entry) -> Option<Arc<str>>) -> Vec<Item> {
     fn close(open: Open, items: &mut Vec<Item>) {
         items.push(match open.shown {
             1 => Item::Entry(open.start),
@@ -72,27 +29,12 @@ fn grouped_items(
     }
     let mut items = Vec::new();
     let mut group: Option<Open> = None;
-    let mut visible = entries
+    let visible = entries
         .iter()
         .enumerate()
-        .filter(|(_, entry)| !is_hidden(&entry.kind))
-        .peekable();
-    while let Some((index, entry)) = visible.next() {
-        // A command shares a chain with adjacent calls. A lone inspection can still
-        // join other minor steps. Keep failures and requests for approval visible.
-        let minor = if local
-            && matches!(&entry.kind, EntryKind::Tool(tool) if matches!(tool.call, ToolCall::Command { .. }))
-        {
-            chain_command(entry)
-                && (group
-                    .as_ref()
-                    .is_some_and(|open| chain_command(&entries[open.end - 1]))
-                    || visible.peek().is_some_and(|(_, next)| chain_command(next))
-                    || is_minor(&entry.kind))
-        } else {
-            is_minor(&entry.kind)
-        };
-        if minor {
+        .filter(|(_, entry)| !is_hidden(&entry.kind));
+    for (index, entry) in visible {
+        if is_minor(&entry.kind) {
             // A thought within a plugin's steps: the next shown step decides.
             let thought = matches!(entry.kind, EntryKind::Thinking { .. });
             if let Some(open) = group
@@ -209,7 +151,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::time::Instant;
 
-    use flux_agent::AgentId;
+    use flux_agent::{AgentId, ToolCall, ToolState};
 
     use flux_agent::session::ToolResult;
 
@@ -439,82 +381,6 @@ mod tests {
         assert_eq!(group_summary(&shown), "Read 1 file");
         let shown: Vec<&Entry> = entries[4..].iter().collect();
         assert_eq!(group_summary(&shown), "Read 1 file · 1 command");
-    }
-
-    fn command(id: EntryId, command: &str, background: bool) -> Entry {
-        Entry {
-            id,
-            kind: EntryKind::Tool(Box::new(tool(
-                "Bash",
-                ToolCall::Command {
-                    command: command.into(),
-                    description: None,
-                    background,
-                },
-                json!({ "command": command }),
-                None,
-            ))),
-        }
-    }
-
-    #[test]
-    fn consecutive_shell_calls_share_one_chain_and_keep_their_ids() {
-        let mut entries: Vec<_> = (1..=7)
-            .map(|id| command(id, "cd project; pwd\ncat counter.txt", false))
-            .collect();
-        assert_eq!(chat_items(&entries[..1], &|_| None), [Item::Entry(0)]);
-        assert_eq!(items(&entries, &|_| None).len(), 7);
-        entries.insert(
-            2,
-            Entry {
-                id: 8,
-                kind: EntryKind::Text {
-                    text: String::new(),
-                    streaming: false,
-                },
-            },
-        );
-        let shown = chat_items(&entries, &|_| None);
-        assert_eq!(shown, [Item::Group { start: 0, end: 8 }]);
-        let index = item_index(&entries, &shown);
-        for id in 1..=7 {
-            assert_eq!(index[&id], 0);
-        }
-    }
-
-    #[test]
-    fn shell_chains_stop_at_messages_background_tasks_and_failed_calls() {
-        let mut failed = command(6, "ls", false);
-        if let EntryKind::Tool(tool) = &mut failed.kind {
-            tool.state = ToolState::Failed;
-        }
-        let entries = [
-            command(1, "pwd", false),
-            command(2, "cd project && cargo check", false),
-            Entry {
-                id: 3,
-                kind: EntryKind::Text {
-                    text: "Result".into(),
-                    streaming: false,
-                },
-            },
-            command(4, "cargo fmt", false),
-            command(5, "tail -f log", true),
-            failed,
-            command(7, "cargo check", false),
-            command(8, "git status", false),
-        ];
-        assert_eq!(
-            chat_items(&entries, &|_| None),
-            [
-                Item::Group { start: 0, end: 2 },
-                Item::Entry(2),
-                Item::Entry(3),
-                Item::Entry(4),
-                Item::Entry(5),
-                Item::Group { start: 6, end: 8 },
-            ]
-        );
     }
 
     #[test]

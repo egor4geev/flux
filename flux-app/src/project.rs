@@ -1,11 +1,14 @@
 //! The project of a window: the file tree, recent projects, the window's saved state, the project popup and task
 //! contexts.
 
+/// The actions with fields.
+pub(crate) mod actions;
 /// Events and saved data shared with the rest of the window.
 pub(crate) mod api;
 /// File tree rows, navigation and transfers, and the tabs kept for each task.
 mod model {
     pub(crate) mod file_tree;
+    pub(crate) mod tab_places;
     pub(crate) mod task_contexts;
 }
 /// The file tree, the project popup, the task context picker and the commands that switch contexts.

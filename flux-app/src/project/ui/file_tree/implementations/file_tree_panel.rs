@@ -34,10 +34,10 @@ use crate::project::services::file_tree::{apply_edit, paste_paths};
 use crate::project::ui::file_tree::{
     Cancel, CancelEdit, Collapse, CollapseAll, ConfirmEdit, Copy, CopyPath, CopyRelativePath, Cut,
     DraggedEntry, Duplicate, Edit, Expand, FileTreePanel, Glow, MUTED_ICON_ALPHA, Menu,
-    MoveToTrash, NewFile, NewFolder, Open, OpenKeepFocus, Paste, ROW_GROUP, Reflow, Rename,
-    RevealInFinder, SelectFirst, SelectLast, SelectNext, SelectNextPage, SelectPrevious,
-    SelectPreviousPage, ShowContextMenu, drop_overlay, edit_field, files_drag_exit,
-    folder_icon_turning, reflow_style, row_body, row_shell,
+    MoveToTrash, NewFile, NewFolder, Paste, ROW_GROUP, Reflow, Rename, RevealInFinder, SelectFirst,
+    SelectLast, SelectNext, SelectNextPage, SelectPrevious, SelectPreviousPage, ShowContextMenu,
+    drop_overlay, edit_field, files_drag_exit, first_entries, folder_icon_turning, reflow_style,
+    row_body, row_shell,
 };
 
 const TEXT_SIZE: f32 = 13.;
@@ -434,7 +434,12 @@ impl FileTreePanel {
     }
 
     /// ↵, Space, click: expands or collapses a directory; opens a file.
-    fn activate(&mut self, path: PathBuf, focus: bool, cx: &mut Context<Self>) {
+    pub(in crate::project::ui::file_tree) fn activate(
+        &mut self,
+        path: PathBuf,
+        focus: bool,
+        cx: &mut Context<Self>,
+    ) {
         if self.tree.is_dir(&path) {
             self.tree.toggle(&path);
             let open = self.tree.is_expanded(&path);
@@ -1035,6 +1040,7 @@ impl FileTreePanel {
         self.selected = path.clone();
         self.reveal_target = None;
         let can_paste = self.can_paste(cx);
+        let file = path.as_ref().is_some_and(|path| !self.tree.is_dir(path));
         // The plugins' items: for the row, or for the root on empty space (part 8.2).
         let plugins = self.plugins.clone();
         let target = crate::plugins::menus::MenuTarget {
@@ -1051,10 +1057,7 @@ impl FileTreePanel {
             })
         });
         let menu = cx.new(|cx| {
-            let menu = ContextMenu::new(window, cx)
-                .entry(tr("New File"), NewFile)
-                .entry(tr("New Folder"), NewFolder)
-                .separator();
+            let menu = first_entries(ContextMenu::new(window, cx), file);
             let menu = match path {
                 Some(_) => menu
                     .entry(tr("Rename"), Rename)
@@ -1726,16 +1729,7 @@ impl Render for FileTreePanel {
             }))
             .on_action(cx.listener(Self::expand))
             .on_action(cx.listener(Self::collapse))
-            .on_action(cx.listener(|this, _: &Open, _, cx| {
-                if let Some(path) = this.selected.clone() {
-                    this.activate(path, true, cx)
-                }
-            }))
-            .on_action(cx.listener(|this, _: &OpenKeepFocus, _, cx| {
-                if let Some(path) = this.selected.clone() {
-                    this.activate(path, false, cx)
-                }
-            }))
+            .map(|panel| self.opening_actions(panel, cx))
             .on_action(cx.listener(|this, _: &NewFile, window, cx| {
                 this.new_entry(EntryKind::File, window, cx)
             }))

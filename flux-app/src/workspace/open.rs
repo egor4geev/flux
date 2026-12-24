@@ -80,7 +80,7 @@ impl Workspace {
 
     /// A file shown as a picture rather than as text: an image file — except an SVG whose text is
     /// open in a tab (the user is editing it; Preview in its bar shows the picture).
-    fn shows_as_image(&self, path: &Path, cx: &App) -> bool {
+    pub(super) fn shows_as_image(&self, path: &Path, cx: &App) -> bool {
         if !image_view::is_image(path) || path.is_dir() {
             return false;
         }
@@ -281,15 +281,12 @@ impl Workspace {
         subscriptions: Vec<Subscription>,
         cx: &mut Context<Self>,
     ) {
-        let index = if self.tabs.is_empty() {
-            0
-        } else {
-            (self.active + 1).min(self.tabs.len())
-        };
+        let (index, area) = self.opening_place(&item);
         self.tabs.insert(
             index,
             Tab {
                 item,
+                area,
                 _subscriptions: subscriptions,
             },
         );
@@ -382,21 +379,29 @@ impl Workspace {
         .detach();
     }
 
-    /// If the file is already open (compared by canonical paths), activates its tab.
-    fn activate_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    /// The tab of a file, if it is open (compared by canonical paths): its text, or its picture.
+    pub(super) fn index_of_path(&self, path: &Path, cx: &App) -> Option<usize> {
         let target = canonical(path);
-        let found = self.tabs.iter().position(|tab| {
-            tab.item.editor().is_some_and(|editor| {
+        let image = self.shows_as_image(path, cx);
+        self.tabs.iter().position(|tab| match &tab.item {
+            TabItem::Editor(editor) => {
                 let document = editor.read(cx).document();
                 document
                     .path()
                     .is_some_and(|path| canonical(path) == target)
-            })
-        });
-        if let Some(index) = found {
+            }
+            TabItem::Image(view) if image => view.read(cx).path() == Some(target.as_path()),
+            _ => false,
+        })
+    }
+
+    /// If the file is already open, activates its tab, whatever area it is in.
+    fn activate_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some(index) = self.index_of_path(path, cx) {
             self.activate(index, window, cx);
             return true;
         }
+        let target = canonical(path);
         // The working copy of a diff, opened without a tab: it gets its own tab, the same editor.
         let owned = self.tabs.iter().find_map(|tab| {
             let view = tab.item.diff()?;
@@ -412,7 +417,7 @@ impl Workspace {
         false
     }
 
-    fn finish_open(
+    pub(super) fn finish_open(
         &mut self,
         results: Vec<Result<Document, OpenError>>,
         source: Source,

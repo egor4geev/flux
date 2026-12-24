@@ -446,9 +446,9 @@ impl Workspace {
     /// is in sight then too (API 0.5).
     pub(super) fn sync_tabs_in_sight(&mut self, cx: &mut Context<Self>) {
         let mut in_sight = Vec::new();
-        for (position, tab) in self.tabs.iter().enumerate() {
+        for tab in &self.tabs {
             if let TabItem::Plugin(key, view) = &tab.item {
-                let shown = !self.covered() && position == self.active;
+                let shown = !self.covered() && self.areas.in_view(tab.area, tab.item.entity_id());
                 if view.read(cx).is_visible() != shown {
                     view.update(cx, |view, cx| view.set_visible(shown, cx));
                 }

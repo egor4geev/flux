@@ -1,6 +1,6 @@
 use std::{cell::Cell, path::Path, rc::Rc, time::Duration};
 
-use flux_agent::session::{ShellEntry, ShellState, TurnFile, TurnSummary, UserEntry};
+use flux_agent::session::{ShellEntry, ShellState, TurnSummary, UserEntry};
 use flux_agent::{Entry, EntryId, EntryKind, Notice, ToolCall, ToolEntry, ToolState};
 use gpui::prelude::*;
 use gpui::{
@@ -11,25 +11,21 @@ use serde_json::Value;
 
 use crate::chat::AgentChatEvent;
 use crate::model::transcript::{
-    AttachmentBlock, BackgroundRun, CallPath, FoldKey, LineKind, Mention, PatchLine, Segment,
-    agent_answer, agent_card_answer, agent_progress, agent_running, agent_totals, background_run,
-    clip_chars, clip_lines, command_output, edge_mentions, exit_code, first_line, fits_in_row,
-    format_duration, format_elapsed, format_tokens, host, is_hidden, leading_attachments,
-    patch_counts, patch_lines, plugin_icon, plugin_summary, preview_dimensions, relative,
-    shell_command_chain, split_mentions, stopped, thinking_label, tool_summary, turn_cost,
-    turn_label,
+    AttachmentBlock, FoldKey, Mention, Segment, clip_chars, clip_lines, command_output,
+    edge_mentions, first_line, format_duration, format_elapsed, format_tokens, is_step,
+    leading_attachments, preview_dimensions, split_mentions, stopped, turn_cost, turn_label,
 };
 use crate::services::transcript::existing_image_file;
 use crate::ui::selection::{self, Collect};
 use crate::ui::transcript::{
-    AVATAR, AVATAR_GAP, DecodedThumb, NoticeAction, PictureJob, REVEALED_FADE, REVEALED_HOLD,
-    Redraw, Renderer, agent_avatar, attachment_preview, avatar, bang_badge, callout, callout_box,
-    chevron, code_box, copy_icon, counts_label, group_header, note, note_copied, notice_row, pulse,
-    separator, small_button, small_button_frame, state_mark, tile, tool_color, turn_mark,
+    DecodedThumb, PictureJob, REVEALED_FADE, REVEALED_HOLD, Redraw, Renderer, attachment_preview,
+    bang_badge, callout_box, chevron, code_box, copy_icon, message_status, note, note_copied,
+    notice_line, notice_row, pulse, separator, small_button, small_button_frame, state_mark,
+    turn_mark,
 };
 use flux_base::components::{self as ui, RADIUS_MD, RADIUS_SM};
 use flux_base::i18n::{tr, trf, trn};
-use flux_base::icons::{IconName, IconSource, file_icon, icon, source_icon};
+use flux_base::icons::{IconName, file_icon, icon};
 use flux_base::markdown::{self, Marks};
 use flux_base::motion::{self, Appear};
 use flux_base::region_guard;
@@ -48,12 +44,6 @@ const DETAIL_INSET: f32 = 22.;
 /// Output lines shown before "Show more".
 pub(in crate::ui::transcript) const CLIP_LINES: usize = 12;
 
-/// Diff lines an edit card shows before "Show more".
-const DIFF_PREVIEW_LINES: usize = 8;
-
-/// A running subagent's latest steps on its card.
-const AGENT_STEPS: usize = 3;
-
 /// The cards' corners.
 pub(in crate::ui::transcript) const CARD_RADIUS: f32 = 10.;
 
@@ -69,9 +59,9 @@ const GEN_PREVIEW_MAX_W: f32 = 520.;
 const GEN_PREVIEW_MAX_H: f32 = 360.;
 
 /// Maximum logical width and height for generic `ToolResult.images` previews (e.g. MCP media).
-const TOOL_PREVIEW_MAX_W: f32 = 220.;
+pub(in crate::ui::transcript) const TOOL_PREVIEW_MAX_W: f32 = 220.;
 
-const TOOL_PREVIEW_MAX_H: f32 = 180.;
+pub(in crate::ui::transcript) const TOOL_PREVIEW_MAX_H: f32 = 180.;
 
 impl Renderer<'_> {
     /// The thumbnail `index` of entry `id`, noted as drawn now; asked for when not decoded
@@ -105,7 +95,7 @@ impl Renderer<'_> {
     }
 
     /// Something in the item moves: it is drawn again as `redraw` says.
-    fn animating(&self, redraw: Redraw) {
+    pub(in crate::ui::transcript) fn animating(&self, redraw: Redraw) {
         self.redraw.set(self.redraw.get().max(redraw));
     }
 
@@ -143,7 +133,11 @@ impl Renderer<'_> {
 
     /// A step that joined an open group fades in, rising a little — not the group's first, which
     /// came with the group.
-    fn arriving_step(&self, entry: &Entry, row: AnyElement) -> AnyElement {
+    pub(in crate::ui::transcript) fn arriving_step(
+        &self,
+        entry: &Entry,
+        row: AnyElement,
+    ) -> AnyElement {
         match self.state.arriving(entry.id, motion::SMOOTH) {
             Some(since) => {
                 self.animating(Redraw::Tick);
@@ -158,11 +152,21 @@ impl Renderer<'_> {
     /// The body of a row, a card or a group that opens and closes (`open` now): shown while open;
     /// for a moment after it flips, it unfolds — its clip glides from nothing to the body's height
     /// (`SMOOTH`) as it fades in — or folds away, taking no input.
-    fn fold(&self, id: EntryId, open: bool, body: Option<AnyElement>) -> Option<AnyElement> {
+    pub(in crate::ui::transcript) fn fold(
+        &self,
+        id: EntryId,
+        open: bool,
+        body: Option<AnyElement>,
+    ) -> Option<AnyElement> {
         self.fold_body(FoldKey::Entry(id), open, body)
     }
 
-    fn fold_body(&self, id: FoldKey, open: bool, body: Option<AnyElement>) -> Option<AnyElement> {
+    pub(in crate::ui::transcript) fn fold_body(
+        &self,
+        id: FoldKey,
+        open: bool,
+        body: Option<AnyElement>,
+    ) -> Option<AnyElement> {
         let Some(fold) = self.state.folding(id, open) else {
             return body.filter(|_| open);
         };
@@ -204,24 +208,8 @@ impl Renderer<'_> {
         }
     }
 
-    /// Claude's side: the avatar's column (the avatar where a turn starts), then the content.
-    pub(in crate::ui::transcript) fn claude(&self, lead: bool, content: AnyElement) -> AnyElement {
-        div()
-            .flex()
-            .gap(px(AVATAR_GAP))
-            .child(div().flex_none().w(px(AVATAR)).children(lead.then(|| {
-                if self.agent {
-                    agent_avatar(self.ui)
-                } else {
-                    avatar(self.descriptor, self.ui)
-                }
-            })))
-            .child(div().flex_1().min_w_0().child(content))
-            .into_any_element()
-    }
-
     /// The search's marks for the texts of the entry `id` (none while nothing is searched).
-    fn marks(&self, id: EntryId) -> Option<Rc<Marks>> {
+    pub(in crate::ui::transcript) fn marks(&self, id: EntryId) -> Option<Rc<Marks>> {
         let search = self
             .state
             .search
@@ -244,7 +232,7 @@ impl Renderer<'_> {
     }
 
     /// What makes the texts of the entry `id` selectable with the mouse (`selection`).
-    fn select(&self, id: EntryId) -> Collect {
+    pub(in crate::ui::transcript) fn select(&self, id: EntryId) -> Collect {
         Collect::new(
             id,
             self.state.frame.get(),
@@ -255,33 +243,19 @@ impl Renderer<'_> {
     }
 
     /// A line of text with the search's matches in it marked.
-    fn marked(&self, id: EntryId, text: String) -> AnyElement {
+    pub(in crate::ui::transcript) fn marked(&self, id: EntryId, text: String) -> AnyElement {
         match self.marks(id) {
-            Some(marks) => {
-                let highlights = marks.highlights(&text);
-                if highlights.is_empty() {
-                    text.into_any_element()
-                } else {
-                    StyledText::new(text)
-                        .with_highlights(highlights)
-                        .into_any_element()
-                }
-            }
+            Some(marks) => self.highlighted_text(id, &marks, text),
             None => text.into_any_element(),
         }
     }
 
-    fn entry(&self, entry: &Entry, depth: usize) -> AnyElement {
+    pub(in crate::ui::transcript) fn entry(&self, entry: &Entry, depth: usize) -> AnyElement {
         match &entry.kind {
             EntryKind::User(user) => self.user(entry.id, user),
-            EntryKind::Text { text, streaming } => self.text(entry.id, text, *streaming),
-            EntryKind::Thinking {
-                text,
-                tokens,
-                streaming,
-                duration,
-                ..
-            } => self.thinking(entry.id, text, *tokens, *streaming, *duration),
+            EntryKind::Text { text, streaming } => self.answer(entry.id, text, *streaming),
+            _ if is_step(&entry.kind) => self.steps(entry),
+            EntryKind::Thinking { .. } => div().into_any_element(),
             EntryKind::Tool(tool) => self.tool_entry(entry.id, tool, depth),
             EntryKind::Notice(notice) => self.notice(entry.id, notice),
             EntryKind::TurnEnd(summary) => self.turn_end(entry.id, summary),
@@ -293,13 +267,14 @@ impl Renderer<'_> {
     /// its details for the rest (a question, the plan).
     fn tool_entry(&self, id: EntryId, tool: &ToolEntry, depth: usize) -> AnyElement {
         let element = match &tool.call {
-            ToolCall::Command { .. } => self.bash_card(id, tool),
             ToolCall::Edit { .. } | ToolCall::Write { .. } | ToolCall::NotebookEdit { .. } => {
                 self.edit_card(id, tool)
             }
             ToolCall::ImageGeneration { .. } => self.image_generation_card(id, tool),
             ToolCall::Subagent { .. } if depth == 0 => self.agent_card(id, tool),
-            _ => self.tool(id, tool, depth),
+            ToolCall::ExitPlanMode { .. } => self.plan(id, tool),
+            ToolCall::AskUserQuestion { .. } => self.questions(id, tool),
+            _ => self.tool(id, tool),
         };
         match self.state.highlighted(id) {
             Some(elapsed) => self.highlight(id, element, elapsed),
@@ -308,7 +283,12 @@ impl Renderer<'_> {
     }
 
     /// An entry a click brought into sight: an accent frame over it, which fades after a moment.
-    fn highlight(&self, id: EntryId, element: AnyElement, elapsed: Duration) -> AnyElement {
+    pub(in crate::ui::transcript) fn highlight(
+        &self,
+        id: EntryId,
+        element: AnyElement,
+        elapsed: Duration,
+    ) -> AnyElement {
         let ui = self.ui;
         let frame = div()
             .absolute()
@@ -346,6 +326,9 @@ impl Renderer<'_> {
     /// above a bubble on the right, the time (or Queued, Cancelled) under it, Copy / Edit and
     /// resend / Rewind the code on hover.
     fn user(&self, id: EntryId, user: &UserEntry) -> AnyElement {
+        if let Some(sender) = &user.sender {
+            return self.mail(id, user, sender);
+        }
         let ui = self.ui;
         let (attachments, text) = leading_attachments(&user.text);
         let (chips, text) = edge_mentions(text);
@@ -417,18 +400,15 @@ impl Renderer<'_> {
                 .children(chips)
                 .children(thumbnails)
         });
-        let (badge, tone, status) = self.message_style(user);
+        let status = message_status(user);
         let bubble = (!text.trim().is_empty()).then(|| {
             div()
                 .max_w(gpui::relative(BUBBLE_SHARE))
                 .px(px(14.))
                 .pt(px(8.))
                 .pb(px(9.))
-                .rounded(px(16.))
-                .rounded_br(px(5.))
-                .bg(UiColors::tint(tone, 0.17))
-                .border_1()
-                .border_color(UiColors::tint(tone, 0.26))
+                .rounded(px(12.))
+                .bg(UiColors::tint(ui.foreground, 0.06))
                 .cursor_text()
                 .on_mouse_down(
                     gpui::MouseButton::Left,
@@ -450,7 +430,7 @@ impl Renderer<'_> {
             });
         let group: SharedString = format!("claude-user-{id}").into();
         let actions = (!user.queued && !user.cancelled).then(|| {
-            let prompt = user.sender.is_none() && !user.text.trim_start().starts_with('/');
+            let prompt = !user.text.trim_start().starts_with('/');
             let copied = self.state.just_copied(id);
             let chat = self.chat.clone();
             let copy = small_button_frame(("claude-user-copy", id), ui)
@@ -515,7 +495,6 @@ impl Renderer<'_> {
             .items_end()
             .gap(px(5.))
             .when(user.queued || user.cancelled, |column| column.opacity(0.65))
-            .children(badge)
             .children(above)
             .children(bubble)
             .child(footer)
@@ -600,7 +579,12 @@ impl Renderer<'_> {
     }
 
     /// The message's text; file mentions (`@src/a.rs#L3-9`) look like links and open the file.
-    fn user_text(&self, id: EntryId, text: &str, cancelled: bool) -> AnyElement {
+    pub(in crate::ui::transcript) fn user_text(
+        &self,
+        id: EntryId,
+        text: &str,
+        cancelled: bool,
+    ) -> AnyElement {
         let ui = self.ui;
         let segments = split_mentions(text);
         let mut display = String::new();
@@ -651,27 +635,7 @@ impl Renderer<'_> {
             Some(marks) => marks.mark(&display, runs),
             None => runs,
         };
-        // Web addresses and plugins' links (part 10.3): `TRACK-142` goes to its task, with its
-        // tooltip.
-        let mut links: Vec<_> = flux_base::links::web_links(&display)
-            .into_iter()
-            .filter(|url| {
-                !ranges
-                    .iter()
-                    .any(|r| r.start < url.end && url.start < r.end)
-            })
-            .map(|url| {
-                let target = flux_base::links::Target::Url(display[url.clone()].to_string());
-                (url, target)
-            })
-            .collect();
-        let taken: Vec<_> = ranges
-            .iter()
-            .cloned()
-            .chain(links.iter().map(|(range, _)| range.clone()))
-            .collect();
-        links.extend(flux_base::links::plugin_targets(&display, &taken));
-        links.sort_by_key(|(range, _)| range.start);
+        let links = message_links(&display, &ranges);
         let link_ranges: Vec<_> = links.iter().map(|(range, _)| range.clone()).collect();
         let runs = flux_base::links::link_runs(runs, &link_ranges, ui.accent_text);
         let select = self.select(id);
@@ -839,8 +803,8 @@ impl Renderer<'_> {
                     .flex_col()
                     .rounded(px(CARD_RADIUS))
                     .border_1()
-                    .border_color(UiColors::tint(ui.success, 0.28))
-                    .bg(UiColors::tint(ui.success, 0.04))
+                    .border_color(ui.divider)
+                    .bg(ui.editor)
                     .child(header)
                     .children(body),
             )
@@ -856,7 +820,7 @@ impl Renderer<'_> {
 
     // --- Claude's text and thinking ---
 
-    fn text(&self, id: EntryId, text: &str, streaming: bool) -> AnyElement {
+    pub(super) fn text(&self, id: EntryId, text: &str, streaming: bool) -> AnyElement {
         let ui = self.ui;
         let Some(parsed) = self.state.texts.get(&id) else {
             return div().child(text.to_string()).into_any_element();
@@ -869,13 +833,15 @@ impl Renderer<'_> {
         div()
             .group(group.clone())
             .relative()
+            .w_full()
+            .min_w_0()
             .cursor_text()
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 selection::mouse_down(self.chat.clone(), id),
             )
             .child(markdown::render_selectable(
-                &parsed.blocks,
+                self.state.text_blocks(id, parsed),
                 ui.foreground,
                 self.theme,
                 format!("claude-code-{id}"),
@@ -924,875 +890,10 @@ impl Renderer<'_> {
             .into_any_element()
     }
 
-    fn thinking(
-        &self,
-        id: EntryId,
-        text: &str,
-        tokens: u64,
-        streaming: bool,
-        duration: Option<Duration>,
-    ) -> AnyElement {
-        let ui = self.ui;
-        let label = thinking_label(streaming, tokens, duration);
-        let expandable = !text.trim().is_empty();
-        let expanded = expandable && self.state.expanded(id, false);
-        let row = div()
-            .id(("claude-thinking", id))
-            .h(px(ROW_HEIGHT))
-            .px(px(4.))
-            .mx(px(-4.))
-            .rounded(px(RADIUS_SM))
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .text_size(px(theme::TEXT_SM))
-            .text_color(ui.dim)
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(16.))
-                    .flex()
-                    .justify_center()
-                    .child(if streaming {
-                        pulse(("claude-thinking-pulse", id), ui).into_any_element()
-                    } else {
-                        icon(IconName::Sparkle, ui.dim)
-                            .size(px(13.))
-                            .into_any_element()
-                    }),
-            )
-            .child(label)
-            .when(expandable, |row| {
-                row.cursor_pointer()
-                    .hover(move |style| style.bg(ui.hover))
-                    .child(chevron(expanded, ui))
-                    .on_click(self.toggle(id, expanded))
-            });
-        let folding = expandable && self.state.folding(FoldKey::Entry(id), false).is_some();
-        let body = (expanded || folding).then(|| {
-            let blocks = self
-                .state
-                .texts
-                .get(&id)
-                .map(|parsed| parsed.blocks.clone());
-            div()
-                .ml(px(7.))
-                .pl(px(DETAIL_INSET - 7.))
-                .pb(px(4.))
-                .border_l_1()
-                .border_color(ui.divider)
-                .text_size(px(theme::TEXT_SM))
-                .text_color(ui.text_muted)
-                .child(match blocks {
-                    Some(blocks) => markdown::render(&blocks, ui.text_muted, self.theme),
-                    None => div().child(text.to_string()).into_any_element(),
-                })
-                .into_any_element()
-        });
-        div()
-            .flex()
-            .flex_col()
-            .child(row)
-            .children(self.fold(id, expanded, body))
-            .into_any_element()
-    }
-
     // --- Claude's steps ---
 
-    /// Minor steps in a row: one line that sums them up ("Thought for 6 s · read 2 files ·
-    /// searched 3 times"), and opened — a row per step. Open while its turn runs (`live`: the
-    /// last item of a working session) or while a step waits for the user; closed after.
-    pub(crate) fn group(&self, entries: &[Entry], live: bool) -> AnyElement {
-        let ui = self.ui;
-        let Some(first) = entries.first() else {
-            return div().into_any_element();
-        };
-        let id = first.id;
-        let shown: Vec<&Entry> = entries
-            .iter()
-            .filter(|entry| !is_hidden(&entry.kind))
-            .collect();
-        let tool_state = |entry: &&Entry| match &entry.kind {
-            EntryKind::Tool(tool) => Some(tool.state),
-            _ => None,
-        };
-        let waiting = shown
-            .iter()
-            .any(|entry| tool_state(entry) == Some(ToolState::Waiting));
-        let failed = shown
-            .iter()
-            .filter(|entry| tool_state(entry) == Some(ToolState::Failed))
-            .count();
-        let open = self.state.group_open(id, live || waiting);
-        let header = group_header(self, id, &shown, live, failed, waiting, open);
-        let folding = self.state.folding(FoldKey::Group(id), false).is_some();
-        let rows = (open || folding).then(|| {
-            div()
-                .flex()
-                .flex_col()
-                .px(px(10.))
-                .pb(px(5.))
-                .children(shown.iter().map(|entry| {
-                    let row = match &entry.kind {
-                        EntryKind::Tool(tool) => match &tool.call {
-                            ToolCall::Command { command, .. } => {
-                                self.command_row(entry.id, tool, command)
-                            }
-                            _ => self.tool(entry.id, tool, 1),
-                        },
-                        _ => self.entry(entry, 1),
-                    };
-                    if entry.id == id {
-                        row
-                    } else {
-                        self.arriving_step(entry, row)
-                    }
-                }))
-                .into_any_element()
-        });
-        let rows = self.fold_body(FoldKey::Group(id), open, rows);
-        div()
-            .flex()
-            .flex_col()
-            .rounded(px(CARD_RADIUS))
-            .bg(UiColors::tint(ui.foreground, 0.03))
-            .border_1()
-            .border_color(UiColors::tint(ui.foreground, 0.07))
-            .child(header)
-            .children(rows)
-            .into_any_element()
-    }
-
-    /// A card: a frame with a header (a tile with the step's icon, its title, what's at the end)
-    /// and, opened, a body under a line.
-    fn card(
-        &self,
-        id: impl Into<gpui::ElementId>,
-        header: Vec<AnyElement>,
-        body: Option<AnyElement>,
-        toggle: Option<bool>,
-        accent: Option<Hsla>,
-    ) -> AnyElement {
-        let ui = self.ui;
-        let border = accent.map_or(UiColors::tint(ui.foreground, 0.09), |color| {
-            UiColors::tint(color, 0.3)
-        });
-        let background = accent.map_or(UiColors::tint(ui.foreground, 0.025), |color| {
-            UiColors::tint(color, 0.06)
-        });
-        let header = div()
-            .id(id)
-            .h(px(34.))
-            .px(px(8.))
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .rounded(px(CARD_RADIUS - 1.))
-            .text_size(px(theme::TEXT_SM))
-            .children(header);
-        let header = match toggle {
-            Some(expanded) => header
-                .cursor_pointer()
-                .hover(move |style| style.bg(ui.hover))
-                .child(chevron(expanded, ui))
-                .into_any_element(),
-            None => header.into_any_element(),
-        };
-        div()
-            .flex()
-            .flex_col()
-            .rounded(px(CARD_RADIUS))
-            .border_1()
-            .border_color(border)
-            .bg(background)
-            .child(header)
-            .children(body.map(|body| div().border_t_1().border_color(ui.divider).child(body)))
-            .into_any_element()
-    }
-
-    /// One call inside an open chain. Its statements are visible together, with a separate
-    /// disclosure for the output of this call only.
-    fn command_row(&self, id: EntryId, tool: &ToolEntry, command: &str) -> AnyElement {
-        let ui = self.ui;
-        let steps = shell_command_chain(command);
-        let script = self.command_script(id, steps.as_deref().unwrap_or(&[command]));
-        let (stdout, stderr, interrupted) = command_output(tool);
-        let has_output = !stdout.trim().is_empty() || !stderr.trim().is_empty() || interrupted;
-        let expanded = has_output && self.state.expanded(id, false);
-        let folding = has_output && self.state.folding(FoldKey::Entry(id), false).is_some();
-        let body = (expanded || folding).then(|| {
-            self.detail_box(self.command_content(id, None, (stdout, stderr, interrupted)))
-        });
-        let row = div()
-            .id(("claude-chain-command", id))
-            .flex()
-            .gap(px(6.))
-            .items_center()
-            .py(px(2.))
-            .child(div().flex_1().min_w_0().child(script))
-            .children(state_mark(tool.state, ui))
-            .when(
-                matches!(tool.state, ToolState::Streaming | ToolState::Running),
-                |row| row.child(pulse(("claude-tool-pulse", id), ui)),
-            )
-            .when(has_output, |row| {
-                row.cursor_pointer()
-                    .hover(move |style| style.bg(ui.hover))
-                    .child(chevron(expanded, ui))
-                    .on_click(self.toggle(id, expanded))
-            });
-        div()
-            .flex()
-            .flex_col()
-            .child(row)
-            .children(self.fold(id, expanded, body))
-            .into_any_element()
-    }
-
-    /// A command Claude ran: a terminal card — the command, how it ended, its output (open when it
-    /// failed or was refused).
-    fn bash_card(&self, id: EntryId, tool: &ToolEntry) -> AnyElement {
-        let ui = self.ui;
-        let ToolCall::Command {
-            command,
-            background,
-            ..
-        } = &tool.call
-        else {
-            return self.tool(id, tool, 0);
-        };
-        // A command in the background: its call ends at once, the command goes on as a task —
-        // the card shows the task's state.
-        let task = if *background && tool.state == ToolState::Done {
-            background_run(self.model, tool)
-        } else {
-            None
-        };
-        let state = match task {
-            Some(BackgroundRun::Running) => ToolState::Running,
-            Some(BackgroundRun::Failed) => ToolState::Failed,
-            Some(BackgroundRun::Stopped) => ToolState::Interrupted,
-            Some(BackgroundRun::Exited(_)) | None => tool.state,
-        };
-        let running = matches!(state, ToolState::Streaming | ToolState::Running);
-        let exit = match task {
-            Some(BackgroundRun::Exited(code)) => Some(code),
-            _ => exit_code(tool),
-        };
-        let failed = state == ToolState::Failed
-            || exit.is_some_and(|code| code != 0)
-            || tool.result.as_ref().is_some_and(|result| result.is_error);
-        let color = match state {
-            ToolState::Streaming | ToolState::Running => ui.accent_text,
-            ToolState::Denied | ToolState::Waiting => ui.warning,
-            ToolState::Interrupted => ui.dim,
-            _ if failed => ui.error,
-            _ => ui.success,
-        };
-        let steps = shell_command_chain(command);
-        let body = self
-            .command_body(id, tool, command, steps.as_deref())
-            .map(|body| div().px(px(10.)).py(px(8.)).child(body).into_any_element());
-        let expanded = body.is_some()
-            && self
-                .state
-                .expanded(id, failed || tool.state == ToolState::Denied);
-        let end: Option<AnyElement> = match (state, exit) {
-            (ToolState::Waiting | ToolState::Denied | ToolState::Interrupted, _) => {
-                state_mark(tool.state, ui)
-            }
-            (_, Some(code)) if code != 0 => {
-                Some(ui::badge(trf("exit {0}", &[&code]), ui.error).into_any_element())
-            }
-            (ToolState::Failed, _) => Some(ui::badge(tr("failed"), ui.error).into_any_element()),
-            _ => None,
-        };
-        let mut header = vec![
-            tile(
-                IconName::Terminal,
-                color,
-                running,
-                ("claude-bash-pulse", id),
-                ui,
-            ),
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_color(ui.foreground)
-                .when(steps.is_none(), |label| {
-                    label.font_family(theme::code_font()).text_size(px(12.))
-                })
-                .child(
-                    self.marked(
-                        id,
-                        steps
-                            .as_ref()
-                            .map_or_else(|| first_line(command), |_| tr("Call chain").to_string()),
-                    ),
-                )
-                .into_any_element(),
-        ];
-        if *background {
-            // In the accent while the command runs (the tile pulses too), dim once it ended.
-            let color = if running { ui.accent_text } else { ui.dim };
-            header.push(ui::badge(tr("in the background"), color).into_any_element());
-        }
-        header.extend(end);
-        let toggle = body.is_some().then_some(expanded);
-        let body = self.fold(id, expanded, body);
-        let card = self.card(("claude-bash", id), header, body, toggle, None);
-        self.clickable_card(id, card, toggle)
-    }
-
-    /// A card whose header flips its body (`toggle`: whether it is open; `None` — it has none).
-    fn clickable_card(&self, id: EntryId, card: AnyElement, toggle: Option<bool>) -> AnyElement {
-        let Some(expanded) = toggle else {
-            return card;
-        };
-        div()
-            .id(("claude-card-toggle", id))
-            .on_click(self.toggle(id, expanded))
-            .child(card)
-            .into_any_element()
-    }
-
-    /// An edit of Claude's: a file card — the path (a link to the change), +N −M, Diff and
-    /// Rollback, and the change itself (its first lines; all of them on "Show more").
-    fn edit_card(&self, id: EntryId, tool: &ToolEntry) -> AnyElement {
-        let ui = self.ui;
-        let structured = tool
-            .result
-            .as_ref()
-            .and_then(|result| result.structured.as_ref());
-        let created = matches!(tool.call, ToolCall::Write { .. })
-            && structured.is_some_and(|result| result["type"] == "create");
-        let summary = tool_summary(tool, self.root, self.tasks);
-        let running = matches!(tool.state, ToolState::Streaming | ToolState::Running);
-        let color = match tool.state {
-            ToolState::Streaming | ToolState::Running => ui.accent_text,
-            ToolState::Denied | ToolState::Waiting => ui.warning,
-            ToolState::Failed => ui.error,
-            ToolState::Interrupted => ui.dim,
-            ToolState::Done if created => ui.vcs_added,
-            ToolState::Done => ui.orange,
-        };
-        let path = tool.call_path().map(|path| Location {
-            path: path.to_path_buf(),
-            line: summary.line.unwrap_or(0),
-            start: 0,
-            end: 0,
-        });
-        let label = {
-            let text = div()
-                .min_w_0()
-                .truncate()
-                .font_family(theme::code_font())
-                .text_size(px(12.))
-                .text_color(ui.accent_text)
-                .child(summary.detail.clone());
-            match path {
-                Some(location) => {
-                    let chat = self.chat.clone();
-                    text.id(("claude-edit-path", id))
-                        .cursor_pointer()
-                        .hover(|style| style.underline())
-                        .on_click(move |_, _, cx| {
-                            cx.stop_propagation();
-                            let location = location.clone();
-                            chat.update(cx, |_, cx| {
-                                cx.emit(AgentChatEvent::OpenLocation(location))
-                            })
-                            .ok();
-                        })
-                        .into_any_element()
-                }
-                None => text.into_any_element(),
-            }
-        };
-        let counts = match (structured.and_then(patch_counts), &tool.call) {
-            (Some((added, removed)), _) if added > 0 || removed > 0 => Some((added, removed)),
-            (_, ToolCall::Write { content, .. }) if created => Some((content.lines().count(), 0)),
-            _ => None,
-        };
-        let mut header = vec![
-            tile(
-                if created {
-                    IconName::FilePlus
-                } else {
-                    IconName::Pencil
-                },
-                color,
-                running,
-                ("claude-edit-pulse", id),
-                ui,
-            ),
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(label)
-                .children(counts.map(|(added, removed)| counts_label(added, removed, ui)))
-                .into_any_element(),
-        ];
-        header.extend(state_mark(tool.state, ui));
-        // Compact labeled Diff and Rollback buttons on completed edits (mockup `01`).
-        if tool.state == ToolState::Done && tool.call_path().is_some() {
-            let chat = self.chat.clone();
-            header.push(
-                div()
-                    .id(("claude-edit-diff", id))
-                    .h(px(22.))
-                    .px(px(7.))
-                    .rounded(px(RADIUS_SM))
-                    .bg(UiColors::tint(ui.foreground, 0.06))
-                    .border_1()
-                    .border_color(ui.island_border)
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(ui.hover))
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap_1()
-                    .text_size(px(theme::TEXT_XS))
-                    .text_color(ui.text_muted)
-                    .tooltip(ui::tooltip(tr("Show Diff"), None))
-                    .child(icon(IconName::Diff, ui.text_muted).size(px(12.)))
-                    .child(tr("Diff"))
-                    .on_click(move |_, window, cx| {
-                        cx.stop_propagation();
-                        chat.update(cx, |chat, cx| chat.diff_edit(id, window, cx))
-                            .ok();
-                    })
-                    .into_any_element(),
-            );
-            if self.can_rollback {
-                let chat = self.chat.clone();
-                header.push(
-                    div()
-                        .id(("claude-edit-rollback", id))
-                        .h(px(22.))
-                        .px(px(7.))
-                        .rounded(px(RADIUS_SM))
-                        .bg(UiColors::tint(ui.foreground, 0.06))
-                        .border_1()
-                        .border_color(ui.island_border)
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(ui.hover))
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .gap_1()
-                        .text_size(px(theme::TEXT_XS))
-                        .text_color(ui.text_muted)
-                        .tooltip(ui::tooltip(tr("Rollback"), None))
-                        .child(icon(IconName::Rollback, ui.text_muted).size(px(12.)))
-                        .child(tr("Rollback"))
-                        .on_click(move |_, window, cx| {
-                            cx.stop_propagation();
-                            chat.update(cx, |chat, cx| chat.rollback_edit(id, window, cx))
-                                .ok();
-                        })
-                        .into_any_element(),
-                );
-            }
-        }
-        let body = self
-            .edit_body(id, tool, structured)
-            .map(|body| div().px(px(4.)).py(px(4.)).child(body).into_any_element());
-        let expanded = body.is_some() && self.state.expanded(id, true);
-        let toggle = body.is_some().then_some(expanded);
-        let body = self.fold(id, expanded, body);
-        let card = self.card(("claude-edit", id), header, body, toggle, None);
-        self.clickable_card(id, card, toggle)
-    }
-
-    /// What an edit card opens to: the change, or why it didn't happen.
-    fn edit_body(
-        &self,
-        id: EntryId,
-        tool: &ToolEntry,
-        structured: Option<&Value>,
-    ) -> Option<AnyElement> {
-        // A refused or failed edit changed nothing: its reason, not a diff.
-        if matches!(tool.state, ToolState::Denied | ToolState::Failed) {
-            return self.result_body(id, tool);
-        }
-        let lines = structured.map(patch_lines).unwrap_or_default();
-        let lines = if lines.is_empty() {
-            // A new file: its text as added lines.
-            match &tool.call {
-                ToolCall::Write { content, .. } if tool.state == ToolState::Done => content
-                    .lines()
-                    .enumerate()
-                    .map(|(index, text)| PatchLine {
-                        kind: LineKind::Added,
-                        old: None,
-                        new: Some(index + 1),
-                        text: text.to_string(),
-                    })
-                    .collect(),
-                _ => Vec::new(),
-            }
-        } else {
-            lines
-        };
-        if lines.is_empty() {
-            return self.result_body(id, tool);
-        }
-        Some(self.diff_lines(id, &lines, DIFF_PREVIEW_LINES))
-    }
-
-    /// A subagent: a card with what it does and how far it got — its latest steps while it runs,
-    /// its answer when done — and Watch / Open for its whole conversation.
-    fn agent_card(&self, id: EntryId, tool: &ToolEntry) -> AnyElement {
-        let ui = self.ui;
-        let ToolCall::Subagent {
-            description,
-            subagent_type,
-            prompt,
-            background,
-        } = &tool.call
-        else {
-            return self.tool(id, tool, 0);
-        };
-        let running = agent_running(tool);
-        let structured = tool
-            .result
-            .as_ref()
-            .and_then(|result| result.structured.as_ref())
-            .filter(|result| result["status"] == "completed");
-        // The title keeps the first line; how far it got goes under it, next to Watch / Open.
-        let mark: Option<AnyElement> = if running {
-            Some(pulse(("claude-agent-pulse", id), ui).into_any_element())
-        } else {
-            match tool.state {
-                ToolState::Done => Some(
-                    icon(IconName::CheckCircle, ui.success)
-                        .size(px(14.))
-                        .into_any_element(),
-                ),
-                state => state_mark(state, ui),
-            }
-        };
-        let meta = if running {
-            agent_progress(tool)
-        } else {
-            structured.and_then(agent_totals)
-        };
-        let kind = subagent_type
-            .clone()
-            .filter(|kind| kind != "general-purpose");
-        let title = div()
-            .id(("claude-agent-title", id))
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .tooltip(ui::tooltip(clip_chars(prompt, 400), None))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(ui.foreground)
-                    .child(description.clone()),
-            )
-            .children(kind.map(|kind| {
-                div()
-                    .flex_none()
-                    .text_size(px(theme::TEXT_XS))
-                    .text_color(ui.dim)
-                    .child(kind)
-            }))
-            .when(*background, |row| {
-                row.child(ui::badge(tr("in the background"), ui.dim))
-            });
-        let first = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .text_size(px(theme::TEXT_SM))
-            .child(
-                div()
-                    .flex_none()
-                    .size(px(22.))
-                    .rounded(px(6.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(UiColors::tint(ui.accent, 0.2))
-                    .child(icon(IconName::Agent, ui.accent_text).size(px(13.))),
-            )
-            .child(title)
-            .children(mark);
-        // While it runs: its latest steps; done: its answer, in short.
-        let steps: Vec<AnyElement> = if running {
-            let shown: Vec<&Entry> = tool
-                .children
-                .iter()
-                .filter(|child| {
-                    matches!(child.kind, EntryKind::Tool(_) | EntryKind::Text { .. })
-                        && !is_hidden(&child.kind)
-                })
-                .collect();
-            shown[shown.len().saturating_sub(AGENT_STEPS)..]
-                .iter()
-                .map(|child| self.agent_step(child))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let answer = agent_card_answer(tool).map(|answer| {
-            div()
-                .text_size(px(theme::TEXT_SM))
-                .text_color(ui.text_muted)
-                .child(self.marked(id, answer))
-                .into_any_element()
-        });
-        let open = (running || !tool.children.is_empty() || answer.is_some()).then(|| {
-            let chat = self.chat.clone();
-            div()
-                .id(("claude-agent-open", id))
-                .flex_none()
-                .text_size(px(theme::TEXT_SM))
-                .text_color(ui.accent_text)
-                .cursor_pointer()
-                .hover(|style| style.underline())
-                .child(if running { tr("Watch") } else { tr("Open") })
-                .on_click(move |_, window, cx| {
-                    chat.update(cx, |chat, cx| chat.open_agent(id, window, cx))
-                        .ok();
-                })
-        });
-        let footer = (meta.is_some() || open.is_some()).then(|| {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(theme::TEXT_XS))
-                        .text_color(ui.dim)
-                        .children(meta),
-                )
-                .children(open)
-        });
-        let second = (!steps.is_empty() || answer.is_some() || footer.is_some()).then(|| {
-            div()
-                .ml(px(30.))
-                .flex()
-                .flex_col()
-                .gap(px(3.))
-                .children(steps)
-                .children(answer)
-                .children(footer)
-        });
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .px(px(10.))
-            .py(px(9.))
-            .rounded(px(CARD_RADIUS))
-            .border_1()
-            .border_color(UiColors::tint(ui.accent, 0.28))
-            .bg(UiColors::tint(ui.accent, 0.07))
-            .child(first)
-            .children(second)
-            .into_any_element()
-    }
-
-    /// A step of a running subagent on its card: quiet, one line.
-    fn agent_step(&self, entry: &Entry) -> AnyElement {
-        let ui = self.ui;
-        let (icon_name, title, detail, running) = match &entry.kind {
-            EntryKind::Tool(tool) => {
-                let summary = tool_summary(tool, self.root, self.tasks);
-                (
-                    summary.icon,
-                    summary.title.to_string(),
-                    summary.detail,
-                    matches!(tool.state, ToolState::Streaming | ToolState::Running),
-                )
-            }
-            EntryKind::Text { text, .. } => {
-                (IconName::Claude, String::new(), first_line(text), false)
-            }
-            _ => (IconName::Claude, String::new(), String::new(), false),
-        };
-        div()
-            .h(px(20.))
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .text_size(px(theme::TEXT_XS))
-            .text_color(ui.text_muted)
-            .child(icon(icon_name, if running { ui.accent_text } else { ui.dim }).size(px(12.)))
-            .when(!title.is_empty(), |row| {
-                row.child(div().flex_none().text_color(ui.foreground).child(title))
-            })
-            .child(div().min_w_0().truncate().child(detail))
-            .into_any_element()
-    }
-
-    /// A row of a tool call (in a group, or for the calls without a card): its icon, name and
-    /// detail, a note at the end; a click opens its details.
-    fn tool(&self, id: EntryId, tool: &ToolEntry, depth: usize) -> AnyElement {
-        let ui = self.ui;
-        let plugin = self.plugin_tools.of_step(&tool.name);
-        let summary = match plugin {
-            Some(plugin) => {
-                plugin_summary(plugin, self.plugin_tools.output(&tool.tool_use_id).as_ref())
-            }
-            None => tool_summary(tool, self.root, self.tasks),
-        };
-        let running = matches!(tool.state, ToolState::Streaming | ToolState::Running);
-        let has_images = tool
-            .result
-            .as_ref()
-            .is_some_and(|result| !result.images.is_empty());
-        let details = self.details(id, tool, depth);
-        let expanded = details.is_some() && self.state.expanded(id, has_images);
-        let mark = state_mark(tool.state, ui);
-        // A file's row has the file type's icon (in the row's quiet color).
-        let icon_source = match &tool.call {
-            _ if plugin.is_some() => plugin_icon(plugin),
-            ToolCall::Read { path, .. } => path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .map_or(IconSource::Builtin(summary.icon), |name| {
-                    file_icon(name, &ui).source
-                }),
-            _ => IconSource::Builtin(summary.icon),
-        };
-        let leading = if running {
-            pulse(("claude-tool-pulse", id), ui).into_any_element()
-        } else {
-            source_icon(&icon_source, tool_color(tool.state, ui))
-                .size(px(14.))
-                .into_any_element()
-        };
-        let path = tool.call_path().map(|path| Location {
-            path: path.to_path_buf(),
-            line: summary.line.unwrap_or(0),
-            start: 0,
-            end: 0,
-        });
-        let title_only = summary.detail.is_empty();
-        let detail_label = {
-            let text = div()
-                .min_w_0()
-                .truncate()
-                .text_color(ui.text_muted)
-                .when(summary.code, |label| {
-                    label.font_family(theme::code_font()).text_size(px(12.))
-                })
-                .child(self.marked(id, summary.detail.clone()));
-            match path {
-                Some(location) => {
-                    let chat = self.chat.clone();
-                    text.id(("claude-tool-path", id))
-                        .cursor_pointer()
-                        .hover(move |style| style.text_color(ui.accent_text))
-                        .on_click(move |_, _, cx| {
-                            cx.stop_propagation();
-                            let location = location.clone();
-                            chat.update(cx, |_, cx| {
-                                cx.emit(AgentChatEvent::OpenLocation(location))
-                            })
-                            .ok();
-                        })
-                        .into_any_element()
-                }
-                None => text.into_any_element(),
-            }
-        };
-        let row = div()
-            .id(("claude-tool", id))
-            .h(px(ROW_HEIGHT))
-            .px(px(4.))
-            .mx(px(-4.))
-            .rounded(px(RADIUS_SM))
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .text_size(px(theme::TEXT_SM))
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(16.))
-                    .flex()
-                    .justify_center()
-                    .child(leading),
-            )
-            // A row with no detail is all title, as long as a plugin wrote it ("DE-2291 —
-            // Notification Service: …"): the title takes the rest of the row and ends in an
-            // ellipsis instead of pushing the meta and the chevron past the card's edge.
-            .child(
-                div()
-                    .map(|title| {
-                        if title_only {
-                            title.flex_1().min_w_0().truncate()
-                        } else {
-                            title.flex_none()
-                        }
-                    })
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(ui.foreground)
-                    .child(summary.title.clone()),
-            )
-            .when(!title_only, |row| {
-                row.child(div().flex_1().min_w_0().flex().child(detail_label))
-            })
-            // A meta keeps a part of the row: a long one (an "Other" answer, a deep path) ends in
-            // an ellipsis instead of pushing the row past the chat's edge.
-            .children(summary.meta.clone().map(|meta| {
-                div()
-                    .flex_none()
-                    .max_w(gpui::relative(0.45))
-                    .truncate()
-                    .text_size(px(theme::TEXT_XS))
-                    .text_color(ui.dim)
-                    .child(meta.replace('\n', " "))
-            }))
-            .children(mark)
-            .when(details.is_some(), |row| {
-                row.cursor_pointer()
-                    .hover(move |style| style.bg(ui.hover))
-                    .child(chevron(expanded, ui))
-                    .on_click(self.toggle(id, expanded))
-            });
-        let error = (tool.state == ToolState::Failed && !expanded)
-            .then_some(tool.result.as_ref())
-            .flatten()
-            .map(|result| first_line(&result.text))
-            .filter(|line| !line.is_empty())
-            .map(|line| {
-                div()
-                    .pl(px(DETAIL_INSET))
-                    .text_size(px(theme::TEXT_XS))
-                    .text_color(ui.error)
-                    .truncate()
-                    .child(line)
-            });
-        div()
-            .flex()
-            .flex_col()
-            .child(row)
-            .children(error)
-            .children(self.fold(id, expanded, details))
-            .into_any_element()
-    }
-
     /// The flip of an entry's expansion (`expanded` now), for a click handler.
-    fn toggle(
+    pub(in crate::ui::transcript) fn toggle(
         &self,
         id: EntryId,
         expanded: bool,
@@ -1807,251 +908,6 @@ impl Renderer<'_> {
         }
     }
 
-    /// What a row shows when expanded, under it with a guide line; `None` — nothing to show.
-    fn details(&self, id: EntryId, tool: &ToolEntry, depth: usize) -> Option<AnyElement> {
-        self.details_body(id, tool, depth)
-            .map(|body| self.detail_box(body))
-    }
-
-    /// What a tool call has to show besides its row (a card's body, a row's details).
-    fn details_body(&self, id: EntryId, tool: &ToolEntry, depth: usize) -> Option<AnyElement> {
-        let ui = self.ui;
-        // A plugin's step opens to its excerpts (what Claude read), else to what Claude got.
-        // Any images returned in `ToolResult.images` (e.g. `fluxgram_view_media`) render right
-        // alongside the excerpt or result text.
-        if self.plugin_tools.of_step(&tool.name).is_some() {
-            let excerpt = self
-                .plugin_tools
-                .output(&tool.tool_use_id)
-                .and_then(|output| output.excerpt.clone());
-            let images =
-                self.tool_images_strip(id, tool, TOOL_PREVIEW_MAX_W, TOOL_PREVIEW_MAX_H, true);
-            return match excerpt {
-                Some(blocks) if tool.state != ToolState::Failed => {
-                    let excerpt_el = div()
-                        .text_size(px(theme::TEXT_SM))
-                        .child(markdown::render(&blocks, ui.text_muted, self.theme))
-                        .into_any_element();
-                    Some(match images {
-                        Some(strip) => div()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .child(strip)
-                            .child(excerpt_el)
-                            .into_any_element(),
-                        None => excerpt_el,
-                    })
-                }
-                _ => self.result_body(id, tool),
-            };
-        }
-        let structured = tool
-            .result
-            .as_ref()
-            .and_then(|result| result.structured.as_ref());
-        let body: AnyElement = match &tool.call {
-            ToolCall::Subagent { prompt, .. } => {
-                if tool.children.is_empty() && tool.result.is_none() {
-                    return None;
-                }
-                let progress = agent_progress(tool).map(|progress| {
-                    div()
-                        .mt_1()
-                        .text_size(px(theme::TEXT_XS))
-                        .text_color(ui.dim)
-                        .child(progress)
-                });
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .child(
-                        div()
-                            .text_size(px(theme::TEXT_XS))
-                            .text_color(ui.dim)
-                            .child(clip_chars(prompt, 240)),
-                    )
-                    .children(
-                        tool.children
-                            .iter()
-                            .filter(|child| !is_hidden(&child.kind))
-                            .map(|child| self.entry(child, depth + 1)),
-                    )
-                    .children(progress)
-                    .children(agent_answer(tool).filter(|_| tool.children.is_empty()).map(
-                        |answer| {
-                            div()
-                                .mt_1()
-                                .text_size(px(theme::TEXT_SM))
-                                .text_color(ui.text_muted)
-                                .child(clip_chars(&answer, 600))
-                        },
-                    ))
-                    .into_any_element()
-            }
-            ToolCall::Edit { .. } | ToolCall::Write { .. } | ToolCall::NotebookEdit { .. } => {
-                return self.edit_body(id, tool, structured);
-            }
-            ToolCall::Command { command, .. } => return self.command_body(id, tool, command, None),
-            ToolCall::ExitPlanMode { plan } => {
-                let plan = if plan.is_empty() {
-                    structured
-                        .and_then(|result| result["plan"].as_str())
-                        .unwrap_or("")
-                        .to_string()
-                } else {
-                    plan.clone()
-                };
-                if plan.trim().is_empty() {
-                    return None;
-                }
-                markdown::render(&markdown::parse(&plan), ui.foreground, self.theme)
-            }
-            ToolCall::WebSearch { .. } => {
-                let links: Vec<(String, String)> = structured
-                    .and_then(|result| result["results"].as_array())
-                    .into_iter()
-                    .flatten()
-                    .flat_map(|result| result["content"].as_array().into_iter().flatten())
-                    .filter_map(|link| {
-                        Some((
-                            link["title"].as_str()?.to_string(),
-                            link["url"].as_str()?.to_string(),
-                        ))
-                    })
-                    .collect();
-                if links.is_empty() {
-                    return self.result_body(id, tool);
-                }
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .children(links.into_iter().take(10).enumerate().map(
-                        |(index, (title, url))| {
-                            let target = url.clone();
-                            div()
-                                .id(("claude-link", (id as usize) * 16 + index))
-                                .flex()
-                                .gap_1p5()
-                                .text_size(px(theme::TEXT_SM))
-                                .cursor_pointer()
-                                .on_click(move |_, _, cx| cx.open_url(&target))
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_color(ui.accent_text)
-                                        .child(title),
-                                )
-                                .child(div().flex_none().text_color(ui.dim).child(host(&url)))
-                        },
-                    ))
-                    .into_any_element()
-            }
-            ToolCall::WebFetch { .. } => {
-                let answer = structured
-                    .and_then(|result| result["result"].as_str())
-                    .map(str::to_string);
-                match answer {
-                    Some(answer) if !answer.trim().is_empty() => {
-                        markdown::render(&markdown::parse(&answer), ui.text_muted, self.theme)
-                    }
-                    _ => return self.result_body(id, tool),
-                }
-            }
-            ToolCall::AskUserQuestion { .. } => {
-                let answers: Vec<(String, String)> = structured
-                    .and_then(|result| result["answers"].as_object())
-                    .map(|answers| {
-                        answers
-                            .iter()
-                            .map(|(question, answer)| {
-                                (question.clone(), answer.as_str().unwrap_or("").to_string())
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                // One question: the row already says it and the answer, unless the answer is too long
-                // for the row (an "Other" text) — then the details show both in full.
-                if answers.len() <= 1
-                    && answers
-                        .first()
-                        .is_none_or(|(_, answer)| fits_in_row(answer))
-                {
-                    return None;
-                }
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .children(answers.into_iter().map(|(question, answer)| {
-                        div()
-                            .flex()
-                            .flex_col()
-                            .text_size(px(theme::TEXT_SM))
-                            .child(div().text_color(ui.text_muted).child(question))
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(ui.foreground)
-                                    .child(answer),
-                            )
-                    }))
-                    .into_any_element()
-            }
-            ToolCall::Read { .. }
-            | ToolCall::TaskCreate { .. }
-            | ToolCall::TaskUpdate { .. }
-            | ToolCall::EnterPlanMode
-            | ToolCall::Skill { .. } => {
-                // Their results say nothing the row doesn't, unless they failed.
-                if tool.state != ToolState::Failed {
-                    return None;
-                }
-                return self.result_body(id, tool);
-            }
-            ToolCall::TodoWrite { todos } => div()
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .children(todos.iter().map(|todo| {
-                    let (mark, color) = match todo.status {
-                        flux_agent::TaskStatus::Completed => ("☑", ui.success),
-                        flux_agent::TaskStatus::InProgress => ("◐", ui.accent_text),
-                        flux_agent::TaskStatus::Pending => ("☐", ui.dim),
-                    };
-                    div()
-                        .flex()
-                        .gap_1p5()
-                        .text_size(px(theme::TEXT_SM))
-                        .child(div().text_color(color).child(mark))
-                        .child(div().text_color(ui.text_muted).child(todo.subject.clone()))
-                }))
-                .into_any_element(),
-            ToolCall::Search { .. }
-            | ToolCall::Glob { .. }
-            | ToolCall::Mcp { .. }
-            | ToolCall::ImageGeneration { .. }
-            | ToolCall::Other { .. } => return self.result_body(id, tool),
-        };
-        Some(body)
-    }
-
-    /// The details' frame: under the row, past its icon, with a guide line.
-    fn detail_box(&self, body: AnyElement) -> AnyElement {
-        div()
-            .ml(px(7.))
-            .pl(px(DETAIL_INSET - 7.))
-            .pt(px(2.))
-            .pb(px(6.))
-            .border_l_1()
-            .border_color(self.ui.divider)
-            .child(body)
-            .into_any_element()
-    }
-
     /// One plate, a row per statement behind a prompt mark: the steps read as one call.
     fn command_script(&self, id: EntryId, steps: &[&str]) -> AnyElement {
         let ui = self.ui;
@@ -2064,13 +920,22 @@ impl Renderer<'_> {
                     .flex()
                     .gap(px(6.))
                     .child(div().flex_none().text_color(ui.dim).child("$"))
-                    .child(div().min_w_0().child(self.marked(id, (*step).to_string())))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(self.marked(id, (*step).to_string())),
+                    )
             }))
             .into_any_element()
     }
 
     /// What the tool returned, as images and/or text (clipped); `None` — nothing.
-    fn result_body(&self, id: EntryId, tool: &ToolEntry) -> Option<AnyElement> {
+    pub(in crate::ui::transcript) fn result_body(
+        &self,
+        id: EntryId,
+        tool: &ToolEntry,
+    ) -> Option<AnyElement> {
         let result = tool.result.as_ref()?;
         let images = self.tool_images_strip(id, tool, TOOL_PREVIEW_MAX_W, TOOL_PREVIEW_MAX_H, true);
         let text = result.text.trim_end();
@@ -2109,7 +974,7 @@ impl Renderer<'_> {
         }
     }
 
-    fn command_body(
+    pub(in crate::ui::transcript) fn command_body(
         &self,
         id: EntryId,
         tool: &ToolEntry,
@@ -2172,7 +1037,7 @@ impl Renderer<'_> {
             ..
         } = &tool.call
         else {
-            return self.tool(id, tool, 0);
+            return self.tool(id, tool);
         };
         let existing_file = existing_image_file(saved_path);
         let image_count = tool.result.as_ref().map_or(0, |result| result.images.len());
@@ -2349,7 +1214,7 @@ impl Renderer<'_> {
     }
 
     /// Clickable preview strip for `ToolResult.images` (click → opens in an `ImageView` tab).
-    fn tool_images_strip(
+    pub(in crate::ui::transcript) fn tool_images_strip(
         &self,
         id: EntryId,
         tool: &ToolEntry,
@@ -2537,12 +1402,13 @@ impl Renderer<'_> {
             .into_any_element()
     }
 
-    fn show_more(&self, id: EntryId, hidden: usize) -> AnyElement {
+    pub(in crate::ui::transcript) fn show_more(&self, id: EntryId, hidden: usize) -> AnyElement {
         let ui = self.ui;
         let chat = self.chat.clone();
         div()
             .id(("claude-show-more", id))
             .mt_1()
+            .whitespace_nowrap()
             .text_size(px(theme::TEXT_XS))
             .text_color(ui.accent_text)
             .cursor_pointer()
@@ -2557,82 +1423,6 @@ impl Renderer<'_> {
                 })
                 .ok();
             })
-            .into_any_element()
-    }
-
-    /// An edit's change: removed and added lines with their numbers, hunks apart; the first `max`
-    /// lines until the user asks for all.
-    fn diff_lines(&self, id: EntryId, lines: &[PatchLine], max: usize) -> AnyElement {
-        let ui = self.ui;
-        let unclipped = self.state.unclipped.contains(&id);
-        let shown = if unclipped {
-            lines.len()
-        } else {
-            lines.len().min(max)
-        };
-        let number = |value: Option<usize>| value.map(|n| n.to_string()).unwrap_or_default();
-        let rows = lines[..shown].iter().map(|line| {
-            // Removed lines take the stronger gray of the diff viewer's changed words: its
-            // block gray is too faint on the code box.
-            let (background, sign, color) = match line.kind {
-                LineKind::Added => (Some(ui.diff_added_bg), "+", ui.foreground),
-                LineKind::Removed => (Some(ui.diff_deleted_word), "−", ui.text_muted),
-                LineKind::Context => (None, " ", ui.foreground),
-                LineKind::Gap => (None, "⋯", ui.dim),
-            };
-            div()
-                .flex()
-                .when_some(background, |row, background| row.bg(background))
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(30.))
-                        .pr_1()
-                        .flex()
-                        .justify_end()
-                        .text_color(ui.dim)
-                        .child(number(line.old)),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(30.))
-                        .pr_1()
-                        .flex()
-                        .justify_end()
-                        .text_color(ui.dim)
-                        .child(number(line.new)),
-                )
-                .child(div().flex_none().w(px(12.)).text_color(ui.dim).child(sign))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .whitespace_nowrap()
-                        .overflow_hidden()
-                        .text_color(color)
-                        .child(line.text.replace('\t', "    ")),
-                )
-        });
-        div()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .py_1()
-                    .font_family(theme::code_font())
-                    .text_size(px(12.))
-                    .line_height(px(18.))
-                    .children(rows),
-            )
-            .children((shown < lines.len()).then(|| {
-                div()
-                    .px(px(8.))
-                    .pb(px(4.))
-                    .child(self.show_more(id, lines.len() - shown))
-            }))
             .into_any_element()
     }
 
@@ -2668,7 +1458,7 @@ impl Renderer<'_> {
                 };
                 notice_row(IconName::Refresh, label, ui.warning, ui)
             }
-            Notice::Error { kind, text } => self.error(kind, text),
+            Notice::Error { kind, text } => self.error(id, kind, text),
             Notice::Denied { tool, message } => {
                 let label = trf("{0} was refused", &[tool]);
                 div()
@@ -2694,21 +1484,7 @@ impl Renderer<'_> {
                 notice_row(name, text.clone(), color, ui)
             }
             Notice::LocalCommand { text, raw } => self.local_command(text, raw),
-            Notice::Exited { code, stderr } => {
-                let title = match code {
-                    Some(code) => trf("Claude stopped (exit code {0})", &[code]),
-                    None => tr("Claude couldn't start").to_string(),
-                };
-                callout(
-                    IconName::Error,
-                    title,
-                    Some(tr("Send a message to start it again.").into()),
-                    (!stderr.is_empty()).then(|| stderr.join("\n")),
-                    ui.error,
-                    None,
-                    ui,
-                )
-            }
+            Notice::Exited { code, stderr } => self.exited(id, *code, stderr),
             Notice::Blocked { country } => self.blocked(id, country.as_ref()),
         }
     }
@@ -2747,23 +1523,7 @@ impl Renderer<'_> {
                     &[&agent_name],
                 ),
             };
-            return div()
-                .min_h(px(ROW_HEIGHT))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .text_size(px(theme::TEXT_SM))
-                .text_color(ui.text_muted)
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(16.))
-                        .flex()
-                        .justify_center()
-                        .child(lead(country, 13.)),
-                )
-                .child(div().min_w_0().child(label))
-                .into_any_element();
+            return notice_line(lead(country, 13.), label, ui.text_muted);
         };
         let action = if live.checking {
             ui::primary_button(
@@ -2783,34 +1543,6 @@ impl Renderer<'_> {
             None,
             ui.warning,
             Some(action.into_any_element()),
-            ui,
-        )
-    }
-
-    fn error(&self, kind: &str, text: &str) -> AnyElement {
-        let ui = self.ui;
-        let agent_name = self.descriptor.name.as_str();
-        let (title, action): (SharedString, NoticeAction) = match kind {
-            "authentication_failed" | "oauth_org_not_allowed" => (
-                trf("{0} needs you to sign in again", &[&agent_name]).into(),
-                Some((tr("Sign In").into(), Box::new(crate::SignIn))),
-            ),
-            "rate_limit" => (tr("Usage limit reached").into(), None),
-            "billing_error" => (tr("A billing problem stopped the request").into(), None),
-            "overloaded" => (
-                trf("{0} is overloaded — try again in a moment", &[&agent_name]).into(),
-                None,
-            ),
-            "max_output_tokens" => (tr("The answer hit the output limit").into(), None),
-            _ => (tr("The request failed").into(), None),
-        };
-        callout(
-            IconName::Error,
-            title.to_string(),
-            (!text.is_empty()).then(|| SharedString::from(text.to_string())),
-            None,
-            ui.error,
-            action,
             ui,
         )
     }
@@ -2848,8 +1580,8 @@ impl Renderer<'_> {
                 .p(px(10.))
                 .rounded(px(CARD_RADIUS))
                 .border_1()
-                .border_color(UiColors::tint(ui.foreground, 0.09))
-                .bg(UiColors::tint(ui.foreground, 0.025))
+                .border_color(ui.divider)
+                .bg(ui.input_background)
                 .child(
                     div()
                         .flex()
@@ -2938,248 +1670,6 @@ impl Renderer<'_> {
             .into_any_element()
     }
 
-    /// A turn that changed files ends with a card, as an agent's task in JetBrains: how it went,
-    /// the files it changed and created with their counts; Review and Rollback for all of them,
-    /// and for each (on hover).
-    fn done_card(&self, id: EntryId, summary: &TurnSummary, files: &[TurnFile]) -> AnyElement {
-        let ui = self.ui;
-        let (name, color) = turn_mark(summary, ui);
-        let title = if summary.is_error {
-            turn_label(summary)
-        } else {
-            trf("Done in {0}", &[&format_duration(summary.duration)])
-        };
-        let chat = self.chat.clone();
-        let review = div()
-            .id(("claude-done-review", id))
-            .h(px(24.))
-            .px(px(9.))
-            .rounded(px(RADIUS_SM))
-            .bg(UiColors::tint(ui.foreground, 0.06))
-            .border_1()
-            .border_color(ui.island_border)
-            .cursor_pointer()
-            .hover(move |s| s.bg(ui.hover))
-            .flex()
-            .flex_none()
-            .items_center()
-            .text_size(px(theme::TEXT_XS + 0.5))
-            .text_color(ui.foreground)
-            .child(tr("Review"))
-            .on_click(move |_, window, cx| {
-                chat.update(cx, |chat, cx| chat.review_turn(id, None, window, cx))
-                    .ok();
-            });
-        let rollback = self.can_rollback.then(|| {
-            let chat = self.chat.clone();
-            div()
-                .id(("claude-done-rollback", id))
-                .h(px(24.))
-                .px(px(9.))
-                .rounded(px(RADIUS_SM))
-                .bg(UiColors::tint(ui.foreground, 0.06))
-                .border_1()
-                .border_color(ui.island_border)
-                .cursor_pointer()
-                .hover(move |s| s.bg(ui.hover))
-                .flex()
-                .flex_none()
-                .items_center()
-                .text_size(px(theme::TEXT_XS + 0.5))
-                .text_color(ui.foreground)
-                .child(tr("Rollback"))
-                .on_click(move |_, window, cx| {
-                    chat.update(cx, |chat, cx| chat.rollback_turn(id, None, window, cx))
-                        .ok();
-                })
-        });
-        let files_meta = trn(files.len(), "{n} changed file", "{n} changed files");
-        let lsp_meta = summary.new_lsp_errors.map(|count| {
-            let text = if count == 0 {
-                tr("0 new LSP errors").to_string()
-            } else {
-                trn(count, "{n} new LSP error", "{n} new LSP errors")
-            };
-            let fg = if count == 0 { ui.text_muted } else { ui.error };
-            (text, fg)
-        });
-        let header = div()
-            .id(("claude-done", id))
-            .min_h(px(36.))
-            .px(px(10.))
-            .py(px(4.))
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(8.))
-            .text_size(px(theme::TEXT_SM))
-            .child(icon(name, color).size(px(15.)))
-            .child(
-                div()
-                    .flex_none()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(ui.foreground)
-                    .child(title),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(px(theme::TEXT_XS + 0.5))
-                    .text_color(ui.text_muted)
-                    .child(files_meta),
-            )
-            .children(lsp_meta.map(|(text, fg)| {
-                div()
-                    .flex_none()
-                    .text_size(px(theme::TEXT_XS + 0.5))
-                    .text_color(fg)
-                    .child(format!("· {text}"))
-            }))
-            .when_some(turn_cost(summary), |row, cost| {
-                row.tooltip(ui::tooltip(cost, None))
-            })
-            .child(div().flex_1())
-            .child(review)
-            .children(rollback);
-        let section = |label: SharedString, files: Vec<(usize, &TurnFile)>| {
-            (!files.is_empty()).then(|| {
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .px(px(12.))
-                            .pt(px(4.))
-                            .pb(px(2.))
-                            .child(ui::section_label(label, ui)),
-                    )
-                    .children(
-                        files
-                            .into_iter()
-                            .map(|(index, file)| self.done_file(id, index, file)),
-                    )
-            })
-        };
-        let changed: Vec<(usize, &TurnFile)> = files
-            .iter()
-            .enumerate()
-            .filter(|(_, file)| !file.created)
-            .collect();
-        let created: Vec<(usize, &TurnFile)> = files
-            .iter()
-            .enumerate()
-            .filter(|(_, file)| file.created)
-            .collect();
-        div()
-            .flex()
-            .flex_col()
-            .pb(px(5.))
-            .rounded(px(CARD_RADIUS))
-            .border_1()
-            .border_color(UiColors::tint(ui.foreground, 0.09))
-            .bg(UiColors::tint(ui.foreground, 0.03))
-            .child(header)
-            .children(section(tr("Changed Files").into(), changed))
-            .children(section(tr("New Files").into(), created))
-            .into_any_element()
-    }
-
-    /// A file of the "Done" card: its icon and path (a link), the counts; diff and rollback on
-    /// hover.
-    fn done_file(&self, turn_end: EntryId, index: usize, file: &TurnFile) -> AnyElement {
-        let ui = self.ui;
-        let key = (turn_end as usize) * 64 + index;
-        let group: SharedString = format!("claude-done-file-{key}").into();
-        let label = relative(&file.path, self.root);
-        let name = file
-            .path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("")
-            .to_string();
-        let location = Location {
-            path: file.path.clone(),
-            line: 0,
-            start: 0,
-            end: 0,
-        };
-        let chat = self.chat.clone();
-        let review = {
-            let chat = self.chat.clone();
-            let path = file.path.clone();
-            small_button(("claude-done-file-diff", key), IconName::Diff, ui)
-                .tooltip(ui::tooltip(tr("Show Diff"), None))
-                .on_click(move |_, window, cx| {
-                    cx.stop_propagation();
-                    let path = path.clone();
-                    chat.update(cx, |chat, cx| {
-                        chat.review_turn(turn_end, Some(path), window, cx)
-                    })
-                    .ok();
-                })
-        };
-        let rollback = {
-            let chat = self.chat.clone();
-            let path = file.path.clone();
-            small_button(("claude-done-file-rollback", key), IconName::Rollback, ui)
-                .tooltip(ui::tooltip(tr("Rollback"), None))
-                .on_click(move |_, window, cx| {
-                    cx.stop_propagation();
-                    let path = path.clone();
-                    chat.update(cx, |chat, cx| {
-                        chat.rollback_turn(turn_end, Some(path), window, cx)
-                    })
-                    .ok();
-                })
-        };
-        div()
-            .id(("claude-done-file", key))
-            .group(group.clone())
-            .h(px(26.))
-            .mx(px(4.))
-            .px(px(8.))
-            .rounded(px(RADIUS_SM))
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .text_size(px(theme::TEXT_SM))
-            .cursor_pointer()
-            .hover(move |style| style.bg(ui.hover))
-            .child(file_icon(&name, &ui).render().size(px(14.)))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .font_family(theme::code_font())
-                    .text_size(px(12.))
-                    .text_color(if file.created {
-                        ui.vcs_added
-                    } else {
-                        ui.foreground
-                    })
-                    .child(label),
-            )
-            .child(counts_label(file.added, file.removed, ui))
-            .child(div().flex_1())
-            // They fade in under the pointer (an id keeps the fade).
-            .child(
-                div()
-                    .id(("claude-done-file-actions", key))
-                    .flex()
-                    .gap(px(2.))
-                    .opacity(0.)
-                    .group_hover(group, |style| style.opacity(1.))
-                    .child(review)
-                    .child(rollback),
-            )
-            .on_click(move |_, _, cx| {
-                let location = location.clone();
-                chat.update(cx, |_, cx| cx.emit(AgentChatEvent::OpenLocation(location)))
-                    .ok();
-            })
-            .into_any_element()
-    }
-
     /// The answer of the turn ending at `turn_end`: its last text, to copy.
     fn turn_answer(&self, turn_end: EntryId) -> Option<String> {
         let entries = &self.model.entries;
@@ -3193,4 +1683,32 @@ impl Renderer<'_> {
                 _ => None,
             })
     }
+}
+
+/// Web addresses and plugins' links (part 10.3) in a message, outside its `mentions`, in their
+/// order: `TRACK-142` goes to its task, with its tooltip.
+fn message_links(
+    display: &str,
+    mentions: &[std::ops::Range<usize>],
+) -> Vec<(std::ops::Range<usize>, flux_base::links::Target)> {
+    let mut links: Vec<_> = flux_base::links::web_links(display)
+        .into_iter()
+        .filter(|url| {
+            !mentions
+                .iter()
+                .any(|r| r.start < url.end && url.start < r.end)
+        })
+        .map(|url| {
+            let target = flux_base::links::Target::Url(display[url.clone()].to_string());
+            (url, target)
+        })
+        .collect();
+    let taken: Vec<_> = mentions
+        .iter()
+        .cloned()
+        .chain(links.iter().map(|(range, _)| range.clone()))
+        .collect();
+    links.extend(flux_base::links::plugin_targets(display, &taken));
+    links.sort_by_key(|(range, _)| range.start);
+    links
 }

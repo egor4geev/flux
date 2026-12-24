@@ -176,6 +176,7 @@ fn flow_notify_window(notification: Notification, cx: &mut App) {
 }
 
 pub(crate) fn init_contributions(cx: &mut App) {
+    super::areas::bind_keys(cx);
     crate::base::contributions::init(crate::plugins::bundled::plugins(), cx);
     crate::base::links::init(
         |window, cx| {

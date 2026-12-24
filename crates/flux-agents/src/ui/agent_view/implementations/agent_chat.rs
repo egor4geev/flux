@@ -5,7 +5,9 @@ use gpui::{App, Context, Entity, Window};
 use crate::chat::AgentChat;
 use crate::composer::{AgentTarget, Composer};
 use crate::transcript::{self, TranscriptState};
-use crate::ui::agent_view::{AgentView, agent_target};
+use crate::ui::agent_view::{AgentView, agent_description, agent_target};
+use flux_base::dialog::Dialog;
+use flux_base::i18n::{tr, trf};
 
 impl AgentChat {
     /// The transcript in sight: the deepest open subagent's, else the session's.
@@ -103,10 +105,11 @@ impl AgentChat {
         }
     }
 
-    /// Esc: one level up — the subagent above, or the session's conversation.
+    /// Esc: one level up — the subagent above, the session's conversation, or the chat of the
+    /// session that started this one.
     pub(crate) fn agent_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(mut popped) = self.agents.pop() else {
-            return;
+            return self.open_parent(cx);
         };
         popped.transcript.release_images(cx);
         self.after_view_change(window, cx);
@@ -154,7 +157,7 @@ impl AgentChat {
         let session = self.session().clone();
         let field = self
             .agent_composer
-            .get_or_insert_with(|| cx.new(|cx| Composer::new(session, window, cx)))
+            .get_or_insert_with(|| cx.new(|cx| Composer::without_draft(session, window, cx)))
             .clone();
         field.update(cx, |field, cx| field.set_agent(Some(target), cx));
         Some(field)
@@ -168,14 +171,43 @@ impl AgentChat {
         Some(agent_target(tool, model.task_id(&tool.tool_use_id)))
     }
 
-    /// Stop on the subagent's bar: its task stops (the CLI's `stop_task`); a subagent without a
+    /// Stop on the subagent's card: asked first, its work can't be taken up again.
+    pub(in crate::ui::agent_view) fn confirm_stop_agent(
+        &mut self,
+        tool: EntryId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let session = self.session().read(cx);
+        let Some(call) = transcript::find_tool(&session.model().entries, tool) else {
+            return;
+        };
+        let agent = session.descriptor().name.clone();
+        let answer = Dialog::warning(trf("Stop the agent “{0}”?", &[&agent_description(call)]))
+            .message(trf("{0} gets what the agent has done so far.", &[&agent]))
+            .primary(tr("Stop"))
+            .cancel(tr("Cancel"))
+            .show(window, cx);
+        cx.spawn(async move |chat, cx| {
+            if answer.await == Some(0) {
+                chat.update(cx, |chat, cx| chat.stop_agent(tool, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    /// The subagent stops: its task stops (the CLI's `stop_task`); a subagent without a
     /// known task stops with the turn.
-    pub(in crate::ui::agent_view) fn stop_agent(&mut self, tool: EntryId, cx: &mut Context<Self>) {
+    fn stop_agent(&mut self, tool: EntryId, cx: &mut Context<Self>) {
         let session = self.session().clone();
         let task = {
             let model = session.read(cx).model();
-            transcript::find_tool(&model.entries, tool)
-                .and_then(|call| model.task_id(&call.tool_use_id))
+            let call = transcript::find_tool(&model.entries, tool);
+            // It ended while the question was open: the turn that goes on isn't stopped.
+            if !call.is_some_and(transcript::agent_is_running) {
+                return;
+            }
+            call.and_then(|call| model.task_id(&call.tool_use_id))
                 .map(str::to_string)
         };
         session.update(cx, |session, cx| match task {

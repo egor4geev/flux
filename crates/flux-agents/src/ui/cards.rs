@@ -1,13 +1,14 @@
-//! What a Claude chat asks the user, above the message field — as the prompts of the CLI, in
-//! Flux's design: permission cards (Allow / "Allow and don't ask again for …" / Deny with what to do
-//! instead), edits (Accept / Open Diff / Reject), Claude's questions with options (AskUserQuestion),
-//! the plan of plan mode (Approve / Approve and accept edits / Keep planning); below them, Claude's
-//! task list and the background tasks.
+//! What a Claude chat asks the user, between the conversation and the message field, in one look
+//! ([`crate::ui::blocks`]): permissions and edits (Allow, "Always allow …", Deny, the rare answers
+//! behind "…"), the agent's questions one at a time (AskUserQuestion), the plan of plan mode
+//! (Approve, Approve and accept edits, Change the plan…); below them, the agent's task list and the
+//! background tasks.
 //!
-//! The cards are stacked oldest first; the newest has the keyboard: ↑/↓ and the number keys pick
-//! a row, ↵ takes it, Esc denies (keeps planning), ⌘↵ accepts an edit; space ticks an answer of a
-//! question with several answers. A text field (what to do instead, "Other") is outside the rows,
-//! so typing in it never picks one; a letter typed on the rows goes to the message field.
+//! The cards are stacked oldest first; the newest has the keyboard: the number keys take an answer
+//! in its order, ⌘↵ the recommended one (always in accent), the arrows and ↵ any other, Esc denies
+//! (keeps planning); space ticks an answer of a question with several. An answer in the user's own
+//! words is written in the message field ([`crate::api::ComposerEvent`]), so a letter typed on the
+//! buttons goes there too.
 //!
 //! A card never answers by accident: for a moment after it appears or its question changes it
 //! ignores picks ([`SETTLE`](crate::model::cards::settled)), and the click that brings an inactive window forward only does that.
@@ -25,6 +26,7 @@ mod implementations {
     mod agent_chat;
     pub(super) mod answers;
     pub(super) mod bindings;
+    pub(super) mod buttons;
     pub(super) mod details;
     pub(super) mod interaction;
     pub(super) mod preview;
@@ -34,23 +36,15 @@ mod implementations {
 }
 
 pub(crate) use crate::actions::PickRow;
-use implementations::answers::close_field;
-use implementations::answers::confirm;
-use implementations::answers::dismiss;
-use implementations::answers::move_highlight;
-use implementations::answers::next_question;
-use implementations::answers::pending_of;
-use implementations::answers::submit_field;
-use implementations::answers::take_row;
-pub(crate) use implementations::bindings::CloseField;
-pub(crate) use implementations::bindings::Confirm;
-pub(crate) use implementations::bindings::Dismiss;
-use implementations::bindings::FIELD_CONTEXT;
-pub(crate) use implementations::bindings::SelectNext;
-pub(crate) use implementations::bindings::SelectPrevious;
-pub(crate) use implementations::bindings::SubmitField;
-pub(crate) use implementations::bindings::Toggle;
+use implementations::answers::{
+    change_answer, confirm, dismiss, move_highlight, next_question, pending_of, reply_to_question,
+    send_answer, take_recommended, take_row, write_answer,
+};
 pub use implementations::bindings::init;
+pub(crate) use implementations::bindings::{
+    Confirm, Dismiss, SelectNext, SelectPrevious, TakeRecommended, Toggle,
+};
+use implementations::buttons::{answer_key, answer_keys, render_buttons, ringed, star};
 use implementations::details::NOTE_MAX_HEIGHT;
 use implementations::details::render_header;
 use implementations::details::render_tool_details;
@@ -61,11 +55,9 @@ use implementations::interaction::takes_picks;
 use implementations::interaction::type_into_message;
 use implementations::preview::render_edit_preview;
 use implementations::preview::render_plan;
-use implementations::questions::render_field;
-use implementations::questions::render_question_footer;
-use implementations::questions::render_question_options;
-use implementations::questions::render_question_text;
-use implementations::questions::render_rows;
+use implementations::questions::{
+    render_answered, render_hints, render_options, render_question_text, render_strip,
+};
 use implementations::selection::PREVIEW_MAX_HEIGHT;
 use implementations::selection::ROWS_CONTEXT;
 use implementations::selection::render_card;

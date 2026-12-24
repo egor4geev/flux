@@ -6,10 +6,10 @@ use std::time::Instant;
 
 use gpui::{Bounds, Entity, Image, Pixels, Point, SharedString, Subscription};
 
+use crate::model::cards::Reply;
 use crate::model::composer::{AgentTarget, Choice, Editing, EditorContext, Sent, Suggestions};
 use crate::session::{AgentSession, Attachment};
-use crate::ui::composer::{Chips, OpenMenu, Picker};
-use flux_base::context_menu::ContextMenu;
+use crate::ui::composer::{Chips, DraftKeeper, OpenMenu, Picker, PickerMenu, Taken};
 use flux_base::motion;
 use flux_base::prompt_input::PromptInput;
 use flux_base::region_guard::Refusal;
@@ -37,7 +37,7 @@ pub struct Composer {
     pub(in crate::ui::composer) menu: Option<OpenMenu>,
     /// The menu that closed, fading out toward its chip without input; its bottom-left corner.
     pub(in crate::ui::composer) menu_leaving:
-        Option<motion::Leaving<(Entity<ContextMenu>, Point<Pixels>)>>,
+        Option<motion::Leaving<(Entity<PickerMenu>, Point<Pixels>)>>,
     /// The chips that went with a sent message, fading out as their row folds away; the row's
     /// height as last drawn.
     pub(in crate::ui::composer) chips_leaving: Option<motion::Leaving<Chips>>,
@@ -58,10 +58,20 @@ pub struct Composer {
     pub(in crate::ui::composer) editing: Option<Editing>,
     /// The field of a subagent's view: messages go to Claude for the agent.
     pub(in crate::ui::composer) agent: Option<AgentTarget>,
+    /// The messages taken out of the queue that the agent hasn't let go yet.
+    pub(in crate::ui::composer) taken: Vec<Taken>,
+    /// Whose menu the press found open: a click on its own button closes it.
+    pub(in crate::ui::composer) menu_pressed: Option<Picker>,
+    /// What the agent does with a `!` command's output, when changed here.
+    pub(in crate::ui::composer) shell_answer: Option<bool>,
+    /// What a message answers while the agent waits; `None` — it is a message as any other.
+    pub(in crate::ui::composer) reply: Option<Reply>,
     /// Why the country check blocks Claude, as the banner on top of the card says it; kept while
     /// the country is checked again after a block (part «Флаг страны»).
     pub(in crate::ui::composer) region_refusal: Option<Refusal>,
     /// The last messages sent from here, as they were written (part «Флаг страны»).
     pub(in crate::ui::composer) sent: Vec<Sent>,
+    /// Keeps what is typed; none in a subagent's view.
+    pub(in crate::ui::composer) draft: Option<DraftKeeper>,
     pub(in crate::ui::composer) _subscriptions: Vec<Subscription>,
 }

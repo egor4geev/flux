@@ -17,6 +17,7 @@ mod implementations {
     pub(super) mod editor_element;
     pub(super) mod layout_cache;
     pub(super) mod row_layout;
+    pub(super) mod sharing;
 }
 
 pub use structs::editor_element::EditorElement;

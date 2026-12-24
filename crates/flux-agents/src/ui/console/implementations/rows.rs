@@ -8,9 +8,6 @@ pub(in crate::ui::console) fn row_element_id(key: &RowKey) -> ElementId {
         Section::Folders => "claude-console-folders",
         Section::Now => "claude-console-now",
         Section::FolderHistory => "claude-console-folder-history",
-        Section::Recent => "claude-console-recent",
-        Section::Week => "claude-console-week",
-        Section::All => "claude-console-all",
     };
     match &key.id {
         RowId::Live(id) => ElementId::NamedInteger(group.into(), id.as_u64()),

@@ -3,6 +3,8 @@
 
 /// Enums, one per file.
 mod enums {
+    pub(super) mod history_row;
+    pub(super) mod session_age;
     pub(super) mod session_place;
 }
 /// Structs, one per file.
@@ -15,6 +17,7 @@ mod structs {
 mod implementations {
     pub(super) mod console_format;
     mod console_state;
+    pub(super) mod history_rows;
     pub(super) mod open_sessions_format;
     mod saved_subagent;
     pub(super) mod search;
@@ -24,10 +27,13 @@ mod implementations {
 }
 
 pub use crate::api::OpenSessions;
+pub(crate) use enums::history_row::HistoryRow;
+pub(crate) use enums::session_age::SessionAge;
 pub use enums::session_place::SessionPlace;
 pub(crate) use implementations::console_format::{parse_console, serialize_console};
+pub(crate) use implementations::history_rows::{history_rows, nearest_session};
 pub(crate) use implementations::open_sessions_format::{key, parse, serialize};
-pub(crate) use implementations::search::{haystack, shown_prompt, split_positions};
+pub(crate) use implementations::search::shown_prompt;
 pub(crate) use implementations::timestamps::{now_seconds, seconds, when};
 pub(crate) use implementations::titles_format::{TitlesByAgent, parse_titles, serialize_titles};
 pub use structs::chat_folder::ChatFolder;

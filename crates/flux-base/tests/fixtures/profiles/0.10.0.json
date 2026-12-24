@@ -94,7 +94,9 @@
     "share_selection": true,
     "restore_sessions": true,
     "shell_commands": true,
-    "system_notifications": true
+    "system_notifications": true,
+    "typing": true,
+    "typing_speed": 1.0
   },
   "projects": {
     "open_in": "ask",

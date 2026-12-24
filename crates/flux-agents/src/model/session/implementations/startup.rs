@@ -3,6 +3,11 @@ use flux_agent::SessionStartOptions;
 use gpui::Context;
 
 impl AgentSession {
+    /// The chat's field starts with something of its own ([`Self::set_draft`]).
+    pub(crate) fn has_draft(&self) -> bool {
+        self.draft.is_some()
+    }
+
     pub(in crate::model::session) fn start_options(
         &mut self,
         cx: &mut Context<Self>,

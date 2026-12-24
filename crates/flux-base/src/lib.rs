@@ -91,7 +91,7 @@ pub use ui::{
 pub mod markdown {
     pub use super::api::{Align, CodeBlock, Table};
     pub use super::model::markdown::{
-        Block, Span, Tag, block_texts, entity, fence_start, heading_level, highlight,
+        Block, Needle, Span, Tag, block_texts, entity, fence_start, heading_level, highlight,
         highlight_code, indent_width, is_fence_end, is_rule, is_web_link, join_lines, link,
         link_target, list_marker, markup, occurrences, parse, parse_inline, parse_inline_document,
         plain, scopes, strip_indent, table_cells, table_separator, tag_at, tidy,
@@ -144,9 +144,9 @@ pub mod region_guard {
 pub mod selection {
     pub use super::api::Joint;
     pub use super::model::selection::{
-        Drawn, Point, Selection, prune, selected_text, text_at, word_at,
+        Drawn, Point, Selection, match_line, prune, selected_text, text_at, word_at,
     };
-    pub use super::ui::selection::{Collect, in_text_rows, point_at};
+    pub use super::ui::selection::{Collect, in_text_rows, place_from_end, point_at};
 }
 
 /// Link patterns, clickable text and tooltips at the original path.

@@ -1,40 +1,45 @@
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::time::Instant;
 
-use gpui::{Entity, EntityId, FocusHandle, ScrollHandle, Subscription};
+use gpui::{Bounds, Entity, EntityId, FocusHandle, Pixels, ScrollHandle, Subscription, WeakEntity};
 
 use crate::AgentStore;
 use crate::model::console::{Picks, RowKey, Section};
 use crate::status::Tone;
 use crate::ui::console::{FolderEdit, Menu, Shown, Waiting};
+use crate::ui::history::SessionsPopup;
 use flux_base::input::TextInput;
 use flux_base::motion::{Disclosure, Leaving};
 
 pub struct AgentConsole {
     pub(in crate::ui::console) store: Entity<AgentStore>,
     pub(in crate::ui::console) focus_handle: FocusHandle,
-    /// Filters "All" by title and first prompt.
+    /// The search: titles, first prompts, agents and folders.
     pub(in crate::ui::console) filter: Entity<TextInput>,
     pub(in crate::ui::console) selected: Option<RowKey>,
     pub(in crate::ui::console) hovered: Option<RowKey>,
     /// Active agent filter chip (`None` = All, `Some("gemini")` = Gemini only, …).
     pub(in crate::ui::console) agent_filter: Option<String>,
-    /// The sections that are open: "Now", "Recent", and "This Week" by default, not "All" (it can
-    /// be long).
+    /// "Now" is open.
     pub(in crate::ui::console) now_open: bool,
-    pub(in crate::ui::console) recent_open: bool,
-    pub(in crate::ui::console) week_open: bool,
-    pub(in crate::ui::console) all_open: bool,
-    /// "All" shows the archived sessions too.
-    pub(in crate::ui::console) show_archived: bool,
-    /// Folders whose inline `History (N)` subsection is currently expanded (closed by default).
+    /// The search under "New Chat" is open (⌘F, the header's button).
+    pub(in crate::ui::console) search_open: bool,
+    /// The open histories (closed by default): folders' ids and
+    /// [`ROOT_HISTORY`](crate::model::console::ROOT_HISTORY).
     pub(in crate::ui::console) folder_history_open: HashSet<String>,
     /// Level-1 parent keys whose level-2 subagents are currently collapsed.
     pub(in crate::ui::console) collapsed_parents: HashSet<String>,
     /// Active inline folder creation or rename input.
     pub(in crate::ui::console) folder_edit: Option<FolderEdit>,
-    /// Scrolls the "All" filter section to the top of the list on the next frame (⌘F).
-    pub(in crate::ui::console) scroll_to_all: bool,
+    /// The selected row comes into sight on the next frame (the arrows, "Show in the Agents
+    /// Console").
+    pub(in crate::ui::console) scroll_to_selected: Rc<Cell<bool>>,
+    /// Where the header's "Sessions" button is: its popup opens under it.
+    pub(in crate::ui::console) sessions_button: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// The popup the clock of the header has opened last.
+    pub(in crate::ui::console) sessions_popup: Option<WeakEntity<SessionsPopup>>,
     /// The answers picked so far for a question card, by its request id: several questions go
     /// step by step, several answers toggle.
     pub(in crate::ui::console) picks: HashMap<String, Picks>,
@@ -42,8 +47,7 @@ pub struct AgentConsole {
     pub(in crate::ui::console) scroll: ScrollHandle,
     /// The country check's last answer blocked Claude: while it asks again, the banner says so.
     pub(in crate::ui::console) region_blocked: bool,
-    /// The history's groups opening and closing: the chevron of one the user clicked turns, the
-    /// rows of one they opened unfold.
+    /// "Now" opening and closing: its chevron turns, its rows unfold.
     pub(in crate::ui::console) disclosure: Disclosure<Section>,
     /// The rows of the last frame, to tell the ones that have just come; `None` before the first.
     pub(in crate::ui::console) shown: Option<Shown>,

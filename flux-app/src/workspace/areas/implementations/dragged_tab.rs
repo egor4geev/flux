@@ -1,0 +1,28 @@
+use gpui::prelude::*;
+use gpui::{Context, Render, Window, div, px};
+
+use crate::base::components::{self as ui, RADIUS_MD};
+use crate::base::motion;
+use crate::base::theme::{self, Theme, UiColors};
+use crate::workspace::areas::DraggedTab;
+
+const TAB_HEIGHT: f32 = 30.;
+
+impl Render for DraggedTab {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let ui = Theme::ui(cx);
+        // Lifted off the strip, as the other tabs are (`DraggedEditorTab`).
+        let preview = div()
+            .h(px(TAB_HEIGHT))
+            .rounded(px(RADIUS_MD))
+            // Opaque: the label floats over the tabs, and their text must not show through.
+            .bg(UiColors::tint(ui.elevated, 1.))
+            .border_1()
+            .border_color(ui.elevated_border)
+            .shadow(ui::popover_shadow(ui))
+            .font_family(theme::UI_FONT)
+            .text_size(px(theme::TEXT_MD))
+            .child((self.face)());
+        motion::Appear::pop((0.5, 0.5)).apply("dragged-tab", preview)
+    }
+}

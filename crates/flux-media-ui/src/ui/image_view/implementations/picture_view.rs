@@ -737,11 +737,14 @@ impl ImageView {
             .border_color(ui.divider)
             .text_size(px(theme::TEXT_SM))
             .children(self.zoom_controls(&cx.entity(), scale, ui, cx))
-            .child(div().flex_1())
+            // In a narrow area the details give way to the buttons.
             .child(
                 div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_right()
                     .text_color(ui.dim)
-                    .whitespace_nowrap()
                     .child(self.details()),
             )
             .child(div().w_1())

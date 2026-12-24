@@ -1,3 +1,6 @@
+use std::path::PathBuf;
+
+use flux_agent::EntryId;
 use gpui::{
     AnyElement, App, Context, Corner, DismissEvent, Entity, Focusable, ManagedView, MouseDownEvent,
     Pixels, Point, Subscription, Window, anchored, deferred, div, prelude::*, px,
@@ -6,6 +9,7 @@ use gpui::{
 use super::Workspace;
 use super::enums::modal_kind::ModalKind;
 use super::structs::modal::Modal;
+use crate::agents::chat::AgentChat;
 use crate::base::components::{self as ui, TITLE_BAR_HEIGHT};
 use crate::base::motion::TransitionExt;
 use crate::base::theme::{Theme, UiColors};
@@ -62,6 +66,21 @@ impl Workspace {
         build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
     ) {
         self.open_modal(ModalKind::Viewer, window, cx, build)
+    }
+
+    /// "Review" of a chat's turn: the window with the agent's changes.
+    pub(super) fn open_turn_review(
+        &mut self,
+        chat: &Entity<AgentChat>,
+        turn: EntryId,
+        path: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let chat = chat.clone();
+        self.toggle_dialog(window, cx, move |window, cx| {
+            AgentChat::turn_review(&chat, turn, path, window, cx)
+        });
     }
 
     fn open_modal<V: ManagedView>(

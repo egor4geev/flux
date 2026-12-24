@@ -1,5 +1,7 @@
 use std::time::SystemTime;
 
+use flux_agent::RateLimits;
+
 use crate::api::LimitLevel;
 use flux_base::i18n::trf;
 
@@ -35,6 +37,17 @@ pub fn resets_in(at: SystemTime, now: SystemTime) -> String {
         };
     }
     trf("in {0} days", &[&hours.div_ceil(24)])
+}
+
+/// When an agent whose limit is used up can work again: the last of its full windows to reset.
+/// `None` while no window is full; one that has reset since doesn't count.
+pub fn spent_until(limits: &RateLimits, now: SystemTime) -> Option<SystemTime> {
+    [limits.five_hour, limits.seven_day]
+        .into_iter()
+        .flatten()
+        .filter(|window| window.utilization >= 1. && window.resets_at > now)
+        .map(|window| window.resets_at)
+        .max()
 }
 
 /// Shortens in the middle: "start…end".
@@ -73,6 +86,34 @@ mod tests {
         assert_eq!(limit_level(0.95), LimitLevel::Critical);
         assert_eq!(percent(0.494), 49);
         assert_eq!(percent(1.3), 100);
+    }
+
+    #[test]
+    fn a_spent_limit_ends_with_its_last_full_window() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let window = |utilization, left: i64| {
+            let resets_at = match left {
+                0.. => now + Duration::from_secs(left as u64),
+                _ => now - Duration::from_secs(left.unsigned_abs()),
+            };
+            Some(flux_agent::LimitWindow {
+                utilization,
+                resets_at,
+            })
+        };
+        let until = |five_hour, seven_day| {
+            let limits = RateLimits {
+                status: flux_agent::LimitStatus::Rejected,
+                five_hour,
+                seven_day,
+                groups: Vec::new(),
+            };
+            spent_until(&limits, now).map(|at| at.duration_since(now).unwrap().as_secs())
+        };
+        assert_eq!(until(window(1., 600), window(0.4, 9000)), Some(600));
+        assert_eq!(until(window(1., 600), window(1., 9000)), Some(9000));
+        assert_eq!(until(window(0.99, 600), None), None);
+        assert_eq!(until(window(1., -5), None), None);
     }
 
     #[test]

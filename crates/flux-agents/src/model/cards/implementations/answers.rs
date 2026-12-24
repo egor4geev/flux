@@ -6,6 +6,11 @@ const DENY_AND_STOP: &str =
 
 const KEEP_PLANNING: &str = "The user doesn't approve the plan yet: keep planning.";
 
+/// What comes before the user's own words in a refusal and in a plan sent back.
+const DENY_SAID: &str = "The user rejected this action and said: ";
+
+const KEEP_PLANNING_SAID: &str = "Keep planning. The user said: ";
+
 pub(crate) const DECLINED: &str = "The user declined to answer the questions.";
 
 // --- Answers ---
@@ -51,7 +56,7 @@ pub(crate) fn deny(feedback: &str) -> Answer {
         }
     } else {
         Answer::Deny {
-            message: format!("The user rejected this action and said: {feedback}"),
+            message: format!("{DENY_SAID}{feedback}"),
             interrupt: false,
         }
     }
@@ -62,8 +67,17 @@ pub(crate) fn keep_planning(feedback: &str) -> Answer {
     if feedback.is_empty() {
         Answer::KeepPlanning(KEEP_PLANNING.to_string())
     } else {
-        Answer::KeepPlanning(format!("Keep planning. The user said: {feedback}"))
+        Answer::KeepPlanning(format!("{KEEP_PLANNING_SAID}{feedback}"))
     }
+}
+
+/// The user's own words in what the agent was told of a refusal ([`deny`], [`keep_planning`]).
+pub(crate) fn feedback_of(message: &str) -> Option<&str> {
+    let message = message.trim();
+    let message = message.strip_prefix("Error: ").unwrap_or(message);
+    message
+        .strip_prefix(DENY_SAID)
+        .or_else(|| message.strip_prefix(KEEP_PLANNING_SAID))
 }
 
 #[cfg(test)]

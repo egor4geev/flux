@@ -2,12 +2,11 @@ use std::cell::Cell;
 use std::collections::HashSet;
 
 use flux_agent::SavedSession;
-use gpui::{Action, App, Context, Entity, KeyBinding, Window};
+use gpui::{Action, App, Entity, KeyBinding, Window};
 
-use crate::ui::history::HistoryDelegate;
 use crate::{self as agents, AgentStore};
 use flux_base::keymap;
-use flux_base::picker::{self, Picker};
+use flux_base::picker;
 
 pub fn init(cx: &mut App) {
     keymap::bind_keys(
@@ -28,40 +27,16 @@ pub fn init(cx: &mut App) {
 }
 
 thread_local! {
-    /// The row the history comes back on after a deletion (it closes for the question).
-    pub(in crate::ui::history) static RESELECT: Cell<Option<usize>> = const { Cell::new(None) };
-}
-
-// --- The popup ---
-
-/// Builds the "Resume Session…" history picker and kicks off loading the project's saved sessions.
-pub fn build_picker(
-    store: Entity<AgentStore>,
-    window: &mut Window,
-    cx: &mut Context<Picker<HistoryDelegate>>,
-) -> Picker<HistoryDelegate> {
-    let open = open_ids(&store, cx);
-    let history = store.update(cx, |store, cx| store.history(cx));
-    let reselect = RESELECT.with(Cell::take);
-    let picker = Picker::new(HistoryDelegate::new(store, open), window, cx);
-    cx.spawn(async move |picker, cx| {
-        let sessions = history.await;
-        picker
-            .update(cx, |picker, cx| {
-                picker.delegate.set_sessions(sessions);
-                if let Some(index) = reselect {
-                    picker.set_selected(index, cx);
-                }
-                cx.notify();
-            })
-            .ok();
-    })
-    .detach();
-    picker
+    /// The row the popup comes back on after a deletion (it closes for the question), and whether
+    /// it showed the archive.
+    pub(in crate::ui::history) static RESELECT: Cell<Option<(usize, bool)>> = const { Cell::new(None) };
 }
 
 /// The ids of the sessions open in the window.
-fn open_ids(store: &Entity<AgentStore>, cx: &gpui::App) -> HashSet<String> {
+pub(in crate::ui::history) fn open_ids(
+    store: &Entity<AgentStore>,
+    cx: &gpui::App,
+) -> HashSet<String> {
     store
         .read(cx)
         .sessions()

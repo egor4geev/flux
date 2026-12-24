@@ -1,9 +1,9 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
-use flux_agent::Status;
+use flux_agent::{EntryKind, Status};
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, Div, Entity, WeakEntity, Window, div, list, px};
 
@@ -41,8 +41,13 @@ pub fn column(child: impl IntoElement) -> Div {
     div().w_full().flex().justify_center().child(
         div()
             .w_full()
+            .min_w_0()
             .max_w(px(COLUMN_MAX_WIDTH))
             .px(px(COLUMN_INSET))
+            // Not a block: a block measures its child at the width of its text, and a row that
+            // wraps keeps that width.
+            .flex()
+            .flex_col()
             .child(child),
     )
 }
@@ -53,8 +58,8 @@ pub fn render(chat: &AgentChat, window: &mut Window, cx: &mut Context<AgentChat>
     let ui = Theme::ui(cx);
     let weak = cx.weak_entity();
     let state = chat.shown_transcript();
-    // A glide steps each frame (in `sync`) while it runs.
-    if state.glide.get().is_some() {
+    // A glide steps each frame (in `sync`) while it runs; so does the way to a match.
+    if state.glide.get().is_some() || state.seek.is_some() {
         window.request_animation_frame();
     }
     state.frame.set(state.frame.get() + 1);
@@ -239,11 +244,16 @@ fn item_element(
         root: &model.info.cwd,
         tasks: &model.tasks,
         agent: agent.is_some(),
+        last_turn: !entries[item.range().end..]
+            .iter()
+            .any(|entry| matches!(entry.kind, EntryKind::User(_))),
         block: chat_view.region_refusal().map(|refusal| LiveBlock {
             refusal: refusal.clone(),
             checking: region_guard::verdict_for(session_ref.agent_id().as_str(), cx)
                 == Verdict::Checking,
         }),
+        limit_reset: crate::limits_for(session_ref.agent_id().as_str(), cx)
+            .and_then(|limits| crate::spent_until(limits, SystemTime::now())),
         marks: RefCell::new(HashMap::new()),
         redraw: Cell::new(Redraw::None),
     };

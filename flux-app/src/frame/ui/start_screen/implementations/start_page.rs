@@ -341,13 +341,7 @@ fn refusal(agent: &dyn AgentFactory, cx: &App) -> Option<SharedString> {
     }
     let limits = agents::limits_for(id, cx)?;
     let now = SystemTime::now();
-    // The window that is full says when it opens again; one that has reset since says nothing.
-    let resets = [&limits.five_hour, &limits.seven_day]
-        .into_iter()
-        .flatten()
-        .filter(|window| window.utilization >= 1. && window.resets_at > now)
-        .map(|window| window.resets_at)
-        .max()?;
+    let resets = agents::spent_until(limits, now)?;
     (limits.status == LimitStatus::Rejected).then(|| {
         trf(
             "{0} has reached its limit. It resets {1}.",

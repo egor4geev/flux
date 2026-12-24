@@ -1,6 +1,7 @@
 /// The enums, one per file.
 mod enums {
     pub(super) mod tab_item;
+    pub(super) mod tab_look;
 }
 /// The structs, one per file.
 mod structs {
@@ -10,9 +11,11 @@ mod structs {
 /// The code: what a tab shows, the window's tabs and the tab menu.
 mod implementations {
     mod tab_item;
+    mod tab_look;
     mod workspace;
 }
 
 pub(super) use enums::tab_item::TabItem;
+pub(super) use enums::tab_look::TabLook;
 pub(super) use structs::tab::Tab;
 pub(super) use structs::tab_menu::TabMenu;

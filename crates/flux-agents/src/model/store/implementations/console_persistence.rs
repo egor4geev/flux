@@ -1,10 +1,33 @@
-use gpui::App;
+use flux_agent::SavedSession;
+use gpui::{App, Entity, EntityId};
 
 use crate::api::SessionEvent;
 use crate::history::{self, ConsoleState};
 use crate::model::store::{AgentStore, ConsoleItem};
+use crate::session::AgentSession;
 
 impl AgentStore {
+    /// The session is closed: it leaves "Now", its question for the system goes.
+    pub(in crate::model::store) fn note_closed(
+        &mut self,
+        session: &Entity<AgentSession>,
+        cx: &App,
+    ) {
+        if let Some(id) = session.read(cx).session_id() {
+            self.console_ids.retain(|known| known != id);
+            self.closed.insert(session.entity_id(), id.to_string());
+        }
+        crate::system_notify::withdraw(session.entity_id());
+    }
+
+    /// The saved session of a chat that was closed: its notification leads there.
+    pub fn closed_session(&self, session: EntityId) -> Option<SavedSession> {
+        let id = self.closed.get(&session)?;
+        let saved = self.saved.as_deref().unwrap_or_default();
+        let listed = || saved.iter().find(|saved| &saved.id == id);
+        self.placeholders.get(id).or_else(listed).cloned()
+    }
+
     /// The root's console as it was: "Now" (unloaded until opened), the archive, folders, and
     /// persistent subagent parent links.
     pub(in crate::model::store) fn load_console(&mut self) {

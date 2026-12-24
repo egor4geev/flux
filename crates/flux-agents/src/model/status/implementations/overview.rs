@@ -4,7 +4,7 @@ use flux_agent::{Entry, EntryId, EntryKind, PendingKind, Session, Status, ToolCa
 
 #[cfg(test)]
 use crate::model::status::phrase;
-use crate::model::status::{Glance, GlanceState, Running};
+use crate::model::status::{Glance, GlanceState, Running, turn_failed};
 use crate::transcript::first_line;
 use flux_base::i18n::{tr, trf};
 
@@ -14,6 +14,8 @@ const COMMAND_MAX_CHARS: usize = 60;
 /// The session's status from its model.
 pub fn glance(model: &Session) -> Glance {
     let state = match &model.status {
+        // The agent is alive, its last answer is an error: that is what there is to know.
+        Status::Idle if turn_failed(&model.entries) => GlanceState::Failed,
         Status::Draft | Status::Idle => GlanceState::Idle,
         Status::Starting => GlanceState::Starting,
         Status::Working { .. } if !model.pending.is_empty() => GlanceState::Waiting,
@@ -264,6 +266,19 @@ mod tests {
         assert_eq!(glance.command, None);
         assert_eq!(glance.target, None);
         assert!(!glance.is_live());
+        // The agent lives on, but its last turn failed.
+        model.entries.push(Entry {
+            id: 2,
+            kind: EntryKind::TurnEnd(flux_agent::TurnSummary {
+                duration: Duration::from_secs(3),
+                cost_usd: 0.,
+                is_error: true,
+                reason: None,
+                errors: Vec::new(),
+                new_lsp_errors: None,
+            }),
+        });
+        assert_eq!(super::glance(&model).state, GlanceState::Failed);
         model.status = Status::Exited { code: Some(1) };
         assert_eq!(super::glance(&model).state, GlanceState::Failed);
         model.status = Status::Exited { code: Some(0) };

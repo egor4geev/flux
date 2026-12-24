@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{Context, DismissEvent, Entity, Focusable, Pixels, Point, Window};
+use gpui::{Action, App, Context, DismissEvent, Entity, Focusable, Hsla, Pixels, Point, Window};
 
 use crate::api::SessionRef;
 use crate::model::console::{ConsoleRowKind, session_id};
@@ -7,10 +7,14 @@ use crate::ui::console::{
     AgentConsole, ArchiveSelected, CloseSelected, DeleteSelectedFolder, Menu, MoveToFolder,
     NewSessionInSelectedFolder, OpenSelected, OpenSelectedInTerminal, RenameSelected, StopSelected,
 };
-use crate::{self as agents};
+use crate::{self as agents, AgentStore};
 use flux_base::context_menu::ContextMenu;
 use flux_base::i18n::{tr, trf};
+use flux_base::icons::IconName;
 use flux_base::theme::Theme;
+
+/// A menu's title is as wide as its entries at most.
+const MENU_TITLE_CHARS: usize = 34;
 
 impl AgentConsole {
     /// Context menu for a selected session or subagent row.
@@ -38,64 +42,54 @@ impl AgentConsole {
             SessionRef::Live(session) => (session.read(cx).model().is_working(), false),
             SessionRef::Saved(saved) => (false, store.is_archived(&saved.id)),
         };
-        let folders: Vec<(String, String)> = if is_level_one {
-            store
-                .folders()
-                .iter()
-                .map(|f| (f.id.clone(), f.name.clone()))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let current_folder = if is_level_one {
-            store.folder_of_ref(&item, cx).map(str::to_string)
-        } else {
-            None
-        };
         let actions = match session_id(&item, cx) {
             Some(_) => self.plugin_actions(cx),
             None => Vec::new(),
         };
         window.focus(&self.focus_handle);
+        let title = agents::shorten(&row_title(&item, cx), MENU_TITLE_CHARS);
+        let muted = Theme::ui(cx).text_muted;
         let menu = cx.new(|cx| {
-            let mut menu = ContextMenu::new(window, cx)
-                .entry_if(ready, tr("Open"), OpenSelected)
-                .entry(tr("Rename…"), RenameSelected)
-                .entry_if(ready, tr("Open in Terminal"), OpenSelectedInTerminal);
-            if is_level_one && (!folders.is_empty() || current_folder.is_some()) {
-                menu = menu.submenu(tr("Move to Folder"), |mut sub| {
-                    for (fid, fname) in &folders {
-                        let checked = current_folder.as_deref() == Some(fid.as_str());
-                        sub = sub.check_entry(
-                            fname.clone(),
-                            checked,
-                            MoveToFolder(Some(fid.clone())),
-                        );
-                    }
-                    if current_folder.is_some() {
-                        sub = sub
-                            .separator()
-                            .entry(tr("Remove from Folder"), MoveToFolder(None));
-                    }
-                    sub
-                });
+            let mut menu = ContextMenu::new(window, cx).title(title);
+            menu = match ready {
+                true => menu.entry_with_icon(tr("Open"), IconName::Chat, muted, OpenSelected),
+                false => menu.entry_if(false, tr("Open"), OpenSelected),
+            };
+            menu = menu.entry_with_icon(tr("Rename…"), IconName::Pencil, muted, RenameSelected);
+            menu = match ready {
+                true => menu.entry_with_icon(
+                    tr("Open in Terminal"),
+                    IconName::Terminal,
+                    muted,
+                    OpenSelectedInTerminal,
+                ),
+                false => menu.entry_if(false, tr("Open in Terminal"), OpenSelectedInTerminal),
+            };
+            if is_level_one {
+                menu = folder_submenu(menu, self.store.read(cx), &item, muted, cx, MoveToFolder);
             }
-            menu = menu
-                .separator()
-                .entry_if(working, tr("Stop"), StopSelected)
-                .entry_if(is_active, tr("Close"), CloseSelected)
-                .entry(
-                    if archived {
-                        tr("Restore from the Archive")
-                    } else {
-                        tr("Archive")
-                    },
+            menu = menu.separator();
+            if working {
+                menu = menu.entry_with_icon(tr("Stop"), IconName::Stop, muted, StopSelected);
+            }
+            if is_active {
+                menu = menu.entry_with_icon(tr("Close"), IconName::Close, muted, CloseSelected);
+            }
+            menu = match archived {
+                true => menu.entry_with_icon(
+                    tr("Restore from the Archive"),
+                    IconName::Rollback,
+                    muted,
                     ArchiveSelected,
-                );
+                ),
+                false => {
+                    menu.entry_with_icon(tr("Archive"), IconName::Archive, muted, ArchiveSelected)
+                }
+            };
             if !actions.is_empty() {
                 menu = menu.separator();
                 for (label, action) in actions {
-                    menu = menu.entry(label, action);
+                    menu = menu.entry_with_icon(label, IconName::Puzzle, muted, action);
                 }
             }
             menu
@@ -112,21 +106,38 @@ impl AgentConsole {
     ) {
         let ready = self.store.read(cx).is_ready(cx);
         window.focus(&self.focus_handle);
+        let muted = Theme::ui(cx).text_muted;
+        let title = self.selected_row(cx).and_then(|row| match row.kind {
+            ConsoleRowKind::Folder { name, .. } => Some(agents::shorten(&name, MENU_TITLE_CHARS)),
+            _ => None,
+        });
         let menu = cx.new(|cx| {
-            ContextMenu::new(window, cx)
-                .entry_if(
-                    ready,
-                    tr("New Session in Folder"),
-                    NewSessionInSelectedFolder,
-                )
-                .entry(tr("Rename Folder…"), RenameSelected)
-                .separator()
-                .entry(tr("Delete Folder"), DeleteSelectedFolder)
+            let menu = ContextMenu::new(window, cx).title(title.unwrap_or_default());
+            let new = tr("New Session in Folder");
+            match ready {
+                true => {
+                    menu.entry_with_icon(new, IconName::Plus, muted, NewSessionInSelectedFolder)
+                }
+                false => menu.entry_if(false, new, NewSessionInSelectedFolder),
+            }
+            .entry_with_icon(
+                tr("Rename Folder…"),
+                IconName::Pencil,
+                muted,
+                RenameSelected,
+            )
+            .separator()
+            .entry_with_icon(
+                tr("Delete Folder"),
+                IconName::Trash,
+                muted,
+                DeleteSelectedFolder,
+            )
         });
         self.show_menu(menu, position, window, cx);
     }
 
-    /// Dropdown arrow on "+ New ▾" in the header: pick an agent for a new draft session (only the
+    /// The arrow of "New Chat": pick an agent for a new draft session (only the
     /// connected ones: a new session of another can't start).
     pub(in crate::ui::console) fn open_new_agent_menu(
         &mut self,
@@ -142,7 +153,7 @@ impl AgentConsole {
         window.focus(&self.focus_handle);
         let menu = cx.new(|cx| {
             let ui = Theme::ui(cx);
-            let mut menu = ContextMenu::new(window, cx);
+            let mut menu = ContextMenu::new(window, cx).title(tr("New chat"));
             for factory in &factories {
                 let desc = factory.descriptor();
                 let is_default = desc.id == default_id;
@@ -158,8 +169,12 @@ impl AgentConsole {
                     agents::NewSessionWithAgent(desc.id.as_str().to_string()),
                 );
             }
-            menu.separator()
-                .entry(tr("Agents Settings…"), agents::OpenSettings)
+            menu.separator().entry_with_icon(
+                tr("Agents Settings…"),
+                IconName::Settings,
+                ui.text_muted,
+                agents::OpenSettings,
+            )
         });
         self.show_menu(menu, position, window, cx);
     }
@@ -206,4 +221,37 @@ impl AgentConsole {
         }
         cx.notify();
     }
+}
+
+fn row_title(item: &SessionRef, cx: &App) -> String {
+    match item {
+        SessionRef::Live(session) if session.read(cx).is_draft() => tr("New chat").to_string(),
+        SessionRef::Live(session) => session.read(cx).title().to_string(),
+        SessionRef::Saved(saved) => saved.title.clone(),
+    }
+}
+
+/// "Move to Folder": "Now" and the folders, the session's own place checked; nothing while there
+/// are no folders. `action` moves it there.
+pub fn folder_submenu<A: Action>(
+    menu: ContextMenu,
+    store: &AgentStore,
+    session: &SessionRef,
+    color: Hsla,
+    cx: &App,
+    action: impl Fn(Option<String>) -> A,
+) -> ContextMenu {
+    let folders = store.folders();
+    if folders.is_empty() {
+        return menu;
+    }
+    let current = store.folder_of_ref(session, cx);
+    menu.submenu_with_icon(tr("Move to Folder"), IconName::Folder, color, |mut sub| {
+        sub = sub.check_entry(tr("Now · no folder"), current.is_none(), action(None));
+        for folder in folders {
+            let here = current == Some(folder.id.as_str());
+            sub = sub.check_entry(folder.name.clone(), here, action(Some(folder.id.clone())));
+        }
+        sub
+    })
 }

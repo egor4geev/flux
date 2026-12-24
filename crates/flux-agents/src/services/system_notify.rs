@@ -61,6 +61,10 @@ pub fn session_waits(session: &Entity<AgentSession>, cx: &App) {
 
 /// The session finished its work (nothing runs in it any more after a turn).
 pub fn session_finished(session: &Entity<AgentSession>, is_error: bool, cx: &App) {
+    // Who stopped the turn knows that it ended.
+    if !is_error && crate::last_turn_stopped(session, cx) {
+        return;
+    }
     let model = session.read(cx).model();
     let subtitle = if is_error {
         tr("Stopped with an error")

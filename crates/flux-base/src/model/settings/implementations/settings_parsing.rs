@@ -9,8 +9,8 @@ use crate::model::settings::{
     AgentConfig, AgentsSettings, AppearanceSettings, CODE_SIZES, ClaudeSettings, Density,
     EditorSettings, FileError, FirstPanel, ICON_SIZES, LandscapeScene, LandscapeSettings,
     LandscapeTime, LanguageChoice, MarkdownLayout, NOT_AN_OBJECT, OpenProjectIn, PROFILE,
-    PanelsSettings, ProjectSettings, Settings, SubagentWorktree, ToolLayout, ToolZone, UiStyle,
-    UpdatePreference, UpdateSettings, WelcomeSettings, known_json, migrate, profile,
+    PanelsSettings, ProjectSettings, Settings, SubagentWorktree, ToolLayout, ToolZone, TypingSpeed,
+    UiStyle, UpdatePreference, UpdateSettings, WelcomeSettings, known_json, migrate, profile,
     sync_claude_into_agents,
 };
 use crate::notification_center::Display;
@@ -460,6 +460,8 @@ const SHARED_AGENT_KEYS: &[&str] = &[
     "restore_sessions",
     "shell_commands",
     "system_notifications",
+    "typing",
+    "typing_speed",
 ];
 
 fn parse_agents(value: &Value, legacy_claude: &Value) -> AgentsSettings {
@@ -527,6 +529,15 @@ fn parse_agents(value: &Value, legacy_claude: &Value) -> AgentsSettings {
                     .as_ref()
                     .map_or(defaults.restore_sessions, |c| c.restore_sessions)
             }),
+        typing: obj
+            .get("typing")
+            .and_then(Value::as_bool)
+            .unwrap_or(defaults.typing),
+        typing_speed: obj
+            .get("typing_speed")
+            .and_then(Value::as_f64)
+            .and_then(TypingSpeed::from_factor)
+            .unwrap_or(defaults.typing_speed),
         shell_commands: obj
             .get("shell_commands")
             .and_then(Value::as_bool)

@@ -2,7 +2,6 @@
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
     // Shell mode of the message field
-    ("Shell command", "Команда оболочки"),
     ("Claude answers the output", "Claude ответит на вывод"),
     (
         "Claude only reads the output",

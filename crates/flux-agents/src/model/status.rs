@@ -18,6 +18,7 @@ mod implementations {
     pub(super) mod activity_text;
     mod glance;
     pub(super) mod overview;
+    pub(super) mod turn_outcome;
 }
 
 pub use enums::glance_state::GlanceState;
@@ -33,6 +34,7 @@ pub use implementations::activity_text::phrase_for;
 use implementations::overview::clip;
 pub(crate) use implementations::overview::compact_elapsed;
 pub use implementations::overview::glance;
+pub(crate) use implementations::turn_outcome::{turn_failed, turn_stopped};
 pub use structs::glance::Glance;
 pub use structs::phrase::Phrase;
 pub use structs::running::Running;

@@ -14,10 +14,12 @@ use std::{fs, io};
 
 use flux_agent::{AgentError, AgentFactory, AgentId, AgentSettings, SavedSession};
 
+use crate::model::drafts::DraftKey;
 use crate::model::history::{
     ConsoleState, OpenSessions, TitlesByAgent, key, parse, parse_console, parse_titles, serialize,
     serialize_console, serialize_titles,
 };
+use crate::services::drafts;
 
 /// Deletes a saved session with its own agent's factory, then forgets its custom title (the history
 /// popup runs it in the background).
@@ -31,6 +33,7 @@ pub(crate) fn delete_session(
     let result = factory.delete_session(&agent_settings, &cwd, &id);
     if result.is_ok() {
         forget_session_title(agent_id.as_str(), &id);
+        drafts::change(|book| book.forget(&DraftKey::Chat(id)));
     }
     result
 }
@@ -76,6 +79,15 @@ pub fn plugin_steps_path() -> Option<PathBuf> {
         return None;
     }
     store_path().map(|file| file.with_file_name("agent-plugin-steps.json"))
+}
+
+/// Where the messages being written are kept: next to the open sessions' file.
+pub(in crate::services) fn drafts_path() -> Option<PathBuf> {
+    // Tests never touch the user's files.
+    if cfg!(test) {
+        return None;
+    }
+    store_path().map(|file| file.with_file_name("agent-drafts.json"))
 }
 
 /// Legacy path for plugin steps (`claude-plugin-steps.json`), read once if the new file is absent.
@@ -220,7 +232,7 @@ fn read_console(file: &Path) -> BTreeMap<String, ConsoleState> {
 
 /// Through a temporary file next to the target and a `rename`: never half-written; the process id
 /// in its name keeps two Flux windows apart.
-fn write(file: &Path, text: &str) -> io::Result<()> {
+pub(in crate::services) fn write(file: &Path, text: &str) -> io::Result<()> {
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir)?;
     }

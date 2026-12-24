@@ -5,6 +5,7 @@
 mod actions;
 mod agent_actions;
 mod agent_tools;
+mod areas;
 mod bottom_island;
 mod chat_console;
 mod chat_mentions;
@@ -78,8 +79,8 @@ use std::time::Duration;
 use flux_core::Document;
 use flux_platform::paths::tilde;
 use gpui::{
-    Action, App, Context, Entity, FocusHandle, Focusable, KeyBinding, Render, ScrollHandle,
-    SharedString, Subscription, Window, actions, div, prelude::*, px,
+    Action, App, Context, Entity, FocusHandle, Focusable, KeyBinding, Render, SharedString,
+    Subscription, Window, actions, div, prelude::*, px,
 };
 
 use crate::agents::AgentStore;
@@ -106,6 +107,7 @@ use crate::terminal::{TerminalGroup, TerminalPanel};
 
 pub use crate::editor::api::Location;
 pub use actions::{ActivateTab, OpenProject};
+use areas::{AreaViews, TabArea, TabAreas, TabDrop, area_entries};
 #[cfg(doc)]
 pub(crate) use enums::modal_kind::ModalKind;
 use enums::processes::Processes;
@@ -124,8 +126,8 @@ use structs::open_reply::OpenReply;
 use structs::tree_panel::TreePanel;
 pub use structs::workspace::Workspace;
 use tab_face::{
-    close_button, insertion_index, label, moved_index, status_text, tab_details, tab_face,
-    tab_shell, terminal_details,
+    close_button, insertion_index, label, moved_index, plugin_tab_icon, status_text, tab_details,
+    tab_face, tab_shell, terminal_details,
 };
 use tabs::{Tab, TabItem, TabMenu};
 use windows::{
@@ -197,6 +199,7 @@ fn bind_keys(cx: &mut App) {
         [
             KeyBinding::new("cmd-o", Open, context),
             KeyBinding::new("cmd-n", NewFile, context),
+            KeyBinding::new("alt-n", crate::agents::NewSession, context),
             KeyBinding::new("cmd-w", CloseTab, context),
             KeyBinding::new("cmd-shift-w", CloseWindow, context),
             KeyBinding::new("cmd-q", Quit, context),
@@ -306,19 +309,17 @@ impl Workspace {
         if let Some(flows) = crate::flows::service::global(cx) {
             subscriptions.push(cx.observe(&flows, |_, _, cx| cx.notify()));
         }
-        let recent = match &root {
-            Some(root) => record_recent(root, cx),
-            None => recent::load(),
-        };
-        let tab_scroll = ScrollHandle::new();
+        let recent = root
+            .as_ref()
+            .map_or_else(recent::load, |root| record_recent(root, cx));
         let mut workspace = Self {
             root,
             tabs: Vec::new(),
             active: 0,
+            areas: TabAreas::default(),
             focus_handle,
-            tab_strip: crate::base::tab_strip::TabStrip::new(tab_scroll.clone()),
+            tab_strip: AreaViews::new(),
             fade_in: None,
-            tab_scroll,
             closing: false,
             loading: 0,
             notice: None,

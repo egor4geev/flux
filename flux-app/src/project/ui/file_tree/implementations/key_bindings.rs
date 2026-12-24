@@ -17,6 +17,8 @@ actions!(
         Collapse,
         Open,
         OpenKeepFocus,
+        OpenLeft,
+        OpenRight,
         NewFile,
         NewFolder,
         Rename,
@@ -62,6 +64,8 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("enter", Open, tree),
             KeyBinding::new("cmd-down", Open, tree),
             KeyBinding::new("space", OpenKeepFocus, tree),
+            // Open in Right Split, as in JetBrains IDEs.
+            KeyBinding::new("shift-enter", OpenRight, tree),
             KeyBinding::new("cmd-n", NewFile, tree),
             KeyBinding::new("alt-cmd-n", NewFolder, tree),
             KeyBinding::new("f2", Rename, tree),

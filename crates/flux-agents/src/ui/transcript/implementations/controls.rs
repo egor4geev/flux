@@ -1,103 +1,49 @@
 use std::time::Duration;
 
-use flux_agent::{Entry, EntryId, EntryKind, ToolCall, ToolState};
+use flux_agent::{EntryId, ToolState};
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt, AnyElement, BoxShadow, Context, Div, FontWeight, Hsla, Stateful, Svg,
-    Transformation, div, linear_color_stop, linear_gradient, point, px, radians,
+    Animation, AnimationExt, AnyElement, Context, Div, FontWeight, Hsla, Stateful, Svg,
+    Transformation, div, px, radians,
 };
 
 use crate::chat::AgentChat;
-use crate::model::transcript::{FoldKey, group_summary, plugin_group_title, plugin_icon};
-use crate::ui::transcript::{CARD_RADIUS, Redraw, Renderer};
 use flux_base::components::{self as ui, RADIUS_SM};
-use flux_base::i18n::{tr, trn};
-use flux_base::icons::{self, IconName, icon, source_icon};
+use flux_base::i18n::tr;
+use flux_base::icons::{self, IconName, icon};
 use flux_base::motion::{self, TransitionExt};
 use flux_base::theme::{self, UiColors};
 
 /// Claude's avatar, and the room its side of the conversation keeps for it.
-pub(in crate::ui::transcript) const AVATAR: f32 = 26.;
+pub(in crate::ui::transcript) const AVATAR: f32 = 24.;
 
 // --- Small elements ---
 
-/// The session's agent avatar: its glyph on a circle of its brand color, slightly deeper toward
-/// the bottom-right corner (or a tinted circular badge for Gemini and monochrome ChatGPT).
+/// The session's agent: its glyph in its own color on a light circle.
 pub(in crate::ui::transcript) fn avatar(
     descriptor: &flux_agent::AgentDescriptor,
     ui: UiColors,
 ) -> AnyElement {
-    if matches!(
-        descriptor.icon,
-        flux_agent::AgentIcon::Gemini | flux_agent::AgentIcon::ChatGpt
-    ) {
-        return flux_base::icons::agent_avatar_tile(descriptor, AVATAR, 15., AVATAR / 2., ui)
-            .into_any_element();
-    }
-    let brand = flux_base::icons::agent_brand_color(descriptor, ui);
-    let deeper = gpui::Hsla {
-        l: (brand.l - 0.08).max(0.),
-        ..brand
-    };
-    div()
-        .size(px(AVATAR))
-        .rounded(px(AVATAR / 2.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(linear_gradient(
-            135.,
-            linear_color_stop(brand, 0.),
-            linear_color_stop(deeper, 1.),
-        ))
-        .shadow(vec![BoxShadow {
-            color: UiColors::tint(brand, 0.35),
-            offset: point(px(0.), px(2.)),
-            blur_radius: px(8.),
-            spread_radius: px(0.),
-        }])
-        .child(icons::agent_icon(descriptor, ui.on_accent, 14.))
-        .into_any_element()
+    avatar_circle(icons::agent_brand_icon(descriptor, 15., ui), ui)
 }
 
-/// A subagent's avatar in its conversation: the agent icon on a blue-to-indigo gradient.
+/// A subagent in its own conversation.
 pub(in crate::ui::transcript) fn agent_avatar(ui: UiColors) -> AnyElement {
-    div()
-        .size(px(AVATAR))
-        .rounded(px(AVATAR / 2.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(linear_gradient(
-            135.,
-            linear_color_stop(ui.blue, 0.),
-            linear_color_stop(ui.accent, 1.),
-        ))
-        .child(icon(IconName::Agent, ui.on_accent).size(px(14.)))
-        .into_any_element()
+    avatar_circle(icon(IconName::Agent, ui.accent).size(px(14.)), ui)
 }
 
-/// A card's tile: the step's icon on its tint (a pulse while it runs).
-pub(in crate::ui::transcript) fn tile(
-    name: IconName,
-    color: Hsla,
-    running: bool,
-    pulse_id: impl Into<gpui::ElementId>,
-    ui: UiColors,
-) -> AnyElement {
+fn avatar_circle(glyph: impl IntoElement, ui: UiColors) -> AnyElement {
     div()
         .flex_none()
-        .size(px(22.))
-        .rounded(px(6.))
+        .size(px(AVATAR))
+        .rounded(px(AVATAR / 2.))
         .flex()
         .items_center()
         .justify_center()
-        .bg(UiColors::tint(color, 0.14))
-        .child(if running {
-            pulse(pulse_id, ui).into_any_element()
-        } else {
-            icon(name, color).size(px(13.)).into_any_element()
-        })
+        .border_1()
+        .border_color(ui.divider)
+        .bg(ui.input_background)
+        .child(glyph)
         .into_any_element()
 }
 
@@ -120,11 +66,7 @@ pub(in crate::ui::transcript) fn bang_badge(ui: UiColors) -> AnyElement {
 }
 
 /// "+4 −1": added lines in green, removed in red.
-pub(in crate::ui::transcript) fn counts_label(
-    added: usize,
-    removed: usize,
-    ui: UiColors,
-) -> AnyElement {
+pub(crate) fn counts_label(added: usize, removed: usize, ui: UiColors) -> AnyElement {
     div()
         .flex_none()
         .flex()
@@ -282,90 +224,4 @@ pub(in crate::ui::transcript) fn code_box(text: &str, color: Hsla, ui: UiColors)
         .line_height(px(18.))
         .text_color(color)
         .when(!text.is_empty(), |code| code.child(text.to_string()))
-}
-
-/// The shared disclosure for a group of tools, including its error and approval indicators.
-pub(in crate::ui::transcript) fn group_header(
-    renderer: &Renderer<'_>,
-    id: EntryId,
-    shown: &[&Entry],
-    live: bool,
-    failed: usize,
-    waiting: bool,
-    open: bool,
-) -> impl IntoElement {
-    let ui = renderer.ui;
-    // A plugin's steps: its icon and name, how many.
-    let plugin = shown.first().and_then(|entry| match &entry.kind {
-        EntryKind::Tool(tool) => renderer.plugin_tools.of_step(&tool.name),
-        _ => None,
-    });
-    let leading = if live {
-            pulse(("claude-group-pulse", id), ui).into_any_element()
-        } else if plugin.is_some() {
-            source_icon(&plugin_icon(plugin), ui.dim)
-                .size(px(13.))
-                .into_any_element()
-        } else if shown.iter().all(|entry| matches!(&entry.kind, EntryKind::Tool(tool) if matches!(tool.call, ToolCall::Command { .. }))) {
-            icon(IconName::Terminal, ui.success).size(px(14.)).into_any_element()
-        } else {
-            icon(IconName::Sparkle, ui.dim)
-                .size(px(13.))
-                .into_any_element()
-        };
-    let count = shown
-        .iter()
-        .filter(|entry| matches!(entry.kind, EntryKind::Tool(_)))
-        .count();
-    let title = match plugin {
-        Some(plugin) => plugin_group_title(&plugin.plugin_name, count),
-        None if count > 1 => format!("{} · {count}", tr("Call chain")),
-        None => group_summary(shown),
-    };
-    let chat = renderer.chat.clone();
-    div()
-        .id(("claude-group", id))
-        .h(px(28.))
-        .m(px(1.))
-        .px(px(9.))
-        .rounded(px(CARD_RADIUS - 2.))
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .text_size(px(theme::TEXT_SM))
-        .text_color(ui.text_muted)
-        .cursor_pointer()
-        .hover(move |style| style.bg(ui.hover))
-        .child(
-            div()
-                .flex_none()
-                .w(px(14.))
-                .flex()
-                .justify_center()
-                .child(leading),
-        )
-        .child(div().flex_1().min_w_0().truncate().child(title))
-        .when(failed > 0, |row| {
-            row.child(
-                div()
-                    .flex_none()
-                    .text_size(px(theme::TEXT_XS))
-                    .text_color(ui.error)
-                    .child(trn(failed, "{n} error", "{n} errors")),
-            )
-        })
-        .when(waiting, |row| {
-            row.children(state_mark(ToolState::Waiting, ui))
-        })
-        .child(chevron(open, ui))
-        .on_click(move |_, _, cx| {
-            chat.update(cx, |chat, cx| {
-                let transcript = chat.shown_transcript_mut();
-                transcript.opened.insert(id, !open);
-                transcript.fold(FoldKey::Group(id), !open, Redraw::Frame);
-                transcript.invalidate();
-                cx.notify();
-            })
-            .ok();
-        })
 }

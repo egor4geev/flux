@@ -1,14 +1,17 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, App, ClickEvent, Context, Entity, SharedString, div, px};
 
+use crate::agent_view::{Head, crumb, head_over, live_crumb, stop_button};
 use crate::api::{AgentChatEvent, AgentStoreEvent, SessionRef};
+use crate::composer::model_label;
 use crate::mailbox::PauseReason;
 use crate::session::AgentSession;
+use crate::status::{GlanceState, Tone, glance, phrase_for};
 use crate::ui::chat::AgentChat;
 use crate::{AgentStore, agent_view, transcript};
 use flux_base::components as ui;
 use flux_base::i18n::{tr, trf};
-use flux_base::icons::{IconName, icon};
+use flux_base::icons::{IconName, agent_icon_name, icon};
 use flux_base::theme::{self, Theme, UiColors};
 
 impl AgentChat {
@@ -58,6 +61,25 @@ impl AgentChat {
         )
     }
 
+    /// The session that started this one, open or saved.
+    fn parent(&self, store: &AgentStore, cx: &App) -> Option<SessionRef> {
+        let policy = self.session.read(cx).subagent_policy()?;
+        let id = policy.parent_session_id.as_str();
+        store
+            .live_session(id, cx)
+            .or_else(|| store.session(policy.parent_entity_id?).cloned())
+            .map(SessionRef::Live)
+            .or_else(|| store.find_saved_for_mailbox(id).map(SessionRef::Saved))
+    }
+
+    /// A subagent's chat: to the chat of the session that started it.
+    pub(in crate::ui) fn open_parent(&mut self, cx: &mut Context<Self>) {
+        let store = self.store.as_ref().map(|store| store.read(cx));
+        if let Some(parent) = store.and_then(|store| self.parent(store, cx)) {
+            cx.emit(AgentChatEvent::OpenSession(parent));
+        }
+    }
+
     fn parent_link(
         &self,
         store: &AgentStore,
@@ -65,46 +87,23 @@ impl AgentChat {
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
         let policy = self.session.read(cx).subagent_policy()?;
-        let id = policy.parent_session_id.as_str();
-        let parent = store
-            .live_session(id, cx)
-            .or_else(|| store.session(policy.parent_entity_id?).cloned())
-            .map(SessionRef::Live)
-            .or_else(|| store.find_saved_for_mailbox(id).map(SessionRef::Saved));
+        let parent = self.parent(store, cx);
         let title: SharedString = match &parent {
             Some(SessionRef::Live(session)) => session.read(cx).title(),
             Some(SessionRef::Saved(saved)) => saved.title.clone().into(),
             None => tr("Parent unavailable").into(),
         };
-        let label = if parent.is_some() {
-            trf("Parent · {0}", &[&title])
-        } else {
-            title.to_string()
-        };
-        let link = div()
-            .id(("mailbox-parent", self.session.entity_id()))
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap_1()
-            .px_2()
-            .h(px(ui::ICON_BUTTON_SIZE))
-            .rounded(px(ui::RADIUS_SM))
-            .text_color(ui.text_muted)
-            .when_some(parent, |link, parent| {
-                link.cursor_pointer()
-                    .hover(move |style| style.bg(ui.hover).text_color(ui.foreground))
-                    .tooltip(ui::tooltip(trf("Open parent chat · {0}", &[&title]), None))
-                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                        cx.emit(AgentChatEvent::OpenSession(parent.clone()));
-                    }))
-            })
-            .child(
-                icon(IconName::ArrowLeft, ui.text_muted)
-                    .size(px(14.))
-                    .flex_none(),
-            )
-            .child(div().min_w_0().truncate().child(label));
+        let link = crumb(
+            ("mailbox-parent", self.session.entity_id()),
+            title.clone(),
+            true,
+            ui,
+        )
+        .when(parent.is_some(), |link| {
+            live_crumb(link, ui)
+                .tooltip(ui::tooltip(trf("Open parent chat · {0}", &[&title]), None))
+                .on_click(cx.listener(|chat, _: &ClickEvent, _, cx| chat.open_parent(cx)))
+        });
         let branch = policy.worktree_path.as_ref().map(|path| {
             let name = path
                 .file_name()
@@ -123,20 +122,64 @@ impl AgentChat {
                 .child(icon(IconName::Branch, ui.violet).size(px(13.)).flex_none())
                 .child(div().min_w_0().truncate().child(name))
         });
-        Some(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_2()
-                .py_1()
-                .border_b_1()
-                .border_color(ui.divider)
-                .text_size(px(theme::TEXT_SM))
-                .child(link)
-                .children(branch)
+        let head = self.subagent_head(branch.map(IntoElement::into_any_element), ui, cx);
+        Some(head_over(vec![link.into_any_element()], head, ui))
+    }
+
+    /// Who this subagent is and how it goes, as over a subagent of the conversation.
+    fn subagent_head(&self, place: Option<AnyElement>, ui: UiColors, cx: &Context<Self>) -> Head {
+        let session = self.session.read(cx);
+        let descriptor = session.descriptor();
+        let model = session.model();
+        let state = glance(model).state;
+        let phrase = phrase_for(model, &descriptor.name, None);
+        let working = matches!(state, GlanceState::Starting | GlanceState::Working);
+        let stopped = crate::last_turn_stopped(&self.session, cx);
+        let mark = match state {
+            _ if working => None,
+            GlanceState::Waiting => Some(IconName::Question),
+            GlanceState::Failed => Some(IconName::Error),
+            GlanceState::Stopped => Some(IconName::Stop),
+            _ if stopped => Some(IconName::Stop),
+            _ => Some(IconName::CheckCircle),
+        };
+        // At rest the phrase is empty: the console's row tells when it worked instead.
+        let (words, tone) = match state {
+            GlanceState::Idle if model.entries.is_empty() => (tr("Ready").into(), Tone::Muted),
+            GlanceState::Idle if !stopped => (tr("Done").into(), Tone::Success),
+            GlanceState::Idle | GlanceState::Stopped => (tr("Stopped").into(), Tone::Muted),
+            _ => (phrase.text, phrase.tone),
+        };
+        let color = match tone {
+            Tone::Accent => ui.accent_text,
+            Tone::Warning => ui.warning,
+            Tone::Success => ui.success,
+            Tone::Error => ui.error,
+            Tone::Muted => ui.text_muted,
+        };
+        let stop = working.then(|| {
+            stop_button(("subagent-stop", self.session.entity_id()), ui)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.session.update(cx, |session, cx| session.interrupt(cx))
+                }))
+                .into_any_element()
+        });
+        let named = model.info.model.as_deref().map(model_label);
+        Head {
+            icon: icon(agent_icon_name(&descriptor.icon), ui.text_muted)
+                .size(px(15.))
                 .into_any_element(),
-        )
+            title: session.title(),
+            meta: std::iter::once(descriptor.name.clone())
+                .chain(named)
+                .collect(),
+            mark,
+            color,
+            state: SharedString::from(words),
+            totals: None,
+            place,
+            stop,
+        }
     }
 
     fn pause_banner(

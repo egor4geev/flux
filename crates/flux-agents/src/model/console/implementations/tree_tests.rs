@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime};
 use gpui::EntityId;
 
 use crate::model::console::{
-    ConsoleRowKind, PureRow, RowId, RowKey, Section, SessionNode, TreeOptions,
+    ConsoleRowKind, PureRow, ROOT_HISTORY, RowId, RowKey, Section, SessionNode, TreeOptions,
     next_selected_for_live_session, project_tree,
 };
 use crate::model::history::ChatFolder;
@@ -45,8 +45,6 @@ fn live_node(eid: u64, sid: &str, agent: &str, now: SystemTime) -> SessionNode {
 fn default_opts() -> TreeOptions {
     TreeOptions {
         now_open: true,
-        recent_open: true,
-        week_open: true,
         ..TreeOptions::default()
     }
 }
@@ -73,12 +71,10 @@ fn projects_folders_active_nested_subagents_and_collapsible_folder_history() {
     let nodes = vec![p_active, sub_closed, sub_active, p_hist, h_sub];
     let mut opts = default_opts();
 
-    // History closed by default; "Now" open and lists all active sessions with folder tags.
+    // History closed by default; a session of a folder isn't repeated in "Now".
     let tree = project_tree(&folders, &nodes, &opts, now);
     assert!(tree.has_any_folders);
-    assert_eq!(tree.total_active_count, 1);
-    assert_eq!(tree.root_recent_count, 0);
-    assert_eq!(tree.root_week_count, 0);
+    assert_eq!(tree.now_count, 0);
     let keys: Vec<(Section, RowId)> = tree
         .rows
         .iter()
@@ -94,9 +90,6 @@ fn projects_folders_active_nested_subagents_and_collapsible_folder_history() {
             (Section::Folders, RowId::Saved("c2".into())),
             (Section::Folders, RowId::FolderHistory("f1".into())),
             (Section::Folders, RowId::Folder("f2".into())),
-            (Section::Now, RowId::Live(EntityId::from(1))),
-            (Section::Now, RowId::Live(EntityId::from(2))),
-            (Section::Now, RowId::Saved("c2".into())),
         ]
     );
     // Closed subagent under active parent inside folder has is_active == false.
@@ -107,16 +100,6 @@ fn projects_folders_active_nested_subagents_and_collapsible_folder_history() {
             is_active: false,
             ..
         }
-    ));
-    // Same active session inside "Now" carries its folder pill metadata and in_folder == false.
-    assert!(matches!(
-        &tree.rows[6].kind,
-        ConsoleRowKind::Session {
-            in_folder: false,
-            is_active: true,
-            folder_name: Some(name),
-            ..
-        } if name == "Backend"
     ));
 
     // Open folder history: h1 and h1-sub appear under Section::FolderHistory.
@@ -138,15 +121,12 @@ fn projects_folders_active_nested_subagents_and_collapsible_folder_history() {
             (Section::FolderHistory, RowId::Saved("h1".into())),
             (Section::FolderHistory, RowId::Saved("h1-sub".into())),
             (Section::Folders, RowId::Folder("f2".into())),
-            (Section::Now, RowId::Live(EntityId::from(1))),
-            (Section::Now, RowId::Live(EntityId::from(2))),
-            (Section::Now, RowId::Saved("c2".into())),
         ]
     );
 }
 
 #[test]
-fn unfoldered_root_sections_do_not_duplicate_foldered_history() {
+fn the_history_of_now_does_not_repeat_the_folders_one() {
     let now = SystemTime::now();
     let folders = vec![folder("f1", "API", false)];
     let mut f_recent = node("f-rec", "claude", 1, now);
@@ -172,11 +152,11 @@ fn unfoldered_root_sections_do_not_duplicate_foldered_history() {
         r_week,
         r_old,
     ];
-    let tree = project_tree(&folders, &nodes, &default_opts(), now);
+    let mut opts = default_opts();
+    opts.folder_history_open.insert(ROOT_HISTORY.into());
+    let tree = project_tree(&folders, &nodes, &opts, now);
 
-    assert_eq!(tree.total_active_count, 1);
-    assert_eq!(tree.root_recent_count, 1);
-    assert_eq!(tree.root_week_count, 1);
+    assert_eq!(tree.now_count, 1);
     let keys: Vec<(Section, RowId)> = tree
         .rows
         .iter()
@@ -189,9 +169,10 @@ fn unfoldered_root_sections_do_not_duplicate_foldered_history() {
             (Section::Folders, RowId::FolderHistory("f1".into())),
             (Section::Now, RowId::Live(EntityId::from(1))),
             (Section::Now, RowId::Live(EntityId::from(2))),
-            (Section::Recent, RowId::Saved("r-rec".into())),
-            (Section::Recent, RowId::Saved("r-rec-sub".into())),
-            (Section::Week, RowId::Saved("r-week".into())),
+            (Section::Now, RowId::FolderHistory(ROOT_HISTORY.into())),
+            (Section::FolderHistory, RowId::Saved("r-rec".into())),
+            (Section::FolderHistory, RowId::Saved("r-rec-sub".into())),
+            (Section::FolderHistory, RowId::Saved("r-week".into())),
         ]
     );
 }
@@ -225,20 +206,14 @@ fn aggregate_status_bubbles_from_active_chats_and_subagents_to_parent_and_folder
     let nodes = vec![parent, sub_perm, sub_work, sub_q, closed];
     let mut opts = TreeOptions {
         now_open: false,
-        recent_open: true,
-        week_open: true,
         ..TreeOptions::default()
     };
     opts.collapsed_parents.insert("p1".into());
 
-    // Collapsed folder AND collapsed "Now" both receive all bubbled flags and counts.
+    // A collapsed folder receives all bubbled flags and counts.
     let collapsed_tree = project_tree(&folders, &nodes, &opts, now);
     assert_eq!(collapsed_tree.rows.len(), 1);
-    assert_eq!(collapsed_tree.total_active_count, 1);
-    assert!(collapsed_tree.now_aggregate.any_working);
-    assert!(collapsed_tree.now_aggregate.any_waiting_permission);
-    assert!(collapsed_tree.now_aggregate.any_waiting_question);
-    assert!(collapsed_tree.now_aggregate.any_unseen);
+    assert_eq!(collapsed_tree.now_count, 0);
     match &collapsed_tree.rows[0].kind {
         ConsoleRowKind::Folder {
             collapsed,
@@ -280,63 +255,77 @@ fn aggregate_status_bubbles_from_active_chats_and_subagents_to_parent_and_folder
 }
 
 #[test]
-fn all_section_shows_folder_and_parent_tags_matches_query_and_respects_archived() {
+fn now_holds_the_history_of_a_week_and_tells_its_state_collapsed() {
     let now = SystemTime::now();
-    let folders = vec![folder("f1", "Payments", false)];
-    let mut p1 = node("p1", "claude", 1, now);
-    p1.title = "Stripe checkout".into();
-    p1.folder_id = Some("f1".into());
-
-    let mut c1 = node("c1", "gemini", 2, now);
-    c1.title = "Webhook verifier".into();
-    c1.folder_id = Some("f1".into());
-    c1.parent_session_id = Some("p1".into());
-
-    let mut archived = node("arch", "claude", 3, now);
-    archived.title = "Legacy billing".into();
-    archived.folder_id = Some("f1".into());
-    archived.archived = true;
-
-    let nodes = vec![p1, c1, archived];
-    let mut opts = TreeOptions {
-        all_open: true,
-        query: "payments".into(),
-        ..TreeOptions::default()
+    let mut waiting = live_node(1, "p1", "claude", now);
+    waiting.waiting_question = true;
+    let nodes = vec![
+        waiting,
+        node("today", "claude", 2, now),
+        node("week", "gemini", 5 * 24, now),
+        node("old", "claude", 8 * 24, now),
+    ];
+    let ids = |opts: &TreeOptions| -> Vec<RowId> {
+        project_tree(&[], &nodes, opts, now)
+            .rows
+            .into_iter()
+            .map(|row| row.key.id)
+            .collect()
     };
+    let live = RowId::Live(EntityId::from(1));
+    let history = RowId::FolderHistory(ROOT_HISTORY.into());
+    let mut opts = default_opts();
+    assert_eq!(ids(&opts), vec![live.clone(), history.clone()]);
+    opts.folder_history_open.insert(ROOT_HISTORY.into());
+    let (today, week) = (RowId::Saved("today".into()), RowId::Saved("week".into()));
+    assert_eq!(ids(&opts), vec![live, history, today, week]);
 
-    // Matches folder name, hides archived by default.
-    let tree = project_tree(&folders, &nodes, &opts, now);
-    assert_eq!(tree.all_count, 2);
-    let all_rows: Vec<&PureRow> = tree
-        .rows
-        .iter()
-        .filter(|r| r.key.section == Section::All)
-        .collect();
-    assert_eq!(all_rows.len(), 2);
-    match &all_rows[1].kind {
-        ConsoleRowKind::Session {
-            folder_name,
-            parent_title,
-            ..
-        } => {
-            assert_eq!(folder_name.as_deref(), Some("Payments"));
-            assert_eq!(parent_title.as_deref(), Some("Stripe checkout"));
-        }
-        other => panic!("expected Session row in All, got {other:?}"),
-    }
+    opts.now_open = false;
+    let collapsed = project_tree(&[], &nodes, &opts, now);
+    assert!(collapsed.rows.is_empty());
+    assert_eq!(collapsed.now_count, 1);
+    assert!(collapsed.now_aggregate.any_waiting_question);
+}
 
-    // Enabling show_archived includes archived session in count and query match.
-    opts.show_archived = true;
-    opts.query = "payments legacy".into();
-    let arch_tree = project_tree(&folders, &nodes, &opts, now);
-    assert_eq!(arch_tree.all_count, 3);
-    let all_ids: Vec<RowId> = arch_tree
-        .rows
-        .iter()
-        .filter(|r| r.key.section == Section::All)
-        .map(|r| r.key.id.clone())
-        .collect();
-    assert_eq!(all_ids, vec![RowId::Saved("arch".into())]);
+#[test]
+fn a_search_finds_what_is_collapsed_and_old_but_not_the_archived() {
+    let now = SystemTime::now();
+    let folders = vec![folder("f1", "Payments", true), folder("f2", "Other", false)];
+    let mut parent = node("p1", "claude", 1, now);
+    parent.title = "Stripe checkout".into();
+    parent.folder_id = Some("f1".into());
+    let mut child = node("c1", "gemini", 2, now);
+    child.title = "Webhook verifier".into();
+    child.folder_id = Some("f1".into());
+    child.parent_session_id = Some("p1".into());
+    let mut old = node("old", "claude", 30 * 24, now);
+    old.title = "Webhook docs".into();
+    let mut archived = node("arch", "claude", 3, now);
+    archived.title = "Webhook archive".into();
+    archived.archived = true;
+    let nodes = vec![parent, child, old, archived];
+    let found = |query: &str| -> Vec<RowId> {
+        let opts = TreeOptions {
+            query: query.into(),
+            ..TreeOptions::default()
+        };
+        project_tree(&folders, &nodes, &opts, now)
+            .rows
+            .into_iter()
+            .filter(|row| row.node_index.is_some())
+            .map(|row| row.key.id)
+            .collect()
+    };
+    let saved = |id: &str| RowId::Saved(id.into());
+    // The subagent comes with its session above it.
+    assert_eq!(
+        found("webhook"),
+        vec![saved("p1"), saved("c1"), saved("old")]
+    );
+    // The folder's name finds what is in it.
+    assert_eq!(found("PAYMENTS"), vec![saved("p1"), saved("c1")]);
+    assert_eq!(found("webhook gemini"), vec![saved("p1"), saved("c1")]);
+    assert_eq!(found("nothing"), Vec::<RowId>::new());
 }
 
 #[test]
@@ -380,8 +369,6 @@ fn agent_filter_preserves_parent_anchor_for_matching_subagent_and_hides_empty_fo
             (Section::Folders, RowId::Live(EntityId::from(1))),
             (Section::Folders, RowId::Live(EntityId::from(2))),
             (Section::Folders, RowId::Folder("f3".into())),
-            (Section::Now, RowId::Live(EntityId::from(1))),
-            (Section::Now, RowId::Live(EntityId::from(2))),
         ]
     );
 
@@ -405,10 +392,6 @@ fn agent_filter_preserves_parent_anchor_for_matching_subagent_and_hides_empty_fo
             (Section::Folders, RowId::Live(EntityId::from(3))),
             (Section::Folders, RowId::Folder("f2".into())),
             (Section::Folders, RowId::Live(EntityId::from(4))),
-            (Section::Now, RowId::Live(EntityId::from(1))),
-            (Section::Now, RowId::Live(EntityId::from(2))),
-            (Section::Now, RowId::Live(EntityId::from(3))),
-            (Section::Now, RowId::Live(EntityId::from(4))),
         ]
     );
 }
@@ -442,11 +425,11 @@ fn orphaned_active_subagent_stays_visible_with_parent_title() {
     ];
     let tree = project_tree(&[], &nodes, &default_opts(), now);
 
-    assert_eq!(tree.total_active_count, 3);
+    assert_eq!(tree.now_count, 3);
     let now_rows: Vec<&PureRow> = tree
         .rows
         .iter()
-        .filter(|r| r.key.section == Section::Now)
+        .filter(|r| matches!(r.kind, ConsoleRowKind::Session { .. }))
         .collect();
     assert_eq!(now_rows.len(), 3);
     assert!(matches!(
@@ -473,49 +456,35 @@ fn orphaned_active_subagent_stays_visible_with_parent_title() {
 }
 
 #[test]
-fn switching_tabs_selects_active_chat_in_now_or_expanded_folder_fallback() {
+fn switching_tabs_selects_the_chat_where_it_is() {
     let now = SystemTime::now();
-    let eid = EntityId::from(42);
-    let mut chat = live_node(42, "s42", "claude", now);
-    chat.folder_id = Some("f1".into());
-    let nodes = vec![chat];
-
-    // With "Now" open and folder collapsed, the active session is still selectable in "Now".
-    let now_open_collapsed_folder =
-        project_tree(&[folder("f1", "Work", true)], &nodes, &default_opts(), now);
-    let keys: Vec<RowKey> = now_open_collapsed_folder
-        .rows
-        .iter()
-        .map(|r| r.key.clone())
-        .collect();
-    assert_eq!(
-        next_selected_for_live_session(None, &keys, eid),
-        Some(RowKey {
-            section: Section::Now,
-            id: RowId::Live(eid),
-        })
-    );
-
-    // With "Now" collapsed, selection falls back to the expanded folder row, and stays None when
-    // both "Now" and the folder are collapsed.
-    let now_closed = TreeOptions {
-        now_open: false,
-        ..default_opts()
+    let session = EntityId::from(42);
+    let keys = |folder_id: Option<&str>, collapsed: bool, now_open: bool| -> Vec<RowKey> {
+        let mut chat = live_node(42, "s42", "claude", now);
+        chat.folder_id = folder_id.map(str::to_string);
+        let opts = TreeOptions {
+            now_open,
+            ..default_opts()
+        };
+        project_tree(&[folder("f1", "Work", collapsed)], &[chat], &opts, now)
+            .rows
+            .into_iter()
+            .map(|row| row.key)
+            .collect()
     };
-    let expanded = project_tree(&[folder("f1", "Work", false)], &nodes, &now_closed, now);
-    let folder_keys: Vec<RowKey> = expanded.rows.iter().map(|r| r.key.clone()).collect();
-    assert_eq!(
-        next_selected_for_live_session(None, &folder_keys, eid),
+    let selected = |section| {
         Some(RowKey {
-            section: Section::Folders,
-            id: RowId::Live(eid),
+            section,
+            id: RowId::Live(session),
         })
-    );
-
-    let collapsed = project_tree(&[folder("f1", "Work", true)], &nodes, &now_closed, now);
-    let hidden_keys: Vec<RowKey> = collapsed.rows.iter().map(|r| r.key.clone()).collect();
+    };
+    let select = |keys: &[RowKey]| next_selected_for_live_session(None, keys, session);
+    assert_eq!(select(&keys(None, true, true)), selected(Section::Now));
     assert_eq!(
-        next_selected_for_live_session(None, &hidden_keys, eid),
-        None
+        select(&keys(Some("f1"), false, false)),
+        selected(Section::Folders)
     );
+    // Out of sight in a collapsed group.
+    assert_eq!(select(&keys(Some("f1"), true, true)), None);
+    assert_eq!(select(&keys(None, true, false)), None);
 }

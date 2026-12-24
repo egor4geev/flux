@@ -3,8 +3,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use gpui::{
-    Entity, EntityId, FocusHandle, ScrollHandle, SharedString, Subscription, Task, WeakEntity,
-    WindowBounds,
+    Entity, EntityId, FocusHandle, SharedString, Subscription, Task, WeakEntity, WindowBounds,
 };
 
 use crate::agents::AgentStore;
@@ -24,8 +23,8 @@ use crate::terminal::TerminalPanel;
 #[cfg(doc)]
 use crate::workspace::ModalKind;
 use crate::workspace::{
-    BottomTool, CommitPanelHandle, GitWindowHandle, Home, IslandGlide, LayoutKey, LeftIsland,
-    LeftTool, Modal, RightTool, Tab, TabItem, TabMenu, TreePanel,
+    AreaViews, BottomTool, CommitPanelHandle, GitWindowHandle, Home, IslandGlide, LayoutKey,
+    LeftIsland, LeftTool, Modal, RightTool, Tab, TabAreas, TabDrop, TabItem, TabMenu, TreePanel,
 };
 
 /// Root view of the window: the tabs (one editor per document, terminal tabs moved from the panel)
@@ -34,10 +33,12 @@ pub struct Workspace {
     /// Project root: files (cmd-p) and text (cmd-shift-f) are searched within it.
     pub(in crate::workspace) root: Option<PathBuf>,
     pub(in crate::workspace) tabs: Vec<Tab>,
+    /// The tab with the keyboard, or that had it last: the one in sight in the focused area.
     pub(in crate::workspace) active: usize,
+    /// The areas the tabs stand in: what each shows and which has the keyboard.
+    pub(in crate::workspace) areas: TabAreas,
     /// Focus handle of the empty window: without it, cmd-o, cmd-n, cmd-w, and cmd-q would not work.
     pub(in crate::workspace) focus_handle: FocusHandle,
-    pub(in crate::workspace) tab_scroll: ScrollHandle,
     /// Unsaved documents are being reviewed: new close requests are ignored.
     pub(in crate::workspace) closing: bool,
     /// How many batches of files are still being read in the background.
@@ -47,8 +48,9 @@ pub struct Workspace {
     /// A status bar message while a terminal tab is active; it goes away after a few seconds.
     pub(in crate::workspace) status_message: Option<SharedString>,
     pub(in crate::workspace) status_message_task: Option<Task<()>>,
-    /// Where a tab dragged over the tab strip would land: the strip shows a marker there.
-    pub(in crate::workspace) tab_drop: Option<usize>,
+    /// Where a tab, or a file of the tree, dragged over the areas would land: the strip shows a
+    /// marker there, the content a highlight.
+    pub(in crate::workspace) tab_drop: Option<TabDrop>,
     /// The window title and the "has unsaved changes" flag as last set.
     pub(in crate::workspace) title: String,
     pub(in crate::workspace) edited: bool,
@@ -115,9 +117,9 @@ pub struct Workspace {
     pub(in crate::workspace) left_glide: IslandGlide<LeftTool>,
     pub(in crate::workspace) bottom_glide: IslandGlide<BottomTool>,
     pub(in crate::workspace) right_glide: IslandGlide<RightTool>,
-    /// The tab strip's motion (`crate::base::tab_strip`): the highlight gliding to the active tab, tabs
-    /// gliding into place, closed ones fading out.
-    pub(in crate::workspace) tab_strip: crate::base::tab_strip::TabStrip,
+    /// The areas' strips (their scrolling and motion, `crate::base::tab_strip`) and the room the
+    /// areas have.
+    pub(in crate::workspace) tab_strip: AreaViews,
     /// The editor area fades in: the window took another project ("This Window"), or the first
     /// tab replaced the start screen. Since when.
     pub(in crate::workspace) fade_in: Option<Instant>,

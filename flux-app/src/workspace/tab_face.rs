@@ -7,12 +7,14 @@ use gpui::{
 };
 
 use super::enums::face_icon::FaceIcon;
+use super::tabs::TabLook;
 use super::{TabItem, Workspace, document_name};
 use crate::base::components::{self as ui, RADIUS_MD};
-use crate::base::icons::{IconName, file_icon, icon};
+use crate::base::icons::{IconName, file_icon, icon, icon_at};
 use crate::base::tab_strip::shorten;
 use crate::base::theme::{Theme, UiColors};
 use crate::i18n::tr;
+use crate::plugins::{PluginStore, ToolKey};
 
 /// Long file and directory names on a tab are shortened in the middle.
 pub(super) const TAB_LABEL_MAX_CHARS: usize = 32;
@@ -69,12 +71,39 @@ pub(super) fn status_text(text: &str, element: gpui::Div) -> AnyElement {
     crate::base::motion::Appear::fade().apply(("status-text", hasher.finish()), element)
 }
 
+impl FaceIcon {
+    fn draw(&self, look: TabLook) -> AnyElement {
+        match self {
+            FaceIcon::File(file) => file.render().size(px(14.)).into_any_element(),
+            FaceIcon::Glyph(name, color) => div()
+                .flex_none()
+                .when(!look.in_sight() && *name == IconName::Gemini, |slot| {
+                    slot.opacity(0.65)
+                })
+                .child(crate::base::icons::glyph(*name, *color, 14.))
+                .into_any_element(),
+            FaceIcon::Path(path, color) => icon_at(path.clone(), *color)
+                .size(px(14.))
+                .into_any_element(),
+        }
+    }
+}
+
+/// The icon of a plugin's window on its tab: its own, else a puzzle.
+pub(super) fn plugin_tab_icon(plugins: &PluginStore, key: ToolKey) -> SharedString {
+    plugins
+        .tool_window(key)
+        .and_then(|tool| tool.icon.clone())
+        .unwrap_or_else(|| IconName::Puzzle.path().into())
+}
+
 /// How a tab looks as a ghost when it closes (`crate::base::tab_strip::Face`): its icon and labels, in
 /// the place of the tab's own, without the item (a closed document's editor is released at once).
 pub(super) fn tab_face(
     item: &TabItem,
-    active: bool,
+    look: TabLook,
     detail: &Option<String>,
+    plugins: &PluginStore,
     ui: UiColors,
     cx: &App,
 ) -> crate::base::tab_strip::Face {
@@ -111,14 +140,14 @@ pub(super) fn tab_face(
         TabItem::Agent(chat) => {
             let session = chat.read(cx).session().read(cx);
             let desc = session.descriptor();
-            let color = if active {
+            let color = if look.in_sight() {
                 crate::base::icons::agent_brand_color(desc, ui)
             } else {
                 ui.dim
             };
             let is_draft = session.is_draft();
             let title = if is_draft {
-                tr("New session").to_string()
+                tr("New chat").to_string()
             } else {
                 session.title().to_string()
             };
@@ -133,22 +162,15 @@ pub(super) fn tab_face(
             let title = view.read(cx).title().to_string();
             (FaceIcon::File(file_icon(&title, &ui)), title, None)
         }
-        TabItem::Plugin(_, view) => (FaceIcon::Blank, view.read(cx).title().to_string(), None),
+        TabItem::Plugin(key, view) => (
+            FaceIcon::Path(plugin_tab_icon(plugins, *key), ui.accent),
+            view.read(cx).title().to_string(),
+            None,
+        ),
     };
     let detail = detail.clone().or(kind);
     let glyph = std::rc::Rc::new(glyph);
     std::rc::Rc::new(move || {
-        let glyph = match &*glyph {
-            FaceIcon::File(file) => file.render().size(px(14.)).into_any_element(),
-            FaceIcon::Glyph(name, color) => div()
-                .flex_none()
-                .when(!active && *name == IconName::Gemini, |slot| {
-                    slot.opacity(0.65)
-                })
-                .child(crate::base::icons::glyph(*name, *color, 14.))
-                .into_any_element(),
-            FaceIcon::Blank => div().flex_none().size(px(14.)).into_any_element(),
-        };
         div()
             .size_full()
             .pl_2p5()
@@ -158,9 +180,9 @@ pub(super) fn tab_face(
             .gap_2()
             .border_1()
             .border_color(gpui::transparent_black())
-            .text_color(tab_text(active, ui))
-            .when(active, |face| face.font_weight(FontWeight::MEDIUM))
-            .child(glyph)
+            .text_color(look.text(ui))
+            .when(look.in_sight(), |face| face.font_weight(FontWeight::MEDIUM))
+            .child(glyph.draw(look))
             .child(label(&title))
             .children(
                 detail
@@ -171,17 +193,14 @@ pub(super) fn tab_face(
     })
 }
 
-/// The color of a tab's name.
-fn tab_text(active: bool, ui: UiColors) -> gpui::Hsla {
-    if active {
-        ui.accent_text
-    } else {
-        ui.text_muted
-    }
-}
-
-/// A tab: a rounded pill of the height the strip gives it; the strip highlights the active one.
-pub(super) fn tab_shell(id: EntityId, active: bool, ui: UiColors) -> gpui::Stateful<gpui::Div> {
+/// A tab: a rounded pill of the height the strip gives it; the strip highlights the one in sight.
+pub(super) fn tab_shell(
+    id: EntityId,
+    look: impl Into<TabLook>,
+    ui: UiColors,
+) -> gpui::Stateful<gpui::Div> {
+    let look = look.into();
+    let in_sight = look.in_sight();
     div()
         .id(("tab", id))
         .group("tab")
@@ -196,21 +215,21 @@ pub(super) fn tab_shell(id: EntityId, active: bool, ui: UiColors) -> gpui::State
         .rounded(px(RADIUS_MD))
         .border_1()
         .border_color(gpui::transparent_black())
-        .text_color(tab_text(active, ui))
+        .text_color(look.text(ui))
         // The active tab's highlight is the strip's, gliding from tab to tab
         // (`TabStrip::highlight`).
-        .when(active, |el| el.font_weight(FontWeight::MEDIUM))
-        .when(!active, |el| {
+        .when(in_sight, |el| el.font_weight(FontWeight::MEDIUM))
+        .when(!in_sight, |el| {
             el.hover(|style| style.bg(ui.hover).text_color(ui.foreground))
         })
 }
 
 /// Right edge of a tab: a dot in `dot`'s color (unsaved changes, a terminal's bell), "×" on hover
-/// (always on an active tab without a dot). The dot pops in and shrinks away; under the pointer, it
+/// (always on a tab in sight without a dot). The dot pops in and shrinks away; under the pointer, it
 /// and the "×" crossfade (`crate::base::motion`).
 pub(super) fn close_button(
     item: TabItem,
-    active: bool,
+    look: impl Into<TabLook>,
     dot: Option<gpui::Hsla>,
     cx: &Context<Workspace>,
 ) -> impl IntoElement {
@@ -221,7 +240,7 @@ pub(super) fn close_button(
         TabItem::Plugin(..) => ui.accent,
         _ => ui.modified,
     });
-    let hidden = dot.is_some() || !active;
+    let hidden = dot.is_some() || !look.into().in_sight();
     let close = div()
         .id("close")
         .group("tab-close")

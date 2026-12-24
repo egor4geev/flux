@@ -1,9 +1,8 @@
 //! The Claude console (part «Пульт Claude», wiki Roadmap): the left island's tool window in place
-//! of the project tree, as the commit window. It lists user folders (level 1) with active sessions,
-//! nested level-2 subagents (`↳`), and collapsible `History (N)`, followed by collapsible "Now"
-//! (all active sessions), "Recent" (the last 12 hours), "This Week" (older, within 7 days), "All"
-//! (every session of this project; archived ones behind "Show archived") — and the subscription
-//! limits at the bottom. A session's chat lives only in the editor's tabs; closing its tab doesn't
+//! of the project tree, as the commit window. It lists user folders with their active sessions,
+//! nested subagents (`↳`) and a collapsible `History (N)`, then "Now" — the active sessions in no
+//! folder with the history of the last week — and the subscription limits at the bottom. Every
+//! session of the project, the archived ones too, is in the "Sessions" popup ([`crate::history`]). A session's chat lives only in the editor's tabs; closing its tab doesn't
 //! end the session ([`crate::AgentStore::console`]).
 
 /// Enums, one per file.
@@ -20,6 +19,7 @@ mod structs {
     pub(super) mod menu;
     pub(super) mod move_to_folder;
     pub(super) mod quick_permission;
+    pub(super) mod row_face;
     pub(super) mod shown;
 }
 /// Methods, trait implementations and free functions.
@@ -31,18 +31,18 @@ mod implementations {
     mod header;
     pub(super) mod indicators;
     mod limits;
-    mod menus;
+    pub(super) mod menus;
     mod navigation;
+    mod onboarding;
     pub(super) mod rows;
-    pub(super) mod subagent_ui;
+    pub(super) mod session_rows;
     pub(super) mod timestamps;
-    mod waiting_cards;
+    pub(super) mod waiting_cards;
 }
 
 pub(crate) use crate::actions::{AnswerOption, PluginAction};
 use enums::folder_edit_kind::FolderEditKind;
 use enums::waiting::Waiting;
-use implementations::agent_console::MAX_OPTIONS;
 pub(crate) use implementations::bindings::ArchiveSelected;
 use implementations::bindings::CONTEXT;
 use implementations::bindings::CancelFolderEdit;
@@ -64,13 +64,13 @@ pub(crate) use implementations::bindings::SelectPrevious;
 pub(crate) use implementations::bindings::ShowMenu;
 pub(crate) use implementations::bindings::StopSelected;
 pub use implementations::bindings::init;
-use implementations::folders_ui::FOLDER_INDENT;
 use implementations::indicators::aggregate_badges;
-use implementations::indicators::hollow_dot;
 use implementations::indicators::install_option;
 use implementations::indicators::spinner_dot;
+pub use implementations::menus::folder_submenu;
 use implementations::rows::row_element_id;
 use implementations::timestamps::under;
+use implementations::waiting_cards::{MAX_OPTIONS, compact_answer};
 pub use structs::agent_console::AgentConsole;
 use structs::dragged_console_session::DraggedConsoleSession;
 use structs::filter_agent::FilterAgent;
@@ -78,4 +78,5 @@ use structs::folder_edit::FolderEdit;
 use structs::menu::Menu;
 use structs::move_to_folder::MoveToFolder;
 use structs::quick_permission::QuickPermission;
+use structs::row_face::RowFace;
 use structs::shown::Shown;

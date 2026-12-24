@@ -851,7 +851,7 @@ impl AgentSession {
             .title
             .clone()
             .map(SharedString::from)
-            .unwrap_or_else(|| tr("New Session").into())
+            .unwrap_or_else(|| tr("New chat").into())
     }
 
     pub fn session_id(&self) -> Option<&str> {

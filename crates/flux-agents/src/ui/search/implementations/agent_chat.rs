@@ -2,10 +2,10 @@ use gpui::{AppContext, Context, Entity, Focusable, Window};
 
 use crate::chat::AgentChat;
 use crate::transcript;
-use crate::ui::search::{ChatSearch, SearchMarks, current_entry, find};
+use crate::ui::search::{ChatSearch, SearchMarks, SearchTexts, current_entry, find};
 use flux_base::i18n::tr;
-use flux_base::icons::IconName;
 use flux_base::input::{InputEvent, TextInput};
+use flux_base::markdown::Needle;
 use flux_base::motion;
 
 impl AgentChat {
@@ -15,11 +15,13 @@ impl AgentChat {
             // A bar still sliding away gives way to the new one, which slides from where it is.
             self.search_slide.closed = None;
             self.search_slide.slide(true);
-            let query = cx.new(|cx| TextInput::new(tr("Find in Chat"), cx).icon(IconName::Search));
+            let query = cx.new(|cx| TextInput::new(tr("Find in Chat"), cx).borderless());
             let subscription = cx.subscribe_in(&query, window, Self::search_query_changed);
             self.search = Some(ChatSearch {
                 query,
-                needle: Vec::new(),
+                case_sensitive: false,
+                needle: Needle::default(),
+                texts: SearchTexts::default(),
                 found: Vec::new(),
                 total: 0,
                 current: None,
@@ -83,24 +85,20 @@ impl AgentChat {
     /// Searches the conversation in sight. `fresh` — a new query: the newest match becomes the
     /// current one; otherwise the current match keeps its place where it can.
     fn run_search(&mut self, fresh: bool, cx: &mut Context<Self>) {
-        let Some(search) = &self.search else {
+        let Some(search) = &mut self.search else {
             return;
         };
-        let needle: Vec<char> = search
-            .query
-            .read(cx)
-            .text()
-            .to_lowercase()
-            .chars()
-            .collect();
+        let needle = Needle::new(&search.query.read(cx).text(), search.case_sensitive);
+        let mut texts = std::mem::take(&mut search.texts);
         let previous = (!fresh).then(|| current_entry(search)).flatten();
         let found = {
             let session = self.session().read(cx);
             let model = session.model();
             let scope = self.shown_transcript().scope;
             let entries = transcript::scope_entries(model, scope);
-            find(entries, &model.info.cwd, &model.tasks, &needle)
+            find(entries, &model.info.cwd, &model.tasks, &needle, &mut texts)
         };
+        let found = self.shown_transcript().matches_in_sight(found, &needle);
         let total: usize = found.iter().map(|(_, count)| count).sum();
         let current = if total == 0 {
             None
@@ -121,6 +119,7 @@ impl AgentChat {
         };
         if let Some(search) = &mut self.search {
             search.needle = needle;
+            search.texts = texts;
             search.found = found;
             search.total = total;
             search.current = current;
@@ -132,6 +131,15 @@ impl AgentChat {
         });
         self.set_search_marks(marks);
         cx.notify();
+    }
+
+    /// ⌥⌘C: whether the case of the query matters. The keyboard stays in the field.
+    pub(in crate::ui::search) fn toggle_search_case(&mut self, cx: &mut Context<Self>) {
+        if let Some(search) = &mut self.search {
+            search.case_sensitive = !search.case_sensitive;
+            self.run_search(false, cx);
+            self.reveal_current(false, cx);
+        }
     }
 
     /// Searches again if the conversation changed since the last search.

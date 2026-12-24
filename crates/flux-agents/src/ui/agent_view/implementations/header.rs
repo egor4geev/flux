@@ -1,17 +1,18 @@
 use flux_agent::{ToolCall, ToolEntry, ToolState};
 use gpui::prelude::*;
-use gpui::{AnyElement, ClickEvent, Context, SharedString, div, px};
+use gpui::{AnyElement, ClickEvent, Context, Hsla, SharedString, div, px};
 
 use crate::chat::AgentChat;
-use crate::composer::AgentTarget;
+use crate::composer::{AgentTarget, model_label};
 use crate::transcript;
+use crate::ui::agent_view::{Back, Head, crumb, head_over, live_crumb, stop_button};
 use flux_base::components as ui;
 use flux_base::i18n::{tr, trf};
 use flux_base::icons::{IconName, icon};
-use flux_base::theme::{self, Theme, UiColors};
+use flux_base::theme::{Theme, UiColors};
 
-/// The bar over a subagent's conversation: the crumbs back, the subagent's kind and model, its
-/// totals, Stop while it works.
+/// The top of a subagent's conversation: the crumbs back, who works on what and how it goes, Stop
+/// while it works.
 pub fn render_header(chat: &AgentChat, cx: &mut Context<AgentChat>) -> Option<AnyElement> {
     let current = chat.agents.last()?;
     let ui = Theme::ui(cx);
@@ -19,243 +20,120 @@ pub fn render_header(chat: &AgentChat, cx: &mut Context<AgentChat>) -> Option<An
     let title: SharedString = session.title();
     let model = session.model();
     let tool = transcript::find_tool(&model.entries, current.tool)?;
-    let running = transcript::agent_is_running(tool);
+    let agent = session.descriptor().name.clone();
     let mut crumbs: Vec<AnyElement> = vec![
-        div()
-            .id("claude-agent-crumb-session")
-            .flex_shrink()
-            .min_w(px(48.))
-            .max_w(px(200.))
-            .h(px(26.))
-            .px(px(6.))
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .rounded(px(ui::RADIUS_SM))
-            .text_color(ui.text_muted)
-            .cursor_pointer()
-            .hover(move |style| style.bg(ui.hover).text_color(ui.foreground))
-            .tooltip(ui::tooltip(tr("Back to the Session"), Some("Esc".into())))
-            .child(icon(IconName::ArrowLeft, ui.text_muted).size(px(14.)))
-            .child(div().min_w_0().truncate().child(title))
+        live_crumb(crumb("claude-agent-crumb-session", title, true, ui), ui)
+            .tooltip(ui::tooltip(
+                tr("Back to the Session"),
+                ui::shortcut_for(&Back, cx),
+            ))
             .on_click(
                 cx.listener(|chat, _: &ClickEvent, window, cx| chat.agent_crumb(0, window, cx)),
             )
             .into_any_element(),
     ];
     // Subagents above the one in sight: crumbs too.
-    for (level, agent) in chat.agents.iter().enumerate() {
+    let above = &chat.agents[..chat.agents.len() - 1];
+    for (level, agent) in above.iter().enumerate() {
         let Some(call) = transcript::find_tool(&model.entries, agent.tool) else {
             continue;
         };
         crumbs.push(chevron(ui));
-        let description = agent_description(call);
-        if level + 1 == chat.agents.len() {
-            crumbs.push(current_crumb(call, &description, ui));
-        } else {
-            crumbs.push(
-                div()
-                    .id(("claude-agent-crumb", level))
-                    .flex_shrink()
-                    .min_w(px(40.))
-                    .max_w(px(160.))
-                    .h(px(26.))
-                    .px(px(6.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(ui::RADIUS_SM))
-                    .text_color(ui.text_muted)
-                    .cursor_pointer()
-                    .hover(move |style| style.bg(ui.hover).text_color(ui.foreground))
-                    .child(div().min_w_0().truncate().child(description))
-                    .on_click(cx.listener(move |chat, _: &ClickEvent, window, cx| {
-                        chat.agent_crumb(level + 1, window, cx)
-                    }))
-                    .into_any_element(),
-            );
-        }
+        let crumb = crumb(
+            ("claude-agent-crumb", level),
+            agent_description(call),
+            false,
+            ui,
+        );
+        crumbs.push(
+            live_crumb(crumb, ui)
+                .on_click(cx.listener(move |chat, _: &ClickEvent, window, cx| {
+                    chat.agent_crumb(level + 1, window, cx)
+                }))
+                .into_any_element(),
+        );
     }
     let target = current.tool;
+    let running = transcript::agent_is_running(tool);
     let stop = running.then(|| {
-        div()
-            .id("claude-agent-stop")
-            .flex_none()
-            .h(px(24.))
-            .px(px(9.))
-            .flex()
-            .items_center()
-            .gap(px(5.))
-            .rounded(px(ui::RADIUS_SM))
-            .border_1()
-            .border_color(UiColors::tint(ui.foreground, 0.09))
-            .bg(UiColors::tint(ui.foreground, 0.06))
-            .text_size(px(theme::TEXT_SM))
-            .text_color(ui.foreground)
-            .cursor_pointer()
-            .hover(move |style| style.bg(ui.hover))
-            .child(icon(IconName::Stop, ui.error).size(px(12.)))
-            .child(tr("Stop"))
-            .on_click(cx.listener(move |chat, _: &ClickEvent, _, cx| chat.stop_agent(target, cx)))
+        stop_button("claude-agent-stop", ui)
+            .on_click(cx.listener(move |chat, _: &ClickEvent, window, cx| {
+                chat.confirm_stop_agent(target, window, cx)
+            }))
+            .into_any_element()
     });
-    Some(
-        div()
-            .flex_none()
-            .h(px(40.))
-            .pl(px(8.))
-            .pr(px(10.))
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .border_b_1()
-            .border_color(ui.divider)
-            .text_size(px(theme::TEXT_MD))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(2.))
-                    .overflow_hidden()
-                    .children(crumbs),
-            )
-            .children(stop)
+    let (mark, color, state) = agent_state(tool, &agent, ui);
+    let head = Head {
+        icon: icon(IconName::Agent, ui.text_muted)
+            .size(px(15.))
             .into_any_element(),
-    )
+        title: agent_description(tool).into(),
+        meta: agent_meta(agent_kind(tool), tool.input["model"].as_str()),
+        mark,
+        color,
+        state: state.into(),
+        // While it works, the line under the conversation says how far it got.
+        totals: (!running)
+            .then(|| transcript::agent_totals_label(tool))
+            .flatten(),
+        place: None,
+        stop,
+    };
+    Some(head_over(crumbs, head, ui))
 }
 
-/// The line under a subagent's conversation: that Claude waits for it (or how it ended), Esc back.
-pub fn render_footer(chat: &AgentChat, cx: &mut Context<AgentChat>) -> Option<AnyElement> {
-    let current = chat.agents.last()?;
-    let ui = Theme::ui(cx);
-    let model = chat.session().read(cx).model();
-    let tool = transcript::find_tool(&model.entries, current.tool)?;
-    let background = matches!(
+/// How a subagent of the conversation goes: its mark (`None` — it works), the color, the words.
+fn agent_state(tool: &ToolEntry, agent: &str, ui: UiColors) -> (Option<IconName>, Hsla, String) {
+    if transcript::agent_is_running(tool) {
+        let words = match is_background(tool) {
+            true => tr("The agent works in the background").to_string(),
+            false => trf("The agent works — {0} waits for its answer", &[&agent]),
+        };
+        return (None, ui.accent_text, words);
+    }
+    match tool.state {
+        ToolState::Failed | ToolState::Denied => (
+            Some(IconName::Error),
+            ui.error,
+            tr("The agent failed").to_string(),
+        ),
+        ToolState::Interrupted => (
+            Some(IconName::Stop),
+            ui.text_muted,
+            tr("The agent was stopped").to_string(),
+        ),
+        _ => (
+            Some(IconName::CheckCircle),
+            ui.success,
+            trf("The agent is done — its answer went to {0}", &[&agent]),
+        ),
+    }
+}
+
+/// Its kind, unless it is the usual one, and the model it was given.
+fn agent_meta(kind: Option<&str>, model: Option<&str>) -> Vec<String> {
+    kind.filter(|kind| *kind != "general-purpose")
+        .map(str::to_string)
+        .into_iter()
+        .chain(model.map(model_label))
+        .collect()
+}
+
+fn agent_kind(tool: &ToolEntry) -> Option<&str> {
+    match &tool.call {
+        ToolCall::Subagent { subagent_type, .. } => subagent_type.as_deref(),
+        _ => None,
+    }
+}
+
+fn is_background(tool: &ToolEntry) -> bool {
+    matches!(
         tool.call,
         ToolCall::Subagent {
             background: true,
             ..
         }
-    );
-    let totals = transcript::agent_totals_label(tool);
-    let (mark, label): (AnyElement, String) = if transcript::agent_is_running(tool) {
-        (
-            div()
-                .size(px(7.))
-                .rounded(px(3.5))
-                .bg(ui.accent)
-                .into_any_element(),
-            if background {
-                tr("The agent works in the background").to_string()
-            } else {
-                tr("The agent works — Claude waits for its answer").to_string()
-            },
-        )
-    } else {
-        match tool.state {
-            ToolState::Failed | ToolState::Denied => (
-                icon(IconName::Error, ui.error)
-                    .size(px(14.))
-                    .into_any_element(),
-                tr("The agent failed").to_string(),
-            ),
-            ToolState::Interrupted => (
-                icon(IconName::Stop, ui.dim)
-                    .size(px(13.))
-                    .into_any_element(),
-                tr("The agent was stopped").to_string(),
-            ),
-            _ => (
-                icon(IconName::CheckCircle, ui.success)
-                    .size(px(14.))
-                    .into_any_element(),
-                tr("The agent is done — its answer went to Claude").to_string(),
-            ),
-        }
-    };
-    Some(
-        transcript::column(
-            div()
-                .h(px(44.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .text_size(px(theme::TEXT_SM))
-                .text_color(ui.text_muted)
-                .child(mark)
-                .child(div().flex_shrink().min_w_0().truncate().child(label))
-                .children(totals.map(|totals| {
-                    div()
-                        .flex_shrink()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(theme::TEXT_XS))
-                        .text_color(ui.dim)
-                        .child(totals)
-                }))
-                .child(div().flex_1())
-                .child(ui::keycap("Esc", ui))
-                .child(
-                    div()
-                        .flex_none()
-                        .text_size(px(theme::TEXT_XS))
-                        .text_color(ui.dim)
-                        .child(tr("back to the session")),
-                ),
-        )
-        .flex_none()
-        .border_t_1()
-        .border_color(ui.divider)
-        .into_any_element(),
     )
-}
-
-/// The crumb of the subagent in sight: its icon, «Agent · its task», its kind and model.
-fn current_crumb(tool: &ToolEntry, description: &str, ui: UiColors) -> AnyElement {
-    let (kind, model) = match &tool.call {
-        ToolCall::Subagent { subagent_type, .. } => (
-            subagent_type.clone(),
-            tool.input["model"].as_str().map(str::to_string),
-        ),
-        _ => (None, None),
-    };
-    let meta: Vec<String> = kind.into_iter().chain(model).collect();
-    div()
-        .flex_1()
-        .min_w_0()
-        .px(px(4.))
-        .flex()
-        .items_center()
-        .gap(px(7.))
-        .child(
-            div()
-                .flex_none()
-                .size(px(20.))
-                .rounded(px(5.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(UiColors::tint(ui.accent, 0.2))
-                .child(icon(IconName::Agent, ui.accent_text).size(px(12.))),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .text_color(ui.foreground)
-                .child(trf("Agent · {0}", &[&description])),
-        )
-        .when(!meta.is_empty(), |crumb| {
-            crumb.child(
-                div()
-                    .flex_none()
-                    .text_size(px(theme::TEXT_XS))
-                    .text_color(ui.dim)
-                    .child(meta.join(" · ")),
-            )
-        })
-        .into_any_element()
 }
 
 /// The subagent of the Agent call `tool` as a field's addressee: its id from the result (a
@@ -269,21 +147,14 @@ pub(in crate::ui::agent_view) fn agent_target(
         .as_ref()
         .and_then(|result| result.structured.as_ref())
         .and_then(|structured| structured["agentId"].as_str());
-    let background = matches!(
-        tool.call,
-        ToolCall::Subagent {
-            background: true,
-            ..
-        }
-    );
     AgentTarget {
         description: agent_description(tool),
         agent_id: from_result.or(task_id).map(str::to_string),
-        waits: !background && transcript::agent_is_running(tool),
+        waits: !is_background(tool) && transcript::agent_is_running(tool),
     }
 }
 
-fn agent_description(tool: &ToolEntry) -> String {
+pub(in crate::ui::agent_view) fn agent_description(tool: &ToolEntry) -> String {
     match &tool.call {
         ToolCall::Subagent { description, .. } if !description.trim().is_empty() => {
             description.clone()
@@ -297,4 +168,18 @@ fn chevron(ui: UiColors) -> AnyElement {
         .flex_none()
         .child(icon(IconName::ChevronRight, ui.dim).size(px(12.)))
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_usual_kind_is_not_named() {
+        assert!(agent_meta(Some("general-purpose"), None).is_empty());
+        assert_eq!(
+            agent_meta(Some("Explore"), Some("haiku")),
+            ["Explore", "Haiku"]
+        );
+    }
 }

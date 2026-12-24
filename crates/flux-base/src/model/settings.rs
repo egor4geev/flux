@@ -18,6 +18,7 @@ mod enums {
     pub(super) mod reload;
     pub(super) mod subagent_worktree;
     pub(super) mod tool_zone;
+    pub(super) mod typing_speed;
     pub(super) mod ui_style;
     pub(super) mod update_preference;
 }
@@ -70,6 +71,7 @@ mod implementations {
     pub(super) mod tool_ids;
     pub(super) mod tool_layout;
     pub(super) mod tool_zone;
+    mod typing_speed;
     pub(super) mod ui_style;
     pub(super) mod update_preference;
     pub(super) mod update_settings;
@@ -86,6 +88,7 @@ pub use enums::open_project_in::OpenProjectIn;
 pub use enums::reload::Reload;
 pub use enums::subagent_worktree::SubagentWorktree;
 pub use enums::tool_zone::ToolZone;
+pub use enums::typing_speed::TypingSpeed;
 pub use enums::ui_style::UiStyle;
 pub use enums::update_preference::UpdatePreference;
 pub use implementations::agent_settings::agent_config;

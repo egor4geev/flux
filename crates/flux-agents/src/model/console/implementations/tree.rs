@@ -2,80 +2,62 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, SystemTime};
 
 use crate::model::console::{
-    AggregateStatus, ConsoleRowKind, PureRow, PureTree, RowId, RowKey, Section, SessionNode,
-    TreeOptions,
+    AggregateStatus, ConsoleRowKind, Projection, PureRow, PureTree, RowId, RowKey, Section,
+    SessionNode, TreeOptions,
 };
 use crate::model::history::ChatFolder;
 
-/// How long "Recent" reaches back (12 hours).
+/// The history of the sessions in no folder, among the folders' ids.
+pub(crate) const ROOT_HISTORY: &str = "";
+
+/// How long a session counts as recent (12 hours).
 pub(in crate::model::console) const RECENT: Duration = Duration::from_secs(12 * 60 * 60);
 
-/// How long "This Week" reaches back (7 days).
+/// How long the history under "Now" reaches back (7 days); the rest is in "Sessions".
 pub(in crate::model::console) const WEEK: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 /// A level-1 session index paired with its attached level-2 subagent indices.
 type Branch = (usize, Vec<usize>);
 
-/// Projects folders and sessions into the flat list of console rows without GPUI.
+/// Projects folders and sessions into the flat list of console rows without GPUI: each folder
+/// with its active sessions and its history, then "Now" — the sessions in no folder — with the
+/// history of the last week.
 pub(in crate::model::console) fn project_tree(
     folders: &[ChatFolder],
     nodes: &[SessionNode],
     opts: &TreeOptions,
     now: SystemTime,
 ) -> PureTree {
-    let valid_folders: HashSet<&str> = folders.iter().map(|f| f.id.as_str()).collect();
-    let folder_names: HashMap<&str, &str> = folders
-        .iter()
-        .map(|f| (f.id.as_str(), f.name.as_str()))
-        .collect();
-    let title_by_sid: HashMap<&str, &str> = nodes
-        .iter()
-        .filter_map(|node| Some((node.session_id.as_deref()?, node.title.as_str())))
-        .collect();
-    let branches: Vec<Branch> = build_branches(nodes, &valid_folders, now)
+    let view = Projection {
+        folders,
+        nodes,
+        opts,
+        now,
+        valid_folders: folders.iter().map(|f| f.id.as_str()).collect(),
+        folder_names: folders
+            .iter()
+            .map(|f| (f.id.as_str(), f.name.as_str()))
+            .collect(),
+        title_by_sid: nodes
+            .iter()
+            .filter_map(|node| Some((node.session_id.as_deref()?, node.title.as_str())))
+            .collect(),
+        searching: !opts.query.trim().is_empty(),
+    };
+    let branches: Vec<Branch> = build_branches(nodes, &view.valid_folders, now)
         .into_iter()
         .filter_map(|branch| filter_branch(branch, nodes, opts.agent_filter.as_deref()))
+        .filter_map(|branch| view.search_branch(branch))
         .collect();
 
     let mut rows = Vec::new();
-    emit_folders(
-        folders,
-        nodes,
-        &branches,
-        &valid_folders,
-        &folder_names,
-        &title_by_sid,
-        opts,
-        &mut rows,
-    );
-    let (total_active_count, now_aggregate, root_recent_count, root_week_count) =
-        emit_root_sections(
-            nodes,
-            &branches,
-            &valid_folders,
-            &folder_names,
-            &title_by_sid,
-            opts,
-            now,
-            &mut rows,
-        );
-    let all_count = emit_all_section(
-        nodes,
-        &valid_folders,
-        &folder_names,
-        &title_by_sid,
-        opts,
-        &mut rows,
-    );
-
+    view.emit_folders(&branches, &mut rows);
+    let (now_count, now_aggregate) = view.emit_now(&branches, &mut rows);
     PureTree {
         rows,
         has_any_folders: !folders.is_empty(),
-        total_active_count,
+        now_count,
         now_aggregate,
-        root_recent_count,
-        root_week_count,
-        all_count,
     }
 }
 
@@ -244,331 +226,195 @@ fn folder_aggregate(
     (total, hist)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn emit_branch(
-    branch: &Branch,
-    section: Section,
-    folder_id: Option<&str>,
-    folder_name: Option<&str>,
-    in_folder: bool,
-    nodes: &[SessionNode],
-    title_by_sid: &HashMap<&str, &str>,
-    opts: &TreeOptions,
-    rows: &mut Vec<PureRow>,
-) {
-    let (p_idx, children) = branch;
-    let parent = &nodes[*p_idx];
-    let p_key = parent_key_for(parent);
-    let has_subs = !children.is_empty();
-    let collapsed = has_subs && opts.collapsed_parents.contains(&p_key);
-    let sub_agg = subagent_aggregate(nodes, children);
-    let parent_title = parent
-        .parent_session_id
-        .as_deref()
-        .and_then(|pid| title_by_sid.get(pid))
-        .map(|s| (*s).to_string());
+impl<'a> Projection<'a> {
+    fn folder_of(&self, branch: &Branch) -> Option<&'a str> {
+        effective_folder(&self.nodes[branch.0], &self.valid_folders)
+    }
 
-    rows.push(PureRow {
-        key: RowKey {
-            section,
-            id: parent.row_id.clone(),
-        },
-        kind: ConsoleRowKind::Session {
-            folder_id: folder_id.map(str::to_string),
-            folder_name: folder_name.map(str::to_string),
-            parent_title,
-            subagent_count: children.len(),
-            subagents_collapsed: collapsed,
-            subagent_aggregate: sub_agg,
-            in_folder,
-            is_active: parent.in_now,
-            parent_key: has_subs.then(|| p_key.clone()),
-        },
-        node_index: Some(*p_idx),
-    });
+    /// Whether every word of the search is in the session's title, first prompt, agent or folder.
+    fn matches(&self, index: usize, folder: Option<&str>) -> bool {
+        let node = &self.nodes[index];
+        let folder = folder.and_then(|id| self.folder_names.get(id).copied());
+        let texts = [
+            node.title.as_str(),
+            node.prompt.as_deref().unwrap_or_default(),
+            node.agent_id.as_str(),
+            folder.unwrap_or_default(),
+        ];
+        matches_words(&texts, &self.opts.query)
+    }
 
-    if !collapsed {
-        for &ci in children {
-            let child = &nodes[ci];
+    /// A branch as the search leaves it: whole when its session matches, else as the way to the
+    /// subagents that do.
+    fn search_branch(&self, (parent, children): Branch) -> Option<Branch> {
+        let folder = effective_folder(&self.nodes[parent], &self.valid_folders);
+        if !self.searching || self.matches(parent, folder) {
+            return Some((parent, children));
+        }
+        let matching: Vec<usize> = children
+            .into_iter()
+            .filter(|&child| self.matches(child, folder))
+            .collect();
+        (!matching.is_empty()).then_some((parent, matching))
+    }
+
+    fn emit_branch(&self, branch: &Branch, section: Section, rows: &mut Vec<PureRow>) {
+        let (parent_index, children) = branch;
+        let parent = &self.nodes[*parent_index];
+        let folder_id = self.folder_of(branch);
+        let in_folder = folder_id.is_some();
+        let parent_key = parent_key_for(parent);
+        let has_subagents = !children.is_empty();
+        let collapsed =
+            has_subagents && !self.searching && self.opts.collapsed_parents.contains(&parent_key);
+        let parent_title = parent
+            .parent_session_id
+            .as_deref()
+            .and_then(|id| self.title_by_sid.get(id))
+            .map(|title| (*title).to_string());
+        rows.push(PureRow {
+            key: RowKey {
+                section,
+                id: parent.row_id.clone(),
+            },
+            kind: ConsoleRowKind::Session {
+                folder_id: folder_id.map(str::to_string),
+                parent_title,
+                subagent_count: children.len(),
+                subagents_collapsed: collapsed,
+                subagent_aggregate: subagent_aggregate(self.nodes, children),
+                in_folder,
+                is_active: parent.in_now,
+                parent_key: has_subagents.then(|| parent_key.clone()),
+            },
+            node_index: Some(*parent_index),
+        });
+        if collapsed {
+            return;
+        }
+        for &child in children {
+            let node = &self.nodes[child];
             rows.push(PureRow {
                 key: RowKey {
                     section,
-                    id: child.row_id.clone(),
+                    id: node.row_id.clone(),
                 },
                 kind: ConsoleRowKind::Subagent {
-                    parent_key: p_key.clone(),
+                    parent_key: parent_key.clone(),
                     folder_id: folder_id.map(str::to_string),
                     in_folder,
-                    is_active: child.in_now,
+                    is_active: node.in_now,
                 },
-                node_index: Some(ci),
+                node_index: Some(child),
             });
         }
     }
-}
 
-#[allow(clippy::too_many_arguments)]
-fn emit_folders(
-    folders: &[ChatFolder],
-    nodes: &[SessionNode],
-    branches: &[Branch],
-    valid_folders: &HashSet<&str>,
-    folder_names: &HashMap<&str, &str>,
-    title_by_sid: &HashMap<&str, &str>,
-    opts: &TreeOptions,
-    rows: &mut Vec<PureRow>,
-) {
-    for folder in folders {
-        let fid = folder.id.as_str();
-        let active: Vec<&Branch> = branches
-            .iter()
-            .filter(|(p, _)| {
-                nodes[*p].in_now && effective_folder(&nodes[*p], valid_folders) == Some(fid)
-            })
-            .collect();
-        let history: Vec<&Branch> = branches
-            .iter()
-            .filter(|(p, _)| {
-                !nodes[*p].in_now && effective_folder(&nodes[*p], valid_folders) == Some(fid)
-            })
-            .collect();
-
-        if opts.agent_filter.is_some()
-            && active.is_empty()
-            && history.is_empty()
-            && opts.editing_folder_id.as_deref() != Some(fid)
-        {
-            continue;
+    /// "History (N)" at the end of a group and, open, its sessions.
+    fn emit_history(
+        &self,
+        group: &str,
+        section: Section,
+        history: &[&Branch],
+        aggregate: AggregateStatus,
+        rows: &mut Vec<PureRow>,
+    ) {
+        if history.is_empty() {
+            return;
         }
-        let (aggregate, history_aggregate) = folder_aggregate(nodes, &active, &history);
-        let fname = folder_names.get(fid).copied();
+        let open = self.searching || self.opts.folder_history_open.contains(group);
         rows.push(PureRow {
             key: RowKey {
-                section: Section::Folders,
-                id: RowId::Folder(folder.id.clone()),
+                section,
+                id: RowId::FolderHistory(group.to_string()),
             },
-            kind: ConsoleRowKind::Folder {
-                folder_id: folder.id.clone(),
-                name: folder.name.clone(),
-                collapsed: folder.collapsed,
+            kind: ConsoleRowKind::FolderHistory {
+                folder_id: group.to_string(),
+                count: history.len(),
+                open,
                 aggregate,
             },
             node_index: None,
         });
-        if folder.collapsed {
-            continue;
+        if open {
+            for branch in history {
+                self.emit_branch(branch, Section::FolderHistory, rows);
+            }
         }
-        for branch in &active {
-            emit_branch(
-                branch,
-                Section::Folders,
-                Some(fid),
-                fname,
-                true,
-                nodes,
-                title_by_sid,
-                opts,
-                rows,
-            );
-        }
-        if !history.is_empty() {
-            let open = opts.folder_history_open.contains(fid);
+    }
+
+    fn emit_folders(&self, branches: &[Branch], rows: &mut Vec<PureRow>) {
+        let filtering = self.searching || self.opts.agent_filter.is_some();
+        for folder in self.folders {
+            let id = folder.id.as_str();
+            let (active, history): (Vec<&Branch>, Vec<&Branch>) = branches
+                .iter()
+                .filter(|branch| self.folder_of(branch) == Some(id))
+                .partition(|(parent, _)| self.nodes[*parent].in_now);
+            if filtering
+                && active.is_empty()
+                && history.is_empty()
+                && self.opts.editing_folder_id.as_deref() != Some(id)
+            {
+                continue;
+            }
+            let (aggregate, history_aggregate) = folder_aggregate(self.nodes, &active, &history);
+            let collapsed = folder.collapsed && !self.searching;
             rows.push(PureRow {
                 key: RowKey {
                     section: Section::Folders,
-                    id: RowId::FolderHistory(folder.id.clone()),
+                    id: RowId::Folder(folder.id.clone()),
                 },
-                kind: ConsoleRowKind::FolderHistory {
+                kind: ConsoleRowKind::Folder {
                     folder_id: folder.id.clone(),
-                    count: history.len(),
-                    open,
-                    aggregate: history_aggregate,
+                    name: folder.name.clone(),
+                    collapsed,
+                    aggregate,
                 },
                 node_index: None,
             });
-            if open {
-                for branch in &history {
-                    emit_branch(
-                        branch,
-                        Section::FolderHistory,
-                        Some(fid),
-                        fname,
-                        true,
-                        nodes,
-                        title_by_sid,
-                        opts,
-                        rows,
-                    );
-                }
+            if collapsed {
+                continue;
             }
+            for branch in &active {
+                self.emit_branch(branch, Section::Folders, rows);
+            }
+            self.emit_history(id, Section::Folders, &history, history_aggregate, rows);
         }
     }
-}
 
-#[allow(clippy::too_many_arguments)]
-fn emit_root_sections(
-    nodes: &[SessionNode],
-    branches: &[Branch],
-    valid_folders: &HashSet<&str>,
-    folder_names: &HashMap<&str, &str>,
-    title_by_sid: &HashMap<&str, &str>,
-    opts: &TreeOptions,
-    now: SystemTime,
-    rows: &mut Vec<PureRow>,
-) -> (usize, AggregateStatus, usize, usize) {
-    let mut all_now = Vec::new();
-    let mut root_recent = Vec::new();
-    let mut root_week = Vec::new();
-    for branch in branches {
-        let parent = &nodes[branch.0];
-        let fid = effective_folder(parent, valid_folders);
-        if parent.in_now {
-            all_now.push((branch, fid));
-        } else if fid.is_none() {
-            let elapsed = age(parent, now);
-            if elapsed < RECENT {
-                root_recent.push(branch);
-            } else if elapsed < WEEK {
-                root_week.push(branch);
+    /// "Now": the active sessions in no folder, and the history of the last week (a search
+    /// reaches further back). Its count and what its sessions tell when it is collapsed.
+    fn emit_now(&self, branches: &[Branch], rows: &mut Vec<PureRow>) -> (usize, AggregateStatus) {
+        let (active, history): (Vec<&Branch>, Vec<&Branch>) = branches
+            .iter()
+            .filter(|branch| self.folder_of(branch).is_none())
+            .partition(|(parent, _)| self.nodes[*parent].in_now);
+        let history: Vec<&Branch> = history
+            .into_iter()
+            .filter(|(parent, _)| self.searching || age(&self.nodes[*parent], self.now) < WEEK)
+            .collect();
+        let (aggregate, history_aggregate) = folder_aggregate(self.nodes, &active, &history);
+        if self.opts.now_open || self.searching {
+            for branch in &active {
+                self.emit_branch(branch, Section::Now, rows);
             }
-        }
-    }
-    let now_refs: Vec<&Branch> = all_now.iter().map(|(b, _)| *b).collect();
-    let (now_aggregate, _) = folder_aggregate(nodes, &now_refs, &[]);
-    if opts.now_open {
-        for (branch, fid) in &all_now {
-            let fname = fid.and_then(|id| folder_names.get(id).copied());
-            emit_branch(
-                branch,
+            self.emit_history(
+                ROOT_HISTORY,
                 Section::Now,
-                *fid,
-                fname,
-                false,
-                nodes,
-                title_by_sid,
-                opts,
+                &history,
+                history_aggregate,
                 rows,
             );
         }
+        (active.len(), aggregate)
     }
-    if opts.recent_open {
-        for branch in &root_recent {
-            emit_branch(
-                branch,
-                Section::Recent,
-                None,
-                None,
-                false,
-                nodes,
-                title_by_sid,
-                opts,
-                rows,
-            );
-        }
-    }
-    if opts.week_open {
-        for branch in &root_week {
-            emit_branch(
-                branch,
-                Section::Week,
-                None,
-                None,
-                false,
-                nodes,
-                title_by_sid,
-                opts,
-                rows,
-            );
-        }
-    }
-    (
-        all_now.len(),
-        now_aggregate,
-        root_recent.len(),
-        root_week.len(),
-    )
 }
 
-fn emit_all_section(
-    nodes: &[SessionNode],
-    valid_folders: &HashSet<&str>,
-    folder_names: &HashMap<&str, &str>,
-    title_by_sid: &HashMap<&str, &str>,
-    opts: &TreeOptions,
-    rows: &mut Vec<PureRow>,
-) -> usize {
-    let mut eligible: Vec<(usize, &str, Option<&str>, Option<&str>)> = nodes
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, node)| {
-            let sid = node.session_id.as_deref()?;
-            if let Some(wanted) = opts.agent_filter.as_deref()
-                && node.agent_id != wanted
-            {
-                return None;
-            }
-            if !opts.show_archived && node.archived {
-                return None;
-            }
-            let fid = effective_folder(node, valid_folders);
-            let fname = fid.and_then(|id| folder_names.get(id).copied());
-            Some((idx, sid, fid, fname))
-        })
-        .collect();
-    let count = eligible.len();
-    if !opts.all_open {
-        return count;
-    }
-    eligible.sort_by(|(a, ..), (b, ..)| nodes[*b].modified.cmp(&nodes[*a].modified));
-    for (idx, sid, fid, fname) in eligible {
-        let node = &nodes[idx];
-        if !matches_query(&node.title, node.prompt.as_deref(), fname, &opts.query) {
-            continue;
-        }
-        let parent_title = node
-            .parent_session_id
-            .as_deref()
-            .and_then(|pid| title_by_sid.get(pid))
-            .map(|s| (*s).to_string());
-        rows.push(PureRow {
-            key: RowKey {
-                section: Section::All,
-                id: RowId::Saved(sid.to_string()),
-            },
-            kind: ConsoleRowKind::Session {
-                folder_id: fid.map(str::to_string),
-                folder_name: fname.map(str::to_string),
-                parent_title,
-                subagent_count: 0,
-                subagents_collapsed: false,
-                subagent_aggregate: AggregateStatus::default(),
-                in_folder: false,
-                is_active: node.in_now,
-                parent_key: None,
-            },
-            node_index: Some(idx),
-        });
-    }
-    count
-}
-
-fn matches_query(
-    title: &str,
-    prompt: Option<&str>,
-    folder_name: Option<&str>,
-    query: &str,
-) -> bool {
-    let trimmed = query.trim();
-    if trimmed.is_empty() {
-        return true;
-    }
-    let haystack = format!(
-        "{} {} {}",
-        title.to_lowercase(),
-        prompt.unwrap_or_default().to_lowercase(),
-        folder_name.unwrap_or_default().to_lowercase()
-    );
-    trimmed
+/// Whether every word of `query` is somewhere in `texts`, whatever its case.
+pub(crate) fn matches_words(texts: &[&str], query: &str) -> bool {
+    let haystack = texts.join(" ").to_lowercase();
+    query
         .split_whitespace()
         .all(|word| haystack.contains(&word.to_lowercase()))
 }

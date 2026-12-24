@@ -1,17 +1,20 @@
-//! The conversation of a Claude chat, in the "chat" look the author chose for part 10.2: the
-//! user's messages are bubbles on the right (mentions at their ends as chips above, pictures as
-//! thumbnails, the time under them), Claude's turns are on the left under its avatar — Markdown,
-//! the minor steps (reads, searches, thinking, task updates) folded into a group, the major ones
-//! as cards (a command, an edit, a subagent) — and a turn that changed files ends with the "Done"
-//! card. `!` commands are terminal cards on the user's side; notices and the line of what Claude
-//! is doing now complete it.
+//! The conversation of a chat: the user's messages are gray bubbles on the right (mentions at
+//! their ends as chips above, pictures as thumbnails, the time under them), the agent's turns are
+//! on the left under its name — Markdown, a timeline of steps (reads, searches, commands,
+//! thinking, tasks), cards of edits and subagents, answered questions and plans as quiet lines —
+//! and a turn that changed files ends with its summary. `!` commands are terminal cards on the
+//! user's side; notices and the line of what the agent is doing now complete it.
 //!
 //! The conversation is a gpui `list` anchored to the bottom, as a chat log: it follows new content
 //! while the user is at the end and stays put when they scrolled up (a "↓" button brings them
-//! back). Its items ([`Item`](crate::model::transcript::Item)) are the shown entries, minor steps in a row being one item; only the
-//! visible items are drawn, and an item whose content changed is measured again
-//! (`TranscriptState::sync` compares a fingerprint of each). Claude's Markdown is parsed once per
-//! change of the text and highlighted off the UI thread when the text is complete.
+//! back). Its items ([`Item`](crate::model::transcript::Item)) are the shown entries, steps in a
+//! row being one item; only the visible items are drawn, and an item whose content changed is
+//! measured again (`TranscriptState::sync` compares a fingerprint of each). The agent's Markdown is
+//! parsed once per change of the text and highlighted off the UI thread when the text is complete.
+//!
+//! A row is measured by its narrowest form first: a text in it keeps one line
+//! (`whitespace_nowrap`, `truncate`) or takes the row's rest (`flex_1().min_w_0()`), else the item
+//! gets the height of a text with a letter per line.
 
 /// Enums, one per file.
 mod enums {
@@ -24,22 +27,33 @@ mod structs {
     pub(super) mod fold;
     pub(super) mod glide;
     pub(super) mod live_block;
+    pub(super) mod match_line;
+    pub(super) mod match_probe;
+    pub(super) mod match_seek;
     pub(super) mod parsed;
     pub(super) mod picture_job;
     pub(super) mod renderer;
     pub(super) mod text_job;
     pub(super) mod transcript_state;
+    pub(super) mod typed_entry;
+    pub(super) mod typing;
 }
 /// Methods, trait implementations and free functions.
 mod implementations {
     pub(super) mod activity;
+    mod agent_card;
+    mod answered;
     pub(super) mod attachments;
     pub(super) mod classification;
     pub(super) mod controls;
     mod decoded_thumb;
+    pub(super) mod edit_card;
+    mod errors;
     mod fold;
     mod glide;
-    mod mailbox;
+    pub(super) mod mailbox;
+    mod match_probe;
+    mod match_seek;
     pub(super) mod message_list;
     pub(super) mod notices;
     pub(super) mod registration;
@@ -47,14 +61,20 @@ mod implementations {
     pub(super) mod scrolling;
     pub(super) mod text_cache;
     pub(super) mod thumbnails;
+    pub(super) mod timeline;
+    mod tool_details;
     pub(super) mod transcript_state;
     pub(super) mod turn_labels;
+    mod turn_summary;
+    mod typed_entry;
+    pub(super) mod typing;
+    mod typing_controls;
+    pub(super) mod typing_keys;
 }
 
 use enums::decoded_thumb::DecodedThumb;
 use enums::glide_to::GlideTo;
 use enums::redraw::Redraw;
-use implementations::activity::AVATAR_GAP;
 use implementations::activity::activity_line;
 use implementations::activity::agent_activity_line;
 use implementations::activity::agent_task;
@@ -68,23 +88,22 @@ use implementations::controls::bang_badge;
 use implementations::controls::chevron;
 use implementations::controls::code_box;
 use implementations::controls::copy_icon;
-use implementations::controls::counts_label;
-use implementations::controls::group_header;
+pub(crate) use implementations::controls::counts_label;
 use implementations::controls::note_copied;
 use implementations::controls::pulse;
 use implementations::controls::small_button;
 use implementations::controls::small_button_frame;
 use implementations::controls::state_mark;
-use implementations::controls::tile;
 use implementations::controls::tool_color;
+pub(crate) use implementations::edit_card::patch_line;
+use implementations::mailbox::message_status;
 pub use implementations::message_list::COLUMN_INSET;
 pub use implementations::message_list::COLUMN_MAX_WIDTH;
 pub use implementations::message_list::column;
 pub use implementations::message_list::render;
-use implementations::notices::NoticeAction;
-use implementations::notices::callout;
 use implementations::notices::callout_box;
 use implementations::notices::note;
+use implementations::notices::notice_line;
 use implementations::notices::notice_row;
 use implementations::notices::separator;
 pub use implementations::registration::init;
@@ -100,11 +119,21 @@ use implementations::thumbnails::start_pictures;
 pub(crate) use implementations::transcript_state::REVEALED_FADE;
 pub(crate) use implementations::transcript_state::REVEALED_HOLD;
 use implementations::turn_labels::turn_mark;
+use implementations::typing::typing_on;
+pub(crate) use implementations::typing_keys::typing_actions;
+use implementations::typing_keys::{
+    ChangeTypingSpeed, PauseTyping, ShowWholeAnswer, TypeAnswerAgain,
+};
 use structs::fold::Fold;
 use structs::glide::Glide;
 use structs::live_block::LiveBlock;
+use structs::match_line::MatchLine;
+use structs::match_probe::MatchProbe;
+use structs::match_seek::MatchSeek;
 use structs::parsed::Parsed;
 use structs::picture_job::PictureJob;
 use structs::renderer::Renderer;
 use structs::text_job::TextJob;
 pub use structs::transcript_state::TranscriptState;
+use structs::typed_entry::TypedEntry;
+use structs::typing::Typing;

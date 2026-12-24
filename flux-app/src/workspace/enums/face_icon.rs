@@ -1,9 +1,11 @@
+use gpui::{Hsla, SharedString};
+
 use crate::base::icons::{FileIcon, IconName};
 
-/// The icon of a closed tab's ghost.
+/// The icon of a tab's ghost: closed, or dragged.
 pub(in crate::workspace) enum FaceIcon {
     File(FileIcon),
-    Glyph(IconName, gpui::Hsla),
-    /// A plugin's own icon: the ghost keeps its room.
-    Blank,
+    Glyph(IconName, Hsla),
+    /// A plugin's own icon, by its path.
+    Path(SharedString, Hsla),
 }

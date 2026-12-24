@@ -6,6 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{Value, json};
 
 use crate::project::api::{SavedChat, SavedTab, Tabs};
+use crate::project::model::tab_places::{parse_place, put_place};
 use crate::project::model::task_contexts::Saved;
 use crate::project::services::task_contexts::{read, store_path, write};
 
@@ -94,12 +95,14 @@ pub(in crate::project) fn context_json(saved: &Saved) -> Value {
         .files
         .iter()
         .map(|tab| {
-            json!({
+            let mut value = json!({
                 "path": tab.path.to_string_lossy(),
                 "line": tab.line,
                 "column": tab.column,
                 "scroll": tab.scroll,
-            })
+            });
+            put_place(&mut value, tab.area, tab.shown);
+            value
         })
         .collect();
     let chats: Vec<Value> = saved
@@ -138,7 +141,10 @@ fn parse_context(value: &Value) -> Option<Saved> {
         .into_iter()
         .flatten()
         .filter_map(|tab| {
+            let (area, shown) = parse_place(tab);
             Some(SavedTab {
+                area,
+                shown,
                 path: PathBuf::from(tab["path"].as_str()?),
                 line: tab["line"].as_u64().unwrap_or(0) as usize,
                 column: tab["column"].as_u64().unwrap_or(0) as usize,
@@ -191,6 +197,8 @@ pub(in crate::project::model::task_contexts) mod tests {
                     line: 12,
                     column: 4,
                     scroll: 3.5,
+                    area: crate::project::api::TabArea::Left,
+                    shown: true,
                 }],
                 active: Some(0),
                 chats: vec![SavedChat {

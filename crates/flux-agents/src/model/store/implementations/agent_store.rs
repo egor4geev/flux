@@ -60,6 +60,7 @@ impl AgentStore {
             _limits_timer: None,
             limits_in_flight: HashSet::new(),
             busy: HashSet::new(),
+            closed: HashMap::new(),
             _agent_checks: HashMap::new(),
             _catalogs: HashMap::new(),
             _sign_in: None,
@@ -1185,10 +1186,7 @@ impl AgentStore {
         self.unseen.remove(&session.entity_id());
         self.worked.remove(&session.entity_id());
         self.folders.forget_live_entity(session.entity_id());
-        if let Some(id) = session.read(cx).session_id() {
-            self.console_ids.retain(|known| known != id);
-        }
-        crate::system_notify::withdraw(session.entity_id());
+        self.note_closed(session, cx);
         cx.emit(AgentStoreEvent::SessionRemoved(session.clone()));
         cx.emit(AgentStoreEvent::Changed);
         cx.notify();

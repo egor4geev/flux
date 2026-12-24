@@ -46,6 +46,7 @@ impl Workspace {
         let root = Self::window_actions(root, claude_chat, cx);
         let root = Self::editing_actions(root, cx);
         let root = Self::tool_window_actions(root, cx);
+        let root = super::areas::area_actions(root, self, cx);
         self.preview_actions(root, cx)
     }
 
@@ -145,16 +146,16 @@ impl Workspace {
                     editor.update(cx, |editor, cx| editor.save(cx).detach());
                 }
             }))
-            .on_action(cx.listener(Self::close_active_tab))
+            .on_action(cx.listener(Self::close_tab_or_leave))
             .on_action(cx.listener(Self::close_window))
             .on_action(cx.listener(|this, _: &NextTab, window, cx| this.cycle(1, window, cx)))
             .on_action(cx.listener(|this, _: &PrevTab, window, cx| this.cycle(-1, window, cx)))
             .on_action(cx.listener(|this, action: &ActivateTab, window, cx| {
-                this.activate(action.0, window, cx)
+                this.activate_place(Some(action.0), window, cx)
             }))
-            .on_action(cx.listener(|this, _: &LastTab, window, cx| {
-                this.activate(this.tabs.len().saturating_sub(1), window, cx)
-            }))
+            .on_action(
+                cx.listener(|this, _: &LastTab, window, cx| this.activate_place(None, window, cx)),
+            )
             .on_action(
                 cx.listener(|this, _: &command_palette::Toggle, window, cx| {
                     command_palette::toggle(this, window, cx)

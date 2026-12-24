@@ -63,11 +63,59 @@ pub(in crate::frame::ui::settings_view) fn plain(
         .into_any_element()
 }
 
-/// Shared policy for isolated worktrees, regardless of the agent that created them.
-pub(in crate::frame::ui::settings_view) fn worktree_row(
+/// The choices shared by all agents: how an answer shows, what happens to a subagent's worktree.
+pub(in crate::frame::ui::settings_view) fn shared_choices(
     agents: &settings::AgentsSettings,
     cx: &mut Context<SettingsView>,
-) -> Div {
+) -> [Div; 2] {
+    [typing_row(agents, cx), worktree_row(agents, cx)]
+}
+
+/// How fast an answer types itself out, or that it shows as it arrives.
+fn typing_row(agents: &settings::AgentsSettings, cx: &mut Context<SettingsView>) -> Div {
+    let ui = Theme::ui(cx);
+    let chosen = agents.typing.then_some(agents.typing_speed);
+    let options = std::iter::once((None, tr("At once")))
+        .chain(settings::TypingSpeed::ALL.map(|speed| (Some(speed), speed.label())));
+    let choices = options.enumerate().map(|(index, (choice, label))| {
+        div()
+            .id(("agents-typing", index))
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .px_2()
+            .py_1()
+            .rounded(px(ui::RADIUS_MD))
+            .cursor_pointer()
+            .hover(move |style| style.bg(ui.hover))
+            .on_click(cx.listener(move |_, _, _, cx| {
+                settings::update_agents(cx, |agents| {
+                    agents.typing = choice.is_some();
+                    agents.typing_speed = choice.unwrap_or(agents.typing_speed);
+                });
+                cx.notify();
+            }))
+            .child(ui::radio(
+                ("agents-typing-radio", index),
+                chosen == choice,
+                ui,
+            ))
+            .child(label)
+    });
+    div()
+        .px_3()
+        .py_2()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(tr("Typing an answer"))
+        .child(div().flex().flex_wrap().gap_1().children(choices))
+}
+
+/// Shared policy for isolated worktrees, regardless of the agent that created them.
+fn worktree_row(agents: &settings::AgentsSettings, cx: &mut Context<SettingsView>) -> Div {
     let ui = Theme::ui(cx);
     let options = [
         (SubagentWorktree::Ask, tr("Ask")),

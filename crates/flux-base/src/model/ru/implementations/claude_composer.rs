@@ -23,7 +23,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Plan mode", "Режим плана"),
     ("Allowed only", "Только разрешённое"),
     ("Auto mode", "Авторежим"),
-    ("Bypass permissions", "Без проверок"),
+    ("Bypass permissions", "Без разрешений"),
     ("Low effort", "Низкое усилие"),
     ("Medium effort", "Среднее усилие"),
     ("High effort", "Высокое усилие"),

@@ -28,6 +28,7 @@ mod implementations {
 use implementations::bindings::CONTEXT;
 pub(crate) use implementations::bindings::Dismiss;
 pub use implementations::bindings::init;
+pub(crate) use implementations::labels::pulse;
 use implementations::labels::status_bar_verdict;
 pub(crate) use implementations::labels::tooltip_text;
 pub use implementations::labels::{ago, checked, flag, flag_chip, mark, place, state, tone};

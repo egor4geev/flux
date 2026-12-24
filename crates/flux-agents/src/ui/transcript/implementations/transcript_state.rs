@@ -41,8 +41,10 @@ impl TranscriptState {
             item_of: HashMap::new(),
             toggled: HashSet::new(),
             opened: HashMap::new(),
+            decisions: HashMap::new(),
             unclipped: HashSet::new(),
             texts: HashMap::new(),
+            typing: Default::default(),
             images: HashMap::new(),
             wanted: RefCell::default(),
             thumb_drawn: RefCell::default(),
@@ -58,6 +60,8 @@ impl TranscriptState {
             dirty: true,
             scope: None,
             search: None,
+            match_line: Rc::default(),
+            seek: None,
             revealed: None,
             shown: HashSet::new(),
             synced: false,
@@ -90,6 +94,7 @@ impl TranscriptState {
 
     /// The session changed: the next frame compares the entries again.
     pub fn invalidate(&mut self) {
+        self.typing.changed.get_or_insert_with(Instant::now);
         self.dirty = true;
     }
 
@@ -242,7 +247,7 @@ impl TranscriptState {
     }
 
     /// Puts the list `short` pixels short of `to` (above it when positive).
-    fn place(&self, to: GlideTo, short: f32) {
+    pub(in crate::ui::transcript) fn place(&self, to: GlideTo, short: f32) {
         match to {
             GlideTo::End => {
                 self.list.scroll_to(ListOffset {
@@ -356,8 +361,8 @@ impl TranscriptState {
             .filter(|since| motion::running(*since, curve))
     }
 
-    /// A group of steps (by its first entry) is open: as the user left it, else by `default`.
-    pub(in crate::ui::transcript) fn group_open(&self, id: EntryId, default: bool) -> bool {
+    /// A run of steps or a line of several is open: as the user left it, else by `default`.
+    pub(in crate::ui::transcript) fn group_open(&self, id: FoldKey, default: bool) -> bool {
         expand_all() || self.opened.get(&id).copied().unwrap_or(default)
     }
 

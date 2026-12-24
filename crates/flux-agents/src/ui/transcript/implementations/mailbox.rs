@@ -1,51 +1,94 @@
+use flux_agent::EntryId;
 use flux_agent::session::{AgentSender, UserEntry};
 use gpui::prelude::*;
-use gpui::{AnyElement, Hsla, div, px};
+use gpui::{AnyElement, FontWeight, div, px};
 
 use crate::model::transcript::time_label;
-use crate::ui::transcript::Renderer;
-use flux_base::i18n::{tr, trf};
+use crate::ui::selection;
+use crate::ui::transcript::{CARD_RADIUS, Renderer};
+use flux_base::i18n::tr;
 use flux_base::icons::{IconName, icon};
 use flux_base::theme;
 
+/// The time of a message, or that it waits or won't go.
+pub(in crate::ui::transcript) fn message_status(user: &UserEntry) -> Option<String> {
+    match (user.cancelled, user.queued) {
+        (true, _) => Some(tr("Cancelled").to_owned()),
+        (_, true) => Some(tr("Queued").to_owned()),
+        _ => user.at.map(time_label),
+    }
+}
+
 impl Renderer<'_> {
-    /// Mailbox entries are prompts to the agent, but their labels and tone distinguish
-    /// them from the user's editable messages.
-    pub(in crate::ui::transcript) fn message_style(
+    /// What another agent wrote to this one: a card across the conversation, unlike the user's
+    /// own messages — who wrote, then the text.
+    pub(in crate::ui::transcript) fn mail(
         &self,
+        id: EntryId,
         user: &UserEntry,
-    ) -> (Option<AnyElement>, Hsla, Option<String>) {
-        let status = match (user.cancelled, user.queued) {
-            (true, _) => Some(tr("Cancelled").to_owned()),
-            (_, true) => Some(tr("Queued").to_owned()),
-            _ => user.at.map(time_label),
+        sender: &AgentSender,
+    ) -> AnyElement {
+        let ui = self.ui;
+        let (caption, name) = match sender {
+            AgentSender::Parent(name) => (tr("From parent agent"), name.trim()),
+            AgentSender::Subagent(name) => (tr("Reply from a subagent"), name.trim()),
         };
-        let (caption, tone) = match &user.sender {
-            Some(AgentSender::Parent(name)) if name.trim().is_empty() => {
-                (tr("From parent agent").to_owned(), self.ui.violet)
-            }
-            Some(AgentSender::Subagent(name)) if name.trim().is_empty() => {
-                (tr("Reply from a subagent").to_owned(), self.ui.success)
-            }
-            Some(AgentSender::Parent(name)) => (
-                trf("From parent agent · {0}", &[&name.trim()]),
-                self.ui.violet,
-            ),
-            Some(AgentSender::Subagent(name)) => {
-                (trf("Reply from {0}", &[&name.trim()]), self.ui.success)
-            }
-            None => return (None, self.ui.accent, status),
+        let caption = match name.is_empty() {
+            true => caption.to_string(),
+            false => format!("{caption} · {name}"),
         };
-        let label = div()
-            .max_w_full()
+        let status = message_status(user).map(|status| {
+            div()
+                .flex_none()
+                .text_size(px(theme::TEXT_XS))
+                .text_color(ui.text_muted)
+                .child(status)
+        });
+        div()
+            .w_full()
+            .min_w_0()
             .flex()
-            .gap_1()
-            .items_center()
-            .text_size(px(theme::TEXT_SM))
-            .text_color(self.ui.text_muted)
-            .child(icon(IconName::Agent, tone).size(px(14.)).flex_none())
-            .child(div().min_w_0().truncate().child(caption))
-            .into_any_element();
-        (Some(label), tone, status)
+            .flex_col()
+            .gap(px(4.))
+            .px(px(12.))
+            .py(px(9.))
+            .rounded(px(CARD_RADIUS))
+            .border_1()
+            .border_color(ui.divider)
+            .bg(ui.input_background)
+            .when(user.queued || user.cancelled, |card| card.opacity(0.65))
+            .child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(icon(IconName::CornerDownRight, ui.text_muted).size(px(14.)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(theme::TEXT_MD))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(ui.foreground)
+                            .child(caption),
+                    )
+                    .children(status),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .pl(px(22.))
+                    .cursor_text()
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        selection::mouse_down(self.chat.clone(), id),
+                    )
+                    .child(self.user_text(id, user.text.trim(), user.cancelled)),
+            )
+            .into_any_element()
     }
 }

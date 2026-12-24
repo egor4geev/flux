@@ -1707,7 +1707,7 @@ impl SettingsView {
                 |a, on| a.flux_tools = on,
                 cx,
             ))
-            .child(super::components::worktree_row(&agents_cfg, cx))
+            .children(super::components::shared_choices(&agents_cfg, cx))
             .child(shared_switch(
                 "agents-share-selection",
                 tr("Attach editor selection"),
