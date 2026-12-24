@@ -77,6 +77,7 @@ pub use implementations::labels::section_label;
 pub use implementations::labels::tooltip;
 pub use implementations::list_rows::list_row;
 pub use implementations::metrics::metrics;
+pub use implementations::segments::icon_segment;
 pub use implementations::shortcuts::action_binding;
 pub use implementations::shortcuts::keycap;
 pub use implementations::shortcuts::keys;

@@ -1,14 +1,11 @@
-//! The bar under a picture in a tab, its zoom controls (the popup's too), the switch of an SVG.
+//! The bar under a picture in a tab, its zoom controls (the popup's too).
 
 use std::path::Path;
 
 use gpui::prelude::*;
-use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, FontWeight, SharedString, Window, div, px,
-};
+use gpui::{AnyElement, App, ClickEvent, Context, Entity, FontWeight, Window, div, px};
 
-use crate::api::ImageViewEvent;
-use crate::model::image_view::{details, is_svg};
+use crate::model::image_view::details;
 use crate::ui::image_view::{ActualSize, FitToWindow, ImageView, Zoom, ZoomIn, ZoomOut};
 use flux_base::components as ui;
 use flux_base::i18n::{tr, trf};
@@ -128,6 +125,19 @@ impl ImageView {
         ui: UiColors,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let mut buttons = Vec::from(self.zoom_controls(&cx.entity(), scale, ui, cx));
+        let mut actions = self.file_actions(ui, cx).into_iter();
+        // The line between the two groups comes with the first button after it.
+        buttons.push(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(div().w(px(1.)).h(px(16.)).mx_1().bg(ui.divider))
+                .children(actions.next())
+                .into_any_element(),
+        );
+        buttons.extend(actions);
         div()
             .flex_none()
             .h(px(36.))
@@ -140,9 +150,9 @@ impl ImageView {
             .border_color(ui.divider)
             .text_size(px(theme::TEXT_SM))
             .text_color(ui.text_muted)
-            // In a narrow area the details give way to the buttons, a whole one at a time: what
-            // doesn't fit wraps onto a row below the bar, out of sight — the first one too, as the
-            // row never starts with it.
+            // In a narrow area the details give way to the buttons, a whole one at a time, and then
+            // the last buttons to the first: what doesn't fit wraps onto a row below the bar, out of
+            // sight — the first detail too, as the row never starts with it.
             .child(
                 div()
                     .flex_1()
@@ -163,13 +173,22 @@ impl ImageView {
                             .child(detail)
                     })),
             )
-            .children(self.zoom_controls(&cx.entity(), scale, ui, cx))
-            .child(div().flex_none().w(px(1.)).h(px(16.)).mx_1().bg(ui.divider))
-            .children(self.file_actions(ui, cx))
+            .child(
+                div()
+                    .min_w_0()
+                    .h_full()
+                    .overflow_hidden()
+                    .flex()
+                    .flex_wrap()
+                    .gap_x(px(6.))
+                    .children(buttons.into_iter().map(|button| {
+                        let place = div().flex_none().h_full().flex().items_center();
+                        place.child(button)
+                    })),
+            )
     }
 
-    /// Saving the picture; for a file, showing it in its folder, opening it in its app and, for an
-    /// SVG, its text.
+    /// Saving the picture; for a file, showing it in its folder and opening it in its app.
     fn file_actions(&self, ui: UiColors, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let button = |id: &'static str, name: IconName, label: &'static str| {
             ui::icon_button(id, name, ui)
@@ -188,7 +207,7 @@ impl ImageView {
         } else {
             tr("Show in Finder")
         };
-        let (shown, opened) = (path.clone(), path.clone());
+        let shown = path.clone();
         actions.push(
             button("image-tab-reveal", IconName::FolderOpen, reveal)
                 .on_click(move |_, _, cx| flux_base::system_open::reveal_path(&shown, cx))
@@ -196,66 +215,9 @@ impl ImageView {
         );
         actions.push(
             button("image-tab-open", IconName::ArrowUpRight, tr("Open"))
-                .on_click(move |_, _, cx| flux_base::system_open::open_with_system(&opened, cx))
+                .on_click(move |_, _, cx| flux_base::system_open::open_with_system(&path, cx))
                 .into_any_element(),
         );
-        if is_svg(&path) {
-            let text = cx.listener(move |_, _: &ClickEvent, _, cx| {
-                cx.emit(ImageViewEvent::EditAsText(path.clone()))
-            });
-            let switch = svg_switch("image-svg", false, ui, text, |_, _, _| {});
-            actions.push(div().ml_1().child(switch).into_any_element());
-        }
         actions
     }
-}
-
-/// Text | Preview — an SVG file's two views; `text` — which one is in sight. The SVG editor's bar
-/// in the workspace shows the same pair.
-pub fn svg_switch(
-    id: &'static str,
-    text: bool,
-    ui: UiColors,
-    on_text: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
-    on_preview: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    let segment = move |label: SharedString, on: bool| {
-        div()
-            .h(px(22.))
-            .px_2()
-            .flex()
-            .items_center()
-            .rounded(px(ui::RADIUS_XS))
-            .text_size(px(theme::TEXT_SM))
-            .when(on, |segment| {
-                segment.bg(ui.pressed).text_color(ui.foreground)
-            })
-            .when(!on, |segment| {
-                segment
-                    .text_color(ui.text_muted)
-                    .cursor_pointer()
-                    .hover(move |style| style.text_color(ui.foreground))
-            })
-            .child(label)
-    };
-    div()
-        .id(id)
-        .flex_none()
-        .p(px(2.))
-        .flex()
-        .items_center()
-        .gap(px(2.))
-        .rounded(px(ui::RADIUS_SM))
-        .border_1()
-        .border_color(ui.input_border)
-        .child(
-            segment(tr("Text").into(), text)
-                .id(SharedString::from(format!("{id}-text")))
-                .on_click(on_text),
-        )
-        .child(
-            segment(tr("Preview").into(), !text)
-                .id(SharedString::from(format!("{id}-preview")))
-                .on_click(on_preview),
-        )
 }

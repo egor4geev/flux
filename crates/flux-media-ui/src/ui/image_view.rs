@@ -4,8 +4,8 @@
 //! around the pointer, 1:1 shows it pixel for point, a checkerboard shows through transparency,
 //! and a large one is looked around by scrolling or dragging. Raster pictures are decoded once in
 //! the background; an SVG is drawn by resvg at the size it is shown, so it stays sharp at any zoom.
-//! An SVG file is text as well: Text / Preview in the bar under it switch between this tab and the
-//! file's editor tab (JetBrains IDEs have the pair).
+//! An SVG file is text as well: Text / Preview at the end of the line with its path (the window
+//! draws it) switch between this tab and the file's editor tab (JetBrains IDEs have the pair).
 //!
 //! The picture popup (`image_popup`) shows Claude's pictures with the same view, bare
 //! ([`Place::Popup`]): no toolbar of its own, a wider margin, the picture rounded and lifted by a
@@ -43,6 +43,5 @@ pub use implementations::bindings::scenario;
 pub use implementations::bindings::{
     ActualSize, CONTEXT, FitToWindow, ShowPreview, ShowText, ZoomIn, ZoomOut, init,
 };
-pub use implementations::toolbar::svg_switch;
 pub use structs::picture_view::ImageView;
 use structs::zoom_glide::ZoomGlide;

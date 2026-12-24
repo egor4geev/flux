@@ -1,12 +1,41 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Bounds, Div, IntoElement, Window, canvas, div, px};
+use gpui::{Action, AnyElement, App, Bounds, Div, IntoElement, Window, canvas, div, px};
 
+use crate::icons::{IconName, icon};
 use crate::motion::{self, TransitionExt};
 use crate::theme::UiColors;
 use crate::ui::components::implementations::surfaces::segment_shadow;
-use crate::ui::components::{RADIUS_SM, Segments};
+use crate::ui::components::{RADIUS_SM, Segments, shortcut_for, tooltip};
+
+/// A part of [`Segments::control`] that is an icon: what it is and the keys of `action`, which
+/// chooses it, are in the tooltip.
+pub fn icon_segment(
+    name: IconName,
+    label: &'static str,
+    action: &dyn Action,
+    chosen: bool,
+    ui: UiColors,
+    cx: &App,
+) -> AnyElement {
+    let color = if chosen { ui.foreground } else { ui.text_muted };
+    div()
+        .id(label)
+        .group(label)
+        .w(px(28.))
+        .h_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .tooltip(tooltip(label, shortcut_for(action, cx)))
+        .child(
+            icon(name, color)
+                .size(px(15.))
+                .group_hover(label, move |icon| icon.text_color(ui.foreground)),
+        )
+        .into_any_element()
+}
 
 impl Segments {
     /// The control's first child: measures where it is, before its segments.

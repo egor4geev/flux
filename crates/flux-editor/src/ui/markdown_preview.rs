@@ -1,8 +1,8 @@
 //! The Markdown preview (part 10.4): a Markdown file opens as its text, its text and the rendered
 //! preview side by side, or the preview, as the Markdown editor of JetBrains IDEs — three buttons
-//! at the top right of the editor and the palette's Markdown: Editor Only / Editor And Preview /
-//! Preview Only. The layout chosen last is the default of the next Markdown file
-//! (`settings.json`: `markdown.layout`).
+//! at the end of the line with the file's path ([`layout_switch`], drawn by the window) and the
+//! palette's Markdown: Editor Only / Editor And Preview / Preview Only. The layout chosen last is
+//! the default of the next Markdown file (`settings.json`: `markdown.layout`).
 //!
 //! The preview lives in the [`Editor`] of the file (its `markdown` state): the tab stays a regular
 //! editor tab (saving, the dirty dot, closing) whatever the layout. The document is parsed by its

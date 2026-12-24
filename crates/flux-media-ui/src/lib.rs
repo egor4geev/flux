@@ -36,6 +36,6 @@ pub mod image_view {
     #[cfg(feature = "scenario")]
     pub use super::ui::image_view::scenario;
     pub use super::ui::image_view::{
-        ActualSize, FitToWindow, ImageView, ShowPreview, ZoomIn, ZoomOut, init, svg_switch,
+        ActualSize, FitToWindow, ImageView, ShowPreview, ShowText, ZoomIn, ZoomOut, init,
     };
 }

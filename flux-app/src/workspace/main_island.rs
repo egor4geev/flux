@@ -119,8 +119,9 @@ impl Workspace {
         }
     }
 
-    /// The tab in sight in an area: the tab strip, the path to its file, a plugin's banner, the word of a stopped language
-    /// server, the SVG bar, the find bar and the item; after the start screen, the area fades in.
+    /// The tab in sight in an area: the tab strip, the path to its file, a plugin's banner, the word of
+    /// a stopped language server, the find bar and the item; after the start screen, the area fades
+    /// in.
     fn render_tab_area(
         &mut self,
         area: TabArea,
@@ -139,9 +140,8 @@ impl Workspace {
         let stopped = item
             .editor()
             .and_then(|editor| editor::lsp::stopped_strip(self.lsp.read(cx), editor, cx));
-        // The switch of a Markdown file's view goes to its right end.
-        let path_bar = self.path_bar(area, &item, None, window, cx);
-        let svg_bar = item.editor().and_then(|editor| self.svg_bar(editor, cx));
+        let switch = self.view_switch(area, &item, cx);
+        let path_bar = self.path_bar(area, &item, switch, window, cx);
         // The find bar is the active tab's; it slides away after it closed, taking no input.
         let active = self.areas.folded() || area == self.areas.focused();
         let find_bar = (active && item.editor().is_some() && self.find_bar.read(cx).is_shown())
@@ -160,7 +160,6 @@ impl Workspace {
             .children(path_bar)
             .children(suggestion)
             .children(stopped)
-            .children(svg_bar)
             .children(find_bar)
             .child(content(
                 div()

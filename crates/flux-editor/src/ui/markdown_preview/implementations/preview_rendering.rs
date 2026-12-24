@@ -5,16 +5,15 @@ use std::path::Path;
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Context, Div, ListOffset, Window, canvas, div, list, px};
+use gpui::{AnyElement, App, Context, ListOffset, Window, canvas, div, list, px};
 
 use crate::Editor;
 use crate::model::markdown_preview::{anchors, block_at_line};
 use crate::ui::markdown_preview::{
     CONTEXT, Ctx, SCROLL_STEP, ScrollDown, ScrollHow, ScrollPageDown, ScrollPageUp, ScrollToBottom,
     ScrollToTop, ScrollUp, TEXT_LINE, TEXT_SIZE, advance_glide, arriving, layout_actions,
-    layout_switch, render_item, reveal_text, scroll,
+    render_item, reveal_text, scroll,
 };
-use flux_base::components::RADIUS_SM;
 use flux_base::i18n::tr;
 use flux_base::settings::MarkdownLayout;
 use flux_base::theme::{self, Theme};
@@ -90,12 +89,11 @@ pub fn render_preview_only(
             .when_some(fade, |pane, value| pane.opacity(value))
             .child(render_preview(editor, false, window, cx)),
     )
-    .children(floating_switch(editor, cx))
     .into_any_element()
 }
 
-/// The text area and the preview side by side (Editor and Preview), or the text area alone with the
-/// toolbar over it (Editor Only).
+/// The text area and the preview side by side (Editor and Preview), or the text area alone (Editor
+/// Only).
 pub fn render_with_text(
     editor: &mut Editor,
     text_area: AnyElement,
@@ -153,22 +151,7 @@ pub fn render_with_text(
         .flex()
         .flex_col()
         .child(content)
-        .children(floating_switch(editor, cx))
         .into_any_element()
-}
-
-/// The layouts' switch over the top right of the text and the preview.
-fn floating_switch(editor: &Editor, cx: &mut Context<Editor>) -> Option<Div> {
-    let switch = layout_switch(editor, cx.weak_entity(), cx)?;
-    Some(
-        div()
-            .absolute()
-            .top(px(8.))
-            .right(px(14.))
-            .rounded(px(RADIUS_SM + 2.))
-            .bg(Theme::ui(cx).editor)
-            .child(switch),
-    )
 }
 
 /// The preview: a list of the document's blocks in a readable column. In Editor and Preview

@@ -1,13 +1,13 @@
 //! The switch of a Markdown file's layouts: its text, the text and the preview, the preview.
 
 use gpui::prelude::*;
-use gpui::{Action, App, Div, WeakEntity, div, px};
+use gpui::{Action, AnyElement, App, Context, Window, px};
 
 use crate::Editor;
-use crate::ui::markdown_preview::{EditorAndPreview, EditorOnly, PreviewOnly, set_layout};
+use crate::ui::markdown_preview::{EditorAndPreview, EditorOnly, PreviewOnly, layout, set_layout};
 use flux_base::components as ui;
 use flux_base::i18n::tr;
-use flux_base::icons::{IconName, icon};
+use flux_base::icons::IconName;
 use flux_base::settings::MarkdownLayout;
 use flux_base::theme::Theme;
 
@@ -17,63 +17,45 @@ const LAYOUTS: [MarkdownLayout; 3] = [
     MarkdownLayout::Preview,
 ];
 
-/// The switch for `editor` (`this` — its own handle), once its file is known to be Markdown.
-pub fn layout_switch(editor: &Editor, this: WeakEntity<Editor>, cx: &App) -> Option<Div> {
-    let state = editor.markdown.as_ref()?;
+/// The switch for the tab of `editor`, if its file is Markdown: it goes to the end of the line with
+/// the file's path.
+pub fn layout_switch(editor: &mut Editor, cx: &mut Context<Editor>) -> Option<AnyElement> {
+    let current = editor.in_view(None, |editor| layout(editor, cx))?;
     let ui = Theme::ui(cx);
-    let chosen = LAYOUTS
-        .iter()
-        .position(|layout| *layout == state.layout)
-        .unwrap_or(0);
     let parts = LAYOUTS.map(|layout| {
-        let (name, label, action): (_, _, Box<dyn Action>) = match layout {
-            MarkdownLayout::Editor => (
-                IconName::LayoutEditor,
-                tr("Editor Only"),
-                Box::new(EditorOnly),
-            ),
+        let (name, label, action): (_, _, &dyn Action) = match layout {
+            MarkdownLayout::Editor => (IconName::LayoutEditor, tr("Editor Only"), &EditorOnly),
             MarkdownLayout::Split => (
                 IconName::LayoutSplit,
                 tr("Editor and Preview"),
-                Box::new(EditorAndPreview),
+                &EditorAndPreview,
             ),
-            MarkdownLayout::Preview => (
-                IconName::LayoutPreview,
-                tr("Preview Only"),
-                Box::new(PreviewOnly),
-            ),
+            MarkdownLayout::Preview => (IconName::LayoutPreview, tr("Preview Only"), &PreviewOnly),
         };
-        let color = if layout == state.layout {
-            ui.foreground
-        } else {
-            ui.text_muted
-        };
-        div()
-            .id(label)
-            .group(label)
-            .w(px(28.))
-            .h_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .tooltip(ui::tooltip(label, ui::shortcut_for(action.as_ref(), cx)))
-            .child(
-                icon(name, color)
-                    .size(px(15.))
-                    .group_hover(label, move |icon| icon.text_color(ui.foreground)),
-            )
-            .into_any_element()
+        ui::icon_segment(name, label, action, layout == current, ui, cx)
     });
-    let choose = move |index: usize, window: &mut gpui::Window, cx: &mut App| {
+    let chosen = LAYOUTS.iter().position(|layout| *layout == current);
+    let this = cx.weak_entity();
+    let choose = move |index: usize, window: &mut Window, cx: &mut App| {
         this.update(cx, |editor, cx| {
+            // A diff of the file beside it may have the keyboard.
+            editor.come_forward(None, cx);
             set_layout(editor, LAYOUTS[index], window, cx)
         })
         .ok();
     };
+    let segments = &editor.markdown.as_ref()?.segments;
     Some(
-        state
-            .segments
-            .control("markdown-layout", chosen, 22., parts, choose, ui)
-            .p(px(1.)),
+        segments
+            .control(
+                "markdown-layout",
+                chosen.unwrap_or(0),
+                22.,
+                parts,
+                choose,
+                ui,
+            )
+            .p(px(1.))
+            .into_any_element(),
     )
 }

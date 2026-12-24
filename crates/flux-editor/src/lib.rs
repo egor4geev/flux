@@ -122,8 +122,8 @@ pub mod scrollbar {
 /// The Markdown preview: the document parsed into blocks, the preview beside or instead of the text, its layouts.
 pub mod markdown_preview {
     pub use super::ui::markdown_preview::{
-        MarkdownState, init, layout, layout_actions, render_preview_only, render_with_text,
-        text_changed, theme_changed,
+        MarkdownState, init, layout, layout_actions, layout_switch, render_preview_only,
+        render_with_text, text_changed, theme_changed,
     };
 }
 

@@ -84,7 +84,7 @@ fn	130	crates/flux-editor/src/ui/git_gutter/implementations/popup_display.rs	pan
 fn	102	crates/flux-editor/src/ui/lsp/status/implementations/servers_popup.rs	<ServersPopup as Render>::render
 fn	200	crates/flux-editor/src/ui/lsp/status/implementations/servers_popup.rs	ServersPopup::render_row
 file	1263	crates/flux-editor/src/ui/merge/implementations/merge_view.rs
-fn	173	crates/flux-editor/src/ui/scrollbar/implementations/problems_widget.rs	widget
+fn	160	crates/flux-editor/src/ui/scrollbar/implementations/problems_widget.rs	widget
 fn	214	crates/flux-editor/src/ui/scrollbar/implementations/scrollbar_element.rs	<ScrollbarElement as Element>::prepaint
 file	1222	crates/flux-editor/src/ui/view/implementations/editor.rs
 fn	182	crates/flux-editor/src/ui/view/implementations/editor.rs	<Editor as Render>::render
