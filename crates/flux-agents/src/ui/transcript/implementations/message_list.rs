@@ -58,8 +58,8 @@ pub fn render(chat: &AgentChat, window: &mut Window, cx: &mut Context<AgentChat>
     let ui = Theme::ui(cx);
     let weak = cx.weak_entity();
     let state = chat.shown_transcript();
-    // A glide steps each frame (in `sync`) while it runs.
-    if state.glide.get().is_some() {
+    // A glide steps each frame (in `sync`) while it runs; so does the way to a match.
+    if state.glide.get().is_some() || state.seek.is_some() {
         window.request_animation_frame();
     }
     state.frame.set(state.frame.get() + 1);

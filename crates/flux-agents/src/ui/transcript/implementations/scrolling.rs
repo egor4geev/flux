@@ -33,7 +33,8 @@ fn returned_place(place: ListOffset, items: usize) -> Option<ListOffset> {
     })
 }
 
-/// Has the changed items measured again; new ones are added at the end.
+/// Has the changed items measured again — until then they keep their heights, and the view its
+/// place; new ones are added at the end.
 fn splice_changed(state: &mut TranscriptState, fingerprints: &[u64]) {
     let old = std::mem::take(&mut state.fingerprints);
     let common = old.len().min(fingerprints.len());
@@ -47,7 +48,7 @@ fn splice_changed(state: &mut TranscriptState, fingerprints: &[u64]) {
         while index < common && old[index] != fingerprints[index] {
             index += 1;
         }
-        state.list.splice(start..index, index - start);
+        state.list.invalidate(start..index);
     }
     if fingerprints.len() > old.len() {
         state
@@ -66,12 +67,14 @@ pub fn sync(
     cx: &mut Context<AgentChat>,
 ) {
     state.step_glide();
+    state.settle_match();
     start_pictures(state, cx);
     if !state.dirty {
         return;
     }
     state.dirty = false;
     let mut texts = Vec::new();
+    let finds = state.reveal.is_some() && state.reveal == state.search_current();
     let loading = session.read(cx).is_loading();
     let (fingerprints, user_sent, reveal) = {
         let model = session.read(cx).model();
@@ -127,29 +130,12 @@ pub fn sync(
         state.scroll_to_bottom();
     }
     let at_once = std::mem::take(&mut state.reveal_at_once);
-    if let Some(index) = reveal {
-        if at_once {
-            state.glide.set(None);
-        }
-        // Not flush with the edge: a little of what's around shows too.
-        let from = state.view_top();
-        let top = state.list.logical_scroll_top();
-        state.list.scroll_to_reveal_item(index);
-        let moved = state.list.logical_scroll_top();
-        if (moved.item_ix, moved.offset_in_item) != (top.item_ix, top.offset_in_item) {
-            state.list.scroll_by(px(if index <= top.item_ix {
-                -REVEAL_MARGIN
-            } else {
-                REVEAL_MARGIN
-            }));
-            // A place past the end (the margin under the last entry) is drawn at the end: the
-            // glide toward it stops there a little early.
-            if !at_once {
-                let to = state.list.logical_scroll_top();
-                let target = state.list_top();
-                state.glide_from(GlideTo::Place(to.item_ix, to.offset_in_item), from, target);
-            }
-        }
+    if finds && reveal.is_some() {
+        state.seek_match(!at_once);
+    }
+    // The item of a match may be in view already: then only the match moves the view.
+    if let Some(index) = reveal.filter(|index| !finds || !state.in_view(*index)) {
+        reveal_item(state, index, at_once);
     }
 
     let scopes = if texts.iter().any(|text| !text.streaming) {
@@ -231,6 +217,33 @@ fn note_arrivals(state: &mut TranscriptState, entries: &[Entry], loading: bool) 
     state.synced = true;
     state.loading = loading;
     state.newest = entries.iter().map(|entry| entry.id).max().max(newest);
+}
+
+/// Brings the item `index` into view: gliding, or `at_once`.
+fn reveal_item(state: &TranscriptState, index: usize, at_once: bool) {
+    if at_once {
+        state.glide.set(None);
+    }
+    // Not flush with the edge: a little of what's around shows too.
+    let from = state.view_top();
+    let top = state.list.logical_scroll_top();
+    state.list.scroll_to_reveal_item(index);
+    let moved = state.list.logical_scroll_top();
+    if (moved.item_ix, moved.offset_in_item) == (top.item_ix, top.offset_in_item) {
+        return;
+    }
+    state.list.scroll_by(px(if index <= top.item_ix {
+        -REVEAL_MARGIN
+    } else {
+        REVEAL_MARGIN
+    }));
+    // A place past the end (the margin under the last entry) is drawn at the end: the glide
+    // toward it stops there a little early.
+    if !at_once {
+        let to = state.list.logical_scroll_top();
+        let target = state.list_top();
+        state.glide_from(GlideTo::Place(to.item_ix, to.offset_in_item), from, target);
+    }
 }
 
 /// Opens what hides the step `id` of a run: the run, when it is long, and the line the step

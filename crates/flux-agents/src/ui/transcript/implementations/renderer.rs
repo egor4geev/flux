@@ -244,16 +244,7 @@ impl Renderer<'_> {
     /// A line of text with the search's matches in it marked.
     pub(in crate::ui::transcript) fn marked(&self, id: EntryId, text: String) -> AnyElement {
         match self.marks(id) {
-            Some(marks) => {
-                let highlights = marks.highlights(&text);
-                if highlights.is_empty() {
-                    text.into_any_element()
-                } else {
-                    StyledText::new(text)
-                        .with_highlights(highlights)
-                        .into_any_element()
-                }
-            }
+            Some(marks) => self.highlighted_text(id, &marks, text),
             None => text.into_any_element(),
         }
     }

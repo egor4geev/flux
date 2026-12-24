@@ -59,6 +59,8 @@ impl TranscriptState {
             dirty: true,
             scope: None,
             search: None,
+            match_line: Rc::default(),
+            seek: None,
             revealed: None,
             shown: HashSet::new(),
             synced: false,
@@ -243,7 +245,7 @@ impl TranscriptState {
     }
 
     /// Puts the list `short` pixels short of `to` (above it when positive).
-    fn place(&self, to: GlideTo, short: f32) {
+    pub(in crate::ui::transcript) fn place(&self, to: GlideTo, short: f32) {
         match to {
             GlideTo::End => {
                 self.list.scroll_to(ListOffset {

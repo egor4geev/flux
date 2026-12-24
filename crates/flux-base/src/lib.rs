@@ -144,7 +144,7 @@ pub mod region_guard {
 pub mod selection {
     pub use super::api::Joint;
     pub use super::model::selection::{
-        Drawn, Point, Selection, prune, selected_text, text_at, word_at,
+        Drawn, Point, Selection, match_line, prune, selected_text, text_at, word_at,
     };
     pub use super::ui::selection::{Collect, in_text_rows, point_at};
 }

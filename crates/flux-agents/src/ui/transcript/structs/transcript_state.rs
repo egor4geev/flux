@@ -9,7 +9,7 @@ use gpui::{ListOffset, ListState, Pixels};
 use crate::model::cards::Decision;
 use crate::model::transcript::{FoldKey, Item};
 use crate::search::SearchMarks;
-use crate::ui::transcript::{DecodedThumb, Fold, Glide, Parsed, PictureJob};
+use crate::ui::transcript::{DecodedThumb, Fold, Glide, MatchLine, MatchSeek, Parsed, PictureJob};
 use flux_base::components as ui;
 use flux_base::selection;
 
@@ -71,6 +71,9 @@ pub struct TranscriptState {
     pub(crate) scope: Option<EntryId>,
     /// The chat's search (⌘F): the matches to mark, the current one opened (part 10.2).
     pub(crate) search: Option<SearchMarks>,
+    /// Where the current match was drawn in a step's line, and the way of the view to a match.
+    pub(in crate::ui::transcript) match_line: Rc<Cell<Option<MatchLine>>>,
+    pub(in crate::ui::transcript) seek: Option<MatchSeek>,
 
     // What a click on something that runs (a background command, the session's status) brought
     // into sight.

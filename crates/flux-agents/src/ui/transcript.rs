@@ -27,6 +27,9 @@ mod structs {
     pub(super) mod fold;
     pub(super) mod glide;
     pub(super) mod live_block;
+    pub(super) mod match_line;
+    pub(super) mod match_probe;
+    pub(super) mod match_seek;
     pub(super) mod parsed;
     pub(super) mod picture_job;
     pub(super) mod renderer;
@@ -47,6 +50,8 @@ mod implementations {
     mod fold;
     mod glide;
     pub(super) mod mailbox;
+    mod match_probe;
+    mod match_seek;
     pub(super) mod message_list;
     pub(super) mod notices;
     pub(super) mod registration;
@@ -110,6 +115,9 @@ use implementations::turn_labels::turn_mark;
 use structs::fold::Fold;
 use structs::glide::Glide;
 use structs::live_block::LiveBlock;
+use structs::match_line::MatchLine;
+use structs::match_probe::MatchProbe;
+use structs::match_seek::MatchSeek;
 use structs::parsed::Parsed;
 use structs::picture_job::PictureJob;
 use structs::renderer::Renderer;

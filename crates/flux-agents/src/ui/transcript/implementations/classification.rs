@@ -15,9 +15,12 @@ pub(in crate::ui::transcript) fn item_fingerprint(
     let mut hasher = DefaultHasher::new();
     leads_turn(entries, items, index).hash(&mut hasher);
     top_gap(entries, items, index).to_bits().hash(&mut hasher);
-    if let Some(search) = &state.search {
-        (&search.needle, search.current).hash(&mut hasher);
-    }
+    // Marks don't change a height; the entry of the current match is open and whole.
+    let held = &entries[items[index].range()];
+    let current = state.search_current();
+    current
+        .filter(|id| held.iter().any(|entry| entry.id == *id))
+        .hash(&mut hasher);
     match items[index] {
         Item::Entry(entry) => hash_entry(&entries[entry], state, &mut hasher),
         Item::Group { start, end } => {
