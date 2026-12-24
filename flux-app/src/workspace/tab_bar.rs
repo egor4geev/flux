@@ -8,11 +8,11 @@ use gpui::{
 use super::areas::{DraggedTab, DropZone};
 use super::tabs::TabLook;
 use super::{
-    TabArea, TabItem, Workspace, close_button, document_name, label, moved_index, tab_details,
-    tab_face, tab_shell, terminal_details,
+    TabArea, TabItem, Workspace, close_button, document_name, label, moved_index, plugin_tab_icon,
+    tab_details, tab_face, tab_shell, terminal_details,
 };
 use crate::base::components::{self as ui, GAP, RADIUS_MD};
-use crate::base::icons::{IconName, file_icon, icon};
+use crate::base::icons::{IconName, file_icon, icon, icon_at};
 use crate::base::motion::TransitionExt;
 use crate::base::theme::{Theme, UiColors};
 use crate::editor::diff_view::DiffView;
@@ -46,14 +46,7 @@ impl Workspace {
         let details = self.tab_details(cx);
         let strip = self.tab_strip.of(area);
         let id_of = |index: &usize| self.tabs[*index].item.entity_id();
-        let faces = places
-            .iter()
-            .map(|index| {
-                let item = &self.tabs[*index].item;
-                let face = tab_face(item, self.tab_look(*index), &details[*index], ui, cx);
-                (item.entity_id(), face)
-            })
-            .collect();
+        let faces = self.tab_faces(&places, &details, ui, cx);
         strip.motion.prepare(faces, window);
         let drop = self
             .tab_drop
@@ -134,6 +127,26 @@ impl Workspace {
             })
     }
 
+    /// What the ghosts of the tabs at `places` look like when they close.
+    fn tab_faces(
+        &self,
+        places: &[usize],
+        details: &[Option<String>],
+        ui: UiColors,
+        cx: &App,
+    ) -> Vec<(EntityId, crate::base::tab_strip::Face)> {
+        let plugins = self.plugins.read(cx);
+        places
+            .iter()
+            .map(|index| {
+                let item = &self.tabs[*index].item;
+                let look = self.tab_look(*index);
+                let face = tab_face(item, look, &details[*index], plugins, ui, cx);
+                (item.entity_id(), face)
+            })
+            .collect()
+    }
+
     fn render_tab(&self, index: usize, detail: Option<String>, cx: &Context<Self>) -> AnyElement {
         match &self.tabs[index].item {
             TabItem::Editor(editor) => self
@@ -168,7 +181,14 @@ impl Workspace {
         let item = &self.tabs[index].item;
         let dragged = DraggedTab {
             id: item.entity_id(),
-            face: tab_face(item, TabLook::Shown, &None, Theme::ui(cx), cx),
+            face: tab_face(
+                item,
+                TabLook::Shown,
+                &None,
+                self.plugins.read(cx),
+                Theme::ui(cx),
+                cx,
+            ),
         };
         tab.on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
     }
@@ -425,10 +445,8 @@ impl Workspace {
         let ui = Theme::ui(cx);
         let look = self.tab_look(index);
         let title = view.read(cx).title();
-        let tool = self.plugins.read(cx).tool_window(key);
-        let icon_path = tool
-            .and_then(|tool| tool.icon.clone())
-            .unwrap_or_else(|| IconName::Puzzle.path().into());
+        let plugins = self.plugins.read(cx);
+        let tool = plugins.tool_window(key);
         // The plugin's mark (`ui.set-badge`, API 0.5): an accent dot after the title.
         let dot = tool.and_then(|tool| tool.badge.as_ref()).map(|_| ui.accent);
         let shell = Self::with_menu(tab_shell(view.entity_id(), look, ui), view.entity_id(), cx);
@@ -447,13 +465,7 @@ impl Workspace {
                     this.hide_plugin_tab(key, window, cx)
                 }),
             )
-            .child(
-                gpui::svg()
-                    .path(icon_path)
-                    .size(px(14.))
-                    .flex_none()
-                    .text_color(ui.accent),
-            )
+            .child(icon_at(plugin_tab_icon(plugins, key), ui.accent).size(px(14.)))
             .child(label(&title))
             .child(close_button(
                 TabItem::Plugin(key, view.clone()),

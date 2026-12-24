@@ -11,6 +11,9 @@ use crate::catalog as plugin_catalog;
 use crate::i18n::{tr, trf};
 use crate::ui::suggestions::{Content, Frame, Links, Slot};
 
+/// The least room of the banner's text beside its links: with less they go to the next line.
+const TEXT_MIN: f32 = 150.;
+
 thread_local! {
     /// The banner of each window, as it comes and goes ([`Slot`]).
     pub(in crate::ui::suggestions) static SLOTS: RefCell<Vec<Slot>> = const { RefCell::new(Vec::new()) };
@@ -119,8 +122,11 @@ fn render<W: 'static>(
         .px_3()
         .py_1p5()
         .flex()
+        // In a narrow area the links go under the text.
+        .flex_wrap()
         .items_center()
-        .gap_2p5()
+        .gap_x_2p5()
+        .gap_y_1()
         .rounded(px(ui::RADIUS_SM))
         .bg(UiColors::tint(ui.accent, 0.10))
         .border_1()
@@ -134,7 +140,7 @@ fn render<W: 'static>(
         .child(
             div()
                 .flex_1()
-                .min_w_0()
+                .min_w(px(TEXT_MIN))
                 .truncate()
                 .text_color(ui.foreground)
                 .child(content.text.clone()),

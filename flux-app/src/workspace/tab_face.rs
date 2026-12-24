@@ -10,10 +10,11 @@ use super::enums::face_icon::FaceIcon;
 use super::tabs::TabLook;
 use super::{TabItem, Workspace, document_name};
 use crate::base::components::{self as ui, RADIUS_MD};
-use crate::base::icons::{IconName, file_icon, icon};
+use crate::base::icons::{IconName, file_icon, icon, icon_at};
 use crate::base::tab_strip::shorten;
 use crate::base::theme::{Theme, UiColors};
 use crate::i18n::tr;
+use crate::plugins::{PluginStore, ToolKey};
 
 /// Long file and directory names on a tab are shortened in the middle.
 pub(super) const TAB_LABEL_MAX_CHARS: usize = 32;
@@ -70,12 +71,39 @@ pub(super) fn status_text(text: &str, element: gpui::Div) -> AnyElement {
     crate::base::motion::Appear::fade().apply(("status-text", hasher.finish()), element)
 }
 
+impl FaceIcon {
+    fn draw(&self, look: TabLook) -> AnyElement {
+        match self {
+            FaceIcon::File(file) => file.render().size(px(14.)).into_any_element(),
+            FaceIcon::Glyph(name, color) => div()
+                .flex_none()
+                .when(!look.in_sight() && *name == IconName::Gemini, |slot| {
+                    slot.opacity(0.65)
+                })
+                .child(crate::base::icons::glyph(*name, *color, 14.))
+                .into_any_element(),
+            FaceIcon::Path(path, color) => icon_at(path.clone(), *color)
+                .size(px(14.))
+                .into_any_element(),
+        }
+    }
+}
+
+/// The icon of a plugin's window on its tab: its own, else a puzzle.
+pub(super) fn plugin_tab_icon(plugins: &PluginStore, key: ToolKey) -> SharedString {
+    plugins
+        .tool_window(key)
+        .and_then(|tool| tool.icon.clone())
+        .unwrap_or_else(|| IconName::Puzzle.path().into())
+}
+
 /// How a tab looks as a ghost when it closes (`crate::base::tab_strip::Face`): its icon and labels, in
 /// the place of the tab's own, without the item (a closed document's editor is released at once).
 pub(super) fn tab_face(
     item: &TabItem,
     look: TabLook,
     detail: &Option<String>,
+    plugins: &PluginStore,
     ui: UiColors,
     cx: &App,
 ) -> crate::base::tab_strip::Face {
@@ -134,22 +162,15 @@ pub(super) fn tab_face(
             let title = view.read(cx).title().to_string();
             (FaceIcon::File(file_icon(&title, &ui)), title, None)
         }
-        TabItem::Plugin(_, view) => (FaceIcon::Blank, view.read(cx).title().to_string(), None),
+        TabItem::Plugin(key, view) => (
+            FaceIcon::Path(plugin_tab_icon(plugins, *key), ui.accent),
+            view.read(cx).title().to_string(),
+            None,
+        ),
     };
     let detail = detail.clone().or(kind);
     let glyph = std::rc::Rc::new(glyph);
     std::rc::Rc::new(move || {
-        let glyph = match &*glyph {
-            FaceIcon::File(file) => file.render().size(px(14.)).into_any_element(),
-            FaceIcon::Glyph(name, color) => div()
-                .flex_none()
-                .when(!look.in_sight() && *name == IconName::Gemini, |slot| {
-                    slot.opacity(0.65)
-                })
-                .child(crate::base::icons::glyph(*name, *color, 14.))
-                .into_any_element(),
-            FaceIcon::Blank => div().flex_none().size(px(14.)).into_any_element(),
-        };
         div()
             .size_full()
             .pl_2p5()
@@ -161,7 +182,7 @@ pub(super) fn tab_face(
             .border_color(gpui::transparent_black())
             .text_color(look.text(ui))
             .when(look.in_sight(), |face| face.font_weight(FontWeight::MEDIUM))
-            .child(glyph)
+            .child(glyph.draw(look))
             .child(label(&title))
             .children(
                 detail
