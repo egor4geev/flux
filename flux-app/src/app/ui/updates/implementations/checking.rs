@@ -58,6 +58,9 @@ pub fn init(cx: &mut App) {
         cx.observe(&updates, |_, _, cx| cx.notify()).detach();
     })
     .detach();
+    // After an update with a new icon the Dock still has the old one.
+    #[cfg(target_os = "macos")]
+    crate::app::services::dock_icon::init(cx);
     // Quitting to restart: the helper swaps the bundles once this process has exited.
     cx.on_app_quit(|cx| {
         install_on_quit(cx);

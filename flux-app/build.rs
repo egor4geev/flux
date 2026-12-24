@@ -97,7 +97,8 @@ END
     }
 }
 
-/// The four numbers of a Windows file version: `0.3.0` is `0,3,0,0`, `0.4.0-beta.2` `0,4,0,2`.
+/// The four numbers of a Windows file version: `0.3.0` is `0,3,0,0`, `0.4.0-beta.2` and its fix
+/// `0.4.0-beta.2.1` `0,4,0,2`.
 fn version_numbers(version: &str) -> String {
     let (release, pre) = version.split_once('-').unwrap_or((version, ""));
     let mut numbers: Vec<u16> = release
@@ -106,9 +107,8 @@ fn version_numbers(version: &str) -> String {
         .collect();
     numbers.resize(3, 0);
     numbers.push(
-        pre.rsplit('.')
-            .next()
-            .and_then(|number| number.parse().ok())
+        pre.split('.')
+            .find_map(|number| number.parse().ok())
             .unwrap_or(0),
     );
     numbers

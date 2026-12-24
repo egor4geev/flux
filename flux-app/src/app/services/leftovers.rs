@@ -26,6 +26,8 @@ mod implementations {
 pub use implementations::detached_processes::detached;
 pub use implementations::detached_processes::terminate;
 #[cfg(target_os = "macos")]
+pub use implementations::process_facts::started;
+#[cfg(target_os = "macos")]
 use implementations::process_facts::{all_pids, coalition_of, info};
 #[cfg(target_os = "macos")]
 use structs::coalition_info::CoalitionInfo;

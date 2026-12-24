@@ -21,8 +21,11 @@ mod ui {
     pub(crate) mod update_settings;
     pub(crate) mod updates;
 }
-/// The system around Flux: the log, updates, the memory report, power, processes, a second launch, the scenarios.
+/// The system around Flux: the log, updates, its picture in the Dock, the memory report, power, processes, a second
+/// launch, the scenarios.
 mod services {
+    #[cfg(target_os = "macos")]
+    pub(crate) mod dock_icon;
     pub(crate) mod leftovers;
     pub(crate) mod log;
     pub(crate) mod memory_report;

@@ -1,7 +1,8 @@
 # Releases (part 10.8). A tag publishes one:
 #
 #   vX.Y.Z         on main         — a stable release, GitHub's "latest" (the Stable channel)
-#   vX.Y.Z-beta.N  on pre-release  — a beta: a pre-release on GitHub (the Beta channel)
+#   vX.Y.Z-beta.N  on pre-release  — a beta: a pre-release on GitHub (the Beta channel);
+#                                    vX.Y.Z-beta.N.M — a fix of that beta, before the next one
 #
 # Flux.app is built for Apple silicon and Intel, signed with the "Flux Dev" certificate (secrets
 # MACOS_CERT_P12, MACOS_CERT_PASSWORD; scripts/ci-keychain.sh) and packed as a .zip (the update
@@ -72,8 +73,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
-            echo "::error title=Version::Cargo.toml's version $version is neither X.Y.Z nor X.Y.Z-beta.N."
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+(\.[0-9]+)?)?$ ]]; then
+            echo "::error title=Version::Cargo.toml's version $version is neither X.Y.Z nor X.Y.Z-beta.N (or -beta.N.M)."
             exit 1
           fi
           if [[ "$version" == *-* ]]; then
