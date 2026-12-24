@@ -33,10 +33,12 @@ impl CommandPalette {
         let mut commands: Vec<Command> = window
             .available_actions(cx)
             .into_iter()
-            // The palette itself, and the launchpad's Claude icon (⌘Esc is "Toggle Claude").
+            // The palette itself, and the launchpad's own toggles (⌘Esc is "Toggle Claude", ⌘6
+            // "Toggle Problems").
             .filter(|action| {
                 action.name() != Toggle.name()
                     && action.name() != crate::frame::launchpad::ToggleClaude.name()
+                    && action.name() != crate::frame::launchpad::ToggleProblems.name()
                     && action.name() != crate::flows::view::Open.name()
             })
             .map(|action| {

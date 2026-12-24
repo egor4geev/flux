@@ -5,7 +5,7 @@ use gpui::{App, CursorStyle, IntoElement, Window, WindowBackgroundAppearance, di
 
 use crate::settings::{self, UiStyle};
 use crate::theme::{self, UiColors};
-use crate::ui::components::{DraggedLeftIslandEdge, GAP, RADIUS_LG};
+use crate::ui::components::{DraggedBottomIslandEdge, DraggedLeftIslandEdge, GAP, RADIUS_LG};
 
 // --- The look of the window (Settings → Appearance → Interface, part 10.4) ---
 
@@ -95,6 +95,42 @@ pub fn left_island_resize_handle(
                 .id("resize-line")
                 .w(px(2.))
                 .h_full()
+                .rounded(px(1.))
+                .bg(ui.focus_border)
+                .when(!resizing, |line| {
+                    line.opacity(0.).group_hover(id, |style| style.opacity(1.))
+                }),
+        )
+}
+
+/// The top edge of a tool under the editor: a resize cursor and an accent line while hovered or
+/// dragged.
+pub fn bottom_island_resize_handle(
+    id: &'static str,
+    resizing: bool,
+    center: f32,
+    ui: UiColors,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .group(id)
+        .absolute()
+        .top(px(-(center + RESIZE_HANDLE / 2.)))
+        .left_0()
+        .right_0()
+        .h(px(RESIZE_HANDLE))
+        .px(px(RADIUS_LG))
+        .flex()
+        .items_center()
+        .cursor(CursorStyle::ResizeUpDown)
+        .on_drag(DraggedBottomIslandEdge, |_, _, _, cx| {
+            cx.new(|_| DraggedBottomIslandEdge)
+        })
+        .child(
+            div()
+                .id("resize-line")
+                .w_full()
+                .h(px(2.))
                 .rounded(px(1.))
                 .bg(ui.focus_border)
                 .when(!resizing, |line| {

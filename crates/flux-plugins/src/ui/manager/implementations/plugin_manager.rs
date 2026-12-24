@@ -306,44 +306,37 @@ impl PluginManager {
         let ui = Theme::ui(cx);
         let updates = self.updates(cx).len();
         let pages = [Page::Installed, Page::Marketplace];
-        let active = pages.iter().position(|page| *page == self.page);
-        let parts = pages.into_iter().enumerate().map(|(index, page)| {
-            let on = active == Some(index);
-            let color = if on { ui.foreground } else { ui.text_muted };
+        let active = pages
+            .iter()
+            .position(|page| *page == self.page)
+            .unwrap_or(0);
+        let parts = pages.map(|page| {
             div()
-                .id(("plugins-page", index))
-                .relative()
-                .h(px(24.))
-                .px(px(10.))
                 .flex()
                 .items_center()
                 .gap_1p5()
-                .rounded(px(ui::RADIUS_SM))
-                .cursor_pointer()
-                .whitespace_nowrap()
-                .text_size(px(12.5))
-                .text_color(color)
-                .when(!on, |part| {
-                    part.hover(move |style| style.text_color(ui.foreground))
-                })
-                .on_click(cx.listener(move |this, _, window, cx| this.set_page(page, window, cx)))
-                .child(self.segments.measure(index))
                 .child(page.label())
                 .when(page == Page::Installed && updates > 0, |part| {
                     part.child(count(updates, ui))
                 })
+                .into_any_element()
         });
-        let switch = div()
-            .relative()
-            .flex_none()
-            .flex()
-            .p(px(2.))
-            .gap(px(2.))
-            .rounded(px(ui::RADIUS_SM + 2.))
-            .bg(ui.pressed)
-            .child(self.segments.measure_origin())
-            .children(self.segments.raised_pill(active, "plugins-pill", ui))
-            .children(parts);
+        let manager = cx.weak_entity();
+        let switch = self
+            .segments
+            .control(
+                "plugins-page",
+                active,
+                24.,
+                parts,
+                move |index, window, cx| {
+                    manager
+                        .update(cx, |this, cx| this.set_page(pages[index], window, cx))
+                        .ok();
+                },
+                ui,
+            )
+            .text_size(px(12.5));
         let menu = ui::toggle_button("plugins-menu", IconName::More, self.menu.is_some(), ui)
             .tooltip(ui::tooltip(tr("Install and Reload"), None))
             .on_mouse_down(

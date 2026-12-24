@@ -63,12 +63,28 @@ impl Workspace {
         }
     }
 
-    /// What the island under the editor shows: the Git window over the terminals.
+    /// What the island under the editor shows: the Problems panel over the Git window over the
+    /// terminals.
     pub(in crate::workspace) fn bottom_tool(&self) -> Option<BottomTool> {
-        if self.git_open && self.git_window.is_some() {
+        if self.problems_open {
+            Some(BottomTool::Problems)
+        } else if self.git_open && self.git_window.is_some() {
             Some(BottomTool::Git)
         } else {
             self.terminal_open.then_some(BottomTool::Terminal)
+        }
+    }
+
+    /// The island under the editor shows `tool`: what is over it goes, what is under it waits.
+    pub(in crate::workspace) fn open_bottom(&mut self, tool: BottomTool) {
+        self.problems_open = tool == BottomTool::Problems;
+        match tool {
+            BottomTool::Problems => {}
+            BottomTool::Git => self.git_open = true,
+            BottomTool::Terminal => {
+                self.git_open = false;
+                self.terminal_open = true;
+            }
         }
     }
 
@@ -83,6 +99,7 @@ impl Workspace {
         cached: Option<f32>,
     ) -> Option<AnyElement> {
         let view: AnyView = match tool {
+            BottomTool::Problems => self.problems.clone().into(),
             BottomTool::Git => self.git_window.as_ref()?.window.clone().into(),
             BottomTool::Terminal => self.terminal_panel.clone().into(),
         };
@@ -185,7 +202,7 @@ impl Workspace {
         })
     }
 
-    /// The editor island and, under it, the terminal panel or the Git window; the tree stays
+    /// The editor island and, under it, the Problems panel, the Git window or the terminals; the tree stays
     /// full height. A panel terminal can move to the editor area: the command is offered inside
     /// the panel.
     pub(in crate::workspace) fn render_bottom_island(

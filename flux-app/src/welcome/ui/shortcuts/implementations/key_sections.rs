@@ -40,6 +40,7 @@ const SECTIONS: &[KeySection] = &[
             ("flows::Toggle", "Automations"),
             ("terminal::TogglePanel", "Terminal"),
             ("git::ToggleGitWindow", "Git"),
+            ("diagnostics::ToggleProblems", "Problems"),
         ],
     },
     KeySection {

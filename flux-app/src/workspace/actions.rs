@@ -46,6 +46,7 @@ impl Workspace {
         let root = Self::window_actions(root, claude_chat, cx);
         let root = Self::editing_actions(root, cx);
         let root = Self::tool_window_actions(root, cx);
+        let root = super::problems::problem_actions(root, cx);
         let root = super::areas::area_actions(root, self, cx);
         self.preview_actions(root, cx)
     }

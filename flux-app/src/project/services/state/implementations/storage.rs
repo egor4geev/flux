@@ -114,7 +114,7 @@ fn read(file: &Path) -> Value {
 /// "active", "area", "shown"}], "active", "areas": {"focused",
 /// "left", "right", "chats": [{"session", "area", "shown"}]}, "left", "left_plugin": {"plugin",
 /// "window"}, "plugin_tabs": [{"plugin", "window", "title", "index", "active", "area", "shown"}],
-/// "terminal", "right", "bounds": {"x", "y", "width", "height", "mode"}, "saved_at"}`; what doesn't
+/// "terminal", "problems", "right", "bounds": {"x", "y", "width", "height", "mode"}, "saved_at"}`; what doesn't
 /// fit is skipped.
 fn parse_project(value: &Value) -> Option<ProjectState> {
     if !value.is_object() {
@@ -186,6 +186,7 @@ fn parse_project(value: &Value) -> Option<ProjectState> {
         left_plugin: left_plugin.filter(|_| left == LeftIsland::Plugin),
         plugin_tabs,
         terminal: value["terminal"].as_bool().unwrap_or(false),
+        problems: value["problems"].as_bool().unwrap_or(false),
         right,
         bounds: parse_bounds(&value["bounds"]),
     })
@@ -378,6 +379,7 @@ fn project_json(state: &ProjectState, saved_at: u64) -> Value {
         "left_plugin": left_plugin,
         "plugin_tabs": plugin_tabs,
         "terminal": state.terminal,
+        "problems": state.problems,
         "right": right,
         "bounds": bounds,
         "saved_at": saved_at,
@@ -509,6 +511,7 @@ pub(super) mod tests {
                 shown: false,
             }],
             terminal: true,
+            problems: true,
             right: Some(RightIsland::Notifications),
             bounds: Some(SavedBounds {
                 x: 120.,
@@ -539,6 +542,7 @@ pub(super) mod tests {
                          "index": 1, "active": false}
                     ],
                     "terminal": true,
+                    "problems": true,
                     "right": "notifications",
                     "bounds": {"x": 120, "y": 64, "width": 1240, "height": 820, "mode": "maximized"},
                     "saved_at": 7

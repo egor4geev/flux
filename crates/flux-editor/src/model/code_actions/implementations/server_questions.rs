@@ -57,6 +57,7 @@ mod tests {
             source: None,
             code: None,
             owner: 1,
+            pulled: false,
         };
         let items = [make(4..8), make(10..10), make(20..25)];
         let at = |range: std::ops::Range<usize>| {
@@ -83,6 +84,7 @@ mod tests {
             source: Some("Ruff".into()),
             code: Some("F401".into()),
             owner: 2,
+            pulled: false,
         };
         let raw = lsp_types::Diagnostic {
             message: "`os` imported but unused".into(),

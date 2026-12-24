@@ -620,7 +620,7 @@ impl PluginStore {
                 self.apply_plugin_diagnostics(plugin, &editor, cx);
             }
         }
-        self.diagnostics_changed([path], cx);
+        self.problems_changed(vec![path], cx);
     }
 
     /// Takes away every problem a plugin published: it asked, or it stopped.
@@ -637,7 +637,7 @@ impl PluginStore {
                 }
             });
         }
-        self.diagnostics_changed(files.into_keys(), cx);
+        self.problems_changed(files.into_keys().collect(), cx);
     }
 
     /// The problems the plugins published for files none of `open` (canonical paths) is: the
@@ -720,7 +720,7 @@ impl PluginStore {
     }
 
     /// The problems of `paths` changed: the plugins hear of them together, a moment later.
-    fn diagnostics_changed(
+    pub(super) fn diagnostics_changed(
         &mut self,
         paths: impl IntoIterator<Item = PathBuf>,
         cx: &mut Context<Self>,

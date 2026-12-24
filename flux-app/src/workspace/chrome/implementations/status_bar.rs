@@ -185,6 +185,18 @@ impl Workspace {
                         .into_any_element(),
                 )
             }
+            "problems" => {
+                let keys = ui::shortcut_for(&crate::editor::diagnostics::ToggleProblems, cx);
+                Some(crate::editor::diagnostics::status_item(
+                    self.problem_counts(cx)?,
+                    keys,
+                    ui,
+                    |window, cx| {
+                        window
+                            .dispatch_action(Box::new(crate::frame::launchpad::ToggleProblems), cx)
+                    },
+                ))
+            }
             "region" => self.render_region_status(cx),
             "agents" => self.agents_item(cx),
             "limits" => self.limits_item(cx),
@@ -193,10 +205,10 @@ impl Workspace {
             _ => {
                 let editor = editor?;
                 let item = self.render_editor_item(id, editor, ui, cx)?;
-                if !matches!(id, "problems" | "position") {
+                if id != "position" {
                     return Some(item);
                 }
-                // What these do, they do in the document: it has the focus before the click.
+                // What it does, it does in the document: it has the focus before the click.
                 let document = editor.focus_handle(cx);
                 Some(
                     div()
@@ -228,8 +240,6 @@ impl Workspace {
                 .into_any_element()
         };
         match id {
-            "problems" => crate::editor::diagnostics::status_item(editor, ui)
-                .map(IntoElement::into_any_element),
             "server" => crate::editor::lsp::status_item(self.lsp.read(cx), Some(editor_id), ui)
                 .map(|server| div().flex_none().px_1p5().child(server).into_any_element()),
             "position" => {

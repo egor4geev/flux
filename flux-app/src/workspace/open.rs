@@ -332,7 +332,7 @@ impl Workspace {
     }
 
     /// Selects a location in the active editor.
-    fn select_location(&mut self, location: &Location, cx: &mut Context<Self>) {
+    pub(super) fn select_location(&mut self, location: &Location, cx: &mut Context<Self>) {
         if let Some(editor) = self.active_editor() {
             editor.update(cx, |editor, cx| {
                 let start = editor.position(location.line, location.start);

@@ -75,6 +75,9 @@ mod tests {
         assert_eq!(card_life(&error, Display::LogOnly, false), None);
         assert_eq!(card_life(&error, Display::Hidden, false), None);
         assert_eq!(card_life(&error, Display::StickyBalloon, true), None);
+        // The window says it itself.
+        let quiet = error.clone().quiet();
+        assert_eq!(card_life(&quiet, Display::Balloon, false), None);
     }
 
     #[test]

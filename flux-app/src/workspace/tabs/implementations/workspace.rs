@@ -155,6 +155,8 @@ impl Workspace {
         let editor = item.editor().cloned();
         self.plugins
             .update(cx, |store, cx| store.set_active_editor(editor.as_ref(), cx));
+        self.problems
+            .update(cx, |panel, cx| panel.set_active_editor(editor.as_ref(), cx));
         self.find_bar
             .update(cx, |bar, cx| bar.set_active_editor(editor, window, cx));
         self.reveal_active(cx);
@@ -187,6 +189,8 @@ impl Workspace {
         }
         self.plugins
             .update(cx, |store, cx| store.set_active_editor(None, cx));
+        self.problems
+            .update(cx, |panel, cx| panel.set_active_editor(None, cx));
         self.find_bar
             .update(cx, |bar, cx| bar.set_active_editor(None, window, cx));
         self.update_claude_context(cx);
@@ -283,6 +287,7 @@ impl Workspace {
         self.git.update(cx, |store, cx| store.register(&editor, cx));
         self.plugins
             .update(cx, |store, cx| store.register(&editor, cx));
+        self.follow_problems(&editor, cx);
         editor
     }
 

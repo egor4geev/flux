@@ -145,7 +145,7 @@ pub(in crate::model::locations) fn cut(
 }
 
 /// Relative to the project root; `~` outside it.
-fn display_path(path: &Path, root: Option<&Path>) -> String {
+pub fn display_path(path: &Path, root: Option<&Path>) -> String {
     match root.and_then(|root| path.strip_prefix(root).ok()) {
         Some(relative) => relative.display().to_string(),
         None => tilde(path),

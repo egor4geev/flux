@@ -11,7 +11,7 @@ use flux_plugin::api::diagnostics::{
 use flux_plugin::api::git::{Change as ApiChange, ChangeKind, Repository};
 use flux_plugin::api::types::Range as ApiRange;
 
-use crate::editor::diagnostics::{Diagnostic, Severity};
+use crate::editor::diagnostics::{Diagnostic, Problem, Severity};
 use crate::git::GitStore;
 use crate::{path_text, to_offset, to_position};
 
@@ -276,6 +276,26 @@ fn from_lsp_as_sent(diagnostic: &flux_lsp::lsp_types::Diagnostic) -> ApiDiagnost
     }
 }
 
+/// A plugin's problem of a file no document shows, as the Problems panel lists it; without a
+/// source — `source` (the plugin's name).
+pub fn to_problem(diagnostic: &ApiDiagnostic, source: &str) -> Problem {
+    let source = diagnostic
+        .source
+        .as_deref()
+        .filter(|source| !source.trim().is_empty())
+        .unwrap_or(source);
+    Problem {
+        line: diagnostic.range.start.line as usize + 1,
+        column: diagnostic.range.start.column as usize + 1,
+        severity: severity(diagnostic.severity),
+        message: diagnostic.message.trim().to_string(),
+        origin: Some(match &diagnostic.code {
+            Some(code) => format!("{source} {code}"),
+            None => source.to_string(),
+        }),
+    }
+}
+
 /// A plugin's problems → the document's, positions in `text` (clamped to it; a backwards range
 /// is turned around); without a source — `source` (the plugin's name). The owner is set by
 /// [`crate::editor::diagnostics::Diagnostics::set`].
@@ -302,6 +322,7 @@ pub fn to_editor_diagnostics(
                 ),
                 code: diagnostic.code.clone(),
                 owner: 0,
+                pulled: false,
             }
         })
         .collect()

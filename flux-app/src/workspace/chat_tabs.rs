@@ -3,6 +3,7 @@ use gpui::{
     SharedString, Window, div, prelude::*,
 };
 
+use super::islands::BottomTool;
 use super::{CloseTab, TabItem, Workspace, area_entries, close_button, label, tab_shell};
 use crate::agents::chat::{AgentChat, DraggedAgentChat};
 use crate::agents::console::{SessionRef, folder_submenu};
@@ -248,8 +249,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.terminal_open = true;
-        self.git_open = false;
+        self.open_bottom(BottomTool::Terminal);
         self.terminal_panel.update(cx, |panel, cx| {
             panel.new_terminal_typing(text, run, window, cx)
         });

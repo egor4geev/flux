@@ -32,6 +32,7 @@ mod model {
     pub mod markdown_preview;
     pub mod merge;
     pub mod navigation;
+    pub mod problems;
     pub mod rename;
     pub mod scrollbar;
     pub mod tag_close;
@@ -53,6 +54,7 @@ mod ui {
     pub mod go_to_line;
     pub mod hover;
     pub mod popup;
+    pub mod problems;
     pub mod lsp {
         pub mod status;
         pub mod store;
@@ -144,7 +146,7 @@ pub mod lsp {
     pub use super::model::lsp::store::*;
     pub use super::services::lsp::watch;
     pub use super::ui::lsp::status;
-    pub use super::ui::lsp::store::status_item;
+    pub use super::ui::lsp::store::{status_item, stopped_strip};
 }
 
 /// Navigation and refactoring through the language server: go to definition (cmd-b, cmd-click),
@@ -160,6 +162,11 @@ pub mod navigation {
         FindUsages, GoToDefinition, NavigateBack, NavigateForward, ReformatCode, RenameSymbol,
         cmd_click, init,
     };
+}
+
+/// The Problems panel: the project's problems by file, under the editor.
+pub mod problems {
+    pub use super::ui::problems::{ProblemsPanel, init};
 }
 
 /// Rename (shift-f6): the field under the symbol, the server's edits applied in texts and on disk.

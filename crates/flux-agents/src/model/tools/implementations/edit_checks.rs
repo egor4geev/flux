@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use crate::model::tools::Problem;
+use crate::model::tools::{Problem, problem_line};
 
 const MAX_NEW_ERRORS: usize = 20;
 
@@ -30,7 +30,7 @@ pub fn new_errors_note(shown_path: &str, before: &[Problem], after: &[Problem]) 
         if count == 1 { "" } else { "s" }
     );
     for problem in new.iter().take(MAX_NEW_ERRORS) {
-        let _ = writeln!(note, "- {}", problem.line());
+        let _ = writeln!(note, "- {}", problem_line(problem));
     }
     if count > MAX_NEW_ERRORS {
         let _ = writeln!(note, "… {} more", count - MAX_NEW_ERRORS);

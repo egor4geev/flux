@@ -37,12 +37,12 @@ fn code_action_servers(editor: &Editor) -> Vec<(u64, LanguageServer, lsp_types::
 }
 
 /// The problems a code action request carries for server `owner`: those of the editor over
-/// `range` (the caret's when it is empty), as the server published them when they can be found
-/// (with `data`), with their current ranges.
+/// `range` (the caret's when it is empty), as the server sent them when they can be found (`data`
+/// with them), with their current ranges.
 fn context_diagnostics(
     editor: &Editor,
     owner: u64,
-    published: Option<&[lsp_types::Diagnostic]>,
+    reported: &[&lsp_types::Diagnostic],
     range: std::ops::Range<usize>,
 ) -> Vec<lsp_types::Diagnostic> {
     let text = editor.document.text();
@@ -50,12 +50,11 @@ fn context_diagnostics(
         .filter(|diagnostic| diagnostic.owner == owner)
         .map(|diagnostic| {
             let current = position::range_to_lsp(text, diagnostic.range.clone());
-            let original = published
-                .and_then(|published| published.iter().find(|raw| same_problem(raw, diagnostic)));
+            let original = reported.iter().find(|raw| same_problem(raw, diagnostic));
             match original {
                 Some(raw) => lsp_types::Diagnostic {
                     range: current,
-                    ..raw.clone()
+                    ..(*raw).clone()
                 },
                 None => lsp_types::Diagnostic {
                     range: current,
@@ -130,10 +129,10 @@ pub fn build_popup(
         let requests: Vec<_> = code_action_servers(state)
             .into_iter()
             .map(|(owner, server, uri)| {
-                let published = path
+                let reported = path
                     .as_deref()
-                    .and_then(|path| lsp_state.published(owner, path));
-                let diagnostics = context_diagnostics(state, owner, published, range.clone());
+                    .map_or_else(Vec::new, |path| lsp_state.reported(owner, path));
+                let diagnostics = context_diagnostics(state, owner, &reported, range.clone());
                 let params = CodeActionParams {
                     text_document: TextDocumentIdentifier { uri },
                     range: lsp_range,

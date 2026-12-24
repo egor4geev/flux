@@ -87,9 +87,10 @@ pub const WINDOWS_KEYS: &[(&str, &str, &[&str])] = &[
         &["ctrl-alt-s"],
     ),
     ("claude::OpenSettings", "cmd-,", &["ctrl-alt-s"]),
-    // JetBrains: tool windows ⌘1 Project, ⌘9 Git, ⌘0 Commit — Alt+1, Alt+9, Alt+0.
+    // JetBrains: tool windows ⌘1 Project, ⌘9 Git, ⌘6 Problems, ⌘0 Commit — Alt+1, Alt+9, Alt+6, Alt+0.
     ("file_tree::ToggleOpen", "cmd-1", &["alt-1"]),
     ("git::ToggleGitWindow", "cmd-9", &["alt-9"]),
+    ("diagnostics::ToggleProblems", "cmd-6", &["alt-6"]),
     ("git::ToggleCommitWindow", "cmd-0", &["alt-0"]),
     // JetBrains: VCS Operations Popup (⌃V) — Alt+`. The terminal's ⌃V guard isn't needed then:
     // Ctrl+V pastes there.

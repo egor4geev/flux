@@ -12,6 +12,7 @@ pub const TOOLS: &[ToolSpec] = &[
     tool("flows", ToolZone::LeftTop),
     tool("terminal", ToolZone::Hidden),
     tool("git", ToolZone::Hidden),
+    tool("problems", ToolZone::Hidden),
     // The bell of the status bar and the gear of the title bar open them already.
     tool("notifications", ToolZone::Hidden),
     tool("settings", ToolZone::Hidden),

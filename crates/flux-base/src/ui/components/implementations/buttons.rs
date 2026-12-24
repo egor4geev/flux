@@ -148,8 +148,33 @@ pub fn text_icon_button(
         .child(label.into())
 }
 
+/// The second choice beside a [`primary_button`] in a message (Show Log): a label with no frame,
+/// a backdrop under the mouse.
+pub fn quiet_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    ui: UiColors,
+) -> Stateful<Div> {
+    label_frame(id)
+        .text_color(ui.text_soft)
+        .hover(move |style| style.bg(ui.hover).text_color(ui.foreground))
+        .active(move |style| motion::press(style.bg(ui.pressed)))
+        .child(label.into())
+}
+
 /// A [`text_button`] without its label.
 fn text_button_frame(id: impl Into<ElementId>, danger: bool, ui: UiColors) -> Stateful<Div> {
+    label_frame(id)
+        .border_1()
+        .border_color(ui.input_border)
+        .bg(ui.input_background)
+        .text_color(if danger { ui.error } else { ui.foreground })
+        .hover(move |style| style.bg(over(ui.input_background, ui.hover)))
+        .active(move |style| motion::press(style.bg(over(ui.input_background, ui.pressed))))
+}
+
+/// The size and the text of a button with a label.
+fn label_frame(id: impl Into<ElementId>) -> Stateful<Div> {
     div()
         .id(id)
         .flex_none()
@@ -159,14 +184,8 @@ fn text_button_frame(id: impl Into<ElementId>, danger: bool, ui: UiColors) -> St
         .items_center()
         .whitespace_nowrap()
         .rounded(px(RADIUS_SM))
-        .border_1()
-        .border_color(ui.input_border)
-        .bg(ui.input_background)
         .text_size(px(BUTTON_TEXT))
-        .text_color(if danger { ui.error } else { ui.foreground })
         .cursor_pointer()
-        .hover(move |style| style.bg(over(ui.input_background, ui.hover)))
-        .active(move |style| motion::press(style.bg(over(ui.input_background, ui.pressed))))
 }
 
 /// `veil` (a hover, a press) laid over `background`, which may be translucent itself.

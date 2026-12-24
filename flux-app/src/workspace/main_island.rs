@@ -7,7 +7,7 @@ use gpui::{
 use super::areas::DropZone;
 use super::{IslandLook, TabArea, TabItem, Workspace};
 use crate::frame::start_screen::{self, StartScreen};
-use crate::{base::components as ui, git::window as git_window, terminal::actions};
+use crate::{base::components as ui, editor, git::window as git_window, terminal::actions};
 
 impl Workspace {
     /// The editor area: an island for each open area of tabs, side by side — its strip, the
@@ -119,8 +119,8 @@ impl Workspace {
         }
     }
 
-    /// The tab in sight in an area: the tab strip, a plugin's banner, the SVG bar, the find bar and
-    /// the item; after the start screen, the area fades in.
+    /// The tab in sight in an area: the tab strip, a plugin's banner, the word of a stopped language
+    /// server, the SVG bar, the find bar and the item; after the start screen, the area fades in.
     fn render_tab_area(
         &mut self,
         area: TabArea,
@@ -136,6 +136,9 @@ impl Workspace {
         let suggestion = item.editor().cloned().and_then(|editor| {
             crate::plugins::suggestions::banner(&self.plugins, &editor, window, cx)
         });
+        let stopped = item
+            .editor()
+            .and_then(|editor| editor::lsp::stopped_strip(self.lsp.read(cx), editor, cx));
         let svg_bar = item.editor().and_then(|editor| self.svg_bar(editor, cx));
         // The find bar is the active tab's; it slides away after it closed, taking no input.
         let active = self.areas.folded() || area == self.areas.focused();
@@ -153,6 +156,7 @@ impl Workspace {
             .when_some(fade, |area, fade| area.opacity(fade))
             .child(self.render_tab_bar(area, window, cx))
             .children(suggestion)
+            .children(stopped)
             .children(svg_bar)
             .children(find_bar)
             .child(content(

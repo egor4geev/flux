@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Bounds, Div, IntoElement, canvas, div, px};
+use gpui::{AnyElement, App, Bounds, Div, IntoElement, Window, canvas, div, px};
 
 use crate::motion::{self, TransitionExt};
 use crate::theme::UiColors;
@@ -71,6 +71,55 @@ impl Segments {
         self.glide(selected, id, |pill| {
             pill.bg(ui.editor).shadow(segment_shadow(ui))
         })
+    }
+
+    /// The control on its backdrop: `parts` side by side, each `height` tall and as wide as it
+    /// needs, with the raised pill under the `chosen` one; a click on another calls `choose` with
+    /// its index.
+    pub fn control(
+        self: &Rc<Self>,
+        id: &'static str,
+        chosen: usize,
+        height: f32,
+        parts: impl IntoIterator<Item = AnyElement>,
+        choose: impl Fn(usize, &mut Window, &mut App) + 'static,
+        ui: UiColors,
+    ) -> Div {
+        let choose = Rc::new(choose);
+        let parts = parts.into_iter().enumerate().map(|(index, part)| {
+            let on = index == chosen;
+            let choose = choose.clone();
+            div()
+                .id((id, index))
+                .relative()
+                .flex_none()
+                .h(px(height))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .rounded(px(RADIUS_SM))
+                .whitespace_nowrap()
+                .cursor_pointer()
+                .text_color(if on { ui.foreground } else { ui.text_muted })
+                .when(!on, |part| {
+                    part.hover(move |style| style.text_color(ui.foreground))
+                })
+                .on_click(move |_, window, cx| choose(index, window, cx))
+                .child(self.measure(index))
+                .child(part)
+        });
+        div()
+            .relative()
+            .flex_none()
+            .flex()
+            .p(px(2.))
+            .gap(px(2.))
+            .rounded(px(RADIUS_SM + 2.))
+            .bg(ui.pressed)
+            .child(self.measure_origin())
+            .children(self.raised_pill(Some(chosen), id, ui))
+            .children(parts)
     }
 
     fn glide(

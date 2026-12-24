@@ -5,6 +5,7 @@ use flux_core::{Document, Selection};
 use gpui::{App, AppContext, Context, Window, point};
 
 use super::areas::read_working_copy;
+use super::islands::BottomTool;
 use super::structs::layout_key::LayoutKey;
 use super::windows::{other_project_windows, remember_open_projects};
 use super::{OpenError, Source, Tab, TabItem, Workspace, canonical, is_modified, read_document};
@@ -130,12 +131,15 @@ impl Workspace {
             }
         }
         if state.terminal && !self.terminal_open {
-            self.terminal_open = true;
-            self.git_open = false;
+            self.open_bottom(BottomTool::Terminal);
             if self.terminal_panel.read(cx).is_empty() {
                 self.terminal_panel
                     .update(cx, |panel, cx| panel.new_terminal(window, cx));
             }
+        }
+        // Over the terminals: they are what it leaves when it hides.
+        if state.problems {
+            self.open_bottom(BottomTool::Problems);
         }
         if state.right == Some(RightIsland::Notifications) {
             self.open_journal(window, cx)
@@ -377,6 +381,7 @@ impl Workspace {
             left_plugin: left_plugin.filter(|_| left == LeftIsland::Plugin),
             plugin_tabs,
             terminal: self.terminal_open && !self.git_open,
+            problems: self.problems_open,
             right,
             bounds: self.window_bounds.map(SavedBounds::from_window),
         }
@@ -497,6 +502,7 @@ impl Workspace {
                 self.left.console_open(),
                 self.terminal_open,
                 self.git_open,
+                self.problems_open,
             ],
             left: self.left.plugin(),
             right: self.right_tool,

@@ -40,6 +40,7 @@ impl Workspace {
             && self.tabs.is_empty()
             && !self.terminal_open
             && !self.git_open
+            && !self.problems_open
             && !self.flows_open
             && self.right_tool.is_none()
             && self.left_tool().is_none()

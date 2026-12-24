@@ -21,7 +21,7 @@
 //! ([`merged_servers`]); one with an `activation` starts only in projects with its config files or
 //! npm dependencies ([`LspStore::disk_changed`] looks again). A server with `diagnosticProvider` is
 //! asked for its problems (pull diagnostics, LSP 3.17) after a document opens and after edits;
-//! they land where published ones do.
+//! they stand next to those it publishes by itself.
 //!
 //! Stage 8.3: the servers come from the language plugins (`[[language-servers]]`,
 //! [`flux_base::contributions::servers`]). When the turned-on plugins change, so do the servers: one
@@ -54,6 +54,7 @@ mod enums {
 /// The structs, one per file.
 mod structs {
     pub(super) mod background_document;
+    pub(super) mod file_report;
     pub(super) mod lsp_document;
     pub(super) mod lsp_store;
     pub(super) mod progress;
@@ -67,8 +68,10 @@ mod structs {
 mod implementations {
     pub(super) mod document_changes;
     pub(super) mod documents;
+    mod file_report;
     mod lsp_accessors;
     pub(super) mod lsp_store;
+    mod reports;
     pub(super) mod server;
     mod server_key;
     pub(super) mod server_launch;
@@ -103,6 +106,7 @@ use implementations::lsp_store::ActivationKey;
 use implementations::server_launch::{install_server, is_not_found, launch};
 use implementations::status_bar_item::status_line;
 use structs::background_document::BackgroundDocument;
+use structs::file_report::FileReport;
 use structs::progress::Progress;
 use structs::pull::Pull;
 use structs::server::Server;

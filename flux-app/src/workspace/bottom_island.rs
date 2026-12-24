@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::{App, Context, Entity, SharedString, Subscription, Window, prelude::*};
 
+use super::islands::BottomTool;
 use super::structs::git_window_handle::GitWindowHandle;
 use super::{Location, TabItem, Workspace, contains_focus};
 use crate::base::notification_center::NotificationGroup;
@@ -109,7 +110,7 @@ impl Workspace {
         }
         self.uncover(window, cx);
         let git_window = self.git_window(window, cx);
-        self.git_open = true;
+        self.open_bottom(BottomTool::Git);
         git_window.update(cx, |git_window, cx| {
             git_window.activate_view(view, window, cx)
         });
@@ -140,7 +141,7 @@ impl Workspace {
                 _ => {}
             }
         }
-        self.git_open = true;
+        self.open_bottom(BottomTool::Git);
         git_window.update(cx, |git_window, cx| git_window.focus(window, cx));
         cx.notify();
     }
@@ -193,7 +194,7 @@ impl Workspace {
         });
         match view {
             Some(_) => {
-                self.git_open = true;
+                self.open_bottom(BottomTool::Git);
                 cx.notify();
             }
             None => self.show_message(tr("The file isn’t in a Git repository").into(), cx),
@@ -253,7 +254,7 @@ impl Workspace {
         };
         self.remove_tab_at(tab, window, cx);
         let git_window = self.git_window(window, cx);
-        self.git_open = true;
+        self.open_bottom(BottomTool::Git);
         git_window.update(cx, |git_window, cx| {
             git_window.add_view(view, index, window, cx)
         });
@@ -299,8 +300,7 @@ impl Workspace {
     }
 
     fn show_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.terminal_open = true;
-        self.git_open = false;
+        self.open_bottom(BottomTool::Terminal);
         self.terminal_panel
             .update(cx, |panel, cx| panel.focus(window, cx));
         cx.notify();
@@ -319,8 +319,7 @@ impl Workspace {
     /// ⌘T: a new terminal tab in the panel.
     pub(super) fn new_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.uncover(window, cx);
-        self.terminal_open = true;
-        self.git_open = false;
+        self.open_bottom(BottomTool::Terminal);
         self.terminal_panel
             .update(cx, |panel, cx| panel.new_terminal(window, cx));
         cx.notify();
@@ -397,8 +396,7 @@ impl Workspace {
             return self.insert_tab_quietly(TabItem::Terminal(group), subscriptions, window, cx);
         }
         let focused = (!focus).then(|| window.focused(cx)).flatten();
-        self.terminal_open = true;
-        self.git_open = false;
+        self.open_bottom(BottomTool::Terminal);
         self.terminal_panel
             .update(cx, |panel, cx| panel.add_group(group, None, window, cx));
         if let Some(focused) = focused {
@@ -434,8 +432,7 @@ impl Workspace {
             if focus {
                 self.uncover(window, cx);
             }
-            self.terminal_open = true;
-            self.git_open = false;
+            self.open_bottom(BottomTool::Terminal);
             cx.notify();
         }
         shown
@@ -475,7 +472,7 @@ impl Workspace {
             return;
         };
         self.remove_tab_at(tab, window, cx);
-        self.terminal_open = true;
+        self.open_bottom(BottomTool::Terminal);
         self.terminal_panel
             .update(cx, |panel, cx| panel.add_group(group, index, window, cx));
         cx.notify();
@@ -557,8 +554,7 @@ impl Workspace {
         let root = self.root.clone();
         match crate::terminal::TerminalGroup::spawn(Some(dir), root, window, cx) {
             Ok(group) => {
-                self.terminal_open = true;
-                self.git_open = false;
+                self.open_bottom(BottomTool::Terminal);
                 self.terminal_panel
                     .update(cx, |panel, cx| panel.add_group(group, None, window, cx));
                 cx.notify();

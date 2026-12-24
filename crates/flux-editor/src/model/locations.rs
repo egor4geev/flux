@@ -19,6 +19,7 @@ mod implementations {
 }
 
 pub use enums::list_kind::ListKind;
+pub(crate) use implementations::location_rows::display_path;
 pub use implementations::location_rows::rows;
 pub use implementations::location_targets::from_definition;
 pub use implementations::location_targets::from_locations;

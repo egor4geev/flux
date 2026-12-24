@@ -43,6 +43,7 @@ mod plugin_review;
 mod plugin_tasks;
 mod plugin_terminals;
 mod plugin_updates;
+mod problems;
 mod state;
 mod subagent_tools;
 mod subagent_worktrees;
@@ -93,6 +94,7 @@ use crate::base::notification_center::NotificationCenter;
 use crate::base::notifications;
 use crate::base::tab_strip::{NextTab, PrevTab};
 use crate::base::theme::{self, Theme};
+use crate::editor::api::DiagnosticsChanged;
 use crate::editor::diff_view::DiffView;
 use crate::editor::find_bar::FindBar;
 use crate::editor::lsp::LspStore;
@@ -177,6 +179,7 @@ actions!(
 
 pub fn init(cx: &mut App) {
     bind_keys(cx);
+    editor::problems::init(cx);
     editor_actions::install_highlighter_provider(cx);
     media::install_viewer_host(cx);
     cx.on_action(quit);
@@ -262,6 +265,7 @@ impl Workspace {
         let bottom_height = ui::BottomIslandHeight::new();
         let terminal_panel =
             cx.new(|cx| TerminalPanel::new(root.clone(), bottom_height.clone(), window, cx));
+        let problems = Self::build_problems(root.clone(), &lsp, &bottom_height, window, cx);
         let notification_center = cx.new(NotificationCenter::new);
         // The width of the right island: its tool windows share one cell (`ui::RightIslandWidth`).
         let right_width = ui::RightIslandWidth::new();
@@ -279,15 +283,9 @@ impl Workspace {
             tree.panel
                 .update(cx, |panel, _| panel.set_plugins(plugins.clone()));
         }
-        // The panels open and close on their own (Esc, ×); when they do, the window layout changes
-        // too.
         // A theme that follows macOS changes with it (Settings → Appearance → Sync with OS).
         crate::base::theme::system_appearance_changed(cx);
-        // Updates of the installed plugins, once the plugins are found (stage 8.3).
-        let this = cx.weak_entity();
-        cx.defer(move |cx| {
-            this.update(cx, plugin_updates::check_on_start).ok();
-        });
+        plugin_updates::check_on_start(cx);
         let mut subscriptions = Self::window_subscriptions(window, cx);
         subscriptions.extend(Self::search_subscriptions(
             &find_bar,
@@ -356,6 +354,8 @@ impl Workspace {
             bottom_height,
             git_window: None,
             git_open: false,
+            problems,
+            problems_open: false,
             notification_center,
             right_tool: None,
             right_width,
@@ -466,6 +466,7 @@ impl Workspace {
             self.lsp.update(cx, |store, cx| store.register(&editor, cx));
             self.git.update(cx, |store, cx| store.register(&editor, cx));
         }
+        self.reset_problems(cx);
         self.reveal_active(cx);
         cx.notify();
     }
@@ -477,7 +478,7 @@ impl Workspace {
         cx.observe(&lsp, |_, _, cx| cx.notify()).detach();
         cx.subscribe(&lsp, |this, _, event, cx| match event {
             crate::editor::lsp::LspEvent::Notify(notification) => {
-                this.notify(notification.clone(), cx)
+                this.on_server_notice(notification.clone(), cx)
             }
             // A project problem of a server is over (part 10.5): its card goes.
             crate::editor::lsp::LspEvent::Resolved { server } => {
@@ -491,6 +492,10 @@ impl Workspace {
             crate::editor::lsp::LspEvent::ApplyEdit { server, request } => {
                 lsp_edits::apply_server_edit(this, server.clone(), request.clone(), cx)
             }
+        })
+        .detach();
+        cx.subscribe(&lsp, |this, _, event: &DiagnosticsChanged, cx| {
+            this.closed_files_checked(&event.0, cx)
         })
         .detach();
         lsp

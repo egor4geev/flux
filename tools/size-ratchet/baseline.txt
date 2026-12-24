@@ -73,7 +73,7 @@ fn	146	crates/flux-codex/tests/factory.rs	file_change_approvals_reconstruct_all_
 fn	103	crates/flux-codex/tests/factory.rs	hidden_session_keeps_state_in_a_private_dir_removed_on_close
 fn	138	crates/flux-codex/tests/factory.rs	live_session_streams_vision_renames_and_replays_paginated_history
 fn	108	crates/flux-codex/tests/factory.rs	probe_catalog_limits_commands_and_one_shot_ask
-file	1622	crates/flux-editor/src/model/lsp/store/implementations/lsp_store.rs
+file	1592	crates/flux-editor/src/model/lsp/store/implementations/lsp_store.rs
 fn	112	crates/flux-editor/src/model/lsp/store/implementations/lsp_store.rs	LspStore::server_event
 fn	148	crates/flux-editor/src/model/lsp/store/implementations/status_bar_item.rs	status_line
 fn	110	crates/flux-editor/src/model/markdown_preview/implementations/parser.rs	Parser<'a>::html
@@ -313,9 +313,8 @@ fn	140	flux-app/src/welcome/ui/guide/implementations/welcome_guide.rs	<WelcomeGu
 fn	127	flux-app/src/welcome/ui/languages/implementations/languages_step.rs	LanguagesStep::render_tile
 fn	239	flux-app/src/welcome/ui/scenes_vcs/implementations/agent_show.rs	chat_island
 fn	134	flux-app/src/welcome/ui/scenes_vcs/implementations/commit_window.rs	commit_window
-fn	161	flux-app/src/workspace.rs	Workspace::new
+fn	158	flux-app/src/workspace.rs	Workspace::new
 fn	105	flux-app/src/workspace/chat_tabs.rs	Workspace::render_claude_tab
 fn	132	flux-app/src/workspace/plugin_agent_sessions.rs	new_session
 fn	133	flux-app/src/workspace/plugin_calls.rs	window_call
-fn	103	flux-app/src/workspace/plugin_islands.rs	Workspace::on_plugin_store_event
 fn	103	tools/size-ratchet/src/ratchet.rs	functions
