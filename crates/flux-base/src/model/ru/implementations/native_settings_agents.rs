@@ -6,7 +6,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Connected agents and shared rules.",
         "Подключённые агенты и общие правила.",
     ),
-    ("Default one", "Основной"),
+    ("Your default", "Основной"),
     ("Turned off", "Выключен"),
     (
         "main primary provider",

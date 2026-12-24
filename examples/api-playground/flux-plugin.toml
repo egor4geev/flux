@@ -1,5 +1,5 @@
 # The API Playground: every capability of the plugin API (0.5) behind a button (docs/plugins.md).
-# Not bundled into Flux — install the folder: Settings → Plugins → ⚙ → Install Plugin from Disk….
+# Not bundled into Flux — install the folder: Settings → Plugins → … → Install Plugin from Disk….
 id = "flux.api-playground"
 name = "API Playground"
 version = "0.1.0"

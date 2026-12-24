@@ -1,6 +1,6 @@
 # The Remote Playground: the manual check of the plugin API 0.6 — Claude for remote work and tasks
 # between plugins (docs/plugins.md) — with no messenger: what a bot would do, behind buttons.
-# Not bundled into Flux — install the folder: Settings → Plugins → ⚙ → Install Plugin from Disk….
+# Not bundled into Flux — install the folder: Settings → Plugins → … → Install Plugin from Disk….
 id = "flux.remote-playground"
 name = "Remote Playground"
 version = "0.1.0"

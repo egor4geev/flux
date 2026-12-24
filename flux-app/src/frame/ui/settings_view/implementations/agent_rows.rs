@@ -38,7 +38,7 @@ pub(super) fn state_line(facts: &AgentFacts, ui: UiColors) -> Div {
 
 /// The mark of the default agent.
 pub(super) fn default_tag(ui: UiColors) -> Div {
-    ui::tag(tr("Default one"), ui)
+    ui::tag(tr("Your default"), ui)
 }
 
 /// Where the network is now, quiet unless it stops the agent; nothing while the check is off.

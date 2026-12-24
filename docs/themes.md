@@ -219,7 +219,7 @@ its light and dark theme, so people turn off the ones they don't use:
 [`plugins/graphite`](../plugins/graphite) is a complete example — copy the folder, change `id`, `name`
 and the names of the themes (`Dusk Light`, `Dusk Dark`), then the colors.
 
-**Trying it out.** Settings → Plugins → ⚙ → **Install Plugin from Disk…** and pick the folder: it
+**Trying it out.** Settings → Plugins → … → **Install Plugin from Disk…** and pick the folder: it
 becomes a plugin under development, and the theme appears in Settings → Appearance. Edit the
 theme file and the theme follows: Flux reads a plugin under development again when its files change
 (**Reload Dev Plugins** in the same menu does it at once). A mistake in the file — an unknown token, a

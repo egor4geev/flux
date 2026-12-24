@@ -62,7 +62,7 @@ built for the `wasm32-wasip2` target.
 2. Copy [`templates/plugin`](../templates/plugin) somewhere and rename it. In its `Cargo.toml`, point
    the `flux-plugin-api` dependency at your checkout of Flux (or use the `git` form in the comment).
 3. Set the plugin's `id` and `name` in `flux-plugin.toml`.
-4. In Flux: **Settings → Plugins → ⚙ → Install Plugin from Disk…** and pick the folder. A folder
+4. In Flux: **Settings → Plugins → … → Install Plugin from Disk…** and pick the folder. A folder
    becomes a **plugin under development**: Flux builds it with cargo, loads it, and reloads it whenever
    its component changes. Rebuild it yourself (`cargo build --release --target wasm32-wasip2`), or
    run **Reload Dev Plugins** from the command palette (⇧⌘P), which rebuilds and reloads.
