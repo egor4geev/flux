@@ -57,6 +57,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let was_empty = self.tabs.is_empty();
         let mut forward = None;
         for (saved, file) in saved.iter().zip(files) {
             let Ok(document) = file else {
@@ -99,11 +100,14 @@ impl Workspace {
                     _subscriptions: subscriptions,
                 },
             );
-            if saved.active || self.tabs.len() == 1 {
+            if saved.active {
                 forward = Some(id);
             }
         }
-        if let Some(index) = forward.and_then(|id| self.index_of_item(id)) {
+        let index = forward
+            .and_then(|id| self.index_of_item(id))
+            .or_else(|| self.come_into_sight(was_empty));
+        if let Some(index) = index {
             self.notice = None;
             self.activate_unless_covered(index, window, cx);
         }

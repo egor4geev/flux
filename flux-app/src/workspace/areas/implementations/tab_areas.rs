@@ -220,6 +220,23 @@ impl TabAreas {
         }
     }
 
+    /// The tab a window starts with when none of those that are back (the ones from the place
+    /// `from` on) had the keyboard — a chat had it, and comes back after them: one that is in
+    /// sight, the center's before a side area's, else the first.
+    pub(in crate::workspace) fn starting_tab(
+        &self,
+        tabs: &[(EntityId, TabArea)],
+        from: usize,
+    ) -> Option<usize> {
+        let back = || tabs.iter().enumerate().skip(from);
+        let in_sight = || back().filter(|(_, tab)| self.is_shown(tab.1, tab.0));
+        in_sight()
+            .find(|(_, tab)| tab.1 == TabArea::Center)
+            .or_else(|| in_sight().next())
+            .or_else(|| back().next())
+            .map(|(index, _)| index)
+    }
+
     /// Takes over the areas of a saved state; the documents bring their own places, the chats take
     /// theirs with [`Self::take_chat`].
     pub(in crate::workspace) fn restore(
@@ -293,6 +310,22 @@ mod tests {
         assert_eq!(TabAreas::open(&tabs), COLUMNS);
         assert_eq!(TabAreas::open(&tabs[..1]), [TabArea::Center]);
         assert_eq!(TabAreas::open(&[]), [TabArea::Center]);
+    }
+
+    #[test]
+    fn a_window_starts_with_a_tab_that_was_in_sight() {
+        let tabs = tabs();
+        let mut areas = TabAreas::default();
+        assert_eq!(areas.starting_tab(&tabs, 0), Some(0));
+        areas.show(TabArea::Right, id(4));
+        assert_eq!(areas.starting_tab(&tabs, 0), Some(3));
+        // A chat had the keyboard: the center keeps the document it showed.
+        areas.show(TabArea::Center, id(3));
+        assert_eq!(areas.starting_tab(&tabs, 0), Some(2));
+        // What was open before the tabs came back doesn't count.
+        assert_eq!(areas.starting_tab(&tabs, 3), Some(3));
+        assert_eq!(areas.starting_tab(&tabs, 4), Some(4));
+        assert_eq!(areas.starting_tab(&tabs, 5), None);
     }
 
     #[test]

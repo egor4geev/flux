@@ -253,6 +253,16 @@ impl Workspace {
         }
     }
 
+    /// Plugins' windows or files' changes are back, and none of them had the keyboard: the tab that
+    /// comes forward all the same. In a window that was empty — the one it starts with; else the one
+    /// now in sight in the area with the keyboard, where another tab stood in for it.
+    pub(in crate::workspace) fn come_into_sight(&self, was_empty: bool) -> Option<usize> {
+        if was_empty {
+            return self.areas.starting_tab(&self.tab_places(), 0);
+        }
+        self.focused_tab().filter(|index| *index != self.active)
+    }
+
     /// The chat that had the keyboard at the last quit is back, after the documents: it comes
     /// forward, unless the user went on meanwhile.
     pub(in crate::workspace) fn return_to_chat(

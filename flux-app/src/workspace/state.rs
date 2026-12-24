@@ -155,6 +155,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let first = self.tabs.len();
         let mut activate = None;
         // The chat that had the keyboard is back before the documents: they come behind it.
         let chat_forward = active.is_none() && self.areas.untouched() && self.chat_in_front();
@@ -182,7 +183,7 @@ impl Workspace {
                     area: saved.area,
                     _subscriptions: subscriptions,
                 });
-                if active == Some(index) || activate.is_none() {
+                if active == Some(index) {
                     activate = Some(self.tabs.len() - 1);
                 }
                 continue;
@@ -218,11 +219,12 @@ impl Workspace {
                 area: saved.area,
                 _subscriptions: subscriptions,
             });
-            if active == Some(index) || activate.is_none() {
+            if active == Some(index) {
                 activate = Some(self.tabs.len() - 1);
             }
         }
-        if let Some(index) = activate.filter(|_| !chat_forward) {
+        let index = activate.or_else(|| self.areas.starting_tab(&self.tab_places(), first));
+        if let Some(index) = index.filter(|_| !chat_forward) {
             self.notice = None;
             self.activate_unless_covered(index, window, cx);
         }
@@ -276,8 +278,8 @@ impl Workspace {
         }
         let index = activate
             .and_then(|key| self.index_of_plugin_tab(key))
-            .or_else(|| was_empty.then_some(0));
-        if let Some(index) = index.filter(|index| *index < self.tabs.len()) {
+            .or_else(|| self.come_into_sight(was_empty));
+        if let Some(index) = index {
             self.notice = None;
             self.activate_unless_covered(index, window, cx);
         }
