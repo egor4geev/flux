@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use crate::model::markdown::{Block, Span};
+use crate::model::markdown::{Block, Needle, Span};
 
 /// The texts the blocks draw, in the order they are drawn (tables row by row, code blocks as their
 /// lines): what a search counts its matches in, so `Marks` mark the same ones.
@@ -32,33 +32,34 @@ pub fn block_texts(blocks: &[Block]) -> Vec<String> {
     texts
 }
 
-/// Where `needle` (lowercase chars) occurs in `text`, case-insensitively, without overlaps: byte
-/// ranges of `text`.
-pub fn occurrences(text: &str, needle: &[char]) -> Vec<Range<usize>> {
+/// Where `needle` occurs in `text`, without overlaps: byte ranges of `text`.
+pub fn occurrences(text: &str, needle: &Needle) -> Vec<Range<usize>> {
     let mut found = Vec::new();
     if needle.is_empty() {
         return found;
     }
-    let chars: Vec<(usize, char)> = text.char_indices().collect();
-    let same = |a: char, b: char| a == b || a.to_lowercase().eq(b.to_lowercase());
-    let mut index = 0;
-    while index + needle.len() <= chars.len() {
-        if needle
-            .iter()
-            .enumerate()
-            .all(|(offset, &n)| same(chars[index + offset].1, n))
-        {
-            let start = chars[index].0;
-            let end = chars
-                .get(index + needle.len())
-                .map_or(text.len(), |(byte, _)| *byte);
-            found.push(start..end);
-            index += needle.len();
-        } else {
-            index += 1;
+    let mut at = 0;
+    while let Some(first) = text[at..].chars().next() {
+        match match_length(&text[at..], needle) {
+            Some(length) => {
+                found.push(at..at + length);
+                at += length;
+            }
+            None => at += first.len_utf8(),
         }
     }
     found
+}
+
+/// How many bytes of `text` the needle takes, when `text` starts with it.
+fn match_length(text: &str, needle: &Needle) -> Option<usize> {
+    let mut chars = text.chars();
+    let mut length = 0;
+    for &wanted in &needle.chars {
+        let char = chars.next().filter(|&char| needle.same(char, wanted))?;
+        length += char.len_utf8();
+    }
+    Some(length)
 }
 
 #[cfg(test)]
@@ -71,9 +72,21 @@ mod tests {
         let texts = block_texts(&parse("# Тест\n\n| A | B |\n|---|---|\n| **Яя**я | 2 |"));
         assert_eq!(texts, ["Тест", "A", "B", "Яяя", "2"]);
         assert_eq!(
-            occurrences(&texts[3], &['я', 'я']),
+            occurrences(&texts[3], &Needle::new("яЯ", false)),
             std::iter::once(0..4).collect::<Vec<_>>()
         );
-        assert!(occurrences(&texts[3], &[]).is_empty());
+        assert!(occurrences(&texts[3], &Needle::default()).is_empty());
+    }
+
+    #[test]
+    fn the_case_matters_when_asked() {
+        let found = |query, case| occurrences("Config config CONFIG", &Needle::new(query, case));
+        assert_eq!(found("Config", false).len(), 3);
+        assert_eq!(
+            found("Config", true),
+            std::iter::once(0..6).collect::<Vec<_>>()
+        );
+        assert!(found("cONFIG", true).is_empty());
+        assert_eq!(occurrences("aaa", &Needle::new("aa", false)).len(), 1);
     }
 }

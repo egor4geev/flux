@@ -22,6 +22,8 @@
 //! - `!` typed first in the empty field: shell mode (part 10.2) — a green `!` badge, ↵ runs the
 //!   command in the project's root ([`AgentSession::run_shell`](crate::session::AgentSession::run_shell)), its output goes to Claude; ⌫ in
 //!   the empty field or Esc leaves the mode.
+//! - What is typed is kept: it is there when the chat is opened again and after a restart; a new
+//!   chat takes up the text another one left (`drafts`).
 //! - A subagent's view has a field of its own ([`AgentTarget`]): the CLI can't take a message for a
 //!   subagent (a `parent_tool_use_id` on the host's message is ignored — `PROTOCOL.md` §10.1), so
 //!   the message goes to Claude, asking it to pass it on with SendMessage — that reaches a running
@@ -43,6 +45,7 @@ mod enums {
 mod structs {
     pub(super) mod chips;
     pub(super) mod choice_look;
+    pub(super) mod draft_keeper;
     pub(super) mod menu_entry;
     pub(super) mod message_composer;
     pub(super) mod open_menu;
@@ -56,6 +59,7 @@ mod implementations {
     mod chips;
     mod chips_row;
     pub(super) mod controls;
+    mod drafts;
     mod footer;
     pub(super) mod images;
     pub(super) mod layout;
@@ -91,6 +95,7 @@ use implementations::layout::place_menu;
 use implementations::pickers::mode_icon;
 use structs::chips::Chips;
 use structs::choice_look::ChoiceLook;
+use structs::draft_keeper::DraftKeeper;
 use structs::menu_entry::MenuEntry;
 pub use structs::message_composer::Composer;
 use structs::open_menu::OpenMenu;

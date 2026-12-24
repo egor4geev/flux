@@ -9,7 +9,7 @@ use gpui::{Bounds, Entity, Image, Pixels, Point, SharedString, Subscription};
 use crate::model::cards::Reply;
 use crate::model::composer::{AgentTarget, Choice, Editing, EditorContext, Sent, Suggestions};
 use crate::session::{AgentSession, Attachment};
-use crate::ui::composer::{Chips, OpenMenu, Picker, PickerMenu, Taken};
+use crate::ui::composer::{Chips, DraftKeeper, OpenMenu, Picker, PickerMenu, Taken};
 use flux_base::motion;
 use flux_base::prompt_input::PromptInput;
 use flux_base::region_guard::Refusal;
@@ -71,5 +71,7 @@ pub struct Composer {
     pub(in crate::ui::composer) region_refusal: Option<Refusal>,
     /// The last messages sent from here, as they were written (part «Флаг страны»).
     pub(in crate::ui::composer) sent: Vec<Sent>,
+    /// Keeps what is typed; none in a subagent's view.
+    pub(in crate::ui::composer) draft: Option<DraftKeeper>,
     pub(in crate::ui::composer) _subscriptions: Vec<Subscription>,
 }

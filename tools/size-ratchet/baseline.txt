@@ -23,11 +23,10 @@ fn	115	crates/flux-agents/src/model/hub/implementations/updates.rs	tests::collec
 file	1819	crates/flux-agents/src/model/session/implementations/agent_session.rs
 fn	102	crates/flux-agents/src/model/session/implementations/permissions.rs	check_worktree_shell_command
 fn	277	crates/flux-agents/src/model/session/implementations/permissions.rs	tests::flow_permission_decision_enforces_read_only_and_taint_isolation
-file	1336	crates/flux-agents/src/model/store/implementations/agent_store.rs
+file	1334	crates/flux-agents/src/model/store/implementations/agent_store.rs
 fn	110	crates/flux-agents/src/model/store/implementations/agent_store.rs	AgentStore::on_session_event
 fn	200	crates/flux-agents/src/model/transcript/implementations/tool_labels.rs	tool_summary
 fn	238	crates/flux-agents/src/services/hub_fake/implementations/simulation.rs	handle
-fn	111	crates/flux-agents/src/ui/agent_view/implementations/header.rs	render_header
 fn	114	crates/flux-agents/src/ui/cards/implementations/details.rs	render_header
 fn	139	crates/flux-agents/src/ui/cards/implementations/questions.rs	render_question_options
 fn	138	crates/flux-agents/src/ui/cards/implementations/selection.rs	render_card
@@ -38,7 +37,6 @@ fn	115	crates/flux-agents/src/ui/chat/implementations/agent_chat.rs	<AgentChat a
 fn	133	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::send
 fn	102	crates/flux-agents/src/ui/composer/implementations/suggestions.rs	Composer::render_list
 fn	245	crates/flux-agents/src/ui/region_status/implementations/region_popover.rs	<RegionPopover as Render>::render
-fn	123	crates/flux-agents/src/ui/search/implementations/search_bar.rs	render_bar
 fn	118	crates/flux-agents/src/ui/status/implementations/status_tooltip.rs	<StatusTooltip as Render>::render
 fn	120	crates/flux-agents/src/ui/transcript/implementations/message_list.rs	render
 file	3196	crates/flux-agents/src/ui/transcript/implementations/renderer.rs

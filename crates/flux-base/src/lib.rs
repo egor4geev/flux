@@ -91,7 +91,7 @@ pub use ui::{
 pub mod markdown {
     pub use super::api::{Align, CodeBlock, Table};
     pub use super::model::markdown::{
-        Block, Span, Tag, block_texts, entity, fence_start, heading_level, highlight,
+        Block, Needle, Span, Tag, block_texts, entity, fence_start, heading_level, highlight,
         highlight_code, indent_width, is_fence_end, is_rule, is_web_link, join_lines, link,
         link_target, list_marker, markup, occurrences, parse, parse_inline, parse_inline_document,
         plain, scopes, strip_indent, table_cells, table_separator, tag_at, tidy,

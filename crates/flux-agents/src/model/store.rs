@@ -64,6 +64,7 @@ pub use implementations::agent_status::attention_title_for;
 pub use implementations::agent_status::git_bash_note;
 use implementations::agent_status::last_exit_stderr;
 use implementations::agent_status::last_turn_failed;
+pub use implementations::agent_status::last_turn_stopped;
 pub use implementations::agent_status::mention;
 pub(crate) use implementations::cache::update_probe_cache;
 pub use implementations::commands::*;

@@ -15,8 +15,8 @@ use crate::model::composer::{
     shell_words,
 };
 use crate::services::composer::read_path;
-use crate::session::{AgentSession, EditPoint, SessionEvent, with_attachments};
-use crate::ui::composer::{CONTEXT, Chips, Composer, Send, SendNow, Stop, card_ring};
+use crate::session::{AgentSession, Attachment, EditPoint, SessionEvent, with_attachments};
+use crate::ui::composer::{CONTEXT, Chips, Composer, DraftKeeper, Send, SendNow, Stop, card_ring};
 use flux_base::i18n::{tr, trf};
 use flux_base::motion;
 use flux_base::prompt_input::{self, PromptInput, PromptInputEvent};
@@ -45,7 +45,32 @@ const NARROW_CARD: f32 = 380.;
 const SENT_KEPT: usize = 16;
 
 impl Composer {
+    /// The field of a chat: with what was typed there before the chat was closed.
     pub fn new(session: Entity<AgentSession>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // A plugin's session starts with a text of its own.
+        let kept = (!session.read(cx).has_draft())
+            .then(|| DraftKeeper::of(&session, cx))
+            .flatten();
+        let mut composer = Self::without_draft(session, window, cx);
+        cx.on_release(|composer, cx| composer.leave_draft(cx))
+            .detach();
+        if let Some((keeper, text)) = kept {
+            composer.draft = Some(keeper);
+            if let Some(text) = text {
+                composer
+                    .input
+                    .update(cx, |input, cx| input.set_text(&text, cx));
+            }
+        }
+        composer
+    }
+
+    /// A field whose text goes with it: a subagent's view.
+    pub fn without_draft(
+        session: Entity<AgentSession>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let agent_name = session.read(cx).descriptor().name.clone();
         let placeholder = trf("Ask {0}… @ for files, / for commands", &[&agent_name]);
         let input = cx.new(|cx| {
@@ -92,17 +117,7 @@ impl Composer {
         }
         // The meter shows what the conversation starts with (the system prompt, the tools).
         session.update(cx, |session, cx| session.refresh_context(cx));
-        // A plugin's session starts with its context and text, the field taking the keyboard
-        // (part 10.3).
-        let draft = session.update(cx, |session, _| session.take_draft());
-        let mut attachments = Vec::new();
-        if let Some(draft) = draft {
-            attachments = draft.attachments;
-            if let Some(prompt) = draft.prompt {
-                input.update(cx, |input, cx| input.set_text(&prompt, cx));
-            }
-            window.focus(&input.focus_handle(cx));
-        }
+        let attachments = Self::take_start(&session, &input, window, cx);
         #[allow(unused_mut)]
         let mut composer = Self {
             session,
@@ -135,11 +150,30 @@ impl Composer {
             reply: None,
             region_refusal,
             sent: Vec::new(),
+            draft: None,
             _subscriptions: subscriptions,
         };
         #[cfg(feature = "scenario")]
         composer.scenario_chips();
         composer
+    }
+
+    /// A plugin's session starts with its context and text, the field taking the keyboard
+    /// (part 10.3).
+    fn take_start(
+        session: &Entity<AgentSession>,
+        input: &Entity<PromptInput>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Attachment> {
+        let Some(draft) = session.update(cx, |session, _| session.take_draft()) else {
+            return Vec::new();
+        };
+        if let Some(prompt) = draft.prompt {
+            input.update(cx, |input, cx| input.set_text(&prompt, cx));
+        }
+        window.focus(&input.focus_handle(cx));
+        draft.attachments
     }
 
     /// UI scenarios: chips without the workspace and the clipboard —
@@ -161,6 +195,7 @@ impl Composer {
                 self.notice = None;
                 self.enter_shell_mode(cx);
                 self.update_suggestions(cx);
+                self.keep_draft_soon(cx);
                 cx.notify();
             }
             PromptInputEvent::SelectionChanged => self.update_suggestions(cx),

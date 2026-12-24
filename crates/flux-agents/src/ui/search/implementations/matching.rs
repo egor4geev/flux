@@ -3,8 +3,8 @@ use std::path::Path;
 use flux_agent::{Entry, EntryId, EntryKind, ShellEntry, TaskItem, ToolCall, ToolEntry};
 
 use crate::transcript;
-use crate::ui::search::ChatSearch;
-use flux_base::markdown;
+use crate::ui::search::{ChatSearch, SearchTexts};
+use flux_base::markdown::{self, Needle};
 
 /// The current match as its entry and its number among the entry's matches.
 pub(in crate::ui::search) fn current_entry(search: &ChatSearch) -> Option<(EntryId, usize)> {
@@ -23,7 +23,8 @@ pub(crate) fn find(
     entries: &[Entry],
     root: &Path,
     tasks: &[TaskItem],
-    needle: &[char],
+    needle: &Needle,
+    texts: &mut SearchTexts,
 ) -> Vec<(EntryId, usize)> {
     if needle.is_empty() {
         return Vec::new();
@@ -31,7 +32,8 @@ pub(crate) fn find(
     entries
         .iter()
         .filter_map(|entry| {
-            let count: usize = entry_texts(entry, root, tasks)
+            let count: usize = texts
+                .of(entry, root, tasks)
                 .iter()
                 .map(|text| markdown::occurrences(text, needle).len())
                 .sum();
@@ -93,9 +95,11 @@ fn shell_texts(shell: &ShellEntry) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{entry_texts, find};
+    use super::entry_texts;
+    use crate::ui::search::SearchTexts;
     use flux_agent::session::UserEntry;
     use flux_agent::{Entry, EntryKind, ShellEntry, ShellState};
+    use flux_base::markdown::Needle;
     use std::path::Path;
 
     fn entry(id: u64, kind: EntryKind) -> Entry {
@@ -114,8 +118,13 @@ mod tests {
         })
     }
 
-    fn needle(query: &str) -> Vec<char> {
-        query.to_lowercase().chars().collect()
+    fn needle(query: &str) -> Needle {
+        Needle::new(query, false)
+    }
+
+    fn find(entries: &[Entry], needle: &Needle) -> Vec<(u64, usize)> {
+        let mut texts = SearchTexts::default();
+        super::find(entries, Path::new("/p"), &[], needle, &mut texts)
     }
 
     #[test]
@@ -133,9 +142,9 @@ mod tests {
             ),
             entry(3, user("thanks")),
         ];
-        let found = find(&entries, Path::new("/p"), &[], &needle("config"));
+        let found = find(&entries, &needle("config"));
         assert_eq!(found, vec![(1, 1), (2, 3)]);
-        assert!(find(&entries, Path::new("/p"), &[], &needle("")).is_empty());
+        assert!(find(&entries, &needle("")).is_empty());
     }
 
     #[test]
@@ -145,10 +154,7 @@ mod tests {
             entry_texts(&entries[0], Path::new("/p"), &[]),
             vec!["explain the config".to_string()]
         );
-        assert_eq!(
-            find(&entries, Path::new("/p"), &[], &needle("config")),
-            vec![(1, 1)]
-        );
+        assert_eq!(find(&entries, &needle("config")), vec![(1, 1)]);
     }
 
     #[test]
@@ -163,9 +169,50 @@ mod tests {
             delivered: true,
         });
         let entries = vec![entry(7, shell)];
-        assert_eq!(
-            find(&entries, Path::new("/p"), &[], &needle("test")),
-            vec![(7, 3)]
-        );
+        assert_eq!(find(&entries, &needle("test")), vec![(7, 3)]);
+    }
+
+    #[test]
+    fn an_answer_that_grew_is_read_again() {
+        let answer = |text: &str| {
+            let text = text.to_string();
+            vec![entry(
+                1,
+                EntryKind::Text {
+                    text,
+                    streaming: true,
+                },
+            )]
+        };
+        let mut texts = SearchTexts::default();
+        let mut count = |entries: &[Entry]| {
+            super::find(entries, Path::new("/p"), &[], &needle("kiwi"), &mut texts)
+        };
+        assert_eq!(count(&answer("one kiwi")), vec![(1, 1)]);
+        assert_eq!(count(&answer("one kiwi, two kiwi")), vec![(1, 2)]);
+    }
+
+    /// A key of the query costs the search of the texts, not their parsing again.
+    #[test]
+    #[ignore = "a measure, run by hand"]
+    fn a_long_chat_is_searched_between_two_frames() {
+        let text = "The **config** reads `CONFIG_PATH` first, then the file.\n\n".repeat(12);
+        let entries: Vec<Entry> = (0..4000)
+            .map(|id| {
+                entry(
+                    id,
+                    EntryKind::Text {
+                        text: text.clone(),
+                        streaming: false,
+                    },
+                )
+            })
+            .collect();
+        let mut texts = SearchTexts::default();
+        for query in ["c", "co", "con", "conf"] {
+            let since = std::time::Instant::now();
+            let found = super::find(&entries, Path::new("/p"), &[], &needle(query), &mut texts);
+            eprintln!("{query}: {} entries, {:?}", found.len(), since.elapsed());
+        }
     }
 }

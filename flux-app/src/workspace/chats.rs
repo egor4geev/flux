@@ -169,13 +169,15 @@ impl Workspace {
         }
     }
 
-    /// The chat is on the screen and the window is active: no notification about it is needed.
+    /// The chat is on the screen, in any of the areas, and the window is active: no notification
+    /// about it is needed.
     /// Behind the start page or Automations it isn't on the screen.
     fn claude_chat_in_sight(&self, chat: &Entity<AgentChat>, window: &Window, cx: &App) -> bool {
         let _ = cx;
-        window.is_window_active()
-            && !self.covered()
-            && matches!(self.active_item(), Some(TabItem::Agent(active)) if &active == chat)
+        let drawn = |tab: &Tab| {
+            tab.item.claude() == Some(chat) && self.areas.in_view(tab.area, tab.item.entity_id())
+        };
+        window.is_window_active() && !self.covered() && self.tabs.iter().any(drawn)
     }
 
     /// Whether the session's chat is on the screen (a session without a tab never is).
@@ -306,11 +308,18 @@ impl Workspace {
 
     /// A notification's "Show", the status bar: the session's tab (opened when it has none).
     fn show_claude_session(&mut self, id: EntityId, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(session) = self.claude.read(cx).session(id).cloned() else {
+        let store = self.claude.read(cx);
+        let Some(session) = store.session(id).cloned() else {
+            // Closed since: it opens again.
+            if let Some(saved) = store.closed_session(id) {
+                window.activate_window();
+                self.open_session_ref(&SessionRef::Saved(saved), window, cx);
+            }
             return;
         };
         window.activate_window();
-        self.open_claude_session(&session, window, cx);
+        let chat = self.open_claude_session(&session, window, cx);
+        chat.update(cx, |chat, cx| chat.show_waiting(window, cx));
     }
 
     /// A live session's chat in its tab, brought forward with the focus in the message field: a
@@ -641,6 +650,10 @@ impl Workspace {
             let id = session.entity_id();
             self.claude.update(cx, |store, cx| store.mark_seen(id, cx));
             return ControlFlow::Break(());
+        }
+        // The user stopped it: nothing to tell.
+        if !is_error && agents::last_turn_stopped(session, cx) {
+            return ControlFlow::Continue(());
         }
         let (title, agent_name) = {
             let s = session.read(cx);

@@ -1,12 +1,12 @@
 //! Window-side MCP dispatch. A caller is always identified by the emitting entity.
 use super::{Workspace, subagent_worktrees};
 use crate::agents::{
-    AgentStore,
+    AgentStore, ShowSession,
     mailbox::{EnqueueOutcome, Envelope, EnvelopeKind},
     session::{AgentSession, SubagentPolicy},
     tools,
 };
-use crate::base::{dialog::Dialog, settings};
+use crate::base::{dialog::Dialog, notifications::Notification, settings};
 use crate::i18n::{tr, trf};
 use flux_agent::ToolOutput;
 use gpui::{App, AppContext, Context, Entity, EntityId, Task, Window};
@@ -318,7 +318,7 @@ fn prepare(
         } else {
             Ok(None)
         };
-        let _ = this.update_in(cx, |_, window, cx| match result {
+        let _ = this.update_in(cx, |workspace, window, cx| match result {
             Ok(handle) if pending(&store, &child, cx) => {
                 let path = handle.as_ref().map(|h| h.path.clone());
                 if let Some(handle) = handle {
@@ -329,12 +329,18 @@ fn prepare(
                 store.update(cx, |s, cx| s.resume_mailbox(&key, cx));
             }
             Ok(Some(handle)) => subagent_worktrees::remove(handle, cx),
-            Err(error) => cancel(
-                &store,
-                &child,
-                trf("Could not create worktree. {0}", &[&error]),
-                cx,
-            ),
+            Err(error) => {
+                let failure = Notification::error(tr("The subagent didn't start"))
+                    .body(trf("Could not create worktree. {0}", &[&error]))
+                    .action(tr("Open chat"), ShowSession(child.entity_id()));
+                workspace.notify(failure, cx);
+                cancel(
+                    &store,
+                    &child,
+                    trf("Could not create worktree. {0}", &[&error]),
+                    cx,
+                )
+            }
             _ => {}
         });
     })

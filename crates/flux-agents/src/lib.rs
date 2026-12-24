@@ -16,6 +16,7 @@ mod model {
     pub mod cards;
     pub mod composer;
     pub mod console;
+    pub mod drafts;
     pub mod fix_request;
     pub mod history;
     pub mod hub;
@@ -52,6 +53,7 @@ mod ui {
 /// scenario settings and generated image files.
 mod services {
     pub mod composer;
+    pub mod drafts;
     pub mod history;
     pub mod hub;
     #[cfg(feature = "scenario")]
