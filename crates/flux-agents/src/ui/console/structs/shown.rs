@@ -6,8 +6,8 @@ use crate::model::console::{RowId, Section};
 pub(in crate::ui::console) struct Shown {
     /// Each row's names in its group ([`row_names`](crate::model::console::row_names)).
     pub(in crate::ui::console) names: HashSet<(Section, RowId)>,
-    /// "Now", "Recent", and "This Week" were open.
-    pub(in crate::ui::console) open: (bool, bool, bool),
+    /// "Now" was open.
+    pub(in crate::ui::console) now_open: bool,
     /// The history had been read.
     pub(in crate::ui::console) history: bool,
 }

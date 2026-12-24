@@ -24,7 +24,7 @@ mod implementations {
 
 pub use crate::api::AgentChatEvent;
 pub(crate) use implementations::empty_chat::draft_screen;
-use implementations::empty_chat::render_no_agents;
+use implementations::empty_chat::{over_scenery, render_loading, scenery};
 use implementations::refresh::TICK;
 use implementations::refresh::next_tick;
 use implementations::refresh::without_entries;

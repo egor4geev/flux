@@ -108,7 +108,27 @@ impl Workspace {
                     this.close_claude_chat(chat, window, cx)
                 }
             }))
+            .map(|root| Self::chat_tab_actions(root, cx))
         })
+    }
+
+    /// The current chat's place among the tabs and in the console: its tab's menu.
+    fn chat_tab_actions(root: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
+        root.on_action(cx.listener(
+            |this, action: &agents::actions::MoveChatToFolder, window, cx| {
+                this.move_chat_to_folder(action.0.as_deref(), window, cx)
+            },
+        ))
+        .on_action(
+            cx.listener(|this, _: &agents::actions::CloseOtherChats, window, cx| {
+                this.close_other_chats(window, cx)
+            }),
+        )
+        .on_action(
+            cx.listener(|this, _: &agents::actions::ShowInConsole, window, cx| {
+                this.show_in_console(window, cx)
+            }),
+        )
     }
 
     /// Every chat of the window: the editor's tabs of sessions.
@@ -216,7 +236,7 @@ impl Workspace {
     }
 
     /// The console goes; the tree or the commit window it replaced comes back.
-    fn hide_console(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn hide_console(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let focused = self.claude_console.read(cx).contains_focus(window, cx);
         self.left
             .hide_console(self.file_tree.is_some(), self.commit_panel.is_some());

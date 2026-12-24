@@ -56,6 +56,21 @@ pub struct ShowExitDetails {
 #[action(namespace = claude, no_json)]
 pub struct NewSessionWithAgent(pub String);
 
+/// The chat goes to a folder of the console; `None` — out of its folder, to "Now".
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = claude, no_json)]
+pub struct MoveChatToFolder(pub Option<String>);
+
+/// Closes the tabs of the other chats: their sessions stay in the console.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = claude, no_json)]
+pub struct CloseOtherChats;
+
+/// The chat's session comes into sight and gets selected in the console.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = claude, no_json)]
+pub struct ShowInConsole;
+
 /// The model picker's choice; `None` — the account's default.
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = claude_composer, no_json)]

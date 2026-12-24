@@ -199,6 +199,7 @@ fn bind_keys(cx: &mut App) {
         [
             KeyBinding::new("cmd-o", Open, context),
             KeyBinding::new("cmd-n", NewFile, context),
+            KeyBinding::new("alt-n", crate::agents::NewSession, context),
             KeyBinding::new("cmd-w", CloseTab, context),
             KeyBinding::new("cmd-shift-w", CloseWindow, context),
             KeyBinding::new("cmd-q", Quit, context),

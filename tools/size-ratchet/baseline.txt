@@ -34,8 +34,7 @@ fn	138	crates/flux-agents/src/ui/cards/implementations/selection.rs	render_card
 fn	199	crates/flux-agents/src/ui/cards/implementations/selection.rs	render_plugin_card
 fn	107	crates/flux-agents/src/ui/cards/implementations/tasks.rs	render_background
 fn	133	crates/flux-agents/src/ui/cards/implementations/tasks.rs	render_tasks
-fn	123	crates/flux-agents/src/ui/chat/implementations/agent_chat.rs	<AgentChat as Render>::render
-fn	217	crates/flux-agents/src/ui/chat/implementations/agent_chat.rs	AgentChat::render_draft
+fn	115	crates/flux-agents/src/ui/chat/implementations/agent_chat.rs	<AgentChat as Render>::render
 file	2206	crates/flux-agents/src/ui/composer/implementations/message_composer.rs
 fn	301	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	<Composer as Render>::render
 fn	120	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::new
@@ -45,9 +44,6 @@ fn	209	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Co
 fn	106	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_list
 fn	135	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::render_send
 fn	146	crates/flux-agents/src/ui/composer/implementations/message_composer.rs	Composer::send
-file	1611	crates/flux-agents/src/ui/console/implementations/agent_console.rs
-fn	183	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_onboarding
-fn	238	crates/flux-agents/src/ui/console/implementations/agent_console.rs	AgentConsole::render_session
 fn	245	crates/flux-agents/src/ui/region_status/implementations/region_popover.rs	<RegionPopover as Render>::render
 fn	123	crates/flux-agents/src/ui/search/implementations/search_bar.rs	render_bar
 fn	118	crates/flux-agents/src/ui/status/implementations/status_tooltip.rs	<StatusTooltip as Render>::render
@@ -367,7 +363,7 @@ fn	127	flux-app/src/welcome/ui/languages/implementations/languages_step.rs	Langu
 fn	239	flux-app/src/welcome/ui/scenes_vcs/implementations/agent_show.rs	chat_island
 fn	134	flux-app/src/welcome/ui/scenes_vcs/implementations/commit_window.rs	commit_window
 fn	161	flux-app/src/workspace.rs	Workspace::new
-fn	106	flux-app/src/workspace/chat_tabs.rs	Workspace::render_claude_tab
+fn	105	flux-app/src/workspace/chat_tabs.rs	Workspace::render_claude_tab
 fn	132	flux-app/src/workspace/plugin_agent_sessions.rs	new_session
 fn	133	flux-app/src/workspace/plugin_calls.rs	window_call
 fn	103	flux-app/src/workspace/plugin_islands.rs	Workspace::on_plugin_store_event

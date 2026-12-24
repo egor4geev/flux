@@ -17,7 +17,6 @@ pub(crate) enum ConsoleRowKind {
     },
     Session {
         folder_id: Option<String>,
-        folder_name: Option<String>,
         parent_title: Option<String>,
         subagent_count: usize,
         subagents_collapsed: bool,

@@ -1,14 +1,15 @@
 use gpui::{
     ClickEvent, Context, Entity, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point,
-    SharedString, Window, div, prelude::*, px,
+    SharedString, Window, div, prelude::*,
 };
 
 use super::{CloseTab, TabItem, Workspace, area_entries, close_button, label, tab_shell};
 use crate::agents::chat::{AgentChat, DraggedAgentChat};
+use crate::agents::console::{SessionRef, folder_submenu};
 use crate::agents::{self, AgentStore};
-use crate::base::components::RADIUS_SM;
 use crate::base::context_menu::ContextMenu;
-use crate::base::theme::{self, Theme, UiColors};
+use crate::base::icons::IconName;
+use crate::base::theme::Theme;
 use crate::i18n::tr;
 
 impl Workspace {
@@ -254,6 +255,45 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The current chat's session goes to a folder of the console, or out of its folder.
+    pub(super) fn move_chat_to_folder(
+        &mut self,
+        folder: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(chat) = self.current_claude_chat(window, cx) else {
+            return;
+        };
+        let session = SessionRef::Live(chat.read(cx).session().clone());
+        self.claude.update(cx, |store, cx| {
+            store.move_session_to_folder(&session, folder, cx);
+        });
+    }
+
+    /// "Close Other Chats": every chat's tab but the current one's.
+    pub(super) fn close_other_chats(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(current) = self.current_claude_chat(window, cx) else {
+            return;
+        };
+        for chat in self.claude_chats(cx) {
+            if chat != current {
+                self.close_claude_chat(chat, window, cx);
+            }
+        }
+    }
+
+    /// "Show in the Agents Console": its session's row, selected and in sight.
+    pub(super) fn show_in_console(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(chat) = self.current_claude_chat(window, cx) else {
+            return;
+        };
+        let session = chat.read(cx).session().clone();
+        self.show_console(window, cx);
+        self.claude_console
+            .update(cx, |console, cx| console.reveal_session(&session, cx));
+    }
+
     /// The menu of a chat's tab: the session's own entries (part 2B), then the areas (part 2A).
     fn open_claude_tab_menu(
         &mut self,
@@ -271,11 +311,41 @@ impl Workspace {
         };
         self.activate(index, window, cx);
         let area = self.areas.focused();
+        let others = self.claude_chats(cx).len() > 1;
+        let session = chat.read(cx).session().clone();
+        // A subagent stands under its parent, wherever that one is.
+        let alone = self.claude.read(cx).parent_of_live(&session, cx).is_none();
+        let session = SessionRef::Live(session);
+        let muted = Theme::ui(cx).text_muted;
         let menu = cx.new(|cx| {
-            let menu = ContextMenu::new(window, cx)
-                .entry(tr("Rename…"), agents::RenameSession)
-                .separator()
-                .entry(tr("Close Tab"), CloseTab);
+            let mut menu = ContextMenu::new(window, cx).entry_with_icon(
+                tr("Rename…"),
+                IconName::Pencil,
+                muted,
+                agents::RenameSession,
+            );
+            if alone {
+                let store = self.claude.read(cx);
+                let to = agents::actions::MoveChatToFolder;
+                menu = folder_submenu(menu, store, &session, muted, cx, to);
+            }
+            menu =
+                menu.separator()
+                    .entry_with_icon(tr("Close Tab"), IconName::Close, muted, CloseTab);
+            if others {
+                menu = menu.entry_with_icon(
+                    tr("Close Other Chats"),
+                    IconName::Chat,
+                    muted,
+                    agents::actions::CloseOtherChats,
+                );
+            }
+            menu = menu.separator().entry_with_icon(
+                tr("Show in the Agents Console"),
+                IconName::Agents,
+                muted,
+                agents::actions::ShowInConsole,
+            );
             area_entries(menu, area)
         });
         self.show_menu(menu, position, window, cx);
@@ -283,7 +353,7 @@ impl Workspace {
 
     // --- Drawing ---
 
-    /// An agent chat in the editor's tabs: its agent glyph, title (or "New session" for
+    /// An agent chat in the editor's tabs: its agent glyph, title (or "New chat" for
     /// a draft), status dot, and close button.
     pub(super) fn render_claude_tab(
         &self,
@@ -292,13 +362,14 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let ui = Theme::ui(cx);
-        let active = index == self.active;
+        let look = self.tab_look(index);
+        let active = look.in_sight();
         let session_entity = chat.read(cx).session().clone();
         let session = session_entity.read(cx);
         let desc = session.descriptor().clone();
         let is_draft = session.is_draft();
         let title: SharedString = if is_draft {
-            tr("New session").into()
+            tr("New chat").into()
         } else {
             session.title()
         };
@@ -306,13 +377,12 @@ impl Workspace {
         let finished = self.claude.read(cx).finished_at(session_entity.entity_id());
         let status_tooltip = crate::agents::status::tooltip(session_entity.clone(), finished, true);
         let tab_tooltip = crate::agents::status::tooltip(session_entity.clone(), finished, false);
-        let close = close_button(TabItem::Agent(chat.clone()), active, None, cx);
+        let close = close_button(TabItem::Agent(chat.clone()), look, None, cx);
         let dragged = DraggedAgentChat {
             chat: chat.clone(),
             title: title.clone(),
         };
         let (activate, middle_close, menu_for) = (chat.clone(), chat.clone(), chat.clone());
-        let draft_badge = is_draft.then(|| draft_badge(&desc, ui));
         // The session's status (part 10.2): what works or waits; a click shows it in the chat.
         let status = (!is_draft).then(|| {
             let chat = chat.clone();
@@ -344,7 +414,7 @@ impl Workspace {
                     )
                 })
         });
-        tab_shell(chat.entity_id(), active, ui)
+        tab_shell(chat.entity_id(), look, ui)
             .tooltip(tab_tooltip)
             .on_mouse_down(
                 MouseButton::Left,
@@ -387,27 +457,7 @@ impl Workspace {
                     .into_any_element()
             })
             .child(label(&title))
-            .children(draft_badge)
             .children(status)
             .child(close)
     }
-}
-
-/// The agent's name on the tab of a chat that hasn't begun.
-fn draft_badge(desc: &flux_agent::AgentDescriptor, ui: UiColors) -> gpui::Div {
-    let brand = crate::base::icons::agent_brand_color(desc, ui);
-    let tint = if matches!(desc.icon, flux_agent::AgentIcon::ChatGpt) {
-        0.10
-    } else {
-        0.16
-    };
-    div()
-        .flex_none()
-        .px(px(6.))
-        .py(px(1.))
-        .rounded(px(RADIUS_SM))
-        .bg(UiColors::tint(brand, tint))
-        .text_size(px(theme::TEXT_XS))
-        .text_color(brand)
-        .child(desc.name.clone())
 }

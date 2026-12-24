@@ -84,7 +84,7 @@ pub mod composer {
 /// The console at its old path `agents::console`.
 pub mod console {
     pub use super::api::{AgentConsoleEvent, SessionRef};
-    pub use super::ui::console::{AgentConsole, init};
+    pub use super::ui::console::{AgentConsole, folder_submenu, init};
 }
 
 /// The remote-work hub at its old path `agents::hub`.
@@ -143,7 +143,7 @@ pub mod history {
         save_session_title,
     };
     pub use super::services::history::{legacy_plugin_steps_path, plugin_steps_path};
-    pub use super::ui::history::{HistoryDelegate, build_picker, init};
+    pub use super::ui::history::{SessionsPopup, init};
 }
 
 /// The conversation at its old path `agents::transcript`.

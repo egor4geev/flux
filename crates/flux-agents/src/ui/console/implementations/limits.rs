@@ -1,16 +1,14 @@
 use std::time::SystemTime;
 
-use flux_agent::{AgentDescriptor, LimitWindow, RateLimits};
+use flux_agent::{AgentDescriptor, RateLimits};
 use flux_base::components::{self as ui, RADIUS_SM};
 use flux_base::i18n::{tr, trf};
-use flux_base::motion::{self, TransitionExt};
 use flux_base::theme::{self, Theme, UiColors};
 use gpui::prelude::*;
-use gpui::{AnyElement, ClickEvent, Context, Hsla, SharedString, div, px};
+use gpui::{AnyElement, ClickEvent, Context, SharedString, div, px};
 
-use crate::model::console::{resets_at, seconds};
+use crate::model::console::{resets_at, seconds, shown_window};
 use crate::ui::console::AgentConsole;
-use crate::ui::console::implementations::agent_console::{ROW_INSET, ROW_PADDING};
 use crate::{self as agents};
 
 impl AgentConsole {
@@ -34,7 +32,7 @@ impl AgentConsole {
                 continue;
             };
             let refreshing = self.store.read(cx).is_refreshing_limits(id);
-            rows.push(self.render_agent_limit_row(desc, &limits, refreshing, now, ui, cx));
+            rows.extend(self.render_agent_limit_row(desc, &limits, refreshing, now, ui, cx));
         }
         if rows.is_empty() {
             return None;
@@ -43,12 +41,11 @@ impl AgentConsole {
             div()
                 .flex_none()
                 .border_t_1()
-                .border_color(ui.island_border)
-                .px(px(ROW_INSET + ROW_PADDING - 2.))
-                .py(px(10.))
+                .border_color(ui.divider)
+                .px(px(10.))
+                .py(px(8.))
                 .flex()
                 .flex_col()
-                .gap(px(5.))
                 .children(rows)
                 .into_any_element(),
         )
@@ -62,9 +59,9 @@ impl AgentConsole {
         now: SystemTime,
         ui: UiColors,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> Option<AnyElement> {
         let id = desc.id.as_str();
-        let brand = flux_base::icons::agent_brand_color(desc, ui);
+        let (window, is_week) = shown_window(limits)?;
         let mut tip_parts: Vec<String> = Vec::new();
         if let Some(w) = limits.five_hour {
             tip_parts.push(trf(
@@ -91,16 +88,23 @@ impl AgentConsole {
         };
         let tip = format!("{} — {}\n{}", desc.name, tip_parts.join(" · "), action_hint);
         let click_id = id.to_string();
-        div()
+        let color = match agents::limit_level(window.utilization) {
+            agents::LimitLevel::Normal => ui.accent,
+            agents::LimitLevel::Warning => ui.warning,
+            agents::LimitLevel::Critical => ui.error,
+        };
+        let percent = agents::percent(window.utilization);
+        let row = div()
             .id(SharedString::from(format!("agents-limits-{id}")))
+            .h(px(ui::metrics(cx).row - 3.))
+            .px(px(6.))
             .flex()
             .items_center()
-            .gap_2()
-            .px_1()
-            .mx(px(-4.))
-            .py(px(2.))
+            .gap(px(8.))
             .rounded(px(RADIUS_SM))
             .cursor_pointer()
+            .text_size(px(theme::TEXT_SM))
+            .text_color(ui.text_soft)
             .hover(move |style| style.bg(ui.hover))
             .when(refreshing, |row| row.opacity(0.6))
             .tooltip(ui::tooltip(tip, None))
@@ -108,81 +112,25 @@ impl AgentConsole {
                 this.store
                     .update(cx, |store, cx| store.refresh_limits_now(&click_id, cx));
             }))
+            .child(flux_base::icons::agent_brand_icon(desc, 14., ui))
+            .child(div().flex_1().min_w_0().truncate().child(desc.name.clone()))
+            // The week shows only when it is what runs out: it says so.
+            .when(is_week, |row| {
+                row.child(div().flex_none().text_color(color).child(tr("7d")))
+            })
+            .child(div().flex_none().flex().w(px(80.)).child(ui::meter(
+                window.utilization,
+                color,
+                ui,
+            )))
             .child(
                 div()
                     .flex_none()
-                    .w(px(74.))
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .child(flux_base::icons::agent_brand_icon(desc, 12., ui))
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(theme::TEXT_XS + 0.5))
-                            .text_color(ui.foreground)
-                            .child(desc.name.clone()),
-                    ),
-            )
-            .children(
-                limits
-                    .five_hour
-                    .map(|w| limit_bar_cell(format!("limit-{id}-5h"), tr("5h"), w, brand, ui)),
-            )
-            .children(
-                limits
-                    .seven_day
-                    .map(|w| limit_bar_cell(format!("limit-{id}-7d"), tr("7d"), w, brand, ui)),
-            )
-            .into_any_element()
+                    .w(px(34.))
+                    .text_right()
+                    .text_size(px(theme::TEXT_XS))
+                    .child(format!("{percent}%")),
+            );
+        Some(row.into_any_element())
     }
-}
-
-fn limit_bar_cell(
-    key: String,
-    label: &'static str,
-    window: LimitWindow,
-    brand: Hsla,
-    ui: UiColors,
-) -> impl IntoElement {
-    let color = match agents::limit_level(window.utilization) {
-        agents::LimitLevel::Normal => brand,
-        agents::LimitLevel::Warning => ui.warning,
-        agents::LimitLevel::Critical => ui.error,
-    };
-    let share = window.utilization.clamp(0., 1.);
-    let pct = format!("{}%", agents::percent(window.utilization));
-    div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .items_center()
-        .gap_1p5()
-        .child(
-            div()
-                .flex_none()
-                .text_size(px(theme::TEXT_XS))
-                .text_color(ui.dim)
-                .child(label),
-        )
-        .child(
-            div()
-                .flex_1()
-                .h(px(3.))
-                .rounded(px(2.))
-                .bg(UiColors::tint(ui.foreground, 0.08))
-                .child(div().h_full().rounded(px(2.)).bg(color).with_transition(
-                    SharedString::from(key),
-                    share,
-                    motion::SMOOTH,
-                    |fill, share| fill.w(gpui::relative(share)),
-                )),
-        )
-        .child(
-            div()
-                .flex_none()
-                .text_size(px(theme::TEXT_XS))
-                .text_color(ui.text_muted)
-                .child(pct),
-        )
 }

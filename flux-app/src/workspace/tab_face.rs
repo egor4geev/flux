@@ -119,7 +119,7 @@ pub(super) fn tab_face(
             };
             let is_draft = session.is_draft();
             let title = if is_draft {
-                tr("New session").to_string()
+                tr("New chat").to_string()
             } else {
                 session.title().to_string()
             };

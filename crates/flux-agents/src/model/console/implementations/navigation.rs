@@ -1,4 +1,4 @@
-use crate::model::console::{ConsoleRowKind, NavOutcome, RowId, RowKey, Section};
+use crate::model::console::{ConsoleRowKind, NavOutcome, ROOT_HISTORY, RowId, RowKey, Section};
 
 /// Moves selection vertically (`-1` for ↑, `+1` for ↓) across all visible console rows.
 pub(crate) fn step_vertical(
@@ -74,10 +74,8 @@ pub(crate) fn step_right<'a>(
                 && next_key.section == Section::FolderHistory
                 && matches!(
                     next_kind,
-                    ConsoleRowKind::Session {
-                        folder_id: Some(f),
-                        ..
-                    } if f == folder_id
+                    ConsoleRowKind::Session { folder_id: f, .. }
+                        if f.as_deref().unwrap_or(ROOT_HISTORY) == folder_id
                 )
             {
                 return NavOutcome::Select((*next_key).clone());
@@ -157,6 +155,15 @@ pub(crate) fn step_left<'a>(
             folder_id: Some(fid),
             ..
         } => select_folder_if_visible(&items, fid),
+        ConsoleRowKind::Session { .. } if current_key.section == Section::FolderHistory => {
+            select_if_visible(
+                &items,
+                RowKey {
+                    section: Section::Now,
+                    id: RowId::FolderHistory(ROOT_HISTORY.to_string()),
+                },
+            )
+        }
         ConsoleRowKind::Subagent { parent_key, .. } => items[..index]
             .iter()
             .rev()
@@ -177,12 +184,18 @@ pub(crate) fn step_left<'a>(
 }
 
 fn select_folder_if_visible(items: &[(&RowKey, &ConsoleRowKind)], folder_id: &str) -> NavOutcome {
-    let folder_key = RowKey {
-        section: Section::Folders,
-        id: RowId::Folder(folder_id.to_string()),
-    };
-    if items.iter().any(|(key, _)| *key == &folder_key) {
-        NavOutcome::Select(folder_key)
+    select_if_visible(
+        items,
+        RowKey {
+            section: Section::Folders,
+            id: RowId::Folder(folder_id.to_string()),
+        },
+    )
+}
+
+fn select_if_visible(items: &[(&RowKey, &ConsoleRowKind)], wanted: RowKey) -> NavOutcome {
+    if items.iter().any(|(key, _)| *key == &wanted) {
+        NavOutcome::Select(wanted)
     } else {
         NavOutcome::None
     }

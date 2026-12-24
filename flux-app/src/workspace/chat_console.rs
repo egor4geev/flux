@@ -99,6 +99,7 @@ impl Workspace {
                     chat.update(cx, |chat, cx| chat.rollback_turn(turn, None, window, cx));
                 }
             }
+            AgentConsoleEvent::Hide => self.hide_console(window, cx),
             AgentConsoleEvent::Dismiss => self.focus_active(window, cx),
         }
     }

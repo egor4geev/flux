@@ -24,7 +24,7 @@ const SECTIONS: &[KeySection] = &[
     KeySection {
         title: "Agents",
         keys: &[
-            ("claude::NewSession", "New Session"),
+            ("claude::NewSession", "New chat"),
             ("claude::ToggleClaude", "Show or Hide the Agents"),
             ("claude::AddSelectionToClaude", "Send Selection"),
             ("claude_composer::SendNow", "Send Now"),
