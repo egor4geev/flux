@@ -1,4 +1,4 @@
-use gpui::{App, SharedString, Window};
+use gpui::{App, Focusable as _, SharedString, Window};
 
 use crate::params::{Control, Param};
 use crate::ui::params::{Field, ListField, RowState, SecretField, State};
@@ -46,14 +46,21 @@ impl State {
         }
     }
 
-    /// Focuses the control, once the row is drawn.
+    /// Focuses the control, once the row is drawn. A field takes it itself, not by its stop of the Tab
+    /// key: the stop passes the focus on only in the active window.
     pub(in crate::ui::params) fn focus(&self, window: &mut Window, cx: &mut App) {
         let focus = match self {
             State::Choice(row) => row.read(cx).focus.clone(),
-            State::Typed(field) => field.read(cx).stop.clone(),
-            State::Secret(field) => field.read(cx).stop.clone(),
+            State::Typed(field) => {
+                let field = field.clone();
+                window.defer(cx, move |window, cx| {
+                    field.update(cx, |field, cx| field.enter(window, cx));
+                });
+                return;
+            }
+            State::Secret(field) => field.read(cx).input.focus_handle(cx),
             State::List(list) => match list.read(cx).items.first() {
-                Some(item) => item.stop.clone(),
+                Some(item) => item.input.focus_handle(cx),
                 None => return,
             },
         };

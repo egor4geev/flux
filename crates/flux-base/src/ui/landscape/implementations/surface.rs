@@ -67,7 +67,7 @@ impl Surface {
                 halo: None,
                 ..PANORAMA
             },
-            Surface::Card => Composition {
+            Surface::Card | Surface::Sample => Composition {
                 fade: &[(0., 1.), (1., 1.)],
                 halo: None,
                 ..PANORAMA
@@ -77,7 +77,10 @@ impl Surface {
 
     /// Birds fly over a panorama; over a quiet background they would be a distraction.
     pub(in crate::ui::landscape) fn has_birds(self) -> bool {
-        matches!(self, Surface::Start | Surface::FirstRun | Surface::About)
+        matches!(
+            self,
+            Surface::Start | Surface::FirstRun | Surface::About | Surface::Sample
+        )
     }
 
     /// The height of the start page's panorama in a window this large.

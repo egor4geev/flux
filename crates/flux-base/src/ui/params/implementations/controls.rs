@@ -13,7 +13,7 @@ use crate::theme::{self, Theme, UiColors};
 use crate::ui::params::implementations::choice_menu::choice_button;
 use crate::ui::params::implementations::field::save;
 use crate::ui::params::implementations::keys::by_keys;
-use crate::ui::params::implementations::param_row::{PADDING, hint};
+use crate::ui::params::implementations::param_row::{NARROW, PADDING, hint};
 use crate::ui::params::{Corners, RowState};
 
 /// How strong the backdrop of a row under the mouse is: a whole row is much to light up.
@@ -81,6 +81,7 @@ pub(in crate::ui::params) fn segments(
     let chosen = param.control.chosen(&param.value);
     let pill = places.raised_pill(chosen, "pill", ui);
     let ring = by_keys() && row.focus.is_focused(window);
+    let narrow = window.viewport_size().width < px(NARROW);
     let parts = param
         .control
         .choices()
@@ -124,7 +125,9 @@ pub(in crate::ui::params) fn segments(
         .relative()
         .max_w_full()
         .flex()
-        .flex_wrap()
+        // Beside the name they fit as they are: a fraction of a pixel at another scale of the
+        // interface must not send the last one to a line of its own.
+        .when(!fits_beside(param) || narrow, |frame| frame.flex_wrap())
         .p(px(2.))
         .gap(px(2.))
         .rounded(px(ui::RADIUS_SM + 2.))

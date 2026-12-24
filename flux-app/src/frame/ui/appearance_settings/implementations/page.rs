@@ -5,7 +5,6 @@ impl Page {
     pub fn title(self) -> &'static str {
         match self {
             Page::Theme => tr("Theme"),
-            Page::Interface => tr("Interface"),
             Page::FileIcons => tr("File Icons"),
         }
     }

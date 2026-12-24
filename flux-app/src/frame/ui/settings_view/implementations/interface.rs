@@ -1,20 +1,33 @@
-//! Settings → Interface: the scale, the density, the fonts, the look of the panels, the file icons.
+//! Settings → Interface: the scale, the density, the fonts, the look of the panels, the file icons
+//! ([`InterfaceView`]).
 
 use gpui::prelude::*;
+use gpui::{App, Window};
 
 use crate::base::icons::IconName;
-use crate::frame::appearance_settings::{AppearancePage, Page as AppearanceKind};
 use crate::frame::model::settings_view::{Group, Section};
+use crate::frame::ui::settings_look::{InterfaceView, interface_params};
+use crate::frame::ui::settings_view::implementations::pages::view_as;
 use crate::frame::ui::settings_view::{Body, Page, PageIcon};
 use crate::i18n::tr;
 
 pub(super) fn page() -> Page {
     let body = Body::View {
-        make: |_, _, window, cx| {
-            cx.new(|cx| AppearancePage::new(AppearanceKind::Interface, window, cx))
+        make: |view, _, _, cx| {
+            let (settings, plugins) = (cx.weak_entity(), view.plugins.clone());
+            let more_icons = move |window: &mut Window, cx: &mut App| {
+                settings
+                    .update(cx, |view, cx| view.go(Section::Plugins, None, window, cx))
+                    .ok();
+            };
+            cx.new(|cx| InterfaceView::new(more_icons, plugins, cx))
                 .into()
         },
-        shown: |_, _, _| {},
+        shown: |view, shown, cx| {
+            if !shown && let Some(page) = view_as::<InterfaceView>(view) {
+                page.update(cx, |page, cx| page.left(cx));
+            }
+        },
     };
     let icon = PageIcon::Named(IconName::LayoutEditor);
     Page::new(
@@ -24,24 +37,7 @@ pub(super) fn page() -> Page {
         icon,
         body,
     )
-}
-
-/// Until the file icons are a part of [`page`].
-pub(super) fn file_icons_page() -> Page {
-    let body = Body::View {
-        make: |_, _, window, cx| {
-            cx.new(|cx| AppearancePage::new(AppearanceKind::FileIcons, window, cx))
-                .into()
-        },
-        shown: |_, _, _| {},
-    };
-    let icon = PageIcon::Named(IconName::File);
-    Page::new(
-        Section::FileIcons,
-        Group::Basics,
-        tr("File Icons"),
-        icon,
-        body,
-    )
-    .parent(Section::Interface)
+    .lead("")
+    .wide()
+    .params(|_, _, cx| interface_params(cx))
 }

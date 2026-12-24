@@ -50,6 +50,25 @@ const SAMPLE_CODE: &[&[(Option<&str>, &str)]] = &[
     &[(Some("punctuation.bracket"), "}")],
 ];
 
+/// A line of code by its pieces, each in the color `theme` has for its scope.
+pub(crate) fn code_pieces(theme: &Theme, line: &[(Option<&str>, &'static str)]) -> Vec<Div> {
+    line.iter()
+        .map(|(scope, text)| {
+            let style = scope.and_then(|scope| theme.style_for(scope));
+            div()
+                .flex_none()
+                .text_color(style.map_or(theme.ui.foreground, |style| style.color))
+                .when(style.is_some_and(|style| style.bold), |piece| {
+                    piece.font_weight(FontWeight::BOLD)
+                })
+                .when(style.is_some_and(|style| style.italic), |piece| {
+                    piece.italic()
+                })
+                .child(*text)
+        })
+        .collect()
+}
+
 /// The second line is the current one: its background, as the editor draws the cursor's line.
 const SAMPLE_CURRENT_LINE: usize = 1;
 
@@ -96,19 +115,7 @@ pub(crate) fn theme_preview(theme: &Theme) -> Div {
         .child(bar(0.75, ui.vcs_added))
         .child(bar(0.5, ui.text_muted));
     let lines = SAMPLE_CODE.iter().enumerate().map(|(index, line)| {
-        let pieces = line.iter().map(|(scope, text)| {
-            let style = scope.and_then(|scope| theme.style_for(scope));
-            div()
-                .flex_none()
-                .text_color(style.map_or(ui.foreground, |style| style.color))
-                .when(style.is_some_and(|style| style.bold), |piece| {
-                    piece.font_weight(FontWeight::BOLD)
-                })
-                .when(style.is_some_and(|style| style.italic), |piece| {
-                    piece.italic()
-                })
-                .child(*text)
-        });
+        let pieces = code_pieces(theme, line);
         div()
             .h(px(PREVIEW_LINE_HEIGHT))
             .px(px(4.))

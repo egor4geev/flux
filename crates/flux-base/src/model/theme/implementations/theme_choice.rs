@@ -230,7 +230,7 @@ pub fn chosen(cx: &App) -> SharedString {
 }
 
 /// Puts the theme to show into the global [`Theme`]: the preview, otherwise the chosen one,
-/// otherwise Native of the same appearance ([`stand_in`]; the choice stays in the settings, and the
+/// otherwise Native of the same appearance (`stand_in`; the choice stays in the settings, and the
 /// theme is back with its plugin) — with the accent and the colors of the code chosen apart from it,
 /// and the surfaces of the window's look (Flat makes them opaque, part 10.4). Windows redraw; editors
 /// take the new highlighting colors.

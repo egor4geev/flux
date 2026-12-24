@@ -18,7 +18,8 @@ actions!(
 /// The focus came by the keyboard: the controls show it. The mouse leaves no rings behind.
 static BY_KEYS: AtomicBool = AtomicBool::new(false);
 
-pub(in crate::ui::params) fn by_keys() -> bool {
+/// Whether to show where the focus is: a page asks for what it draws itself.
+pub fn by_keys() -> bool {
     BY_KEYS.load(Ordering::Relaxed)
 }
 

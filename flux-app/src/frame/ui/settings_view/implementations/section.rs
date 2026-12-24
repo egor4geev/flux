@@ -9,7 +9,6 @@ impl Section {
             Section::Appearance => "appearance".into(),
             Section::Landscape => "landscape".into(),
             Section::Interface => "interface".into(),
-            Section::FileIcons => "file-icons".into(),
             Section::Panels => "panels".into(),
             Section::System => "system".into(),
             Section::Notifications => "notifications".into(),

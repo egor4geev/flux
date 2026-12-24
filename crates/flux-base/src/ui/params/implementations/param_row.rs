@@ -29,7 +29,7 @@ pub(in crate::ui::params) const PADDING: f32 = 14.;
 const HEIGHT: f32 = 44.;
 
 /// In a window narrower than this the controls stand under the names.
-const NARROW: f32 = 760.;
+pub(in crate::ui::params) const NARROW: f32 = 760.;
 
 /// The group of a name that leads to its page.
 const NAME: &str = "params-name";

@@ -18,7 +18,7 @@
 //!    [`column`], it keeps the distance between them. A row the page draws itself (a line of a table) begins
 //!    with a [`place`] and ends with a [`reset_button`] while its parameter is changed.
 //!
-//! ```ignore
+//! ```text
 //! column()
 //!     .child(
 //!         ParamList::new(params(cx))
@@ -89,8 +89,8 @@ mod implementations {
     pub(super) mod texts;
 }
 
-pub use implementations::cards::{card, column};
-pub use implementations::keys::{FocusNext, FocusPrevious, keyboard};
+pub use implementations::cards::{card, column, grid};
+pub use implementations::keys::{FocusNext, FocusPrevious, by_keys, keyboard};
 pub use implementations::param_row::reset_button;
 pub use implementations::target::{lead_to, place};
 pub use implementations::texts::{link, marked, note};

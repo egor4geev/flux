@@ -15,6 +15,7 @@ mod ui {
     pub(crate) mod appearance_settings;
     pub(crate) mod launchpad;
     pub(crate) mod notifications_panel;
+    pub(crate) mod settings_look;
     pub(crate) mod settings_view;
     pub(crate) mod start_screen;
     pub(crate) mod title_bar;

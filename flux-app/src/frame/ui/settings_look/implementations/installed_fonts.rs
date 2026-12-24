@@ -1,14 +1,40 @@
-//! The installed fonts that fit the code: monospaced ones.
+//! The installed fonts: the monospaced ones fit the code, the rest the interface.
 
 use gpui::{App, SharedString, TextSystem, font, px};
 
 /// The installed monospaced families, by name. Asked for when the list opens, not with the page: the
 /// fonts that look monospaced are loaded and measured.
-pub(in crate::frame::ui::appearance_settings) fn code_fonts(cx: &App) -> Vec<SharedString> {
+pub(in crate::frame::ui::settings_look) fn code_fonts(cx: &App) -> Vec<SharedString> {
     let text = cx.text_system();
     let mut families = candidates(cx);
     families.retain(|family| fits_code(family, text));
     sorted(families).into_iter().map(Into::into).collect()
+}
+
+/// The installed proportional families, by name.
+pub(in crate::frame::ui::settings_look) fn interface_fonts(cx: &App) -> Vec<SharedString> {
+    let monospaced = candidates(cx);
+    let mut families = cx.text_system().all_font_names();
+    families.retain(|family| !monospaced.contains(family) && !of_signs(family));
+    sorted(families).into_iter().map(Into::into).collect()
+}
+
+/// Whether a family is named as fonts of pictures are: no text reads in them.
+fn of_signs(family: &str) -> bool {
+    const MARKS: &[&str] = &[
+        "emoji",
+        "symbol",
+        "dingbats",
+        "wingdings",
+        "webdings",
+        "braille",
+        "ornaments",
+        "icons",
+        "mdl2 assets",
+        "lastresort",
+    ];
+    let family = family.to_lowercase();
+    MARKS.iter().any(|mark| family.contains(mark))
 }
 
 /// The families the system says are of fixed pitch.
@@ -152,6 +178,21 @@ mod tests {
         }
         for family in ["Segoe UI", "Arial", "Times New Roman"] {
             assert!(!named_as_code(family), "{family}");
+        }
+    }
+
+    #[test]
+    fn fonts_of_pictures_are_not_for_the_interface() {
+        for family in [
+            "Apple Color Emoji",
+            "Webdings",
+            "Segoe MDL2 Assets",
+            "Apple Symbols",
+        ] {
+            assert!(of_signs(family), "{family}");
+        }
+        for family in ["Helvetica Neue", "Segoe UI", "Georgia"] {
+            assert!(!of_signs(family), "{family}");
         }
     }
 

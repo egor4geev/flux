@@ -41,6 +41,7 @@ mod implementations {
 pub use implementations::icon_resolution::resolve_file;
 pub use implementations::icon_resolution::resolve_folder;
 pub use implementations::icon_samples::sample_icons;
+pub use implementations::icon_theme_choice::FLUX_ICONS;
 pub use implementations::icon_theme_choice::active;
 pub use implementations::icon_theme_choice::apply;
 pub use implementations::icon_theme_choice::available;

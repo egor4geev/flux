@@ -1,6 +1,6 @@
 /// A strip as it is laid out: enough to tell where a dragged button would land.
 #[derive(Clone, Copy, Debug)]
-pub(in crate::frame::ui::launchpad) struct StripShape {
+pub(in crate::frame::ui) struct StripShape {
     pub height: f32,
     /// The space before the first button and after the last one.
     pub inset: f32,

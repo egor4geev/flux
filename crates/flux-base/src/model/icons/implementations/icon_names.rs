@@ -93,6 +93,7 @@ icons! {
     Hash => "hash",
     Hidden => "hidden",
     History => "history",
+    Image => "image",
     Info => "info",
     Keyboard => "keyboard",
     LayoutEditor => "layout-editor",

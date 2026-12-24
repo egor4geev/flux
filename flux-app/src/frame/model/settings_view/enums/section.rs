@@ -7,9 +7,8 @@ pub enum Section {
     Appearance,
     /// The landscapes behind the start page and the empty screens (release 0.10.0).
     Landscape,
-    /// The scale, the density, the fonts, the look of the panels (part 10.4).
+    /// The scale, the density, the fonts, the look of the panels (part 10.4), the file icons.
     Interface,
-    FileIcons,
     /// What a project opens with, the tools' places, the status bar (release 0.10.0).
     Panels,
     /// How projects open (part 10.1), the language.

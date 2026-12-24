@@ -25,6 +25,11 @@ const HEIGHT: f32 = 800.;
 /// The margin between Settings and the sides of a small window.
 const MARGIN: f32 = 16.;
 
+/// The gap above the status bar: Settings end before it, unless the window is too low for that.
+const BOTTOM_GAP: f32 = 8.;
+
+const LOW: f32 = 600.;
+
 /// Where the window begins, right under the title bar: higher than other dialogs, which it is taller
 /// than.
 const TOP: f32 = 56.;
@@ -327,7 +332,11 @@ impl Render for SettingsView {
             }
         };
         let width = WIDTH.min(f32::from(viewport.width) - 2. * MARGIN);
-        let height = HEIGHT.min(f32::from(viewport.height) - TOP - MARGIN);
+        let bottom = match f32::from(viewport.height) < LOW {
+            true => MARGIN,
+            false => ui::metrics(cx).status_bar + BOTTOM_GAP,
+        };
+        let height = HEIGHT.min(f32::from(viewport.height) - TOP - bottom);
         let sidebar = self
             .render_sidebar(searching.then_some(counts.as_slice()), narrow, cx)
             .into_any_element();

@@ -48,8 +48,7 @@ pub(in crate::frame) fn parse_section(section: String) -> Option<Section> {
     Some(match section.as_str() {
         "appearance" | "theme" => Section::Appearance,
         "landscape" => Section::Landscape,
-        "interface" => Section::Interface,
-        "file-icons" => Section::FileIcons,
+        "interface" | "file-icons" => Section::Interface,
         "panels" => Section::Panels,
         "system" | "language" => Section::System,
         "notifications" => Section::Notifications,
@@ -134,6 +133,8 @@ mod tests {
         let parsed = |name: &str| parse_section(name.to_string());
         assert_eq!(parsed("theme"), Some(Section::Appearance));
         assert_eq!(parsed("claude"), Some(Section::Agents));
+        // The file icons have no page of their own any more.
+        assert_eq!(parsed("file-icons"), Some(Section::Interface));
         // The language is on the page of the system.
         assert_eq!(parsed("language"), Some(Section::System));
         assert_eq!(

@@ -19,7 +19,6 @@ impl SettingsView {
             appearance::page(),
             landscape::page(),
             interface::page(),
-            interface::file_icons_page(),
             panels::page(),
             notifications::page(),
             agents::page(),

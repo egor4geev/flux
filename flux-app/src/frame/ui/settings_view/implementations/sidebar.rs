@@ -57,7 +57,7 @@ impl SettingsView {
                 .right(px(PADDING))
                 .h(px(ROW_HEIGHT))
                 .rounded(px(ui::RADIUS_SM))
-                .bg(ui.list_selected)
+                .bg(ui.pressed)
                 .with_transition(
                     "settings-selection",
                     top,

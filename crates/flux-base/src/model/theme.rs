@@ -57,7 +57,6 @@ pub use implementations::palettes::PALETTES;
 pub use implementations::palettes::fix_appearance;
 pub use implementations::palettes::followed_pair;
 pub use implementations::palettes::palette_of;
-pub use implementations::palettes::select_palette;
 pub use implementations::palettes::select_with_pair;
 pub use implementations::palettes::toggle_appearance;
 pub use implementations::schemes::schemes;

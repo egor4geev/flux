@@ -60,17 +60,6 @@ pub fn palette_of(theme: &str) -> Option<&'static Palette> {
         .find(|palette| palette.light == theme || palette.dark == theme)
 }
 
-/// Chooses a palette: the pair changes, the mode stays — light, dark, or as the system. Saved and
-/// shown at once.
-pub fn select_palette(palette: &Palette, cx: &mut App) {
-    // What is chosen, not what a preview shows for a moment.
-    cx.default_global::<Themes>().preview = None;
-    apply(cx);
-    let shown = Theme::get(cx).appearance;
-    settings::update_appearance(cx, |appearance| choose(appearance, palette, shown));
-    apply(cx);
-}
-
 /// The title bar's sun and moon: the light theme of the pair for the dark one, or back.
 pub fn toggle_appearance(cx: &mut App) {
     cx.default_global::<Themes>().preview = None;
@@ -220,15 +209,6 @@ fn pair_to_follow(
         counterpart(chosen, appearance, None, &known)
     };
     (theme(Appearance::Light), theme(Appearance::Dark))
-}
-
-/// Puts `palette` into the settings; `shown` — the appearance of the theme chosen until now.
-fn choose(appearance: &mut settings::AppearanceSettings, palette: &Palette, shown: Appearance) {
-    appearance.light_theme = Some(palette.light.to_string());
-    appearance.dark_theme = Some(palette.dark.to_string());
-    // Following the system, the theme chosen for a fixed mode takes the palette too: turning
-    // Sync with OS off keeps the colors.
-    appearance.theme = Some(palette.theme(shown).to_string());
 }
 
 #[cfg(test)]
@@ -427,19 +407,10 @@ mod tests {
     }
 
     #[test]
-    fn choosing_a_palette_keeps_the_mode() {
-        let graphite = palette_of("Graphite Dark").unwrap();
-        for sync in [false, true] {
-            for shown in [Appearance::Light, Appearance::Dark] {
-                let mut appearance = settings::AppearanceSettings {
-                    sync_with_os: sync,
-                    ..Default::default()
-                };
-                choose(&mut appearance, graphite, shown);
-                assert_eq!(appearance.sync_with_os, sync);
-                assert_eq!(appearance.theme.as_deref(), Some(graphite.theme(shown)));
-                assert_eq!(appearance.light_theme.as_deref(), Some("Graphite Light"));
-                assert_eq!(appearance.dark_theme.as_deref(), Some("Graphite Dark"));
+    fn a_palette_is_known_by_its_themes() {
+        for palette in &PALETTES {
+            for appearance in [Appearance::Light, Appearance::Dark] {
+                assert_eq!(palette_of(palette.theme(appearance)), Some(palette));
             }
         }
         assert_eq!(palette_of("Flux Night"), None);
