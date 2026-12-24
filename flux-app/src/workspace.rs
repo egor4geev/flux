@@ -697,12 +697,18 @@ impl Render for Workspace {
         let cards = (!self.journal_open)
             .then(|| notifications::overlay(self.notification_center.read(cx).cards(), cx))
             .flatten();
+        // The settings window covers their corner, and what is done in it is told by them.
+        let (cards, over_settings) = match crate::frame::settings_view::is_open(self) {
+            true => (None, cards),
+            false => (cards, None),
+        };
         let journal = self.render_journal(ui, cx);
         root.child(page)
             .children(cards)
             .children(journal)
             .children(self.render_project_search(cx))
             .children(self.render_modal(window, cx))
+            .children(over_settings)
             .child(crate::base::context_menu::ContextMenu::slot(
                 "tab-menu",
                 self.tab_menu
