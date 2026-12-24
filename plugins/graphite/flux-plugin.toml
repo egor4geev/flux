@@ -1,0 +1,17 @@
+# Graphite: a palette of Flux, a light and a dark theme that go together. It comes with Flux and, unlike
+# `flux.themes`, can be turned off. The names of the themes are what the settings keep: they don't
+# change. The format of a theme file is in `docs/themes.md`.
+id = "flux.graphite"
+name = "Graphite"
+version = "0.1.0"
+api = "0.3"
+authors = ["Egor Ageev"]
+description = "Neutral graphite with a light blue accent. A light and a dark color theme in the style of Native."
+repository = "https://github.com/egor4geev/flux"
+icon = "icons/graphite.svg"
+
+[[themes]]
+file = "themes/graphite-dark.toml"
+
+[[themes]]
+file = "themes/graphite-light.toml"

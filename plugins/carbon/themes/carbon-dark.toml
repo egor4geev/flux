@@ -1,4 +1,4 @@
-# Carbon Dark — cold coal with a soft turquoise accent. One of the palettes of Flux (`flux.themes`):
+# Carbon Dark — cold coal with a soft turquoise accent. One of the palettes of Flux (`flux.carbon`):
 # the light and the dark theme of a palette go together, and every palette has the same tokens.
 # Tokens: `docs/themes.md`.
 name = "Carbon Dark"

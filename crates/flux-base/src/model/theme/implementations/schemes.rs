@@ -112,7 +112,7 @@ mod tests {
         let found = paired(&[
             theme("Native Light", Appearance::Light, Some("flux.themes")),
             theme("Native Dark", Appearance::Dark, Some("flux.themes")),
-            theme("Warm Gray Dark", Appearance::Dark, Some("flux.themes")),
+            theme("Warm Gray Dark", Appearance::Dark, Some("flux.warm-gray")),
             theme("Flux Night", Appearance::Dark, None),
             theme("Flux Day", Appearance::Light, None),
             theme("Monokai", Appearance::Dark, Some("ann.monokai")),

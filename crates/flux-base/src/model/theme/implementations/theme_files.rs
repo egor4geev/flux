@@ -103,10 +103,16 @@ fn apply_theme_file(file: ThemeFile, theme: &mut Theme, complete: bool) -> Resul
         *slot = color(value, &format!("ui.{key}"))?;
     }
     // Tokens newer than most themes: a theme with an island or a text of its own that doesn't name
-    // them has them from its own colors, not from those of the base.
+    // them has them from its own colors, not from those of the base. The middle island is the
+    // background the theme gives to programs, so a theme that Flux 0.9.0 reads too (`editor` is a
+    // mistake there) can still have panels of another shade than the code.
     let names = |token: &str| file.ui.contains_key(token);
     if names("island") && !names("editor") {
-        theme.ui.editor = theme.ui.island;
+        let background = file.terminal.get("background");
+        theme.ui.editor = match background {
+            Some(background) => color(background, "terminal.background")?,
+            None => theme.ui.island,
+        };
     }
     if (names("foreground") || names("text_muted")) && !names("text_soft") {
         theme.ui.text_soft = halfway(theme.ui.foreground, theme.ui.text_muted);
@@ -287,6 +293,12 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(old.ui.editor, Hsla::from(rgb(0x101010)));
+        let with_terminal = parse_theme(&format!(
+            "{head}island = \"#10101080\"\n[terminal]\nbackground = \"#0c0c0c\"\n"
+        ))
+        .unwrap();
+        assert_eq!(with_terminal.ui.editor, Hsla::from(rgb(0x0c0c0c)));
+        assert_eq!(with_terminal.ui.island, Hsla::from(rgba(0x10101080)));
         let soft = Rgba::from(old.ui.text_soft);
         assert!((soft.r - 128. / 255.).abs() < 0.01, "{soft:?}");
         let new = parse_theme(&format!(

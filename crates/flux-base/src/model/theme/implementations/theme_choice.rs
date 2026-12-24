@@ -11,7 +11,7 @@ use crate::model::theme::appkit;
 use crate::model::theme::implementations::accent::with_chosen_accent;
 use crate::model::theme::implementations::code_colors::with_chosen_code_colors;
 use crate::model::theme::{
-    NATIVE_DARK, NATIVE_LIGHT, PALETTES, Theme, Themes, parse_theme, system_appearance,
+    NATIVE_DARK, NATIVE_LIGHT, PALETTES, Theme, Themes, palette_of, parse_theme, system_appearance,
 };
 use crate::settings;
 
@@ -179,6 +179,40 @@ pub fn by_name(name: &str, cx: &App) -> Option<Theme> {
     })
 }
 
+/// The appearance the name of a theme tells, for a theme that isn't there to be asked (its plugin is
+/// off or removed): that of its palette, or the word its author put into the name, as the two themes
+/// of a scheme are named ("Solarized Light").
+pub(in crate::model::theme) fn named_appearance(name: &str) -> Option<Appearance> {
+    let bundled = BUNDLED.iter().find(|(known, _)| *known == name);
+    if let Some((_, appearance)) = bundled {
+        return Some(*appearance);
+    }
+    if let Some(palette) = palette_of(name) {
+        return Some(match palette.light == name {
+            true => Appearance::Light,
+            false => Appearance::Dark,
+        });
+    }
+    let word = |name: &str| {
+        name.rsplit(|c: char| !c.is_alphanumeric())
+            .find_map(|word| {
+                [("light", Appearance::Light), ("dark", Appearance::Dark)]
+                    .into_iter()
+                    .find(|(mode, _)| word.eq_ignore_ascii_case(mode))
+                    .map(|(_, appearance)| appearance)
+            })
+    };
+    word(name).or_else(|| other_name(name).and_then(word))
+}
+
+/// The appearance of Native in place of the theme `name` that is gone: the system's while the theme
+/// follows it, otherwise the one the name tells. A light window stays light.
+fn stand_in(name: &str, system: Option<Appearance>) -> Appearance {
+    system
+        .or_else(|| named_appearance(name))
+        .unwrap_or(Appearance::Dark)
+}
+
 /// The theme the settings choose now: the one chosen, or — when it follows macOS — the light or
 /// dark one for the system's appearance.
 pub fn chosen(cx: &App) -> SharedString {
@@ -196,9 +230,10 @@ pub fn chosen(cx: &App) -> SharedString {
 }
 
 /// Puts the theme to show into the global [`Theme`]: the preview, otherwise the chosen one,
-/// otherwise Native (light while following a light system) — with the accent and the colors of the
-/// code chosen apart from it, and the surfaces of the window's look (Flat makes them opaque, part
-/// 10.4). Windows redraw; editors take the new highlighting colors.
+/// otherwise Native of the same appearance ([`stand_in`]; the choice stays in the settings, and the
+/// theme is back with its plugin) — with the accent and the colors of the code chosen apart from it,
+/// and the surfaces of the window's look (Flat makes them opaque, part 10.4). Windows redraw; editors
+/// take the new highlighting colors.
 pub fn apply(cx: &mut App) {
     let preview = cx
         .try_global::<Themes>()
@@ -206,10 +241,7 @@ pub fn apply(cx: &mut App) {
     let following = preview.is_none() && settings::appearance(cx).sync_with_os;
     let name = preview.unwrap_or_else(|| chosen(cx));
     let theme = by_name(&name, cx).unwrap_or_else(|| {
-        Theme::native(match following {
-            true => system_appearance(cx),
-            false => Appearance::Dark,
-        })
+        Theme::native(stand_in(&name, following.then(|| system_appearance(cx))))
     });
     let theme = with_chosen_accent(with_chosen_code_colors(theme, cx), cx);
     let theme = with_surfaces_for(settings::ui_style(cx), theme);
@@ -315,6 +347,32 @@ mod tests {
         assert!(same_theme("Classic Light", "IntelliJ Light"));
         assert!(same_theme("Flux Night", "Flux Night"));
         assert!(!same_theme("Darcula", "Classic Light"));
+    }
+
+    #[test]
+    fn native_stands_in_with_the_same_appearance() {
+        use Appearance::{Dark, Light};
+        for (name, appearance) in [
+            ("Graphite Light", Light),
+            ("Carbon Dark", Dark),
+            ("Warm Gray Light", Light),
+            (FLUX_DAY, Light),
+            (FLUX_NIGHT, Dark),
+            ("Solarized Light", Light),
+            ("IntelliJ Light", Light),
+            ("Darcula", Dark),
+            ("Someone's light-soft", Light),
+            // The name tells nothing: the default.
+            ("Highlights", Dark),
+            ("", Dark),
+        ] {
+            assert_eq!(stand_in(name, None), appearance, "{name}");
+            // Following the system, its appearance decides.
+            for system in [Light, Dark] {
+                assert_eq!(stand_in(name, Some(system)), system, "{name}");
+            }
+        }
+        assert_eq!(named_appearance("Highlights"), None);
     }
 
     /// Flux's own themes are offered first, in the palettes' order; the plugins' keep theirs.

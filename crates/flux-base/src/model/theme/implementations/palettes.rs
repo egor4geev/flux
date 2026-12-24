@@ -3,8 +3,10 @@
 use gpui::App;
 
 use crate::api::Appearance;
+use crate::model::theme::implementations::theme_choice::named_appearance;
 use crate::model::theme::{
-    FLUX_DAY, FLUX_NIGHT, Palette, Theme, Themes, apply, available, chosen, same_theme, select_for,
+    FLUX_DAY, FLUX_NIGHT, Palette, Theme, Themes, apply, available, by_name, chosen, same_theme,
+    select_for,
 };
 use crate::settings;
 
@@ -15,7 +17,8 @@ pub const NATIVE_DARK: &str = "Native Dark";
 pub const NATIVE_LIGHT: &str = "Native Light";
 
 /// The palettes, in the order they are offered; the first is the default. Their themes are files of
-/// the bundled plugin `flux.themes`.
+/// the bundled plugins: Native's of `flux.themes`, which is always there, the others' each of a plugin
+/// of its own (`flux.graphite`, `flux.carbon`, `flux.warm-gray`), which may be off.
 pub const PALETTES: [Palette; 4] = [
     Palette {
         name: "Native",
@@ -81,12 +84,19 @@ pub fn toggle_appearance(cx: &mut App) {
 
 /// Always light or always dark (Settings → Appearance, the title bar): the theme shown, or the one
 /// that goes with it. It is a choice of its own: a theme that followed the system stops following
-/// it.
+/// it. While Native stands in for a theme whose plugin is off, the choice moves within that theme's
+/// pair: the plugin back on, its colors are back.
 pub fn fix_appearance(appearance: Appearance, cx: &mut App) {
     cx.default_global::<Themes>().preview = None;
     apply(cx);
     let shown = Theme::get(cx);
-    let name = shown.name.to_string();
+    let chosen = chosen(cx);
+    let gone =
+        by_name(&chosen, cx).is_none() && named_appearance(&chosen) == Some(shown.appearance);
+    let name = match gone {
+        true => chosen.to_string(),
+        false => shown.name.to_string(),
+    };
     if shown.appearance == appearance {
         settings::update_appearance(cx, |settings| {
             settings.theme = Some(name);
@@ -100,11 +110,14 @@ pub fn fix_appearance(appearance: Appearance, cx: &mut App) {
         Appearance::Light => settings.light_theme,
         Appearance::Dark => settings.dark_theme,
     };
-    let known: Vec<_> = available(cx)
+    let mut known: Vec<_> = available(cx)
         .into_iter()
         .filter(|theme| theme.appearance == appearance)
         .map(|theme| theme.name.to_string())
         .collect();
+    if gone {
+        known.push(alike(&name, appearance));
+    }
     let theme = counterpart(&name, appearance, paired.as_deref(), &known);
     settings::update_appearance(cx, |settings| {
         settings.theme = Some(theme);
@@ -125,18 +138,23 @@ fn counterpart(
     if let Some(palette) = palette_of(name) {
         return palette.theme(appearance).to_string();
     }
-    let alike = match (name, appearance) {
+    let alike = alike(name, appearance);
+    [Some(alike.as_str()), paired]
+        .into_iter()
+        .flatten()
+        .find(|theme| *theme != name && known.iter().any(|known| known == theme))
+        .unwrap_or(PALETTES[0].theme(appearance))
+        .to_string()
+}
+
+/// The name the theme named `name` would have in the other `appearance`.
+fn alike(name: &str, appearance: Appearance) -> String {
+    match (name, appearance) {
         (FLUX_NIGHT, Appearance::Light) => FLUX_DAY.to_string(),
         (FLUX_DAY, Appearance::Dark) => FLUX_NIGHT.to_string(),
         (_, Appearance::Light) => name.replace("Dark", "Light"),
         (_, Appearance::Dark) => name.replace("Light", "Dark"),
-    };
-    [Some(alike.as_str()), paired]
-        .into_iter()
-        .flatten()
-        .find(|theme| known.iter().any(|known| known == theme))
-        .unwrap_or(PALETTES[0].theme(appearance))
-        .to_string()
+    }
 }
 
 /// Chooses the theme `name` of `appearance` while Flux follows the system: the one that goes with
@@ -171,7 +189,7 @@ fn pair_with(theme: &str, cx: &App) -> (String, String) {
 
 /// The `chosen` theme with the one that goes with it: following the system starts with the colors
 /// there are. A light and a dark theme chosen apart — not the two of one palette — stay. `themes` —
-/// the ones there are.
+/// the ones there are; a chosen one that is gone for now keeps its name and the name of its pair.
 fn pair_to_follow(
     light: Option<&str>,
     dark: Option<&str>,
@@ -183,19 +201,22 @@ fn pair_to_follow(
     if palette_of(light).is_none_or(|palette| palette.light != light || palette.dark != dark) {
         return (light.to_string(), dark.to_string());
     }
-    let (chosen, shown) = themes
-        .iter()
-        .find(|(name, _)| same_theme(name, chosen))
-        .map_or((NATIVE_DARK, Appearance::Dark), |(name, appearance)| {
-            (name.as_str(), *appearance)
-        });
+    let found = themes.iter().find(|(name, _)| same_theme(name, chosen));
+    let (chosen, shown) = match (found, named_appearance(chosen)) {
+        (Some((name, appearance)), _) => (name.as_str(), *appearance),
+        (None, Some(appearance)) => (chosen, appearance),
+        (None, None) => (NATIVE_DARK, Appearance::Dark),
+    };
     let theme = |appearance: Appearance| {
         if appearance == shown {
             return chosen.to_string();
         }
         let mut known = themes.to_vec();
         known.retain(|(_, of)| *of == appearance);
-        let known: Vec<_> = known.into_iter().map(|(name, _)| name).collect();
+        let mut known: Vec<_> = known.into_iter().map(|(name, _)| name).collect();
+        if found.is_none() {
+            known.push(alike(chosen, appearance));
+        }
         counterpart(chosen, appearance, None, &known)
     };
     (theme(Appearance::Light), theme(Appearance::Dark))
@@ -217,16 +238,16 @@ mod tests {
     use crate::model::theme::{FLUX_DAY_FILE, FLUX_NIGHT_FILE, UiColors, contrast, parse_base};
     use gpui::Hsla;
 
-    /// The files of the palettes' themes, as the bundled plugin ships them.
+    /// The files of the palettes' themes, as the bundled plugins ship them.
     const FILES: [&str; 8] = [
         include_str!("../../../../../../plugins/themes/themes/native-light.toml"),
         include_str!("../../../../../../plugins/themes/themes/native-dark.toml"),
-        include_str!("../../../../../../plugins/themes/themes/graphite-light.toml"),
-        include_str!("../../../../../../plugins/themes/themes/graphite-dark.toml"),
-        include_str!("../../../../../../plugins/themes/themes/carbon-light.toml"),
-        include_str!("../../../../../../plugins/themes/themes/carbon-dark.toml"),
-        include_str!("../../../../../../plugins/themes/themes/warm-gray-light.toml"),
-        include_str!("../../../../../../plugins/themes/themes/warm-gray-dark.toml"),
+        include_str!("../../../../../../plugins/graphite/themes/graphite-light.toml"),
+        include_str!("../../../../../../plugins/graphite/themes/graphite-dark.toml"),
+        include_str!("../../../../../../plugins/carbon/themes/carbon-light.toml"),
+        include_str!("../../../../../../plugins/carbon/themes/carbon-dark.toml"),
+        include_str!("../../../../../../plugins/warm-gray/themes/warm-gray-light.toml"),
+        include_str!("../../../../../../plugins/warm-gray/themes/warm-gray-dark.toml"),
     ];
 
     fn themes() -> Vec<Theme> {
@@ -388,6 +409,12 @@ mod tests {
         );
         assert_eq!(pair(None, None, "Monokai"), "Native Light + Monokai");
         assert_eq!(pair(None, None, "Gone"), "Native Light + Native Dark");
+        // The plugin of the chosen one is off: its pair is kept for when it is back.
+        assert_eq!(
+            pair(None, None, "Carbon Light"),
+            "Carbon Light + Carbon Dark"
+        );
+        assert_eq!(pair(None, None, "Dusk Dark"), "Dusk Light + Dusk Dark");
         // Chosen apart: they stay, also while the plugin of one is off.
         assert_eq!(
             pair(None, Some("Graphite Dark"), "Native Dark"),

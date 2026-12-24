@@ -8,12 +8,13 @@
 //! meaning (file types, categories, counters). Components are in `base/ui.rs`.
 //!
 //! Stage 8.3: themes are data in files (`docs/themes.md`), brought by plugins (`[[themes]]`): the
-//! bundled `flux.themes` has the palettes of Flux ([`PALETTES`]: Native and the others, a light and a
-//! dark theme each), Flux Night and Flux Day. [`load_plugin_themes`] reads the themes of the
-//! turned-on plugins, [`apply`] puts the chosen one (Settings → Appearance → Theme, or the light /
-//! dark one when it follows macOS) into the global [`Theme`]; [`preview`] shows another one for a
-//! moment (Quick Switch). Native from the code is the fallback when the chosen theme is gone;
-//! Flux Night and Flux Day stay the bases of the plugins' themes ([`Theme::base`]).
+//! bundled `flux.themes` has Native, Flux Night and Flux Day, and each of the other palettes of
+//! Flux ([`PALETTES`], a light and a dark theme each) is a bundled plugin of its own that can be
+//! turned off. [`load_plugin_themes`] reads the themes of the turned-on plugins, [`apply`] puts the
+//! chosen one (Settings → Appearance → Theme, or the light / dark one when it follows macOS) into
+//! the global [`Theme`]; [`preview`] shows another one for a moment (Quick Switch). Native from the
+//! code, of the same appearance, stands in for a chosen theme that is gone; Flux Night and Flux Day
+//! stay the bases of the plugins' themes ([`Theme::base`]).
 //!
 //! Release 0.10.0: people choose a [`Scheme`] — a light and a dark theme that go together
 //! ([`schemes`]) — and may give every theme an accent (the system's, a color of their own) and the
