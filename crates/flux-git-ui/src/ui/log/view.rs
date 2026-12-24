@@ -39,10 +39,17 @@ mod structs {
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
+    mod branches_pane;
     pub(super) mod commit_rows;
+    mod filter_bar;
+    mod filters;
     pub(super) mod git_log_view;
     pub(super) mod log_keys;
+    mod menus;
+    mod reading;
     pub(super) mod ref_labels;
+    mod rows_view;
+    mod selection;
 }
 
 pub use enums::filter_kind::FilterKind;

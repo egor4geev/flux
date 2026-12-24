@@ -29,7 +29,12 @@ mod structs {
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
+    mod menus;
+    mod operations;
     pub(super) mod panel_elements;
+    mod reading;
+    mod rows_view;
+    mod selection;
     pub(super) mod stash_dialog;
     pub(super) mod stash_keys;
     pub(super) mod stash_panel;
