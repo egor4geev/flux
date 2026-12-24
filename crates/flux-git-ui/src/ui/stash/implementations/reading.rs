@@ -3,11 +3,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use flux_git::Stash;
-use gpui::prelude::*;
 use gpui::{Context, Window};
 
 use crate::model::stash::{
-    RepoStashes, StashFiles, StashKey, StashRowKind, build_rows, rows_under,
+    RepoStashes, StashFiles, StashKey, StashRowKind, build_rows, rows_under, stashed_files,
 };
 use crate::ui::stash::{Refresh, StashPanel};
 use flux_base::motion::{self};
@@ -36,19 +35,6 @@ impl StashPanel {
             .into_iter()
             .map(|(repo, name, stashes)| (repo, name, stashes.unwrap_or_default()))
             .collect();
-        // What is gone is forgotten; an open stash gets its files.
-        let alive: HashSet<(usize, String)> = self
-            .lists
-            .iter()
-            .flat_map(|(repo, _, stashes)| {
-                stashes.iter().map(move |stash| (*repo, stash.oid.clone()))
-            })
-            .collect();
-        self.expanded.retain(|id| alive.contains(id));
-        self.files.retain(|id, _| alive.contains(id));
-        for id in self.expanded.clone() {
-            self.load_files(id, cx);
-        }
         // What wasn't there before (a new stash) unfolds as it arrives — not the first read.
         let before = (self.read_once && motion::enabled()).then(|| {
             self.rows
@@ -71,24 +57,69 @@ impl StashPanel {
         }
     }
 
-    pub(in crate::ui::stash) fn load_files(&mut self, id: (usize, String), cx: &mut Context<Self>) {
-        if self.files.contains_key(&id) {
+    /// The files of the selected stash, when it is another one than they are of.
+    pub(in crate::ui::stash) fn follow_selection(&mut self, cx: &mut Context<Self>) {
+        let selected = self.selected_stash();
+        let id = selected
+            .as_ref()
+            .map(|(repo, stash)| (*repo, stash.oid.clone()));
+        if id == self.shown {
             return;
         }
-        self.files.insert(id.clone(), StashFiles::Loading);
-        let (repo, oid) = id.clone();
+        self.shown = id;
+        let Some((repo, stash)) = selected else {
+            self.files
+                .update(cx, |files, cx| files.set_files(0, Vec::new(), cx));
+            return;
+        };
+        self.files_read = StashFiles::Loading;
         let read = self
             .git
-            .update(cx, |git, cx| git.stash_changes(repo, &oid, cx));
+            .update(cx, |git, cx| git.stash_changes(repo, &stash.oid, cx));
         cx.spawn(async move |this, cx| {
             let result = read.await;
             this.update(cx, |this, cx| {
+                // Another stash may be selected meanwhile.
+                if this.shown.as_ref() != Some(&(repo, stash.oid.clone())) {
+                    return;
+                }
                 let files = match result {
-                    Ok(files) => StashFiles::Loaded(files),
-                    Err(err) => StashFiles::Failed(err.to_string()),
+                    Ok(files) => {
+                        this.files_read = StashFiles::Ready;
+                        stashed_files(&stash, files)
+                    }
+                    Err(error) => {
+                        this.files_read = StashFiles::Failed(error.to_string());
+                        Vec::new()
+                    }
                 };
-                this.files.insert(id, files);
-                this.rebuild(cx);
+                this.files
+                    .update(cx, |list, cx| list.set_files(repo, files, cx));
+                this.load_counts(repo, stash.oid, cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The lines of the files, after they are on screen.
+    fn load_counts(&mut self, repo: usize, oid: String, cx: &mut Context<Self>) {
+        let stash = oid.clone();
+        let counts = self.git.update(cx, |git, cx| {
+            git.read(repo, cx, move |repo| {
+                flux_git::stash_line_counts(repo, &stash)
+            })
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(counts) = counts.await else {
+                return;
+            };
+            this.update(cx, |this, cx| {
+                if this.shown == Some((repo, oid)) {
+                    this.files
+                        .update(cx, |files, cx| files.set_counts(counts, cx));
+                }
             })
             .ok();
         })
@@ -96,7 +127,6 @@ impl StashPanel {
     }
 
     pub(in crate::ui::stash) fn rebuild(&mut self, cx: &mut Context<Self>) {
-        let was_empty = self.rows.is_empty();
         let repos: Vec<RepoStashes> = self
             .lists
             .iter()
@@ -107,47 +137,23 @@ impl StashPanel {
             })
             .collect();
         let several = self.lists.len() > 1;
-        self.rows = build_rows(
-            &repos,
-            several,
-            &self.expanded,
-            &self.collapsed,
-            &self.files,
-        );
-        let (rows, files) = (&self.rows, &self.files);
-        self.disclosure.rows_changed(|key| {
-            let range = rows_under(rows, key)?;
-            // A stash's files still being read: the note in their place just shows, the files
-            // unfold when they come.
-            let reading = matches!(key, StashKey::Stash(repo, oid)
-                if matches!(files.get(&(*repo, oid.clone())), None | Some(StashFiles::Loading)));
-            Some(if reading {
-                range.start..range.start
-            } else {
-                range
-            })
-        });
-        // A selected row that went away: its stash, else its repository's first row.
+        self.rows = build_rows(&repos, several, &self.collapsed);
+        let rows = &self.rows;
+        self.disclosure.rows_changed(|key| rows_under(rows, key));
+        // A selected row that went away: its repository's first stash, or any other.
         if self.selected_index().is_none() {
-            self.selected = match self.selected.take() {
-                Some(StashKey::File(repo, oid, _) | StashKey::Note(repo, oid)) => {
-                    let key = StashKey::Stash(repo, oid);
-                    self.rows
-                        .iter()
-                        .any(|row| row.key == key)
-                        .then_some(key)
-                        .or_else(|| self.first_row_of(repo))
-                }
-                Some(StashKey::Stash(repo, _) | StashKey::Repo(repo)) => self.first_row_of(repo),
-                // The list has just come: its newest stash is selected, Apply and Pop are ready.
-                None if was_empty => self
-                    .rows
-                    .iter()
-                    .find(|row| matches!(row.kind, StashRowKind::Stash(_)))
-                    .map(|row| row.key.clone()),
+            let repo = match self.selected.take() {
+                Some(StashKey::Stash(repo, _) | StashKey::Repo(repo)) => Some(repo),
                 None => None,
             };
+            self.selected = repo.and_then(|repo| self.first_row_of(repo)).or_else(|| {
+                self.rows
+                    .iter()
+                    .find(|row| matches!(row.kind, StashRowKind::Stash(_)))
+                    .map(|row| row.key.clone())
+            });
         }
+        self.follow_selection(cx);
         cx.notify();
     }
 

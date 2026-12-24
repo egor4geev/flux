@@ -4,7 +4,7 @@ use super::cherry_pick_and_revert::create_tag;
 use gpui::{Context, Entity, Window};
 
 use crate::GitStore;
-use crate::model::log::commit_actions::short;
+use crate::model::log::commit_actions::{check_tag_name, short};
 use crate::ui::log::commit_actions::{notify, notify_error};
 use flux_base::i18n::{tr, trf};
 use flux_base::icons::IconName;
@@ -29,21 +29,14 @@ pub fn new_tag_dialog(
         .confirm_label(tr("Create"))
         .validate(
             move |name, checks, cx| {
-                if name.is_empty() {
-                    return Err(tr("Enter a tag name").into());
-                }
-                flux_git::check_branch_name(name)
-                    .map_err(|reason| -> gpui::SharedString { tr(reason).into() })?;
                 let exists = validate_git
                     .read(cx)
                     .refs(repo)
                     .tags
                     .iter()
                     .any(|tag| tag.name == name);
-                if exists && !checks.first().copied().unwrap_or(false) {
-                    return Err(trf("Tag '{0}' already exists", &[&name]).into());
-                }
-                Ok(())
+                let overwrite = checks.first().copied().unwrap_or(false);
+                check_tag_name(name, exists && !overwrite).map_err(Into::into)
             },
             cx,
         )

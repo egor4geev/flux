@@ -119,7 +119,7 @@ impl CommitPanel {
             .items_center()
             .gap(px(1.));
         if self.tab == CommitTab::Stash {
-            return bar.child(self.stash.read(cx).toolbar(window, cx));
+            return bar.child(self.stash.read(cx).toolbar(&self.stash, window, cx));
         }
         let ui = Theme::ui(cx);
         let button = |id: &'static str,

@@ -74,8 +74,8 @@ pub use diff::{Hunk, HunkKind, apply_hunks, diff_lines, diff_words};
 pub use history::{ResetMode, cherry_pick, create_tag, reset, revert};
 pub use ignore::add_to_gitignore;
 pub use log::{
-    CommitDetails, FileRevision, LogCommit, LogFilter, branches_containing, commit_details,
-    file_history, is_pushed, line_history, log,
+    CommitDetails, FileRevision, LineCounts, LogCommit, LogFilter, branches_containing,
+    commit_details, commit_line_counts, file_history, is_pushed, line_counts, line_history, log,
 };
 pub use merge3::{Chunk, ChunkKind, initial_result, merge3, resolve_simple};
 pub use model::{diff, merge3};
@@ -90,7 +90,7 @@ pub use services::{
     blame, blob, branch, cli, commit, conflict, history, ignore, log, ops, push, rebase, repo,
     rollback, stash, status, sync, watch, worktree,
 };
-pub use stash::{Stash, StashRequest, stash_changes, stash_files, stashes};
+pub use stash::{Stash, StashRequest, stash_changes, stash_files, stash_line_counts, stashes};
 pub use status::{
     BranchState, ConflictKind, FileChange, FileStatus, RepoState, RepoStatus, StatusEntry,
     ignored_paths, status, untracked_dirs,

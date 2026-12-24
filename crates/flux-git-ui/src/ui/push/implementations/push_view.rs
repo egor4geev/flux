@@ -204,6 +204,7 @@ impl PushDialog {
         let Some(files) = self.files.get(&commit.oid) else {
             return reading(ui);
         };
+        let counts = self.counts.get(&commit.oid);
         let rows = files.iter().enumerate().map(|(at, (status, path))| {
             let (dir, name) = match path.rsplit_once('/') {
                 Some((dir, name)) => (Some(dir.to_string()), name.to_string()),
@@ -215,7 +216,7 @@ impl PushDialog {
                 status: *status,
                 indent: 0,
                 check: None,
-                stats: None,
+                stats: counts.and_then(|counts| counts.get(path).copied()),
             };
             let (oid, path, status) = (commit.oid.clone(), path.clone(), *status);
             let row = rows::row(("push-file", at), RowLook::default(), ui, cx).on_click(
@@ -269,7 +270,7 @@ impl PushDialog {
         let Some(item) = self.repos.get(slot) else {
             return;
         };
-        let short: String = oid.chars().take(8).collect();
+        let short: String = oid.chars().take(7).collect();
         let side = |rev: String, label: String| DiffSide::Revision {
             rev,
             path: path.to_string(),

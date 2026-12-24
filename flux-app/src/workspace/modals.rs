@@ -1,3 +1,4 @@
+use std::any::TypeId;
 use std::path::PathBuf;
 
 use flux_agent::EntryId;
@@ -14,6 +15,9 @@ use crate::base::components::{self as ui, TITLE_BAR_HEIGHT};
 use crate::base::motion::TransitionExt;
 use crate::base::theme::{Theme, UiColors};
 use crate::editor::find_bar::FindBar;
+use crate::git::commit_window::CommitWindow;
+use crate::git::compare_dialog::CompareDialog;
+use crate::git::window::LogWindow;
 
 use crate::search::project_search::{ProjectSearch, ProjectSearchEvent};
 use crate::search::recent_files;
@@ -27,6 +31,17 @@ const POPUP_TOP_MIN: f32 = TITLE_BAR_HEIGHT + 4.;
 /// How far from the top a popup opens in a window `height` high.
 fn popup_top(height: f32) -> f32 {
     (height * POPUP_TOP_SHARE).clamp(POPUP_TOP_MIN, POPUP_TOP_MAX)
+}
+
+/// `V` is one of the big windows ([`Workspace::big_window_open`]): they take each other's place.
+fn is_big_window<V: 'static>() -> bool {
+    let window = TypeId::of::<V>();
+    [
+        TypeId::of::<LogWindow>(),
+        TypeId::of::<CompareDialog>(),
+        TypeId::of::<CommitWindow>(),
+    ]
+    .contains(&window)
 }
 
 impl Workspace {
@@ -90,6 +105,11 @@ impl Workspace {
             && modal.view.clone().downcast::<V>().is_ok()
         {
             return self.dismiss_modal(window, cx);
+        }
+        // A dialog asked for in a big window (a new branch from the log, a stash from "Changes") opens
+        // over it: the window with its selection is still there after the answer.
+        if kind == ModalKind::Dialog && self.big_window_open() && !is_big_window::<V>() {
+            return self.open_over(kind, window, cx, build);
         }
         // Behind a dialog, the window's shortcuts don't open popups (as behind a modal dialog of
         // JetBrains IDEs); a dialog may give way to the next dialog of a flow. A viewer opens over
@@ -161,6 +181,20 @@ impl Workspace {
         self.modal
             .as_ref()
             .is_some_and(|modal| modal.view.clone().downcast::<V>().is_ok())
+    }
+
+    /// A big window over the workspace is open: the log, a comparison, "Changes".
+    fn big_window_open(&self) -> bool {
+        self.modal_is::<LogWindow>()
+            || self.modal_is::<CompareDialog>()
+            || self.modal_is::<CommitWindow>()
+    }
+
+    /// Closes the big window, if one is open: what comes next is under it.
+    pub(super) fn dismiss_big_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.big_window_open() {
+            self.dismiss_modal(window, cx);
+        }
     }
 
     /// Shows the open overlay window at a window point instead of the top center: a popover at the

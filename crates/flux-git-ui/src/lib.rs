@@ -38,8 +38,9 @@ mod model {
     pub mod sync;
     pub mod vcs_menu;
 }
-/// Views and dialogs: commit, log, branches, stash, push, rebase, compare, conflicts, sync, the Git window, the
-/// status bar's item; the rows, chips and banners they share, and what they say of a failure.
+/// Views and dialogs: commit, log, branches, stash, push, rebase, compare, conflicts, sync, the Git window (under the
+/// editor and as a big one), the status bar's item; what they share: the rows, chips and banners, the list of changed
+/// files, the pane with a file's diff, and what they say of a failure.
 mod ui {
     pub mod branches {
         pub mod dialogs;
@@ -54,8 +55,10 @@ mod ui {
         pub mod commit_actions;
         pub mod view;
     }
+    pub mod changed_files;
     pub mod compare;
     pub mod conflicts;
+    pub mod diff_pane;
     pub mod failures;
     pub mod push;
     pub mod rebase;
@@ -104,14 +107,13 @@ pub mod log {
     pub use super::model::log::view::{
         LogScope, LogSelection, format_time, local_offset, relative_in_repo,
     };
-    pub(crate) use super::ui::log::view::selected_bg;
     pub use super::ui::log::view::{FilterKind, GitLogView, SetRepo, init};
 }
 
 /// The push dialog at its old path `git::push_dialog`: its logic and its view.
 pub mod push_dialog {
     pub use super::model::push::{age, now_seconds};
-    pub(crate) use super::ui::push::note;
+
     pub use super::ui::push::{PushDialog, init};
 }
 
@@ -120,8 +122,8 @@ pub mod commit_panel {
     pub(crate) use super::model::commit::panel::row_id;
     pub use super::model::commit::panel::unified_diff;
     pub use super::services::commit::panel::restore_originals;
+    pub(crate) use super::ui::commit::panel::confirm_rollback;
     pub use super::ui::commit::panel::{CommitAndPush, CommitPanel, CommitPanelEvent, init};
-    pub(crate) use super::ui::commit::panel::{confirm_rollback, selection};
 }
 
 /// The Conflicts dialog at its old path `git::conflicts_dialog`: its logic and its view.

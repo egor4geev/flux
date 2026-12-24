@@ -4,10 +4,12 @@ use crate::Change;
 use crate::api::CommitPanelEvent;
 use crate::model::commit::panel::{AgentTarget, file_name};
 use crate::services::commit::panel::restore_originals;
-use crate::ui::commit::panel::{CommitPanel, LISTED_FILES, follow_rollback};
+use crate::ui::commit::panel::{CommitPanel, follow_rollback};
+use crate::ui::rows;
 use flux_base::dialog::Dialog;
 use flux_base::i18n::{tr, trf, trn};
 use flux_base::notifications::Notification;
+use flux_base::theme::{Theme, UiColors};
 use gpui::prelude::*;
 use gpui::{Context, EntityId, Window};
 use std::path::PathBuf;
@@ -34,7 +36,7 @@ impl CommitPanel {
         else {
             return;
         };
-        let answer = rollback_question(&targets, &agent_name).show(window, cx);
+        let answer = rollback_question(&targets, &agent_name, Theme::ui(cx)).show(window, cx);
         cx.spawn(async move |this, cx| {
             if answer.await != Some(0) {
                 return;
@@ -98,7 +100,7 @@ impl CommitPanel {
 }
 
 /// The question before it: the files, and that the created ones go to the Trash.
-fn rollback_question(targets: &[AgentTarget], agent_name: &str) -> Dialog {
+fn rollback_question(targets: &[AgentTarget], agent_name: &str, ui: UiColors) -> Dialog {
     let created = targets.iter().any(|target| target.original.is_none());
     let question = match targets {
         [target] => trf(
@@ -124,19 +126,12 @@ fn rollback_question(targets: &[AgentTarget], agent_name: &str) -> Dialog {
             &[&agent_name],
         ));
     }
-    let mut files = targets
+    let files = targets
         .iter()
-        .take(LISTED_FILES)
-        .map(|target| target.change.relative.clone())
-        .collect::<Vec<_>>()
-        .join("\n");
-    if targets.len() > LISTED_FILES {
-        files.push('\n');
-        files.push_str(&trf("and {0} more", &[&(targets.len() - LISTED_FILES)]));
-    }
+        .map(|target| rows::dialog_file(&target.change.relative, target.change.status, ui));
     Dialog::warning(question)
         .message(message)
-        .details(files)
+        .files(files)
         .danger(tr("Rollback"))
         .cancel(tr("Cancel"))
 }

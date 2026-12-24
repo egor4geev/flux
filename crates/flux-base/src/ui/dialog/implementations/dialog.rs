@@ -4,7 +4,7 @@ use gpui::{App, AsyncWindowContext, PromptButton, PromptLevel, SharedString, Win
 
 use crate::api::ButtonRole;
 use crate::icons::IconName;
-use crate::ui::dialog::{Dialog, DialogButton, DialogPoint, ask, ask_async};
+use crate::ui::dialog::{Dialog, DialogButton, DialogFile, DialogPoint, ask, ask_async};
 
 impl Dialog {
     pub fn new(level: PromptLevel, title: impl Into<SharedString>) -> Self {
@@ -15,6 +15,7 @@ impl Dialog {
             message: None,
             details: None,
             folded: false,
+            files: Vec::new(),
             points: Vec::new(),
             buttons: Vec::new(),
             dont_ask_again: false,
@@ -56,6 +57,12 @@ impl Dialog {
             folded: true,
             ..self.details(details)
         }
+    }
+
+    /// The files the question is about ([`DialogFile`]).
+    pub fn files(mut self, files: impl IntoIterator<Item = DialogFile>) -> Self {
+        self.files.extend(files);
+        self
     }
 
     /// A line with an icon under the message; `warning` — in the warning tone.

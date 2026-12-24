@@ -3,7 +3,7 @@
 use flux_git::{GitError, Outcome, Stash};
 use gpui::{App, AsyncWindowContext, Context, Entity, SharedString, Window};
 
-use crate::model::stash::{stash_label, stash_name, stash_title};
+use crate::model::stash::{in_the_way, stash_label, stash_name, stash_title};
 use crate::services::stash::conflicted_names;
 use crate::{self as git, GitStore};
 use flux_base::dialog::Dialog;
@@ -87,10 +87,23 @@ async fn report_unstash(
         }
         Err(err) => {
             git.update(cx, |git, cx| {
-                git.notify_error(tr("Couldn't unstash the changes"), &err, cx)
+                report_failure(git, tr("Couldn't unstash the changes"), &err, cx)
             })
             .ok();
         }
+    }
+}
+
+/// The stash didn't come back: files in the way are named, any other failure is told in git's words.
+fn report_failure(
+    git: &mut GitStore,
+    title: &'static str,
+    err: &GitError,
+    cx: &mut Context<GitStore>,
+) {
+    match in_the_way(err) {
+        Some(why) => git.notify(Notification::error(title).body(why), cx),
+        None => git.notify_error(title, err, cx),
     }
 }
 
@@ -241,7 +254,7 @@ pub fn unstash_to_branch_dialog(
                     }
                     Err(err) => {
                         git.update(cx, |git, cx| {
-                            git.notify_error(tr("Couldn't unstash as a branch"), &err, cx)
+                            report_failure(git, tr("Couldn't unstash as a branch"), &err, cx)
                         })
                         .ok();
                     }

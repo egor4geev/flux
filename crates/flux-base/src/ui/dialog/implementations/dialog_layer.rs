@@ -9,8 +9,8 @@ use gpui::{
 
 use crate::api::ButtonRole;
 use crate::components as ui;
-use crate::i18n::tr;
-use crate::icons::{IconName, icon};
+use crate::i18n::{tr, trf};
+use crate::icons::{IconName, file_icon, icon};
 use crate::motion;
 use crate::sheet::{self, Sheet, SheetButton, SheetTone};
 use crate::theme::{self, Theme, UiColors};
@@ -18,6 +18,11 @@ use crate::ui::dialog::{
     Answered, Backdrop, Cancel, Confirm, CopyDetails, Dialog, DialogLayer, LAYERS, NextButton,
     PressDanger, PreviousButton, Queued, REATTACH, Reattach, Request, Ticket,
 };
+
+/// The list of files shows seven rows and scrolls beyond them.
+const FILES_HEIGHT: f32 = 212.;
+
+const LISTED_FILES: usize = 200;
 
 /// The details scroll beyond this height.
 const DETAILS_HEIGHT: f32 = 220.;
@@ -215,9 +220,14 @@ impl DialogLayer {
     }
 
     fn copy_details(&mut self, _: &CopyDetails, _: &mut Window, cx: &mut Context<Self>) {
-        let text = self
-            .shown()
-            .and_then(|dialog| dialog.details.clone().or(dialog.message.clone()));
+        let text = self.shown().and_then(|dialog| {
+            let files = dialog.files.iter().map(|file| file.path.as_ref());
+            let files = files.collect::<Vec<_>>().join("\n");
+            let details = dialog.details.clone();
+            details
+                .or((!files.is_empty()).then(|| files.into()))
+                .or(dialog.message.clone())
+        });
         if let Some(text) = text {
             cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
             self.copied.now(cx);
@@ -393,6 +403,7 @@ impl DialogLayer {
             .width(width)
             .children(paragraphs)
             .children(points(dialog, ui))
+            .children(files(dialog, ui))
             .children(details)
             .children(dont_ask);
         if let Some(cancel) = dialog
@@ -425,6 +436,46 @@ impl DialogLayer {
             .justify_center()
             .child(card)
     }
+}
+
+/// The framed list of the files, the first [`LISTED_FILES`] of them.
+fn files(dialog: &Dialog, ui: UiColors) -> Option<impl IntoElement> {
+    if dialog.files.is_empty() {
+        return None;
+    }
+    let rows = dialog.files.iter().take(LISTED_FILES).map(|file| {
+        let (dir, name) = file.path.rsplit_once('/').unwrap_or(("", &file.path));
+        sheet::list_row()
+            .child(file_icon(name, &ui).render().size(px(14.)).flex_none())
+            .child(div().min_w_0().truncate().child(name.to_string()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(ui.text_muted)
+                    .child(dir.to_string()),
+            )
+            .children(file.mark.clone().map(|(letter, color)| {
+                div()
+                    .flex_none()
+                    .font_family(theme::code_font())
+                    .text_size(px(11.))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(color)
+                    .child(letter)
+            }))
+            .into_any_element()
+    });
+    let hidden = dialog.files.len().saturating_sub(LISTED_FILES);
+    let more = (hidden > 0).then(|| {
+        sheet::list_row()
+            .text_color(ui.text_muted)
+            .child(trf("and {0} more", &[&hidden]))
+            .into_any_element()
+    });
+    let rows: Vec<_> = rows.chain(more).collect();
+    Some(sheet::list("dialog-files", rows, ui).max_h(px(FILES_HEIGHT)))
 }
 
 /// The lines with an icon under the message (a plugin's permissions).

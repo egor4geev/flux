@@ -127,24 +127,24 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Создана ветка «{0}» от «{1}»",
     ),
     ("Branch not created", "Ветка не создана"),
-    // Git's rules for a branch name (`flux_git::check_branch_name`).
+    // Git's rules for the name of a branch or a tag (`flux_git::check_branch_name`).
     ("Enter a branch name", "Введите имя ветки"),
     ("This name is reserved", "Это имя зарезервировано"),
     (
-        "A branch name can't start with “-”",
-        "Имя ветки не может начинаться с «-»",
+        "A name can't start with “-”",
+        "Имя не может начинаться с «-»",
     ),
     (
         "Slashes can't start or end a name or come twice",
         "Косая черта не может стоять в начале или конце имени или дважды подряд",
     ),
     (
-        "A branch name can't contain “..”, “@{” or end with “.”",
-        "Имя ветки не может содержать «..», «@{» или заканчиваться точкой",
+        "A name can't contain “..”, “@{” or end with “.”",
+        "Имя не может содержать «..», «@{» или заканчиваться точкой",
     ),
     (
-        "A branch name can't contain spaces or ~ ^ : ? * [ \\",
-        "Имя ветки не может содержать пробелы и ~ ^ : ? * [ \\",
+        "A name can't contain spaces or ~ ^ : ? * [ \\",
+        "Имя не может содержать пробелы и ~ ^ : ? * [ \\",
     ),
     (
         "A part of the name can't start with “.” or end with “.lock”",

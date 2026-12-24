@@ -1,37 +1,37 @@
-use flux_git::FileStatus;
 use gpui::prelude::*;
 use gpui::{
-    Action, AnyElement, App, ClickEvent, Context, Div, Focusable, FontWeight, MouseButton,
-    MouseDownEvent, Render, SharedString, Window, div, px,
+    Action, AnyElement, App, ClickEvent, Context, Div, FontWeight, MouseButton, MouseDownEvent,
+    SharedString, Window, div, point, px, relative,
 };
 
-use crate::commit_panel::{row_id, selection};
-use crate::model::stash::{StashRowKind, age, now_seconds, stash_place, stash_title};
-use crate::ui::stash::{Clear, Drop, Refresh, StashPanel, UnstashAsBranch, chevron};
-use crate::{self as git};
-use flux_base::components::{self as ui, RADIUS_SM};
+use crate as git;
+use crate::commit_panel::row_id;
+use crate::model::stash::{StashFiles, StashRowKind, age, now_seconds, stash_place, stash_title};
+use crate::ui::changed_files::ChangedFiles;
+use crate::ui::rows::{self, GroupLine, RowLook};
+use crate::ui::stash::{Drop, StashPanel, UnstashAsBranch};
+use flux_base::components as ui;
 use flux_base::i18n::{tr, trf};
-use flux_base::icons::{IconName, file_icon, icon};
+use flux_base::icons::{IconName, icon};
 use flux_base::motion::{self, Appear, unfold_style};
 use flux_base::theme::{self, Theme};
 
-pub(in crate::ui::stash) const ROW_HEIGHT: f32 = 26.;
+/// Two lines: the message over the place and the age.
+pub(in crate::ui::stash) const ROW_HEIGHT: f32 = 44.;
 
-/// Rows are inset from the island's edges; the highlight is a rounded box inside the row.
-pub(in crate::ui::stash) const ROW_INSET: f32 = 6.;
+/// The rows keep away from the panel's sides.
+pub(in crate::ui::stash) const INSET: f32 = 6.;
 
-pub(in crate::ui::stash) const ROW_PADDING: f32 = 6.;
+/// The files' part of the tab.
+const FILES_SHARE: f32 = 0.4;
 
-pub(in crate::ui::stash) const INDENT: f32 = 14.;
-
-const ROW_GROUP: &str = "stash-row";
+const FOOTER_BUTTON: f32 = 28.;
 
 impl StashPanel {
     /// The tab's toolbar (the commit window shows it under its tabs): its buttons act on the list.
-    pub fn toolbar(&self, window: &Window, cx: &App) -> Div {
+    pub fn toolbar(&self, panel: &gpui::Entity<Self>, window: &Window, cx: &App) -> Div {
         let ui = Theme::ui(cx);
         let has_stash = self.selected_stash().is_some();
-        let any = !self.rows.is_empty();
         let focus = self.focus_handle.clone();
         let button = |id: &'static str,
                       name: IconName,
@@ -50,46 +50,35 @@ impl StashPanel {
                     }
                 })
         };
+        let panel = panel.clone();
         div()
+            .flex_1()
             .flex()
             .items_center()
             .gap_0p5()
             .child(button(
                 "stash-new",
-                IconName::Stash,
+                IconName::Plus,
                 tr("Stash Changes…"),
                 Box::new(git::StashChanges),
                 true,
             ))
-            .child(button(
-                "stash-refresh",
-                IconName::Refresh,
-                tr("Refresh"),
-                Box::new(Refresh),
-                true,
-            ))
-            .child(div().w_1())
-            .child(button(
-                "stash-branch",
-                IconName::Branch,
-                tr("Unstash as Branch…"),
-                Box::new(UnstashAsBranch),
-                has_stash,
-            ))
+            .child(div().flex_1())
             .child(button(
                 "stash-drop",
-                IconName::Minus,
+                IconName::Trash,
                 tr("Drop…"),
                 Box::new(Drop),
                 has_stash,
             ))
-            .child(button(
-                "stash-clear",
-                IconName::Trash,
-                tr("Clear…"),
-                Box::new(Clear),
-                any,
-            ))
+            .child(
+                ui::icon_button("stash-more", IconName::More, ui)
+                    .tooltip(ui::tooltip(tr("More Actions"), None))
+                    .on_click(move |event, window, cx| {
+                        let at = event.position() + point(px(0.), px(12.));
+                        panel.update(cx, |panel, cx| panel.secondary_click(None, at, window, cx))
+                    }),
+            )
     }
 
     pub(in crate::ui::stash) fn render_row(
@@ -103,111 +92,13 @@ impl StashPanel {
         let Some(row) = self.rows.get(index) else {
             return div().into_any_element();
         };
-        let selected = self.selected.as_ref() == Some(&row.key);
-        let now = now_seconds();
-        let (glyph, name, name_color, detail): (AnyElement, String, gpui::Hsla, Option<String>) =
-            match &row.kind {
-                StashRowKind::Repo { name, count } => (
-                    icon(IconName::Branch, ui.violet)
-                        .size(px(14.))
-                        .into_any_element(),
-                    name.clone(),
-                    ui.foreground,
-                    Some(count.to_string()),
-                ),
-                // The message takes the room; the branch is in the footer and the tooltip.
-                StashRowKind::Stash(stash) => (
-                    icon(IconName::Stash, ui.amber)
-                        .size(px(14.))
-                        .into_any_element(),
-                    stash_title(stash),
-                    ui.foreground,
-                    Some(age(now, stash.time)),
-                ),
-                StashRowKind::File(file) => {
-                    let (dir, name) = match file.path.rsplit_once('/') {
-                        Some((dir, name)) => (Some(dir.to_string()), name.to_string()),
-                        None => (None, file.path.clone()),
-                    };
-                    (
-                        file_icon(&name, &ui).render().into_any_element(),
-                        name,
-                        git::status_color(file.status, &ui),
-                        dir,
-                    )
-                }
-                StashRowKind::Note(text) => (div().into_any_element(), text.clone(), ui.dim, None),
-            };
-        let strike = matches!(
-            &row.kind,
-            StashRowKind::File(file) if file.status == FileStatus::Deleted
-        );
-        let group_row = matches!(row.kind, StashRowKind::Repo { .. });
-        let tooltip = match &row.kind {
-            StashRowKind::Stash(stash) => {
-                Some(format!("{}\n{}", stash.message, stash_place(stash)))
-            }
-            _ => None,
+        let look = RowLook {
+            selected: self.selected.as_ref() == Some(&row.key),
+            focused,
         };
-        let key = row.key.clone();
-        let id = row_id(&key);
-        let arrived = self
-            .arrivals
-            .get(&key)
-            .map_or(1., |since| motion::animate(*since, motion::SMOOTH, window));
-        let (click, secondary) = (key.clone(), key);
-        let body = div()
-            // An id: the hover backdrop fades.
-            .id(("stash-row-body", id))
-            .size_full()
-            .flex()
-            .items_center()
-            .gap_1p5()
-            .pl(px(ROW_PADDING + row.depth as f32 * INDENT))
-            .pr_2()
-            .rounded(px(RADIUS_SM))
-            .when(!selected, |body| {
-                body.group_hover(ROW_GROUP, move |style| style.bg(ui.hover))
-            })
-            .child(chevron(
-                row.expandable(),
-                self.disclosure.chevron(&row.key, row.expanded, window),
-                ui,
-            ))
-            .child(glyph)
-            .child(
-                div()
-                    .min_w_0()
-                    // A stash's message takes the room (its age goes to the right edge); a file's
-                    // directory follows its name, as in the Commit tab.
-                    .when(!matches!(row.kind, StashRowKind::File(_)), |name| {
-                        name.flex_1()
-                    })
-                    .truncate()
-                    .text_color(name_color)
-                    .when(group_row, |name| name.font_weight(FontWeight::MEDIUM))
-                    .when(strike, |name| name.line_through())
-                    .child(name),
-            )
-            .children(detail.map(|detail| {
-                div()
-                    .flex_none()
-                    .min_w_0()
-                    .max_w(px(120.))
-                    .truncate()
-                    .text_size(px(theme::TEXT_SM))
-                    .text_color(ui.dim)
-                    .child(detail)
-            }));
-        let body = selection(body, ("stash-row-selected", id), selected, focused, ui);
-        let row = div()
-            .id(index)
-            .group(ROW_GROUP)
+        let (click, secondary) = (row.key.clone(), row.key.clone());
+        let frame = rows::row(("stash-row", row_id(&row.key)), look, ui, cx)
             .h(px(ROW_HEIGHT))
-            .w_full()
-            .px(px(ROW_INSET))
-            .whitespace_nowrap()
-            .when_some(tooltip, |row, text| row.tooltip(ui::tooltip(text, None)))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.click_row(click.clone(), event.click_count(), window, cx)
             }))
@@ -217,129 +108,198 @@ impl StashPanel {
                     cx.stop_propagation();
                     this.secondary_click(Some(secondary.clone()), event.position, window, cx)
                 }),
-            )
-            .child(body);
+            );
+        let element = match &row.kind {
+            StashRowKind::Repo { name, count } => rows::group(
+                frame,
+                GroupLine {
+                    name: name.clone().into(),
+                    count: Some(*count),
+                    detail: None,
+                    strong: true,
+                    icon: None,
+                    openness: self.disclosure.chevron(&row.key, row.expanded, window),
+                    check: None,
+                    indent: 0,
+                },
+                ui,
+            ),
+            StashRowKind::Stash(stash) => {
+                let title = stash_title(stash);
+                let place = format!(
+                    "{} · {}",
+                    stash_place(stash),
+                    age(now_seconds(), stash.time)
+                );
+                frame.tooltip(ui::tooltip(title.clone(), None)).child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .truncate()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(title),
+                        )
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(px(11.5))
+                                .text_color(ui.text_muted)
+                                .child(place),
+                        ),
+                )
+            }
+        };
+        let arrived = self
+            .arrivals
+            .get(&row.key)
+            .map_or(1., |since| motion::animate(*since, motion::SMOOTH, window));
         let unfold = self.disclosure.unfold(index, window).min(arrived);
-        unfold_style(row, unfold).into_any_element()
+        unfold_style(element, unfold).into_any_element()
+    }
+
+    /// "Files · 2" and the files of the selected stash.
+    pub(in crate::ui::stash) fn render_files(&self, cx: &mut Context<Self>) -> Div {
+        let ui = Theme::ui(cx);
+        let count = self.files.read(cx).len();
+        let quiet = |text: SharedString| {
+            div()
+                .px(px(14.))
+                .text_size(px(theme::TEXT_SM))
+                .text_color(ui.text_muted)
+                .child(text)
+                .into_any_element()
+        };
+        let body = match &self.files_read {
+            _ if self.shown.is_none() => quiet(tr("Select a stash").into()),
+            StashFiles::Failed(error) => quiet(error.clone().into()),
+            StashFiles::Ready if count == 0 => quiet(tr("No files").into()),
+            _ => self.files.clone().into_any_element(),
+        };
+        div()
+            .flex_none()
+            .h(relative(FILES_SHARE))
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .flex_none()
+                    .h(px(32.))
+                    .pl(px(14.))
+                    .pr(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(ui.text_soft)
+                            .child(match count {
+                                0 => tr("Files").to_string(),
+                                count => trf("Files · {0}", &[&count.to_string()]),
+                            }),
+                    )
+                    .when(count > 0, |head| {
+                        head.children(ChangedFiles::tools(&self.files, ui, cx))
+                    }),
+            )
+            .child(div().flex_1().min_h_0().child(body))
     }
 
     /// No stashes, no repository, or still reading: it fades in (each of them).
     pub(in crate::ui::stash) fn render_empty(&self, cx: &mut Context<Self>) -> AnyElement {
         let ui = Theme::ui(cx);
         let git = self.git.read(cx);
-        let (id, glyph, title, hint, button) =
-            if git.is_discovering() || (self.loading && self.rows.is_empty()) {
-                (
-                    0usize,
-                    IconName::Refresh,
-                    tr("Reading stashes…"),
-                    None,
-                    false,
-                )
-            } else if git.repos().is_empty() {
-                (
-                    1,
-                    IconName::Branch,
-                    tr("No Git repository"),
-                    Some(SharedString::from(trf(
-                        "Open a folder with a repository: {0}",
-                        &[&flux_base::keymap::shortcut("workspace::Open", "cmd-o")],
-                    ))),
-                    false,
-                )
-            } else {
-                (
-                    2,
-                    IconName::Stash,
-                    tr("No stashes"),
-                    Some(tr("Put local changes aside to come back to them later").into()),
-                    true,
-                )
-            };
-        let empty = div()
+        if git.is_discovering() || self.loading {
+            let bars = [170., 130., 190., 110.].map(|width| ui::skeleton(width, ui));
+            let bars = div()
+                .p(px(12.))
+                .flex()
+                .flex_col()
+                .gap(px(16.))
+                .children(bars);
+            // A quick reading shows nothing in between.
+            return Appear::fade()
+                .delay(std::time::Duration::from_millis(200))
+                .apply("stash-reading", bars);
+        }
+        if git.repos().is_empty() {
+            let open = flux_base::keymap::shortcut("workspace::Open", "cmd-o");
+            let hint = trf("Open a folder with a repository: {0}", &[&open]);
+            let empty = ui::empty_state(IconName::Branch, tr("No Git repository"), hint, ui);
+            return Appear::fade().apply("stash-no-repo", empty.size_full());
+        }
+        let hint = tr("Put local changes aside to come back to them later");
+        let button = ui::text_button("stash-empty-new", tr("Stash Changes…"), false, ui)
+            .on_click(|_, window, cx| window.dispatch_action(Box::new(git::StashChanges), cx));
+        let empty = ui::empty_state(IconName::Stash, tr("No stashes"), hint, ui)
             .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap_2()
-            .px_4()
-            .child(icon(glyph, ui.dim).size(px(20.)))
-            .child(div().text_color(ui.text_muted).child(title))
-            .children(hint.map(|hint| {
-                div()
-                    .text_size(px(theme::TEXT_SM))
-                    .text_color(ui.dim)
-                    .text_center()
-                    .child(hint)
-            }))
-            .when(button, |empty| {
-                empty.child(div().pt_1().child(
-                    ui::text_button("stash-empty-new", tr("Stash Changes…"), false, ui).on_click(
-                        |_, window, cx| window.dispatch_action(Box::new(git::StashChanges), cx),
-                    ),
-                ))
-            });
-        Appear::fade().apply(("stash-empty", id), empty)
+            .child(button);
+        Appear::fade().apply("stash-empty", empty)
     }
 
-    /// Under the list: the selected stash (its name and branch) and Apply / Pop.
+    /// Under the lists: Apply, Pop, and into a new branch.
     pub(in crate::ui::stash) fn render_footer(
         &self,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let ui = Theme::ui(cx);
-        let selected = self.selected_stash();
-        let enabled = selected.is_some();
-        let caption = selected.as_ref().map(|(_, stash)| stash_place(stash));
+        let enabled = self.selected_stash().is_some();
+        let run = |pop: bool| {
+            cx.listener(move |this, _: &ClickEvent, window, cx| this.apply(pop, window, cx))
+        };
+        let (apply, pop) = (run(false), run(true));
+        let focus = self.focus_handle.clone();
         div()
             .flex_none()
-            .px_2()
-            .pt_2()
-            .pb_2()
+            .p(px(10.))
             .flex()
-            .flex_col()
-            .gap_2()
+            .items_center()
+            .gap(px(7.))
             .child(
-                div()
-                    .h(px(18.))
-                    .px_1()
-                    .truncate()
-                    .text_size(px(theme::TEXT_SM))
-                    .text_color(ui.dim)
-                    .child(caption.unwrap_or_else(|| tr("Select a stash").to_string())),
+                ui::primary_button("stash-apply", tr("Apply"), enabled, ui)
+                    .h(px(FOOTER_BUTTON))
+                    .flex_1()
+                    .justify_center()
+                    .tooltip(ui::tooltip(
+                        tr("Apply the stash and keep it in the list"),
+                        None,
+                    ))
+                    .when(enabled, |button| button.on_click(apply)),
             )
             .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        ui::primary_button("stash-apply", tr("Apply"), enabled, ui)
-                            .tooltip(ui::tooltip(
-                                tr("Apply the stash and keep it in the list"),
-                                None,
-                            ))
-                            .when(enabled, |button| {
-                                button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                    this.apply(false, window, cx)
-                                }))
-                            }),
-                    )
-                    .child(
-                        ui::text_button("stash-pop", tr("Pop"), false, ui)
-                            .tooltip(ui::tooltip(
-                                tr("Apply the stash and drop it from the list"),
-                                None,
-                            ))
-                            .when(!enabled, |button| button.opacity(0.5))
-                            .when(enabled, |button| {
-                                button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                    this.apply(true, window, cx)
-                                }))
-                            }),
-                    ),
+                ui::text_button("stash-pop", tr("Pop"), false, ui)
+                    .h(px(FOOTER_BUTTON))
+                    .flex_1()
+                    .justify_center()
+                    .tooltip(ui::tooltip(
+                        tr("Apply the stash and drop it from the list"),
+                        None,
+                    ))
+                    .when(!enabled, |button| button.opacity(0.5))
+                    .when(enabled, |button| button.on_click(pop)),
+            )
+            .child(
+                ui::text_button("stash-branch", "", false, ui)
+                    .h(px(FOOTER_BUTTON))
+                    .w(px(FOOTER_BUTTON + 4.))
+                    .px(px(0.))
+                    .justify_center()
+                    .child(icon(IconName::Branch, ui.text_soft).size(px(13.)))
+                    .tooltip(ui::tooltip(tr("Unstash as Branch…"), None))
+                    .when(!enabled, |button| button.opacity(0.5))
+                    .when(enabled, |button| {
+                        button.on_click(move |_, window, cx| {
+                            window.focus(&focus);
+                            window.dispatch_action(Box::new(UnstashAsBranch), cx)
+                        })
+                    }),
             )
     }
 }

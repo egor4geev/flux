@@ -239,7 +239,9 @@ impl Workspace {
                 // The theme's background of the terminal, which may differ from the code's.
                 let background = match frame.tool {
                     BottomTool::Terminal => Theme::get(cx).terminal.background,
-                    BottomTool::Git | BottomTool::Problems => ui.editor,
+                    BottomTool::Problems => ui.editor,
+                    // The commits and the diffs lay the code's background themselves.
+                    BottomTool::Git => ui.island,
                 };
                 let island = ui::island(ui, style)
                     .bg(background)

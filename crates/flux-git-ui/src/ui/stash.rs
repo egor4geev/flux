@@ -1,21 +1,19 @@
-//! Stashes, as the Stash tab of the Commit tool window in JetBrains IDEs: the commit window's
-//! second tab lists the stashes of every repository (message, branch, age), a stash opens to its
-//! files, a double click on a file shows its diff (the stash against the commit it was made on);
-//! Apply, Pop, Unstash as Branch…, Drop, Clear; and the Stash Changes… dialog (a message, untracked
-//! files, keep index — or only the files selected in the commit window). An unstash that conflicts
-//! leaves the stash and opens the Conflicts dialog.
+//! Stashes: the commit window's second tab lists the stashes of every repository (the message over
+//! the place, the branch and the age) and, under them, the files of the selected one with their
+//! lines; Apply, Pop, Unstash as Branch…, Drop, Clear; and the Stash Changes… dialog (a message,
+//! untracked files, keep index — or only the files selected in the commit window). An unstash that
+//! conflicts leaves the stash and opens the Conflicts dialog. In the big window the diff of the
+//! chosen file is beside the panel ([`StashPanel::target`]).
 //!
-//! - The keyboard: ↑↓, ←→ (a stash's files), ↵ (the diff of a file; on a stash, its files), ⌫
-//!   (Drop, after a question), ⇧F10 (the context menu), Esc (back to the editor).
+//! - The keyboard: ↑↓, → or ↵ (to the files), ← (back), ↵ on a file (its diff), ⌘⌫ (Drop, after a
+//!   question), ⇧F10 (the context menu), Esc (back to the editor).
 //! - Stashes are read only while the tab is shown (`GitStore::stashes`), then they follow the refs.
-//!   A stash's files are read when it is opened and kept by its commit (a stash never changes).
 //! - The flows that need the window (the dialogs) go through actions the workspace handles;
 //!   questions and git operations run right here.
 //!
-//! Motion (`flux_base::motion`), as in the Commit tab: a node the user opens turns its chevron and
-//! unfolds its rows; a stash that arrives (a new one) unfolds, the empty state fades in, the
-//! selection's color fades when the list gains or loses focus. The rows are recycled, so the
-//! arrivals are kept here, by key and time.
+//! Motion (`flux_base::motion`), as in the Commit tab: a repository the user opens turns its
+//! chevron and unfolds its stashes; a stash that arrives (a new one) unfolds, the empty state fades
+//! in. The rows are recycled, so the arrivals are kept here, by key and time.
 
 /// The enums, one per file.
 mod enums {
@@ -31,7 +29,6 @@ mod structs {
 mod implementations {
     mod menus;
     mod operations;
-    pub(super) mod panel_elements;
     mod reading;
     mod rows_view;
     mod selection;
@@ -60,6 +57,7 @@ pub use implementations::stash_keys::SelectLast;
 pub use implementations::stash_keys::SelectNext;
 pub use implementations::stash_keys::SelectPrevious;
 pub use implementations::stash_keys::ShowContextMenu;
+pub use implementations::stash_keys::ShowFileDiff;
 pub use implementations::stash_keys::UnstashAsBranch;
 pub use implementations::stash_keys::init;
 pub(crate) use implementations::unstashing::confirm_drop;
@@ -70,7 +68,6 @@ pub use implementations::unstashing::unstash_to_branch_dialog;
 pub use structs::stash_dialog::StashDialog;
 pub use structs::stash_panel::StashPanel;
 
-use implementations::panel_elements::{CHEVRON_WIDTH, chevron};
 use structs::menu::Menu;
 
 pub(crate) use crate::actions::StashSelected;

@@ -1,9 +1,8 @@
 use flux_git::LogCommit;
-use gpui::prelude::*;
-use gpui::{ClickEvent, ClipboardItem, Context, Focusable, ScrollStrategy, Window};
+use gpui::{ClickEvent, ClipboardItem, Context, ScrollStrategy, Window};
 
 use super::rows_view::PREFETCH;
-use crate::model::log::view::{LogSelection, history_sides};
+use crate::model::log::view::{LogScope, LogSelection, history_sides};
 use crate::ui::log::view::GitLogView;
 use crate::{self as git};
 
@@ -102,30 +101,48 @@ impl GitLogView {
             repo: self.repo,
             commits,
             path,
+            in_head: self.in_head(),
         })
     }
 
-    /// The commit pane follows the selection.
+    /// Whether the selected commits are all in HEAD's history; `None` — nobody knows.
+    fn in_head(&self) -> Option<bool> {
+        if self.scope != LogScope::All {
+            return Some(true);
+        }
+        self.selected
+            .iter()
+            .map(|index| self.reach.mine(*index))
+            .try_fold(true, |all, mine| mine.map(|mine| all && mine))
+    }
+
+    /// The details follow the selection (a history has the diff instead: `follow_history`).
     pub(in crate::ui::log::view) fn selection_changed(&mut self, cx: &mut Context<Self>) {
+        if self.scope != LogScope::All {
+            return;
+        }
         let oids: Vec<String> = self
             .selected
             .iter()
             .filter_map(|index| self.commits.get(*index))
             .map(|commit| commit.oid.clone())
             .collect();
-        let shown = Some((self.repo, oids.clone()));
-        if shown == self.details_shown {
-            return;
-        }
-        self.details_shown = shown;
-        let path = self
-            .selected
-            .first()
-            .and_then(|index| self.revisions.get(*index))
-            .map(|revision| revision.path.clone());
         let repo = self.repo;
         self.details
-            .update(cx, |details, cx| details.show(repo, oids, path, cx));
+            .update(cx, |details, cx| details.show(repo, oids, cx));
+    }
+
+    /// ←: the first parent of the commit under the cursor, read further when it isn't here yet.
+    pub(in crate::ui::log::view) fn select_parent(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let commit = self.cursor.and_then(|index| self.commits.get(index));
+        let parent = commit.and_then(|commit| commit.parents.first().cloned());
+        if let Some(parent) = parent {
+            self.show_commit(&parent, window, cx);
+        }
     }
 
     pub(in crate::ui::log::view) fn copy_hashes(&mut self, cx: &mut Context<Self>) {

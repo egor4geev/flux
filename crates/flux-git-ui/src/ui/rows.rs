@@ -21,13 +21,12 @@
 
 /// The enums, one per file.
 mod enums {
-    // The chips are for the log, the compare window and the stashes (the next parts of the release).
-    #[allow(dead_code)]
     pub(super) mod chip_kind;
 }
 /// The structs, one per file.
 mod structs {
     pub(super) mod commit_line;
+    pub(super) mod commit_text;
     pub(super) mod file_line;
     pub(super) mod group_line;
     pub(super) mod row_look;
@@ -35,10 +34,9 @@ mod structs {
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
     pub(super) mod banner;
-    #[allow(dead_code)]
     pub(super) mod chip_kind;
-    #[allow(dead_code)]
     pub(super) mod chips;
+    pub(super) mod commit_lines;
     pub(super) mod commit_rows;
     pub(super) mod file_rows;
     pub(super) mod group_rows;
@@ -49,12 +47,15 @@ mod implementations {
 
 pub(crate) use enums::chip_kind::ChipKind;
 pub(crate) use implementations::banner::banner;
+pub(crate) use implementations::chips::chip;
+pub(crate) use implementations::commit_lines::commit_lines;
 pub(crate) use implementations::commit_rows::commit;
 pub(crate) use implementations::file_rows::file;
 pub(crate) use implementations::group_rows::group;
 pub(crate) use implementations::row::{row, row_height};
-pub(crate) use implementations::statuses::{stats, status_mark};
+pub(crate) use implementations::statuses::{dialog_file, stats, status_mark};
 pub(crate) use structs::commit_line::CommitLine;
+pub(crate) use structs::commit_text::CommitText;
 pub(crate) use structs::file_line::FileLine;
 pub(crate) use structs::group_line::GroupLine;
 pub(crate) use structs::row_look::RowLook;

@@ -74,14 +74,24 @@ impl ContextMenu {
     /// An item that is visible but unavailable when `!enabled` (for example, "Paste" with nothing
     /// copied).
     pub fn entry_if(
-        mut self,
+        self,
         enabled: bool,
         label: impl Into<SharedString>,
         action: impl Action,
     ) -> Self {
+        self.boxed_entry_if(enabled, label, Box::new(action))
+    }
+
+    /// [`Self::entry_if`] for an action chosen at run time.
+    pub fn boxed_entry_if(
+        mut self,
+        enabled: bool,
+        label: impl Into<SharedString>,
+        action: Box<dyn Action>,
+    ) -> Self {
         self.items.push(Item::Entry {
             label: label.into(),
-            action: Box::new(action),
+            action,
             enabled,
             checked: None,
             icon: None,

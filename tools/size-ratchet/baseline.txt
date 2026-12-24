@@ -183,19 +183,8 @@ fn	157	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView
 fn	189	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_top_right_hud
 fn	202	crates/flux-flows/src/ui/targets/implementations/flows_view.rs	FlowsView::render_target_picker
 file	1482	crates/flux-git-store/src/model/store/implementations/git_store.rs
-fn	153	crates/flux-git-ui/src/ui/commit/details/implementations/commit_details_view.rs	CommitDetailsView::render_info
 fn	162	crates/flux-git-ui/src/ui/conflicts/implementations/conflicts_dialog.rs	<ConflictsDialog as Render>::render
-fn	149	crates/flux-git-ui/src/ui/log/commit_actions/implementations/commit_menu.rs	commit_menu
-file	1589	crates/flux-git-ui/src/ui/log/view/implementations/git_log_view.rs
-fn	105	crates/flux-git-ui/src/ui/log/view/implementations/git_log_view.rs	<GitLogView as Render>::render
-fn	135	crates/flux-git-ui/src/ui/log/view/implementations/git_log_view.rs	GitLogView::render_branches
-fn	178	crates/flux-git-ui/src/ui/log/view/implementations/git_log_view.rs	GitLogView::render_filter_bar
-fn	126	crates/flux-git-ui/src/ui/log/view/implementations/git_log_view.rs	GitLogView::render_row
-fn	133	crates/flux-git-ui/src/ui/stash/implementations/stash_dialog.rs	<StashDialog as Render>::render
-file	1068	crates/flux-git-ui/src/ui/stash/implementations/stash_panel.rs
-fn	111	crates/flux-git-ui/src/ui/stash/implementations/stash_panel.rs	<StashPanel as Render>::render
-fn	130	crates/flux-git-ui/src/ui/stash/implementations/stash_panel.rs	StashPanel::render_row
-fn	102	crates/flux-git-ui/src/ui/window/implementations/git_window.rs	GitWindow::render_tab
+fn	105	crates/flux-git-ui/src/ui/stash/implementations/stash_panel.rs	<StashPanel as Render>::render
 fn	114	crates/flux-git/src/services/log/implementations/query.rs	tests::the_log_shows_every_branch_and_filters
 fn	126	crates/flux-lsp/src/services/client/implementations/initialization.rs	client_capabilities
 fn	151	crates/flux-lsp/tests/client.rs	lifecycle_requests_and_notifications

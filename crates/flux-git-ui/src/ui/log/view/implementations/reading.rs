@@ -2,12 +2,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use flux_git::{FileRevision, GitError, LogCommit};
-use gpui::prelude::*;
 use gpui::{Context, point, px};
 
-use super::rows_view::ROW_HEIGHT;
 use crate::graph::GraphLayout;
-use crate::model::log::view::{LogScope, commit_labels, moved_rows, new_commits};
+use crate::model::log::view::{LogScope, Reach, commit_labels, moved_rows, new_commits};
 use crate::services::log::view as log_services;
 use crate::ui::log::view::{GitLogView, Stale};
 use flux_base::motion::{self};
@@ -45,6 +43,7 @@ impl GitLogView {
         self.commits.clear();
         self.revisions.clear();
         self.graph = GraphLayout::new();
+        self.reach = Reach::from_head(self.head.as_deref());
         self.selected.clear();
         self.cursor = None;
         self.anchor = None;
@@ -168,10 +167,11 @@ impl GitLogView {
                 };
                 self.exhausted = short;
                 if let Some(stale) = replace {
-                    self.replace_rows(commits, revisions, stale.top);
+                    self.replace_rows(commits, revisions, stale.top, cx);
                 } else {
                     if self.scope == LogScope::All {
                         self.graph.extend(&commits);
+                        self.reach.extend(&commits);
                     }
                     self.commits.extend(commits);
                     self.revisions.extend(revisions);
@@ -199,11 +199,18 @@ impl GitLogView {
                 None => self.pending = None,
             }
         }
-        // A history selects its newest revision: the commit pane has something to show.
-        if self.selected.is_empty() && self.scope != LogScope::All && !self.commits.is_empty() {
-            self.selected.insert(0);
-            self.cursor = Some(0);
-            self.anchor = Some(0);
+        // Something is always chosen: HEAD when it is on the first page, the newest commit otherwise.
+        if self.selected.is_empty() && !self.commits.is_empty() {
+            let head = self.head.as_deref();
+            let at = self
+                .commits
+                .iter()
+                .take(limit)
+                .position(|commit| head == Some(commit.oid.as_str()))
+                .unwrap_or(0);
+            self.selected.insert(at);
+            self.cursor = Some(at);
+            self.anchor = Some(at);
         }
         self.selection_changed(cx);
         cx.notify();
@@ -218,12 +225,15 @@ impl GitLogView {
         commits: Vec<LogCommit>,
         revisions: Vec<FileRevision>,
         top: bool,
+        cx: &gpui::App,
     ) {
+        let row_height = self.row_height(cx);
         let old = std::mem::replace(&mut self.commits, commits);
         self.revisions = revisions;
         self.graph = GraphLayout::new();
         if self.scope == LogScope::All {
             self.graph.extend(&self.commits);
+            self.read_reach();
         }
         let moved = moved_rows(&old, &self.commits);
         let to = |index: usize| moved.get(index).copied().flatten();
@@ -244,10 +254,10 @@ impl GitLogView {
         if top {
             scroll.set_offset(point(offset.x, px(0.)));
         } else if scrolled > 0. {
-            let first = (scrolled / ROW_HEIGHT) as usize;
+            let first = (scrolled / row_height) as usize;
             if let Some((was, is)) = (first..old.len()).find_map(|index| Some((index, to(index)?)))
             {
-                let shift = (is as f32 - was as f32) * ROW_HEIGHT;
+                let shift = (is as f32 - was as f32) * row_height;
                 scroll.set_offset(point(offset.x, offset.y - px(shift)));
             }
         }
@@ -258,6 +268,12 @@ impl GitLogView {
                 self.arrivals.insert(oid.to_string(), since);
             }
         }
+    }
+
+    /// Which commits are in HEAD's history, again from the first row.
+    fn read_reach(&mut self) {
+        self.reach = Reach::from_head(self.head.as_deref());
+        self.reach.extend(&self.commits);
     }
 
     /// The hub changed: new refs (a commit, a checkout, a fetch) read the log again.
@@ -294,6 +310,7 @@ impl GitLogView {
         self.head = refs.current().map(|branch| branch.oid.clone());
         self.labels = labels;
         self.refs_seen = Some(refs);
+        self.read_reach();
         if self.head.is_none() {
             // A detached HEAD: its commit isn't a branch's.
             let read = self
@@ -303,6 +320,7 @@ impl GitLogView {
                 if let Ok(Some(oid)) = read.await {
                     this.update(cx, |this, cx| {
                         this.head = Some(oid);
+                        this.read_reach();
                         cx.notify();
                     })
                     .ok();

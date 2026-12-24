@@ -50,6 +50,7 @@ impl PushDialog {
             repos,
             selected: None,
             files: HashMap::new(),
+            counts: HashMap::new(),
             tags: false,
             _subscriptions: subscriptions,
         };
@@ -211,12 +212,24 @@ impl PushDialog {
         let repo = self.repos[slot].repo.clone();
         let read = cx.background_spawn({
             let oid = oid.clone();
+            let repo = repo.clone();
             async move { flux_git::commit_files(&repo, &oid).unwrap_or_default() }
         });
         cx.spawn(async move |this, cx| {
             let files = read.await;
             this.update(cx, |this, cx| {
-                this.files.insert(oid, files);
+                this.files.insert(oid.clone(), files);
+                cx.notify();
+            })
+            .ok();
+            // The lines come after the files are on screen.
+            let counts = cx.background_spawn({
+                let oid = oid.clone();
+                async move { flux_git::commit_line_counts(&repo, &oid).unwrap_or_default() }
+            });
+            let counts = counts.await;
+            this.update(cx, |this, cx| {
+                this.counts.insert(oid, counts);
                 cx.notify();
             })
             .ok();

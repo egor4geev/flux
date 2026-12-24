@@ -12,16 +12,18 @@ use crate::api::GitWindowEvent;
 use crate::log::{GitLogView, LogScope, relative_in_repo};
 use crate::ui::window::{
     CloseTab, DraggedLogTab, GitWindow, HideWindow, Menu, MoveToEditor, TAB_HEIGHT, WindowTab,
-    tab_face,
+    tab_face, tab_icon,
 };
 use flux_base::components::{self as ui, GAP, RADIUS_MD};
 use flux_base::context_menu::ContextMenu;
 use flux_base::i18n::tr;
 use flux_base::icons::{IconName, icon};
 use flux_base::tab_strip::{self, NextTab, PrevTab, Room, TabStrip};
-use flux_base::theme::{self, Theme};
+use flux_base::theme::{self, Theme, UiColors};
 
+/// The strip of tabs: of the island, and of the big window.
 const HEADER_HEIGHT: f32 = 38.;
+const BIG_HEADER_HEIGHT: f32 = 46.;
 
 const TAB_GROUP: &str = "git-window-tab";
 
@@ -46,7 +48,20 @@ impl GitWindow {
             tab_scroll,
             drop_index: None,
             menu: None,
+            big: false,
         }
+    }
+
+    /// Whether the tabs are shown in the big window ([`LogWindow`]) and not in the island: they lay
+    /// out their details for the room, and the header has the way back.
+    ///
+    /// [`LogWindow`]: crate::ui::window::LogWindow
+    pub(in crate::ui::window) fn set_big(&mut self, big: bool, cx: &mut Context<Self>) {
+        self.big = big;
+        for tab in &self.tabs {
+            tab.view.update(cx, |view, cx| view.set_big(big, cx));
+        }
+        cx.notify();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -123,6 +138,7 @@ impl GitWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        view.update(cx, |view, cx| view.set_big(self.big, cx));
         let subscription = cx.observe(&view, |_, _, cx| cx.notify());
         let index = index.unwrap_or(self.tabs.len()).min(self.tabs.len());
         self.tabs.insert(
@@ -141,6 +157,7 @@ impl GitWindow {
             return false;
         };
         self.tabs.remove(index);
+        view.update(cx, |view, cx| view.set_big(false, cx));
         if index < self.active || self.active >= self.tabs.len() {
             self.active = self.active.saturating_sub(1);
         }
@@ -370,9 +387,13 @@ impl GitWindow {
         div()
             .id("git-window-header")
             .flex_none()
-            .h(px(HEADER_HEIGHT))
-            .pl_1p5()
-            .pr(px(GAP - 2.))
+            .h(px(if self.big {
+                BIG_HEADER_HEIGHT
+            } else {
+                HEADER_HEIGHT
+            }))
+            .pl(px(if self.big { 12. } else { GAP }))
+            .pr(px(if self.big { 12. } else { GAP - 2. }))
             .flex()
             .items_center()
             .gap_1()
@@ -386,26 +407,39 @@ impl GitWindow {
             .on_drop(cx.listener(|this, dragged: &DraggedLogTab, window, cx| {
                 this.drop_tab(dragged, window, cx)
             }))
-            .child(
-                div()
-                    .flex_none()
-                    .pl_1()
-                    .pr_1()
-                    .text_color(ui.text_muted)
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(tr("Git")),
-            )
             .child(highlight)
             .child(strip)
             .child(tail)
-            .child(
-                ui::icon_button("git-window-hide", IconName::ChevronDown, ui)
-                    .tooltip(ui::tooltip(
-                        tr("Hide"),
-                        ui::shortcut_for(&crate::ToggleGitWindow, cx),
-                    ))
-                    .on_click(|_, window, cx| window.dispatch_action(Box::new(HideWindow), cx)),
-            )
+            .children(self.header_buttons(ui, cx))
+    }
+
+    /// What the header does with the whole window: into a big one and back, out of sight.
+    fn header_buttons(&self, ui: UiColors, cx: &mut Context<Self>) -> [AnyElement; 2] {
+        if self.big {
+            return [
+                ui::icon_button("git-window-dock", IconName::SplitDown, ui)
+                    .tooltip(ui::tooltip(tr("Put Back under the Editor"), None))
+                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(GitWindowEvent::Dock)))
+                    .into_any_element(),
+                ui::icon_button("git-window-close", IconName::Close, ui)
+                    .tooltip(ui::tooltip(tr("Close"), Some("⎋".into())))
+                    .on_click(|_, window, cx| window.dispatch_action(Box::new(HideWindow), cx))
+                    .into_any_element(),
+            ];
+        }
+        [
+            ui::icon_button("git-window-enlarge", IconName::Fit, ui)
+                .tooltip(ui::tooltip(tr("Open in a Big Window"), None))
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(GitWindowEvent::Enlarge)))
+                .into_any_element(),
+            ui::icon_button("git-window-hide", IconName::Minus, ui)
+                .tooltip(ui::tooltip(
+                    tr("Hide"),
+                    ui::shortcut_for(&crate::ToggleGitWindow, cx),
+                ))
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(HideWindow), cx))
+                .into_any_element(),
+        ]
     }
 
     fn render_tab(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
@@ -497,12 +531,8 @@ impl GitWindow {
             )
             .child(
                 icon(
-                    if is_log {
-                        IconName::Commit
-                    } else {
-                        IconName::History
-                    },
-                    ui.accent,
+                    tab_icon(is_log),
+                    if active { ui.foreground } else { ui.dim },
                 )
                 .size(px(13.)),
             )
@@ -536,7 +566,11 @@ impl Render for GitWindow {
             // The island's width: as a cached view (`Workspace::render_bottom_tool`) it is
             // laid out on its own.
             .w_full()
-            .h(px(height))
+            .when(self.big, |window| {
+                // The tone of the docked island, over the window's own.
+                window.h_full().rounded(px(ui::RADIUS_XL)).bg(ui.island)
+            })
+            .when(!self.big, |window| window.h(px(height)))
             .flex()
             .flex_col()
             .font_family(theme::ui_font())
@@ -558,20 +592,16 @@ impl Render for GitWindow {
                 },
             ))
             .child(self.render_header(window, cx))
-            .child(ui::divider(ui).mx(px(GAP)))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .pb_1p5()
-                    .children(self.active_view()),
-            )
-            .child(ui::bottom_island_resize_handle(
-                "git-window-resize",
-                self.resizing,
-                ui::resize_handle_center(ui::style(cx)),
-                ui,
-            ))
+            .child(ui::divider(ui))
+            .child(div().flex_1().min_h_0().children(self.active_view()))
+            .when(!self.big, |island| {
+                island.child(ui::bottom_island_resize_handle(
+                    "git-window-resize",
+                    self.resizing,
+                    ui::resize_handle_center(ui::style(cx)),
+                    ui,
+                ))
+            })
             .child(ContextMenu::slot(
                 "git-window-menu",
                 self.menu.as_ref().map(|menu| (&menu.menu, menu.position)),

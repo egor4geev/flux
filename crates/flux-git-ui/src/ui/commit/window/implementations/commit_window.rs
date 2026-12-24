@@ -8,11 +8,12 @@ use gpui::{
 };
 
 use crate::GitStore;
-use crate::actions::OpenMerge;
+use crate::actions::{OpenCompareDiff, OpenMerge, OpenSource};
 use crate::api::CommitWindowEvent;
 use crate::commit_panel::CommitPanel;
 use crate::ui::commit::panel::{CommitAndPush, CommitChanges};
 use crate::ui::commit::window::{Close, CommitWindow, Preview, PreviewKey};
+use crate::ui::diff_pane::DiffPane;
 use crate::vcs_menu::rollback_file;
 use flux_base::components as ui;
 use flux_base::i18n::{tr, trf};
@@ -68,7 +69,10 @@ impl CommitWindow {
             this.panel
                 .update(cx, |panel, cx| panel.focus_changes(window, cx));
         });
+        let stash = cx.new(|cx| DiffPane::new(git.clone(), cx));
         Self {
+            on_stash: false,
+            stash,
             git,
             panel,
             key: None,
@@ -81,6 +85,14 @@ impl CommitWindow {
 
     /// The preview follows the file chosen in the panel.
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let stashed = self.panel.read(cx).stash_target(cx);
+        if self.on_stash != stashed.is_some() {
+            self.on_stash = stashed.is_some();
+            cx.notify();
+        }
+        self.stash.update(cx, |stash, cx| {
+            stash.show(stashed.flatten(), window, cx);
+        });
         let chosen = self.panel.read(cx).chosen_change();
         let key = chosen.as_ref().map(|(change, before_agent)| PreviewKey {
             repo: change.repo,
@@ -167,7 +179,9 @@ impl CommitWindow {
 
     /// The keys go to the diff (↵ and a double click on a file).
     pub fn focus_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Preview::Diff(view) = &self.preview {
+        if self.on_stash {
+            window.focus(&self.stash.focus_handle(cx));
+        } else if let Preview::Diff(view) = &self.preview {
             window.focus(&view.focus_handle(cx));
         }
     }
@@ -185,7 +199,10 @@ impl CommitWindow {
     }
 
     fn to_diff(&self, action: &dyn gpui::Action, window: &mut Window, cx: &mut App) {
-        if let Preview::Diff(view) = &self.preview {
+        if self.on_stash {
+            let stash = self.stash.clone();
+            stash.update(cx, |stash, cx| stash.send(action, window, cx));
+        } else if let Preview::Diff(view) = &self.preview {
             view.focus_handle(cx).dispatch_action(action, window, cx);
         }
     }
@@ -217,6 +234,15 @@ impl CommitWindow {
     }
 
     fn render_preview(&self, ui: UiColors, cx: &mut Context<Self>) -> AnyElement {
+        if self.on_stash {
+            if self.stash.read(cx).is_empty() {
+                let hint = tr("Its changes show up on the right.");
+                return ui::empty_state(IconName::Stash, tr("Select a stash"), hint, ui)
+                    .size_full()
+                    .into_any_element();
+            }
+            return self.stash.clone().into_any_element();
+        }
         match &self.preview {
             Preview::Nothing => ui::empty_state(
                 IconName::Diff,
@@ -301,6 +327,17 @@ impl Render for CommitWindow {
             .on_action(cx.listener(|this, _: &CommitAndPush, window, cx| {
                 this.panel
                     .update(cx, |panel, cx| panel.commit_checked(true, window, cx))
+            }))
+            // A file of a stash is already compared beside the list.
+            .on_action(
+                cx.listener(|this, _: &OpenCompareDiff, window, cx| this.focus_diff(window, cx)),
+            )
+            .on_action(cx.listener(|_, action: &OpenSource, window, cx| {
+                let action = action.clone();
+                cx.emit(DismissEvent);
+                window.defer(cx, move |window, cx| {
+                    window.dispatch_action(Box::new(action), cx)
+                });
             }))
             // The merge tool is a tab under this window.
             .on_action(cx.listener(|_, action: &OpenMerge, window, cx| {

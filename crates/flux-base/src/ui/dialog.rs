@@ -31,6 +31,7 @@ mod structs {
     pub(super) mod dialog;
     pub(super) mod dialog_answer;
     pub(super) mod dialog_button;
+    pub(super) mod dialog_file;
     pub(super) mod dialog_layer;
     pub(super) mod dialog_point;
     pub(super) mod queued;
@@ -60,6 +61,7 @@ pub use implementations::asking::init;
 pub use structs::dialog::Dialog;
 pub use structs::dialog_answer::DialogAnswer;
 pub use structs::dialog_button::DialogButton;
+pub use structs::dialog_file::DialogFile;
 pub use structs::dialog_point::DialogPoint;
 
 use enums::reattach::Reattach;

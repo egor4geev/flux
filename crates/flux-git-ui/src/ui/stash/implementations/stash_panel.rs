@@ -7,14 +7,16 @@ use gpui::{
     Render, ScrollStrategy, UniformListScrollHandle, Window, div, px, uniform_list,
 };
 
+use super::rows_view::INSET;
 use crate::GitStore;
+use crate::model::stash::StashFiles;
+use crate::ui::changed_files::{ChangedFiles, ChangedFilesEvent};
 use crate::ui::stash::{
-    Apply, Cancel, Pop, SelectFirst, SelectLast, SelectNext, SelectPrevious, StashPanel,
-    StashPanelEvent,
+    Apply, Cancel, Pop, SelectFirst, SelectLast, SelectNext, SelectPrevious, ShowFileDiff,
+    StashPanel, StashPanelEvent,
 };
 use flux_base::components::{self as ui};
 use flux_base::context_menu::ContextMenu;
-use flux_base::i18n::tr;
 use flux_base::motion::{self, Disclosure};
 use flux_base::theme::Theme;
 
@@ -22,8 +24,20 @@ impl EventEmitter<StashPanelEvent> for StashPanel {}
 
 impl StashPanel {
     pub fn new(git: Entity<GitStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let _ = window;
-        let subscriptions = vec![cx.observe(&git, |this, _, cx| this.reload(cx))];
+        let files = cx.new(|cx| ChangedFiles::new(git.clone(), true, cx));
+        let subscriptions = vec![
+            cx.observe(&git, |this, _, cx| this.reload(cx)),
+            cx.observe(&files, |_, _, cx| cx.notify()),
+            // In a tab; the big window with the diff beside the panel takes this for itself.
+            cx.subscribe_in(&files, window, |_, files, event, window, cx| {
+                if let ChangedFilesEvent::Open(file) = event {
+                    let (files, file) = (files.clone(), file.clone());
+                    window.defer(cx, move |window, cx| {
+                        files.update(cx, |files, cx| files.open_tab(&file, window, cx))
+                    });
+                }
+            }),
+        ];
         Self {
             git,
             focus_handle: cx.focus_handle(),
@@ -35,10 +49,11 @@ impl StashPanel {
             rows: Vec::new(),
             arrivals: HashMap::new(),
             selected: None,
-            expanded: HashSet::new(),
             collapsed: HashSet::new(),
             disclosure: Disclosure::default(),
-            files: HashMap::new(),
+            shown: None,
+            files_read: StashFiles::Loading,
+            files,
             menu: None,
             _subscriptions: subscriptions,
         }
@@ -65,10 +80,22 @@ impl StashPanel {
 
     pub fn contains_focus(&self, window: &Window, cx: &App) -> bool {
         self.focus_handle.contains_focused(window, cx)
+            || self.files.read(cx).contains_focus(window, cx)
             || self
                 .menu
                 .as_ref()
                 .is_some_and(|menu| menu.menu.focus_handle(cx).contains_focused(window, cx))
+    }
+}
+
+impl StashPanel {
+    /// "Show Diff": the chosen file of the stash in a tab.
+    fn show_file_diff(&mut self, _: &ShowFileDiff, window: &mut Window, cx: &mut Context<Self>) {
+        let chosen = self.files.read(cx).chosen().cloned();
+        if let Some(file) = chosen {
+            self.files
+                .update(cx, |files, cx| files.open_tab(&file, window, cx))
+        }
     }
 }
 
@@ -81,7 +108,7 @@ impl Focusable for StashPanel {
 impl Render for StashPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
-        let focused = self.focus_handle.contains_focused(window, cx)
+        let focused = self.focus_handle.is_focused(window)
             || self
                 .menu
                 .as_ref()
@@ -105,13 +132,6 @@ impl Render for StashPanel {
             .size_full()
             .into_any_element()
         };
-        let hints = (focused && !self.rows.is_empty()).then(|| {
-            div()
-                .flex_none()
-                .px_3()
-                .pb_1p5()
-                .child(ui::hint_bar(&[("↵", tr("diff")), ("⌫", tr("drop"))], ui).gap_3())
-        });
         div()
             .size_full()
             .flex()
@@ -155,6 +175,7 @@ impl Render for StashPanel {
                     .on_action(cx.listener(Self::clear))
                     .on_action(cx.listener(Self::refresh))
                     .on_action(cx.listener(Self::show_context_menu))
+                    .on_action(cx.listener(Self::show_file_diff))
                     .on_action(
                         cx.listener(|_, _: &Cancel, _, cx| cx.emit(StashPanelEvent::FocusEditor)),
                     )
@@ -163,8 +184,8 @@ impl Render for StashPanel {
                             .id("stash-list")
                             .flex_1()
                             .min_h_0()
+                            .px(px(INSET))
                             .pt_0p5()
-                            .pb_2()
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(|this, _, window, _| window.focus(&this.focus_handle)),
@@ -177,13 +198,13 @@ impl Render for StashPanel {
                             )
                             .child(list),
                     )
-                    .children(hints),
+                    .when(!self.rows.is_empty(), |panel| {
+                        panel.child(self.render_files(cx))
+                    }),
             )
             // Apply / Pop when there is a stash to act on; the empty state has its own button.
             .when(!self.rows.is_empty(), |panel| {
-                panel
-                    .child(ui::divider(ui).mx(px(ui::GAP)))
-                    .child(self.render_footer(cx))
+                panel.child(ui::divider(ui)).child(self.render_footer(cx))
             })
             .child(ContextMenu::slot(
                 "stash-menu",

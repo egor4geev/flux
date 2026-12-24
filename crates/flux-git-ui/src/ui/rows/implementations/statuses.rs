@@ -6,6 +6,7 @@ use gpui::{Div, FontWeight, Hsla, Stateful, div, px};
 
 use crate::ui::rows::SMALL;
 use flux_base::components as ui;
+use flux_base::dialog::DialogFile;
 use flux_base::i18n::tr;
 use flux_base::theme::{self, UiColors};
 
@@ -35,6 +36,17 @@ pub(crate) fn status_mark(status: FileStatus, ui: UiColors) -> Stateful<Div> {
         .text_color(color)
         .tooltip(ui::tooltip(word, None))
         .child(letter)
+}
+
+/// The file in the list of a question ([`Dialog::files`]).
+///
+/// [`Dialog::files`]: flux_base::dialog::Dialog::files
+pub(crate) fn dialog_file(path: &str, status: FileStatus, ui: UiColors) -> DialogFile {
+    let (letter, color, _) = letter(status, ui);
+    DialogFile {
+        path: path.to_string().into(),
+        mark: Some((letter.into(), color)),
+    }
 }
 
 /// "+3 −1"; a zero isn't said.

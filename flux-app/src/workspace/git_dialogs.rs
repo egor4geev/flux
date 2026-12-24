@@ -434,6 +434,11 @@ pub(super) fn commit_and_rebase_actions(root: Div, cx: &mut Context<Workspace>) 
     .on_action(cx.listener(|this, action: &OpenCommitFile, window, cx| {
         this.open_file(action.path.clone(), true, window, cx)
     }))
+    .on_action(
+        cx.listener(|this, action: &git::actions::OpenSource, window, cx| {
+            this.open_location(action.location.clone(), true, window, cx)
+        }),
+    )
     .on_action(cx.listener(|this, action: &SkipApplied, window, cx| {
         run_skip_applied(this.git().clone(), action.repo, action.revert, window, cx)
     }))

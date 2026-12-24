@@ -1,6 +1,6 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use gpui::{Context, Entity, Focusable, Subscription, Window, prelude::*};
+use gpui::{App, Context, Entity, Focusable, Subscription, Window, prelude::*};
 
 use super::structs::commit_panel_handle::CommitPanelHandle;
 use super::{TabItem, Workspace, canonical, is_modified, owned_editor, read_document};
@@ -283,6 +283,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The merge tool is a tab: a big window over the tabs gives way to it.
+        self.dismiss_big_window(window, cx);
         let target = canonical(&path);
         let open = self.tabs.iter().position(|tab| {
             tab.item
@@ -503,7 +505,17 @@ impl Workspace {
         };
         cx.subscribe_in(&view, window, |this, view, event, window, cx| match event {
             CommitWindowEvent::Working(path) => {
-                this.give_working_copy(view.clone(), path.clone(), window, cx)
+                let view = view.clone();
+                this.give_working_copy(
+                    path.clone(),
+                    window,
+                    cx,
+                    move |path, editor, owned, window, cx| {
+                        view.update(cx, |view, cx| {
+                            view.show_working(path, editor, owned, window, cx)
+                        })
+                    },
+                )
             }
             CommitWindowEvent::OpenFile(location) => {
                 this.dismiss_commit_window(window, cx);
@@ -519,13 +531,14 @@ impl Workspace {
         }
     }
 
-    /// The editor of `path` for the "Changes" window: the one of its tab, otherwise a new one the window holds.
-    fn give_working_copy(
+    /// The editor of `path` for a big window (its `show_working` is `answer`): the one of its tab, otherwise a new one
+    /// the window holds (`owned`).
+    pub(super) fn give_working_copy(
         &mut self,
-        view: Entity<CommitWindow>,
         path: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
+        answer: impl FnOnce(&Path, Option<Entity<Editor>>, bool, &mut Window, &mut App) + 'static,
     ) {
         let target = canonical(&path);
         let open = self.tabs.iter().find_map(|tab| {
@@ -534,9 +547,7 @@ impl Workspace {
             (path == target).then(|| editor.clone())
         });
         if open.is_some() {
-            return view.update(cx, |view, cx| {
-                view.show_working(&path, open, false, window, cx)
-            });
+            return answer(&path, open, false, window, cx);
         }
         let read = cx.background_executor().spawn({
             let path = path.clone();
@@ -549,9 +560,7 @@ impl Workspace {
                     .ok()
                     .map(|document| this.new_editor(document, window, cx));
                 let owned = editor.is_some();
-                view.update(cx, |view, cx| {
-                    view.show_working(&path, editor, owned, window, cx)
-                });
+                answer(&path, editor, owned, window, cx);
             })
             .ok();
         })

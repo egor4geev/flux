@@ -108,14 +108,13 @@ pub use implementations::commit_keys::ToggleAmend;
 pub use implementations::commit_keys::ToggleChecked;
 pub use implementations::commit_keys::ToggleGroupByDirectory;
 pub use implementations::commit_keys::init;
-pub(crate) use implementations::panel_elements::selection;
 pub(crate) use implementations::rollback::confirm_rollback;
 pub use structs::commit_panel::CommitPanel;
 
 use implementations::committing::run_commit;
 use implementations::merge_commits::open_conflict;
 use implementations::panel_elements::ROW_INSET;
-use implementations::rollback::{LISTED_FILES, follow_rollback};
+use implementations::rollback::follow_rollback;
 use structs::menu::Menu;
 
 pub use crate::api::CommitPanelEvent;

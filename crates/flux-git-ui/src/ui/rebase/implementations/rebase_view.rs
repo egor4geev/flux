@@ -29,6 +29,9 @@ const AROUND: f32 = 165.;
 
 const MESSAGE: f32 = 330.;
 
+/// Taller than the rows of the other lists: there is a control in it.
+const ROW: f32 = 32.;
+
 const ACTION_WIDTH: f32 = 146.;
 
 /// A squashed commit stands under the one it goes into.
@@ -108,7 +111,7 @@ impl RebaseDialog {
             .id(("rebase-action", index))
             .flex_none()
             .w(px(ACTION_WIDTH))
-            .h(px(22.))
+            .h(px(24.))
             .px(px(8.))
             .flex()
             .items_center()
@@ -150,6 +153,7 @@ impl RebaseDialog {
             focused,
         };
         let line = rows::row(("rebase-row", index), look, ui, cx)
+            .h(px(ROW))
             .when(melds(row.action), |line| line.pl(px(8. + MELD)))
             .child(self.render_action(index, cx))
             .child(

@@ -17,6 +17,9 @@ actions!(
         CopyHash,
         OpenDiff,
         FocusSearch,
+        SelectParent,
+        LeaveSearch,
+        ClearSearch,
         ToggleBranches,
         ResetFilters,
         Refresh,
@@ -25,6 +28,8 @@ actions!(
 
 pub fn init(cx: &mut App) {
     let context = Some("GitLog");
+    let search = Some("GitLogSearch");
+    let field = Some("GitLogFilter");
     flux_base::keymap::bind_keys(
         cx,
         [
@@ -32,6 +37,7 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("up", SelectPrevious, context),
             KeyBinding::new("shift-down", ExtendNext, context),
             KeyBinding::new("shift-up", ExtendPrevious, context),
+            KeyBinding::new("left", SelectParent, context),
             KeyBinding::new("pagedown", PageDown, context),
             KeyBinding::new("pageup", PageUp, context),
             KeyBinding::new("home", SelectFirst, context),
@@ -41,6 +47,11 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("enter", OpenDiff, context),
             KeyBinding::new("cmd-d", OpenDiff, context),
             KeyBinding::new("cmd-f", FocusSearch, context),
+            KeyBinding::new("enter", flux_base::input_dialog::Confirm, field),
+            KeyBinding::new("escape", flux_base::input_dialog::Dismiss, field),
+            KeyBinding::new("down", LeaveSearch, search),
+            KeyBinding::new("enter", LeaveSearch, search),
+            KeyBinding::new("escape", ClearSearch, search),
         ],
     );
 }

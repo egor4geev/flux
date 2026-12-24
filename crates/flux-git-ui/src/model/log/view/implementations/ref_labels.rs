@@ -1,4 +1,4 @@
-//! The labels of branches and tags as data: the refs of a section, the labels of each commit.
+//! The labels of branches and tags as data: those of one commit and of all of them.
 
 use std::collections::HashMap;
 
@@ -6,42 +6,50 @@ use flux_git::{RefKind, Refs};
 
 use crate::model::log::view::Label;
 
-/// The refs a section of the branches pane lists.
-pub(crate) fn section_refs(refs: &Refs, kind: RefKind) -> &[flux_git::Ref] {
-    match kind {
-        RefKind::Local => &refs.local,
-        RefKind::Remote => &refs.remote,
-        RefKind::Tag => &refs.tags,
+/// The labels of one commit, in the same order.
+pub(crate) fn labels_at(refs: &Refs, oid: &str) -> Vec<Label> {
+    let mut labels: Vec<Label> = refs
+        .local
+        .iter()
+        .chain(&refs.remote)
+        .chain(&refs.tags)
+        .filter(|reference| reference.oid == oid)
+        .map(label_of)
+        .collect();
+    labels.sort_by_key(label_order);
+    labels
+}
+
+fn label_of(reference: &flux_git::Ref) -> Label {
+    Label {
+        name: reference.name.clone().into(),
+        kind: reference.kind,
+        current: reference.current,
     }
+}
+
+/// The current branch, then local ones, remote ones, tags.
+fn label_order(label: &Label) -> (bool, u8) {
+    let kind = match label.kind {
+        RefKind::Local => 0,
+        RefKind::Remote => 1,
+        RefKind::Tag => 2,
+    };
+    (!label.current, kind)
 }
 
 /// The labels of each commit (by hash) from a repository's refs: the current branch first, then
 /// local, remote, tags.
 pub(crate) fn commit_labels(refs: &Refs) -> HashMap<String, Vec<Label>> {
     let mut labels: HashMap<String, Vec<Label>> = HashMap::new();
-    let mut add = |oid: &str, label: Label| labels.entry(oid.to_string()).or_default().push(label);
     for reference in refs.local.iter().chain(&refs.remote).chain(&refs.tags) {
-        add(
-            &reference.oid,
-            Label {
-                name: reference.name.clone().into(),
-                kind: reference.kind,
-                current: reference.current,
-            },
-        );
+        labels
+            .entry(reference.oid.clone())
+            .or_default()
+            .push(label_of(reference));
     }
-    // Current branch first, then local, remote, tags.
     for list in labels.values_mut() {
-        list.sort_by_key(|label| {
-            (
-                !label.current,
-                match label.kind {
-                    RefKind::Local => 0,
-                    RefKind::Remote => 1,
-                    RefKind::Tag => 2,
-                },
-            )
-        });
+        list.sort_by_key(label_order);
     }
     labels
 }
@@ -83,5 +91,8 @@ mod tests {
             .map(|label| label.name.as_ref())
             .collect();
         assert_eq!(names, ["main", "dev", "origin/main", "v1"]);
+        let one: Vec<_> = labels_at(&refs, "c1").into_iter().map(|l| l.name).collect();
+        assert_eq!(one, names);
+        assert!(labels_at(&refs, "c2").is_empty());
     }
 }

@@ -1,9 +1,7 @@
-use flux_git::FileChange;
-
-/// The files of a stash, once asked for.
+/// How reading the files of the selected stash went; the files are in the list under the stashes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum StashFiles {
     Loading,
-    Loaded(Vec<FileChange>),
+    Ready,
     Failed(String),
 }

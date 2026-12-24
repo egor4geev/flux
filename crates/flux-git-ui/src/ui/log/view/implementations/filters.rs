@@ -46,7 +46,7 @@ impl GitLogView {
         self.set_filter(|filter| *filter = LogFilter::default(), cx);
     }
 
-    /// A filter's value is typed in the filter bar: ↵ applies, Esc cancels.
+    /// A filter's value is typed in a little window under the filter: ↵ applies, Esc cancels.
     pub(in crate::ui::log::view) fn edit_filter(
         &mut self,
         kind: FilterKind,
@@ -56,13 +56,10 @@ impl GitLogView {
         let (placeholder, text) = match kind {
             FilterKind::User => (tr("Name or e-mail"), self.filter.authors.join(", ")),
             FilterKind::Since => (
-                tr("Since a date: YYYY-MM-DD"),
+                tr("YYYY-MM-DD"),
                 self.filter.since.map(format_day).unwrap_or_default(),
             ),
-            FilterKind::Path => (
-                tr("Path in the repository: src/, README.md"),
-                self.filter.paths.join(", "),
-            ),
+            FilterKind::Path => ("src/, README.md", self.filter.paths.join(", ")),
         };
         let input = cx.new(|cx| {
             let mut input = TextInput::new(placeholder, cx).compact();
@@ -70,11 +67,18 @@ impl GitLogView {
             input.select_all(cx);
             input
         });
-        let subscription = cx.subscribe(&input, |_, _, _: &InputEvent, cx| cx.notify());
+        let subscription = cx.subscribe(&input, |this, _, _: &InputEvent, cx| {
+            if let Some(editing) = &mut this.editing {
+                editing.wrong = false;
+            }
+            cx.notify()
+        });
         window.focus(&input.focus_handle(cx));
         self.editing = Some(Editing {
             kind,
             input,
+            position: self.filter_at,
+            wrong: false,
             _subscription: subscription,
         });
         cx.notify();
@@ -86,7 +90,7 @@ impl GitLogView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(editing) = self.editing.take() else {
+        let Some(mut editing) = self.editing.take() else {
             return;
         };
         let text = editing.input.read(cx).text();
@@ -117,8 +121,9 @@ impl GitLogView {
                     self.set_filter(|filter| filter.since = Some(since), cx);
                 } else {
                     // Not a date: the field stays for a fix.
+                    editing.wrong = true;
                     self.editing = Some(editing);
-                    return;
+                    return cx.notify();
                 }
             }
         }
@@ -137,7 +142,35 @@ impl GitLogView {
         }
     }
 
-    /// A filter's menu under its chip.
+    /// ↓ and ↵ in the search field: the keys go to the list.
+    pub(in crate::ui::log::view) fn leave_search(&mut self, window: &mut Window) {
+        window.focus(&self.focus_handle);
+    }
+
+    /// ⎋ in the search field: first the text goes, then the focus.
+    pub(in crate::ui::log::view) fn clear_search(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.search.read(cx).is_empty() {
+            return self.leave_search(window);
+        }
+        self.search.update(cx, |search, cx| search.set_text("", cx));
+    }
+
+    /// The commits aren't a whole history: there is no graph to draw between them.
+    pub(in crate::ui::log::view) fn has_gaps(&self) -> bool {
+        let LogFilter {
+            revs: _,
+            text,
+            authors,
+            since,
+            paths,
+            ..
+        } = &self.filter;
+        text.is_some() || !authors.is_empty() || since.is_some() || !paths.is_empty()
+    }
 
     /// The authors of the commits read so far, the most frequent first.
     pub(in crate::ui::log::view) fn frequent_authors(&self) -> Vec<String> {

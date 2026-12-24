@@ -3,7 +3,7 @@
 
 use gpui::{App, Entity, Window};
 
-use crate::model::branches::dialogs::in_the_way;
+use crate::model::branches::dialogs::{in_the_way, revision_label};
 use crate::ui::branches::dialogs::{Done, Then, notify, notify_error, run_checkout, titled};
 use crate::{CheckoutMode, CheckoutTarget, GitStore};
 use flux_base::i18n::{tr, trf};
@@ -50,6 +50,7 @@ pub(in crate::ui::branches::dialogs) fn create_branch(
             let result = task.await;
             cx.update(|window, cx| match result {
                 Ok(()) => {
+                    let start = revision_label(&start);
                     let title = if checkout {
                         trf("Checked out new branch '{0}' from '{1}'", &[&name, &start])
                     } else {

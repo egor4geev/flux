@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use flux_git::FileStatus;
+use flux_git::{FileStatus, LineCounts};
 use gpui::{Entity, FocusHandle, Subscription};
 
 use crate::GitStore;
@@ -14,6 +14,8 @@ pub struct PushDialog {
     pub(in crate::ui::push) selected: Option<(usize, usize)>,
     /// Files of commits, by hash, read when a commit is selected.
     pub(in crate::ui::push) files: HashMap<String, Vec<(FileStatus, String)>>,
+    /// The lines of those files, read after them.
+    pub(in crate::ui::push) counts: HashMap<String, LineCounts>,
     pub(in crate::ui::push) tags: bool,
     pub(in crate::ui::push) _subscriptions: Vec<Subscription>,
 }

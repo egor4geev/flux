@@ -7,7 +7,7 @@ use gpui::{
 };
 
 use crate::GitStore;
-use crate::model::branches::dialogs::{common_prefixes, new_branch_error};
+use crate::model::branches::dialogs::{common_prefixes, new_branch_error, revision_label};
 use crate::ui::branches::dialogs::{Confirm, Dismiss, Done, NewBranchDialog, create_branch};
 use flux_base::components::RADIUS_XS;
 use flux_base::i18n::{tr, trf};
@@ -200,7 +200,8 @@ impl NewBranchDialog {
 impl Render for NewBranchDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
-        let from = trf("from {0}", &[&self.start]);
+        let start = revision_label(&self.start);
+        let from = trf("from {0}", &[&start]);
         let from = match &self.repo_name {
             Some(repo) => format!("{from} · {repo}"),
             None => from,
@@ -223,7 +224,7 @@ impl Render for NewBranchDialog {
         });
         Sheet::new(IconName::Branch, tr("Create New Branch"))
             .keys("NewBranchDialog", &self.input.focus_handle(cx))
-            .child(sheet::note(from, &[&self.start], ui))
+            .child(sheet::note(from, &[&start], ui))
             .child(self.render_name(ui, cx))
             .child(
                 checkout.on_click(cx.listener(|this, _: &ClickEvent, _, cx| {

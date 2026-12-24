@@ -4,7 +4,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     // The tab.
     ("Stash", "Stash"),
     ("No stashes", "Нет stash"),
-    ("Reading stashes…", "Чтение stash…"),
     (
         "Put local changes aside to come back to them later",
         "Отложите локальные изменения, чтобы вернуться к ним позже",
@@ -84,12 +83,11 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     // The Stash Changes dialog.
     ("Stash Changes", "Stash изменений"),
-    ("Message (optional)", "Сообщение (необязательно)"),
     ("Include untracked files", "Включая неотслеживаемые файлы"),
     ("Keep index", "Сохранить индекс"),
     (
         "Staged changes stay in the working tree too",
-        "Проиндексированные изменения останутся и в рабочем дереве",
+        "Проиндексированные изменения останутся и в рабочей копии",
     ),
     ("Create Stash", "Создать stash"),
     // The palette: the tab's and the dialog's commands.

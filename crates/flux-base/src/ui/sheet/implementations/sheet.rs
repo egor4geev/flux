@@ -182,7 +182,7 @@ impl Sheet {
                     .text_size(px(16.5))
                     .line_height(px(21.5))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.title.clone()),
+                    .child(title(&self.title)),
             )
             .children(close)
     }
@@ -220,5 +220,60 @@ impl Sheet {
                 .child(div().flex_1())
                 .children(drawn(right)),
         )
+    }
+}
+
+/// A name longer than this may be parted from the quotes around it by the wrapping of a line.
+const LONG_WORD: usize = 16;
+
+/// The longest word a line of the title takes whole.
+const WIDEST_WORD: usize = 34;
+
+/// The title's text; with a long name in it (a branch) — word by word, so that the closing quote and
+/// the question mark never go to the next line without it.
+fn title(text: &SharedString) -> AnyElement {
+    if text
+        .split(' ')
+        .all(|word| word.chars().count() <= LONG_WORD)
+    {
+        return text.clone().into_any_element();
+    }
+    let words = text.split(' ').map(|word| {
+        div()
+            .whitespace_nowrap()
+            .child(shortened(word, WIDEST_WORD))
+    });
+    div()
+        .flex()
+        .flex_wrap()
+        .gap_x(px(4.5))
+        .children(words)
+        .into_any_element()
+}
+
+/// `word` without its middle when it has more than `most` characters: a branch is told by both ends.
+fn shortened(word: &str, most: usize) -> String {
+    let count = word.chars().count();
+    if count <= most {
+        return word.to_string();
+    }
+    let head = most / 2;
+    let tail = most - head - 1;
+    let start: String = word.chars().take(head).collect();
+    let end: String = word.chars().skip(count - tail).collect();
+    format!("{start}…{end}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_name_keeps_both_ends_and_what_follows_it() {
+        assert_eq!(shortened("«main»?", 34), "«main»?");
+        let long = "«feature/очень-длинное-имя-ветки-про-палитру»?";
+        let short = shortened(long, 20);
+        assert_eq!(short.chars().count(), 20);
+        assert!(short.starts_with("«feature/") && short.ends_with("палитру»?"));
     }
 }

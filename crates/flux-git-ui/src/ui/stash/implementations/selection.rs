@@ -1,8 +1,8 @@
 use flux_git::Stash;
-use gpui::prelude::*;
-use gpui::{Context, ScrollStrategy, Window};
+use gpui::{App, Context, Focusable, ScrollStrategy, Window};
 
 use crate::model::stash::{StashKey, StashRow};
+use crate::ui::diff_pane::DiffTarget;
 use crate::ui::stash::{Collapse, Expand, StashPanel};
 
 impl StashPanel {
@@ -26,6 +26,7 @@ impl StashPanel {
         };
         self.selected = Some(row.key.clone());
         self.scroll.scroll_to_item(index, strategy);
+        self.follow_selection(cx);
         cx.notify();
     }
 
@@ -46,12 +47,10 @@ impl StashPanel {
         self.select_row(index, strategy, cx);
     }
 
-    /// The stash of the selected row (a stash or one of its files) and its repository.
+    /// The stash of the selected row and its repository.
     pub(in crate::ui::stash) fn selected_stash(&self) -> Option<(usize, Stash)> {
         let (repo, oid) = match self.selected.as_ref()? {
-            StashKey::Stash(repo, oid)
-            | StashKey::File(repo, oid, _)
-            | StashKey::Note(repo, oid) => (*repo, oid),
+            StashKey::Stash(repo, oid) => (*repo, oid),
             StashKey::Repo(_) => return None,
         };
         self.find_stash(repo, oid).map(|stash| (repo, stash))
@@ -77,74 +76,72 @@ impl StashPanel {
         })
     }
 
-    /// The user opens or closes a node (a click, → / ←, ↵): its chevron turns, the rows it shows
+    /// The user opens or closes a repository (a click, → / ←, ↵): its chevron turns, its stashes
     /// unfold.
     pub(in crate::ui::stash) fn set_expanded(
         &mut self,
-        key: &StashKey,
+        repo: usize,
         open: bool,
         cx: &mut Context<Self>,
     ) {
-        match key {
-            StashKey::Repo(repo) => {
-                if open {
-                    self.collapsed.remove(repo);
-                } else {
-                    self.collapsed.insert(*repo);
-                }
-            }
-            StashKey::Stash(repo, oid) => {
-                let id = (*repo, oid.clone());
-                if open {
-                    self.expanded.insert(id.clone());
-                    self.load_files(id, cx);
-                } else {
-                    self.expanded.remove(&id);
-                }
-            }
-            _ => return,
+        if open {
+            self.collapsed.remove(&repo);
+        } else {
+            self.collapsed.insert(repo);
         }
-        self.disclosure.toggled(key.clone(), open);
+        self.disclosure.toggled(StashKey::Repo(repo), open);
         self.rebuild(cx);
     }
 
-    /// → : opens a stash (its files) or a repository; on an open one, goes to its first child.
+    /// → : opens a repository; from a stash, the keys go to its files.
     pub(in crate::ui::stash) fn expand(
         &mut self,
         _: &Expand,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(index) = self.selected_index() else {
-            return;
-        };
-        let row = self.rows[index].clone();
-        if !row.expandable() {
-            return;
-        }
-        if row.expanded {
-            self.select_row(index + 1, ScrollStrategy::Bottom, cx);
-        } else {
-            self.set_expanded(&row.key, true, cx);
+        match self.selected.clone() {
+            Some(StashKey::Repo(repo)) => self.set_expanded(repo, true, cx),
+            Some(StashKey::Stash(..)) => self.focus_files(window, cx),
+            None => {}
         }
     }
 
-    /// ← : closes an open node; otherwise goes to the parent.
+    /// ← : from the files back to the stashes; there, closes the repository.
     pub(in crate::ui::stash) fn collapse(
         &mut self,
         _: &Collapse,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(index) = self.selected_index() else {
+        if !self.focus_handle.is_focused(window) {
+            return window.focus(&self.focus_handle);
+        }
+        let Some(repo) = self.selected_row().map(StashRow::repo) else {
             return;
         };
-        let row = self.rows[index].clone();
-        if row.expandable() && row.expanded {
-            return self.set_expanded(&row.key, false, cx);
+        if self.lists.len() > 1 && !self.collapsed.contains(&repo) {
+            self.set_expanded(repo, false, cx);
+            self.selected = Some(StashKey::Repo(repo));
+            self.follow_selection(cx);
         }
-        if let Some(parent) = self.rows[..index].iter().rposition(|r| r.depth < row.depth) {
-            self.select_row(parent, ScrollStrategy::Top, cx);
+    }
+
+    pub(in crate::ui::stash) fn focus_files(&mut self, window: &mut Window, cx: &App) {
+        if self.files.read(cx).len() > 0 {
+            window.focus(&self.files.focus_handle(cx));
         }
+    }
+
+    /// What the diff beside the panel compares: the chosen file of the selected stash.
+    pub(crate) fn target(&self, cx: &App) -> Option<DiffTarget> {
+        let list = self.files.read(cx);
+        let file = list.chosen()?;
+        Some(DiffTarget {
+            repo: self.shown.as_ref()?.0,
+            path: list.absolute(file, cx)?,
+            left: file.left.clone(),
+            right: file.right.clone(),
+        })
     }
 }

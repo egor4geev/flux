@@ -7,7 +7,7 @@ use crate::model::log::view::{LogScope, split_revisions};
 
 /// A page of the log (`skip`, `limit`) in the scope: the repository's commits with the filter, a
 /// file's history, or the history of a range of lines (read at once, clamped to the file's lines in
-/// HEAD); runs in `GitStore::read`'s background task.
+/// HEAD, none when all of them are below its end); runs in `GitStore::read`'s background task.
 pub(crate) fn read_page(
     repo: &Repo,
     scope: &LogScope,
@@ -27,8 +27,10 @@ pub(crate) fn read_page(
             if skip > 0 {
                 return Ok((Vec::new(), Vec::new()));
             }
-            let last = lines_in_head(repo, path).unwrap_or(*end);
-            let start = (*start).min(last);
+            let (start, last) = (*start, lines_in_head(repo, path).unwrap_or(0));
+            if start > last {
+                return Ok((Vec::new(), Vec::new()));
+            }
             let end = (*end).clamp(start, last);
             flux_git::log::line_history(repo, path, start, end, usize::MAX).map(split_revisions)
         }

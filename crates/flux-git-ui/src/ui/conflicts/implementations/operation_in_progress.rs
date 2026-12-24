@@ -122,7 +122,7 @@ pub fn continue_operation(
                     {
                         let at: String = now
                             .and_then(|op| op.stopped_at)
-                            .map(|oid| oid.chars().take(8).collect())
+                            .map(|oid| oid.chars().take(7).collect())
                             .unwrap_or_default();
                         let notification =
                             Notification::info(trf("Stopped at {0} for editing", &[&at]))

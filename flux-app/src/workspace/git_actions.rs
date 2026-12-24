@@ -15,6 +15,7 @@ use crate::base::context_menu;
 use crate::base::dialog::Dialog;
 use crate::git;
 use crate::git::actions::{OpenCompareDiff, StashSelected, UnstashToBranch};
+use crate::git::api::CompareEvent;
 use crate::git::compare_dialog::CompareDialog;
 use crate::git::conflicts_dialog::{
     ConflictsDialog, abort_operation, continue_operation, repo_in_progress, skip_commit,
@@ -137,9 +138,27 @@ impl Workspace {
         if git.read(cx).repos().get(repo).is_none() {
             return;
         }
-        self.toggle_dialog(window, cx, move |_, cx| {
-            CompareDialog::new(git, repo, target, with_current, cx)
+        self.toggle_dialog(window, cx, move |window, cx| {
+            CompareDialog::new(git, repo, target, with_current, window, cx)
         });
+        let Some(view) = self.modal_view::<CompareDialog>() else {
+            return;
+        };
+        cx.subscribe_in(&view, window, |this, view, event, window, cx| {
+            let CompareEvent::Working(path) = event;
+            let view = view.clone();
+            this.give_working_copy(
+                path.clone(),
+                window,
+                cx,
+                move |path, editor, owned, window, cx| {
+                    view.update(cx, |view, cx| {
+                        view.show_working(path, editor, owned, window, cx)
+                    })
+                },
+            )
+        })
+        .detach();
     }
 
     fn open_stash_dialog(

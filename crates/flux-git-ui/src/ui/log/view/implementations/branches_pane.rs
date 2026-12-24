@@ -1,24 +1,22 @@
+use std::ops::Range;
+
 use flux_git::RefKind;
 use gpui::prelude::*;
-use gpui::{AnyElement, App, ClickEvent, Context, FontWeight, Hsla, SharedString, Window, div, px};
+use gpui::{
+    AnyElement, App, ClickEvent, Context, Div, FontWeight, SharedString, Stateful, Window, div, px,
+    uniform_list,
+};
 
-use crate::model::log::view::section_refs;
-use crate::ui::log::view::{GitLogView, label_style};
+use crate::model::log::view::{BranchRow, branch_rows, section_rows};
+use crate::ui::log::view::GitLogView;
 use crate::{self as git};
-use flux_base::components::RADIUS_SM;
+use flux_base::components::{self as ui, RADIUS_SM};
 use flux_base::i18n::tr;
 use flux_base::icons::{self, IconName, icon};
 use flux_base::motion::unfold_style;
-use flux_base::theme::Theme;
+use flux_base::theme::{Theme, UiColors};
 
-const BRANCHES_WIDTH: f32 = 190.;
-
-/// The collapsible sections of the branches pane, in order: key, title, the refs they list.
-pub(in crate::ui::log::view) const BRANCH_SECTIONS: [(&str, &str, RefKind); 3] = [
-    ("local", "Local", RefKind::Local),
-    ("remote", "Remote", RefKind::Remote),
-    ("tags", "Tags", RefKind::Tag),
-];
+const ROW: f32 = 26.;
 
 impl GitLogView {
     /// A click on a branch in the pane: the log shows that branch (again — all).
@@ -30,167 +28,191 @@ impl GitLogView {
         self.set_filter(|filter| filter.revs = branch.into_iter().collect(), cx);
     }
 
-    /// Where the rows of each open section of the branches pane are (after HEAD's row and the
-    /// headers), for the disclosure: the pane's rows are drawn anew each frame.
-    pub(in crate::ui::log::view) fn track_sections(&mut self, cx: &App) {
-        let refs = self.git.read(cx).refs(self.repo);
-        let mut at = 1;
-        let mut open = Vec::new();
-        for (key, _, kind) in BRANCH_SECTIONS {
-            let count = section_refs(&refs, kind).len();
-            if count == 0 {
-                continue;
-            }
-            at += 1;
-            if !self.collapsed.contains(key) {
-                open.push((key, at..at + count));
-                at += count;
-            }
-        }
-        self.disclosure.rows_changed(|key| {
-            open.iter()
-                .find(|(section, _)| section == key)
-                .map(|(_, rows)| rows.clone())
-        });
+    fn branch_rows(&self, cx: &App) -> Vec<BranchRow> {
+        branch_rows(&self.git.read(cx).refs(self.repo), &self.collapsed)
+    }
+
+    /// Where the rows of each open section are, for the disclosure.
+    pub(in crate::ui::log::view) fn track_sections(&mut self, rows: &[BranchRow]) {
+        self.disclosure.rows_changed(|key| section_rows(rows, key));
     }
 
     pub(in crate::ui::log::view) fn render_branches(
-        &self,
-        window: &Window,
+        &mut self,
+        width: f32,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let ui = Theme::ui(cx);
-        let refs = self.git.read(cx).refs(self.repo);
-        let filtered = self.filter.revs.first().cloned();
-        let mut rows: Vec<AnyElement> = Vec::new();
-        let row = |id: SharedString,
-                   label: SharedString,
-                   glyph: IconName,
-                   color: Hsla,
-                   rev: Option<String>,
-                   checkout: Option<(String, RefKind)>,
-                   unfold: f32,
-                   cx: &mut Context<Self>| {
-            let selected = rev == filtered;
-            let repo = self.repo;
-            let element = div()
-                .id(id)
-                .h(px(24.))
-                .mx_1()
-                .pl(px(18.))
-                .pr_2()
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .rounded(px(RADIUS_SM))
-                .cursor_pointer()
-                .when(selected, |row| row.bg(ui.list_selected_inactive))
-                .when(!selected, |row| row.hover(|style| style.bg(ui.hover)))
-                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                    if event.click_count() == 2 {
-                        if let Some((name, kind)) = &checkout {
-                            window.dispatch_action(
-                                Box::new(git::CheckoutRef {
-                                    repo,
-                                    name: name.clone(),
-                                    kind: *kind,
-                                }),
-                                cx,
-                            );
-                        }
-                        return;
-                    }
-                    let branch = if this.filter.revs.first() == rev.as_ref() {
-                        None
-                    } else {
-                        rev.clone()
-                    };
-                    this.filter_by_branch(branch, cx);
-                }))
-                .child(icon(glyph, color).size(px(13.)))
-                .child(div().min_w_0().truncate().child(label));
-            unfold_style(element, unfold).into_any_element()
-        };
-        let head_label: SharedString = match refs.current() {
-            Some(branch) => format!("HEAD ({})", branch.name).into(),
-            None => "HEAD".into(),
-        };
-        rows.push(row(
-            "branch-head".into(),
-            head_label,
-            IconName::Commit,
-            ui.accent,
-            Some("HEAD".into()),
-            None,
-            1.,
-            cx,
-        ));
-        for (key, title, kind) in BRANCH_SECTIONS {
-            let list = section_refs(&refs, kind);
-            if list.is_empty() {
-                continue;
-            }
-            let collapsed = self.collapsed.contains(key);
-            rows.push(
-                div()
-                    .id(SharedString::from(format!("branch-section-{key}")))
-                    .h(px(24.))
-                    .mx_1()
-                    .px_1()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .rounded(px(RADIUS_SM))
-                    .cursor_pointer()
-                    .hover(|style| style.bg(ui.hover))
-                    .text_color(ui.text_muted)
-                    .font_weight(FontWeight::MEDIUM)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        if !this.collapsed.remove(key) {
-                            this.collapsed.insert(key);
-                        }
-                        this.disclosure.toggled(key, !this.collapsed.contains(key));
-                        cx.notify();
-                    }))
-                    .child(
-                        icons::chevron(self.disclosure.chevron(&key, !collapsed, window), ui.dim)
-                            .size(px(12.)),
-                    )
-                    .child(tr(title))
-                    .child(div().text_color(ui.dim).child(list.len().to_string()))
-                    .into_any_element(),
-            );
-            if collapsed {
-                continue;
-            }
-            for reference in list.iter() {
-                let (glyph, color) = label_style(kind, reference.current, &ui);
-                let checkout = Some((reference.name.clone(), kind));
-                rows.push(row(
-                    format!("branch-{key}-{}", reference.name).into(),
-                    reference.name.clone().into(),
-                    if kind == RefKind::Tag {
-                        IconName::Tag
-                    } else {
-                        glyph
-                    },
-                    color,
-                    Some(reference.name.clone()),
-                    checkout,
-                    self.disclosure.unfold(rows.len(), window),
-                    cx,
-                ));
-            }
-        }
+        let rows = self.branch_rows(cx);
+        self.track_sections(&rows);
+        let list = uniform_list(
+            "git-log-branches",
+            rows.len(),
+            cx.processor(move |this, range: Range<usize>, window, cx| {
+                range
+                    .filter_map(|at| Some(this.render_branch(at, rows.get(at)?, ui, window, cx)))
+                    .collect::<Vec<_>>()
+            }),
+        )
+        .size_full();
         div()
-            .id("git-log-branches")
             .flex_none()
-            .w(px(BRANCHES_WIDTH))
+            .w(px(width))
             .h_full()
-            .py_1()
+            .p(px(6.))
             .border_r_1()
             .border_color(ui.divider)
-            .overflow_y_scroll()
-            .children(rows)
+            .child(list)
+    }
+
+    fn render_branch(
+        &self,
+        at: usize,
+        row: &BranchRow,
+        ui: UiColors,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let filtered = self.filter.revs.first().map(String::as_str);
+        let base = div()
+            .id(("git-log-branch-row", at))
+            .w_full()
+            .h(px(ROW))
+            .pr_2()
+            .flex()
+            .items_center()
+            .gap(px(7.))
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .rounded(px(RADIUS_SM))
+            .cursor_pointer()
+            .text_size(px(12.5));
+        let row = match row {
+            BranchRow::All => self
+                .render_filter_row(base, None, filtered.is_none(), ui, cx)
+                .pl(px(9.))
+                .child(icon(IconName::GitLog, ui.accent).size(px(14.)).flex_none())
+                .child(tr("All branches")),
+            BranchRow::Head => self
+                .render_filter_row(base, Some("HEAD"), filtered == Some("HEAD"), ui, cx)
+                .pl(px(9.))
+                .child(icon(IconName::Commit, ui.accent).size(px(14.)).flex_none())
+                .child("HEAD"),
+            BranchRow::Section {
+                key,
+                title,
+                count,
+                open,
+            } => self.render_section(base, key, title, *count, *open, ui, window, cx),
+            BranchRow::Ref {
+                name,
+                label,
+                kind,
+                current,
+            } => {
+                let glyph = match kind {
+                    RefKind::Tag => IconName::Tag,
+                    _ => IconName::Branch,
+                };
+                let checkout = git::CheckoutRef {
+                    repo: self.repo,
+                    name: name.clone(),
+                    kind: *kind,
+                };
+                self.render_filter_row(base, Some(name), filtered == Some(name.as_str()), ui, cx)
+                    .on_click(move |event: &ClickEvent, window, cx| {
+                        if event.click_count() == 2 {
+                            window.dispatch_action(Box::new(checkout.clone()), cx);
+                        }
+                    })
+                    .pl(px(20.))
+                    .tooltip(ui::tooltip(name.clone(), None))
+                    .when(*current, |row| row.font_weight(FontWeight::SEMIBOLD))
+                    .child(icon(glyph, ui.text_muted).size(px(14.)).flex_none())
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(SharedString::from(label.clone())),
+                    )
+                    .children(
+                        current.then(|| icon(IconName::Check, ui.accent).size(px(14.)).flex_none()),
+                    )
+            }
+        };
+        unfold_style(row, self.disclosure.unfold(at, window)).into_any_element()
+    }
+
+    /// A row whose click filters the log by `rev` (`None` — all the branches).
+    fn render_filter_row(
+        &self,
+        row: Stateful<Div>,
+        rev: Option<&str>,
+        selected: bool,
+        ui: UiColors,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let rev = rev.map(str::to_string);
+        row.text_color(if selected {
+            ui.foreground
+        } else {
+            ui.text_soft
+        })
+        .map(|row| match selected {
+            true => row.bg(ui.list_selected_inactive),
+            false => row.hover(move |style| style.bg(ui.hover)),
+        })
+        .on_mouse_down(
+            gpui::MouseButton::Left,
+            cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+                // The second press of a double click is a checkout.
+                if event.click_count == 1 {
+                    this.filter_by_branch(rev.clone().filter(|_| !selected), cx)
+                }
+            }),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_section(
+        &self,
+        row: Stateful<Div>,
+        key: &str,
+        title: &str,
+        count: usize,
+        open: bool,
+        ui: UiColors,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let turn = self.disclosure.chevron(&key.to_string(), open, window);
+        let key = key.to_string();
+        row.pl(px(7.))
+            .gap(px(6.))
+            .text_size(px(12.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(ui.text_soft)
+            .hover(move |style| style.bg(ui.hover))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                if !this.collapsed.remove(&key) {
+                    this.collapsed.insert(key.clone());
+                }
+                let open = !this.collapsed.contains(&key);
+                this.disclosure.toggled(key.clone(), open);
+                cx.notify();
+            }))
+            .child(
+                icons::chevron(turn, ui.text_muted)
+                    .size(px(12.))
+                    .flex_none(),
+            )
+            .child(title.to_string())
+            .child(
+                div()
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(ui.text_muted)
+                    .child(count.to_string()),
+            )
     }
 }

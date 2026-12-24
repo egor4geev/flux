@@ -2,6 +2,7 @@ use crate::api::{CommitAgentSource, CommitPanelEvent};
 use crate::model::commit::panel::{AgentGroups, RowKind};
 use crate::stash_panel::{StashPanel, StashPanelEvent};
 use crate::ui::commit::panel::{CommitPanel, CommitTab};
+use crate::ui::diff_pane::DiffTarget;
 use crate::{Change, GitStore};
 use flux_base::components::{self as ui};
 use flux_base::i18n::tr;
@@ -177,6 +178,11 @@ impl CommitPanel {
         let change = self.selected_file()?.clone();
         let before_agent = self.claude_file(&change).is_some();
         Some((change, before_agent))
+    }
+
+    /// In the Stash tab, the chosen file of the selected stash; `None` — the other tab is shown.
+    pub(crate) fn stash_target(&self, cx: &App) -> Option<Option<DiffTarget>> {
+        (self.tab == CommitTab::Stash).then(|| self.stash.read(cx).target(cx))
     }
 
     /// The text of an agent's file before it (`Some(None)` — the agent created it).

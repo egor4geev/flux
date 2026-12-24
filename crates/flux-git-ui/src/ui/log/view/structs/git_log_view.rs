@@ -1,14 +1,19 @@
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
 use flux_git::{FileRevision, LogCommit, LogFilter, Refs};
-use gpui::{Entity, FocusHandle, SharedString, Subscription, Task, UniformListScrollHandle};
+use gpui::{
+    Entity, FocusHandle, Pixels, Point, SharedString, Subscription, Task, UniformListScrollHandle,
+};
 
 use crate::GitStore;
 use crate::commit_details::CommitDetailsView;
 use crate::graph::GraphLayout;
-use crate::model::log::view::{Label, LogScope};
+use crate::model::log::view::{Label, LogScope, Reach};
+use crate::ui::diff_pane::DiffPane;
 use crate::ui::log::view::{Editing, Menu, Stale};
 use flux_base::input::TextInput;
 use flux_base::motion::Disclosure;
@@ -22,6 +27,8 @@ pub struct GitLogView {
     /// A history's revisions (the file's path at each commit), parallel to `commits`.
     pub(in crate::ui::log::view) revisions: Vec<FileRevision>,
     pub(in crate::ui::log::view) graph: GraphLayout,
+    /// Which commits are in HEAD's history: the others are muted.
+    pub(in crate::ui::log::view) reach: Reach,
     /// Pages of an older reading are dropped.
     pub(in crate::ui::log::view) generation: u64,
     pub(in crate::ui::log::view) loading: bool,
@@ -47,19 +54,20 @@ pub struct GitLogView {
     pub(in crate::ui::log::view) pending: Option<String>,
     pub(in crate::ui::log::view) scroll: UniformListScrollHandle,
     pub(in crate::ui::log::view) details: Entity<CommitDetailsView>,
-    pub(in crate::ui::log::view) details_shown: Option<(usize, Vec<String>)>,
+    /// A history's diff: the file in the commit under the cursor.
+    pub(in crate::ui::log::view) diff: Entity<DiffPane>,
     pub(in crate::ui::log::view) focus_handle: FocusHandle,
-    /// The branches pane is shown: the user's choice, or by default only in a wide window (in a
-    /// narrow one it gives its room to the commits' messages).
-    pub(in crate::ui::log::view) branches_open: Option<bool>,
-    /// The window was wide in the last frame.
-    pub(in crate::ui::log::view) wide: bool,
-    pub(in crate::ui::log::view) collapsed: BTreeSet<&'static str>,
+    /// The width of the view as last drawn: the columns that fit in it.
+    pub(in crate::ui::log::view) width: Rc<Cell<f32>>,
+    /// The sections of the tree of branches the user closed.
+    pub(in crate::ui::log::view) collapsed: BTreeSet<String>,
     /// The sections the user opens and closes: their chevrons turn, their rows unfold.
-    pub(in crate::ui::log::view) disclosure: Disclosure<&'static str>,
+    pub(in crate::ui::log::view) disclosure: Disclosure<String>,
     pub(in crate::ui::log::view) search: Entity<TextInput>,
     pub(in crate::ui::log::view) search_task: Option<Task<()>>,
     pub(in crate::ui::log::view) editing: Option<Editing>,
+    /// Where the filter clicked last is: its menu and the field under it open there.
+    pub(in crate::ui::log::view) filter_at: Point<Pixels>,
     pub(in crate::ui::log::view) menu: Option<Menu>,
     /// Labels of commits, by hash, from the refs last seen.
     pub(in crate::ui::log::view) labels: HashMap<String, Vec<Label>>,

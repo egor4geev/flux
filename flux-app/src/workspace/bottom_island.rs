@@ -11,7 +11,7 @@ use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
 use crate::frame::launchpad::Tool;
 use crate::git::log::GitLogView;
-use crate::git::window::{GitWindow, GitWindowEvent};
+use crate::git::window::{GitWindow, GitWindowEvent, LogWindow};
 use crate::i18n::tr;
 use crate::terminal::api::{TerminalGroupEvent, TerminalLink, TerminalPanelEvent};
 use crate::terminal::{TerminalGroup, TerminalPanel};
@@ -58,10 +58,46 @@ impl Workspace {
     ) {
         match event {
             GitWindowEvent::Empty => self.hide_git_window(window, cx),
+            GitWindowEvent::Enlarge => self.open_log_window(window, cx),
+            GitWindowEvent::Dock => self.dock_log_window(window, cx),
             GitWindowEvent::MoveToPanel { view, index } => {
                 self.move_log_to_panel(view.clone(), Some(*index), window, cx)
             }
         }
+    }
+
+    /// The tabs of the Git window in a big one over the workspace.
+    fn open_log_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let git_window = self.git_window(window, cx);
+        self.git_open = false;
+        // The island is out of sight when the window closes: the editor gets the focus then.
+        self.focus_active(window, cx);
+        self.toggle_dialog(window, cx, move |window, cx| {
+            LogWindow::new(git_window, window, cx)
+        });
+    }
+
+    /// The tabs go from the big window back under the editor.
+    fn dock_log_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.modal_view::<LogWindow>() else {
+            return;
+        };
+        view.update(cx, |view, cx| view.give_back(cx));
+        self.dismiss_modal(window, cx);
+        self.open_bottom(BottomTool::Git);
+        let git_window = self.git_window(window, cx);
+        git_window.update(cx, |git_window, cx| git_window.focus(window, cx));
+        cx.notify();
+    }
+
+    /// The Git window comes into sight: it is already, when it is a big one; another big window
+    /// (a comparison, "Changes") gives way to the island.
+    fn show_git_island(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.modal_is::<LogWindow>() {
+            self.dismiss_big_window(window, cx);
+            self.open_bottom(BottomTool::Git);
+        }
+        cx.notify();
     }
 
     /// The repository the log starts with: the active file's, or the first one.
@@ -112,7 +148,7 @@ impl Workspace {
         }
         self.uncover(window, cx);
         let git_window = self.git_window(window, cx);
-        self.open_bottom(BottomTool::Git);
+        self.show_git_island(window, cx);
         git_window.update(cx, |git_window, cx| {
             git_window.activate_view(view, window, cx)
         });
@@ -122,6 +158,9 @@ impl Workspace {
     /// ⌘9, as the Git tool window of JetBrains IDEs: shows the window with the log focused; from
     /// the window, hides it.
     pub(super) fn toggle_git_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.modal_is::<LogWindow>() {
+            return self.dismiss_modal(window, cx);
+        }
         self.uncover(window, cx);
         let focused = self
             .git_window
@@ -131,7 +170,14 @@ impl Workspace {
             return self.hide_git_window(window, cx);
         }
         if self.git.read(cx).repos().is_empty() && self.git_window.is_none() {
-            return self.show_message(tr("No Git repository in the project").into(), cx);
+            // A project just opened: its repositories are still being looked for.
+            if self.git.read(cx).is_discovering() {
+                return;
+            }
+            let notification = Notification::info(tr("The project has no Git repository")).body(
+                tr("Open a folder with a repository: the log shows its history."),
+            );
+            return self.notify(notification, cx);
         }
         let git_window = self.git_window(window, cx);
         if git_window.read(cx).is_empty() {
@@ -150,6 +196,9 @@ impl Workspace {
 
     /// ⇧Esc in the Git window, or its last tab gone: the window hides, focus goes to the editor.
     pub(super) fn hide_git_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.modal_is::<LogWindow>() {
+            return self.dismiss_modal(window, cx);
+        }
         let focused = self
             .git_window
             .as_ref()
@@ -189,16 +238,15 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The log is the first tab, whatever the window opens with.
+        self.log_view(window, cx);
         // A history tab already in the editor area comes forward.
         let git_window = self.git_window(window, cx);
         let view = git_window.update(cx, |git_window, cx| {
             git_window.show_history(path, lines, window, cx)
         });
         match view {
-            Some(_) => {
-                self.open_bottom(BottomTool::Git);
-                cx.notify();
-            }
+            Some(_) => self.show_git_island(window, cx),
             None => self.show_message(tr("The file isn’t in a Git repository").into(), cx),
         }
     }

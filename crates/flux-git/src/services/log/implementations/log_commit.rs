@@ -1,8 +1,8 @@
 use crate::services::log::LogCommit;
 
 impl LogCommit {
-    /// The first 8 characters of the hash, as JetBrains shows it.
+    /// The first 7 characters of the hash, as git itself shortens it.
     pub fn short(&self) -> &str {
-        &self.oid[..self.oid.len().min(8)]
+        &self.oid[..self.oid.len().min(7)]
     }
 }

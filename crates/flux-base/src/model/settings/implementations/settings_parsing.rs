@@ -57,16 +57,23 @@ fn parse_value(value: &Value) -> Settings {
     let mut settings = Settings {
         // A newer Flux's mark stays: it knows then that it has been here.
         profile: profile(value).max(PROFILE),
-        auto_install_servers: value["language_servers"]["auto_install"]
-            .as_bool()
-            .unwrap_or(defaults.auto_install_servers),
+        auto_install_servers: flag(
+            &value["language_servers"]["auto_install"],
+            defaults.auto_install_servers,
+        ),
         update_method: value["git"]["update_method"]
             .as_str()
             .and_then(UpdatePreference::from_key)
             .unwrap_or(defaults.update_method),
-        do_not_disturb: value["notifications"]["do_not_disturb"]
-            .as_bool()
-            .unwrap_or(defaults.do_not_disturb),
+        log_branches: flag(&value["git"]["log_branches"], defaults.log_branches),
+        group_changed_files: flag(
+            &value["git"]["group_changed_files"],
+            defaults.group_changed_files,
+        ),
+        do_not_disturb: flag(
+            &value["notifications"]["do_not_disturb"],
+            defaults.do_not_disturb,
+        ),
         notification_displays: value["notifications"]["groups"]
             .as_object()
             .map(|groups| {
@@ -78,9 +85,10 @@ fn parse_value(value: &Value) -> Settings {
                     .collect()
             })
             .unwrap_or_default(),
-        confirm_terminate: value["terminal"]["confirm_terminate"]
-            .as_bool()
-            .unwrap_or(defaults.confirm_terminate),
+        confirm_terminate: flag(
+            &value["terminal"]["confirm_terminate"],
+            defaults.confirm_terminate,
+        ),
         disabled_plugins: strings(&value["plugins"]["disabled"]).collect(),
         dev_plugins: strings(&value["plugins"]["dev"])
             .map(PathBuf::from)
@@ -94,29 +102,15 @@ fn parse_value(value: &Value) -> Settings {
                     .collect()
             })
             .unwrap_or_default(),
-        confirm_plugin_tools: value["plugins"]["confirm_tools"]
-            .as_object()
-            .map(|plugins| {
-                plugins
-                    .iter()
-                    .filter_map(|(id, tools)| {
-                        let parsed: BTreeMap<String, bool> = tools
-                            .as_object()?
-                            .iter()
-                            .filter_map(|(tool, ask)| Some((tool.clone(), ask.as_bool()?)))
-                            .collect();
-                        (!parsed.is_empty()).then(|| (id.clone(), parsed))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default(),
+        confirm_plugin_tools: parse_plugin_tools(&value["plugins"]["confirm_tools"]),
         claude: parse_claude(&value["claude"]),
         appearance: parse_appearance(&value["appearance"]),
         landscape: parse_landscape(&value["landscape"]),
         panels: parse_panels(&value["panels"]),
-        check_plugin_updates: value["plugins"]["check_updates"]
-            .as_bool()
-            .unwrap_or(defaults.check_plugin_updates),
+        check_plugin_updates: flag(
+            &value["plugins"]["check_updates"],
+            defaults.check_plugin_updates,
+        ),
         ignored_suggestions: strings(&value["plugins"]["ignored_suggestions"]).collect(),
         projects: parse_projects(&value["projects"]),
         markdown_layout: value["markdown"]["layout"]
@@ -125,28 +119,51 @@ fn parse_value(value: &Value) -> Settings {
             .unwrap_or_default(),
         editor: parse_editor(&value["editor"]),
         welcome: WelcomeSettings {
-            whats_new: value["welcome"]["whats_new"]
-                .as_bool()
-                .unwrap_or(defaults.welcome.whats_new),
+            whats_new: flag(&value["welcome"]["whats_new"], defaults.welcome.whats_new),
         },
         updates: UpdateSettings {
-            check_automatically: value["updates"]["check_automatically"]
-                .as_bool()
-                .unwrap_or(defaults.updates.check_automatically),
+            check_automatically: flag(
+                &value["updates"]["check_automatically"],
+                defaults.updates.check_automatically,
+            ),
             channel: value["updates"]["channel"]
                 .as_str()
                 .and_then(flux_update::Channel::from_key)
                 .unwrap_or(defaults.updates.channel),
         },
-        memory_in_status_bar: value["memory"]["status_bar"]
-            .as_bool()
-            .unwrap_or(defaults.memory_in_status_bar),
+        memory_in_status_bar: flag(
+            &value["memory"]["status_bar"],
+            defaults.memory_in_status_bar,
+        ),
         lsp: value["lsp"].as_object().cloned().unwrap_or_default(),
         agents: parse_agents(&value["agents"], &value["claude"]),
         ..defaults
     };
     settings.unknown = unknown_keys(value, &known_json(&settings), &mut Vec::new());
     settings
+}
+
+/// Which tools of the plugins ask before they run; a plugin without readable answers is left out.
+fn parse_plugin_tools(value: &Value) -> BTreeMap<String, BTreeMap<String, bool>> {
+    let Some(plugins) = value.as_object() else {
+        return BTreeMap::new();
+    };
+    plugins
+        .iter()
+        .filter_map(|(id, tools)| {
+            let parsed: BTreeMap<String, bool> = tools
+                .as_object()?
+                .iter()
+                .filter_map(|(tool, ask)| Some((tool.clone(), ask.as_bool()?)))
+                .collect();
+            (!parsed.is_empty()).then(|| (id.clone(), parsed))
+        })
+        .collect()
+}
+
+/// A switch of the file; anything but a boolean is the default.
+fn flag(value: &Value, default: bool) -> bool {
+    value.as_bool().unwrap_or(default)
 }
 
 /// The texts of a list; an empty one, or anything but a text, is left out.

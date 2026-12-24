@@ -1,36 +1,37 @@
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
 
 use flux_git::LogFilter;
 use gpui::prelude::*;
 use gpui::{
-    App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable, Render, SharedString,
-    UniformListScrollHandle, Window, div, px,
+    App, Context, DismissEvent, Div, Entity, EventEmitter, FocusHandle, Focusable, Point, Render,
+    SharedString, UniformListScrollHandle, Window, canvas, div, px,
 };
 
-use super::rows_view::ROW_HEIGHT;
 use crate::GitStore;
 use crate::actions::{EditFilter, SetBranchFilter, SetDateFilter, SetRepo, SetUserFilter};
 use crate::commit_details::CommitDetailsView;
 use crate::graph::GraphLayout;
-use crate::model::log::view::LogScope;
+use crate::model::log::view::{LogColumns, LogScope, Reach, TAGS};
 use crate::push_dialog::now_seconds;
+use crate::ui::diff_pane::DiffPane;
 use crate::ui::log::view::{
     CopyHash, ExtendNext, ExtendPrevious, FocusSearch, GitLogView, OpenDiff, PageDown, PageUp,
-    Refresh, ResetFilters, SelectAll, SelectFirst, SelectLast, SelectNext, SelectPrevious,
-    ToggleBranches,
+    Refresh, ResetFilters, SelectAll, SelectFirst, SelectLast, SelectNext, SelectParent,
+    SelectPrevious, ToggleBranches,
 };
-use flux_base::components::{self as ui};
 use flux_base::context_menu::ContextMenu;
 use flux_base::i18n::{tr, trf};
 use flux_base::icons::IconName;
 use flux_base::input::{InputEvent, TextInput};
 use flux_base::motion::{self, Disclosure};
+use flux_base::settings;
 use flux_base::theme::{self, Theme};
+use flux_editor::diff_view::{NextDifference, PreviousDifference};
 
-const DETAILS_WIDTH: f32 = 320.;
-
-/// Below this window width the branches pane isn't shown.
-const NARROW_WINDOW: f32 = 1400.;
+/// Before the view is drawn for the first time.
+const WIDTH: f32 = 1000.;
 
 impl EventEmitter<DismissEvent> for GitLogView {}
 
@@ -55,13 +56,14 @@ impl GitLogView {
             }),
         ];
         let mut view = Self {
-            git,
+            git: git.clone(),
             repo,
             scope,
             filter: LogFilter::default(),
             commits: Vec::new(),
             revisions: Vec::new(),
             graph: GraphLayout::new(),
+            reach: Reach::default(),
             generation: 0,
             loading: false,
             stale: None,
@@ -77,15 +79,15 @@ impl GitLogView {
             pending: None,
             scroll: UniformListScrollHandle::new(),
             details,
-            details_shown: None,
+            diff: cx.new(|cx| DiffPane::new(git.clone(), cx)),
             focus_handle: cx.focus_handle(),
-            branches_open: None,
-            wide: true,
-            collapsed: BTreeSet::new(),
+            width: Rc::new(Cell::new(WIDTH)),
+            collapsed: BTreeSet::from([TAGS.to_string()]),
             disclosure: Disclosure::default(),
             search,
             search_task: None,
             editing: None,
+            filter_at: Point::default(),
             menu: None,
             labels: HashMap::new(),
             refs_seen: None,
@@ -94,6 +96,14 @@ impl GitLogView {
             refresh_task: None,
             _subscriptions: subscriptions,
         };
+        // The diff of a history needs the window: it follows the rows after they change.
+        if view.scope != LogScope::All {
+            let me = cx.entity();
+            let follow = cx.observe_in(&me, window, |this, _, window, cx| {
+                this.follow_history(window, cx)
+            });
+            view._subscriptions.push(follow);
+        }
         view.read_labels(cx);
         view.read_me(cx);
         view.reload(cx);
@@ -139,6 +149,7 @@ impl GitLogView {
                 .as_ref()
                 .is_some_and(|menu| menu.menu.focus_handle(cx).is_focused(window))
             || self.details.focus_handle(cx).contains_focused(window, cx)
+            || self.diff.read(cx).contains_focus(window, cx)
     }
 
     /// Show Commit in Log: the commit is selected and scrolled to; until its page is read, the log
@@ -162,8 +173,10 @@ impl GitLogView {
         }
     }
 
-    pub(in crate::ui::log::view) fn branches_shown(&self) -> bool {
-        self.branches_open.unwrap_or(self.wide)
+    /// Under the editor the details show the files first, in the big window the message.
+    pub(crate) fn set_big(&mut self, big: bool, cx: &mut Context<Self>) {
+        self.details
+            .update(cx, |details, cx| details.set_files_first(!big, cx));
     }
 }
 
@@ -175,38 +188,87 @@ impl Focusable for GitLogView {
 
 impl Render for GitLogView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let ui = Theme::ui(cx);
-        let focused = self.focus_handle.is_focused(window);
-        let all = self.scope == LogScope::All;
-        self.track_sections(cx);
+        let focused = self.focus_handle.is_focused(window)
+            || self
+                .menu
+                .as_ref()
+                .is_some_and(|menu| menu.menu.focus_handle(cx).contains_focused(window, cx));
         self.arrivals
             .retain(|_, since| motion::running(*since, motion::SMOOTH));
-        self.wide = f32::from(window.viewport_size().width) >= NARROW_WINDOW;
-        let page = (f32::from(window.viewport_size().height) / 3. / ROW_HEIGHT).max(5.) as isize;
-        let center = div()
+        let columns = LogColumns::of(self.width.get(), settings::log_branches(cx));
+        let body = match self.scope {
+            LogScope::All => self.render_log(columns, focused, cx),
+            _ => self.render_history(columns, focused, cx),
+        };
+        let width = self.width.clone();
+        let measure = canvas(
+            move |bounds, window, _| {
+                if width.replace(bounds.size.width.into()) != f32::from(bounds.size.width) {
+                    window.request_animation_frame();
+                }
+            },
+            |_, _, _, _| {},
+        );
+        self.keys(div(), window, cx)
+            .key_context("GitLog")
+            .track_focus(&self.focus_handle)
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .font_family(theme::ui_font())
+            .text_size(px(theme::TEXT_SM))
+            .child(measure.absolute().inset_0())
+            .child(body)
+            .child(ContextMenu::slot(
+                "log-menu",
+                self.menu.as_ref().map(|menu| (&menu.menu, menu.position)),
+            ))
+    }
+}
+
+impl GitLogView {
+    /// Branches, commits, details.
+    fn render_log(&mut self, columns: LogColumns, focused: bool, cx: &mut Context<Self>) -> Div {
+        let ui = Theme::ui(cx);
+        let branches =
+            (columns.tree > 0.).then(|| self.render_branches(columns.tree, cx).into_any_element());
+        let commits = div()
             .flex_1()
             .min_w_0()
             .h_full()
             .flex()
             .flex_col()
-            .child(self.render_filter_bar(window, cx))
-            .child(ui::divider(ui).mx(px(ui::GAP)))
+            .bg(ui.editor)
+            .child(self.render_filter_bar(columns, cx))
             .child(
                 div()
                     .flex_1()
                     .min_h_0()
-                    .pt_1()
-                    .child(self.render_list(focused, cx)),
+                    .child(self.render_list(columns, focused, cx)),
             );
         div()
-            .key_context("GitLog")
-            .track_focus(&self.focus_handle)
             .size_full()
             .flex()
-            .flex_row()
-            .font_family(theme::ui_font())
-            .text_size(px(theme::TEXT_SM))
-            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_cursor(1, false, cx)))
+            .children(branches)
+            .child(commits)
+            .when(columns.details > 0., |row| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .w(px(columns.details))
+                        .h_full()
+                        .overflow_hidden()
+                        .border_l_1()
+                        .border_color(ui.divider)
+                        .child(self.details.clone()),
+                )
+            })
+    }
+
+    fn keys(&self, root: Div, window: &Window, cx: &mut Context<Self>) -> Div {
+        let page = f32::from(window.viewport_size().height) / 3. / self.row_height(cx);
+        let page = page.max(5.) as isize;
+        root.on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_cursor(1, false, cx)))
             .on_action(
                 cx.listener(|this, _: &SelectPrevious, _, cx| this.move_cursor(-1, false, cx)),
             )
@@ -238,10 +300,7 @@ impl Render for GitLogView {
                     window.focus(&this.search.focus_handle(cx));
                 }
             }))
-            .on_action(cx.listener(|this, _: &ToggleBranches, _, cx| {
-                this.branches_open = Some(!this.branches_shown());
-                cx.notify();
-            }))
+            .on_action(cx.listener(|_, _: &ToggleBranches, _, cx| Self::toggle_branches(cx)))
             .on_action(cx.listener(|this, _: &ResetFilters, _, cx| this.reset_filters(cx)))
             .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh(cx)))
             .on_action(cx.listener(|this, action: &SetBranchFilter, _, cx| {
@@ -259,24 +318,18 @@ impl Render for GitLogView {
                 this.edit_filter(action.kind, window, cx)
             }))
             .on_action(cx.listener(|this, action: &SetRepo, _, cx| this.set_repo(action.repo, cx)))
-            // In a narrow window the branches pane gives its room to the commits.
-            .when(all && self.branches_shown(), |root| {
-                root.child(self.render_branches(window, cx))
-            })
-            .child(center)
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(DETAILS_WIDTH))
-                    .h_full()
-                    .overflow_hidden()
-                    .border_l_1()
-                    .border_color(ui.divider)
-                    .child(self.details.clone()),
+            .on_action(
+                cx.listener(|this, _: &SelectParent, window, cx| this.select_parent(window, cx)),
             )
-            .child(ContextMenu::slot(
-                "log-menu",
-                self.menu.as_ref().map(|menu| (&menu.menu, menu.position)),
-            ))
+            .on_action(cx.listener(|this, action: &NextDifference, window, cx| {
+                this.diff
+                    .update(cx, |diff, cx| diff.send(action, window, cx))
+            }))
+            .on_action(
+                cx.listener(|this, action: &PreviousDifference, window, cx| {
+                    this.diff
+                        .update(cx, |diff, cx| diff.send(action, window, cx))
+                }),
+            )
     }
 }

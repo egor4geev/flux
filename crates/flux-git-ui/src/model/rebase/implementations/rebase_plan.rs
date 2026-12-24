@@ -254,7 +254,7 @@ pub(crate) fn drop_plan(plan: &[RebaseEntry], oids: &[String]) -> Vec<RebaseEntr
 }
 
 pub(crate) fn short(oid: &str) -> &str {
-    &oid[..oid.len().min(8)]
+    &oid[..oid.len().min(7)]
 }
 
 #[cfg(test)]

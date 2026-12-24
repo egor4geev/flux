@@ -73,10 +73,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "A new branch without commits of its own",
         "Новая ветка без своих коммитов",
     ),
-    (
-        "Select a commit to see its files",
-        "Выберите коммит, чтобы увидеть его файлы",
-    ),
     ("just now", "только что"),
     ("{0} min", "{0} мин"),
     ("{0} h", "{0} ч"),

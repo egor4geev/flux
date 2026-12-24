@@ -7,6 +7,14 @@ use flux_base::icons::{IconName, icon};
 use flux_base::tab_strip;
 use flux_base::theme::UiColors;
 
+pub(in crate::ui::window) fn tab_icon(is_log: bool) -> IconName {
+    if is_log {
+        IconName::GitLog
+    } else {
+        IconName::History
+    }
+}
+
 /// How a tab looks as a ghost when it closes (`flux_base::tab_strip::Face`): its icon and title, in
 /// the place of the tab's own.
 pub(in crate::ui::window) fn tab_face(
@@ -16,11 +24,6 @@ pub(in crate::ui::window) fn tab_face(
     ui: UiColors,
 ) -> tab_strip::Face {
     std::rc::Rc::new(move || {
-        let glyph = if is_log {
-            IconName::Commit
-        } else {
-            IconName::History
-        };
         div()
             .size_full()
             .pl_2()
@@ -31,7 +34,13 @@ pub(in crate::ui::window) fn tab_face(
             .border_color(gpui::transparent_black())
             .text_color(if active { ui.foreground } else { ui.text_muted })
             .when(active, |face| face.font_weight(FontWeight::MEDIUM))
-            .child(icon(glyph, ui.accent).size(px(13.)))
+            .child(
+                icon(
+                    tab_icon(is_log),
+                    if active { ui.foreground } else { ui.dim },
+                )
+                .size(px(13.)),
+            )
             .child(div().whitespace_nowrap().child(title.clone()))
             .into_any_element()
     })

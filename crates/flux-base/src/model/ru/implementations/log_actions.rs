@@ -5,11 +5,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Select a commit", "Выберите коммит"),
     ("Copy Revision Number", "Копировать хеш ревизии"),
     ("Empty", "Пусто"),
-    ("Changed files", "Изменённые файлы"),
-    ("In branches: reading…", "В ветках: чтение…"),
     ("In no branch", "Ни в одной ветке"),
     ("No changed files", "Нет изменённых файлов"),
-    ("committed by {0} on {1}", "закоммитил {0} {1}"),
     // The commit menu.
     ("Cherry-Pick", "Cherry-pick"),
     ("Compare with Local", "Сравнить с локальной версией"),

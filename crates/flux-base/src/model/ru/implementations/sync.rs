@@ -107,15 +107,9 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Разрешите их и отправьте ветку снова",
     ),
     // Comparing branches.
-    ("Compare {0} with {1}", "Сравнение {0} с {1}"),
-    (
-        "Diff of {0} with the working tree",
-        "Различия {0} с рабочей копией",
-    ),
     ("Commits", "Коммиты"),
     ("Files", "Файлы"),
     ("In {0}, not in {1}", "Есть в {0}, нет в {1}"),
-    ("commits / files", "коммиты / файлы"),
     ("← {0}", "← {0}"),
     // Settings → Version Control.
     ("Version Control", "Контроль версий"),

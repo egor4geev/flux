@@ -1,70 +1,51 @@
 use std::ops::Range;
 
-use flux_git::{FileStatus, LogFilter};
+use flux_git::LogFilter;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, ClickEvent, Context, FontWeight, MouseButton, MouseDownEvent, SharedString, Window,
-    div, px, uniform_list,
+    AnyElement, App, ClickEvent, Context, Div, MouseButton, MouseDownEvent, SharedString, Stateful,
+    Window, div, px, uniform_list,
 };
 
-use crate::graph::{self};
-use crate::model::log::view::{LogScope, format_time};
+use crate::graph;
+use crate::model::log::view::{Label, LogColumns, LogScope, empty_history, format_time};
 use crate::push_dialog::now_seconds;
-use crate::ui::log::view::{GitLogView, render_label, selected_bg, summary_font};
-use flux_base::components::{self as ui, RADIUS_SM};
+use crate::ui::log::view::GitLogView;
+use crate::ui::rows::{self, ChipKind, RowLook, chip};
+use flux_base::components as ui;
 use flux_base::i18n::tr;
-use flux_base::icons::{IconName, icon};
+use flux_base::icons::IconName;
 use flux_base::motion::{self, unfold_style};
 use flux_base::theme::{self, Theme, UiColors};
 
 /// The next page is read when the list shows a row this close to its end.
 pub(in crate::ui::log::view) const PREFETCH: usize = 200;
 
-pub(in crate::ui::log::view) const ROW_HEIGHT: f32 = 26.;
-
-const AUTHOR_WIDTH: f32 = 96.;
-
-const DATE_WIDTH: f32 = 112.;
-
-/// Labels shown on a commit's row before "+N".
+/// Chips on a commit's row before "+N".
 const MAX_LABELS: usize = 2;
 
+/// A row of a history: two lines.
+const TALL: f32 = 44.;
+
 impl GitLogView {
+    pub(in crate::ui::log::view) fn row_height(&self, cx: &App) -> f32 {
+        match self.scope {
+            LogScope::All => rows::row_height(cx),
+            _ => TALL,
+        }
+    }
+
     pub(in crate::ui::log::view) fn render_list(
         &self,
+        columns: LogColumns,
         focused: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let ui = Theme::ui(cx);
         if self.commits.is_empty() {
-            let (glyph, text) = if self.git.read(cx).repos().get(self.repo).is_none() {
-                (IconName::Branch, tr("Not a Git repository").to_string())
-            } else if let Some(error) = &self.error {
-                (IconName::Warning, error.to_string())
-            } else if self.loading {
-                (IconName::History, tr("Reading…").to_string())
-            } else if self.filter != LogFilter::default() {
-                (
-                    IconName::Search,
-                    tr("No commits match the filters").to_string(),
-                )
-            } else {
-                (IconName::History, tr("No commits yet").to_string())
-            };
-            return div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .child(icon(glyph, ui.dim).size(px(20.)))
-                .child(div().text_color(ui.text_muted).child(text))
-                .into_any_element();
+            return self.render_empty(cx);
         }
         let now = now_seconds();
-        let graph = self.scope == LogScope::All;
-        uniform_list(
+        let list = uniform_list(
             "git-log-rows",
             self.commits.len(),
             cx.processor(move |this, range: Range<usize>, window, cx| {
@@ -72,52 +53,88 @@ impl GitLogView {
                     this.load_page(cx);
                 }
                 range
-                    .map(|index| this.render_row(index, graph, focused, now, ui, window, cx))
+                    .map(|index| {
+                        let row = this.row(index, focused, cx);
+                        let row = match this.scope {
+                            LogScope::All => this.fill_row(row, index, columns, now, cx),
+                            _ => this.fill_history_row(row, index, now, cx),
+                        };
+                        this.unfolding(row, index, window)
+                    })
                     .collect::<Vec<_>>()
             }),
         )
         .track_scroll(self.scroll.clone())
-        .size_full()
-        .into_any_element()
+        .size_full();
+        div()
+            .size_full()
+            .px(px(6.))
+            .pt_1()
+            .child(list)
+            .into_any_element()
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::ui::log::view) fn render_row(
-        &self,
-        index: usize,
-        graph: bool,
-        focused: bool,
-        now: i64,
-        ui: UiColors,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let commit = &self.commits[index];
-        let selected = self.selected.contains(&index);
-        let head = self.head.as_deref() == Some(commit.oid.as_str());
-        let labels = self.labels.get(&commit.oid);
-        let graph_cell = graph
-            .then(|| self.graph.row(index))
-            .flatten()
-            .map(|row| graph::render_cell(row, ROW_HEIGHT, head, &ui));
-        let revision = self.revisions.get(index);
-        let renamed = revision
-            .filter(|revision| {
-                revision.status == FileStatus::Renamed || revision.orig_path.is_some()
-            })
-            .map(|revision| revision.path.clone());
-        let row = div()
-            .id(("git-log-row", index))
-            .flex_1()
-            .min_w_0()
-            .h(px(ROW_HEIGHT))
-            .pl_1()
-            .pr_2()
-            .flex()
-            .items_center()
-            .gap_2()
-            .rounded(px(RADIUS_SM))
-            .when(!selected, |row| row.hover(|style| style.bg(ui.hover)))
+    /// What stands in place of the commits when there are none.
+    fn render_empty(&self, cx: &mut Context<Self>) -> AnyElement {
+        let ui = Theme::ui(cx);
+        if self.git.read(cx).repos().get(self.repo).is_none() {
+            let title = tr("Not a Git repository");
+            return ui::empty_state(IconName::Branch, title, "", ui)
+                .size_full()
+                .into_any_element();
+        }
+        if let Some(error) = &self.error {
+            let title = tr("Couldn’t read the history");
+            let retry = ui::text_button("git-log-retry", tr("Retry"), false, ui)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.reload(cx)));
+            return ui::empty_state(IconName::Warning, title, error.clone(), ui)
+                .size_full()
+                .child(retry)
+                .into_any_element();
+        }
+        if self.loading {
+            let row = rows::row_height(cx);
+            let bars = [290., 230.].into_iter().cycle().take(14).map(|width| {
+                div()
+                    .h(px(row))
+                    .flex()
+                    .items_center()
+                    .child(ui::skeleton(width, ui))
+            });
+            let bars = div()
+                .size_full()
+                .overflow_hidden()
+                .px(px(16.))
+                .pt(px(6.))
+                .children(bars);
+            // A quick reading shows nothing in between.
+            return motion::Appear::fade()
+                .delay(std::time::Duration::from_millis(200))
+                .apply("git-log-skeleton", bars);
+        }
+        if self.filter != LogFilter::default() {
+            let title = tr("No commits match the filters");
+            let reset = ui::text_button("git-log-reset-all", tr("Reset Filters"), false, ui)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.reset_filters(cx)));
+            return ui::empty_state(IconName::Search, title, "", ui)
+                .size_full()
+                .child(reset)
+                .into_any_element();
+        }
+        let (title, detail) = empty_history(&self.scope);
+        ui::empty_state(IconName::GitLog, title, detail, ui)
+            .size_full()
+            .into_any_element()
+    }
+
+    /// The frame of a commit's row with its clicks.
+    fn row(&self, index: usize, focused: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let look = RowLook {
+            selected: self.selected.contains(&index),
+            focused,
+        };
+        rows::row(("git-log-row", index), look, Theme::ui(cx), cx)
+            .h(px(self.row_height(cx)))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.click_row(index, event, window, cx)
             }))
@@ -128,84 +145,123 @@ impl GitLogView {
                     this.secondary_click(index, event.position, window, cx)
                 }),
             )
-            .children(graph_cell)
+    }
+
+    /// A commit a reading brought unfolds (`replace_rows`).
+    fn unfolding(&self, row: Stateful<Div>, index: usize, window: &Window) -> AnyElement {
+        let since = self.arrivals.get(&self.commits[index].oid);
+        let unfold = since.map_or(1., |since| motion::animate(*since, motion::SMOOTH, window));
+        unfold_style(row, unfold).into_any_element()
+    }
+
+    /// "graph │ chips message │ author │ date".
+    fn fill_row(
+        &self,
+        row: Stateful<Div>,
+        index: usize,
+        columns: LogColumns,
+        now: i64,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let ui = Theme::ui(cx);
+        let commit = &self.commits[index];
+        let head = self.head.as_deref() == Some(commit.oid.as_str());
+        // Merges and other branches' commits stand back: what this branch did reads first.
+        let quiet = commit.parents.len() > 1 || self.reach.foreign(index);
+        let color = if quiet { ui.text_muted } else { ui.foreground };
+        let labels = self.labels.get(&commit.oid).map_or(&[][..], Vec::as_slice);
+        let detached = head && !labels.iter().any(|label| label.current);
+        let column = |width: f32, text: String| {
+            div()
+                .flex_none()
+                .w(px(width))
+                .truncate()
+                .text_size(px(12.))
+                .text_color(ui.text_muted)
+                .child(text)
+        };
+        row.pl(px(0.))
+            .gap(px(6.))
+            .children(self.render_graph(index, head, ui, cx))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .items_center()
-                    .gap_1()
-                    .overflow_hidden()
-                    // At most two labels, then their count: the message keeps its room.
-                    .children(
-                        labels
-                            .into_iter()
-                            .flatten()
-                            .take(MAX_LABELS)
-                            .map(|label| render_label(label, ui).into_any_element()),
-                    )
-                    .children(
-                        labels
-                            .map(|labels| labels.len())
-                            .filter(|count| *count > MAX_LABELS)
-                            .map(|count| {
-                                div()
-                                    .flex_none()
-                                    .text_color(ui.dim)
-                                    .text_size(px(theme::TEXT_XS))
-                                    .child(format!("+{}", count - MAX_LABELS))
-                            }),
-                    )
-                    .when(
-                        head && labels.is_none_or(|labels| !labels.iter().any(|l| l.current)),
-                        |row| row.child(ui::badge("HEAD", ui.accent)),
-                    )
+                    .gap(px(7.))
+                    .children(render_chips(index, labels, detached, ui))
                     .child(
                         div()
                             .flex_1()
                             .min_w(px(80.))
                             .truncate()
-                            .text_color(ui.foreground)
-                            .when(head, |text| text.font_weight(FontWeight::MEDIUM))
-                            // Plugins' links (part 10.3): `TRACK-142` goes to its task.
+                            // Plugins' links: `TRACK-142` goes to its task.
                             .child(flux_base::links::linked_plain(
                                 ("git-log-summary", index),
                                 commit.summary.clone().into(),
-                                summary_font(head),
-                                ui.foreground,
+                                gpui::font(theme::ui_font()),
+                                color,
                                 cx,
                             )),
-                    )
-                    .children(renamed.map(|path| div().flex_none().text_color(ui.dim).child(path))),
+                    ),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(AUTHOR_WIDTH))
-                    .truncate()
-                    .text_color(ui.text_muted)
-                    .child(commit.author.clone()),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(DATE_WIDTH))
-                    .truncate()
-                    .text_color(ui.dim)
-                    .child(format_time(now, commit.author_time)),
-            );
-        let row = if selected {
-            let id = SharedString::from(format!("git-log-selected-{}", commit.oid));
-            selected_bg(row, id, focused, ui)
-        } else {
-            row.into_any_element()
-        };
-        // A commit a reading brought unfolds (`replace_rows`).
-        let unfold = self
-            .arrivals
-            .get(&commit.oid)
-            .map_or(1., |since| motion::animate(*since, motion::SMOOTH, window));
-        unfold_style(div().w_full().px_1().flex().child(row), unfold).into_any_element()
+            .when(columns.author > 0., |row| {
+                row.child(column(columns.author, commit.author.clone()))
+            })
+            .child(column(columns.date, format_time(now, commit.author_time)).text_right())
     }
+
+    fn render_graph(&self, index: usize, head: bool, ui: UiColors, cx: &App) -> Option<AnyElement> {
+        let height = self.row_height(cx);
+        if self.has_gaps() {
+            return Some(graph::dot(height, &ui));
+        }
+        let row = self.graph.row(index)?;
+        let width = graph::cell_width(row, self.graph.width());
+        Some(graph::render_cell(row, width, height, head, &ui))
+    }
+}
+
+/// At most two chips, then their count: the message keeps its room.
+fn render_chips(index: usize, labels: &[Label], detached: bool, ui: UiColors) -> Option<Div> {
+    if labels.is_empty() && !detached {
+        return None;
+    }
+    let more = labels.len().saturating_sub(MAX_LABELS);
+    let names: Vec<&str> = labels
+        .iter()
+        .skip(MAX_LABELS)
+        .map(|label| label.name.as_ref())
+        .collect();
+    let names: SharedString = names.join(", ").into();
+    Some(
+        div()
+            .flex_none()
+            .max_w(gpui::relative(0.56))
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap_1()
+            .overflow_hidden()
+            .children(detached.then(|| chip("HEAD", ChipKind::Current, ui)))
+            .children(labels.iter().take(MAX_LABELS).map(|label| {
+                chip(
+                    label.name.clone(),
+                    ChipKind::of(label.kind, label.current),
+                    ui,
+                )
+            }))
+            .when(more > 0, |chips| {
+                chips.child(
+                    div()
+                        .id(("git-log-more-labels", index))
+                        .flex_none()
+                        .text_size(px(11.))
+                        .text_color(ui.text_muted)
+                        .tooltip(ui::tooltip(names, None))
+                        .child(format!("+{more}")),
+                )
+            }),
+    )
 }

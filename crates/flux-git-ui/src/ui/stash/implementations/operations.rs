@@ -1,66 +1,28 @@
-use gpui::prelude::*;
 use gpui::{Context, Window};
 
-use crate::model::stash::{StashFiles, StashKey, diff_sides};
+use crate::actions::UnstashToBranch;
+use crate::model::stash::StashKey;
 use crate::ui::stash::{Clear, Drop, Open, StashPanel, UnstashAsBranch, confirm_drop, unstash};
-use crate::{self as git, actions::UnstashToBranch};
 use flux_base::dialog::Dialog;
 use flux_base::i18n::{tr, trf, trn};
 use flux_base::notifications::Notification;
 
 impl StashPanel {
-    /// ↵: the diff of a file; on a stash or a repository, opens or closes it.
+    /// ↵: from a stash to its files; opens or closes a repository.
     pub(in crate::ui::stash) fn open(
         &mut self,
         _: &Open,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(row) = self.selected_row().cloned() else {
-            return;
-        };
-        match &row.key {
-            StashKey::File(repo, oid, path) => self.show_diff(*repo, oid, path, window, cx),
-            _ if row.expandable() => self.set_expanded(&row.key, !row.expanded, cx),
-            _ => {}
+        match self.selected.clone() {
+            Some(StashKey::Repo(repo)) => {
+                let open = self.collapsed.contains(&repo);
+                self.set_expanded(repo, open, cx)
+            }
+            Some(StashKey::Stash(..)) => self.focus_files(window, cx),
+            None => {}
         }
-    }
-
-    /// The diff of a stashed file: the commit the stash was made on ↔ the stash.
-    pub(in crate::ui::stash) fn show_diff(
-        &mut self,
-        repo: usize,
-        oid: &str,
-        path: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(stash) = self.find_stash(repo, oid) else {
-            return;
-        };
-        let Some(StashFiles::Loaded(files)) = self.files.get(&(repo, oid.to_string())) else {
-            return;
-        };
-        let Some(file) = files.iter().find(|file| file.path == path).cloned() else {
-            return;
-        };
-        let Some(work_dir) = self
-            .git
-            .read(cx)
-            .repos()
-            .get(repo)
-            .map(|entry| entry.repo.work_dir.clone())
-        else {
-            return;
-        };
-        let (left, right) = diff_sides(&stash, &file);
-        let action = git::OpenCompareDiff {
-            repo,
-            path: work_dir.join(path),
-            left,
-            right,
-        };
-        window.dispatch_action(Box::new(action), cx);
     }
 
     pub(in crate::ui::stash) fn apply(

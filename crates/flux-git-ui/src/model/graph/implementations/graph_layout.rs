@@ -1,6 +1,6 @@
 use flux_git::LogCommit;
 
-use crate::model::graph::{GraphLayout, GraphRow, Lane, Segment};
+use crate::model::graph::{GraphLayout, GraphRow, Segment};
 
 impl GraphLayout {
     pub fn new() -> Self {
@@ -16,109 +16,67 @@ impl GraphLayout {
         }
     }
 
-    /// Lays out one commit's row and leaves the lanes open below it.
+    /// Lays out one commit's row and leaves the lanes open below it. A lane stays where it is until the commit it waits
+    /// for comes: only its last commit, a branch point or a merge draws a curve.
     fn place(&mut self, oid: &str, parents: &[String]) -> GraphRow {
-        let open = std::mem::take(&mut self.open);
-        let width_top = open.len();
-        // At the node's level: the lanes that go on, in order; the first lane waiting for this
-        // commit becomes its node, the others end in it.
-        let mut middle: Vec<Lane> = Vec::with_capacity(open.len() + 1);
-        let mut top = Vec::with_capacity(open.len());
-        let mut node: Option<(usize, u32)> = None;
-        let mut ending = Vec::new();
-        for (index, lane) in open.into_iter().enumerate() {
-            if lane.oid == oid {
-                match node {
-                    None => {
-                        node = Some((middle.len(), lane.color));
-                        top.push(segment(index, middle.len(), lane.color));
-                        middle.push(lane);
-                    }
-                    Some(_) => ending.push((index, lane.color)),
-                }
-            } else {
-                top.push(segment(index, middle.len(), lane.color));
-                middle.push(lane);
+        let before = std::mem::take(&mut self.open);
+        let waits = |lane: &Option<String>| lane.as_deref() == Some(oid);
+        // The first lane that waits for this commit is its node's; a branch head nobody waited for takes a free one.
+        let node = before.iter().position(waits);
+        let lane = node.unwrap_or_else(|| free_lane(&before, None));
+        let mut lanes = before;
+        let mut top = Vec::with_capacity(lanes.len());
+        for (index, open) in lanes.iter_mut().enumerate() {
+            if open.as_deref() == Some(oid) {
+                top.push(segment(index, lane));
+                *open = None;
+            } else if open.is_some() {
+                top.push(segment(index, index));
             }
         }
-        // A branch head nobody waited for: a new lane at the right.
-        let (lane, color) = node.unwrap_or_else(|| {
-            let color = self.new_color();
-            middle.push(Lane {
-                oid: oid.to_string(),
-                color,
-            });
-            (middle.len() - 1, color)
-        });
-        for (index, color) in ending {
-            top.push(segment(index, lane, color));
-        }
-        let width_middle = middle.len();
-
-        // Below the node: the first parent stays on the node's lane (even if another lane waits for
-        // it too — the two meet at the parent, as in JetBrains); a merge's other parents join the
-        // lanes that wait for them or get new ones at the right, with a diagonal in that lane's
-        // color.
-        let mut joins: Vec<&String> = Vec::new();
-        let mut bottom_lanes: Vec<Option<Lane>> = middle.into_iter().map(Some).collect();
-        bottom_lanes[lane] = parents.first().map(|first| Lane {
-            oid: first.clone(),
-            color,
-        });
-        for parent in parents.iter().skip(1) {
-            let waiting = bottom_lanes
-                .iter()
-                .flatten()
-                .any(|other| other.oid == *parent);
-            if !waiting {
-                let color = self.new_color();
-                bottom_lanes.push(Some(Lane {
-                    oid: parent.clone(),
-                    color,
-                }));
+        let width = lanes.len().max(lane + 1);
+        let mut bottom: Vec<Segment> = top
+            .iter()
+            .filter(|segment| segment.to != lane as u32)
+            .copied()
+            .collect();
+        // The first parent goes on in the node's lane, even when another lane waits for it too: the two meet at the
+        // parent. A merge's other parents join the lanes that wait for them or take free ones.
+        for (order, parent) in parents.iter().enumerate() {
+            let waiting = (order > 0)
+                .then(|| lanes.iter().position(|open| open.as_ref() == Some(parent)))
+                .flatten();
+            let to = match (order, waiting) {
+                (0, _) => lane,
+                (_, Some(waiting)) => waiting,
+                (_, None) => free_lane(&lanes, Some(lane)),
+            };
+            if lanes.len() <= to {
+                lanes.resize(to + 1, None);
             }
-            joins.push(parent);
-        }
-        // Lanes at the bottom edge: the open ones closed up; where each lane of the node's level
-        // goes.
-        let mut bottom = Vec::with_capacity(bottom_lanes.len() + joins.len());
-        let mut open = Vec::with_capacity(bottom_lanes.len());
-        let mut position = vec![usize::MAX; bottom_lanes.len()];
-        for (index, entry) in bottom_lanes.into_iter().enumerate() {
-            if let Some(entry) = entry {
-                position[index] = open.len();
-                open.push(entry);
+            lanes[to] = Some(parent.clone());
+            let joined = segment(lane, to);
+            if !bottom.contains(&joined) {
+                bottom.push(joined);
             }
         }
-        for (index, &to) in position.iter().enumerate().take(width_middle) {
-            if to != usize::MAX {
-                let from = index;
-                bottom.push(segment(from, to, open[to].color));
-            }
+        while lanes.last().is_some_and(Option::is_none) {
+            lanes.pop();
         }
-        for parent in joins {
-            if let Some(to) = open.iter().position(|other| other.oid == *parent) {
-                let segment = segment(lane, to, open[to].color);
-                if !bottom.contains(&segment) {
-                    bottom.push(segment);
-                }
-            }
-        }
-        let lanes = width_top.max(width_middle).max(open.len()).max(1);
-        self.open = open;
+        let width = width.max(lanes.len());
+        self.open = lanes;
+        self.width = self.width.max(width);
         GraphRow {
             lane,
-            lanes,
-            color,
+            lanes: width,
             top,
             bottom,
         }
     }
 
-    fn new_color(&mut self) -> u32 {
-        let color = self.next_color;
-        self.next_color = self.next_color.wrapping_add(1);
-        color
+    /// The most lanes a row has had so far.
+    pub fn width(&self) -> usize {
+        self.width
     }
 
     pub fn row(&self, index: usize) -> Option<&GraphRow> {
@@ -136,12 +94,18 @@ impl GraphLayout {
     }
 }
 
-pub(in crate::model::graph) fn segment(from: usize, to: usize, color: u32) -> Segment {
+fn segment(from: usize, to: usize) -> Segment {
     Segment {
         from: from as u32,
         to: to as u32,
-        color,
     }
+}
+
+/// The first lane nothing waits in, besides `taken`.
+fn free_lane(lanes: &[Option<String>], taken: Option<usize>) -> usize {
+    (0..lanes.len())
+        .find(|lane| lanes[*lane].is_none() && Some(*lane) != taken)
+        .unwrap_or_else(|| lanes.len().max(taken.map_or(0, |taken| taken + 1)))
 }
 
 #[cfg(test)]
@@ -180,12 +144,10 @@ mod tests {
         let first = graph.row(0).unwrap();
         assert_eq!(first.lanes, 1);
         assert!(first.top.is_empty(), "nothing above the newest commit");
-        assert_eq!(first.bottom, [segment(0, 0, 0)]);
+        assert_eq!(first.bottom, [segment(0, 0)]);
         let root = graph.row(2).unwrap();
-        assert_eq!(root.top, [segment(0, 0, 0)]);
+        assert_eq!(root.top, [segment(0, 0)]);
         assert!(root.bottom.is_empty());
-        // One color all along.
-        assert!((0..3).all(|i| graph.row(i).unwrap().color == 0));
     }
 
     #[test]
@@ -200,19 +162,18 @@ mod tests {
         assert_eq!(lanes(&graph), [0, 1, 0, 0]);
         let merge = graph.row(0).unwrap();
         // The first parent goes straight down, the second gets a new lane and a diagonal.
-        assert_eq!(merge.bottom, [segment(0, 0, 0), segment(0, 1, 1)]);
+        assert_eq!(merge.bottom, [segment(0, 0), segment(0, 1)]);
         let branch = graph.row(1).unwrap();
-        assert_eq!(branch.color, 1);
         assert_eq!(branch.lanes, 2);
         // f's lane waits for a1, as does the main line: at a1 the branch's lane ends in the node.
         let fork = graph.row(3).unwrap();
-        assert!(fork.top.contains(&segment(1, 0, 1)), "{:?}", fork.top);
+        assert!(fork.top.contains(&segment(1, 0)), "{:?}", fork.top);
         assert_eq!(fork.lanes, 2);
         assert!(fork.bottom.is_empty());
     }
 
     #[test]
-    fn several_branch_heads_get_their_own_lanes_and_colors() {
+    fn several_branch_heads_get_their_own_lanes() {
         let graph = layout(&[
             commit("x", &["base"]),
             commit("y", &["base"]),
@@ -220,8 +181,6 @@ mod tests {
             commit("base", &[]),
         ]);
         assert_eq!(lanes(&graph), [0, 1, 2, 0]);
-        let colors: Vec<u32> = (0..3).map(|i| graph.row(i).unwrap().color).collect();
-        assert_eq!(colors, [0, 1, 2]);
         // y and z: their first parent is already waited for on lane 0 — they keep their own lanes
         // waiting for it until base.
         let base = graph.row(3).unwrap();
@@ -245,23 +204,23 @@ mod tests {
     }
 
     #[test]
-    fn lanes_close_up_after_one_ends() {
-        // Two branch heads; the left one ends at its root, the right one moves left.
+    fn a_lane_stays_in_its_place_and_a_free_one_is_taken_again() {
+        // Two branch heads; the left one ends at its root, the right one goes straight on; the next head comes into the
+        // free lane.
         let graph = layout(&[
             commit("l", &["l0"]),
             commit("r", &["r0"]),
             commit("l0", &[]),
+            commit("n", &["r0"]),
             commit("r0", &[]),
         ]);
-        assert_eq!(lanes(&graph), [0, 1, 0, 0]);
-        let after = graph.row(3).unwrap();
-        assert_eq!(after.top, [segment(0, 0, 1)]);
+        assert_eq!(lanes(&graph), [0, 1, 0, 0, 0]);
         let ended = graph.row(2).unwrap();
-        assert_eq!(
-            ended.bottom,
-            [segment(1, 0, 1)],
-            "r's lane moves into the gap"
-        );
+        assert_eq!(ended.bottom, [segment(1, 1)], "r's lane is where it was");
+        let last = graph.row(4).unwrap();
+        assert_eq!(last.top, [segment(0, 0), segment(1, 0)]);
+        assert!(last.bottom.is_empty());
+        assert_eq!(graph.width(), 2);
     }
 
     #[test]

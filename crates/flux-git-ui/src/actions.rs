@@ -5,6 +5,7 @@
 
 use std::path::PathBuf;
 
+use flux_editor::api::Location;
 use flux_git::RefKind;
 use gpui::Action;
 
@@ -123,6 +124,14 @@ pub struct CompareWithCurrent {
 pub struct DiffWithWorkingTree {
     pub repo: usize,
     pub name: String,
+}
+
+/// Another side of the open comparison; `None` on the right — the working copy.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = compare_dialog, no_json)]
+pub(crate) struct PickCompared {
+    pub(crate) left: bool,
+    pub(crate) name: Option<String>,
 }
 
 /// Continue / abort / skip in one repository (the commit window's banner).
@@ -323,6 +332,13 @@ pub struct CopyRevisionNumber {
 #[action(namespace = git, no_json)]
 pub struct OpenCommitFile {
     pub path: PathBuf,
+}
+
+/// Jump to Source of a diff beside a list (a file's history, a comparison): the file at that line.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = git, no_json)]
+pub struct OpenSource {
+    pub location: Location,
 }
 
 /// Skip of the commit a cherry-pick or a revert stopped on (the notification above).
