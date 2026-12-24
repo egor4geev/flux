@@ -145,7 +145,7 @@ use implementations::headless::{HEADLESS_FRAME, capture_later, frame_log};
 use implementations::hub_steps::hub_step;
 use implementations::memory_report_step::memory_report_step;
 use implementations::pointer_steps::{
-    button_click, drag_files, drop_files, pinch_at, scroll_at, shift_drag,
+    drag_files, drop_files, pinch_at, pointer_step, scroll_at, shift_drag,
 };
 use implementations::scenario_windows::TARGET;
 pub use implementations::scenario_windows::background;

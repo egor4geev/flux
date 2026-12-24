@@ -312,6 +312,7 @@ impl PluginManager {
             .unwrap_or(0);
         let parts = pages.map(|page| {
             div()
+                .px(px(10.))
                 .flex()
                 .items_center()
                 .gap_1p5()

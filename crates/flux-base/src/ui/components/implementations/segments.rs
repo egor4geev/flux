@@ -73,9 +73,9 @@ impl Segments {
         })
     }
 
-    /// The control on its backdrop: `parts` side by side, each `height` tall and as wide as it
-    /// needs, with the raised pill under the `chosen` one; a click on another calls `choose` with
-    /// its index.
+    /// The control on its backdrop: `parts` side by side, each `height` tall and as wide as it is
+    /// itself (a label brings its own padding), with the raised pill under the `chosen` one; a
+    /// click on another calls `choose` with its index.
     pub fn control(
         self: &Rc<Self>,
         id: &'static str,
@@ -94,10 +94,8 @@ impl Segments {
                 .relative()
                 .flex_none()
                 .h(px(height))
-                .px(px(10.))
                 .flex()
                 .items_center()
-                .gap_1p5()
                 .rounded(px(RADIUS_SM))
                 .whitespace_nowrap()
                 .cursor_pointer()

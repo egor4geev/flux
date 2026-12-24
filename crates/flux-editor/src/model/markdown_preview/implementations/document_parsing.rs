@@ -304,7 +304,7 @@ mod tests {
         let keys: Vec<&str> = spans
             .iter()
             .filter(|span| span.style.kbd)
-            .map(|span| span.text.trim_matches('\u{2009}'))
+            .map(|span| span.text.as_str())
             .collect();
         assert_eq!(keys, ["⌘", "P"]);
         assert_eq!(

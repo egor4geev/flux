@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{Hsla, Pixels, canvas, div, fill, point, px, size};
+use gpui::{Div, Hsla, Pixels, canvas, div, fill, point, px, size};
 
 use flux_base::theme::{self, UiColors};
 
@@ -19,21 +19,38 @@ pub(in crate::ui::image_view) fn message(text: String, ui: UiColors) -> impl Int
         .child(text)
 }
 
-/// Squares behind a picture with transparency; only those in sight are painted. A picture with
-/// `rounded` corners (the popup's) has a background of its own instead of the darker squares, and
-/// the lighter ones keep out of its corners: gpui clips children to rectangles only.
+/// The rounding of a picture in a tab.
+pub(in crate::ui::image_view) const TAB_RADIUS: f32 = 3.;
+
+/// `picture` as it stands in a tab: rounded a little, a thin line around it, a background under
+/// the squares of a transparent one.
+pub(in crate::ui::image_view) fn tab_frame(picture: Div, ui: UiColors) -> Div {
+    let line = div()
+        .absolute()
+        .top(px(-1.))
+        .left(px(-1.))
+        .right(px(-1.))
+        .bottom(px(-1.))
+        .rounded(px(TAB_RADIUS + 1.))
+        .border_1()
+        .border_color(ui.divider);
+    picture
+        .rounded(px(TAB_RADIUS))
+        .bg(UiColors::tint(ui.foreground, 0.04))
+        .child(line)
+}
+
+/// Squares behind a picture with transparency; only those in sight are painted. The picture has a
+/// background of its own for the darker ones, and the lighter keep out of its `rounded` corners:
+/// gpui clips children to rectangles only.
 pub(in crate::ui::image_view) fn checkerboard(ui: UiColors, rounded: f32) -> gpui::Canvas<()> {
     let light: Hsla = UiColors::tint(ui.foreground, 0.10);
-    let dark: Hsla = UiColors::tint(ui.foreground, 0.04);
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
             let visible = bounds.intersect(&window.content_mask().bounds);
             if visible.size.width <= px(0.) || visible.size.height <= px(0.) {
                 return;
-            }
-            if rounded <= 0. {
-                window.paint_quad(fill(visible, dark));
             }
             let first_column = ((visible.left() - bounds.left()) / px(CELL)).floor() as i64;
             let last_column = ((visible.right() - bounds.left()) / px(CELL)).ceil() as i64;
@@ -49,7 +66,7 @@ pub(in crate::ui::image_view) fn checkerboard(ui: UiColors, rounded: f32) -> gpu
                         bounds.top() + px(row as f32 * CELL),
                     );
                     let cell = gpui::Bounds::new(origin, size(px(CELL), px(CELL)));
-                    if rounded > 0. && in_corner(cell.intersect(&bounds), bounds, rounded) {
+                    if in_corner(cell.intersect(&bounds), bounds, rounded) {
                         continue;
                     }
                     let cell = cell.intersect(&visible);

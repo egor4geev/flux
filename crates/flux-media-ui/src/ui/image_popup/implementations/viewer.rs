@@ -454,7 +454,7 @@ impl ImagePopup {
     ) -> impl IntoElement + use<> {
         let image = view.read(cx);
         let name = image.title();
-        let details = image.details();
+        let details = image.details().join(" · ");
         let zoom = image.zoom_controls(view, image.target_scale(), ui, cx);
         let counter = (self.pictures.len() > 1)
             .then(|| format!("{} / {}", self.index + 1, self.pictures.len()));

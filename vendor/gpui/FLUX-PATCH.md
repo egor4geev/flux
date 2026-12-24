@@ -459,6 +459,15 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
 - **Focused bounds** (2026-12-24, release 0.10.0, `crates/flux-base/src/ui/params/implementations/keys.rs`):
   `Window::focused_bounds()` tells where the focused element was drawn, also out of sight: Tab in the
   settings leads to a control below the page's edge, and the page scrolls to it.
+- **No-break spaces** (2026-12-24, release 0.10.0, `src/text_system/line_wrapper.rs`): the wrapper
+  took U+00A0, U+2007, U+202F and U+2060 for places to break a line at. They are parts of a word
+  now, so “14 px” joined by one stays together, and the padding inside a pill of the Markdown
+  preview (`crates/flux-editor/src/model/markdown_preview/implementations/pills.rs`) never leaves
+  the words it surrounds.
+- **Quick clicks on links** (2026-12-24, release 0.10.0, `src/elements/text.rs`): `InteractiveText`
+  started to listen for the release of the button only in the frame after the press. A tap on a
+  trackpad can press and release within one frame: the click was lost, and the next one counted from
+  the lost one's place. It listens for both at once now; a release outside the text forgets the press.
 
 ## Moving to a newer gpui
 
@@ -493,4 +502,4 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
    connectors, an agent composer's context ring and an Automations canvas's edges with their
    gradients, also after resizing the window and scrolling them to its edges. Claude's question
    card with a long question that wraps shows its options across the card, with labels and
-   descriptions readable.
+   descriptions readable. A quick tap on a link in a chat and in the Markdown preview opens it.

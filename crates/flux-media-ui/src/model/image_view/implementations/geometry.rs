@@ -3,7 +3,7 @@ use gpui::{Pixels, Point, Size, point, px};
 use crate::model::image_view::{HandZoom, Pan, Span};
 
 /// Room around the picture inside the tab.
-pub const PADDING: f32 = 16.;
+pub const PADDING: f32 = 24.;
 
 /// Fits the picture inside the padded viewport during layout and zoom.
 pub fn fit_scale(width: f32, height: f32, viewport: Size<Pixels>, padding: f32) -> f32 {
@@ -79,7 +79,7 @@ mod tests {
 
     #[test]
     fn fit_respects_both_margins_and_never_enlarges() {
-        let viewport = size(px(432.), px(232.));
+        let viewport = size(px(400. + 2. * PADDING), px(200. + 2. * PADDING));
         assert_eq!(fit_scale(800., 200., viewport, PADDING), 0.5);
         assert_eq!(fit_scale(200., 800., viewport, PADDING), 0.25);
         assert_eq!(fit_scale(20., 10., viewport, PADDING), 1.);
@@ -123,7 +123,7 @@ mod tests {
         });
         let (next, moved) = zoom_offset((span, span), &hand, position, anchor, offset, 1.25, 2.);
         assert_eq!(next, spot);
-        assert_eq!(moved, point(px(-16.), px(-116.)));
+        assert_eq!(moved, point(px(-PADDING), px(-100. - PADDING)));
     }
 
     #[test]

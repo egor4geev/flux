@@ -5,6 +5,7 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ("Editor Only", "Только редактор"),
     ("Editor and Preview", "Редактор и предпросмотр"),
     ("Preview Only", "Только предпросмотр"),
+    ("The document is empty", "Документ пуст"),
     // GitHub alerts (`> [!NOTE]`); "Warning" is shared with the language servers' messages.
     ("Note", "Примечание"),
     ("Tip", "Совет"),

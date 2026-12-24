@@ -11,7 +11,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, App, SharedString, Window, div, img, px};
 
 use crate::model::markdown_preview::{Destination, Image, picture_box, resolve};
-use crate::ui::markdown_preview::{Ctx, element_id};
+use crate::ui::markdown_preview::{Ctx, Place, element_id};
 use flux_base::components::{self as ui, RADIUS_SM};
 use flux_base::icons::{IconName, icon};
 use flux_base::motion;
@@ -22,11 +22,10 @@ use flux_base::theme::{self, UiColors};
 pub(in crate::ui::markdown_preview) fn render_images(
     images: &[Image],
     centered: bool,
-    id: u64,
+    place: Place,
     ctx: &Rc<Ctx>,
     ui: UiColors,
 ) -> AnyElement {
-    let column = ctx.column();
     div()
         .w_full()
         .flex()
@@ -38,7 +37,7 @@ pub(in crate::ui::markdown_preview) fn render_images(
             let destination = resolve(&image.src, ctx.dir.as_deref());
             let picture = match &destination {
                 Some(Destination::File(path, _)) => {
-                    let (width, height) = picture_box(image, column);
+                    let (width, height) = picture_box(image, place.room);
                     let alt = SharedString::from(image.alt.clone());
                     // Into its box as it loads: by when the model saw it come, so a row the list
                     // draws again doesn't replay it.
@@ -73,7 +72,7 @@ pub(in crate::ui::markdown_preview) fn render_images(
                 .or(destination);
             let ctx = ctx.clone();
             div()
-                .id(element_id(id + 500 + n as u64))
+                .id(element_id(place.id + 500 + n as u64))
                 .flex_none()
                 .max_w_full()
                 .when_some(target, |picture, target| {

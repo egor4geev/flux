@@ -1649,7 +1649,7 @@ diff -ruN a/src/elements/surface.rs b/src/elements/surface.rs
              _ => {}
 diff -ruN a/src/elements/text.rs b/src/elements/text.rs
 --- a/src/elements/text.rs	2006-07-24 05:21:28
-+++ b/src/elements/text.rs	2026-12-22 14:22:42
++++ b/src/elements/text.rs	2026-12-24 21:12:38
 @@ -1,8 +1,8 @@
  use crate::{
 -    ActiveTooltip, AnyView, App, Bounds, DispatchPhase, Element, ElementId, GlobalElementId,
@@ -1974,7 +1974,87 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
      }
  
      fn paint(&self, text: &str, window: &mut Window, cx: &mut App) {
-@@ -910,5 +997,114 @@
+@@ -784,35 +871,14 @@
+                     }
+ 
+                     let text_layout = text_layout.clone();
++                    // Flux patch: both listeners at once. A tap's press and release can come within
++                    // one frame, and a release that waits for the next frame to be listened to is lost.
+                     let mouse_down = interactive_state.mouse_down_index.clone();
+-                    if let Some(mouse_down_index) = mouse_down.get() {
++                    window.on_mouse_event({
+                         let hitbox = hitbox.clone();
+-                        let clickable_ranges = mem::take(&mut self.clickable_ranges);
+-                        window.on_mouse_event(
+-                            move |event: &MouseUpEvent, phase, window: &mut Window, cx| {
+-                                if phase == DispatchPhase::Bubble && hitbox.is_hovered(window) {
+-                                    if let Ok(mouse_up_index) =
+-                                        text_layout.index_for_position(event.position)
+-                                    {
+-                                        click_listener(
+-                                            &clickable_ranges,
+-                                            InteractiveTextClickEvent {
+-                                                mouse_down_index,
+-                                                mouse_up_index,
+-                                            },
+-                                            window,
+-                                            cx,
+-                                        )
+-                                    }
+-
+-                                    mouse_down.take();
+-                                    window.refresh();
+-                                }
+-                            },
+-                        );
+-                    } else {
+-                        let hitbox = hitbox.clone();
+-                        window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _| {
++                        let text_layout = text_layout.clone();
++                        let mouse_down = mouse_down.clone();
++                        move |event: &MouseDownEvent, phase, window, _| {
+                             if phase == DispatchPhase::Bubble
+                                 && hitbox.is_hovered(window)
+                                 && let Ok(mouse_down_index) =
+@@ -821,8 +887,35 @@
+                                 mouse_down.set(Some(mouse_down_index));
+                                 window.refresh();
+                             }
+-                        });
+-                    }
++                        }
++                    });
++                    let hitbox = hitbox.clone();
++                    let clickable_ranges = mem::take(&mut self.clickable_ranges);
++                    window.on_mouse_event(
++                        move |event: &MouseUpEvent, phase, window: &mut Window, cx| {
++                            if phase != DispatchPhase::Bubble {
++                                return;
++                            }
++                            let Some(mouse_down_index) = mouse_down.take() else {
++                                return;
++                            };
++                            if hitbox.is_hovered(window)
++                                && let Ok(mouse_up_index) =
++                                    text_layout.index_for_position(event.position)
++                            {
++                                click_listener(
++                                    &clickable_ranges,
++                                    InteractiveTextClickEvent {
++                                        mouse_down_index,
++                                        mouse_up_index,
++                                    },
++                                    window,
++                                    cx,
++                                )
++                            }
++                            window.refresh();
++                        },
++                    );
+                 }
+ 
+                 window.on_mouse_event({
+@@ -910,5 +1003,114 @@
  
      fn into_element(self) -> Self::Element {
          self
@@ -5805,6 +5885,29 @@ diff -ruN a/src/text_system/line.rs b/src/text_system/line.rs
  }
  
  fn aligned_origin_x(
+diff -ruN a/src/text_system/line_wrapper.rs b/src/text_system/line_wrapper.rs
+--- a/src/text_system/line_wrapper.rs	2006-07-24 05:21:28
++++ b/src/text_system/line_wrapper.rs	2026-12-24 20:46:28
+@@ -186,7 +186,9 @@
+         // `2^3`, `a~b`, `a=1`, `Self::new`, etc.
+         matches!(c, '-' | '_' | '.' | '\'' | '$' | '%' | '@' | '#' | '^' | '~' | ',' | '=' | ':') ||
+         // `⋯` character is special used in Zed, to keep this at the end of the line.
+-        matches!(c, '⋯')
++        matches!(c, '⋯') ||
++        // Flux patch: the no-break spaces and the word joiner hold what they join on one line.
++        matches!(c, '\u{00A0}' | '\u{2007}' | '\u{202F}' | '\u{2060}')
+     }
+ 
+     #[inline(always)]
+@@ -648,6 +650,8 @@
+         assert_word("a=1");
+         assert_word("Self::is_word_char");
+         assert_word("more⋯");
++        assert_word("14\u{a0}px");
++        assert_word("\u{202f}pill\u{202f}");
+ 
+         // Space
+         assert_not_word("foo bar");
 diff -ruN a/src/view.rs b/src/view.rs
 --- a/src/view.rs	2006-07-24 05:21:28
 +++ b/src/view.rs	2026-12-22 14:22:42

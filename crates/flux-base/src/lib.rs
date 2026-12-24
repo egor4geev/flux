@@ -109,8 +109,7 @@ pub mod markdown {
         plain, scopes, strip_indent, table_cells, table_separator, tag_at, tidy,
     };
     pub use super::ui::markdown::{
-        Marks, chat_code_block, column_fits, render, render_selectable, render_with_selection,
-        styled_parts, table_frame,
+        Marks, page_code_block, render, render_selectable, render_with_selection, styled_parts,
     };
 }
 

@@ -8,6 +8,7 @@ use gpui::{ListState, Task};
 
 use crate::model::markdown_preview::Doc;
 use crate::ui::markdown_preview::ListGlide;
+use flux_base::components::Segments;
 use flux_base::settings::MarkdownLayout;
 
 // --- The state in the editor ---
@@ -32,4 +33,13 @@ pub struct MarkdownState {
     /// When each local picture was first drawn loaded (or failed): it fades in once, not each
     /// time the list draws its row again.
     pub(in crate::ui::markdown_preview) pictures: Rc<RefCell<HashMap<PathBuf, Instant>>>,
+    /// What the tables drawn so far ask for.
+    pub(in crate::ui::markdown_preview) tables: MeasuredTables,
+    /// The pill of the layouts' switch.
+    pub(in crate::ui::markdown_preview) segments: Rc<Segments>,
 }
+
+/// What the columns of each table drawn ask for — the widths of their longest word and longest cell — by the
+/// table's place in the document: measured once, not in every frame.
+pub(in crate::ui::markdown_preview) type MeasuredTables =
+    Rc<RefCell<HashMap<(usize, u64), Vec<(f32, f32)>>>>;

@@ -69,8 +69,9 @@ pub(in crate::app::services::scenario) fn drop_files(
 /// as `click:`: an `NSEvent` made by `mouseEventWithType:` has no button number, which gpui reads
 /// the button from — a right mouse down came as the left button's (a click, the hover bar), never
 /// a menu. `shift-click:` comes the same way with the left button and ⇧, `double-click:` with the
-/// left button twice. `None` — the step is another one.
-pub(in crate::app::services::scenario) fn button_click(
+/// left button twice; `move:` only moves the mouse — AppKit gives a window behind others no moves.
+/// `None` — the step is another one.
+pub(in crate::app::services::scenario) fn pointer_step(
     step: &str,
     window: AnyWindowHandle,
     cx: &mut AsyncApp,
@@ -82,6 +83,7 @@ pub(in crate::app::services::scenario) fn button_click(
     };
     let (kind, point) = step.split_once(':')?;
     let (button, modifiers, clicks) = match kind {
+        "move" => (MouseButton::Left, Modifiers::default(), 0),
         "right-click" => (MouseButton::Right, Modifiers::default(), 1),
         "double-click" => (MouseButton::Left, Modifiers::default(), 2),
         "shift-click" => (MouseButton::Left, shift, 1),

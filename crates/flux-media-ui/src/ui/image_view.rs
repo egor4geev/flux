@@ -4,7 +4,7 @@
 //! around the pointer, 1:1 shows it pixel for point, a checkerboard shows through transparency,
 //! and a large one is looked around by scrolling or dragging. Raster pictures are decoded once in
 //! the background; an SVG is drawn by resvg at the size it is shown, so it stays sharp at any zoom.
-//! An SVG file is text as well: Text / Preview in the toolbar switch between this tab and the
+//! An SVG file is text as well: Text / Preview in the bar under it switch between this tab and the
 //! file's editor tab (JetBrains IDEs have the pair).
 //!
 //! The picture popup (`image_popup`) shows Claude's pictures with the same view, bare
@@ -37,7 +37,7 @@ use enums::load::Load;
 use enums::picture::Picture;
 pub use enums::place::Place;
 use enums::zoom::Zoom;
-use implementations::background::{checkerboard, message};
+use implementations::background::{TAB_RADIUS, checkerboard, message, tab_frame};
 #[cfg(feature = "scenario")]
 pub use implementations::bindings::scenario;
 pub use implementations::bindings::{

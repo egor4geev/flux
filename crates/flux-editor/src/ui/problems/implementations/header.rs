@@ -36,6 +36,7 @@ impl ProblemsPanel {
             };
             let count = self.files.count(scope, self.active.as_deref());
             div()
+                .px(px(10.))
                 .flex()
                 .items_center()
                 .gap_1p5()

@@ -11,7 +11,7 @@ impl ColumnFit {
     }
 
     /// `cell` taking its column's part of a row ([`Self::least`], then a share of the room left).
-    pub fn sized(self, cell: Div, char_width: f32, inset: f32) -> Div {
+    pub(in crate::ui::markdown) fn sized(self, cell: Div, char_width: f32, inset: f32) -> Div {
         let mut cell = cell
             .flex_basis(px(self.least(char_width, inset)))
             .flex_shrink()

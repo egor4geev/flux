@@ -31,21 +31,27 @@ mod enums {
 mod structs {
     pub(super) mod list_glide;
     pub(super) mod markdown_state;
+    pub(super) mod place;
     pub(super) mod render_context;
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
     pub(super) mod block_rendering;
+    pub(super) mod layout_switch;
     pub(super) mod markdown_state;
     pub(super) mod pictures;
+    pub(super) mod pill_painting;
     pub(super) mod preview_keys;
     pub(super) mod preview_rendering;
     pub(super) mod preview_state;
     pub(super) mod render_context;
     pub(super) mod scrolling;
+    pub(super) mod tables;
     pub(super) mod task_boxes;
+    pub(super) mod text_rendering;
 }
 
+pub use implementations::layout_switch::layout_switch;
 pub use implementations::preview_keys::EditorAndPreview;
 pub use implementations::preview_keys::EditorOnly;
 pub use implementations::preview_keys::PreviewOnly;
@@ -71,12 +77,17 @@ use enums::scroll_how::ScrollHow;
 use enums::target::Target;
 use implementations::block_rendering::{TEXT_LINE, TEXT_SIZE, element_id, render_item};
 use implementations::pictures::render_images;
+use implementations::pill_painting::pill_backdrops;
 use implementations::preview_keys::CONTEXT;
 use implementations::preview_rendering::{COLUMN_MAX_WIDTH, INSET_BOTTOM, INSET_TOP, INSET_X};
 use implementations::preview_state::same_offset;
 use implementations::scrolling::{
     SCROLL_STEP, advance_glide, arriving, glide, reveal_text, scroll,
 };
+use implementations::tables::render_table;
 use implementations::task_boxes::toggle_task;
+use implementations::text_rendering::doc_text;
 use structs::list_glide::ListGlide;
+use structs::markdown_state::MeasuredTables;
+use structs::place::Place;
 use structs::render_context::Ctx;

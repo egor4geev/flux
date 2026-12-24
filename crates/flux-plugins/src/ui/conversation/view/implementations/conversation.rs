@@ -28,15 +28,15 @@ use crate::base::markdown::{self, Block, CodeBlock};
 use crate::base::prompt_input::{self, PromptInput, PromptInputEvent};
 use crate::base::selection::{self, Collect, Joint, Selection};
 use crate::base::theme::{self, Theme, UiColors};
-use crate::i18n::{tr, trf};
+use crate::i18n::{file_size, tr, trf};
 use crate::media::image_popup::{self, MediaItem, VideoItem};
 use crate::media::image_view::ImageSource;
 use crate::model::conversation::markup;
 use crate::model::conversation::view::{
-    Mark, TranscriptOverlay, code_parts, code_parts_changed, file_size, fit, format_marks,
-    insertion_index, is_picture, is_web_link, layout_same, local_seconds, message_text, offers,
-    position, quote, row_flags, select_key, selectable_texts, shown_addresses, sticker_only,
-    stretch, styling, unix_now,
+    Mark, TranscriptOverlay, code_parts, code_parts_changed, fit, format_marks, insertion_index,
+    is_picture, is_web_link, layout_same, local_seconds, message_text, offers, position, quote,
+    row_flags, select_key, selectable_texts, shown_addresses, sticker_only, stretch, styling,
+    unix_now,
 };
 use crate::services::conversation::view::{
     blurred_preview, can_attach, copy_part, dirs_downloads, part_path, save_pasted,

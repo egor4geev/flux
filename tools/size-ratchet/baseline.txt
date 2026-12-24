@@ -87,8 +87,6 @@ fn	234	crates/flux-editor/src/ui/find_bar/implementations/find_bar.rs	<FindBar a
 fn	130	crates/flux-editor/src/ui/git_gutter/implementations/popup_display.rs	panel
 fn	102	crates/flux-editor/src/ui/lsp/status/implementations/servers_popup.rs	<ServersPopup as Render>::render
 fn	200	crates/flux-editor/src/ui/lsp/status/implementations/servers_popup.rs	ServersPopup::render_row
-fn	151	crates/flux-editor/src/ui/markdown_preview/implementations/block_rendering.rs	render_block
-fn	106	crates/flux-editor/src/ui/markdown_preview/implementations/preview_rendering.rs	render_preview
 file	1263	crates/flux-editor/src/ui/merge/implementations/merge_view.rs
 fn	173	crates/flux-editor/src/ui/scrollbar/implementations/problems_widget.rs	widget
 fn	214	crates/flux-editor/src/ui/scrollbar/implementations/scrollbar_element.rs	<ScrollbarElement as Element>::prepaint
@@ -207,7 +205,7 @@ fn	126	crates/flux-lsp/src/services/client/implementations/initialization.rs	cli
 fn	151	crates/flux-lsp/tests/client.rs	lifecycle_requests_and_notifications
 fn	108	crates/flux-lsp/tests/fixtures/servers.rs	default_servers
 fn	107	crates/flux-lsp/tests/live.rs	exercise
-fn	177	crates/flux-media-ui/src/ui/image_view/implementations/picture_view.rs	<ImageView as Render>::render
+fn	168	crates/flux-media-ui/src/ui/image_view/implementations/picture_view.rs	<ImageView as Render>::render
 fn	181	crates/flux-media-ui/src/ui/video_view/implementations/player.rs	VideoView::render_bar
 fn	110	crates/flux-media/examples/video.rs	main
 fn	136	crates/flux-media/src/services/extract/macos.rs	decode_audio_16k
@@ -276,7 +274,7 @@ fn	113	examples/remote-playground/src/lib.rs	RemotePlayground::status
 fn	108	flux-app/src/app/services/memory_report/report/implementations/memory_report.rs	tests::the_text_has_every_section
 fn	468	flux-app/src/app/services/scenario/implementations/flows_steps.rs	flows_step
 fn	176	flux-app/src/app/services/scenario/implementations/hub_steps.rs	hub_step
-fn	179	flux-app/src/app/services/scenario/implementations/steps.rs	run_step
+fn	176	flux-app/src/app/services/scenario/implementations/steps.rs	run_step
 fn	103	flux-app/src/app/ui/update_notes/implementations/release_notes.rs	ReleaseNotes::render_footer
 fn	135	flux-app/src/frame/model/editor_menu/implementations/menu_items.rs	build
 fn	196	flux-app/src/frame/ui/appearance_settings/implementations/previews.rs	style_preview
