@@ -153,7 +153,8 @@ fn place_rows(
     rows
 }
 
-/// Moves the tool to the end of `zone`; where it is already, it stays.
+/// Moves the tool to the end of `zone`; where it is already, it stays. A tool put on a strip brings
+/// the strips back.
 fn place(this: &WeakEntity<Workspace>, id: SharedString, zone: ToolZone) -> Choose {
     let this = this.clone();
     Rc::new(move |_, cx| {
@@ -167,11 +168,12 @@ fn place(this: &WeakEntity<Workspace>, id: SharedString, zone: ToolZone) -> Choo
             {
                 panels.tools.place(&id, zone, None, &known);
             }
+            panels.strips |= zone != ToolZone::Hidden;
         });
     })
 }
 
-/// Every tool where it stands by default.
+/// Every tool, strip and item of the status bar where it stands by default.
 pub fn restore_layout(cx: &mut App) {
-    settings::update_panels(cx, |panels| panels.tools = Default::default());
+    settings::update_panels(cx, |panels| *panels = panels.restored());
 }

@@ -4,7 +4,7 @@
 use gpui::{Context, Div, IntoElement, Window, div, prelude::*, px};
 
 use super::{IslandLook, Workspace};
-use crate::base::components as ui;
+use crate::base::{components as ui, settings};
 use crate::frame::launchpad::{self, RestorePanelLayout, StripViews, ToggleSidebar};
 
 /// The actions of the strips and the status bar, registered on the window's root.
@@ -61,7 +61,8 @@ impl Workspace {
             right: right_strip,
             vacant,
         } = launchpad::render(self, cx);
-        let edge = |strip: bool| if strip || flat { 0. } else { gap };
+        let edge = |taken: bool| if taken || flat { 0. } else { gap };
+        let status = settings::panels(cx).status_bar;
         div()
             .relative()
             .size_full()
@@ -76,6 +77,7 @@ impl Workspace {
                     .min_h_0()
                     .pl(px(edge(left.is_some())))
                     .pr(px(edge(right_strip.is_some())))
+                    .pb(px(edge(status)))
                     .flex()
                     .flex_row()
                     .gap(px(gap))
@@ -93,6 +95,8 @@ impl Workspace {
                     .children(right_strip)
                     .children(vacant),
             )
-            .child(self.render_status_row(window, cx))
+            .when(status, |frame| {
+                frame.child(self.render_status_row(window, cx))
+            })
     }
 }

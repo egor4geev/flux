@@ -24,7 +24,7 @@ impl Kept {
         if now.density != self.density {
             settings::update_appearance(cx, |appearance| appearance.density = self.density);
             // The code's size follows the density.
-            theme::apply_code(cx);
+            theme::apply_fonts(cx);
         }
         if now.scale != self.scale {
             ui_scale::set(self.scale, cx);

@@ -20,7 +20,7 @@ impl Render for DraggedTab {
             .border_1()
             .border_color(ui.elevated_border)
             .shadow(ui::popover_shadow(ui))
-            .font_family(theme::UI_FONT)
+            .font_family(theme::ui_font())
             .text_size(px(theme::TEXT_MD))
             .child((self.face)());
         motion::Appear::pop((0.5, 0.5)).apply("dragged-tab", preview)

@@ -33,7 +33,7 @@ impl Render for Tooltip {
                     .border_1()
                     .border_color(ui.elevated_border)
                     .shadow(popover_shadow(ui))
-                    .font_family(theme::UI_FONT)
+                    .font_family(theme::ui_font())
                     .text_size(px(theme::TEXT_SM))
                     .text_color(ui.foreground)
                     .child(self.text.clone())

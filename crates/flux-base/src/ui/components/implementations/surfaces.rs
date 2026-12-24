@@ -35,7 +35,7 @@ pub fn popover(ui: UiColors) -> Div {
         .border_1()
         .border_color(ui.elevated_border)
         .shadow(popover_shadow(ui))
-        .font_family(theme::UI_FONT)
+        .font_family(theme::ui_font())
         .text_size(px(theme::TEXT_MD))
         .text_color(ui.foreground)
         .child(sheen(ui, RADIUS_XL))
@@ -61,7 +61,7 @@ pub fn window(ui: UiColors) -> Div {
         .border_1()
         .border_color(ui.elevated_border)
         .shadow(window_shadow(ui))
-        .font_family(theme::UI_FONT)
+        .font_family(theme::ui_font())
         .text_size(px(theme::TEXT_MD))
         .text_color(ui.foreground)
 }

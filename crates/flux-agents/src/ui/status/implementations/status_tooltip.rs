@@ -114,7 +114,7 @@ impl Render for StatusTooltip {
                     .border_1()
                     .border_color(ui.elevated_border)
                     .shadow(ui::popover_shadow(ui))
-                    .font_family(theme::UI_FONT)
+                    .font_family(theme::ui_font())
                     .text_size(px(theme::TEXT_SM))
                     .text_color(ui.foreground)
                     .child(

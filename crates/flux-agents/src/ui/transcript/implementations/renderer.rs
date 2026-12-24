@@ -593,7 +593,7 @@ impl Renderer<'_> {
         let mut targets = Vec::new();
         let base = TextRun {
             len: 0,
-            font: font(theme::UI_FONT),
+            font: font(theme::ui_font()),
             color: ui.foreground,
             background_color: None,
             underline: None,

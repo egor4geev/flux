@@ -171,7 +171,7 @@ mod tests {
             light_theme: Some("Solarized Light".to_string()),
             dark_theme: Some("Flux Night".to_string()),
             accent: Accent::Color(0x38_7b_d5),
-            syntax: Some("Solarized Dark".to_string()),
+            syntax: Some("Solarized".to_string()),
             icon_theme: Some("Flux Icons".to_string()),
             language: LanguageChoice::Russian,
             ui_style: UiStyle::Flat,

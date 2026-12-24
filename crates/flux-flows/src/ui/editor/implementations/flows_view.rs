@@ -3181,7 +3181,7 @@ impl Render for FlowsView {
             .relative()
             .size_full()
             .overflow_hidden()
-            .font_family(theme::UI_FONT)
+            .font_family(theme::ui_font())
             .text_size(px(theme::TEXT_MD))
             .text_color(ui.foreground)
             // Full-bleed canvas

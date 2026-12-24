@@ -127,7 +127,7 @@ pub fn mini_window_with(
         .border_1()
         .border_color(ui.island_border)
         .shadow(ui::popover_shadow(ui))
-        .font_family(theme::UI_FONT)
+        .font_family(theme::ui_font())
         .text_size(px(SCENE_TEXT))
         .text_color(ui.foreground)
         .child(title)

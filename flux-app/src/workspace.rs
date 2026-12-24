@@ -671,7 +671,7 @@ impl Render for Workspace {
             .flex_col()
             .bg(ui.frame)
             .text_color(ui.foreground)
-            .font_family(theme::UI_FONT)
+            .font_family(theme::ui_font())
             .text_size(px(theme::TEXT_MD));
         let root = self.register_actions(root, claude_chat, cx);
         if self.tab_drop.is_some() && !cx.has_active_drag() {

@@ -118,6 +118,25 @@ pub(in crate::model::theme) mod appkit {
         }
     }
 
+    /// The accent chosen in System Settings → Appearance, `0xRRGGBB`. On the main thread.
+    pub fn accent() -> Option<u32> {
+        let byte = |part: f64| (part.clamp(0., 1.) * 255.).round() as u32;
+        // SAFETY: class methods of NSColor and NSColorSpace; the results are autoreleased, and a
+        // color converted to sRGB has the three components (nil when it can't be converted).
+        unsafe {
+            let color: *mut Object = msg_send![class!(NSColor), controlAccentColor];
+            let space: *mut Object = msg_send![class!(NSColorSpace), sRGBColorSpace];
+            let color: *mut Object = msg_send![color, colorUsingColorSpace: space];
+            if color.is_null() {
+                return None;
+            }
+            let red: f64 = msg_send![color, redComponent];
+            let green: f64 = msg_send![color, greenComponent];
+            let blue: f64 = msg_send![color, blueComponent];
+            Some((byte(red) << 16) | (byte(green) << 8) | byte(blue))
+        }
+    }
+
     /// The system is in dark mode: `AppleInterfaceStyle` is "Dark" (also while it switches by
     /// itself), absent in light mode.
     pub fn system_is_dark() -> bool {

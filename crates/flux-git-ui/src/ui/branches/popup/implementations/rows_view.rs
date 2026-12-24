@@ -345,7 +345,7 @@ fn counter(glyph: IconName, count: u32, color: Hsla) -> Div {
 
 /// How wide a name is when nothing cuts it.
 fn name_width(name: &str, weight: FontWeight, window: &Window) -> f32 {
-    let mut font = font(theme::UI_FONT);
+    let mut font = font(theme::ui_font());
     font.weight = weight;
     let run = TextRun {
         len: name.len(),

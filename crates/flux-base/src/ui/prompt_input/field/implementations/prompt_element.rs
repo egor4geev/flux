@@ -65,7 +65,7 @@ fn styled_run(len: usize, look: Look, underline: bool, ui: &UiColors) -> TextRun
     let mut run_font = font(if look.code {
         theme::code_font()
     } else {
-        theme::UI_FONT
+        theme::ui_font()
     });
     if look.bold {
         run_font.weight = gpui::FontWeight::SEMIBOLD;
@@ -332,7 +332,7 @@ impl Element for PromptElement {
             .then(|| {
                 let runs = [TextRun {
                     len: placeholder_text.len(),
-                    font: font(theme::UI_FONT),
+                    font: font(theme::ui_font()),
                     color: ui.dim,
                     background_color: None,
                     underline: None,

@@ -625,7 +625,7 @@ impl Render for ImagePopup {
             }))
             .relative()
             .size_full()
-            .font_family(theme::UI_FONT)
+            .font_family(theme::ui_font())
             .text_size(px(theme::TEXT_MD))
             .text_color(ui.foreground)
             // Another picture fades in in its place.

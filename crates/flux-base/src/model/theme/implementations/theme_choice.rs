@@ -8,6 +8,8 @@ use gpui::{App, Hsla, SharedString};
 use crate::api::{Appearance, ThemeInfo};
 #[cfg(target_os = "macos")]
 use crate::model::theme::appkit;
+use crate::model::theme::implementations::accent::with_chosen_accent;
+use crate::model::theme::implementations::code_colors::with_chosen_code_colors;
 use crate::model::theme::{
     NATIVE_DARK, NATIVE_LIGHT, PALETTES, Theme, Themes, parse_theme, system_appearance,
 };
@@ -194,8 +196,9 @@ pub fn chosen(cx: &App) -> SharedString {
 }
 
 /// Puts the theme to show into the global [`Theme`]: the preview, otherwise the chosen one,
-/// otherwise Native (light while following a light system) — with the surfaces of the window's look
-/// (Flat makes them opaque, part 10.4). Windows redraw; editors take the new highlighting colors.
+/// otherwise Native (light while following a light system) — with the accent and the colors of the
+/// code chosen apart from it, and the surfaces of the window's look (Flat makes them opaque, part
+/// 10.4). Windows redraw; editors take the new highlighting colors.
 pub fn apply(cx: &mut App) {
     let preview = cx
         .try_global::<Themes>()
@@ -208,6 +211,7 @@ pub fn apply(cx: &mut App) {
             false => Appearance::Dark,
         })
     });
+    let theme = with_chosen_accent(with_chosen_code_colors(theme, cx), cx);
     let theme = with_surfaces_for(settings::ui_style(cx), theme);
     // The windows' own appearance (the frame's hairline, the traffic lights, the system's file
     // panels) is the theme's; a theme that follows macOS lets macOS decide, so a change of the

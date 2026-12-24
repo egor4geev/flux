@@ -633,6 +633,7 @@ impl Workspace {
                 if window.is_window_active() {
                     // Another Flux that quit may have given ⌘Esc back to macOS.
                     crate::app::system_shortcuts::claim();
+                    crate::base::theme::system_accent_may_have_changed(cx);
                     this.git.update(cx, |git, cx| git.refresh(cx));
                     this.sync_documents(None, cx);
                     // The window in front is the one to come back in front after a restart.

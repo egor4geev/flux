@@ -484,7 +484,7 @@ impl Render for DialogLayer {
             .on_action(cx.listener(Self::copy_details))
             .absolute()
             .size_full()
-            .font_family(theme::UI_FONT)
+            .font_family(theme::ui_font())
             .text_size(px(theme::TEXT_MD))
             .text_color(ui.foreground);
         let backdrop = div()

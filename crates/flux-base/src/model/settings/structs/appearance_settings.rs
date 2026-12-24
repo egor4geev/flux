@@ -15,8 +15,9 @@ pub struct AppearanceSettings {
     pub dark_theme: Option<String>,
     /// The color of the buttons, the selection and the links (release 0.10.0).
     pub accent: Accent,
-    /// Whose colors the code has: a theme by its name; `None` — the chosen theme's own (release
-    /// 0.10.0). A theme that is gone falls back to it too.
+    /// Whose colors the code has: a scheme by its name ("Graphite") or "Mono"; `None` — the chosen
+    /// theme's own (release 0.10.0). A scheme that is gone, or has no theme for the mode shown,
+    /// falls back to it too.
     pub syntax: Option<String>,
     /// The chosen set of file icons; `None` — Flux's own.
     pub icon_theme: Option<String>,

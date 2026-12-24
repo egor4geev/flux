@@ -758,7 +758,7 @@ impl TerminalView {
                 .gap_2()
                 .rounded(px(ui::RADIUS_SM))
                 .bg(gpui::Hsla { a: 0.12, ..tone })
-                .font_family(theme::UI_FONT)
+                .font_family(theme::ui_font())
                 .text_size(px(theme::TEXT_SM))
                 .text_color(ui.foreground)
                 .child(icon(glyph, tone).size(px(13.)))

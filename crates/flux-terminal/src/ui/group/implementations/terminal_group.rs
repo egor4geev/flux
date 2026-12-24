@@ -519,7 +519,7 @@ impl Render for TerminalGroup {
                 .gap_1p5()
                 .px_2()
                 .py_1()
-                .font_family(theme::UI_FONT)
+                .font_family(theme::ui_font())
                 .text_size(px(theme::TEXT_SM))
                 .text_color(ui.error)
                 .child(icon(IconName::Warning, ui.error).size(px(13.)))

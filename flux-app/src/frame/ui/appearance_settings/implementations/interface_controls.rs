@@ -25,7 +25,7 @@ pub(in crate::frame::ui::appearance_settings) fn change_appearance(
     change: impl FnOnce(&mut AppearanceSettings),
 ) {
     settings::update_appearance(cx, change);
-    theme::apply_code(cx);
+    theme::apply_fonts(cx);
     cx.refresh_windows();
 }
 

@@ -25,7 +25,7 @@ pub(in crate::ui::conversation::view) fn natural_width(
         .as_ref()
         .filter(|author| author.avatar.is_some() || message.sponsored.is_some())
     {
-        let mut name = font(theme::UI_FONT);
+        let mut name = font(theme::ui_font());
         name.weight = FontWeight::SEMIBOLD;
         width = width.max(shaped_width(&author.name, name, theme::TEXT_SM, window));
     }
@@ -56,12 +56,12 @@ pub(in crate::ui::conversation::view) fn natural_width(
     }
     width = width.max(foot);
     if let Some(topic) = &message.topic {
-        let mut medium = font(theme::UI_FONT);
+        let mut medium = font(theme::ui_font());
         medium.weight = FontWeight::MEDIUM;
         width = width.max(shaped_width(&topic.title, medium, theme::TEXT_SM, window) + 12.);
     }
     if !message.keyboard.is_empty() {
-        let mut medium = font(theme::UI_FONT);
+        let mut medium = font(theme::ui_font());
         medium.weight = FontWeight::MEDIUM;
         let texts: Vec<Vec<f32>> = message
             .keyboard
@@ -89,7 +89,7 @@ pub(in crate::ui::conversation::view) fn natural_width(
 /// The widest line of plain text in the UI font, as shaped.
 fn lines_width(text: &str, size: f32, window: &mut Window) -> f32 {
     text.lines()
-        .map(|line| shaped_width(line, font(theme::UI_FONT), size, window))
+        .map(|line| shaped_width(line, font(theme::ui_font()), size, window))
         .fold(0., f32::max)
 }
 
@@ -121,7 +121,7 @@ fn part_width(
         }
         // The name is drawn in the medium weight.
         MessagePart::File(file) => {
-            let mut medium = font(theme::UI_FONT);
+            let mut medium = font(theme::ui_font());
             medium.weight = FontWeight::MEDIUM;
             FILE_ICON + 11. + shaped_width(&file.name, medium, TEXT_SIZE, window).max(140.)
         }
@@ -162,7 +162,7 @@ fn rich_width(spans: &[RichSpan], ui: UiColors, window: &mut Window) -> f32 {
     }
     // Lines in the regular font, with a little room for bold and code.
     text.lines()
-        .map(|line| shaped_width(line, font(theme::UI_FONT), TEXT_SIZE, window) * 1.06)
+        .map(|line| shaped_width(line, font(theme::ui_font()), TEXT_SIZE, window) * 1.06)
         .fold(0., f32::max)
 }
 

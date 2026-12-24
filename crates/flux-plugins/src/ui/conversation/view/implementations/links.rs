@@ -31,7 +31,7 @@ pub(in crate::ui::conversation) fn rich_runs(
         let mut run_font = font(if span.code {
             theme::code_font()
         } else {
-            theme::UI_FONT
+            theme::ui_font()
         });
         if span.bold {
             run_font.weight = FontWeight::SEMIBOLD;

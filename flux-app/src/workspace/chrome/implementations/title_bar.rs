@@ -8,6 +8,7 @@ use crate::base::context_menu::ContextMenu;
 use crate::base::icons::{IconName, icon};
 use crate::base::keymap::KeyOs;
 use crate::base::motion;
+use crate::base::settings;
 use crate::base::theme::{self, Appearance, Theme, UiColors};
 use crate::frame::launchpad::{self, ToggleSidebar};
 use crate::frame::settings_view;
@@ -141,19 +142,21 @@ impl Workspace {
                     ui,
                     cx,
                 ))
-                .child(action_button(
-                    "title-sidebar",
-                    IconName::Sidebar,
-                    if self.left_tool().is_some() {
-                        tr("Hide the Side Panel")
-                    } else {
-                        tr("Show the Side Panel")
-                    },
-                    &ToggleSidebar,
-                    os,
-                    ui,
-                    cx,
-                ))
+                .when(settings::panels(cx).title_button, |right| {
+                    right.child(action_button(
+                        "title-sidebar",
+                        IconName::Sidebar,
+                        if self.left_tool().is_some() {
+                            tr("Hide the Side Panel")
+                        } else {
+                            tr("Show the Side Panel")
+                        },
+                        &ToggleSidebar,
+                        os,
+                        ui,
+                        cx,
+                    ))
+                })
                 // Every button is off the strips: "…" is still there.
                 .when(launchpad::all_hidden(self, cx), |right| {
                     right.child(title_bar::clickable(os, launchpad::more_button(cx)))

@@ -635,7 +635,7 @@ impl Render for AgentConsole {
             .size_full()
             .flex()
             .flex_col()
-            .font_family(theme::UI_FONT)
+            .font_family(theme::ui_font())
             .text_size(px(theme::TEXT_MD))
             .child(self.render_header(window, cx))
             .child(self.render_new_chat(ready, cx))

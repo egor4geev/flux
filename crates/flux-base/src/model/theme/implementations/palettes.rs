@@ -68,17 +68,33 @@ pub fn select_palette(palette: &Palette, cx: &mut App) {
     apply(cx);
 }
 
-/// The title bar's sun and moon: the light theme of the pair for the dark one, or back. It is a
-/// choice of its own: a theme that followed the system stops following it.
+/// The title bar's sun and moon: the light theme of the pair for the dark one, or back.
 pub fn toggle_appearance(cx: &mut App) {
+    cx.default_global::<Themes>().preview = None;
+    apply(cx);
+    let other = match Theme::get(cx).appearance {
+        Appearance::Light => Appearance::Dark,
+        Appearance::Dark => Appearance::Light,
+    };
+    fix_appearance(other, cx);
+}
+
+/// Always light or always dark (Settings → Appearance, the title bar): the theme shown, or the one
+/// that goes with it. It is a choice of its own: a theme that followed the system stops following
+/// it.
+pub fn fix_appearance(appearance: Appearance, cx: &mut App) {
     cx.default_global::<Themes>().preview = None;
     apply(cx);
     let shown = Theme::get(cx);
     let name = shown.name.to_string();
-    let appearance = match shown.appearance {
-        Appearance::Light => Appearance::Dark,
-        Appearance::Dark => Appearance::Light,
-    };
+    if shown.appearance == appearance {
+        settings::update_appearance(cx, |settings| {
+            settings.theme = Some(name);
+            settings.sync_with_os = false;
+        });
+        apply(cx);
+        return;
+    }
     let settings = settings::appearance(cx);
     let paired = match appearance {
         Appearance::Light => settings.light_theme,
@@ -197,6 +213,7 @@ fn choose(appearance: &mut settings::AppearanceSettings, palette: &Palette, show
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::theme::implementations::accent::text_backgrounds;
     use crate::model::theme::{FLUX_DAY_FILE, FLUX_NIGHT_FILE, UiColors, contrast, parse_base};
     use gpui::Hsla;
 
@@ -216,14 +233,13 @@ mod tests {
         FILES.map(|file| parse_base(file).unwrap()).into()
     }
 
-    /// What text lies on: an island over the frame (without the desktop behind it), the editor, a
-    /// popup.
+    /// What text lies on, by name.
     fn backgrounds(ui: &UiColors) -> [(&'static str, Hsla); 3] {
-        let frame = Hsla { a: 1., ..ui.frame };
+        let [island, editor, elevated] = text_backgrounds(ui);
         [
-            ("island", frame.blend(ui.island)),
-            ("editor", ui.editor),
-            ("elevated", ui.elevated),
+            ("island", island),
+            ("editor", editor),
+            ("elevated", elevated),
         ]
     }
 

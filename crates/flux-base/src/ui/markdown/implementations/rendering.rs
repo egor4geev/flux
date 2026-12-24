@@ -230,7 +230,7 @@ pub fn styled_parts(
         let mut run_font = font(if style.code {
             theme::code_font()
         } else {
-            theme::UI_FONT
+            theme::ui_font()
         });
         run_font.weight = if style.bold {
             FontWeight::BOLD
