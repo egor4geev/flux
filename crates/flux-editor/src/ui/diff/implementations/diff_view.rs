@@ -130,6 +130,7 @@ impl DiffView {
             unified: cx
                 .try_global::<UnifiedByChoice>()
                 .is_some_and(|choice| choice.0),
+            brief: false,
             unified_editor: None,
             unified_text: None,
             rows: Rc::default(),
@@ -191,6 +192,12 @@ impl DiffView {
 
     pub fn set_owns_working(&mut self, owns: bool) {
         self.owns_working = owns;
+    }
+
+    /// A small diff beside a list of files: unified whatever the others look like, and only the file's name over it.
+    pub fn show_brief(&mut self) {
+        self.unified = true;
+        self.brief = true;
     }
 
     /// The tab's label: the file name; a comparison adds what it compares ("main.rs (main ↔
@@ -377,7 +384,7 @@ impl Render for DiffView {
             })
             .children(self.render_proposal_banner(window, cx))
             .child(self.render_toolbar(window, cx))
-            .when(self.comparable(), |view| {
+            .when(self.comparable() && !self.brief, |view| {
                 view.child(self.render_captions(cx))
             })
             .child(body)

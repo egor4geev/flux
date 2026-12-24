@@ -15,6 +15,7 @@ use crate::base::components::{self as ui, TITLE_BAR_HEIGHT};
 use crate::base::motion::TransitionExt;
 use crate::base::theme::{Theme, UiColors};
 use crate::editor::find_bar::FindBar;
+use crate::editor::merge_view::MergeView;
 use crate::git::commit_window::CommitWindow;
 use crate::git::compare_dialog::CompareDialog;
 use crate::git::window::LogWindow;
@@ -40,6 +41,7 @@ fn is_big_window<V: 'static>() -> bool {
         TypeId::of::<LogWindow>(),
         TypeId::of::<CompareDialog>(),
         TypeId::of::<CommitWindow>(),
+        TypeId::of::<MergeView>(),
     ]
     .contains(&window)
 }
@@ -110,6 +112,10 @@ impl Workspace {
         // over it: the window with its selection is still there after the answer.
         if kind == ModalKind::Dialog && self.big_window_open() && !is_big_window::<V>() {
             return self.open_over(kind, window, cx, build);
+        }
+        // Another big window would take the merge with it.
+        if kind == ModalKind::Dialog && self.merge_stays(window, cx) {
+            return;
         }
         // Behind a dialog, the window's shortcuts don't open popups (as behind a modal dialog of
         // JetBrains IDEs); a dialog may give way to the next dialog of a flow. A viewer opens over
@@ -183,16 +189,17 @@ impl Workspace {
             .is_some_and(|modal| modal.view.clone().downcast::<V>().is_ok())
     }
 
-    /// A big window over the workspace is open: the log, a comparison, "Changes".
+    /// A big window over the workspace is open: the log, a comparison, "Changes", the merge tool.
     fn big_window_open(&self) -> bool {
         self.modal_is::<LogWindow>()
             || self.modal_is::<CompareDialog>()
             || self.modal_is::<CommitWindow>()
+            || self.modal_is::<MergeView>()
     }
 
     /// Closes the big window, if one is open: what comes next is under it.
     pub(super) fn dismiss_big_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.big_window_open() {
+        if self.big_window_open() && !self.merge_stays(window, cx) {
             self.dismiss_modal(window, cx);
         }
     }

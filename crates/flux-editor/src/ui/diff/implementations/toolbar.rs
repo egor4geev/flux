@@ -52,7 +52,9 @@ impl DiffView {
             .as_ref()
             .filter(|_| self.comparable())
             .map(|model| model.hunks.len());
-        let counter = count.filter(|_| !self.narrow).map(|count| match count {
+        let room = !self.narrow || self.brief;
+        let counter = count.filter(|_| room).map(|count| match count {
+            count if self.brief => count.to_string(),
             0 => tr("No differences").to_string(),
             count => trf("Differences: {0}", &[&count]),
         });
@@ -111,7 +113,7 @@ impl DiffView {
             }))
             .child(go("diff-previous", IconName::ArrowUp, previous, false, cx))
             .child(go("diff-next", IconName::ArrowDown, next, true, cx))
-            .when(self.comparable(), |bar| {
+            .when(self.comparable() && !self.brief, |bar| {
                 bar.child(self.render_looks(ui, cx))
             })
             .when(self.can_roll_back(cx), |bar| {

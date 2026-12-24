@@ -21,12 +21,19 @@ impl DiffPane {
         let saved = cx.on_release(|this, cx| this.leave_file(cx));
         Self {
             git,
+            brief: false,
             target: None,
             view: None,
             events: None,
             focus_handle: cx.focus_handle(),
             _subscriptions: vec![saved],
         }
+    }
+
+    /// Its diffs are small ones, for a pane that has little room.
+    pub(crate) fn brief(mut self) -> Self {
+        self.brief = true;
+        self
     }
 
     /// Compares something else; the same target changes nothing.
@@ -85,6 +92,7 @@ impl DiffPane {
             return;
         };
         let git = self.git.clone();
+        let brief = self.brief;
         let view = cx.new(|cx| {
             let DiffTarget {
                 repo,
@@ -94,6 +102,9 @@ impl DiffPane {
             } = target;
             let mut view = DiffView::compare(path, repo, left, right, git, working, window, cx);
             view.set_owns_working(owned);
+            if brief {
+                view.show_brief();
+            }
             view
         });
         self.events = Some(cx.subscribe_in(&view, window, |_, _, event, window, cx| {

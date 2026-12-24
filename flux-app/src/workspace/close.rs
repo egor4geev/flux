@@ -10,7 +10,6 @@ use super::{
 use crate::base::dialog::Dialog;
 use crate::base::icons::IconName;
 use crate::editor::Editor;
-use crate::editor::merge_view::MergeView;
 use crate::frame::title_bar;
 use crate::i18n::{tr, trf, trn};
 use crate::terminal::TerminalGroup;
@@ -43,7 +42,6 @@ impl Workspace {
             TabItem::Editor(editor) => self.close_tab(editor, window, cx),
             TabItem::Terminal(group) => self.close_terminal_tab(group, window, cx),
             TabItem::Diff(view) => self.close_diff_tab(view, window, cx),
-            TabItem::Merge(view) => self.close_merge_tab(view, window, cx),
             TabItem::Log(view) => {
                 if let Some(index) = self.index_of_log(&view) {
                     self.remove_tab_at(index, window, cx);
@@ -144,7 +142,7 @@ impl Workspace {
         }
         if self.running_processes(cx).is_empty()
             && self.claude.read(cx).working_sessions(cx).is_empty()
-            && !self.tabs.iter().any(|tab| tab.item.is_modified(cx))
+            && !self.has_unsaved(cx)
         {
             self.window_closing(window, cx);
             return true;
@@ -163,7 +161,7 @@ impl Workspace {
 
     /// Before the window closes or the app quits: one question about the commands running in the
     /// window's terminals (the panel's and the tabs'), then the unsaved documents, then
-    /// the merge results not applied yet. `true` means everything may go.
+    /// the merge result not applied yet. `true` means everything may go.
     pub(super) fn confirm_close_all(
         &mut self,
         processes: Processes,
@@ -171,38 +169,18 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Task<bool> {
         let documents = self.confirm_close_documents(processes, window, cx);
-        let merges: Vec<Entity<MergeView>> = self
-            .tabs
-            .iter()
-            .filter_map(|tab| tab.item.merge().cloned())
-            .filter(|view| view.read(cx).is_modified(cx))
-            .collect();
-        if merges.is_empty() {
+        let Some(merge) = self.merge_in_progress(cx) else {
             return documents;
-        }
-        cx.spawn_in(window, async move |this, cx| {
+        };
+        cx.spawn_in(window, async move |_, cx| {
             if !documents.await {
                 return false;
             }
-            for view in merges {
-                let shown = this.update_in(cx, |this, window, cx| {
-                    if let Some(index) = this
-                        .tabs
-                        .iter()
-                        .position(|tab| tab.item.merge() == Some(&view))
-                    {
-                        this.activate(index, window, cx);
-                    }
-                    view.update(cx, |view, cx| view.confirm_close(window, cx))
-                });
-                let Ok(confirm) = shown else {
-                    return false;
-                };
-                if !confirm.await {
-                    return false;
-                }
+            let confirm = merge.update_in(cx, |merge, window, cx| merge.confirm_close(window, cx));
+            match confirm {
+                Ok(confirm) => confirm.await,
+                Err(_) => true,
             }
-            true
         })
     }
 

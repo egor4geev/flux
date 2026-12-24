@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use flux_core::TextChange;
+use flux_core::text::line_start;
 use gpui::{Context, SharedString};
 
 use crate::Editor;
@@ -48,9 +49,8 @@ pub fn toggle(editor: &mut Editor, cx: &mut Context<Editor>) {
         relative,
         commits: Arc::default(),
         labels: Vec::new(),
-        shades: Vec::new(),
+        heat: Vec::new(),
         lines: Vec::new(),
-        author_chars: 0,
         loaded: false,
         loaded_at: None,
         version: 0,
@@ -127,6 +127,11 @@ pub fn text_changed(editor: &mut Editor, changes: &[TextChange], cx: &mut Contex
     };
     for change in changes {
         annotations.lines = shift_lines(&annotations.lines, &change.old_text, change.changes.ops());
+    }
+    // What follows the last line break is not a line of the file.
+    let text = editor.document.text();
+    if line_start(text, text.len_lines() - 1) == text.len_chars() {
+        annotations.lines.truncate(text.len_lines() - 1);
     }
     annotations.popup = None;
     request(editor, REBLAME_DELAY, cx);

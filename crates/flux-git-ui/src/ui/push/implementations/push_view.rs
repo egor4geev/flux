@@ -1,24 +1,23 @@
 //! The drawing of the push window: on the left what goes where and its commits, on the right the files of the commit
 //! chosen.
 
-use flux_git::FileStatus;
 use gpui::prelude::*;
 use gpui::{AnyElement, ClickEvent, Context, DismissEvent, FontWeight, Render, Window, div, px};
 
+use crate::CheckState;
+use crate::actions::OpenSource;
 use crate::model::push::{age, now_seconds};
 use crate::ui::push::{
     Confirm, ConfirmTarget, Dismiss, PushDialog, PushRepo, SelectNext, SelectPrevious, note,
 };
-use crate::ui::rows::{self, CommitLine, FileLine, RowLook};
-use crate::{self as git, CheckState};
+use crate::ui::rows::{self, CommitLine, RowLook};
 use flux_base::components::{self as ui, RADIUS_SM};
-use flux_base::i18n::{tr, trn};
+use flux_base::i18n::tr;
 use flux_base::icons::{IconName, icon};
 use flux_base::sheet::{self, Sheet, SheetButton};
 use flux_base::theme::{Theme, UiColors};
-use flux_editor::diff_view::DiffSide;
 
-const HEIGHT: f32 = 400.;
+const HEIGHT: f32 = 440.;
 
 /// What the dialog has besides them: its title, margins and buttons.
 const AROUND: f32 = 135.;
@@ -26,8 +25,6 @@ const AROUND: f32 = 135.;
 const LEFT: f32 = 412.;
 
 const TARGET: f32 = 40.;
-
-const FILES_HEAD: f32 = 31.;
 
 impl PushDialog {
     /// "feature → origin / feature": the remote changes with a click, the branch on the server is a field.
@@ -188,116 +185,10 @@ impl PushDialog {
             .child(body)
             .into_any_element()
     }
-
-    /// The files of the commit chosen; a double click opens a file's diff in a tab.
-    fn render_files(&self, cx: &mut Context<Self>) -> AnyElement {
-        let ui = Theme::ui(cx);
-        let chosen = self
-            .selected
-            .and_then(|(slot, at)| Some((slot, self.repos.get(slot)?.commits.get(at)?)));
-        let Some((slot, commit)) = chosen else {
-            let title = tr("Select a commit");
-            return ui::empty_state(IconName::Commit, title, tr("Its files show up here."), ui)
-                .size_full()
-                .into_any_element();
-        };
-        let Some(files) = self.files.get(&commit.oid) else {
-            return reading(ui);
-        };
-        let counts = self.counts.get(&commit.oid);
-        let rows = files.iter().enumerate().map(|(at, (status, path))| {
-            let (dir, name) = match path.rsplit_once('/') {
-                Some((dir, name)) => (Some(dir.to_string()), name.to_string()),
-                None => (None, path.clone()),
-            };
-            let line = FileLine {
-                name: name.into(),
-                dir: dir.map(Into::into),
-                status: *status,
-                indent: 0,
-                check: None,
-                stats: counts.and_then(|counts| counts.get(path).copied()),
-            };
-            let (oid, path, status) = (commit.oid.clone(), path.clone(), *status);
-            let row = rows::row(("push-file", at), RowLook::default(), ui, cx).on_click(
-                cx.listener(move |this, event: &ClickEvent, window, cx| {
-                    if event.click_count() == 2 {
-                        this.open_file(slot, &oid, &path, status, window, cx);
-                    }
-                }),
-            );
-            rows::file(row, line, ui)
-        });
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .flex_none()
-                    .h(px(FILES_HEAD))
-                    .px(px(14.))
-                    .flex()
-                    .items_center()
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(ui.text_soft)
-                    .child(trn(files.len(), "{n} file", "{n} files")),
-            )
-            .child(
-                div()
-                    .id("push-files")
-                    .flex_1()
-                    .min_h_0()
-                    .px(px(6.))
-                    .pb(px(6.))
-                    .overflow_y_scroll()
-                    .children(rows),
-            )
-            .into_any_element()
-    }
-
-    /// The diff of a commit's file against its parent, in a tab: the window gives way to it.
-    fn open_file(
-        &mut self,
-        slot: usize,
-        oid: &str,
-        path: &str,
-        status: FileStatus,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(item) = self.repos.get(slot) else {
-            return;
-        };
-        let short: String = oid.chars().take(7).collect();
-        let side = |rev: String, label: String| DiffSide::Revision {
-            rev,
-            path: path.to_string(),
-            label,
-        };
-        let left = match status {
-            FileStatus::Added => DiffSide::Text {
-                label: tr("Empty").to_string(),
-                text: None,
-            },
-            _ => side(format!("{oid}^"), format!("{short}^")),
-        };
-        let action = git::OpenCompareDiff {
-            repo: item.index,
-            path: item.repo.work_dir.join(path),
-            left,
-            right: side(oid.to_string(), short.clone()),
-        };
-        cx.emit(DismissEvent);
-        window.defer(cx, move |window, cx| {
-            window.dispatch_action(Box::new(action), cx)
-        });
-    }
 }
 
 /// A list on its way.
-fn reading(ui: UiColors) -> AnyElement {
+pub(in crate::ui::push) fn reading(ui: UiColors) -> AnyElement {
     div()
         .px(px(14.))
         .py(px(10.))
@@ -347,6 +238,7 @@ impl Render for PushDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::ui(cx);
         let can_push = self.can_push(cx);
+        self.show_changes(window, cx);
         let room = ui::dialog_height(f32::MAX, window) - AROUND;
         let repos: Vec<_> = (0..self.repos.len())
             .map(|slot| self.render_repo(slot, cx))
@@ -411,6 +303,9 @@ impl Render for PushDialog {
             .draw(window, cx)
             .on_action(cx.listener(|this, _: &Confirm, window, cx| this.push(false, window, cx)))
             .on_action(cx.listener(|_, _: &Dismiss, _, cx| cx.emit(DismissEvent)))
+            .on_action(cx.listener(|this, action: &OpenSource, window, cx| {
+                this.open_source(action, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_selection(1, cx)))
             .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.move_selection(-1, cx)))
     }

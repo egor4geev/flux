@@ -6,7 +6,6 @@ use super::structs::commit_panel_handle::CommitPanelHandle;
 use super::{TabItem, Workspace, canonical, is_modified, owned_editor, read_document};
 use crate::editor::Editor;
 use crate::editor::diff_view::{DiffSide, DiffView, DiffViewEvent};
-use crate::editor::merge_view::{MergeView, MergeViewEvent};
 use crate::frame::launchpad::Tool;
 use crate::git::api::CommitWindowEvent;
 use crate::git::commit_panel::{CommitPanel, CommitPanelEvent};
@@ -273,97 +272,6 @@ impl Workspace {
         });
         let subscriptions = self.diff_tab_subscriptions(&view, window, cx);
         self.insert_tab(TabItem::Diff(view), subscriptions, None, window, cx);
-    }
-
-    /// Opens the merge tool for a conflicted file (or activates its tab).
-    pub fn open_merge(
-        &mut self,
-        repo: usize,
-        path: PathBuf,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        // The merge tool is a tab: a big window over the tabs gives way to it.
-        self.dismiss_big_window(window, cx);
-        let target = canonical(&path);
-        let open = self.tabs.iter().position(|tab| {
-            tab.item
-                .merge()
-                .is_some_and(|view| canonical(view.read(cx).path()) == target)
-        });
-        if let Some(index) = open {
-            return self.activate(index, window, cx);
-        }
-        // The user is resolving now: cards that only point at the conflicts go.
-        self.dismiss_notifications(&["git::ResolveConflicts"], cx);
-        let git = self.git.clone();
-        let view = cx.new(|cx| MergeView::new(repo, path, git, window, cx));
-        let subscriptions = vec![
-            cx.observe(&view, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&view, window, |this, view, event, window, cx| match event {
-                MergeViewEvent::Close => {
-                    if let Some(index) = this
-                        .tabs
-                        .iter()
-                        .position(|tab| tab.item.merge() == Some(view))
-                    {
-                        this.remove_tab_at(index, window, cx);
-                    }
-                }
-                MergeViewEvent::Resolved { repo, path, last } => {
-                    let back = crate::git::conflicts_dialog::opened_from_dialog(path, cx);
-                    if *last {
-                        let git = this.git.clone();
-                        crate::git::conflicts_dialog::notify_resolved(&git, *repo, cx);
-                    } else if back {
-                        // Opened from the Conflicts dialog: back to it, for the next file.
-                        window.dispatch_action(
-                            Box::new(flux_git_store::actions::ResolveConflicts),
-                            cx,
-                        );
-                    }
-                    if let Some(index) = this
-                        .tabs
-                        .iter()
-                        .position(|tab| tab.item.merge() == Some(view))
-                    {
-                        this.remove_tab_at(index, window, cx);
-                    }
-                }
-                MergeViewEvent::OpenFile(location) => {
-                    this.open_location(location.clone(), true, window, cx)
-                }
-            }),
-        ];
-        self.insert_tab(TabItem::Merge(view), subscriptions, None, window, cx);
-    }
-
-    /// Closes the merge tool; an unapplied result is asked about first.
-    pub(super) fn close_merge_tab(
-        &mut self,
-        view: Entity<MergeView>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.closing {
-            return;
-        }
-        let confirm = view.update(cx, |view, cx| view.confirm_close(window, cx));
-        cx.spawn_in(window, async move |this, cx| {
-            if confirm.await {
-                this.update_in(cx, |this, window, cx| {
-                    if let Some(index) = this
-                        .tabs
-                        .iter()
-                        .position(|tab| tab.item.merge() == Some(&view))
-                    {
-                        this.remove_tab_at(index, window, cx);
-                    }
-                })
-                .ok();
-            }
-        })
-        .detach();
     }
 
     /// The Stash tab of the commit window (Unstash Changes…).

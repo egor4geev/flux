@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use crate::model::merge::Block;
 
-/// A block just decided — a side taken or left out, the magic wand: its colors glide from how they
+/// A block just decided — a side taken or left out: its colors glide from how they
 /// were to how they are now ([`motion::FADE`]) instead of flipping at once, and the lines it brought
 /// into the result are tinted a moment, then the tint fades. The next edit of the result ends it.
 ///

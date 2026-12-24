@@ -16,7 +16,6 @@ use crate::base::icons::{IconName, file_icon, icon, icon_at};
 use crate::base::motion::TransitionExt;
 use crate::base::theme::{Theme, UiColors};
 use crate::editor::diff_view::DiffView;
-use crate::editor::merge_view::MergeView;
 use crate::editor::{DraggedEditorTab, Editor};
 use crate::git::log::GitLogView;
 use crate::git::window::DraggedLogTab;
@@ -153,7 +152,6 @@ impl Workspace {
                 .render_terminal_tab(index, group, detail, cx)
                 .into_any_element(),
             TabItem::Diff(view) => self.render_diff_tab(index, view, cx).into_any_element(),
-            TabItem::Merge(view) => self.render_merge_tab(index, view, cx).into_any_element(),
             TabItem::Log(view) => self.render_log_tab(index, view, cx).into_any_element(),
             TabItem::Agent(chat) => self.render_claude_tab(index, chat, cx).into_any_element(),
             TabItem::Image(view) => self.render_image_tab(index, view, cx).into_any_element(),
@@ -479,46 +477,6 @@ impl Workspace {
             .child(icon_at(plugin_tab_icon(plugins, key), ui.accent).size(px(14.)))
             .child(tab_name(&title))
             .child(self.close_button(TabItem::Plugin(key, view.clone()), look, dot, cx))
-    }
-
-    /// The merge tool's tab: the file name, "merge", a dot while the result isn't applied.
-    fn render_merge_tab(
-        &self,
-        index: usize,
-        view: &Entity<MergeView>,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
-        let ui = Theme::ui(cx);
-        let look = self.tab_look(index);
-        let title = view.read(cx).title();
-        let dot = view.read(cx).is_modified(cx).then_some(ui.accent);
-        let full = flux_platform::paths::tilde(view.read(cx).path());
-        let (activate, close) = (view.clone(), view.clone());
-        let shell = Self::with_menu(tab_shell(view.entity_id(), look, ui), view.entity_id(), cx);
-        self.with_drag(shell, index, cx)
-            .tooltip(ui::tooltip(full, None))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                    let index = this
-                        .tabs
-                        .iter()
-                        .position(|tab| tab.item.merge() == Some(&activate));
-                    if let Some(index) = index {
-                        this.activate(index, window, cx);
-                    }
-                }),
-            )
-            .on_mouse_up(
-                MouseButton::Middle,
-                cx.listener(move |this, _: &MouseUpEvent, window, cx| {
-                    this.close_merge_tab(close.clone(), window, cx)
-                }),
-            )
-            .child(icon(IconName::Merge, ui.vcs_conflict).size(px(14.)))
-            .child(tab_name(&title))
-            .child(label(tr("merge")).text_color(ui.dim))
-            .child(self.close_button(TabItem::Merge(view.clone()), look, dot, cx))
     }
 
     /// A terminal tab: the process of its active terminal, a mark when the bell rang while it was

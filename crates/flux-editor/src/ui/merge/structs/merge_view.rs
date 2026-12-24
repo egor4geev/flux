@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::SystemTime;
 
 use gpui::{Entity, FocusHandle, Subscription};
 
@@ -14,12 +15,14 @@ pub struct MergeView {
     pub(in crate::ui::merge) relative: Option<String>,
     pub(in crate::ui::merge) git: Entity<GitStore>,
     pub(in crate::ui::merge) state: State,
-    /// The result differs from how the tool opened it.
-    pub(in crate::ui::merge) modified: bool,
-    /// The file was seen conflicted: when it stops being so, the tab closes.
+    /// When the file was last written, as of the opening: Apply doesn't write over a newer one without a question.
+    pub(in crate::ui::merge) written: Option<SystemTime>,
+    /// The file was seen conflicted: when it stops being so, the window closes.
     pub(in crate::ui::merge) was_conflicted: bool,
-    /// Apply or Accept is running: the watcher leaves the tab alone meanwhile.
+    /// Apply or Accept is running: the watcher leaves the window alone meanwhile.
     pub(in crate::ui::merge) finishing: bool,
+    /// A question is open: ⎋ and the ✕ don't ask another one.
+    pub(in crate::ui::merge) asking: bool,
     pub(in crate::ui::merge) focus_handle: FocusHandle,
     pub(in crate::ui::merge) _subscriptions: Vec<Subscription>,
 }

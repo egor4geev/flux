@@ -209,7 +209,6 @@ impl Workspace {
             }
             TabItem::Terminal(group) => group.clone().into_any_element(),
             TabItem::Diff(view) => view.clone().into_any_element(),
-            TabItem::Merge(view) => view.clone().into_any_element(),
             TabItem::Log(view) => view.clone().into_any_element(),
             TabItem::Agent(chat) => chat.clone().into_any_element(),
             TabItem::Image(view) => view.clone().into_any_element(),

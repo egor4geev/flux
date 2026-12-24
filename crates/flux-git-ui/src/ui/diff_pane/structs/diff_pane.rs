@@ -6,6 +6,8 @@ use flux_editor::diff_view::DiffView;
 
 pub(crate) struct DiffPane {
     pub(in crate::ui::diff_pane) git: Entity<GitStore>,
+    /// Small diffs ([`DiffView::show_brief`]).
+    pub(in crate::ui::diff_pane) brief: bool,
     pub(in crate::ui::diff_pane) target: Option<DiffTarget>,
     /// `None` with a target — its editor is awaited.
     pub(in crate::ui::diff_pane) view: Option<Entity<DiffView>>,

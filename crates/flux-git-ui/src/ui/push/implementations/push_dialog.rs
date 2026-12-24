@@ -8,6 +8,7 @@ use gpui::{App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusa
 use crate::GitStore;
 use crate::model::push::Loaded;
 use crate::services::push::read_repo;
+use crate::ui::diff_pane::DiffPane;
 use crate::ui::push::{PushDialog, PushRepo, Pushed, push_and_report};
 use flux_base::dialog::Dialog;
 use flux_base::i18n::{tr, trf};
@@ -44,8 +45,11 @@ impl PushDialog {
             );
             repos.push(PushRepo::new(pushed, target));
         }
+        let changes = cx.new(|cx| DiffPane::new(git.clone(), cx).brief());
         let mut dialog = Self {
             git,
+            file: 0,
+            changes,
             focus_handle: cx.focus_handle(),
             repos,
             selected: None,
@@ -199,6 +203,7 @@ impl PushDialog {
     }
 
     pub(in crate::ui::push) fn load_files(&mut self, cx: &mut Context<Self>) {
+        self.file = 0;
         let Some((slot, at)) = self.selected else {
             return;
         };

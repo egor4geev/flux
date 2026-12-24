@@ -24,7 +24,6 @@ impl Workspace {
                 TabItem::Editor(editor) => Some(editor.clone()),
                 TabItem::Diff(view) => owned_editor(view, cx),
                 TabItem::Terminal(_)
-                | TabItem::Merge(_)
                 | TabItem::Log(_)
                 | TabItem::Agent(_)
                 | TabItem::Image(_)
@@ -44,7 +43,6 @@ impl Workspace {
         match self.active_item()? {
             TabItem::Editor(editor) => editor.read(cx).document().path().map(Path::to_path_buf),
             TabItem::Diff(view) => Some(view.read(cx).path().to_path_buf()),
-            TabItem::Merge(view) => Some(view.read(cx).path().to_path_buf()),
             TabItem::Image(view) => view.read(cx).path().map(Path::to_path_buf),
             TabItem::Terminal(_) | TabItem::Log(_) | TabItem::Agent(_) | TabItem::Plugin(..) => {
                 None

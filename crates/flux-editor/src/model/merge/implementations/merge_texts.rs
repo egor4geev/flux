@@ -1,4 +1,4 @@
-//! The texts of the merge: the result as the file gets it, the magic wand, changed words as columns of lines.
+//! The texts of the merge: the result as the file gets it, the merge of simple conflicts, changed words as columns of lines.
 
 use std::ops::Range;
 
@@ -28,7 +28,7 @@ pub fn file_text(result: &str, crlf: bool) -> String {
     }
 }
 
-/// The magic wand's merge of one conflict: the sides' word changes merged when they don't touch.
+/// The merge of one simple conflict: the sides' word changes merged when they don't touch.
 pub fn simple_merge(base: &str, ours: &str, theirs: &str) -> Option<String> {
     flux_git::merge3::resolve_simple(base, ours, theirs)
 }
@@ -98,9 +98,9 @@ mod tests {
             &text("a\r\nx\r\nB\r\n"),
             &text("A\r\nx\r\nb\r\n"),
         );
-        assert_eq!(model.initial, "A\nx\nB\n");
-        assert_eq!(file_text(&model.initial, true), "A\r\nx\r\nB\r\n");
-        assert_eq!(file_text(&model.initial, false), "A\nx\nB\n");
+        assert_eq!(model.initial, "a\nx\nb\n");
+        assert_eq!(file_text(&model.initial, true), "a\r\nx\r\nb\r\n");
+        assert_eq!(file_text(&model.initial, false), "a\nx\nb\n");
     }
 
     #[test]

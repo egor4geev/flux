@@ -138,11 +138,6 @@ pub(super) fn tab_face(
             let kind = (!view.is_proposal()).then(|| tr("diff").to_string());
             (icon, view.title().to_string(), kind)
         }
-        TabItem::Merge(view) => (
-            FaceIcon::Glyph(IconName::Merge, ui.vcs_conflict),
-            view.read(cx).title().to_string(),
-            Some(tr("merge").to_string()),
-        ),
         TabItem::Log(view) => (
             FaceIcon::Glyph(IconName::History, ui.accent),
             view.read(cx).title().to_string(),

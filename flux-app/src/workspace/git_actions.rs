@@ -7,7 +7,7 @@ use flux_git_store::actions::{
     Commit, Push, Refresh, ShowDiff, ShowGitOutput, ToggleCommitWindow, VcsOperations,
 };
 use gpui::prelude::*;
-use gpui::{Context, Div, Window};
+use gpui::{Context, Div, SharedString, Window};
 
 use super::Workspace;
 use super::git_dialogs::after_this_action;
@@ -58,11 +58,17 @@ impl Workspace {
     }
 
     /// Opens the Conflicts dialog when an operation stops on conflicts (no-op if already open).
-    pub(crate) fn show_conflicts_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// `resolved` — a file of a repository the merge tool has just resolved, and the line about it.
+    pub(crate) fn show_conflicts_dialog(
+        &mut self,
+        resolved: Option<(usize, SharedString)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.modal_is::<ConflictsDialog>() {
             return;
         }
-        self.toggle_conflicts_dialog(window, cx);
+        self.toggle_conflicts_dialog(resolved, window, cx);
     }
 
     fn open_conflicts_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -73,15 +79,20 @@ impl Workspace {
                 return self.show_message(tr("There are no conflicts").into(), cx);
             }
         }
-        self.toggle_conflicts_dialog(window, cx);
+        self.toggle_conflicts_dialog(None, window, cx);
         self.dismiss_notifications(&["git::ResolveConflicts"], cx);
     }
 
-    fn toggle_conflicts_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn toggle_conflicts_dialog(
+        &mut self,
+        resolved: Option<(usize, SharedString)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let git = self.git().clone();
         let merge_ws = cx.weak_entity();
         let commit_ws = cx.weak_entity();
-        self.toggle_dialog(window, cx, move |window, cx| {
+        self.toggle_dialog(window, cx, move |_, cx| {
             ConflictsDialog::new(
                 git,
                 Box::new(move |repo, path: PathBuf, window, cx| {
@@ -98,7 +109,7 @@ impl Workspace {
                         })
                         .ok();
                 }),
-                window,
+                resolved,
                 cx,
             )
         });

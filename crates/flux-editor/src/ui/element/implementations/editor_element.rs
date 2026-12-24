@@ -83,7 +83,7 @@ impl Element for EditorElement {
             let editor = self.editor.read(cx);
             let blame_width = match editor.is_hosted() {
                 true => px(0.),
-                false => blame::column_width(&editor.blame, em, window),
+                false => blame::column_width(&editor.blame, window),
             };
             let gutter_width = if editor.message.is_some() {
                 px(0.)
@@ -539,7 +539,7 @@ impl Element for EditorElement {
             if rewrap_fade.is_none() {
                 editor.rewrapped = None;
             }
-            editor.blame.column = (blame_width > px(0.)).then_some(blame_column);
+            editor.gutter_placed(blame_column);
             editor.frame_decorations.take()
         });
         let decorations = crate::diff_view::prepaint_decorations(
@@ -603,8 +603,9 @@ impl Element for EditorElement {
         for (number, origin) in &state.gutter {
             number.paint(*origin, line_height, window, cx).ok();
         }
-        state.git.paint(window);
+        // The markers are over the annotations: both start at the left edge.
         state.blame.paint(line_height, window, cx);
+        state.git.paint(window);
 
         let mask = ContentMask {
             bounds: layout.text_bounds,

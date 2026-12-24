@@ -34,6 +34,8 @@ pub struct DiffView {
     pub(in crate::ui::diff) computing: Option<Task<()>>,
     pub(in crate::ui::diff) stale: bool,
     pub(in crate::ui::diff) unified: bool,
+    /// A small diff in a list ([`Self::show_brief`]): always unified, without the switch and the captions.
+    pub(in crate::ui::diff) brief: bool,
     /// The unified text's editor, and the model it was built from.
     pub(in crate::ui::diff) unified_editor: Option<Entity<Editor>>,
     pub(in crate::ui::diff) unified_text: Option<(Rc<DiffModel>, Rc<Unified>)>,

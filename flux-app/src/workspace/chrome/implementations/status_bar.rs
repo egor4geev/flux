@@ -330,7 +330,6 @@ impl Workspace {
                 );
             }
             (Some(TabItem::Diff(view)), _) => self.display_path(view.read(cx).path()),
-            (Some(TabItem::Merge(view)), _) => self.display_path(view.read(cx).path()),
             // A picture: its file's path (a chat's picture — its name).
             (Some(TabItem::Image(view)), _) => {
                 let view = view.read(cx);

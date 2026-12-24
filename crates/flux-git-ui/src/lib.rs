@@ -81,6 +81,7 @@ mod services {
         pub mod details;
         pub mod panel;
     }
+    pub mod conflicts;
     pub mod log {
         pub mod commit_actions;
         pub mod view;
@@ -130,7 +131,6 @@ pub mod commit_panel {
 pub mod conflicts_dialog {
     pub use super::model::conflicts::opened_from_dialog;
     pub use super::ui::conflicts::{
-        ConflictsDialog, abort_operation, continue_operation, init, notify_resolved,
-        repo_in_progress, skip_commit,
+        ConflictsDialog, abort_operation, continue_operation, init, repo_in_progress, skip_commit,
     };
 }

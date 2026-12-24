@@ -7,28 +7,33 @@ use flux_git::HunkKind;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, ClickEvent, ClipboardItem, Context, Corner, Div, HighlightStyle, KeyContext,
-    MouseDownEvent, Pixels, Point, StyledText, Window, anchored, deferred, div, point, px,
+    MouseDownEvent, Pixels, Point, Stateful, StyledText, Window, anchored, deferred, div, point,
+    px,
 };
 
 use crate::Editor;
 use crate::ui::git_gutter::{
-    ChangePopup, NextChange, Place, PreviousChange, RollbackLines, cursor_lines, display_lines,
-    go_to_change, line_char, line_span, rollback, touches,
+    ChangePopup, Place, RollbackLines, cursor_lines, display_lines, go_to_change, line_char,
+    line_span, rollback, touches,
 };
+use crate::ui::popup::card;
 use flux_base::i18n::{tr, trf};
 use flux_base::icons::IconName;
 use flux_base::popup::{self, Anchor, POPUP_GAP, Side, WINDOW_MARGIN};
-use flux_base::theme::{self, Theme};
+use flux_base::theme::{self, Theme, UiColors};
 use flux_base::{components as ui, motion};
 
 /// The popup: at most this many lines of the old text are shown (it scrolls), this wide at most.
-const POPUP_MAX_LINES: usize = 14;
+const POPUP_MAX_LINES: usize = 12;
 
-const POPUP_MAX_WIDTH: f32 = 720.;
+const POPUP_WIDTH: f32 = 520.;
 
-const POPUP_LINE_HEIGHT: f32 = 18.;
+const POPUP_LINE_HEIGHT: f32 = 19.;
 
-const POPUP_TOOLBAR_HEIGHT: f32 = 34.;
+const POPUP_TOOLBAR_HEIGHT: f32 = 30.;
+
+/// The padding of the previous text, above and below it.
+const POPUP_TEXT_PADDING: f32 = 7.;
 
 // --- The change popup ---
 
@@ -117,7 +122,7 @@ pub fn render(
     if let Some((popup, progress)) = leaving
         && let Some(place) = place(editor, &popup, window)
     {
-        let panel = panel(&popup, &place, None, cx);
+        let panel = panel(&popup, &place, None, window, cx);
         let position = place.position;
         let panel = motion::inert(motion::leaving_from(panel, progress, position));
         elements.push(overlay(
@@ -130,7 +135,7 @@ pub fn render(
     if let Some((popup, place)) = open {
         let fade = editor.git.popup_motion.content(window);
         let offset = editor.git.popup_motion.offset(window);
-        let panel = panel(&popup, &place, Some(fade), cx);
+        let panel = panel(&popup, &place, Some(fade), window, cx);
         let position = point(place.position.x, place.position.y + px(offset));
         let panel = motion::Appear::pop((0., 0.)).apply_from("change-popup-pop", position, panel);
         elements.push(overlay(place.corner, position, panel));
@@ -156,12 +161,8 @@ pub(in crate::ui::git_gutter) fn place(
         line_top: top.max(bounds.top()),
         line_bottom: bottom.min(bounds.bottom()),
     };
-    let lines = if popup.old_text.is_empty() {
-        0
-    } else {
-        popup.old_text.lines().count().clamp(1, POPUP_MAX_LINES)
-    };
-    let height = px(POPUP_TOOLBAR_HEIGHT + lines as f32 * POPUP_LINE_HEIGHT + 16.);
+    let lines = popup.old_text.lines().count().clamp(1, POPUP_MAX_LINES);
+    let height = px(POPUP_TOOLBAR_HEIGHT + lines as f32 * POPUP_LINE_HEIGHT + 32.);
     let (side, room) = popup::side(&anchor, height, window.viewport_size().height, Side::Below);
     let (corner, y) = match side {
         Side::Below => (Corner::TopLeft, anchor.line_bottom + px(POPUP_GAP)),
@@ -190,27 +191,48 @@ fn overlay(corner: Corner, position: Point<Pixels>, panel: impl IntoElement) -> 
 
 /// The popup's panel. `fade`: how far its lines have faded in (taking another change's place);
 /// `None` — a popup leaving, without the listeners that would act on the mouse anywhere.
-fn panel(popup: &ChangePopup, place: &Place, fade: Option<f32>, cx: &mut Context<Editor>) -> Div {
+fn panel(
+    popup: &ChangePopup,
+    place: &Place,
+    fade: Option<f32>,
+    window: &Window,
+    cx: &mut Context<Editor>,
+) -> Div {
     let ui = Theme::ui(cx);
-    let room = place.room;
     let content = fade.unwrap_or(1.);
-    let button =
-        |id: &'static str, name: IconName, label: &'static str, action: &dyn gpui::Action| {
-            ui::icon_button(id, name, ui).tooltip(ui::tooltip(label, ui::shortcut_for(action, cx)))
-        };
-    let toolbar = div()
+    let width = POPUP_WIDTH.min(f32::from(window.viewport_size().width) - 2. * WINDOW_MARGIN);
+    card(ui)
+        .p(px(4.))
+        .w(px(width))
+        .when(fade.is_some(), |panel| {
+            panel.on_mouse_down_out(
+                cx.listener(|editor, _: &MouseDownEvent, _, cx| hide_popup(editor, cx)),
+            )
+        })
+        .child(toolbar(popup, content, cx))
+        .child(previous_text(popup, place.room, ui).opacity(content))
+}
+
+/// Around the changes, which of them this one is, and what to do with it.
+fn toolbar(popup: &ChangePopup, content: f32, cx: &mut Context<Editor>) -> Div {
+    let ui = Theme::ui(cx);
+    let button = |id: &'static str, name: IconName, label: &'static str, keys| {
+        ui::icon_button(id, name, ui).tooltip(ui::tooltip(label, keys))
+    };
+    let rollback_keys = ui::shortcut_for(&RollbackLines, cx);
+    let diff_keys = ui::shortcut_for(&flux_git_store::actions::ShowDiff, cx);
+    div()
         .flex_none()
         .h(px(POPUP_TOOLBAR_HEIGHT))
-        .px_1p5()
         .flex()
         .items_center()
-        .gap_0p5()
+        .gap(px(1.))
         .child(
             button(
                 "change-previous",
                 IconName::ArrowUp,
                 tr("Previous Change"),
-                &PreviousChange,
+                Some("⇧F7".into()),
             )
             .on_click(cx.listener(|editor, _: &ClickEvent, _, cx| step_popup(editor, false, cx))),
         )
@@ -219,17 +241,26 @@ fn panel(popup: &ChangePopup, place: &Place, fade: Option<f32>, cx: &mut Context
                 "change-next",
                 IconName::ArrowDown,
                 tr("Next Change"),
-                &NextChange,
+                Some("F7".into()),
             )
             .on_click(cx.listener(|editor, _: &ClickEvent, _, cx| step_popup(editor, true, cx))),
         )
-        .child(div().mx_1().w(px(1.)).h(px(16.)).bg(ui.divider))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .pl(px(6.))
+                .text_size(px(11.5))
+                .text_color(ui.text_muted)
+                .opacity(content)
+                .child(trf("{0} of {1}", &[&popup.number, &popup.total])),
+        )
         .child(
             button(
                 "change-rollback",
                 IconName::Rollback,
                 tr("Rollback"),
-                &RollbackLines,
+                rollback_keys,
             )
             .on_click(cx.listener(|editor, _: &ClickEvent, _, cx| {
                 if let Some(popup) = editor.git.popup.take() {
@@ -238,91 +269,75 @@ fn panel(popup: &ChangePopup, place: &Place, fade: Option<f32>, cx: &mut Context
             })),
         )
         .child(
-            button(
-                "change-diff",
-                IconName::Diff,
-                tr("Show Diff"),
-                &flux_git_store::actions::ShowDiff,
-            )
-            .on_click(cx.listener(|editor, _: &ClickEvent, window, cx| {
-                hide_popup(editor, cx);
-                window.dispatch_action(Box::new(flux_git_store::actions::ShowDiff), cx);
-            })),
+            button("change-diff", IconName::Diff, tr("Show Diff"), diff_keys).on_click(
+                cx.listener(|editor, _: &ClickEvent, window, cx| {
+                    hide_popup(editor, cx);
+                    window.dispatch_action(Box::new(flux_git_store::actions::ShowDiff), cx);
+                }),
+            ),
         )
         .when(!popup.old_raw.is_empty(), |toolbar| {
             toolbar.child(
-                ui::text_button("change-copy", tr("Copy"), false, ui)
-                    .ml_1()
-                    .tooltip(ui::tooltip(tr("Copy the previous text"), None))
-                    .on_click(cx.listener(|editor, _: &ClickEvent, _, cx| {
-                        if let Some(popup) = editor.git.popup.take() {
-                            cx.write_to_clipboard(ClipboardItem::new_string(popup.old_raw.clone()));
-                            cx.notify();
-                        }
-                    })),
+                button(
+                    "change-copy",
+                    IconName::Copy,
+                    tr("Copy the previous text"),
+                    None,
+                )
+                .on_click(cx.listener(|editor, _: &ClickEvent, _, cx| {
+                    if let Some(popup) = editor.git.popup.take() {
+                        cx.write_to_clipboard(ClipboardItem::new_string(popup.old_raw.clone()));
+                        cx.notify();
+                    }
+                })),
             )
         })
-        .child(div().flex_1().min_w(px(12.)))
-        .child(
-            div()
-                .flex_none()
-                .pr_1p5()
-                .text_size(px(theme::TEXT_SM))
-                .text_color(ui.dim)
-                .opacity(content)
-                .child(trf("{0} of {1}", &[&popup.number, &popup.total])),
-        );
-    let body = (!popup.old_text.is_empty()).then(|| {
-        let (block, word) = match popup.hunk.kind() {
-            HunkKind::Modified => (ui.diff_modified_bg, ui.diff_modified_word),
-            _ => (ui.diff_deleted_bg, ui.diff_deleted_word),
-        };
-        let highlights: Vec<(Range<usize>, HighlightStyle)> = popup
-            .changed
-            .iter()
-            .filter(|range| range.end <= popup.old_text.len())
-            .map(|range| {
-                let style = HighlightStyle {
-                    background_color: Some(word),
-                    ..Default::default()
-                };
-                (range.clone(), style)
-            })
-            .collect();
-        div()
-            .id("change-old-text")
-            .mx_1p5()
-            .mb_1p5()
-            .max_h(room.min(px(POPUP_MAX_LINES as f32 * POPUP_LINE_HEIGHT + 12.)))
-            .overflow_y_scroll()
-            .px_2()
-            .py_1p5()
-            .rounded(px(ui::RADIUS_SM))
-            .bg(block)
-            .font_family(theme::code_font())
-            .text_size(px(theme::TEXT_MD))
-            .line_height(px(POPUP_LINE_HEIGHT))
-            .whitespace_nowrap()
-            .opacity(content)
-            .child(StyledText::new(popup.old_text.clone()).with_highlights(highlights))
-    });
-    popup::panel(ui)
-        .occlude()
-        .min_w(px(320.))
-        .max_w(px(POPUP_MAX_WIDTH))
-        .flex()
-        .flex_col()
-        .when(fade.is_some(), |panel| {
-            panel.on_mouse_down_out(
-                cx.listener(|editor, _: &MouseDownEvent, _, cx| hide_popup(editor, cx)),
-            )
+}
+
+/// The lines the change replaced or took away, the changed words of them stronger; for new lines —
+/// that they are new.
+fn previous_text(popup: &ChangePopup, room: Pixels, ui: UiColors) -> Stateful<Div> {
+    let text = div()
+        .id("change-old-text")
+        .mt(px(4.))
+        .px(px(9.))
+        .py(px(POPUP_TEXT_PADDING))
+        .rounded(px(7.))
+        .line_height(px(POPUP_LINE_HEIGHT))
+        .text_size(px(12.));
+    if popup.hunk.kind() == HunkKind::Added {
+        return text
+            .bg(ui.hover)
+            .text_color(ui.text_muted)
+            .child(tr("New lines"));
+    }
+    let highlights: Vec<(Range<usize>, HighlightStyle)> = popup
+        .changed
+        .iter()
+        .filter(|range| range.end <= popup.old_text.len())
+        .map(|range| {
+            let style = HighlightStyle {
+                background_color: Some(ui.diff_deleted_word),
+                ..Default::default()
+            };
+            (range.clone(), style)
         })
-        .child(toolbar)
-        .children(body)
+        .collect();
+    let height = POPUP_MAX_LINES as f32 * POPUP_LINE_HEIGHT + 2. * POPUP_TEXT_PADDING;
+    text.max_h(room.min(px(height)))
+        .overflow_scroll()
+        .bg(ui.diff_deleted_bg)
+        .font_family(theme::code_font())
+        .whitespace_nowrap()
+        .child(StyledText::new(popup.old_text.clone()).with_highlights(highlights))
 }
 
 /// Previous / Next in the popup: the cursor goes to that change and the popup shows it.
-fn step_popup(editor: &mut Editor, forward: bool, cx: &mut Context<Editor>) {
+pub(in crate::ui::git_gutter) fn step_popup(
+    editor: &mut Editor,
+    forward: bool,
+    cx: &mut Context<Editor>,
+) {
     if let Some(index) = go_to_change(editor, forward, cx) {
         open_popup(editor, index, cx);
     }

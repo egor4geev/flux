@@ -1,47 +1,22 @@
-//! The colors of blocks and bands.
+//! The colors of the blocks: a conflict, a change of one side, a decided one.
 
 use gpui::Hsla;
 
-use crate::model::merge::{Block, Side, Take};
+use crate::model::merge::{Block, Pane, Tone};
 use flux_base::motion;
 use flux_base::theme::UiColors;
 
-/// A block's colors in a pane — a side's, or the result's (`None`): its lines' background and the
-/// line marking where the pane has none of its lines; `None` when the pane leaves it uncolored.
-pub(in crate::ui::merge) fn block_colors(
-    block: &Block,
-    side: Option<Side>,
-    ui: &UiColors,
-) -> Option<(Hsla, Hsla)> {
-    let pending = match side {
-        None => block.pending(),
-        Some(side) => {
-            if !block.changed_on(side) || block.take(side) == Take::Ignored && !block.pending() {
-                return None;
-            }
-            side_pending(block, side)
-        }
-    };
-    Some(if pending {
-        (ui.diff_conflict_bg, ui.diff_conflict)
-    } else {
-        (ui.diff_resolved_bg, ui.text_muted)
-    })
-}
-
-/// The side of a conflict still waits for a decision.
-pub(in crate::ui::merge) fn side_pending(block: &Block, side: Side) -> bool {
-    block.is_conflict() && block.take(side) == Take::Pending
-}
-
-/// The color of the band joining a side's block to the result; `None` — no band.
-pub(in crate::ui::merge) fn band_color(block: &Block, side: Side, ui: &UiColors) -> Option<Hsla> {
-    (block.changed_on(side) && block.take(side) != Take::Ignored).then(|| {
-        if side_pending(block, side) {
-            ui.diff_conflict_bg
-        } else {
-            ui.diff_resolved_bg
-        }
+/// A block's color on a pane; `None` — the pane leaves it uncolored: the side didn't change it, or was left out.
+pub(in crate::ui::merge) fn pane_color(block: &Block, pane: Pane, ui: &UiColors) -> Option<Hsla> {
+    if let Some(side) = pane.side()
+        && (!block.changed_on(side) || block.left_out(side))
+    {
+        return None;
+    }
+    Some(match block.tone() {
+        Tone::Conflict => UiColors::tint(ui.diff_deleted, 0.13),
+        Tone::Change => UiColors::tint(ui.accent, 0.13),
+        Tone::Done => UiColors::tint(ui.diff_added, 0.11),
     })
 }
 

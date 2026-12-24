@@ -127,8 +127,9 @@ pub mod markdown_preview {
     };
 }
 
-/// The merge tool: a conflicted file's three versions in a tab.
+/// The merge tool: a conflicted file's three versions in a window over the workspace.
 pub mod merge_view {
+    pub use super::model::merge::{side_labels, side_names};
     pub use super::ui::merge::{MergeView, MergeViewEvent, init};
 }
 

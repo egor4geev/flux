@@ -37,34 +37,6 @@ pub fn repo_in_progress(
     repo
 }
 
-/// The last conflict of a repository is resolved: a notification with the step that concludes the
-/// operation (Commit for a merge, Continue for a rebase…).
-pub fn notify_resolved(git: &Entity<GitStore>, repo: usize, cx: &mut App) {
-    let state = git.read(cx).operation(repo).state;
-    let several = git.read(cx).repos().len() > 1;
-    let mut notification = Notification::success(tr("All conflicts are resolved"));
-    if several {
-        notification = notification.body(git.read(cx).repo_name(repo));
-    }
-    notification = match state {
-        RepoState::Merging => notification
-            .body(tr("Commit to finish the merge"))
-            .action(tr("Commit…"), git::Commit),
-        RepoState::Rebasing => notification
-            .body(tr("Continue the rebase with the next commit"))
-            .action(tr("Continue Rebase"), git::ContinueRepoOperation { repo }),
-        RepoState::CherryPicking | RepoState::Reverting => notification
-            .body(tr("Continue to finish the operation"))
-            .action(tr("Continue"), git::ContinueRepoOperation { repo }),
-        RepoState::Normal | RepoState::Bisecting => notification
-            .body(tr(
-                "The stash is kept: drop it in the Stash tab when you no longer need it",
-            ))
-            .action(tr("Show Stashes"), git::UnstashChanges),
-    };
-    git.update(cx, |git, cx| git.notify(notification, cx));
-}
-
 /// Continue: a merge is concluded by a commit (the commit window, its message prepared by git);
 /// conflicts left — the dialog; otherwise `rebase --continue` and the like.
 pub fn continue_operation(
@@ -256,7 +228,6 @@ pub fn abort_operation(git: Entity<GitStore>, repo: usize, window: &mut Window, 
             });
         }
     };
-    let detail = format!("{}\n\n{detail}", describe(git.read(cx), repo));
     let answer = Dialog::warning(question)
         .message(detail)
         .danger(tr("Abort"))

@@ -1,42 +1,74 @@
-//! The labels: the shades of age, dates, short authors.
+//! The labels: the heat of age, dates, surnames.
 //! Tracking annotations through edits and limiting selection history to committed lines.
 
 use flux_core::Rope;
 use flux_core::transaction::Operation;
 use flux_git::BlameCommit;
 
-/// The author's name in a label is cut to this many characters.
-const AUTHOR_MAX_CHARS: usize = 16;
+use flux_base::i18n::tr;
 
-/// The oldest commit of a file gets this share of the newest one's shade.
-pub const OLDEST_SHADE: f32 = 0.12;
+/// How much of the accent the newest commit of a file has, how much less each older one, and the least.
+const HEAT: (f32, f32, f32) = (0.2, 0.04, 0.04);
 
-/// Each commit's shade by how new it is among the file's commits: the newest 1, the oldest
-/// [`OLDEST_SHADE`].
-pub fn shades(commits: &[BlameCommit]) -> Vec<f32> {
+/// Each commit's share of the accent by how new it is among the file's commits: 20 % the newest, then 16 %, 12 %…, and
+/// 4 % all the old ones.
+pub fn heat(commits: &[BlameCommit]) -> Vec<f32> {
+    let (newest, step, least) = HEAT;
     let mut times: Vec<i64> = commits.iter().map(|commit| commit.author_time).collect();
-    times.sort_unstable();
+    times.sort_unstable_by(|a, b| b.cmp(a));
     times.dedup();
-    let steps = times.len().saturating_sub(1).max(1) as f32;
+    let rank = |time: i64| times.iter().take_while(|&&newer| newer > time).count();
     commits
         .iter()
-        .map(|commit| {
-            let rank = times.partition_point(|&time| time < commit.author_time) as f32;
-            OLDEST_SHADE + (1. - OLDEST_SHADE) * rank / steps
-        })
+        .map(|commit| (newest - step * rank(commit.author_time) as f32).max(least))
         .collect()
+}
+
+/// A local time as its day, for a label: "Today", "20 Dec", "Dec 2025" in another year. Seconds since the epoch, both
+/// already shifted to the local zone.
+pub fn short_day(now: i64, time: i64) -> String {
+    let (year, month, day) = civil_date(time.div_euclid(86_400));
+    if now.div_euclid(86_400) == time.div_euclid(86_400) {
+        return tr("Today").to_string();
+    }
+    match civil_date(now.div_euclid(86_400)).0 == year {
+        true => format!("{day} {}", month_name(month)),
+        false => format!("{} {year}", month_name(month)),
+    }
+}
+
+/// "20 Dec 2026, 14:05" of a local time.
+pub fn full_day(time: i64) -> String {
+    let (year, month, day) = civil_date(time.div_euclid(86_400));
+    let minutes = time.rem_euclid(86_400) / 60;
+    let (hours, minutes) = (minutes / 60, minutes % 60);
+    format!(
+        "{day} {} {year}, {hours:02}:{minutes:02}",
+        month_name(month)
+    )
+}
+
+fn month_name(month: u32) -> &'static str {
+    match month {
+        1 => tr("Jan"),
+        2 => tr("Feb"),
+        3 => tr("Mar"),
+        4 => tr("Apr"),
+        5 => tr("May"),
+        6 => tr("Jun"),
+        7 => tr("Jul"),
+        8 => tr("Aug"),
+        9 => tr("Sep"),
+        10 => tr("Oct"),
+        11 => tr("Nov"),
+        _ => tr("Dec"),
+    }
 }
 
 /// "2026-10-09" (UTC) from seconds since the epoch.
 pub fn date(seconds: i64) -> String {
     let (year, month, day) = civil_date(seconds.div_euclid(86_400));
     format!("{year:04}-{month:02}-{day:02}")
-}
-
-/// "2026-10-09 14:05" (UTC).
-pub fn date_time(seconds: i64) -> String {
-    let minutes = seconds.rem_euclid(86_400) / 60;
-    format!("{} {:02}:{:02}", date(seconds), minutes / 60, minutes % 60)
 }
 
 /// Year, month, day of a day number since 1970-01-01 (Howard Hinnant's `civil_from_days`).
@@ -53,15 +85,9 @@ fn civil_date(days: i64) -> (i64, u32, u32) {
     (year, month, day)
 }
 
-/// The author as the column shows them: the name, cut with "…" when long.
-pub fn short_author(author: &str) -> String {
-    let author = author.trim();
-    if author.chars().count() <= AUTHOR_MAX_CHARS {
-        return author.to_string();
-    }
-    let mut short: String = author.chars().take(AUTHOR_MAX_CHARS - 1).collect();
-    short.push('…');
-    short
+/// The author as the column shows them: the surname. The card has the whole name.
+pub fn surname(author: &str) -> &str {
+    author.split_whitespace().last().unwrap_or(author)
 }
 
 /// The commit of each line after an edit (`ops` over `old`): lines that the edit touched are not
@@ -140,13 +166,21 @@ mod tests {
         assert_eq!(date(1_791_504_000), "2026-10-09");
         assert_eq!(date(951_782_400), "2000-02-29");
         assert_eq!(
-            date_time(1_791_504_000 + 14 * 3600 + 5 * 60),
-            "2026-10-09 14:05"
+            full_day(1_791_504_000 + 14 * 3600 + 5 * 60),
+            "9 Oct 2026, 14:05"
         );
     }
 
     #[test]
-    fn newer_commits_are_brighter() {
+    fn a_label_has_the_day_as_short_as_it_can_be() {
+        let now = 1_791_504_000 + 3600;
+        assert_eq!(short_day(now, now - 3600), "Today");
+        assert_eq!(short_day(now, now - 86_400), "8 Oct");
+        assert_eq!(short_day(now, 1_791_504_000 - 365 * 86_400), "Oct 2025");
+    }
+
+    #[test]
+    fn newer_commits_are_warmer() {
         let commit = |time| BlameCommit {
             oid: String::new(),
             author: String::new(),
@@ -155,19 +189,24 @@ mod tests {
             summary: String::new(),
             path: String::new(),
         };
-        let shades = shades(&[commit(30), commit(10), commit(20)]);
-        assert_eq!(shades[0], 1.);
-        assert_eq!(shades[1], OLDEST_SHADE);
-        assert!(shades[2] > shades[1] && shades[2] < shades[0]);
+        let percent = |times: &[i64]| -> Vec<u32> {
+            let commits: Vec<_> = times.iter().map(|&time| commit(time)).collect();
+            let heat = heat(&commits);
+            heat.iter()
+                .map(|share| (share * 100.).round() as u32)
+                .collect()
+        };
+        assert_eq!(percent(&[30, 10, 20]), [20, 12, 16]);
+        // The old ones are all alike, and commits of one moment too.
+        assert_eq!(percent(&[7, 6, 5, 4, 3, 2, 2]), [20, 16, 12, 8, 4, 4, 4]);
+        assert_eq!(percent(&[5]), [20]);
     }
 
     #[test]
-    fn long_authors_are_cut() {
-        assert_eq!(short_author("Egor"), "Egor");
-        assert_eq!(
-            short_author("Someone With A Long Name").chars().count(),
-            AUTHOR_MAX_CHARS
-        );
+    fn a_label_has_the_surname() {
+        assert_eq!(surname("Anna Maria Fox"), "Fox");
+        assert_eq!(surname("anna"), "anna");
+        assert_eq!(surname(""), "");
     }
 
     fn shifted(

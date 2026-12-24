@@ -77,13 +77,10 @@ fn	112	crates/flux-editor/src/model/lsp/store/implementations/lsp_store.rs	LspSt
 fn	148	crates/flux-editor/src/model/lsp/store/implementations/status_bar_item.rs	status_line
 fn	110	crates/flux-editor/src/model/markdown_preview/implementations/parser.rs	Parser<'a>::html
 fn	182	crates/flux-editor/src/model/markdown_preview/implementations/parser.rs	Parser<'a>::line
-fn	129	crates/flux-editor/src/ui/blame/implementations/blame_popups.rs	panel
 fn	143	crates/flux-editor/src/ui/code_actions/implementations/context_actions.rs	<ContextActions as Render>::render
 fn	504	crates/flux-editor/src/ui/element/implementations/editor_element.rs	<EditorElement as Element>::prepaint
-fn	130	crates/flux-editor/src/ui/git_gutter/implementations/popup_display.rs	panel
 fn	102	crates/flux-editor/src/ui/lsp/status/implementations/servers_popup.rs	<ServersPopup as Render>::render
 fn	200	crates/flux-editor/src/ui/lsp/status/implementations/servers_popup.rs	ServersPopup::render_row
-file	1263	crates/flux-editor/src/ui/merge/implementations/merge_view.rs
 fn	160	crates/flux-editor/src/ui/scrollbar/implementations/problems_widget.rs	widget
 fn	214	crates/flux-editor/src/ui/scrollbar/implementations/scrollbar_element.rs	<ScrollbarElement as Element>::prepaint
 file	1222	crates/flux-editor/src/ui/view/implementations/editor.rs
@@ -183,7 +180,6 @@ fn	157	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView
 fn	189	crates/flux-flows/src/ui/overlays/implementations/flows_view.rs	FlowsView::render_top_right_hud
 fn	202	crates/flux-flows/src/ui/targets/implementations/flows_view.rs	FlowsView::render_target_picker
 file	1482	crates/flux-git-store/src/model/store/implementations/git_store.rs
-fn	162	crates/flux-git-ui/src/ui/conflicts/implementations/conflicts_dialog.rs	<ConflictsDialog as Render>::render
 fn	105	crates/flux-git-ui/src/ui/stash/implementations/stash_panel.rs	<StashPanel as Render>::render
 fn	114	crates/flux-git/src/services/log/implementations/query.rs	tests::the_log_shows_every_branch_and_filters
 fn	126	crates/flux-lsp/src/services/client/implementations/initialization.rs	client_capabilities

@@ -1,12 +1,14 @@
 //! The operation in progress without a window: what it is, how its sides are called and what each
 //! did to a file, which files the merge tool takes, the files from the dialog, the conflicts left.
 
+use std::path::PathBuf;
+
 use flux_git::{ConflictKind, RepoState};
 use gpui::{App, Entity};
 
 use crate::GitStore;
 use crate::model::conflicts::FromDialog;
-use flux_base::i18n::{tr, trf};
+use flux_base::i18n::{tr, trf, trn};
 
 /// What the operation in progress is, for the dialog and messages: "Merging feature/x into main",
 /// "Rebasing main onto origin/main · 2/5"; an unstash that conflicted — "Unstash conflicts".
@@ -32,51 +34,77 @@ pub(crate) fn describe(git: &GitStore, repo: usize) -> String {
     }
 }
 
-/// How the sides are called in a state: (ours, theirs) for the columns, and the buttons that take
-/// them.
-pub(crate) fn side_names(state: RepoState) -> [&'static str; 4] {
+/// The buttons that take a side whole, by what the sides are: ours and theirs.
+pub(crate) fn accept_labels(state: RepoState) -> [&'static str; 2] {
     match state {
-        RepoState::Rebasing => [
-            tr("Upstream"),
-            tr("Yours"),
-            tr("Accept Upstream"),
-            tr("Accept Yours"),
-        ],
-        RepoState::Normal | RepoState::Bisecting => [
-            tr("Current"),
-            tr("Stash"),
-            tr("Accept Current"),
-            tr("Accept Stash"),
-        ],
-        RepoState::Merging | RepoState::CherryPicking | RepoState::Reverting => [
-            tr("Yours"),
-            tr("Theirs"),
-            tr("Accept Yours"),
-            tr("Accept Theirs"),
-        ],
+        RepoState::Rebasing => [tr("Accept Upstream"), tr("Accept Current")],
+        RepoState::Normal | RepoState::Bisecting => [tr("Accept Yours"), tr("Accept Stash")],
+        RepoState::Merging | RepoState::CherryPicking | RepoState::Reverting => {
+            [tr("Accept Yours"), tr("Accept Theirs")]
+        }
     }
 }
 
-/// What each side did to a conflicted file: (ours, theirs).
-pub(crate) fn side_changes(kind: Option<ConflictKind>) -> (&'static str, &'static str) {
+/// What the operation needs once its conflicts are resolved.
+pub(crate) fn next_step(state: RepoState) -> &'static str {
+    match state {
+        RepoState::Merging => tr("Commit to finish the merge."),
+        RepoState::Rebasing | RepoState::CherryPicking | RepoState::Reverting => {
+            tr("The operation can go on.")
+        }
+        RepoState::Normal | RepoState::Bisecting => {
+            tr("The stash is kept: delete it when you no longer need it.")
+        }
+    }
+}
+
+/// What each side did to a conflicted file: ours and theirs. A file with one side and no base, and one gone on both
+/// sides, come of a rename: git leaves the old name and the new ones apart.
+pub(crate) fn side_changes(kind: Option<ConflictKind>) -> [&'static str; 2] {
     match kind {
-        None | Some(ConflictKind::BothModified) => (tr("Modified"), tr("Modified")),
-        Some(ConflictKind::BothAdded) => (tr("Added"), tr("Added")),
-        Some(ConflictKind::AddedByUs) => (tr("Added"), tr("Modified")),
-        Some(ConflictKind::AddedByThem) => (tr("Modified"), tr("Added")),
-        Some(ConflictKind::DeletedByUs) => (tr("Deleted"), tr("Modified")),
-        Some(ConflictKind::DeletedByThem) => (tr("Modified"), tr("Deleted")),
-        Some(ConflictKind::BothDeleted) => (tr("Deleted"), tr("Deleted")),
+        None | Some(ConflictKind::BothModified) => [tr("Modified"), tr("Modified")],
+        Some(ConflictKind::BothAdded) => [tr("Added"), tr("Added")],
+        Some(ConflictKind::AddedByUs) => [tr("Renamed"), tr("No file")],
+        Some(ConflictKind::AddedByThem) => [tr("No file"), tr("Renamed")],
+        Some(ConflictKind::DeletedByUs) => [tr("Deleted"), tr("Modified")],
+        Some(ConflictKind::DeletedByThem) => [tr("Modified"), tr("Deleted")],
+        Some(ConflictKind::BothDeleted) => [tr("Renamed"), tr("Renamed")],
     }
 }
 
-/// Whether the merge tool can take a file: both sides have text (one that deletes it can only be
-/// taken whole).
-pub(crate) fn mergeable(kind: Option<ConflictKind>) -> bool {
-    !matches!(
-        kind,
-        Some(ConflictKind::DeletedByUs | ConflictKind::DeletedByThem | ConflictKind::BothDeleted)
-    )
+/// Whether the merge tool can take a file: both sides have a text.
+pub(crate) fn mergeable(kind: Option<ConflictKind>, binary: bool) -> bool {
+    whole_note(kind, binary).is_none()
+}
+
+/// Why a file is only taken whole; `None` — it can be merged.
+pub(crate) fn whole_note(kind: Option<ConflictKind>, binary: bool) -> Option<&'static str> {
+    match kind {
+        None | Some(ConflictKind::BothModified | ConflictKind::BothAdded) => {
+            binary.then(|| tr("The file is binary: take one side whole."))
+        }
+        Some(ConflictKind::DeletedByUs | ConflictKind::DeletedByThem) => {
+            Some(tr("One side deleted the file: take either side whole."))
+        }
+        Some(ConflictKind::AddedByUs | ConflictKind::AddedByThem) => Some(tr(
+            "Only one side has the file under this name: take that side to keep it.",
+        )),
+        Some(ConflictKind::BothDeleted) => Some(tr(
+            "Both sides renamed the file: the old name goes with either.",
+        )),
+    }
+}
+
+/// "Resolved: palette.rs", "Resolved: 3 files".
+pub(crate) fn resolved_note(paths: &[PathBuf]) -> String {
+    let what = match paths {
+        [path] => path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        paths => trn(paths.len(), "{n} file", "{n} files"),
+    };
+    trf("Resolved: {0}", &[&what])
 }
 
 /// Whether the dialog opened the merge tool of `path` (it should come back once the file is
@@ -105,24 +133,61 @@ mod tests {
 
     #[test]
     fn sides_are_named_by_what_they_are() {
-        assert_eq!(side_names(RepoState::Merging)[..2], ["Yours", "Theirs"]);
-        // In a rebase git's "ours" is the upstream, "theirs" the commit being replayed.
-        assert_eq!(side_names(RepoState::Rebasing)[..2], ["Upstream", "Yours"]);
-        assert_eq!(side_names(RepoState::Normal)[..2], ["Current", "Stash"]);
         assert_eq!(
-            side_changes(Some(ConflictKind::DeletedByThem)),
-            ("Modified", "Deleted")
+            accept_labels(RepoState::Merging),
+            ["Accept Yours", "Accept Theirs"]
         );
-        assert_eq!(side_changes(None), ("Modified", "Modified"));
+        // In a rebase git's "ours" is the upstream, "theirs" the commit being replayed.
+        assert_eq!(
+            accept_labels(RepoState::Rebasing),
+            ["Accept Upstream", "Accept Current"]
+        );
+        assert_eq!(
+            accept_labels(RepoState::Normal),
+            ["Accept Yours", "Accept Stash"]
+        );
     }
 
     #[test]
-    fn only_files_both_sides_have_go_to_the_merge_tool() {
-        assert!(mergeable(Some(ConflictKind::BothModified)));
-        assert!(mergeable(Some(ConflictKind::BothAdded)));
-        assert!(mergeable(None));
-        assert!(!mergeable(Some(ConflictKind::DeletedByUs)));
-        assert!(!mergeable(Some(ConflictKind::DeletedByThem)));
-        assert!(!mergeable(Some(ConflictKind::BothDeleted)));
+    fn a_row_says_what_each_side_did() {
+        let changes = |kind| side_changes(Some(kind));
+        assert_eq!(side_changes(None), ["Modified", "Modified"]);
+        assert_eq!(changes(ConflictKind::BothAdded), ["Added", "Added"]);
+        assert_eq!(
+            changes(ConflictKind::DeletedByThem),
+            ["Modified", "Deleted"]
+        );
+        assert_eq!(changes(ConflictKind::DeletedByUs), ["Deleted", "Modified"]);
+        assert_eq!(changes(ConflictKind::AddedByUs), ["Renamed", "No file"]);
+        assert_eq!(changes(ConflictKind::BothDeleted), ["Renamed", "Renamed"]);
+    }
+
+    #[test]
+    fn only_texts_both_sides_have_go_to_the_merge_tool() {
+        for kind in [ConflictKind::BothModified, ConflictKind::BothAdded] {
+            assert!(mergeable(Some(kind), false));
+            assert!(!mergeable(Some(kind), true));
+            assert!(whole_note(Some(kind), true).is_some_and(|note| note.contains("binary")));
+        }
+        assert!(mergeable(None, false));
+        for kind in [
+            ConflictKind::DeletedByUs,
+            ConflictKind::DeletedByThem,
+            ConflictKind::BothDeleted,
+            ConflictKind::AddedByUs,
+            ConflictKind::AddedByThem,
+        ] {
+            assert!(!mergeable(Some(kind), false), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_resolved_file_is_named_and_several_are_counted() {
+        let paths = |names: &[&str]| names.iter().map(PathBuf::from).collect::<Vec<_>>();
+        assert_eq!(resolved_note(&paths(&["/a/src/b.rs"])), "Resolved: b.rs");
+        assert_eq!(
+            resolved_note(&paths(&["/a/b", "/a/c"])),
+            "Resolved: 2 files"
+        );
     }
 }

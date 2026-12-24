@@ -26,6 +26,7 @@ mod lsp_edits;
 mod lsp_navigation;
 mod main_island;
 mod media;
+mod merge_window;
 mod modals;
 mod new_project;
 mod open;
@@ -539,7 +540,7 @@ impl Workspace {
             GitEvent::Message(message) => self.show_message(message.clone(), cx),
             GitEvent::Notify(notification) => self.notify(notification.clone(), cx),
             GitEvent::WorkTreeChanged(repo) => self.work_tree_changed(*repo, window, cx),
-            GitEvent::ShowConflicts => self.show_conflicts_dialog(window, cx),
+            GitEvent::ShowConflicts => self.show_conflicts_dialog(None, window, cx),
         }
     }
 
@@ -612,7 +613,6 @@ impl Workspace {
             Some(
                 TabItem::Terminal(_)
                 | TabItem::Diff(_)
-                | TabItem::Merge(_)
                 | TabItem::Log(_)
                 | TabItem::Agent(_)
                 | TabItem::Image(_)

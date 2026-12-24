@@ -225,7 +225,7 @@ impl DiffView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if unified == self.unified || !self.comparable() {
+        if unified == self.unified || self.brief || !self.comparable() {
             return;
         }
         self.top = self.top_line(cx);
