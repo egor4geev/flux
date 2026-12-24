@@ -451,6 +451,11 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
   appearance of the app (light or dark) with its theme, while the app is being updated, and AppKit
   tells every window at once. The window's update failed then ("RefCell already borrowed" in the
   log) and it kept the old appearance; it hears of the change right after now.
+- **Decorations of aligned text** (2026-12-24, release 0.10.0, `src/text_system/line.rs`): in centered
+  or right-aligned text a background, an underline or a strikethrough that ran up to the end ended
+  where the text of a left-aligned line would, and after a wrap it began at the block's left edge
+  (seen as search matches beside the words in a table's aligned columns). Both ends now come from
+  `aligned_origin_x`, like the glyphs.
 
 ## Moving to a newer gpui
 

@@ -295,7 +295,7 @@ pub fn table_cells(line: &str) -> Vec<String> {
         .collect()
 }
 
-/// A table's separator row (`|---|:---:|---:|`): the columns' alignment.
+/// A table's separator row (`|---|:-:|--:|`, one dash is enough): the columns' alignment.
 pub fn table_separator(line: &str) -> Option<Vec<Align>> {
     let cells = table_cells(line);
     if cells.is_empty() || !line.contains('-') {
@@ -305,7 +305,7 @@ pub fn table_separator(line: &str) -> Option<Vec<Align>> {
         .iter()
         .map(|cell| {
             let dashes = cell.trim_matches(':');
-            if dashes.len() < 3 || !dashes.chars().all(|c| c == '-') {
+            if dashes.is_empty() || !dashes.chars().all(|c| c == '-') {
                 return None;
             }
             Some(match (cell.starts_with(':'), cell.ends_with(':')) {
@@ -727,6 +727,17 @@ mod tests {
         assert_eq!(text(&table.rows[0][2]), "x | y");
         // A short row gets empty cells.
         assert_eq!(table.rows[1].len(), 3);
+        // Models write short separators too.
+        let blocks = parse("| a | b | c |\n|:--|-:|:-:|\n| 1 | 2 | 3 |");
+        assert!(
+            matches!(&blocks[..], [Block::Table(table)]
+                if table.align == [Align::Left, Align::Right, Align::Center]),
+            "{blocks:#?}"
+        );
+        // Nor is a list under a line with a pipe one, or a row of pipes and colons.
+        for prose in ["a | b\n- c", "a | b\n:|:"] {
+            assert!(!matches!(&parse(prose)[0], Block::Table(_)), "{prose}");
+        }
         // A pipe in prose without a separator row is not a table.
         assert!(matches!(&parse("a | b\nc")[0], Block::Paragraph(_)));
     }

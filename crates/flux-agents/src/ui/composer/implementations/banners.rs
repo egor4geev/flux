@@ -66,7 +66,7 @@ impl Composer {
             .or_else(|| self.render_shell(agent_name, ui, cx))
             .or_else(|| {
                 let agent = self.agent.as_ref()?;
-                let text = trf("Through Claude to the agent «{0}»", &[&agent.description]);
+                let text = trf("Through Claude to the agent “{0}”", &[&agent.description]);
                 Some(line(IconName::Agent, ui.accent_text, text).into_any_element())
             });
         self.render_region_banner(agent_name, checking, ui, cx)

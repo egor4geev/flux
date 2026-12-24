@@ -1,6 +1,6 @@
 diff -ruN a/src/app.rs b/src/app.rs
 --- a/src/app.rs	2006-07-24 05:21:28
-+++ b/src/app.rs	2026-12-18 00:30:24
++++ b/src/app.rs	2026-12-22 14:22:42
 @@ -546,6 +546,8 @@
      pub(crate) background_executor: BackgroundExecutor,
      pub(crate) foreground_executor: ForegroundExecutor,
@@ -120,8 +120,8 @@ diff -ruN a/src/app.rs b/src/app.rs
      }
  
 diff -ruN a/src/asset_cache.rs b/src/asset_cache.rs
---- a/src/asset_cache.rs	2026-12-18 01:24:47
-+++ b/src/asset_cache.rs	2026-12-18 01:24:47
+--- a/src/asset_cache.rs	2006-07-24 05:21:28
++++ b/src/asset_cache.rs	2026-12-22 14:22:42
 @@ -1,4 +1,4 @@
 -use crate::{App, SharedString, SharedUri};
 +use crate::{App, RenderImage, SharedString, SharedUri};
@@ -447,8 +447,8 @@ diff -ruN a/src/asset_cache.rs b/src/asset_cache.rs
 +    }
  }
 diff -ruN a/src/elements/animation.rs b/src/elements/animation.rs
---- a/src/elements/animation.rs	2026-10-30 13:10:46
-+++ b/src/elements/animation.rs	2026-10-30 13:10:46
+--- a/src/elements/animation.rs	2006-07-24 05:21:28
++++ b/src/elements/animation.rs	2026-11-03 01:38:54
 @@ -1,12 +1,54 @@
  use std::{
 +    cell::RefCell,
@@ -520,8 +520,8 @@ diff -ruN a/src/elements/animation.rs b/src/elements/animation.rs
  
              ((element.request_layout(window, cx), element), state)
 diff -ruN a/src/elements/div.rs b/src/elements/div.rs
---- a/src/elements/div.rs	2026-10-30 13:10:46
-+++ b/src/elements/div.rs	2026-10-30 13:10:46
+--- a/src/elements/div.rs	2006-07-24 05:21:28
++++ b/src/elements/div.rs	2026-12-23 08:22:48
 @@ -16,7 +16,7 @@
  //! constructed by combining these two systems into an all-in-one element.
  
@@ -1128,7 +1128,7 @@ diff -ruN a/src/elements/div.rs b/src/elements/div.rs
                      })
 diff -ruN a/src/elements/img.rs b/src/elements/img.rs
 --- a/src/elements/img.rs	2006-07-24 05:21:28
-+++ b/src/elements/img.rs	2026-12-18 00:30:24
++++ b/src/elements/img.rs	2026-12-22 14:22:42
 @@ -571,6 +571,13 @@
      type Source = Arc<Image>;
      type Output = Result<Arc<RenderImage>, ImageCacheError>;
@@ -1158,8 +1158,8 @@ diff -ruN a/src/elements/img.rs b/src/elements/img.rs
      fn load(
          source: Self::Source,
 diff -ruN a/src/elements/list.rs b/src/elements/list.rs
---- a/src/elements/list.rs	2026-12-17 23:21:20
-+++ b/src/elements/list.rs	2026-12-17 23:21:20
+--- a/src/elements/list.rs	2006-07-24 05:21:28
++++ b/src/elements/list.rs	2026-12-15 13:20:49
 @@ -64,6 +64,12 @@
      last_padding: Option<Edges<Pixels>>,
      items: SumTree<ListItem>,
@@ -1621,8 +1621,8 @@ diff -ruN a/src/elements/list.rs b/src/elements/list.rs
      }
  }
 diff -ruN a/src/elements/surface.rs b/src/elements/surface.rs
---- a/src/elements/surface.rs	2026-11-18 18:46:58
-+++ b/src/elements/surface.rs	2026-11-18 18:46:58
+--- a/src/elements/surface.rs	2006-07-24 05:21:28
++++ b/src/elements/surface.rs	2026-12-02 12:05:50
 @@ -96,8 +96,15 @@
              SurfaceSource::Surface(surface) => {
                  let size = crate::size(surface.get_width().into(), surface.get_height().into());
@@ -1642,8 +1642,8 @@ diff -ruN a/src/elements/surface.rs b/src/elements/surface.rs
              #[allow(unreachable_patterns)]
              _ => {}
 diff -ruN a/src/elements/text.rs b/src/elements/text.rs
---- a/src/elements/text.rs	2026-12-17 23:21:20
-+++ b/src/elements/text.rs	2026-12-17 23:21:20
+--- a/src/elements/text.rs	2006-07-24 05:21:28
++++ b/src/elements/text.rs	2026-12-22 14:22:42
 @@ -1,8 +1,8 @@
  use crate::{
 -    ActiveTooltip, AnyView, App, Bounds, DispatchPhase, Element, ElementId, GlobalElementId,
@@ -2084,8 +2084,8 @@ diff -ruN a/src/elements/text.rs b/src/elements/text.rs
      }
  }
 diff -ruN a/src/interactive.rs b/src/interactive.rs
---- a/src/interactive.rs	2026-10-30 13:10:46
-+++ b/src/interactive.rs	2026-10-30 13:10:46
+--- a/src/interactive.rs	2006-07-24 05:21:28
++++ b/src/interactive.rs	2026-12-02 12:05:50
 @@ -493,10 +493,17 @@
  }
  
@@ -2172,8 +2172,8 @@ diff -ruN a/src/interactive.rs b/src/interactive.rs
      }
  }
 diff -ruN a/src/key_dispatch.rs b/src/key_dispatch.rs
---- a/src/key_dispatch.rs	2026-12-18 01:24:47
-+++ b/src/key_dispatch.rs	2026-12-18 01:24:47
+--- a/src/key_dispatch.rs	2006-07-24 05:21:28
++++ b/src/key_dispatch.rs	2026-12-22 14:22:42
 @@ -222,6 +222,11 @@
          self.focusable_node_ids.insert(focus_id, node_id);
      }
@@ -2187,8 +2187,8 @@ diff -ruN a/src/key_dispatch.rs b/src/key_dispatch.rs
          if self.view_stack.last().copied() != Some(view_id) {
              let node_id = *self.node_stack.last().unwrap();
 diff -ruN a/src/platform/linux/wayland/clipboard.rs b/src/platform/linux/wayland/clipboard.rs
---- a/src/platform/linux/wayland/clipboard.rs	2026-10-30 13:10:46
-+++ b/src/platform/linux/wayland/clipboard.rs	2026-10-30 13:10:46
+--- a/src/platform/linux/wayland/clipboard.rs	2006-07-24 05:21:28
++++ b/src/platform/linux/wayland/clipboard.rs	2026-12-02 12:05:50
 @@ -130,6 +130,8 @@
                  let id = hash(&bytes);
                  return Some(ClipboardItem {
@@ -2199,8 +2199,8 @@ diff -ruN a/src/platform/linux/wayland/clipboard.rs b/src/platform/linux/wayland
              }
          }
 diff -ruN a/src/platform/mac/events.rs b/src/platform/mac/events.rs
---- a/src/platform/mac/events.rs	2026-10-30 13:10:46
-+++ b/src/platform/mac/events.rs	2026-10-30 13:10:46
+--- a/src/platform/mac/events.rs	2006-07-24 05:21:28
++++ b/src/platform/mac/events.rs	2026-12-02 12:05:50
 @@ -1,7 +1,7 @@
  use crate::{
      Capslock, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton,
@@ -2240,7 +2240,7 @@ diff -ruN a/src/platform/mac/events.rs b/src/platform/mac/events.rs
                  NSEventType::NSLeftMouseDragged
 diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
 --- a/src/platform/mac/metal_atlas.rs	2006-07-24 05:21:28
-+++ b/src/platform/mac/metal_atlas.rs	2026-12-18 00:30:24
++++ b/src/platform/mac/metal_atlas.rs	2026-12-22 14:22:42
 @@ -1,30 +1,81 @@
  use crate::{
 -    AtlasKey, AtlasTextureId, AtlasTextureKind, AtlasTile, Bounds, DevicePixels, PlatformAtlas,
@@ -2583,8 +2583,8 @@ diff -ruN a/src/platform/mac/metal_atlas.rs b/src/platform/mac/metal_atlas.rs
  }
  
 diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer.rs
---- a/src/platform/mac/metal_renderer.rs	2026-12-17 23:21:20
-+++ b/src/platform/mac/metal_renderer.rs	2026-12-18 10:15:12
+--- a/src/platform/mac/metal_renderer.rs	2006-07-24 05:21:28
++++ b/src/platform/mac/metal_renderer.rs	2026-12-22 14:22:42
 @@ -1,8 +1,9 @@
  use super::metal_atlas::MetalAtlas;
  use crate::{
@@ -2875,15 +2875,10 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                      let buffer_size = instance_buffer_pool.buffer_size;
                      if buffer_size >= 256 * 1024 * 1024 {
                          log::error!("instance buffer size grew too large: {}", buffer_size);
-@@ -411,16 +484,190 @@
-                         "increased instance buffer size to {}",
-                         instance_buffer_pool.buffer_size
-                     );
-+                }
-+            }
-+        }
-+    }
-+
+@@ -416,11 +489,185 @@
+         }
+     }
+ 
 +    /// Flux patch (memory report): the window's frames, path textures and atlases, the instance
 +    /// buffers every window shares, and what Metal has allocated for the whole process.
 +    pub fn graphics_memory(&self) -> GraphicsMemory {
@@ -3029,7 +3024,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +                    command_buffer.wait_until_completed();
 +                    self.instance_buffer_pool.lock().release(instance_buffer);
 +                    break;
-                 }
++                }
 +                Err(err) => {
 +                    log::error!("failed to render offscreen: {err}");
 +                    let mut instance_buffer_pool = self.instance_buffer_pool.lock();
@@ -3040,8 +3035,8 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +                    }
 +                    instance_buffer_pool.reset(buffer_size * 2);
 +                }
-             }
-         }
++            }
++        }
 +        let mut bytes = vec![0u8; (width * height * 4) as usize];
 +        texture.get_bytes(
 +            bytes.as_mut_ptr() as *mut c_void,
@@ -3054,8 +3049,8 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +            pixel.swap(0, 2);
 +        }
 +        image::RgbaImage::from_raw(width as u32, height as u32, bytes)
-     }
- 
++    }
++
 +    /// Flux patch: draws into `target` — the layer's drawable, or an offscreen texture
 +    /// ([`Self::render_to_image`]).
      fn draw_primitives(
@@ -3223,12 +3218,10 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
  
          command_encoder.set_render_pipeline_state(&self.path_sprites_pipeline_state);
          command_encoder.set_vertex_buffer(
-@@ -781,6 +1050,17 @@
-             SpriteInputIndex::ViewportSize as u64,
-             mem::size_of_val(&viewport_size) as u64,
+@@ -783,6 +1052,17 @@
              &viewport_size as *const Size<DevicePixels> as *const _,
-+        );
-+
+         );
+ 
 +        command_encoder.set_vertex_bytes(
 +            SpriteInputIndex::AtlasTextureSize as u64,
 +            mem::size_of_val(&atlas_size) as u64,
@@ -3238,9 +3231,11 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +            SpriteInputIndex::AtlasOrigin as u64,
 +            mem::size_of_val(&atlas_origin) as u64,
 +            &atlas_origin as *const PointF as *const _,
-         );
- 
++        );
++
          command_encoder.set_fragment_texture(
+             SpriteInputIndex::AtlasTexture as u64,
+             Some(intermediate_texture),
 @@ -1111,7 +1391,7 @@
                  .unwrap();
  
@@ -3272,13 +3267,10 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
                      },
                  );
              }
-@@ -1153,12 +1441,152 @@
-             *instance_offset = next_offset;
-         }
-         true
-+    }
-+}
-+
+@@ -1156,9 +1444,149 @@
+     }
+ }
+ 
 +/// Flux patch (memory report): a texture's size and what Metal allocated for it.
 +fn texture_memory(purpose: GraphicsPurpose, texture: &metal::TextureRef) -> GraphicsTexture {
 +    GraphicsTexture {
@@ -3340,9 +3332,9 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +            viewport_size.height.0,
 +            self.memoryless_msaa
 +        );
-     }
- }
- 
++    }
++}
++
 +/// Flux patch (memory): the size to remake the [`PathAtlas`] at for a batch covering `needed`
 +/// device pixels, or `None` to keep the `current` textures. They grow to fit the batch — and what
 +/// they fit already, so that alternately wide and tall batches don't remake them every frame — and
@@ -3469,7 +3461,7 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +    /// Flux patch (FluxGram part 4): rounded corners and opacity.
 +    pub corner_radii: Corners<ScaledPixels>,
 +    pub opacity: f32,
- }
++}
 +
 +/// Flux patch (memory): run from `vendor/gpui` with `cargo test --lib --features
 +/// test-support,runtime_shaders path_atlas` — gpui isn't a member of Flux's workspace.
@@ -3659,10 +3651,10 @@ diff -ruN a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer
 +        assert_eq!(memory.bytes(Some(GraphicsPurpose::Frame)), 20);
 +        assert_eq!(memory.bytes(Some(GraphicsPurpose::PathAtlas)), 0);
 +    }
-+}
+ }
 diff -ruN a/src/platform/mac/platform.rs b/src/platform/mac/platform.rs
---- a/src/platform/mac/platform.rs	2026-10-30 13:10:46
-+++ b/src/platform/mac/platform.rs	2026-10-30 13:10:46
+--- a/src/platform/mac/platform.rs	2006-07-24 05:21:28
++++ b/src/platform/mac/platform.rs	2026-12-02 12:05:50
 @@ -6,9 +6,9 @@
  };
  use crate::{
@@ -4105,8 +4097,8 @@ diff -ruN a/src/platform/mac/platform.rs b/src/platform/mac/platform.rs
          platform.write_to_clipboard(item.clone());
          assert_eq!(platform.read_from_clipboard(), Some(item));
 diff -ruN a/src/platform/mac/shaders.metal b/src/platform/mac/shaders.metal
---- a/src/platform/mac/shaders.metal	2026-12-17 18:33:06
-+++ b/src/platform/mac/shaders.metal	2026-12-17 18:35:34
+--- a/src/platform/mac/shaders.metal	2006-07-24 05:21:28
++++ b/src/platform/mac/shaders.metal	2026-12-22 14:22:42
 @@ -734,10 +734,12 @@
  vertex PathRasterizationVertexOutput path_rasterization_vertex(
    uint vertex_id [[vertex_id]],
@@ -4211,8 +4203,8 @@ diff -ruN a/src/platform/mac/shaders.metal b/src/platform/mac/shaders.metal
  
  float4 hsla_to_rgba(Hsla hsla) {
 diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
---- a/src/platform/mac/window.rs	2026-12-17 23:21:20
-+++ b/src/platform/mac/window.rs	2026-12-18 10:15:12
+--- a/src/platform/mac/window.rs	2006-07-24 05:21:28
++++ b/src/platform/mac/window.rs	2026-12-22 14:22:42
 @@ -169,7 +169,12 @@
                      sel!(swipeWithEvent:),
                      handle_view_event as extern "C" fn(&Object, Sel, id),
@@ -4366,8 +4358,8 @@ diff -ruN a/src/platform/mac/window.rs b/src/platform/mac/window.rs
  }
  
 diff -ruN a/src/platform/windows/clipboard.rs b/src/platform/windows/clipboard.rs
---- a/src/platform/windows/clipboard.rs	2026-10-30 13:10:46
-+++ b/src/platform/windows/clipboard.rs	2026-10-30 13:10:46
+--- a/src/platform/windows/clipboard.rs	2006-07-24 05:21:28
++++ b/src/platform/windows/clipboard.rs	2026-12-02 12:05:50
 @@ -1,4 +1,9 @@
 -use std::sync::LazyLock;
 +use std::{
@@ -4620,7 +4612,7 @@ diff -ruN a/src/platform/windows/clipboard.rs b/src/platform/windows/clipboard.r
  fn with_clipboard_data<F, R>(format: u32, f: F) -> Option<R>
 diff -ruN a/src/platform/windows/directx_atlas.rs b/src/platform/windows/directx_atlas.rs
 --- a/src/platform/windows/directx_atlas.rs	2006-07-24 05:21:28
-+++ b/src/platform/windows/directx_atlas.rs	2026-12-18 00:30:24
++++ b/src/platform/windows/directx_atlas.rs	2026-12-22 14:22:42
 @@ -1,5 +1,5 @@
  use collections::FxHashMap;
 -use etagere::BucketedAtlasAllocator;
@@ -4829,8 +4821,8 @@ diff -ruN a/src/platform/windows/directx_atlas.rs b/src/platform/windows/directx
  }
  
 diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/directx_renderer.rs
---- a/src/platform/windows/directx_renderer.rs	2026-12-17 23:21:20
-+++ b/src/platform/windows/directx_renderer.rs	2026-12-18 10:36:18
+--- a/src/platform/windows/directx_renderer.rs	2006-07-24 05:21:28
++++ b/src/platform/windows/directx_renderer.rs	2026-12-22 14:22:42
 @@ -45,6 +45,8 @@
      pipelines: DirectXRenderPipelines,
      direct_composition: Option<DirectComposition>,
@@ -5133,8 +5125,8 @@ diff -ruN a/src/platform/windows/directx_renderer.rs b/src/platform/windows/dire
          pub fn as_str(&self) -> &str {
              match self {
 diff -ruN a/src/platform/windows/events.rs b/src/platform/windows/events.rs
---- a/src/platform/windows/events.rs	2026-10-30 13:10:46
-+++ b/src/platform/windows/events.rs	2026-10-30 13:10:46
+--- a/src/platform/windows/events.rs	2006-07-24 05:21:28
++++ b/src/platform/windows/events.rs	2026-12-02 12:05:50
 @@ -26,6 +26,9 @@
  pub(crate) const WM_GPUI_FORCE_UPDATE_WINDOW: u32 = WM_USER + 5;
  pub(crate) const WM_GPUI_KEYBOARD_LAYOUT_CHANGED: u32 = WM_USER + 6;
@@ -5246,8 +5238,8 @@ diff -ruN a/src/platform/windows/events.rs b/src/platform/windows/events.rs
  
      fn handle_nc_mouse_move_msg(&self, handle: HWND, lparam: LPARAM) -> Option<isize> {
 diff -ruN a/src/platform/windows/platform.rs b/src/platform/windows/platform.rs
---- a/src/platform/windows/platform.rs	2026-10-30 13:10:46
-+++ b/src/platform/windows/platform.rs	2026-10-30 13:10:46
+--- a/src/platform/windows/platform.rs	2006-07-24 05:21:28
++++ b/src/platform/windows/platform.rs	2026-11-03 01:38:54
 @@ -699,7 +699,8 @@
              | WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD
              | WM_GPUI_DOCK_MENU_ACTION
@@ -5280,8 +5272,8 @@ diff -ruN a/src/platform/windows/platform.rs b/src/platform/windows/platform.rs
  
      fn close_one_window(&self, target_window: HWND) -> bool {
 diff -ruN a/src/platform/windows/window.rs b/src/platform/windows/window.rs
---- a/src/platform/windows/window.rs	2026-12-17 23:21:20
-+++ b/src/platform/windows/window.rs	2026-12-17 23:21:20
+--- a/src/platform/windows/window.rs	2006-07-24 05:21:28
++++ b/src/platform/windows/window.rs	2026-12-22 14:22:42
 @@ -849,6 +849,10 @@
          self.0.state.borrow().renderer.sprite_atlas()
      }
@@ -5294,8 +5286,8 @@ diff -ruN a/src/platform/windows/window.rs b/src/platform/windows/window.rs
          self.0.hwnd
      }
 diff -ruN a/src/platform/windows.rs b/src/platform/windows.rs
---- a/src/platform/windows.rs	2026-10-30 13:10:46
-+++ b/src/platform/windows.rs	2026-12-18 10:36:18
+--- a/src/platform/windows.rs	2006-07-24 05:21:28
++++ b/src/platform/windows.rs	2026-12-22 14:22:42
 @@ -16,6 +16,11 @@
  mod wrapper;
  
@@ -5309,8 +5301,8 @@ diff -ruN a/src/platform/windows.rs b/src/platform/windows.rs
  pub(crate) use direct_write::*;
  pub(crate) use directx_atlas::*;
 diff -ruN a/src/platform.rs b/src/platform.rs
---- a/src/platform.rs	2026-12-17 23:21:20
-+++ b/src/platform.rs	2026-12-18 10:36:18
+--- a/src/platform.rs	2006-07-24 05:21:28
++++ b/src/platform.rs	2026-12-22 14:22:42
 @@ -81,6 +81,12 @@
  pub(crate) use test::*;
  #[cfg(target_os = "windows")]
@@ -5503,14 +5495,14 @@ diff -ruN a/src/platform.rs b/src/platform.rs
          }
      }
  
-@@ -1545,7 +1649,56 @@
+@@ -1545,9 +1649,58 @@
      pub fn new_image(image: &Image) -> Self {
          Self {
              entries: vec![ClipboardEntry::Image(image.clone())],
 +            cut: false,
-+        }
-+    }
-+
+         }
+     }
+ 
 +    /// Flux patch: files and folders, as Finder's and Explorer's Copy put them on the clipboard —
 +    /// the paths, and for whoever pastes text, the paths one per line.
 +    pub fn new_paths(paths: impl IntoIterator<Item = PathBuf>) -> Self {
@@ -5547,7 +5539,7 @@ diff -ruN a/src/platform.rs b/src/platform.rs
 +        Self {
 +            entries: Vec::new(),
 +            cut: false,
-         }
++        }
 +    }
 +
 +    /// Flux patch: the files and folders on the clipboard (Finder's and Explorer's Copy and Cut),
@@ -5557,9 +5549,11 @@ diff -ruN a/src/platform.rs b/src/platform.rs
 +            ClipboardEntry::ExternalPaths(paths) => Some(paths.paths()),
 +            _ => None,
 +        })
-     }
- 
++    }
++
      /// Concatenates together all the ClipboardString entries in the item.
+     /// Returns None if there were no ClipboardString entries.
+     pub fn text(&self) -> Option<String> {
 @@ -1608,6 +1761,7 @@
      fn from(value: ClipboardEntry) -> Self {
          Self {
@@ -5569,8 +5563,8 @@ diff -ruN a/src/platform.rs b/src/platform.rs
      }
  }
 diff -ruN a/src/scene.rs b/src/scene.rs
---- a/src/scene.rs	2026-11-18 18:46:58
-+++ b/src/scene.rs	2026-11-18 18:46:58
+--- a/src/scene.rs	2006-07-24 05:21:28
++++ b/src/scene.rs	2026-12-02 12:05:50
 @@ -658,6 +658,9 @@
      pub order: DrawOrder,
      pub bounds: Bounds<ScaledPixels>,
@@ -5582,8 +5576,8 @@ diff -ruN a/src/scene.rs b/src/scene.rs
      pub image_buffer: core_video::pixel_buffer::CVPixelBuffer,
  }
 diff -ruN a/src/style.rs b/src/style.rs
---- a/src/style.rs	2026-10-30 13:10:46
-+++ b/src/style.rs	2026-10-30 13:10:46
+--- a/src/style.rs	2006-07-24 05:21:28
++++ b/src/style.rs	2026-11-03 01:38:54
 @@ -260,6 +260,19 @@
      /// The opacity of this element
      pub opacity: Option<f32>,
@@ -5615,8 +5609,8 @@ diff -ruN a/src/style.rs b/src/style.rs
              grid_cols: None,
              grid_location: None,
 diff -ruN a/src/styled.rs b/src/styled.rs
---- a/src/styled.rs	2026-10-30 13:10:46
-+++ b/src/styled.rs	2026-10-30 13:10:46
+--- a/src/styled.rs	2006-07-24 05:21:28
++++ b/src/styled.rs	2026-11-03 01:38:54
 @@ -654,6 +654,27 @@
          self
      }
@@ -5646,8 +5640,8 @@ diff -ruN a/src/styled.rs b/src/styled.rs
      fn grid_cols(mut self, cols: u16) -> Self {
          self.style().grid_cols = Some(cols);
 diff -ruN a/src/taffy.rs b/src/taffy.rs
---- a/src/taffy.rs	2026-10-30 13:10:46
-+++ b/src/taffy.rs	2026-10-30 13:10:46
+--- a/src/taffy.rs	2006-07-24 05:21:28
++++ b/src/taffy.rs	2026-10-15 03:27:31
 @@ -309,7 +309,7 @@
              unit: &Option<u16>,
          ) -> Vec<taffy::GridTemplateComponent<T>> {
@@ -5657,9 +5651,157 @@ diff -ruN a/src/taffy.rs b/src/taffy.rs
                  .unwrap_or_default()
          }
  
+diff -ruN a/src/text_system/line.rs b/src/text_system/line.rs
+--- a/src/text_system/line.rs	2006-07-24 05:21:28
++++ b/src/text_system/line.rs	2026-12-24 13:57:52
+@@ -226,18 +226,22 @@
+         );
+         let mut prev_glyph_position = Point::default();
+         let mut max_glyph_size = size(px(0.), px(0.));
+-        let mut first_glyph_x = origin.x;
+         for (run_ix, run) in layout.runs.iter().enumerate() {
+             max_glyph_size = text_system.bounding_box(run.font_id, layout.font_size).size;
+ 
+             for (glyph_ix, glyph) in run.glyphs.iter().enumerate() {
+                 glyph_origin.x += glyph.position.x - prev_glyph_position.x;
+-                if glyph_ix == 0 && run_ix == 0 {
+-                    first_glyph_x = glyph_origin.x;
+-                }
+ 
+                 if wraps.peek() == Some(&&WrapBoundary { run_ix, glyph_ix }) {
+                     wraps.next();
++                    let next_line_x = aligned_origin_x(
++                        origin,
++                        align_width.unwrap_or(layout.width),
++                        glyph.position.x,
++                        &align,
++                        layout,
++                        wraps.peek(),
++                    );
+                     if let Some((underline_origin, underline_style)) = current_underline.as_mut() {
+                         if glyph_origin.x == underline_origin.x {
+                             underline_origin.x -= max_glyph_size.width.half();
+@@ -247,7 +251,7 @@
+                             glyph_origin.x - underline_origin.x,
+                             underline_style,
+                         );
+-                        underline_origin.x = origin.x;
++                        underline_origin.x = next_line_x;
+                         underline_origin.y += line_height;
+                     }
+                     if let Some((strikethrough_origin, strikethrough_style)) =
+@@ -261,18 +265,11 @@
+                             glyph_origin.x - strikethrough_origin.x,
+                             strikethrough_style,
+                         );
+-                        strikethrough_origin.x = origin.x;
++                        strikethrough_origin.x = next_line_x;
+                         strikethrough_origin.y += line_height;
+                     }
+ 
+-                    glyph_origin.x = aligned_origin_x(
+-                        origin,
+-                        align_width.unwrap_or(layout.width),
+-                        glyph.position.x,
+-                        &align,
+-                        layout,
+-                        wraps.peek(),
+-                    );
++                    glyph_origin.x = next_line_x;
+                     glyph_origin.y += line_height;
+                 }
+                 prev_glyph_position = glyph.position;
+@@ -389,12 +386,7 @@
+             }
+         }
+ 
+-        let mut last_line_end_x = first_glyph_x + layout.width;
+-        if let Some(boundary) = wrap_boundaries.last() {
+-            let run = &layout.runs[boundary.run_ix];
+-            let glyph = &run.glyphs[boundary.glyph_ix];
+-            last_line_end_x -= glyph.position.x;
+-        }
++        let last_line_end_x = last_line_end_x(origin, layout, align, align_width, wrap_boundaries);
+ 
+         if let Some((mut underline_start, underline_style)) = current_underline.take() {
+             if last_line_end_x == underline_start.x {
+@@ -467,6 +459,14 @@
+ 
+                 if wraps.peek() == Some(&&WrapBoundary { run_ix, glyph_ix }) {
+                     wraps.next();
++                    let next_line_x = aligned_origin_x(
++                        origin,
++                        align_width.unwrap_or(layout.width),
++                        glyph.position.x,
++                        &align,
++                        layout,
++                        wraps.peek(),
++                    );
+                     if let Some((background_origin, background_color)) = current_background.as_mut()
+                     {
+                         if glyph_origin.x == background_origin.x {
+@@ -479,18 +479,11 @@
+                             },
+                             *background_color,
+                         ));
+-                        background_origin.x = origin.x;
++                        background_origin.x = next_line_x;
+                         background_origin.y += line_height;
+                     }
+ 
+-                    glyph_origin.x = aligned_origin_x(
+-                        origin,
+-                        align_width.unwrap_or(layout.width),
+-                        glyph.position.x,
+-                        &align,
+-                        layout,
+-                        wraps.peek(),
+-                    );
++                    glyph_origin.x = next_line_x;
+                     glyph_origin.y += line_height;
+                 }
+                 prev_glyph_position = glyph.position;
+@@ -543,12 +536,7 @@
+             }
+         }
+ 
+-        let mut last_line_end_x = origin.x + layout.width;
+-        if let Some(boundary) = wrap_boundaries.last() {
+-            let run = &layout.runs[boundary.run_ix];
+-            let glyph = &run.glyphs[boundary.glyph_ix];
+-            last_line_end_x -= glyph.position.x;
+-        }
++        let last_line_end_x = last_line_end_x(origin, layout, align, align_width, wrap_boundaries);
+ 
+         if let Some((mut background_origin, background_color)) = current_background.take() {
+             if last_line_end_x == background_origin.x {
+@@ -565,6 +553,23 @@
+ 
+         Ok(())
+     })
++}
++
++/// Where the last line of an aligned text ends.
++fn last_line_end_x(
++    origin: Point<Pixels>,
++    layout: &LineLayout,
++    align: TextAlign,
++    align_width: Option<Pixels>,
++    wrap_boundaries: &[WrapBoundary],
++) -> Pixels {
++    let start = wrap_boundaries.last().map_or(px(0.), |boundary| {
++        layout.runs[boundary.run_ix].glyphs[boundary.glyph_ix]
++            .position
++            .x
++    });
++    let width = align_width.unwrap_or(layout.width);
++    aligned_origin_x(origin, width, start, &align, layout, None) + layout.width - start
+ }
+ 
+ fn aligned_origin_x(
 diff -ruN a/src/view.rs b/src/view.rs
 --- a/src/view.rs	2006-07-24 05:21:28
-+++ b/src/view.rs	2026-12-18 00:30:24
++++ b/src/view.rs	2026-12-22 14:22:42
 @@ -16,6 +16,8 @@
      paint_range: Range<PaintIndex>,
      cache_key: ViewCacheKey,
@@ -5750,7 +5892,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              cx.push_effect(Effect::Notify { emitter: entity });
              true
          } else {
-@@ -130,7 +140,16 @@
+@@ -130,9 +140,18 @@
      }
  
      pub fn set_dirty(&self, dirty: bool) {
@@ -5760,20 +5902,20 @@ diff -ruN a/src/window.rs b/src/window.rs
 +        if dirty {
 +            inner.updates += 1;
 +        }
-+    }
-+
+     }
+ 
 +    /// Flux patch (input rate): see [`WindowInvalidatorInner::updates`].
 +    pub fn update_count(&self) -> usize {
 +        self.inner.borrow().updates
-     }
- 
-     pub fn set_phase(&self, phase: DrawPhase) {
-@@ -813,6 +832,16 @@
- 
-         self.scene.finish();
-     }
-+}
++    }
 +
+     pub fn set_phase(&self, phase: DrawPhase) {
+         self.inner.borrow_mut().draw_phase = phase
+     }
+@@ -815,6 +834,16 @@
+     }
+ }
+ 
 +/// Flux patch (motion, 2026-10-28): a uniform scale of what elements paint, `p' = p · scale +
 +/// offset` in window pixels (`Window::with_element_scale`).
 +#[derive(Clone, Debug)]
@@ -5782,9 +5924,11 @@ diff -ruN a/src/window.rs b/src/window.rs
 +    offset: Point<Pixels>,
 +    /// The content mask in effect where the scale began, in the window's space.
 +    outer_mask: ContentMask<Pixels>,
- }
- 
++}
++
  /// Holds the state for a specific window.
+ pub struct Window {
+     pub(crate) handle: AnyWindowHandle,
 @@ -838,14 +867,34 @@
      pub(crate) rendered_entity_stack: Vec<EntityId>,
      pub(crate) element_offset_stack: Vec<Point<Pixels>>,
@@ -6105,12 +6249,11 @@ diff -ruN a/src/window.rs b/src/window.rs
      }
  }
  
--#[derive(Clone, Debug, Default, PartialEq, Eq)]
--pub(crate) struct DispatchEventResult {
 +/// What became of an event given to [`Window::dispatch_event`].
 +// Flux patch: public, so `Window::dispatch_event` can be called outside gpui (Flux's UI scenarios
 +// drop files with it).
-+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+ #[derive(Clone, Debug, Default, PartialEq, Eq)]
+-pub(crate) struct DispatchEventResult {
 +pub struct DispatchEventResult {
 +    /// No listener stopped the event.
      pub propagate: bool,
@@ -6305,7 +6448,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          }
  
          #[cfg(any(feature = "inspector", debug_assertions))]
-@@ -2149,9 +2456,62 @@
+@@ -2149,11 +2456,64 @@
                  id: tooltip_request.id,
                  bounds: tooltip_bounds,
              });
@@ -6316,8 +6459,8 @@ diff -ruN a/src/window.rs b/src/window.rs
              return Some(element);
          }
          None
-+    }
-+
+     }
+ 
 +    /// Flux patch (motion, 2026-10-29): the tooltip drawn last frame has gone — it fades out where
 +    /// it was (`TooltipTransitions::exit`), drawn but taking no mouse; the element and its opacity.
 +    fn prepaint_leaving_tooltip(&mut self, cx: &mut App) -> Option<(AnyElement, f32)> {
@@ -6365,16 +6508,15 @@ diff -ruN a/src/window.rs b/src/window.rs
 +                    .tooltip_hidden_at
 +                    .is_some_and(|at| at.elapsed() < transitions.handoff)
 +        })
-     }
- 
-     fn prepaint_deferred_draws(&mut self, deferred_draw_indices: &[usize], cx: &mut App) {
-@@ -2445,9 +2805,169 @@
-         self.element_opacity = previous_opacity * opacity;
-         let result = f(self);
-         self.element_opacity = previous_opacity;
-+        result
 +    }
 +
+     fn prepaint_deferred_draws(&mut self, deferred_draw_indices: &[usize], cx: &mut App) {
+         assert_eq!(self.element_id_stack.len(), 0);
+ 
+@@ -2448,6 +2808,166 @@
+         result
+     }
+ 
 +    /// Flux patch (motion, 2026-10-28): paints what `f` paints scaled by `scale` around `origin`
 +    /// (window pixels) — on top of any scale already in effect. Layout, hitboxes and the mouse
 +    /// don't see it: an animation that grows a popover out of its anchor or presses a button in
@@ -6422,9 +6564,9 @@ diff -ruN a/src/window.rs b/src/window.rs
 +        });
 +        let result = f(self);
 +        self.element_transform = previous;
-         result
-     }
- 
++        result
++    }
++
 +    /// Flux patch (motion, 2026-10-28): what `f` prepaints takes no mouse — hover, clicks, the
 +    /// wheel and tooltips go to whatever lies beneath. For a popover fading out after it closed:
 +    /// still drawn, no longer there.
@@ -6843,22 +6985,23 @@ diff -ruN a/src/window.rs b/src/window.rs
          // Handlers may set this to false by calling `stop_propagation`.
          cx.propagate_event = true;
          // Handlers may set this to true by calling `prevent_default`.
-@@ -3615,7 +4194,15 @@
+@@ -3615,8 +4194,16 @@
              PlatformInput::ScrollWheel(scroll_wheel) => {
                  self.mouse_position = scroll_wheel.position;
                  self.modifiers = scroll_wheel.modifiers;
 +                // Flux patch (scroll axis): the axis this event moves along, for the listeners.
 +                self.scroll_gesture.update(&scroll_wheel, Instant::now());
                  PlatformInput::ScrollWheel(scroll_wheel)
-+            }
+             }
 +            // Flux patch (pinch): it happens at the pointer, as the wheel does.
 +            PlatformInput::Pinch(pinch) => {
 +                self.mouse_position = pinch.position;
 +                self.modifiers = pinch.modifiers;
 +                PlatformInput::Pinch(pinch)
-             }
++            }
              // Translate dragging and dropping of external files from the operating system
              // to internal drag and drop events.
+             PlatformInput::FileDrop(file_drop) => match file_drop {
 @@ -3668,6 +4255,10 @@
              self.dispatch_key_event(any_key_event, cx);
          }
@@ -6946,8 +7089,8 @@ diff -ruN a/src/window.rs b/src/window.rs
 +        | PlatformInput::KeyDown(_)
 +        | PlatformInput::KeyUp(_)
 +        | PlatformInput::ModifiersChanged(_)) => event,
-     }
- }
++    }
++}
 +
 +/// Flux patch (interface scale): a size `factor` times larger.
 +fn scale_size(size: Size<Pixels>, factor: f32) -> Size<Pixels> {
@@ -6962,5 +7105,18 @@ diff -ruN a/src/window.rs b/src/window.rs
 +    Bounds {
 +        origin: bounds.origin * factor,
 +        size: scale_size(bounds.size, factor),
-+    }
-+}
+     }
+ }
+--- a/build.rs	2006-07-24 05:21:28
++++ b/build.rs	2026-11-03 01:38:54
+@@ -256,7 +256,9 @@
+ 
+     pub(super) fn build() {
+         // Compile HLSL shaders
+-        #[cfg(not(debug_assertions))]
++        // Flux patch (runtime shaders on Windows): with `runtime_shaders` the renderer compiles
++        // them at runtime (`shader_resources::runtime` in `directx_renderer.rs`): no fxc.exe.
++        #[cfg(not(any(debug_assertions, feature = "runtime_shaders")))]
+         compile_shaders();
+ 
+         // Embed the Windows manifest and resource file

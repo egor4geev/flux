@@ -22,6 +22,10 @@ use flux_editor::api::Location;
 /// Diff lines an edit card shows before "Show more".
 const PREVIEW_LINES: usize = 8;
 
+/// The buttons under an edit card: their height, and the width of one that has room for its icon only.
+const FOOT_BUTTON_HEIGHT: f32 = 26.;
+const FOOT_BUTTON_ICON_WIDTH: f32 = 31.;
+
 impl Renderer<'_> {
     pub(in crate::ui::transcript) fn edit_card(&self, id: EntryId, tool: &ToolEntry) -> AnyElement {
         let ui = self.ui;
@@ -166,6 +170,7 @@ impl Renderer<'_> {
                     ("claude-edit-diff", id),
                     IconName::Diff,
                     tr("Show Diff"),
+                    1.,
                     ui,
                 )
                 .on_click(move |_, window, cx| {
@@ -179,6 +184,7 @@ impl Renderer<'_> {
                         ("claude-edit-rollback", id),
                         IconName::Rollback,
                         tr("Rollback"),
+                        100.,
                         ui,
                     )
                     .on_click(move |_, window, cx| {
@@ -194,6 +200,7 @@ impl Renderer<'_> {
                     ("claude-edit-open", id),
                     IconName::ArrowUpRight,
                     tr("Open File"),
+                    10_000.,
                     ui,
                 )
                 .on_click(move |_, _, cx| {
@@ -305,28 +312,44 @@ pub(crate) fn patch_line(line: &PatchLine, ui: UiColors) -> Div {
         )
 }
 
+/// A button under an edit card. In a narrow one the names go, whole, from the button that `yields` the
+/// most: a name without room for all of it wraps under its icon, out of the button's single line. The
+/// last item gives the name some slack: the other buttons lose a point too while one shrinks.
 fn foot_button(
     id: impl Into<gpui::ElementId>,
     name: IconName,
     label: &'static str,
+    yields: f32,
     ui: UiColors,
 ) -> Stateful<Div> {
-    div()
-        .id(id)
-        .min_w_0()
-        .h(px(26.))
-        .px(px(9.))
+    let mut button = div().id(id);
+    button.style().flex_shrink = Some(yields);
+    button
+        .min_w(px(FOOT_BUTTON_ICON_WIDTH))
+        .h(px(FOOT_BUTTON_HEIGHT))
+        .pl(px(9.))
+        // With the slack, as much as on the left.
+        .pr(px(2.))
         .flex()
-        .items_center()
-        .gap(px(6.))
+        .flex_wrap()
+        .overflow_hidden()
+        .gap_x(px(6.))
         .rounded(px(RADIUS_XS))
         .text_size(px(theme::TEXT_SM))
+        .line_height(px(FOOT_BUTTON_HEIGHT))
         .text_color(ui.text_soft)
         .cursor_pointer()
         .hover(move |style| style.bg(ui.hover).text_color(ui.foreground))
         .active(motion::press)
         .tooltip(ui::tooltip(label, None))
-        .child(icon(name, ui.text_muted).flex_none().size(px(13.)))
-        // One line, cut when narrow: a row that wraps would be measured by its narrowest form.
-        .child(div().min_w_0().truncate().child(label))
+        .child(
+            div()
+                .flex_none()
+                .h(px(FOOT_BUTTON_HEIGHT))
+                .flex()
+                .items_center()
+                .child(icon(name, ui.text_muted).flex_none().size(px(13.))),
+        )
+        .child(div().flex_none().whitespace_nowrap().child(label))
+        .child(div().flex_none().size(px(1.)))
 }

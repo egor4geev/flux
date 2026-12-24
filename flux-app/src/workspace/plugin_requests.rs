@@ -75,7 +75,7 @@ fn show_stop_details(
         // It runs again: nothing to tell.
         return;
     };
-    let mut dialog = Dialog::warning(trf("Plugin «{0}» stopped", &[&name]))
+    let mut dialog = Dialog::warning(trf("Plugin “{0}” stopped", &[&name]))
         .message(error)
         .primary(tr("Restart"))
         .cancel(tr("Close"));
