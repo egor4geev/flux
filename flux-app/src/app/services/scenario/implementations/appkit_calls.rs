@@ -1,4 +1,5 @@
 use crate::app::services::scenario::{Point, Rect, headless};
+use crate::base::components::TITLE_BAR_HEIGHT;
 
 /// A pop-up window of gpui is a non-activating panel (`GPUIPanel`, an `NSPanel`): once it is the
 /// key window, it gets the keys the user types even though another app is active — as Spotlight
@@ -101,7 +102,8 @@ pub(in crate::app::services::scenario) fn let_the_mouse_through() {
 /// `click:`, `move:` and `drag:`: mouse events of these types (`NSEventType`) at these points (from
 /// the top left corner of the visible window opened last), posted to the app's event queue
 /// in order — AppKit hands them to the window by its number, as it does the window server's events,
-/// so the window server and the background mode don't stand in the way.
+/// so the window server and the background mode don't stand in the way. Over the header AppKit would
+/// keep them for the system's title bar: there the view gets them itself, from the run loop too.
 #[allow(unexpected_cfgs)] // `msg_send!` of objc 0.2 checks a `cargo-clippy` feature.
 pub(in crate::app::services::scenario) fn post_mouse(events: &[(usize, f64, f64)]) -> bool {
     use objc::runtime::{NO, Object};
@@ -147,7 +149,24 @@ pub(in crate::app::services::scenario) fn post_mouse(events: &[(usize, f64, f64)
                 eventNumber: 0isize
                 clickCount: 1isize
                 pressure: 1.0f32];
-            let _: () = msg_send![app, postEvent: event atStart: NO];
+            let handler = match kind {
+                _ if y >= f64::from(TITLE_BAR_HEIGHT) => None,
+                1 => Some(sel!(mouseDown:)),
+                2 => Some(sel!(mouseUp:)),
+                3 => Some(sel!(rightMouseDown:)),
+                4 => Some(sel!(rightMouseUp:)),
+                5 => Some(sel!(mouseMoved:)),
+                6 => Some(sel!(mouseDragged:)),
+                _ => None,
+            };
+            let _: () = match handler {
+                Some(handler) => {
+                    // gpui's own view inside the window's content view.
+                    let view: *mut Object = msg_send![view, hitTest: location];
+                    msg_send![view, performSelector: handler withObject: event afterDelay: 0.0f64]
+                }
+                None => msg_send![app, postEvent: event atStart: NO],
+            };
         }
     }
     true

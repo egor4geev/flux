@@ -2307,6 +2307,19 @@ impl Window {
         dirty
     }
 
+    /// Flux patch (headless scenario frames): the window becomes the active one, or stops being it,
+    /// as the platform would say. A headless window never becomes key, and without this nothing in
+    /// it hears that the focus has left (`on_blur`, `on_focus_out`).
+    pub fn headless_activate(&mut self, active: bool, cx: &mut App) {
+        if self.active.replace(active) == active {
+            return;
+        }
+        self.activation_observers
+            .clone()
+            .retain(&(), |callback| callback(self, cx));
+        self.refresh();
+    }
+
     /// Flux patch (headless scenario screenshots): the window's current frame rendered offscreen —
     /// RGBA with premultiplied alpha, in device pixels — without the window server.
     pub fn render_to_image(&mut self, cx: &mut App) -> Option<image::RgbaImage> {

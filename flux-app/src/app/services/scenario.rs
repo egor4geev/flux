@@ -155,6 +155,7 @@ pub use implementations::scenario_windows::window_opened;
 pub use implementations::scenario_windows::window_options;
 pub use implementations::scenario_windows::windows_title_bar;
 use implementations::steps::STEP_PAUSE;
+use implementations::steps::current_target;
 pub use implementations::steps::run;
 use implementations::steps::window_point;
 use structs::point::Point;

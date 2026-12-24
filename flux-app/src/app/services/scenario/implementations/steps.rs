@@ -28,7 +28,7 @@ pub fn run(window: AnyWindowHandle, cx: &mut App) {
         });
     }
     if headless() {
-        pump_frames(cx);
+        pump_frames(window, cx);
     }
     if let Ok(answers) = std::env::var("FLUX_ANSWERS") {
         let answers = answers
@@ -54,7 +54,10 @@ pub fn run(window: AnyWindowHandle, cx: &mut App) {
 
 /// The window the next step goes to: the [`target`] while it is open, else the first window left
 /// (or the one the scenario started with).
-fn current_target(start: AnyWindowHandle, cx: &mut AsyncApp) -> AnyWindowHandle {
+pub(in crate::app::services::scenario) fn current_target(
+    start: AnyWindowHandle,
+    cx: &mut AsyncApp,
+) -> AnyWindowHandle {
     let windows = cx.update(|cx| cx.windows()).unwrap_or_default();
     let target = TARGET.lock().unwrap().unwrap_or(start);
     if windows.contains(&target) {

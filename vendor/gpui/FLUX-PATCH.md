@@ -54,6 +54,8 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
   offscreen (`PlatformWindow::render_to_image`, default `None`; mac: `MetalRenderer::render_to_image`
   into a texture of the drawable's size, read back as RGBA with premultiplied alpha). For that
   `draw_primitives` and `new_command_encoder` take the target texture instead of the drawable.
+  `Window::headless_activate` makes a window the active one, or not, as the platform's callback
+  does: a headless window never becomes key, and without it nothing heard that the focus had left.
 
 - **Quitting from the Dock and at the end of the session** (part 10.5, `crates/flux-app/src/workspace.rs`):
   gpui 0.2.2's app delegate had no `applicationShouldTerminate:`, so Quit in the Dock or its menu,
