@@ -1,4 +1,7 @@
 #[cfg(target_os = "macos")]
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+#[cfg(target_os = "macos")]
 use crate::app::services::leftovers::CoalitionInfo;
 use crate::app::services::leftovers::Leftover;
 
@@ -80,9 +83,24 @@ pub(in crate::app::services::leftovers) fn info(pid: libc::c_int) -> Option<(Lef
     ))
 }
 
+/// When the process started.
+#[cfg(target_os = "macos")]
+pub fn started(pid: libc::c_int) -> Option<SystemTime> {
+    let (seconds, micros) = info(pid)?.0.started;
+    Some(UNIX_EPOCH + Duration::from_secs(seconds) + Duration::from_micros(micros))
+}
+
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_process_started_before_now() {
+        let me = started(std::process::id() as i32).unwrap();
+        assert!(me <= SystemTime::now());
+        assert!(me.elapsed().unwrap() < Duration::from_secs(24 * 3600));
+        assert_eq!(started(-1), None);
+    }
 
     #[test]
     fn a_process_belongs_to_a_coalition() {
