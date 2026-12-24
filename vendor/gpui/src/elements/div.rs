@@ -2082,6 +2082,10 @@ impl Interactivity {
                 }
                 if let Some(focus_handle) = &self.tracked_focus_handle {
                     window.next_frame.tab_stops.insert(focus_handle);
+                    // Flux patch (focused bounds).
+                    if focus_handle.is_focused(window) {
+                        window.focused_bounds = Some((focus_handle.id, bounds));
+                    }
                 }
 
                 // Flux patch (motion): opacity, and the scale and move of `transform_*`.

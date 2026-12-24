@@ -340,7 +340,12 @@ impl Render for SettingsView {
         let sidebar = self
             .render_sidebar(searching.then_some(counts.as_slice()), narrow, cx)
             .into_any_element();
-        params::keyboard(ui::window(ui))
+        // What Tab scrolls: the page, or the found and the changed parameters over it.
+        let scroll = match self.covered() {
+            true => self.list_scroll.clone(),
+            false => self.page_scroll(&self.section.clone()),
+        };
+        params::keyboard(ui::window(ui), scroll)
             .key_context("Settings")
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::dismiss))

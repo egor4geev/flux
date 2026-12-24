@@ -229,7 +229,7 @@ fn	110	crates/flux-media/examples/video.rs	main
 fn	136	crates/flux-media/src/services/extract/macos.rs	decode_audio_16k
 fn	128	crates/flux-media/src/services/extract/windows/implementations/source_reader.rs	extract_video_frames
 fn	112	crates/flux-media/src/services/video/macos/implementations/player.rs	Player::open
-fn	223	crates/flux-media/tests/video.rs	main
+fn	221	crates/flux-media/tests/video.rs	main
 fn	102	crates/flux-plugin/src/model/manifest/implementations/api_version_checks.rs	check_api_05
 fn	152	crates/flux-plugin/src/model/manifest/implementations/language_checks.rs	check_languages
 fn	114	crates/flux-plugin/src/model/manifest/implementations/raw_manifest.rs	RawManifest::check

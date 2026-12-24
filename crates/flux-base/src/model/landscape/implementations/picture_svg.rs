@@ -55,9 +55,8 @@ fn sky(defs: &mut String, body: &mut String, spec: &PictureSpec, colors: &SceneC
     let (width, height) = spec.size;
     write!(
         defs,
-        r#"<linearGradient id="sky" x2="0" y2="1"><stop stop-color="{}"/><stop offset=".62" stop-color="{}"/></linearGradient>"#,
-        ink(colors.sky),
-        ink(colors.haze)
+        r#"<linearGradient id="sky" x2="0" y2="1">{}</linearGradient>"#,
+        sky_stops(colors)
     )
     .ok();
     write!(
@@ -80,15 +79,29 @@ fn sky(defs: &mut String, body: &mut String, spec: &PictureSpec, colors: &SceneC
     }
 }
 
-/// The sun or the moon with its glow; a day has none, but the pale sun of Fuji.
+fn sky_stops(colors: &SceneColors) -> String {
+    format!(
+        r#"<stop stop-color="{}"/><stop offset=".62" stop-color="{}"/>"#,
+        ink(colors.sky),
+        ink(colors.haze)
+    )
+}
+
+/// A day has neither a sun nor a moon, but the pale sun of Fuji.
+fn has_orb(spec: &PictureSpec) -> bool {
+    spec.period != DayPeriod::Day || spec.scene == LandscapeScene::Fuji
+}
+
+/// The sun or the moon with its glow.
 fn orb(defs: &mut String, body: &mut String, spec: &PictureSpec) {
+    if !has_orb(spec) {
+        return;
+    }
     let (width, height) = spec.size;
-    let fuji = spec.scene == LandscapeScene::Fuji;
     // The disc, its glow, how strong the glow is, how far it spreads and how soft it is.
     let (disc, glow, strength, spread, blur) = match spec.period {
         DayPeriod::Morning => (0xfffad9, 0xffe2a7, 0.51, 25., 58.),
-        DayPeriod::Day if fuji => (0xef9c94, 0xef9c94, 0., 0., 1.),
-        DayPeriod::Day => return,
+        DayPeriod::Day => (0xef9c94, 0xef9c94, 0., 0., 1.),
         DayPeriod::Evening => (0xffefba, 0xffba91, 0.48, 20., 55.),
         DayPeriod::Night => (0xfff9de, 0xfff8cc, 0.29, 7., 34.),
     };
@@ -137,7 +150,8 @@ fn orb(defs: &mut String, body: &mut String, spec: &PictureSpec) {
     .ok();
 }
 
-/// The ridges from the far one to the near one, and the water with their reflection.
+/// The ridges from the far one to the near one, and the water with their reflection. Their slopes are part air, so the
+/// sky lies behind them once more: the sun and its glow stay behind the mountains.
 fn land(
     defs: &mut String,
     body: &mut String,
@@ -149,12 +163,23 @@ fn land(
     let stretch = if width < NARROW { NARROW_STRETCH } else { 1. };
     write!(
         body,
-        r#"<g transform="translate({:.2} 0) scale({:.5} {:.5})"><g id="land">"#,
+        r#"<g transform="translate({:.2} 0) scale({:.5} {:.5})">"#,
         width * (1. - stretch) / 2.,
         width * stretch / VIEW_WIDTH,
         height / VIEW_HEIGHT
     )
     .ok();
+    if has_orb(spec) {
+        write!(
+            defs,
+            r#"<linearGradient id="air" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="{VIEW_HEIGHT}">{}</linearGradient>"#,
+            sky_stops(colors)
+        )
+        .ok();
+        let silhouettes: String = terrain.ridges.iter().map(silhouette).collect();
+        write!(body, r#"<path d="{silhouettes}" fill="url(#air)"/>"#).ok();
+    }
+    body.push_str(r#"<g id="land">"#);
     for (index, ridge) in terrain.ridges.iter().enumerate() {
         if index == 3 && spec.scene == LandscapeScene::Kamchatka {
             // The smoke of the near volcano.
@@ -174,6 +199,22 @@ fn land(
     body.push_str("</g>");
 }
 
+/// A ridge from its crest down to the bottom of the picture, without its pines.
+fn slopes(ridge: &Ridge) -> String {
+    let step = VIEW_WIDTH / (ridge.heights.len() - 1) as f32;
+    let mut line = String::new();
+    for (at, height) in ridge.heights.iter().enumerate() {
+        let command = if at == 0 { 'M' } else { 'L' };
+        write!(line, "{command}{:.1} {height:.1}", at as f32 * step).ok();
+    }
+    write!(line, "V{VIEW_HEIGHT}H0Z").ok();
+    line
+}
+
+fn silhouette(ridge: &Ridge) -> String {
+    slopes(ridge) + &ridge.pines
+}
+
 fn mountains(
     defs: &mut String,
     body: &mut String,
@@ -182,13 +223,7 @@ fn mountains(
     colors: &SceneColors,
 ) {
     let tone = ink(colors.ridges[index]);
-    let step = VIEW_WIDTH / (ridge.heights.len() - 1) as f32;
-    let mut line = String::new();
-    for (at, height) in ridge.heights.iter().enumerate() {
-        let command = if at == 0 { 'M' } else { 'L' };
-        write!(line, "{command}{:.1} {height:.1}", at as f32 * step).ok();
-    }
-    write!(line, "V{VIEW_HEIGHT}H0Z").ok();
+    let line = slopes(ridge);
     // A bare ridge dissolves into the haze below it; a wooded one stays solid.
     let (at, foot, foot_opacity) = if ridge.pines.is_empty() {
         (0.81, ink(colors.haze), 0.75)
@@ -337,6 +372,20 @@ mod tests {
         // Fuji has its pale sun by day too.
         let fuji = picture_svg(&spec(LandscapeScene::Fuji, DayPeriod::Day));
         assert_eq!(fuji.matches("<circle").count(), 1);
+    }
+
+    #[test]
+    fn the_sun_stays_behind_the_mountains() {
+        let evening = picture_svg(&spec(LandscapeScene::Alps, DayPeriod::Evening));
+        let cover = evening.find(r#"fill="url(#air)""#).unwrap();
+        assert!(evening.rfind("<circle").unwrap() < cover);
+        assert!(cover < evening.find(r#"<g id="land">"#).unwrap());
+        // The cover is solid: the same sky, without the sun.
+        let air = evening.split(r#"id="air""#).nth(1).unwrap();
+        let air = &air[..air.find("</linearGradient>").unwrap()];
+        assert!(!air.contains("stop-opacity"));
+        // Without a sun there is nothing to cover.
+        assert!(!picture_svg(&spec(LandscapeScene::Alps, DayPeriod::Day)).contains("#air"));
     }
 
     #[test]

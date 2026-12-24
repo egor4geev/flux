@@ -281,7 +281,6 @@ impl PluginSettingsPage {
             },
             RecordFieldKind::Text => Control::Area {
                 placeholder: text(),
-                code: false,
             },
             RecordFieldKind::Bool => Control::Switch,
             RecordFieldKind::Choice(options) => choose(

@@ -521,7 +521,7 @@ diff -ruN a/src/elements/animation.rs b/src/elements/animation.rs
              ((element.request_layout(window, cx), element), state)
 diff -ruN a/src/elements/div.rs b/src/elements/div.rs
 --- a/src/elements/div.rs	2006-07-24 05:21:28
-+++ b/src/elements/div.rs	2026-12-23 08:22:48
++++ b/src/elements/div.rs	2026-12-24 18:48:44
 @@ -16,7 +16,7 @@
  //! constructed by combining these two systems into an all-in-one element.
  
@@ -869,8 +869,14 @@ diff -ruN a/src/elements/div.rs b/src/elements/div.rs
              || self.drag_listener.is_some()
              || !self.drop_listeners.is_empty()
              || self.tooltip_builder.is_some()
-@@ -1818,7 +2084,8 @@
+@@ -1816,9 +2082,14 @@
+                 }
+                 if let Some(focus_handle) = &self.tracked_focus_handle {
                      window.next_frame.tab_stops.insert(focus_handle);
++                    // Flux patch (focused bounds).
++                    if focus_handle.is_focused(window) {
++                        window.focused_bounds = Some((focus_handle.id, bounds));
++                    }
                  }
  
 -                window.with_element_opacity(style.opacity, |window| {
@@ -879,7 +885,7 @@ diff -ruN a/src/elements/div.rs b/src/elements/div.rs
                      style.paint(bounds, window, cx, |window: &mut Window, cx: &mut App| {
                          window.with_text_style(style.text_style().cloned(), |window| {
                              window.with_content_mask(
-@@ -2065,6 +2332,14 @@
+@@ -2065,6 +2336,14 @@
              })
          }
  
@@ -894,7 +900,7 @@ diff -ruN a/src/elements/div.rs b/src/elements/div.rs
          if self.hover_style.is_some()
              || self.base_style.mouse_cursor.is_some()
              || cx.active_drag.is_some() && !self.drag_over_styles.is_empty()
-@@ -2419,6 +2694,15 @@
+@@ -2419,6 +2698,15 @@
                      let mut scroll_offset = scroll_offset.borrow_mut();
                      let old_scroll_offset = *scroll_offset;
                      let delta = event.delta.pixel_delta(line_height);
@@ -910,7 +916,7 @@ diff -ruN a/src/elements/div.rs b/src/elements/div.rs
  
                      let mut delta_x = Pixels::ZERO;
                      if overflow.x == Overflow::Scroll {
-@@ -2473,7 +2757,7 @@
+@@ -2473,7 +2761,7 @@
      fn compute_style_internal(
          &self,
          hitbox: Option<&Hitbox>,
@@ -919,7 +925,7 @@ diff -ruN a/src/elements/div.rs b/src/elements/div.rs
          window: &mut Window,
          cx: &mut App,
      ) -> Style {
-@@ -2494,20 +2778,74 @@
+@@ -2494,20 +2782,74 @@
              }
          }
  
@@ -1004,7 +1010,7 @@ diff -ruN a/src/elements/div.rs b/src/elements/div.rs
              }
  
              if let Some(drag) = cx.active_drag.take() {
-@@ -2541,23 +2879,54 @@
+@@ -2541,23 +2883,54 @@
          }
  
          if let Some(element_state) = element_state {
@@ -1069,7 +1075,7 @@ diff -ruN a/src/elements/div.rs b/src/elements/div.rs
          style
      }
  }
-@@ -2572,6 +2941,8 @@
+@@ -2572,6 +2945,8 @@
      pub(crate) pending_mouse_down: Option<Rc<RefCell<Option<MouseDownEvent>>>>,
      pub(crate) scroll_offset: Option<Rc<RefCell<Point<Pixels>>>>,
      pub(crate) active_tooltip: Option<Rc<RefCell<Option<ActiveTooltip>>>>,
@@ -1078,7 +1084,7 @@ diff -ruN a/src/elements/div.rs b/src/elements/div.rs
  }
  
  /// Whether or not the element or a group that contains it is clicked by the mouse.
-@@ -2624,12 +2995,15 @@
+@@ -2624,12 +2999,15 @@
  ) {
      let should_clear = match active_tooltip.borrow().as_ref() {
          None => false,
@@ -1095,7 +1101,7 @@ diff -ruN a/src/elements/div.rs b/src/elements/div.rs
          window.refresh();
      }
  }
-@@ -2749,13 +3123,21 @@
+@@ -2749,13 +3127,21 @@
              active_tooltip.borrow_mut().take();
          }
          Action::ScheduleShow => {
@@ -1118,7 +1124,7 @@ diff -ruN a/src/elements/div.rs b/src/elements/div.rs
                          let new_tooltip =
                              build_tooltip(window, cx).map(|(view, tooltip_is_hoverable)| {
                                  let active_tooltip = active_tooltip.clone();
-@@ -2779,6 +3161,7 @@
+@@ -2779,6 +3165,7 @@
                                      is_hoverable: tooltip_is_hoverable,
                                  }
                              });
@@ -5839,7 +5845,7 @@ diff -ruN a/src/view.rs b/src/view.rs
                              cache_key: ViewCacheKey {
 diff -ruN a/src/window.rs b/src/window.rs
 --- a/src/window.rs	2006-07-24 05:21:28
-+++ b/src/window.rs	2026-12-23 07:28:24
++++ b/src/window.rs	2026-12-24 18:48:44
 @@ -7,17 +7,22 @@
      DispatchNodeId, DispatchTree, DisplayId, Edges, Effect, Entity, EntityId, EventEmitter,
      FileDropEvent, FontId, Global, GlobalElementId, GlyphId, GpuSpecs, Hsla, InputHandler, IsZero,
@@ -5929,7 +5935,7 @@ diff -ruN a/src/window.rs b/src/window.rs
  /// Holds the state for a specific window.
  pub struct Window {
      pub(crate) handle: AnyWindowHandle,
-@@ -838,14 +867,34 @@
+@@ -838,14 +867,36 @@
      pub(crate) rendered_entity_stack: Vec<EntityId>,
      pub(crate) element_offset_stack: Vec<Point<Pixels>>,
      pub(crate) element_opacity: f32,
@@ -5961,10 +5967,12 @@ diff -ruN a/src/window.rs b/src/window.rs
 +    pub(crate) tooltip_dismissed: bool,
 +    /// Flux patch (motion): the tooltip being built is a handoff (`Window::tooltip_handoff`).
 +    pub(crate) tooltip_handoff: bool,
++    /// Flux patch (focused bounds): the element that has the focus, where it was laid out last.
++    pub(crate) focused_bounds: Option<(FocusId, Bounds<Pixels>)>,
      next_frame_callbacks: Rc<RefCell<Vec<FrameCallback>>>,
      pub(crate) dirty_views: FxHashSet<EntityId>,
      focus_listeners: SubscriberSet<(), AnyWindowFocusListener>,
-@@ -856,13 +905,18 @@
+@@ -856,13 +907,18 @@
      modifiers: Modifiers,
      capslock: Capslock,
      scale_factor: f32,
@@ -5984,7 +5992,7 @@ diff -ruN a/src/window.rs b/src/window.rs
      pub(crate) refreshing: bool,
      pub(crate) activation_observers: SubscriberSet<(), AnyObserver>,
      pub(crate) focus: Option<FocusId>,
-@@ -882,6 +936,131 @@
+@@ -882,6 +938,131 @@
      saw_keystroke: bool,
  }
  
@@ -6116,7 +6124,7 @@ diff -ruN a/src/window.rs b/src/window.rs
  #[derive(Clone, Copy, Debug, Eq, PartialEq)]
  pub(crate) enum DrawPhase {
      None,
-@@ -926,6 +1105,16 @@
+@@ -926,6 +1107,16 @@
          })
  }
  
@@ -6133,7 +6141,7 @@ diff -ruN a/src/window.rs b/src/window.rs
  impl Window {
      pub(crate) fn new(
          handle: AnyWindowHandle,
-@@ -991,7 +1180,7 @@
+@@ -991,7 +1182,7 @@
          let hovered = Rc::new(Cell::new(platform_window.is_hovered()));
          let needs_present = Rc::new(Cell::new(false));
          let next_frame_callbacks: Rc<RefCell<Vec<FrameCallback>>> = Default::default();
@@ -6142,7 +6150,7 @@ diff -ruN a/src/window.rs b/src/window.rs
  
          platform_window
              .request_decorations(window_decorations.unwrap_or(WindowDecorations::Server));
-@@ -1021,7 +1210,7 @@
+@@ -1021,7 +1212,7 @@
              let active = active.clone();
              let needs_present = needs_present.clone();
              let next_frame_callbacks = next_frame_callbacks.clone();
@@ -6151,7 +6159,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              move |request_frame_options| {
                  let next_frame_callbacks = next_frame_callbacks.take();
                  if !next_frame_callbacks.is_empty() {
-@@ -1034,12 +1223,12 @@
+@@ -1034,12 +1225,12 @@
                          .log_err();
                  }
  
@@ -6168,7 +6176,7 @@ diff -ruN a/src/window.rs b/src/window.rs
  
                  if invalidator.is_dirty() || request_frame_options.force_render {
                      measure("frame duration", || {
-@@ -1081,12 +1270,18 @@
+@@ -1081,12 +1272,18 @@
                      .log_err();
              }
          }));
@@ -6191,7 +6199,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              }
          }));
          platform_window.on_active_status_change(Box::new({
-@@ -1125,7 +1320,12 @@
+@@ -1125,7 +1322,12 @@
              let mut cx = cx.to_async();
              Box::new(move |event| {
                  handle
@@ -6205,7 +6213,7 @@ diff -ruN a/src/window.rs b/src/window.rs
                      .log_err()
                      .unwrap_or(DispatchEventResult::default())
              })
-@@ -1223,13 +1423,22 @@
+@@ -1223,13 +1425,23 @@
              element_offset_stack: Vec::new(),
              content_mask_stack: Vec::new(),
              element_opacity: 1.0,
@@ -6216,6 +6224,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              next_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
 +            image_assets_drawn: Vec::new(),
 +            image_assets_on_screen: FxHashSet::default(),
++            focused_bounds: None,
              next_frame_callbacks,
              next_hitbox_id: HitboxId(0),
              next_tooltip_id: TooltipId::default(),
@@ -6228,7 +6237,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              dirty_views: FxHashSet::default(),
              focus_listeners: SubscriberSet::new(),
              focus_lost_listeners: SubscriberSet::new(),
-@@ -1239,13 +1448,15 @@
+@@ -1239,13 +1451,15 @@
              modifiers,
              capslock,
              scale_factor,
@@ -6245,7 +6254,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              refreshing: false,
              activation_observers: SubscriberSet::new(),
              focus: None,
-@@ -1269,9 +1480,14 @@
+@@ -1269,9 +1483,14 @@
      }
  }
  
@@ -6261,7 +6270,22 @@ diff -ruN a/src/window.rs b/src/window.rs
      pub default_prevented: bool,
  }
  
-@@ -1673,8 +1889,10 @@
+@@ -1382,6 +1601,14 @@
+             .and_then(|id| FocusHandle::for_id(id, &cx.focus_handles))
+     }
+ 
++    /// Flux patch (focused bounds): where the focused element was drawn, in the window — also when it is
++    /// scrolled out of sight; `None` until it is drawn focused.
++    pub fn focused_bounds(&self) -> Option<Bounds<Pixels>> {
++        self.focused_bounds
++            .filter(|(id, _)| self.focus == Some(*id))
++            .map(|(_, bounds)| bounds)
++    }
++
+     /// Move focus to the element associated with the given [`FocusHandle`].
+     pub fn focus(&mut self, handle: &FocusHandle) {
+         if !self.focus_enabled || self.focus == Some(handle.id) {
+@@ -1673,8 +1900,10 @@
      }
  
      fn bounds_changed(&mut self, cx: &mut App) {
@@ -6274,7 +6298,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          self.display_id = self.platform_window.display().map(|display| display.id());
  
          self.refresh();
-@@ -1691,7 +1909,9 @@
+@@ -1691,7 +1920,9 @@
  
      /// Set the content size of the window.
      pub fn resize(&mut self, size: Size<Pixels>) {
@@ -6285,7 +6309,7 @@ diff -ruN a/src/window.rs b/src/window.rs
      }
  
      /// Returns whether or not the window is currently fullscreen
-@@ -1744,7 +1964,9 @@
+@@ -1744,7 +1975,9 @@
  
      /// Opens the native title bar context menu, useful when implementing client side decorations (Wayland and X11)
      pub fn show_window_menu(&self, position: Point<Pixels>) {
@@ -6296,7 +6320,7 @@ diff -ruN a/src/window.rs b/src/window.rs
      }
  
      /// Tells the compositor to take control of window movement (Wayland and X11)
-@@ -1816,6 +2038,41 @@
+@@ -1816,6 +2049,41 @@
          self.scale_factor
      }
  
@@ -6338,7 +6362,7 @@ diff -ruN a/src/window.rs b/src/window.rs
      /// The size of an em for the base font of the application. Adjusting this value allows the
      /// UI to scale, just like zooming a web page.
      pub fn rem_size(&self) -> Pixels {
-@@ -1912,11 +2169,14 @@
+@@ -1912,11 +2180,14 @@
      /// the contents of the new [`Scene`], use [`Self::present`].
      #[profiling::function]
      pub fn draw(&mut self, cx: &mut App) -> ArenaClearNeeded {
@@ -6353,7 +6377,7 @@ diff -ruN a/src/window.rs b/src/window.rs
  
          // Restore the previously-used input handler.
          if let Some(input_handler) = self.platform_window.take_input_handler() {
-@@ -1941,6 +2201,10 @@
+@@ -1941,6 +2212,10 @@
          let previous_window_active = self.rendered_frame.window_active;
          mem::swap(&mut self.rendered_frame, &mut self.next_frame);
          self.next_frame.clear();
@@ -6364,7 +6388,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          let current_focus_path = self.rendered_frame.focus_path();
          let current_window_active = self.rendered_frame.window_active;
  
-@@ -1977,6 +2241,9 @@
+@@ -1977,6 +2252,9 @@
          self.invalidator.set_phase(DrawPhase::None);
          self.needs_present.set(true);
  
@@ -6374,7 +6398,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          ArenaClearNeeded
      }
  
-@@ -2010,6 +2277,38 @@
+@@ -2010,6 +2288,38 @@
          profiling::finish_frame!();
      }
  
@@ -6413,7 +6437,7 @@ diff -ruN a/src/window.rs b/src/window.rs
      fn draw_roots(&mut self, cx: &mut App) {
          self.invalidator.set_phase(DrawPhase::Prepaint);
          self.tooltip_bounds.take();
-@@ -2052,14 +2351,22 @@
+@@ -2052,14 +2362,22 @@
              element.prepaint_as_root(Point::default(), root_size.into(), self, cx);
              prompt_element = Some(element);
              self.prompt = Some(prompt);
@@ -6437,7 +6461,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          }
  
          self.mouse_hit_test = self.next_frame.hit_test(self.mouse_position);
-@@ -2077,8 +2384,8 @@
+@@ -2077,8 +2395,8 @@
              prompt_element.paint(self, cx);
          } else if let Some(mut drag_element) = active_drag_element {
              drag_element.paint(self, cx);
@@ -6448,7 +6472,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          }
  
          #[cfg(any(feature = "inspector", debug_assertions))]
-@@ -2149,11 +2456,64 @@
+@@ -2149,11 +2467,64 @@
                  id: tooltip_request.id,
                  bounds: tooltip_bounds,
              });
@@ -6513,7 +6537,7 @@ diff -ruN a/src/window.rs b/src/window.rs
      fn prepaint_deferred_draws(&mut self, deferred_draw_indices: &[usize], cx: &mut App) {
          assert_eq!(self.element_id_stack.len(), 0);
  
-@@ -2448,6 +2808,166 @@
+@@ -2448,6 +2819,166 @@
          result
      }
  
@@ -6680,7 +6704,7 @@ diff -ruN a/src/window.rs b/src/window.rs
      /// Perform prepaint on child elements in a "retryable" manner, so that any side effects
      /// of prepaints can be discarded before prepainting again. This is used to support autoscroll
      /// where we need to prepaint children to detect the autoscroll bounds, then adjust the
-@@ -2500,6 +3020,7 @@
+@@ -2500,6 +3031,7 @@
      /// time.
      pub fn use_asset<A: Asset>(&mut self, source: &A::Source, cx: &mut App) -> Option<A::Output> {
          let (task, is_first) = cx.fetch_asset::<A>(source);
@@ -6688,7 +6712,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          task.clone().now_or_never().or_else(|| {
              if is_first {
                  let entity_id = self.current_view();
-@@ -2527,8 +3048,17 @@
+@@ -2527,8 +3059,17 @@
      /// time.
      pub fn get_asset<A: Asset>(&mut self, source: &A::Source, cx: &mut App) -> Option<A::Output> {
          let (task, _) = cx.fetch_asset::<A>(source);
@@ -6706,7 +6730,7 @@ diff -ruN a/src/window.rs b/src/window.rs
      /// Obtain the current element offset. This method should only be called during the
      /// prepaint phase of element drawing.
      pub fn element_offset(&self) -> Point<Pixels> {
-@@ -2783,8 +3313,10 @@
+@@ -2783,8 +3324,10 @@
          self.invalidator.debug_assert_paint();
  
          let scale_factor = self.scale_factor();
@@ -6719,7 +6743,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          if !clipped_bounds.is_empty() {
              self.next_frame
                  .scene
-@@ -2812,13 +3344,17 @@
+@@ -2812,13 +3355,17 @@
          self.invalidator.debug_assert_paint();
  
          let scale_factor = self.scale_factor();
@@ -6740,7 +6764,7 @@ diff -ruN a/src/window.rs b/src/window.rs
                  bounds: shadow_bounds.scale(scale_factor),
                  content_mask: content_mask.scale(scale_factor),
                  corner_radii: corner_radii.scale(scale_factor),
-@@ -2840,16 +3376,22 @@
+@@ -2840,16 +3387,22 @@
          self.invalidator.debug_assert_paint();
  
          let scale_factor = self.scale_factor();
@@ -6767,7 +6791,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              border_style: quad.border_style,
          });
      }
-@@ -2861,9 +3403,20 @@
+@@ -2861,9 +3414,20 @@
          self.invalidator.debug_assert_paint();
  
          let scale_factor = self.scale_factor();
@@ -6789,7 +6813,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          let color: Background = color.into();
          path.color = color.opacity(opacity);
          self.next_frame
-@@ -2888,11 +3441,11 @@
+@@ -2888,11 +3452,11 @@
          } else {
              style.thickness
          };
@@ -6804,7 +6828,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          let element_opacity = self.element_opacity();
  
          self.next_frame.scene.insert_primitive(Underline {
-@@ -2901,7 +3454,7 @@
+@@ -2901,7 +3465,7 @@
              bounds: bounds.scale(scale_factor),
              content_mask: content_mask.scale(scale_factor),
              color: style.color.unwrap_or_default().opacity(element_opacity),
@@ -6813,7 +6837,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              wavy: if style.wavy { 1 } else { 0 },
          });
      }
-@@ -2919,11 +3472,11 @@
+@@ -2919,11 +3483,11 @@
  
          let scale_factor = self.scale_factor();
          let height = style.thickness;
@@ -6828,7 +6852,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          let opacity = self.element_opacity();
  
          self.next_frame.scene.insert_primitive(Underline {
-@@ -2931,7 +3484,7 @@
+@@ -2931,7 +3495,7 @@
              pad: 0,
              bounds: bounds.scale(scale_factor),
              content_mask: content_mask.scale(scale_factor),
@@ -6837,7 +6861,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              color: style.color.unwrap_or_default().opacity(opacity),
              wavy: 0,
          });
-@@ -2981,11 +3534,11 @@
+@@ -2981,11 +3545,11 @@
                      Ok(Some((size, Cow::Owned(bytes))))
                  })?
                  .expect("Callback above only errors or returns Some");
@@ -6852,7 +6876,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              self.next_frame.scene.insert_primitive(MonochromeSprite {
                  order: 0,
                  pad: 0,
-@@ -3038,11 +3591,11 @@
+@@ -3038,11 +3602,11 @@
                  })?
                  .expect("Callback above only errors or returns Some");
  
@@ -6867,7 +6891,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              let opacity = self.element_opacity();
  
              self.next_frame.scene.insert_primitive(PolychromeSprite {
-@@ -3094,7 +3647,7 @@
+@@ -3094,7 +3658,7 @@
          else {
              return Ok(());
          };
@@ -6876,7 +6900,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          let svg_bounds = Bounds {
              origin: bounds.center()
                  - Point::new(
-@@ -3110,13 +3663,15 @@
+@@ -3110,13 +3674,15 @@
          self.next_frame.scene.insert_primitive(MonochromeSprite {
              order: 0,
              pad: 0,
@@ -6896,7 +6920,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          });
  
          Ok(())
-@@ -3155,17 +3710,21 @@
+@@ -3155,17 +3721,21 @@
                  )))
              })?
              .expect("Callback above only returns Some");
@@ -6923,7 +6947,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              content_mask,
              corner_radii,
              tile,
-@@ -3176,20 +3735,34 @@
+@@ -3176,20 +3746,34 @@
  
      /// Paint a surface into the scene for the next frame at the current z-index.
      ///
@@ -6961,7 +6985,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              image_buffer,
          });
      }
-@@ -3305,7 +3878,12 @@
+@@ -3305,7 +3889,12 @@
      pub fn insert_hitbox(&mut self, bounds: Bounds<Pixels>, behavior: HitboxBehavior) -> Hitbox {
          self.invalidator.debug_assert_prepaint();
  
@@ -6975,7 +6999,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          let mut id = self.next_hitbox_id;
          self.next_hitbox_id = self.next_hitbox_id.next();
          let hitbox = Hitbox {
-@@ -3579,7 +4157,8 @@
+@@ -3579,7 +4168,8 @@
      /// Dispatch a mouse or keyboard event on the window.
      #[profiling::function]
      pub fn dispatch_event(&mut self, event: PlatformInput, cx: &mut App) -> DispatchEventResult {
@@ -6985,7 +7009,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          // Handlers may set this to false by calling `stop_propagation`.
          cx.propagate_event = true;
          // Handlers may set this to true by calling `prevent_default`.
-@@ -3615,8 +4194,16 @@
+@@ -3615,8 +4205,16 @@
              PlatformInput::ScrollWheel(scroll_wheel) => {
                  self.mouse_position = scroll_wheel.position;
                  self.modifiers = scroll_wheel.modifiers;
@@ -7002,7 +7026,7 @@ diff -ruN a/src/window.rs b/src/window.rs
              // Translate dragging and dropping of external files from the operating system
              // to internal drag and drop events.
              PlatformInput::FileDrop(file_drop) => match file_drop {
-@@ -3668,6 +4255,10 @@
+@@ -3668,6 +4266,10 @@
              self.dispatch_key_event(any_key_event, cx);
          }
  
@@ -7013,7 +7037,7 @@ diff -ruN a/src/window.rs b/src/window.rs
          DispatchEventResult {
              propagate: cx.propagate_event,
              default_prevented: self.default_prevented,
-@@ -4128,7 +4719,10 @@
+@@ -4128,7 +4730,10 @@
          self.on_next_frame(|window, cx| {
              if let Some(mut input_handler) = window.platform_window.take_input_handler() {
                  if let Some(bounds) = input_handler.selected_bounds(window, cx) {
@@ -7025,7 +7049,7 @@ diff -ruN a/src/window.rs b/src/window.rs
                  }
                  window.platform_window.set_input_handler(input_handler);
              }
-@@ -5099,5 +5693,81 @@
+@@ -5099,5 +5704,81 @@
          border_widths: (1.).into(),
          border_color: border_color.into(),
          border_style,

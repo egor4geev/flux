@@ -895,6 +895,8 @@ pub struct Window {
     pub(crate) tooltip_dismissed: bool,
     /// Flux patch (motion): the tooltip being built is a handoff (`Window::tooltip_handoff`).
     pub(crate) tooltip_handoff: bool,
+    /// Flux patch (focused bounds): the element that has the focus, where it was laid out last.
+    pub(crate) focused_bounds: Option<(FocusId, Bounds<Pixels>)>,
     next_frame_callbacks: Rc<RefCell<Vec<FrameCallback>>>,
     pub(crate) dirty_views: FxHashSet<EntityId>,
     focus_listeners: SubscriberSet<(), AnyWindowFocusListener>,
@@ -1430,6 +1432,7 @@ impl Window {
             next_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
             image_assets_drawn: Vec::new(),
             image_assets_on_screen: FxHashSet::default(),
+            focused_bounds: None,
             next_frame_callbacks,
             next_hitbox_id: HitboxId(0),
             next_tooltip_id: TooltipId::default(),
@@ -1596,6 +1599,14 @@ impl Window {
     pub fn focused(&self, cx: &App) -> Option<FocusHandle> {
         self.focus
             .and_then(|id| FocusHandle::for_id(id, &cx.focus_handles))
+    }
+
+    /// Flux patch (focused bounds): where the focused element was drawn, in the window — also when it is
+    /// scrolled out of sight; `None` until it is drawn focused.
+    pub fn focused_bounds(&self) -> Option<Bounds<Pixels>> {
+        self.focused_bounds
+            .filter(|(id, _)| self.focus == Some(*id))
+            .map(|(_, bounds)| bounds)
     }
 
     /// Move focus to the element associated with the given [`FocusHandle`].

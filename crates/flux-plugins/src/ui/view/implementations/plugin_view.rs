@@ -1027,7 +1027,7 @@ impl PluginView {
                             .gap_1()
                             .flex_row_reverse()
                             .justify_end()
-                            .child(action_icon.render(ui.accent_text).size(px(13.)))
+                            .child(action_icon.render(ui.accent_label()).size(px(13.)))
                     }),
                     (Some(label), Some(action_icon)) => text_button_with_icon(
                         id,
@@ -2533,12 +2533,12 @@ impl PluginView {
                     .gap_1p5()
                     .flex_row_reverse()
                     .justify_end()
-                    .child(button_icon.render(ui.accent_text).size(px(14.))),
+                    .child(button_icon.render(ui.accent_label()).size(px(14.))),
                 // With a count after the label: in order, the frame's own label left empty.
                 Some(badge) => {
                     ui::primary_button(element_id, SharedString::default(), spec.enabled, ui)
                         .pl(px(8.))
-                        .child(button_icon.render(ui.accent_text).size(px(14.)).mr(px(6.)))
+                        .child(button_icon.render(ui.accent_label()).size(px(14.)).mr_1p5())
                         .child(label)
                         .child(count_pill(badge, true, ui).ml(px(6.)))
                 }

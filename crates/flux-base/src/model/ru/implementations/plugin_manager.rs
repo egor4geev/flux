@@ -96,6 +96,18 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     ),
     ("Nothing in the log yet", "В логе пока пусто"),
     ("Can't install the plugin", "Не удаётся установить плагин"),
+    (
+        "The folder has no flux-plugin.toml",
+        "В папке нет flux-plugin.toml",
+    ),
+    (
+        "The archive has no flux-plugin.toml",
+        "В архиве нет flux-plugin.toml",
+    ),
+    (
+        "Not a plugin: pick a folder with flux-plugin.toml, or a .zip or .tar.gz archive",
+        "Это не плагин: выберите папку с flux-plugin.toml либо архив .zip или .tar.gz",
+    ),
     ("Can't install “{0}”", "Не удаётся установить «{0}»"),
     ("Couldn't install “{0}”", "Не удалось установить «{0}»"),
     ("Couldn't Load", "Не загрузились"),

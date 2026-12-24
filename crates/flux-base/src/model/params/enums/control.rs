@@ -27,10 +27,7 @@ pub enum Control {
         unit: SharedString,
     },
     /// Several lines of text (a string).
-    Area {
-        placeholder: SharedString,
-        code: bool,
-    },
+    Area { placeholder: SharedString },
     /// Strings added and removed one by one (an array of strings).
     List { placeholder: SharedString },
     /// What must not be shown (whether there is one, a boolean; the new one, a string): the parameter

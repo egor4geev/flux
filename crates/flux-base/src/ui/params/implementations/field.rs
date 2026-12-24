@@ -37,7 +37,7 @@ impl Field {
     ) -> Self {
         let stop = cx.focus_handle().tab_index(0).tab_stop(true);
         let (input, focus, changes) = match &param.control {
-            Control::Area { placeholder, .. } => {
+            Control::Area { placeholder } => {
                 let area =
                     cx.new(|cx| PromptInput::new(placeholder.clone(), cx).max_rows(AREA_ROWS));
                 let changes = cx.subscribe_in(

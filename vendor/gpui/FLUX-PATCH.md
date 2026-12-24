@@ -456,6 +456,9 @@ workspace's `Cargo.toml`. Every change is marked in the code with a `Flux patch`
   where the text of a left-aligned line would, and after a wrap it began at the block's left edge
   (seen as search matches beside the words in a table's aligned columns). Both ends now come from
   `aligned_origin_x`, like the glyphs.
+- **Focused bounds** (2026-12-24, release 0.10.0, `crates/flux-base/src/ui/params/implementations/keys.rs`):
+  `Window::focused_bounds()` tells where the focused element was drawn, also out of sight: Tab in the
+  settings leads to a control below the page's edge, and the page scrolls to it.
 
 ## Moving to a newer gpui
 
