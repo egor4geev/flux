@@ -12,9 +12,10 @@
 //! measured again (`TranscriptState::sync` compares a fingerprint of each). The agent's Markdown is
 //! parsed once per change of the text and highlighted off the UI thread when the text is complete.
 //!
-//! A row is measured by its narrowest form first: a text in it keeps one line
-//! (`whitespace_nowrap`, `truncate`) or takes the row's rest (`flex_1().min_w_0()`), else the item
-//! gets the height of a text with a letter per line.
+//! Every item is in a [`column()`] of its own: the one place that limits the conversation's width,
+//! and so that an item's height is right whatever is in it. In a row of an item a text keeps one
+//! line (`truncate`) or takes the row's rest (`flex_1().min_w_0()`), else it runs out of the
+//! column: the narrowest width of a text is its whole line.
 
 /// Enums, one per file.
 mod enums {
@@ -98,8 +99,8 @@ use implementations::controls::tool_color;
 pub(crate) use implementations::edit_card::patch_line;
 use implementations::mailbox::message_status;
 pub use implementations::message_list::COLUMN_INSET;
-pub use implementations::message_list::COLUMN_MAX_WIDTH;
 pub use implementations::message_list::column;
+pub use implementations::message_list::column_inset;
 pub use implementations::message_list::render;
 use implementations::notices::callout_box;
 use implementations::notices::note;

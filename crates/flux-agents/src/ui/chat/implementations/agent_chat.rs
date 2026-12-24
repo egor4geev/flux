@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use flux_agent::UserInput;
 use gpui::prelude::*;
-use gpui::{App, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, Window, div, px};
+use gpui::{App, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, Window, div};
 
 use crate::agent_view;
 use crate::api::AgentChatEvent;
@@ -13,7 +13,7 @@ use crate::search::{self, SearchSlide};
 use crate::session::{AgentSession, SessionEvent};
 use crate::transcript::{self, TranscriptState};
 use crate::ui::chat::{
-    AgentChat, TICK, next_tick, over_scenery, render_loading, scenery, without_entries,
+    AgentChat, TICK, frame, next_tick, over_scenery, render_loading, scenery, without_entries,
 };
 use flux_base::DraggedEntry;
 use flux_base::region_guard::{self, Refusal};
@@ -358,9 +358,8 @@ impl Render for AgentChat {
                 "ClaudeChat"
             })
             .track_focus(&self.focus_handle)
+            .relative()
             .size_full()
-            .flex()
-            .flex_col()
             .text_color(ui.foreground)
             .drag_over::<DraggedEntry>(move |style, _, _, _| drop_style(style))
             .drag_over::<DraggedEditorTab>(move |style, _, _, _| drop_style(style))
@@ -394,21 +393,16 @@ impl Render for AgentChat {
                 cx.emit(AgentChatEvent::SwitchAgent(action.agent_id.to_string()));
             }));
         let root = transcript::typing_actions(crate::ui::selection::actions(root, cx), cx);
-        search::actions(root, cx)
+        let content = frame()
             .children(agent_header)
             .children(search_bar)
             .child(over_scenery(scenery, transcript))
-            // The cards and the field keep to the conversation's column (centered, at most
-            // `COLUMN_MAX_WIDTH` wide in an editor tab); the field's own inset is 10 px.
+            // The cards and the field keep to the conversation's column; the field's own inset
+            // is 10 px.
             .children(cards.map(|cards| transcript::column(cards).flex_none()))
             .children(field.map(|field| {
-                div().flex_none().w_full().flex().justify_center().child(
-                    div()
-                        .w_full()
-                        .max_w(px(transcript::COLUMN_MAX_WIDTH))
-                        .px(px(transcript::COLUMN_INSET - 10.))
-                        .child(field),
-                )
-            }))
+                transcript::column_inset(field, transcript::COLUMN_INSET - 10.).flex_none()
+            }));
+        search::actions(root, cx).child(content)
     }
 }
