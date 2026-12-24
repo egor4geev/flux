@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use flux_agent::{Entry, EntryId, EntryKind, ToolCall, ToolState};
+use flux_agent::{Entry, EntryId, EntryKind, Notice, ToolCall, ToolState};
 
 use crate::model::transcript::enums::kin::Kin;
-use crate::model::transcript::{Item, StepRow, is_hidden};
+use crate::model::transcript::{Item, StepRow, is_hidden, stopped};
 
 /// A finished run of more lines than this folds into one.
 const LONG_RUN: usize = 8;
@@ -46,6 +46,18 @@ fn is_asked(kind: &EntryKind) -> bool {
     }
 }
 
+/// The note of a stop right before the end of its turn, which says the same with the time the turn
+/// took. The note stays for an agent that gives no reason, and in a conversation read from disk.
+fn is_said_by_the_end(entries: &[Entry], index: usize) -> bool {
+    matches!(entries[index].kind, EntryKind::Notice(Notice::Interrupted))
+        && entries[index + 1..]
+            .iter()
+            .find(|entry| !is_hidden(&entry.kind))
+            .is_some_and(
+                |next| matches!(&next.kind, EntryKind::TurnEnd(summary) if stopped(summary)),
+            )
+}
+
 /// The items of the chat: a run of steps is one item, everything else stands by itself. Hidden
 /// entries belong to no item and don't break a run; so do the calls the user is asked about, when
 /// `cards` show them (not in a subagent's view).
@@ -65,7 +77,10 @@ pub(crate) fn chat_items(entries: &[Entry], cards: bool) -> Vec<Item> {
         }
     };
     for (index, entry) in entries.iter().enumerate() {
-        if is_hidden(&entry.kind) || (cards && is_asked(&entry.kind)) {
+        if is_hidden(&entry.kind)
+            || (cards && is_asked(&entry.kind))
+            || is_said_by_the_end(entries, index)
+        {
             continue;
         }
         if is_step(&entry.kind) {
@@ -320,6 +335,31 @@ mod tests {
             chat_items(&entries, false),
             [Item::Group { start: 0, end: 2 }, Item::Entry(2)]
         );
+    }
+
+    #[test]
+    fn a_stop_has_one_line() {
+        let note = |id| Entry {
+            id,
+            kind: EntryKind::Notice(Notice::Interrupted),
+        };
+        let end = |id, reason: Option<&str>| Entry {
+            id,
+            kind: EntryKind::TurnEnd(flux_agent::TurnSummary {
+                duration: std::time::Duration::from_secs(2),
+                cost_usd: 0.,
+                is_error: true,
+                reason: reason.map(str::to_string),
+                errors: Vec::new(),
+                new_lsp_errors: None,
+            }),
+        };
+        let says = [read(1), note(2), end(3, Some("aborted_streaming"))];
+        assert_eq!(chat_items(&says, true), [Item::Entry(0), Item::Entry(2)]);
+        // The end doesn't tell why, or there is none (yet): the note does.
+        let silent = [note(1), end(2, None)];
+        assert_eq!(chat_items(&silent, true), [Item::Entry(0), Item::Entry(1)]);
+        assert_eq!(chat_items(&[note(1)], true), [Item::Entry(0)]);
     }
 
     #[test]

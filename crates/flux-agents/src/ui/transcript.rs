@@ -97,6 +97,7 @@ pub use implementations::message_list::column;
 pub use implementations::message_list::render;
 use implementations::notices::callout_box;
 use implementations::notices::note;
+use implementations::notices::notice_line;
 use implementations::notices::notice_row;
 use implementations::notices::separator;
 pub use implementations::registration::init;

@@ -3,6 +3,7 @@ use std::time::{Instant, SystemTime};
 use flux_agent::{Pending, PendingKind, Session};
 
 use crate::model::console::{RowState, worked_ago};
+use crate::model::status::turn_stopped;
 use crate::status::{self, GlanceState, Tone};
 use flux_base::i18n::{tr, trf};
 use flux_base::icons::IconName;
@@ -42,7 +43,10 @@ impl RowState {
             GlanceState::Working | GlanceState::Starting => IconName::Clock,
             GlanceState::Failed => IconName::Error,
             GlanceState::Stopped => IconName::Stop,
-            GlanceState::Idle if finished.is_some() => IconName::CheckCircle,
+            GlanceState::Idle if finished.is_some() => match turn_stopped(&model.entries) {
+                true => IconName::Stop,
+                false => IconName::CheckCircle,
+            },
             GlanceState::Idle if phrase.text.is_empty() || !read => {
                 return Self::idle(last_worked, now);
             }
@@ -99,7 +103,7 @@ mod tests {
     use std::path::PathBuf;
     use std::time::Duration;
 
-    use flux_agent::{AgentId, Status};
+    use flux_agent::{AgentId, Entry, EntryKind, Status, TurnSummary};
     use serde_json::{Value, json};
 
     use super::*;
@@ -166,6 +170,21 @@ mod tests {
         assert_eq!(row(&model, None, false).text, "1 h ago");
         // Nothing has been asked yet.
         assert_eq!(row(&model, None, true).text, "Ready");
+        // The user stopped the turn: it is over, not done.
+        model.entries = vec![Entry {
+            id: 1,
+            kind: EntryKind::TurnEnd(TurnSummary {
+                duration: Duration::from_secs(2),
+                cost_usd: 0.,
+                is_error: true,
+                reason: Some("aborted_streaming".into()),
+                errors: Vec::new(),
+                new_lsp_errors: None,
+            }),
+        }];
+        let stopped = row(&model, Some(Instant::now()), true);
+        assert_eq!((stopped.icon, stopped.tone), (IconName::Stop, Tone::Muted));
+        assert_eq!(stopped.text, "Stopped · 2 s");
         model.status = Status::Exited { code: Some(1) };
         assert_eq!(row(&model, None, true).icon, IconName::Error);
     }

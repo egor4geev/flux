@@ -19,26 +19,43 @@ pub(in crate::ui::transcript) fn notice_row(
     color: Hsla,
     ui: UiColors,
 ) -> AnyElement {
+    let text = if color == ui.dim {
+        ui.dim
+    } else {
+        ui.text_muted
+    };
+    notice_line(
+        icon(name, color).size(px(13.)).into_any_element(),
+        label,
+        text,
+    )
+}
+
+/// A quiet line of what happened: a mark (an icon, a country's flag) and the words.
+pub(in crate::ui::transcript) fn notice_line(
+    mark: AnyElement,
+    label: impl Into<SharedString>,
+    color: Hsla,
+) -> AnyElement {
     div()
+        .w_full()
+        .min_w_0()
         .min_h(px(ROW_HEIGHT))
         .flex()
         .items_center()
         .gap(px(6.))
         .text_size(px(theme::TEXT_SM))
-        .text_color(if color == ui.dim {
-            ui.dim
-        } else {
-            ui.text_muted
-        })
+        .text_color(color)
         .child(
             div()
                 .flex_none()
                 .w(px(16.))
                 .flex()
                 .justify_center()
-                .child(icon(name, color).size(px(13.))),
+                .child(mark),
         )
-        .child(div().min_w_0().child(label.into()))
+        // The row's rest: a text that only may shrink is measured with a letter per line.
+        .child(div().flex_1().min_w_0().child(label.into()))
         .into_any_element()
 }
 

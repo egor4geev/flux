@@ -35,7 +35,7 @@ fn	102	crates/flux-agents/src/ui/composer/implementations/suggestions.rs	Compose
 fn	245	crates/flux-agents/src/ui/region_status/implementations/region_popover.rs	<RegionPopover as Render>::render
 fn	118	crates/flux-agents/src/ui/status/implementations/status_tooltip.rs	<StatusTooltip as Render>::render
 fn	120	crates/flux-agents/src/ui/transcript/implementations/message_list.rs	render
-file	1722	crates/flux-agents/src/ui/transcript/implementations/renderer.rs
+file	1714	crates/flux-agents/src/ui/transcript/implementations/renderer.rs
 fn	183	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::image_generation_card
 fn	127	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::shell
 fn	155	crates/flux-agents/src/ui/transcript/implementations/renderer.rs	Renderer<'_>::tool_images_strip

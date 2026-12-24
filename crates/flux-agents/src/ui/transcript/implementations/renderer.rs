@@ -20,7 +20,8 @@ use crate::ui::selection::{self, Collect};
 use crate::ui::transcript::{
     DecodedThumb, PictureJob, REVEALED_FADE, REVEALED_HOLD, Redraw, Renderer, attachment_preview,
     bang_badge, callout_box, chevron, code_box, copy_icon, message_status, note, note_copied,
-    notice_row, pulse, separator, small_button, small_button_frame, state_mark, turn_mark,
+    notice_line, notice_row, pulse, separator, small_button, small_button_frame, state_mark,
+    turn_mark,
 };
 use flux_base::components::{self as ui, RADIUS_MD, RADIUS_SM};
 use flux_base::i18n::{tr, trf, trn};
@@ -832,6 +833,8 @@ impl Renderer<'_> {
         div()
             .group(group.clone())
             .relative()
+            .w_full()
+            .min_w_0()
             .cursor_text()
             .on_mouse_down(
                 gpui::MouseButton::Left,
@@ -917,7 +920,12 @@ impl Renderer<'_> {
                     .flex()
                     .gap(px(6.))
                     .child(div().flex_none().text_color(ui.dim).child("$"))
-                    .child(div().min_w_0().child(self.marked(id, (*step).to_string())))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(self.marked(id, (*step).to_string())),
+                    )
             }))
             .into_any_element()
     }
@@ -1515,23 +1523,7 @@ impl Renderer<'_> {
                     &[&agent_name],
                 ),
             };
-            return div()
-                .min_h(px(ROW_HEIGHT))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .text_size(px(theme::TEXT_SM))
-                .text_color(ui.text_muted)
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(16.))
-                        .flex()
-                        .justify_center()
-                        .child(lead(country, 13.)),
-                )
-                .child(div().min_w_0().child(label))
-                .into_any_element();
+            return notice_line(lead(country, 13.), label, ui.text_muted);
         };
         let action = if live.checking {
             ui::primary_button(

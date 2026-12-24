@@ -3,7 +3,7 @@ use std::time::Instant;
 use flux_agent::{EntryKind, PendingKind, Session, ToolCall, ToolState};
 
 use crate::model::status::{
-    Glance, GlanceState, Line, Phrase, Tone, clip, compact_elapsed, glance,
+    Glance, GlanceState, Line, Phrase, Tone, clip, compact_elapsed, glance, turn_stopped,
 };
 use crate::transcript::first_line;
 use flux_base::i18n::{tr, trf, trn};
@@ -76,14 +76,18 @@ pub fn phrase_for(model: &Session, agent_name: &str, finished: Option<Instant>) 
                         }
                         _ => None,
                     });
-                let mut parts = vec![tr("Done").to_string()];
+                let (said, tone) = match turn_stopped(&model.entries) {
+                    true => (tr("Stopped"), Tone::Muted),
+                    false => (tr("Done"), Tone::Success),
+                };
+                let mut parts = vec![said.to_string()];
                 if files > 0 {
                     parts.push(trn(files, "{n} file", "{n} files"));
                 }
                 if let Some(dur) = dur {
                     parts.push(dur);
                 }
-                return phrase(parts.join(" · "), Tone::Success);
+                return phrase(parts.join(" · "), tone);
             }
             let worked = model
                 .entries
