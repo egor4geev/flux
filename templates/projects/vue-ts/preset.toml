@@ -1,0 +1,10 @@
+id = "vue-ts"
+group = "web"
+title = "Vue + TypeScript"
+brief = "Vite · a single-file component"
+description = "A start page in Vue with TypeScript. Needs Node.js 22.12+ and npm."
+badge = "Vue"
+hue = "green"
+identifier = "npm"
+entry = "src/App.vue"
+steps = ["npm install", "npm run dev"]

@@ -1,0 +1,10 @@
+id = "react-ts"
+group = "web"
+title = "React + TypeScript"
+brief = "Vite · an app’s interface"
+description = "A React component, an entry point and type checking. Needs Node.js 22.12+ and npm."
+badge = "TS"
+hue = "blue"
+identifier = "npm"
+entry = "src/App.tsx"
+steps = ["npm install", "npm run dev"]

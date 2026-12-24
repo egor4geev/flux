@@ -1,0 +1,6 @@
+id = "blank"
+group = "basic"
+title = "Empty Project"
+brief = "A clean folder with no files"
+description = "For your own stack or an agent’s first task."
+badge = "icon:folder"

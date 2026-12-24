@@ -1,0 +1,45 @@
+# The files are those of `templates/plugin/`, with the replacements below: there is no second copy
+# of the template to keep in step. A replacement that finds nothing fails the tests.
+id = "flux-plugin"
+group = "extensions"
+title = "Flux Plugin"
+brief = "Rust · WASM · Plugin API 0.11"
+description = "A command, a tool window and translations, on Flux’s plugin template. Needs Rust and the wasm32-wasip2 target."
+badge = "icon:logo"
+identifier = "plugin"
+entry = "src/lib.rs"
+steps = ["rustup target add wasm32-wasip2", "cargo build --release --target wasm32-wasip2"]
+
+[[replace]]
+file = "Cargo.toml"
+from = 'name = "hello-plugin"'
+to = 'name = "{{package}}"'
+
+# The path works only inside Flux's repository. The tag is the last stable release of Flux: its SDK
+# has the API version of the template.
+[[replace]]
+file = "Cargo.toml"
+from = '''
+# The SDK. Inside the Flux repository the path works as is; in a copy elsewhere, point it at your
+# checkout of Flux, or use the repository:
+# flux-plugin-api = { git = "https://github.com/egor4geev/flux" }
+flux-plugin-api = { path = "../../crates/flux-plugin-api" }
+'''
+to = '''
+flux-plugin-api = { git = "https://github.com/egor4geev/flux", tag = "v0.9.0" }
+'''
+
+[[replace]]
+file = "flux-plugin.toml"
+from = 'id = "example.hello"'
+to = 'id = "example.{{package}}"'
+
+[[replace]]
+file = "flux-plugin.toml"
+from = 'name = "Hello"'
+to = 'name = "{{name}}"'
+
+[[replace]]
+file = "flux-plugin.toml"
+from = "release/hello_plugin.wasm"
+to = "release/{{crate}}.wasm"

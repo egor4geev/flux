@@ -1,0 +1,10 @@
+id = "rust-lib"
+group = "rust"
+title = "Rust · Library"
+brief = "Cargo · a library with a test"
+description = "A library with a public function and a unit test. Needs Rust 1.85+."
+badge = "Rs"
+hue = "amber"
+identifier = "cargo"
+entry = "src/lib.rs"
+steps = ["cargo test"]

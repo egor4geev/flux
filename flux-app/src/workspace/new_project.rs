@@ -1,18 +1,24 @@
-//! "Start a New Project": the command, the form over the window, and what the window does with it.
+//! "Start a New Project": the command, the form over the window, and what the window does with a
+//! created project.
+//!
+//! The project opens as any other does (`Workspace::open_project`: this window, a new one, or a
+//! question). The window that has it in the end shows its first file, tells what to do next and gives
+//! the first task to the agent; a task the agent can't take waits in the field of a new chat.
 
-use gpui::{Context, Div, Window, prelude::*};
-
-use super::{NewProject, Workspace};
-use crate::project::new_project::NewProjectForm;
-
-/// The command, registered on the window's root.
-pub(super) fn new_project_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
-    root.on_action(cx.listener(|this, _: &NewProject, window, cx| this.new_project(window, cx)))
+/// The structs, one per file.
+mod structs {
+    pub(super) mod opening;
+    pub(super) mod waiting;
+}
+/// The code: the command, the window's part and the wait for the project.
+mod implementations {
+    pub(super) mod command;
+    mod opening;
+    pub(super) mod wait;
+    mod workspace;
 }
 
-impl Workspace {
-    /// The form over the window; while it is open, the command closes it.
-    pub(super) fn new_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.toggle_dialog(window, cx, |_, cx| NewProjectForm::new(cx));
-    }
-}
+pub(super) use implementations::command::new_project_actions;
+use implementations::wait::{stop_waiting, waiting_root};
+use structs::opening::Opening;
+use structs::waiting::Waiting;

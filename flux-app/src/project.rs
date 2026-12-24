@@ -42,7 +42,7 @@ pub(crate) mod file_tree {
 
 /// The form of a new project.
 pub(crate) mod new_project {
-    pub(crate) use super::ui::new_project::NewProjectForm;
+    pub(crate) use super::ui::new_project::{CreatedProject, FirstTask, NewProjectForm};
 }
 
 /// Saved tabs and task context commands at the original project path.
