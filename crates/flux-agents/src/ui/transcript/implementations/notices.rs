@@ -54,7 +54,7 @@ pub(in crate::ui::transcript) fn notice_line(
                 .justify_center()
                 .child(mark),
         )
-        // The row's rest: a text that only may shrink is measured with a letter per line.
+        // The row's rest: a long text wraps in it instead of running out of the row.
         .child(div().flex_1().min_w_0().child(label.into()))
         .into_any_element()
 }

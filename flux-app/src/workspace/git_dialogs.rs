@@ -2,7 +2,7 @@
 //! actions, and interactive rebase.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, ClipboardItem, Context, Div, Pixels, Point, Window};
+use gpui::{AnyElement, App, ClipboardItem, Context, Div, Pixels, Point, WeakEntity, Window};
 
 use super::Workspace;
 use crate::frame::title_bar::branch_chip;
@@ -260,6 +260,21 @@ fn branch_ref_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
     )
 }
 
+/// Runs `act` on the workspace once the action that is running is over. Until then the workspace is on
+/// loan to that action: a Git function the action calls can't update it, gpui panics.
+pub(super) fn after_this_action(
+    workspace: WeakEntity<Workspace>,
+    window: &Window,
+    cx: &mut App,
+    act: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
+) {
+    window.defer(cx, move |window, cx| {
+        workspace
+            .update(cx, |workspace, cx| act(workspace, window, cx))
+            .ok();
+    });
+}
+
 /// Window-level sync actions: Update Project, Pull, Fetch, PullRef, UpdateBranch, PushBranch.
 pub(super) fn sync_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
     root.on_action(cx.listener(|this, _: &git::UpdateProject, window, cx| {
@@ -269,8 +284,9 @@ pub(super) fn sync_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
             git,
             None,
             move |repos, window, cx| {
-                ws.update(cx, |this, cx| this.open_update_dialog(repos, window, cx))
-                    .ok();
+                after_this_action(ws, window, cx, |this, window, cx| {
+                    this.open_update_dialog(repos, window, cx)
+                });
             },
             window,
             cx,
@@ -298,8 +314,9 @@ pub(super) fn sync_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
             action.repo,
             action.name.clone(),
             move |repos, window, cx| {
-                ws.update(cx, |this, cx| this.open_update_dialog(repos, window, cx))
-                    .ok();
+                after_this_action(ws, window, cx, |this, window, cx| {
+                    this.open_update_dialog(repos, window, cx)
+                });
             },
             window,
             cx,

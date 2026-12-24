@@ -33,6 +33,9 @@ mod tests {
             "0.1.0",
             "0.2.0-beta.1",
             "0.2.0-beta.2",
+            // A fix of the second beta.
+            "0.2.0-beta.2.1",
+            "0.2.0-beta.3",
             "0.2.0-beta.10",
             "0.2.0",
         ];

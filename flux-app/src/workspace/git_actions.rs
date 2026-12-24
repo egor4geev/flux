@@ -10,6 +10,7 @@ use gpui::prelude::*;
 use gpui::{Context, Div, Window};
 
 use super::Workspace;
+use super::git_dialogs::after_this_action;
 use crate::base::context_menu;
 use crate::base::dialog::Dialog;
 use crate::git;
@@ -274,8 +275,9 @@ pub(super) fn conflict_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
                 git,
                 repo,
                 move |window, cx| {
-                    ws.update(cx, |this, cx| this.show_commit_window(true, window, cx))
-                        .ok();
+                    after_this_action(ws, window, cx, |this, window, cx| {
+                        this.show_commit_window(true, window, cx)
+                    });
                 },
                 window,
                 cx,
@@ -304,8 +306,9 @@ pub(super) fn conflict_actions(root: Div, cx: &mut Context<Workspace>) -> Div {
                 git,
                 action.repo,
                 move |window, cx| {
-                    ws.update(cx, |this, cx| this.show_commit_window(true, window, cx))
-                        .ok();
+                    after_this_action(ws, window, cx, |this, window, cx| {
+                        this.show_commit_window(true, window, cx)
+                    });
                 },
                 window,
                 cx,

@@ -157,7 +157,7 @@ pub mod transcript {
         items, scope_entries, tool_image_filename, tool_summary,
     };
     pub use super::ui::transcript::{
-        COLUMN_INSET, COLUMN_MAX_WIDTH, TranscriptState, column, init, render, sync,
+        COLUMN_INSET, TranscriptState, column, column_inset, init, render, sync,
     };
     pub(crate) use super::ui::transcript::{REVEALED_FADE, REVEALED_HOLD, typing_actions};
 }

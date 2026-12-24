@@ -98,7 +98,8 @@ By contributing, you agree that your work is licensed under the [MIT license](LI
 ### Cutting a release
 
 A tag publishes a release (`.github/workflows/release.yml`): `vX.Y.Z` on `main` — a stable one,
-`vX.Y.Z-beta.N` on `pre-release` — a beta (a pre-release on GitHub, for the Beta channel). CI builds
+`vX.Y.Z-beta.N` on `pre-release` — a beta (a pre-release on GitHub, for the Beta channel),
+`vX.Y.Z-beta.N.M` — a fix of that beta, older than the beta after it. CI builds
 Flux for Apple silicon and Intel, signs it with the "Flux Dev" certificate, packs a `.dmg` (the
 first install) and a `.zip` (the update Flux downloads itself) and writes `latest.json` — the
 release for Flux's updater, each archive signed with the update key.
