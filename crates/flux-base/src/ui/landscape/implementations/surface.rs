@@ -77,7 +77,7 @@ impl Surface {
 
     /// Birds fly over a panorama; over a quiet background they would be a distraction.
     pub(in crate::ui::landscape) fn has_birds(self) -> bool {
-        matches!(self, Surface::Start | Surface::FirstRun)
+        matches!(self, Surface::Start | Surface::FirstRun | Surface::About)
     }
 
     /// The height of the start page's panorama in a window this large.

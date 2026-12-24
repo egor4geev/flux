@@ -38,6 +38,7 @@
 
 /// The enums, one per file.
 mod enums {
+    pub(super) mod badge;
     pub(super) mod body;
     pub(super) mod job;
     pub(super) mod page_icon;
@@ -86,10 +87,11 @@ mod implementations {
     mod version_control;
 }
 
+use enums::badge::Badge;
 use enums::body::Body;
 use enums::job::Job;
 use enums::page_icon::PageIcon;
-use implementations::components::{logo_tile, plain, section_header};
+use implementations::components::{logo_tile, section_header};
 pub(crate) use implementations::key_bindings::{About, Dismiss, Toggle, init};
 use implementations::key_bindings::{Find, FoldGroup, NextRow, OpenRow, PreviousRow, UnfoldGroup};
 use implementations::overlay::open_in_active_window;

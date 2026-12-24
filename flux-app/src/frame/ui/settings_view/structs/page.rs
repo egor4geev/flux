@@ -2,7 +2,7 @@ use gpui::{App, Context, SharedString, Window};
 
 use crate::base::params::{Extra, Param};
 use crate::frame::model::settings_view::{Group, Section};
-use crate::frame::ui::settings_view::{Body, PageIcon, SettingsView};
+use crate::frame::ui::settings_view::{Badge, Body, PageIcon, SettingsView};
 
 /// A page of Settings, as its own file declares it (`page()` in `implementations/<page>.rs`; the list
 /// is in `implementations/pages.rs`). The sidebar, the search, the changed parameters and the window
@@ -13,6 +13,8 @@ pub(in crate::frame::ui::settings_view) struct Page {
     pub(in crate::frame::ui::settings_view) group: Group,
     pub(in crate::frame::ui::settings_view) title: SharedString,
     pub(in crate::frame::ui::settings_view) icon: PageIcon,
+    /// What its row in the sidebar says beside the name.
+    pub(in crate::frame::ui::settings_view) badge: fn(&App) -> Option<Badge>,
     /// Listed under this page in the sidebar.
     pub(in crate::frame::ui::settings_view) parent: Option<Section>,
     /// What it is about, in a sentence (may be empty). With it the window draws the page's name, this

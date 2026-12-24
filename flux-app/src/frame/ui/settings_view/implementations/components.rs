@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{AnyElement, BoxShadow, Context, Div, FontWeight, SharedString, div, img, point, px};
+use gpui::{BoxShadow, Context, Div, FontWeight, SharedString, div, img, point, px};
 
 use crate::base::settings::{self, SubagentWorktree};
 use crate::base::theme::{self, Theme, UiColors};
@@ -50,17 +50,6 @@ pub(in crate::frame::ui::settings_view) fn section_header(
                 .child(title),
         )
         .child(div().text_color(ui.text_muted).child(description.into()))
-}
-
-/// A value in About: plain text that can be selected by eye, not edited.
-pub(in crate::frame::ui::settings_view) fn plain(
-    text: impl Into<SharedString>,
-    ui: UiColors,
-) -> AnyElement {
-    div()
-        .text_color(ui.foreground)
-        .child(text.into())
-        .into_any_element()
 }
 
 /// The choices shared by all agents: how an answer shows, what happens to a subagent's worktree.

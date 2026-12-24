@@ -309,14 +309,12 @@ fn	468	flux-app/src/app/services/scenario/implementations/flows_steps.rs	flows_s
 fn	176	flux-app/src/app/services/scenario/implementations/hub_steps.rs	hub_step
 fn	192	flux-app/src/app/services/scenario/implementations/steps.rs	run_step
 fn	103	flux-app/src/app/ui/update_notes/implementations/release_notes.rs	ReleaseNotes::render_footer
-fn	122	flux-app/src/app/ui/update_settings/implementations/updates_settings_page.rs	<UpdatesSettingsPage as Render>::render
 fn	135	flux-app/src/frame/model/editor_menu/implementations/menu_items.rs	build
 fn	143	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page.rs	AppearancePage::render_interface
 fn	124	flux-app/src/frame/ui/appearance_settings/implementations/appearance_page.rs	AppearancePage::render_theme
 fn	196	flux-app/src/frame/ui/appearance_settings/implementations/previews.rs	style_preview
 fn	162	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	<NotificationsPanel as Render>::render
 fn	224	flux-app/src/frame/ui/notifications_panel/implementations/notifications_panel.rs	NotificationsPanel::render_entry
-fn	110	flux-app/src/frame/ui/settings_view/implementations/about.rs	SettingsView::render_about
 fn	103	flux-app/src/frame/ui/settings_view/implementations/agent_country.rs	SettingsView::render_countries_for
 fn	831	flux-app/src/frame/ui/settings_view/implementations/agent_detail.rs	SettingsView::render_agent_detail
 fn	358	flux-app/src/frame/ui/settings_view/implementations/agents.rs	SettingsView::render_claude

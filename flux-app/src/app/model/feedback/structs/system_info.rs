@@ -12,6 +12,11 @@ pub struct SystemInfo {
     pub hardware: String,
     /// The interface language: "English", "Русский"; empty in [`machine`].
     pub language: String,
+    /// "Native Dark, scale 100%"; empty in [`machine`].
+    pub look: String,
+    /// The programs of the agents that are on, with their versions: ("Claude Code CLI", "2.1.187"), or what is
+    /// wrong ("not installed"). Never the account.
+    pub agents: Vec<(String, String)>,
     /// The plugins that aren't built in, by id, with their versions: ("flux.rust", "0.1.0"); one
     /// under development or turned off says so after its version ("0.1.0, development").
     pub plugins: Vec<(String, String)>,

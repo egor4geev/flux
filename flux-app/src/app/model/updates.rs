@@ -4,6 +4,7 @@ mod enums {
     pub(super) mod mode;
     pub(super) mod outcome;
     pub(super) mod phase;
+    pub(super) mod status;
     pub(super) mod step;
 }
 /// The structs, one per file.
@@ -17,11 +18,13 @@ mod implementations {
     pub(super) mod scenario_phase;
     mod state;
     pub(super) mod state_file;
+    mod status;
 }
 
 pub(in crate::app) use enums::mode::Mode;
 pub use enums::outcome::Outcome;
 pub use enums::phase::Phase;
+pub use enums::status::Status;
 pub(in crate::app) use enums::step::Step;
 pub(in crate::app) use implementations::release_words::{describe, install_message};
 pub use implementations::release_words::{release_date, release_page};

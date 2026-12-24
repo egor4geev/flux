@@ -8,7 +8,7 @@ use crate::base::icons::{IconName, icon};
 use crate::base::motion::{self, TransitionExt};
 use crate::base::theme::{self, Theme, UiColors};
 use crate::frame::model::settings_view::{Group, NavRow, Section};
-use crate::frame::ui::settings_view::{Find, Page, Remembered, SettingsView};
+use crate::frame::ui::settings_view::{Badge, Find, Page, Remembered, SettingsView};
 use crate::i18n::tr;
 
 const WIDTH: f32 = 226.;
@@ -150,11 +150,15 @@ impl SettingsView {
                     if selected {
                         selection = Some((index, top));
                     }
-                    let count = found.and_then(|found| {
-                        let (_, count) = found.iter().find(|(at, _)| *at == page.section)?;
-                        Some(*count)
-                    });
-                    elements.push(self.page_row(page, selected, count, cx).into_any_element());
+                    // While something is looked for, the answers of the page.
+                    let badge = match found {
+                        Some(found) => found
+                            .iter()
+                            .find(|(at, _)| *at == page.section)
+                            .map(|(_, count)| Badge::Count(*count)),
+                        None => (page.badge)(cx),
+                    };
+                    elements.push(self.page_row(page, selected, badge, cx).into_any_element());
                     top += ROW_HEIGHT + GAP;
                 }
             }
@@ -260,7 +264,7 @@ impl SettingsView {
         &self,
         page: &Page,
         selected: bool,
-        count: Option<usize>,
+        badge: Option<Badge>,
         cx: &mut Context<Self>,
     ) -> Stateful<gpui::Div> {
         let ui = Theme::ui(cx);
@@ -305,15 +309,18 @@ impl SettingsView {
                     .truncate()
                     .child(page.title.clone()),
             )
-            .children(count.map(|count| quiet_count(count, ui)))
+            .children(badge.map(|badge| badge_mark(badge, ui)))
     }
 }
 
-/// How many answers a page has.
-fn quiet_count(count: usize, ui: UiColors) -> impl IntoElement {
-    div()
-        .flex_none()
-        .text_size(px(theme::TEXT_XS))
-        .text_color(ui.text_muted)
-        .child(count.to_string())
+/// A quiet number, or a dot.
+fn badge_mark(badge: Badge, ui: UiColors) -> impl IntoElement {
+    let mark = div().flex_none();
+    match badge {
+        Badge::Count(count) => mark
+            .text_size(px(theme::TEXT_XS))
+            .text_color(ui.text_muted)
+            .child(count.to_string()),
+        Badge::Call => mark.mr(px(2.)).size(px(7.)).rounded_full().bg(ui.warning),
+    }
 }

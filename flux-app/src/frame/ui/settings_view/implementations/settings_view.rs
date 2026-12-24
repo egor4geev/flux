@@ -8,6 +8,7 @@ use gpui::{
     SharedString, Subscription, Task, Window,
 };
 
+use crate::app::updates;
 use crate::base::components as ui;
 use crate::base::input::{InputEvent, TextInput};
 use crate::base::params::{self, Query};
@@ -81,9 +82,7 @@ impl SettingsView {
             &agent_proxy,
             cx,
         ));
-        if let Some(guard) = region_guard::global(cx) {
-            subscriptions.push(cx.observe(&guard, |_, _, cx| cx.notify()));
-        }
+        subscriptions.extend(Self::redraws(cx));
         let mut view = Self {
             focus_handle: cx.focus_handle(),
             section: section.clone(),
@@ -115,6 +114,8 @@ impl SettingsView {
             custom_proxy_for: None,
             proxy_commit: None,
             about_copied: ui::Copied::default(),
+            checks: Default::default(),
+            crashes: None,
             _tasks: Vec::new(),
             _clock: Self::clock(cx),
             _subscriptions: subscriptions,
@@ -130,6 +131,15 @@ impl SettingsView {
         let search = view.search.focus_handle(cx);
         window.defer(cx, move |window, _| window.focus(&search));
         view
+    }
+
+    /// What the pages and the sidebar show changed elsewhere: a new version of Flux, a check of the country.
+    fn redraws(cx: &mut Context<Self>) -> impl Iterator<Item = Subscription> + use<> {
+        let updates =
+            updates::updates(cx).map(|updates| cx.observe(&updates, |_, _, cx| cx.notify()));
+        let guard =
+            region_guard::global(cx).map(|guard| cx.observe(&guard, |_, _, cx| cx.notify()));
+        updates.into_iter().chain(guard)
     }
 
     /// What is typed on an agent's page goes to its settings.

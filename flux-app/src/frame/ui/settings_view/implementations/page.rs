@@ -2,7 +2,7 @@ use gpui::{App, Context, SharedString, Window};
 
 use crate::base::params::{Extra, Param};
 use crate::frame::model::settings_view::{Group, Section};
-use crate::frame::ui::settings_view::{Body, Page, PageIcon, SettingsView};
+use crate::frame::ui::settings_view::{Badge, Body, Page, PageIcon, SettingsView};
 
 impl Page {
     pub(in crate::frame::ui::settings_view) fn new(
@@ -17,6 +17,7 @@ impl Page {
             group,
             title: title.into(),
             icon,
+            badge: |_| None,
             parent: None,
             lead: None,
             wide: false,
@@ -26,6 +27,15 @@ impl Page {
             opened: |_, _, _, _| {},
             body,
         }
+    }
+
+    /// What its row in the sidebar says beside the name: something waits for the user there.
+    pub(in crate::frame::ui::settings_view) fn badge(
+        mut self,
+        badge: fn(&App) -> Option<Badge>,
+    ) -> Self {
+        self.badge = badge;
+        self
     }
 
     /// Listed under another page.

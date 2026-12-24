@@ -84,7 +84,8 @@ pub use services::calls;
 /// [`install`]: crate::ui::catalog::install
 pub mod catalog {
     pub use super::model::catalog::{
-        Catalog, cancel, ensure_fresh, error, fetch, index, is_loading, peek, progress, updates,
+        Catalog, cancel, ensure_fresh, error, fetch, index, is_fresh, is_loading, peek, progress,
+        updates,
     };
     pub(crate) use super::ui::catalog::PluginCatalog;
     pub use super::ui::catalog::entry_icon;

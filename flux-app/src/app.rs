@@ -8,8 +8,10 @@
 
 /// The menu bar, the application's actions and their key bindings.
 pub(crate) mod actions;
-/// Decisions without a window: the feedback report, the system shortcuts, update state and dates.
+/// Decisions without a window: the checks of Diagnostics, the feedback report, the system shortcuts, update state and
+/// dates.
 mod model {
+    pub(crate) mod diagnostics;
     pub(crate) mod feedback;
     pub(crate) mod system_shortcuts;
     pub(crate) mod updates;
@@ -41,7 +43,7 @@ mod services {
 }
 
 pub(crate) use actions as menu;
-pub(crate) use model::{feedback, system_shortcuts};
+pub(crate) use model::{diagnostics, feedback, system_shortcuts};
 #[cfg(target_os = "macos")]
 pub(crate) use services::appkit;
 #[cfg(feature = "scenario")]
@@ -53,7 +55,7 @@ pub(crate) use ui::{memory_settings, update_notes, update_settings};
 
 /// Updates over the air, their presentation and commands.
 pub(crate) mod updates {
-    pub(crate) use super::model::updates::{Outcome, Phase, release_date, release_page};
+    pub(crate) use super::model::updates::{Outcome, Phase, Status, release_date, release_page};
     pub(crate) use super::ui::updates::{
         CheckForUpdates, Updates, cancel_update, init, install_update, restart_to_update,
         skip_update, status_item, updates,

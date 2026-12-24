@@ -1,12 +1,15 @@
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::SystemTime;
 
 use gpui::{
     AnyView, Entity, FocusHandle, ScrollHandle, SharedString, Subscription, Task, WeakEntity,
 };
 
 use crate::agents::AgentStore;
+use crate::app::diagnostics::Checks;
 use crate::base::components as ui;
 use crate::base::input::TextInput;
 use crate::base::params::Query;
@@ -74,6 +77,10 @@ pub struct SettingsView {
     pub(in crate::frame::ui::settings_view) proxy_commit: Option<Task<()>>,
     /// When About → Copy was last clicked: it says «Copied» for a moment.
     pub(in crate::frame::ui::settings_view) about_copied: ui::Copied,
+    /// What Diagnostics asked by itself.
+    pub(in crate::frame::ui::settings_view) checks: Checks,
+    /// The crash reports beside the log, read when Diagnostics are first shown.
+    pub(in crate::frame::ui::settings_view) crashes: Option<Vec<(SystemTime, PathBuf)>>,
     pub(in crate::frame::ui::settings_view) _tasks: Vec<Task<()>>,
     /// Redraws Claude Code's page every second: when the country was checked.
     pub(in crate::frame::ui::settings_view) _clock: Task<()>,

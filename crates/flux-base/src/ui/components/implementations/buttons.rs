@@ -135,6 +135,19 @@ pub fn text_button(
     text_button_frame(id, danger, ui).child(label.into())
 }
 
+/// A [`text_button`] with an icon before its label.
+pub fn text_icon_button(
+    id: impl Into<ElementId>,
+    name: IconName,
+    label: impl Into<SharedString>,
+    ui: UiColors,
+) -> Stateful<Div> {
+    text_button_frame(id, false, ui)
+        .gap(px(6.))
+        .child(icon(name, ui.text_muted).size(px(14.)))
+        .child(label.into())
+}
+
 /// A [`text_button`] without its label.
 fn text_button_frame(id: impl Into<ElementId>, danger: bool, ui: UiColors) -> Stateful<Div> {
     div()
@@ -198,6 +211,26 @@ pub fn available(button: Stateful<Div>, enabled: bool) -> motion::Transition<Sta
 /// A [`text_button`] that copies: "Copy", and for a moment after a press ([`Copied::now`]) a check
 /// and "Copied" in the success color; the label crossfades ([`motion::FADE`]) both ways.
 pub fn copy_button(id: impl Into<ElementId>, copied: &Copied, ui: UiColors) -> Stateful<Div> {
+    copying(id, copied, div().child(crate::i18n::tr("Copy")), ui)
+}
+
+/// A [`copy_button`] that names what it copies, with the icon of copying before it.
+pub fn copy_text_button(
+    id: impl Into<ElementId>,
+    copied: &Copied,
+    label: impl Into<SharedString>,
+    ui: UiColors,
+) -> Stateful<Div> {
+    let label = div()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .child(icon(IconName::Copy, ui.text_muted).size(px(14.)))
+        .child(label.into());
+    copying(id, copied, label, ui)
+}
+
+fn copying(id: impl Into<ElementId>, copied: &Copied, label: Div, ui: UiColors) -> Stateful<Div> {
     let copied = copied.showing();
     let label = if copied {
         div()
@@ -208,7 +241,7 @@ pub fn copy_button(id: impl Into<ElementId>, copied: &Copied, ui: UiColors) -> S
             .child(icon(IconName::Check, ui.success).size(px(12.)))
             .child(crate::i18n::tr("Copied"))
     } else {
-        div().child(crate::i18n::tr("Copy"))
+        label
     };
     // Keyed by what it says: the new label fades in where the old one was.
     text_button_frame(id, false, ui)
