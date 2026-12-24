@@ -209,6 +209,8 @@ mod tests {
             profile: 12,
             auto_install_servers: false,
             update_method: UpdatePreference::Rebase,
+            log_branches: false,
+            group_changed_files: true,
             do_not_disturb: true,
             notification_displays: BTreeMap::from([
                 ("git".to_string(), Display::StickyBalloon),

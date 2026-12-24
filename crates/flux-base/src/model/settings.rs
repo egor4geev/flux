@@ -155,6 +155,9 @@ pub use implementations::service_settings::update_lsp;
 pub use implementations::service_settings::update_method;
 pub use implementations::service_settings::update_updates;
 pub use implementations::service_settings::updates;
+pub use implementations::service_settings::{
+    group_changed_files, log_branches, set_group_changed_files, set_log_branches,
+};
 pub use implementations::settings_file_io::NOT_AN_OBJECT;
 pub use implementations::settings_file_io::file_error;
 pub use implementations::settings_file_io::file_outdated;

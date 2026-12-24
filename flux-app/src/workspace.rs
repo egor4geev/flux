@@ -26,9 +26,11 @@ mod lsp_edits;
 mod lsp_navigation;
 mod main_island;
 mod media;
+mod merge_window;
 mod modals;
 mod new_project;
 mod open;
+mod path_bar;
 mod plugin_agent_sessions;
 mod plugin_calls;
 mod plugin_dialog;
@@ -43,6 +45,7 @@ mod plugin_review;
 mod plugin_tasks;
 mod plugin_terminals;
 mod plugin_updates;
+mod problems;
 mod state;
 mod subagent_tools;
 mod subagent_worktrees;
@@ -74,6 +77,7 @@ mod structs {
 }
 
 use std::collections::HashMap;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -93,6 +97,7 @@ use crate::base::notification_center::NotificationCenter;
 use crate::base::notifications;
 use crate::base::tab_strip::{NextTab, PrevTab};
 use crate::base::theme::{self, Theme};
+use crate::editor::api::DiagnosticsChanged;
 use crate::editor::diff_view::DiffView;
 use crate::editor::find_bar::FindBar;
 use crate::editor::lsp::LspStore;
@@ -108,7 +113,7 @@ use crate::terminal::{TerminalGroup, TerminalPanel};
 
 pub use crate::editor::api::Location;
 pub use actions::{ActivateTab, OpenProject};
-use areas::{AreaViews, TabArea, TabAreas, TabDrop, area_entries};
+use areas::{AreaViews, TabArea, TabAreas, TabDrop};
 #[cfg(doc)]
 pub(crate) use enums::modal_kind::ModalKind;
 use enums::processes::Processes;
@@ -127,8 +132,8 @@ use structs::open_reply::OpenReply;
 use structs::tree_panel::TreePanel;
 pub use structs::workspace::Workspace;
 use tab_face::{
-    close_button, insertion_index, label, moved_index, plugin_tab_icon, status_text, tab_details,
-    tab_face, tab_shell, terminal_details,
+    insertion_index, label, moved_index, plugin_tab_icon, status_text, tab_details, tab_face,
+    tab_name, tab_shell, terminal_details,
 };
 use tabs::{Tab, TabItem, TabMenu};
 use windows::{
@@ -177,6 +182,7 @@ actions!(
 
 pub fn init(cx: &mut App) {
     bind_keys(cx);
+    editor::problems::init(cx);
     editor_actions::install_highlighter_provider(cx);
     media::install_viewer_host(cx);
     cx.on_action(quit);
@@ -262,6 +268,7 @@ impl Workspace {
         let bottom_height = ui::BottomIslandHeight::new();
         let terminal_panel =
             cx.new(|cx| TerminalPanel::new(root.clone(), bottom_height.clone(), window, cx));
+        let problems = Self::build_problems(root.clone(), &lsp, &bottom_height, window, cx);
         let notification_center = cx.new(NotificationCenter::new);
         // The width of the right island: its tool windows share one cell (`ui::RightIslandWidth`).
         let right_width = ui::RightIslandWidth::new();
@@ -279,15 +286,9 @@ impl Workspace {
             tree.panel
                 .update(cx, |panel, _| panel.set_plugins(plugins.clone()));
         }
-        // The panels open and close on their own (Esc, ×); when they do, the window layout changes
-        // too.
         // A theme that follows macOS changes with it (Settings → Appearance → Sync with OS).
         crate::base::theme::system_appearance_changed(cx);
-        // Updates of the installed plugins, once the plugins are found (stage 8.3).
-        let this = cx.weak_entity();
-        cx.defer(move |cx| {
-            this.update(cx, plugin_updates::check_on_start).ok();
-        });
+        plugin_updates::check_on_start(cx);
         let mut subscriptions = Self::window_subscriptions(window, cx);
         subscriptions.extend(Self::search_subscriptions(
             &find_bar,
@@ -356,6 +357,8 @@ impl Workspace {
             bottom_height,
             git_window: None,
             git_open: false,
+            problems,
+            problems_open: false,
             notification_center,
             right_tool: None,
             right_width,
@@ -466,6 +469,7 @@ impl Workspace {
             self.lsp.update(cx, |store, cx| store.register(&editor, cx));
             self.git.update(cx, |store, cx| store.register(&editor, cx));
         }
+        self.reset_problems(cx);
         self.reveal_active(cx);
         cx.notify();
     }
@@ -477,7 +481,7 @@ impl Workspace {
         cx.observe(&lsp, |_, _, cx| cx.notify()).detach();
         cx.subscribe(&lsp, |this, _, event, cx| match event {
             crate::editor::lsp::LspEvent::Notify(notification) => {
-                this.notify(notification.clone(), cx)
+                this.on_server_notice(notification.clone(), cx)
             }
             // A project problem of a server is over (part 10.5): its card goes.
             crate::editor::lsp::LspEvent::Resolved { server } => {
@@ -491,6 +495,10 @@ impl Workspace {
             crate::editor::lsp::LspEvent::ApplyEdit { server, request } => {
                 lsp_edits::apply_server_edit(this, server.clone(), request.clone(), cx)
             }
+        })
+        .detach();
+        cx.subscribe(&lsp, |this, _, event: &DiagnosticsChanged, cx| {
+            this.closed_files_checked(&event.0, cx)
         })
         .detach();
         lsp
@@ -533,7 +541,7 @@ impl Workspace {
             GitEvent::Message(message) => self.show_message(message.clone(), cx),
             GitEvent::Notify(notification) => self.notify(notification.clone(), cx),
             GitEvent::WorkTreeChanged(repo) => self.work_tree_changed(*repo, window, cx),
-            GitEvent::ShowConflicts => self.show_conflicts_dialog(window, cx),
+            GitEvent::ShowConflicts => self.show_conflicts_dialog(None, window, cx),
         }
     }
 
@@ -606,7 +614,6 @@ impl Workspace {
             Some(
                 TabItem::Terminal(_)
                 | TabItem::Diff(_)
-                | TabItem::Merge(_)
                 | TabItem::Log(_)
                 | TabItem::Agent(_)
                 | TabItem::Image(_)
@@ -690,12 +697,18 @@ impl Render for Workspace {
         let cards = (!self.journal_open)
             .then(|| notifications::overlay(self.notification_center.read(cx).cards(), cx))
             .flatten();
+        // The settings window covers their corner, and what is done in it is told by them.
+        let (cards, over_settings) = match crate::frame::settings_view::is_open(self) {
+            true => (None, cards),
+            false => (cards, None),
+        };
         let journal = self.render_journal(ui, cx);
         root.child(page)
             .children(cards)
             .children(journal)
             .children(self.render_project_search(cx))
             .children(self.render_modal(window, cx))
+            .children(over_settings)
             .child(crate::base::context_menu::ContextMenu::slot(
                 "tab-menu",
                 self.tab_menu
@@ -740,12 +753,21 @@ fn read_document(path: PathBuf) -> Result<Document, OpenError> {
     // working trees are canonical) recognizes it.
     let path = canonical(&path);
     if path.is_dir() {
-        let reason = "is a directory".into();
-        return Err(OpenError { path, reason });
+        let reason = "This is a folder.".into();
+        return Err(OpenError {
+            path,
+            reason,
+            binary: false,
+        });
     }
     Document::open(&path).map_err(|err| OpenError {
         path,
-        reason: err.to_string(),
+        reason: match err.kind() {
+            io::ErrorKind::InvalidData => "The file isn’t text.".into(),
+            io::ErrorKind::PermissionDenied => "You have no rights to read the file.".into(),
+            _ => err.to_string(),
+        },
+        binary: err.kind() == io::ErrorKind::InvalidData,
     })
 }
 

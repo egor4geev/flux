@@ -6,7 +6,7 @@ impl Anchor {
         let lh = theme::line_height();
         let offset = offset.max(0.);
         let row = (offset / lh).floor() as usize;
-        let line = wrap.row_to_line(row);
+        let line = wrap.line_at_top(row);
         Self {
             line,
             into: row.saturating_sub(wrap.line_to_row(line)),
@@ -15,7 +15,7 @@ impl Anchor {
     }
 
     pub fn offset(&self, wrap: &WrapMap) -> f32 {
-        let rows = wrap.line_rows(self.line);
+        let rows = wrap.line_rows(self.line).max(1);
         let row = wrap.line_to_row(self.line) + self.into.min(rows - 1);
         row as f32 * theme::line_height() + self.fraction
     }

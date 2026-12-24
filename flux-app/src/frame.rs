@@ -33,6 +33,6 @@ pub(crate) use ui::{appearance_settings, launchpad, notifications_panel, start_s
 pub(crate) mod settings_view {
     pub(crate) use super::model::settings_view::Section;
     pub(crate) use super::ui::settings_view::{
-        About, SettingsView, Toggle, init, is_open, open, open_plugin, toggle,
+        About, SettingsView, Toggle, init, is_open, open, open_at, open_plugin, toggle,
     };
 }

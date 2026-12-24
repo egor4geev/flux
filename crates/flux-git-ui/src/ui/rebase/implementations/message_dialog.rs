@@ -1,18 +1,18 @@
 use gpui::prelude::*;
 use gpui::{
-    App, ClickEvent, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, FontWeight,
-    Render, SharedString, Window, div, px,
+    App, ClickEvent, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, Render,
+    SharedString, Window, div, px,
 };
 
 use crate::ui::rebase::{ConfirmMessage, DismissMessage, MessageDialog};
 use flux_base::components::{self as ui, RADIUS_MD};
 use flux_base::i18n::tr;
-use flux_base::theme::{self, Theme};
+use flux_base::icons::IconName;
+use flux_base::sheet::{self, Sheet, SheetButton};
+use flux_base::theme::Theme;
 use flux_editor::Editor;
 
-const MESSAGE_DIALOG_WIDTH: f32 = 560.;
-
-const MESSAGE_DIALOG_HEIGHT: f32 = 180.;
+const FIELD_HEIGHT: f32 = 180.;
 
 // --- The message dialog: Edit Commit Message…, Squash Into… ---
 
@@ -85,75 +85,40 @@ impl Render for MessageDialog {
         let ui = Theme::ui(cx);
         let valid = !self.text(cx).trim().is_empty();
         let focused = self.message.focus_handle(cx).is_focused(window);
-        ui::popover(ui)
-            .key_context("CommitMessageDialog")
+        let field = ui::focus_field(
+            div()
+                .h(px(FIELD_HEIGHT))
+                .pl_1()
+                .pt_1()
+                .rounded(px(RADIUS_MD))
+                .bg(ui.input_background)
+                .border_1()
+                .child(self.message.clone()),
+            "message-dialog-ring",
+            focused,
+            ui,
+        );
+        Sheet::new(IconName::Commit, self.title.clone())
+            .keys("CommitMessageDialog", &self.message.focus_handle(cx))
+            .width(sheet::WIDE)
+            .child(sheet::text(self.subtitle.clone(), ui))
+            .child(div().w_full().child(field))
+            .aside(ui::hint_bar(&[("⌘↵", tr("confirm"))], ui))
+            .cancel(
+                tr("Cancel"),
+                cx.listener(|_, _, _, cx| cx.emit(DismissEvent)),
+            )
+            .button(
+                SheetButton::main(
+                    self.confirm_label.clone(),
+                    cx.listener(|this, _: &ClickEvent, window, cx| this.confirm(window, cx)),
+                )
+                .enabled(valid),
+            )
+            .draw(window, cx)
             .on_action(cx.listener(|this, _: &ConfirmMessage, window, cx| this.confirm(window, cx)))
             .on_action(cx.listener(|_, _: &DismissMessage, _, cx| cx.emit(DismissEvent)))
             // Esc in the field (with nothing selected in it) cancels.
             .on_action(cx.listener(|_, _: &flux_editor::Cancel, _, cx| cx.emit(DismissEvent)))
-            .w(px(MESSAGE_DIALOG_WIDTH))
-            .p_4()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.title.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(theme::TEXT_SM))
-                            .text_color(ui.dim)
-                            .truncate()
-                            .child(self.subtitle.clone()),
-                    ),
-            )
-            .child(ui::focus_field(
-                div()
-                    .h(px(MESSAGE_DIALOG_HEIGHT))
-                    .pl_1()
-                    .pt_1()
-                    .rounded(px(RADIUS_MD))
-                    .bg(ui.input_background)
-                    .border_1()
-                    .child(self.message.clone()),
-                "message-dialog-ring",
-                focused,
-                ui,
-            ))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .child(ui::hint_bar(&[("⌘↵", tr("confirm"))], ui)),
-                    )
-                    .child(
-                        ui::text_button("message-dialog-cancel", tr("Cancel"), false, ui)
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(DismissEvent))),
-                    )
-                    .child(
-                        ui::primary_button(
-                            "message-dialog-ok",
-                            self.confirm_label.clone(),
-                            valid,
-                            ui,
-                        )
-                        .when(valid, |button| {
-                            button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.confirm(window, cx)
-                            }))
-                        }),
-                    ),
-            )
     }
 }

@@ -7,9 +7,8 @@ use std::time::Duration;
 use flux_lsp::config::{self, ServerConfig};
 use flux_lsp::lsp_types::notification::{DidChangeTextDocument, DidCloseTextDocument};
 use flux_lsp::lsp_types::{
-    self, DidChangeTextDocumentParams, DidCloseTextDocumentParams, MessageType,
-    PublishDiagnosticsParams, TextDocumentContentChangeEvent, TextDocumentIdentifier, Uri,
-    VersionedTextDocumentIdentifier,
+    DidChangeTextDocumentParams, DidCloseTextDocumentParams, MessageType, PublishDiagnosticsParams,
+    TextDocumentContentChangeEvent, TextDocumentIdentifier, Uri, VersionedTextDocumentIdentifier,
 };
 use flux_lsp::pull::{Pulled, PulledReport};
 use flux_lsp::{Health, LanguageServer, RequestError, ServerEvent, ServerStatus, position};
@@ -163,7 +162,7 @@ impl LspStore {
     /// The servers of `path` ([`config::servers_for_path`], the main one first) that its project
     /// wants: one with an `activation` (plugin API 0.4) only where it finds its config files or
     /// dependencies — looked up once per project and `package.json`.
-    fn servers_for(&self, path: &Path) -> Vec<&ServerConfig> {
+    pub(super) fn servers_for(&self, path: &Path) -> Vec<&ServerConfig> {
         let configs = config::servers_for_path(&self.configs, path);
         if configs.iter().all(|config| config.activation.is_none()) {
             return configs;
@@ -185,6 +184,7 @@ impl LspStore {
     /// Files changed on disk (the project's watcher; `None` — anything may have): a
     /// `package.json` or a file a server's `activation` looks for may start or stop servers.
     pub fn disk_changed(&mut self, paths: Option<&[PathBuf]>, cx: &mut Context<Self>) {
+        self.forget_deleted(paths, cx);
         let patterns: Vec<&str> = self
             .configs
             .iter()
@@ -603,8 +603,7 @@ impl LspStore {
             status: Status::Starting,
             handle: None,
             editors: Vec::new(),
-            unopened: HashMap::new(),
-            published: HashMap::new(),
+            reports: HashMap::new(),
             background: Vec::new(),
             pulls: HashMap::new(),
             progress: Vec::new(),
@@ -711,7 +710,7 @@ impl LspStore {
                 };
                 cx.emit(LspEvent::ApplyEdit { server, request });
             }
-            ServerEvent::Diagnostics(params) => self.publish_diagnostics(id, params, cx),
+            ServerEvent::Diagnostics(params) => self.take_problems(id, params, false, cx),
             ServerEvent::Progress {
                 token,
                 title,
@@ -885,10 +884,7 @@ impl LspStore {
         server.health = None;
         server.notify_task = None;
         let resolved = server.notified.take().map(|_| server.key.name.clone());
-        let mut changed: Vec<PathBuf> = server.unopened.keys().cloned().collect();
-        changed.extend(server.published.keys().cloned());
-        server.unopened.clear();
-        server.published.clear();
+        let mut changed: Vec<PathBuf> = server.reports.drain().map(|(path, _)| path).collect();
         server.background.clear();
         server.pulls.clear();
         let editors: Vec<_> = server
@@ -917,10 +913,12 @@ impl LspStore {
         cx.notify();
     }
 
-    fn publish_diagnostics(
+    /// The problems of a file from server `id`: it published them, or answered so (`pulled`).
+    fn take_problems(
         &mut self,
         id: u64,
         params: PublishDiagnosticsParams,
+        pulled: bool,
         cx: &mut Context<Self>,
     ) {
         let Some(path) = position::path_from_uri(&params.uri) else {
@@ -939,24 +937,12 @@ impl LspStore {
                     && editor.document.path() == Some(path.as_path())
             });
         let accepted = match editor {
-            None => {
-                // A background document's: only for its current text.
-                let current = server
-                    .background
-                    .iter()
-                    .find(|doc| doc.path == path)
-                    .is_none_or(|doc| params.version.is_none_or(|v| v == doc.version));
-                if current {
-                    if params.diagnostics.is_empty() {
-                        server.unopened.remove(&path);
-                    } else {
-                        server
-                            .unopened
-                            .insert(path.clone(), params.diagnostics.clone());
-                    }
-                }
-                current
-            }
+            // A background document's: only for its current text.
+            None => server
+                .background
+                .iter()
+                .find(|doc| doc.path == path)
+                .is_none_or(|doc| params.version.is_none_or(|v| v == doc.version)),
             Some(editor) => editor.update(cx, |editor, cx| {
                 let Some(document) = editor.lsp.iter().find(|doc| doc.server_id == id) else {
                     return false;
@@ -967,7 +953,10 @@ impl LspStore {
                     return false;
                 }
                 let items = diagnostics::from_lsp(editor.document.text(), &params.diagnostics);
-                editor.diagnostics.set(id, items);
+                match pulled {
+                    true => editor.diagnostics.set_pulled(id, items),
+                    false => editor.diagnostics.set(id, items),
+                }
                 cx.notify();
                 true
             }),
@@ -976,10 +965,13 @@ impl LspStore {
             return;
         }
         let server = self.server_mut(id).expect("found above");
-        if params.diagnostics.is_empty() {
-            server.published.remove(&path);
-        } else {
-            server.published.insert(path.clone(), params.diagnostics);
+        let report = server.reports.entry(path.clone()).or_default();
+        match pulled {
+            true => report.pulled = params.diagnostics,
+            false => report.published = params.diagnostics,
+        }
+        if report.is_empty() {
+            server.reports.remove(&path);
         }
         cx.emit(DiagnosticsChanged(vec![path.clone()]));
         // Those waiting for this file learn that its diagnostics are fresh.
@@ -1076,8 +1068,8 @@ impl LspStore {
         }));
     }
 
-    /// The answer to a pull of `path` at `version`: problems land where published ones do; the
-    /// result ids are kept while they are of the current text; a cancelled pull goes again.
+    /// The answer to a pull of `path` at `version`: its problems stand next to the published ones;
+    /// the result ids are kept while they are of the current text; a cancelled pull goes again.
     fn pulled(
         &mut self,
         id: u64,
@@ -1123,7 +1115,7 @@ impl LspStore {
                     diagnostics: items,
                     version: Some(version),
                 };
-                self.publish_diagnostics(id, params, cx);
+                self.take_problems(id, params, true, cx);
             }
             Some(PulledReport::Unchanged { result_id }) => {
                 if current {
@@ -1149,7 +1141,7 @@ impl LspStore {
                         diagnostics: items,
                         version: None,
                     };
-                    self.publish_diagnostics(id, params, cx);
+                    self.take_problems(id, params, true, cx);
                 }
                 PulledReport::Unchanged { result_id } => {
                     self.keep_result_id(id, &related_path, Some(result_id))
@@ -1223,7 +1215,7 @@ impl LspStore {
                 self.pull(id, path, Duration::ZERO, cx);
             }
         }
-        self.trim_background();
+        self.trim_background(cx);
         cx.notify();
         true
     }
@@ -1275,28 +1267,6 @@ impl LspStore {
         self.waiters.retain(|(_, waiter)| !waiter.is_canceled());
         self.waiters.push((path.to_path_buf(), sender));
         receiver
-    }
-
-    /// What `server_id` last published for `path`, as it sent it.
-    pub fn published(&self, server_id: u64, path: &Path) -> Option<&[lsp_types::Diagnostic]> {
-        let server = self.servers.iter().find(|server| server.id == server_id)?;
-        server.published.get(path).map(Vec::as_slice)
-    }
-
-    /// Every file with diagnostics that no editor shows (files the servers checked, background
-    /// documents): the path, the server's name, the diagnostics as sent.
-    pub fn unopened_diagnostics(&self) -> Vec<(PathBuf, String, Vec<lsp_types::Diagnostic>)> {
-        let mut files: Vec<_> = self
-            .servers
-            .iter()
-            .flat_map(|server| {
-                server.unopened.iter().map(|(path, diagnostics)| {
-                    (path.clone(), server.key.name.clone(), diagnostics.clone())
-                })
-            })
-            .collect();
-        files.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-        files
     }
 
     /// The main server of `path` with the file open on it (in an editor or in the background),
@@ -1386,7 +1356,7 @@ impl LspStore {
     }
 
     /// Keeps the [`BACKGROUND_LIMIT`] most recently used background files open.
-    fn trim_background(&mut self) {
+    fn trim_background(&mut self, cx: &mut Context<Self>) {
         let mut paths: Vec<(u64, PathBuf)> = Vec::new();
         for doc in self.servers.iter().flat_map(|server| &server.background) {
             match paths.iter_mut().find(|(_, path)| *path == doc.path) {
@@ -1399,13 +1369,11 @@ impl LspStore {
         }
         paths.sort();
         let excess = paths.len() - BACKGROUND_LIMIT;
-        for (_, path) in paths.into_iter().take(excess) {
-            self.close_background(&path);
-            for server in &mut self.servers {
-                server.unopened.remove(&path);
-                server.published.remove(&path);
-            }
+        let closed: Vec<PathBuf> = paths.into_iter().take(excess).map(|(_, p)| p).collect();
+        for path in &closed {
+            self.close_background(path);
         }
+        self.files_closed(&closed, cx);
     }
 
     /// A tab was closed (the editor released): its document is closed on the server.
@@ -1415,6 +1383,9 @@ impl LspStore {
         close_documents(editor);
         for server in &mut self.servers {
             server.editors.retain(|e| e.entity_id() != id);
+        }
+        if let Some(path) = editor.document.path() {
+            self.files_closed(&[path.to_path_buf()], cx);
         }
         cx.notify();
     }
@@ -1535,8 +1506,7 @@ impl LspStore {
         server.health = None;
         server.notify_task = None;
         let resolved = server.notified.take().map(|_| server.key.name.clone());
-        let mut changed: Vec<PathBuf> = server.unopened.drain().map(|(path, _)| path).collect();
-        changed.extend(server.published.drain().map(|(path, _)| path));
+        let mut changed: Vec<PathBuf> = server.reports.drain().map(|(path, _)| path).collect();
         server.background.clear();
         server.pulls.clear();
         let editors: Vec<_> = server

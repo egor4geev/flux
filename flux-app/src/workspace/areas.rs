@@ -38,9 +38,11 @@ mod implementations {
 }
 
 pub(super) use enums::drop_zone::DropZone;
-pub(super) use implementations::commands::{ShowInProjectTree, area_actions, bind_keys};
+pub(super) use implementations::commands::{
+    CloseAllTabs, CloseOtherTabs, ShowInProjectTree, TogglePathToFile, area_actions, bind_keys,
+};
 pub(super) use implementations::diffs::read_working_copy;
-pub(super) use implementations::menu::{area_entries, closing_entries};
+pub(super) use implementations::menu::{area_entries, closing_entries, placing_entries};
 pub(super) use structs::area_strip::AreaStrip;
 pub(super) use structs::area_views::AreaViews;
 use structs::dragged_area_edge::DraggedAreaEdge;

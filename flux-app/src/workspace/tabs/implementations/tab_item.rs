@@ -3,7 +3,6 @@ use gpui::{App, Entity, EntityId, FocusHandle, Focusable, Window};
 use crate::agents::chat::AgentChat;
 use crate::editor::Editor;
 use crate::editor::diff_view::DiffView;
-use crate::editor::merge_view::MergeView;
 use crate::git::log::GitLogView;
 use crate::media::image_view::ImageView;
 use crate::plugins::ToolKey;
@@ -29,13 +28,6 @@ impl TabItem {
     pub(in crate::workspace) fn diff(&self) -> Option<&Entity<DiffView>> {
         match self {
             TabItem::Diff(view) => Some(view),
-            _ => None,
-        }
-    }
-
-    pub(in crate::workspace) fn merge(&self) -> Option<&Entity<MergeView>> {
-        match self {
-            TabItem::Merge(view) => Some(view),
             _ => None,
         }
     }
@@ -74,7 +66,6 @@ impl TabItem {
             TabItem::Editor(editor) => editor.entity_id(),
             TabItem::Terminal(group) => group.entity_id(),
             TabItem::Diff(view) => view.entity_id(),
-            TabItem::Merge(view) => view.entity_id(),
             TabItem::Log(view) => view.entity_id(),
             TabItem::Agent(chat) => chat.entity_id(),
             TabItem::Image(view) => view.entity_id(),
@@ -89,7 +80,6 @@ impl TabItem {
             TabItem::Editor(editor) => editor.focus_handle(cx),
             TabItem::Terminal(group) => group.focus_handle(cx),
             TabItem::Diff(view) => view.focus_handle(cx),
-            TabItem::Merge(view) => view.focus_handle(cx),
             TabItem::Image(view) => view.focus_handle(cx),
             TabItem::Plugin(_, view) => view.focus_handle(cx),
         }
@@ -105,7 +95,6 @@ impl TabItem {
         match self {
             TabItem::Editor(editor) => is_modified(editor, cx),
             TabItem::Diff(view) => owned_editor(view, cx).is_some_and(|e| is_modified(&e, cx)),
-            TabItem::Merge(view) => view.read(cx).is_modified(cx),
             TabItem::Terminal(_)
             | TabItem::Log(_)
             | TabItem::Agent(_)

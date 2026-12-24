@@ -18,7 +18,13 @@ fn create_menu(
     window: &mut Window,
     cx: &mut Context<Editor>,
 ) -> Entity<ContextMenu> {
-    let facts = facts(editor, cx);
+    // Back and Forward are the window's.
+    let ways = window
+        .root::<Workspace>()
+        .flatten()
+        .map(|workspace| workspace.read(cx).navigation_ways())
+        .unwrap_or_default();
+    let facts = facts(editor, ways, cx);
     let ui = Theme::ui(cx);
     cx.new(|cx| {
         let menu = build(ContextMenu::new(window, cx), &facts, ui);

@@ -4,8 +4,8 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::{
-    App, DispatchPhase, Entity, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
-    MouseUpEvent, Window,
+    App, DispatchPhase, Entity, EntityId, MouseButton, MouseDownEvent, MouseExitEvent,
+    MouseMoveEvent, MouseUpEvent, Window,
 };
 
 use crate::Editor;
@@ -18,12 +18,15 @@ const CLICK_SLOP: f32 = 3.;
 // --- Mouse ---
 
 /// The mouse handlers of one frame: drags and clicks of the thumbs, clicks on marks and on the
-/// track, the marks under the mouse.
+/// track, the marks under the mouse. The scrollbar is the view's that is drawn: of an editor in
+/// sight twice, each view has its own.
 pub(in crate::ui::scrollbar) fn listen(
     editor: &Entity<Editor>,
     geometry: Rc<Geometry>,
     window: &mut Window,
+    cx: &App,
 ) {
+    let host = editor.read(cx).host;
     window.on_mouse_event({
         let editor = editor.clone();
         let geometry = geometry.clone();
@@ -31,7 +34,9 @@ pub(in crate::ui::scrollbar) fn listen(
             if phase != DispatchPhase::Bubble || event.button != MouseButton::Left {
                 return;
             }
-            if mouse_down(&editor, &geometry, event, window, cx) {
+            if within(&editor, host, cx, |cx| {
+                mouse_down(&editor, &geometry, event, window, cx)
+            }) {
                 cx.stop_propagation();
             }
         }
@@ -43,7 +48,9 @@ pub(in crate::ui::scrollbar) fn listen(
             if phase != DispatchPhase::Bubble {
                 return;
             }
-            if mouse_move(&editor, &geometry, event, window, cx) {
+            if within(&editor, host, cx, |cx| {
+                mouse_move(&editor, &geometry, event, window, cx)
+            }) {
                 cx.stop_propagation();
             }
         }
@@ -55,45 +62,69 @@ pub(in crate::ui::scrollbar) fn listen(
             if phase != DispatchPhase::Bubble || event.button != MouseButton::Left {
                 return;
             }
-            let drag = editor.update(cx, |editor, cx| {
-                let state = &mut editor.scrollbar;
-                let drag = state.drag.take();
-                if let Some(drag) = drag {
-                    // The thumb stays a while after the drag, as after scrolling.
-                    let now = Instant::now();
-                    if drag.vertical {
-                        state.shown_v = Some(now);
-                    } else {
-                        state.shown_h = Some(now);
-                    }
-                    cx.notify();
-                }
-                drag
-            });
-            let Some(drag) = drag else {
-                return;
-            };
-            // A press on the thumb that didn't move is a click: a mark under it is visited.
-            if drag.vertical
-                && !drag.moved
-                && geometry.kind == Kind::Document
-                && let Some(mark) = marks_at(&geometry.marks, drag.origin).first()
-            {
-                go_to_mark(&editor, mark, cx);
+            if within(&editor, host, cx, |cx| mouse_up(&editor, &geometry, cx)) {
+                cx.stop_propagation();
             }
-            cx.stop_propagation();
         }
     });
     window.on_mouse_event({
         let editor = editor.clone();
         move |_: &MouseExitEvent, _, _, cx| {
-            editor.update(cx, |editor, cx| {
-                let state = &mut editor.scrollbar;
-                if state.drag.is_none() && (state.over_v || state.over_h || state.hover.is_some()) {
-                    leave(state);
-                    cx.notify();
-                }
-            });
+            within(&editor, host, cx, |cx| mouse_exit(&editor, cx));
+        }
+    });
+}
+
+/// Does `f` with the view `host` draws in front, then the one that was there is back.
+fn within<R>(
+    editor: &Entity<Editor>,
+    host: Option<EntityId>,
+    cx: &mut App,
+    f: impl FnOnce(&mut App) -> R,
+) -> R {
+    let was = editor.update(cx, |editor, _| editor.enter(host));
+    let result = f(cx);
+    editor.update(cx, |editor, _| editor.enter(was));
+    result
+}
+
+/// The end of a drag: `true` — there was one.
+fn mouse_up(editor: &Entity<Editor>, geometry: &Geometry, cx: &mut App) -> bool {
+    let drag = editor.update(cx, |editor, cx| {
+        let state = &mut editor.scrollbar;
+        let drag = state.drag.take();
+        if let Some(drag) = drag {
+            // The thumb stays a while after the drag, as after scrolling.
+            let now = Instant::now();
+            if drag.vertical {
+                state.shown_v = Some(now);
+            } else {
+                state.shown_h = Some(now);
+            }
+            cx.notify();
+        }
+        drag
+    });
+    let Some(drag) = drag else {
+        return false;
+    };
+    // A press on the thumb that didn't move is a click: a mark under it is visited.
+    if drag.vertical
+        && !drag.moved
+        && geometry.kind == Kind::Document
+        && let Some(mark) = marks_at(&geometry.marks, drag.origin).first()
+    {
+        go_to_mark(editor, mark, cx);
+    }
+    true
+}
+
+fn mouse_exit(editor: &Entity<Editor>, cx: &mut App) {
+    editor.update(cx, |editor, cx| {
+        let state = &mut editor.scrollbar;
+        if state.drag.is_none() && (state.over_v || state.over_h || state.hover.is_some()) {
+            leave(state);
+            cx.notify();
         }
     });
 }

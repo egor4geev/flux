@@ -378,6 +378,7 @@ mod tests {
             session: "5f0c".into(),
             area: TabArea::Left,
             shown: true,
+            pinned: false,
         };
         let mut areas = TabAreas::default();
         areas.restore(TabArea::Right, AreaWidths::default(), vec![place.clone()]);
@@ -470,6 +471,7 @@ mod tests {
             session: "5f0c".into(),
             area: TabArea::Center,
             shown: true,
+            pinned: false,
         };
         let mut areas = TabAreas::default();
         areas.restore(TabArea::Center, AreaWidths::default(), vec![place.clone()]);

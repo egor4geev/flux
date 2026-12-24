@@ -1,7 +1,7 @@
 /// What happened to a side's change in a block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Take {
-    /// Not decided yet: a conflict's side shows its arrow and cross.
+    /// Not decided yet: the side shows its arrow and cross.
     Pending,
     /// In the result.
     Applied,

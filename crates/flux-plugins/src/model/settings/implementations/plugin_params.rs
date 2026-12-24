@@ -190,10 +190,7 @@ fn control(kind: &SettingKind, told: &dyn Fn(&str) -> SharedString) -> Option<Co
             placeholder,
             code: false,
         },
-        SettingKind::Text => Control::Area {
-            placeholder,
-            code: false,
-        },
+        SettingKind::Text => Control::Area { placeholder },
         SettingKind::StringList => Control::List { placeholder },
         SettingKind::Records(_) => Control::Own(Vec::new()),
         SettingKind::Secret

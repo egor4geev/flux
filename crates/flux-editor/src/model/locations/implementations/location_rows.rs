@@ -1,4 +1,4 @@
-//! The rows of a list of places: the line's preview and the shortened path.
+//! The rows of a list of places: the line's preview with its colors, the shortened path.
 
 use std::collections::HashMap;
 use std::fs;
@@ -7,16 +7,21 @@ use std::path::{Path, PathBuf};
 
 use flux_core::Rope;
 use flux_core::text::{line_len, line_start};
-use flux_lsp::lsp_types;
 use flux_lsp::position::Lines;
 use flux_platform::paths::tilde;
+use flux_syntax::{HighlightSpan, language_for_path};
 
 use crate::api::NavTarget;
 use crate::model::locations::LocationRow;
 use crate::navigation::canonical;
+use flux_base::api::CodeBlock;
+use flux_base::markdown;
 
 /// A row shows at most this many characters of its line; a long line is cut around the symbol.
 const MAX_LINE_CHARS: usize = 120;
+
+/// The syntax colors of this many files are worked out; the places after them are plain.
+const MAX_COLORED_FILES: usize = 200;
 
 /// A path longer than this is shortened in the middle.
 const MAX_PATH_CHARS: usize = 44;
@@ -24,12 +29,14 @@ const MAX_PATH_CHARS: usize = 44;
 /// Rows for the places, in order: the file of `first` (the one the cursor is in) first, then by
 /// path, line, and column. Lines come from `texts` (open documents, by canonical path — they may
 /// have unsaved edits the server already knows), other files are read from disk; a file that
-/// can't be read gives a row without code.
+/// can't be read gives a row without code. `scopes` — the theme's ([`markdown::scopes`]), for the
+/// syntax colors.
 pub fn rows(
     targets: Vec<NavTarget>,
     texts: &HashMap<PathBuf, Rope>,
     root: Option<&Path>,
     first: Option<&Path>,
+    scopes: &[String],
 ) -> Vec<LocationRow> {
     // Per file: the text is taken or read once, and its positions converted through one `Lines`.
     let mut index: HashMap<PathBuf, usize> = HashMap::new();
@@ -43,7 +50,7 @@ pub fn rows(
         files[at].1.push(target);
     }
     let mut rows: Vec<(bool, String, LocationRow)> = Vec::new();
-    for (path, targets) in files {
+    for (file, (path, targets)) in files.into_iter().enumerate() {
         let read;
         let text = match texts.get(&path) {
             Some(text) => Some(text),
@@ -55,6 +62,10 @@ pub fn rows(
             }
         };
         let lines = text.map(Lines::new);
+        let colors = match text {
+            Some(text) if file < MAX_COLORED_FILES => colors(text, &path, scopes),
+            _ => Vec::new(),
+        };
         // In the system's separators even for a path that couldn't be resolved (a file that isn't
         // there keeps the `/` it was joined with).
         let relative = flux_platform::PathStyle::NATIVE
@@ -64,18 +75,28 @@ pub fn rows(
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
+        let folder = Path::new(&relative)
+            .parent()
+            .map(|folder| shorten(&folder.to_string_lossy(), MAX_PATH_CHARS))
+            .unwrap_or_default();
         let elsewhere = first != Some(path.as_path());
         for target in targets {
-            let (line, code, symbol) = match (text, &lines) {
-                (Some(text), Some(lines)) => line_preview(text, lines, target.range),
-                _ => (target.range.start.line as usize, String::new(), 0..0),
+            let row = match (text, &lines) {
+                (Some(text), Some(lines)) => line_preview(text, lines, target, &colors),
+                _ => LocationRow {
+                    line: target.range.start.line as usize + 1,
+                    target,
+                    text: String::new(),
+                    symbol: 0..0,
+                    highlights: Vec::new(),
+                    file_name: String::new(),
+                    folder: String::new(),
+                },
             };
             let row = LocationRow {
-                place: format!("{}:{}", shorten(&relative, MAX_PATH_CHARS), line + 1),
                 file_name: file_name.clone(),
-                text: code,
-                symbol,
-                target,
+                folder: folder.clone(),
+                ..row
             };
             rows.push((elsewhere, relative.clone(), row));
         }
@@ -92,15 +113,30 @@ pub fn rows(
     rows.into_iter().map(|(_, _, row)| row).collect()
 }
 
-/// The line of `range.start` for a row: zero-based line number, the text without the line break and
-/// indentation (cut around the symbol if long), and the symbol's characters within it (to the end
-/// of the line if the range continues past it).
+/// The syntax colors of a file's lines; none for an unknown language or a huge file.
+fn colors(text: &Rope, path: &Path, scopes: &[String]) -> Vec<Vec<HighlightSpan>> {
+    let Some(language) = language_for_path(path) else {
+        return Vec::new();
+    };
+    let mut code = CodeBlock {
+        language: None,
+        text: text.to_string(),
+        highlights: Vec::new(),
+    };
+    markdown::highlight_code(&mut code, Some(language), scopes);
+    code.highlights
+}
+
+/// The place's row: the line its range starts in, without the line break and indentation (cut
+/// around the symbol if long), the symbol's characters within it (to the end of the line if the
+/// range continues past it) and its colors. The file's name is the caller's.
 fn line_preview(
     text: &Rope,
     lines: &Lines,
-    range: lsp_types::Range,
-) -> (usize, String, Range<usize>) {
-    let chars = lines.range_from_lsp(range);
+    target: NavTarget,
+    colors: &[Vec<HighlightSpan>],
+) -> LocationRow {
+    let chars = lines.range_from_lsp(target.range);
     let line = text.char_to_line(chars.start);
     let start = line_start(text, line);
     let content: Vec<char> = text
@@ -111,8 +147,31 @@ fn line_preview(
     let symbol_start = (chars.start - start).max(indent) - indent;
     let symbol_end = (chars.end.min(start + content.len()) - start).max(indent) - indent;
     let content = &content[indent..];
-    let (text, symbol) = cut(content, symbol_start..symbol_end.max(symbol_start));
-    (line, text, symbol)
+    let symbol = symbol_start..symbol_end.max(symbol_start);
+    let (text, cut) = cut(content, symbol.clone());
+    // How far the cut moved the characters: the symbol's start is always in view.
+    let shown = text.chars().count();
+    let shift = |column: usize| (column + cut.start).saturating_sub(indent + symbol.start);
+    let highlights = colors
+        .get(line)
+        .into_iter()
+        .flatten()
+        .map(|span| HighlightSpan {
+            start: shift(span.start).min(shown),
+            end: shift(span.end).min(shown),
+            highlight: span.highlight,
+        })
+        .filter(|span| span.start < span.end)
+        .collect();
+    LocationRow {
+        target,
+        text,
+        symbol: cut,
+        highlights,
+        line: line + 1,
+        file_name: String::new(),
+        folder: String::new(),
+    }
 }
 
 /// At most `MAX_LINE_CHARS` characters of a long line, keeping the symbol in view: a cut edge is
@@ -145,7 +204,7 @@ pub(in crate::model::locations) fn cut(
 }
 
 /// Relative to the project root; `~` outside it.
-fn display_path(path: &Path, root: Option<&Path>) -> String {
+pub fn display_path(path: &Path, root: Option<&Path>) -> String {
     match root.and_then(|root| path.strip_prefix(root).ok()) {
         Some(relative) => relative.display().to_string(),
         None => tilde(path),
@@ -170,7 +229,9 @@ fn shorten(text: &str, max_chars: usize) -> String {
 mod tests {
     use super::*;
     use crate::model::locations::from_definition;
-    use flux_lsp::lsp_types::{GotoDefinitionResponse, Location, LocationLink, Position, Uri};
+    use flux_lsp::lsp_types::{
+        self, GotoDefinitionResponse, Location, LocationLink, Position, Uri,
+    };
     use flux_lsp::position;
 
     fn range(line: u32, from: u32, to: u32) -> lsp_types::Range {
@@ -225,19 +286,32 @@ mod tests {
     fn preview_drops_indentation_and_finds_the_symbol() {
         let text = Rope::from_str("fn main() {\n    let total = sum(1, 2);\n}\n");
         // `sum` is at line 1, columns 16..19.
-        let (line, preview, symbol) = line_preview(&text, &Lines::new(&text), range(1, 16, 19));
-        assert_eq!(line, 1);
-        assert_eq!(preview, "let total = sum(1, 2);");
-        assert_eq!(symbol, 12..15);
-        assert_eq!(&preview[symbol], "sum");
+        let place = target("/p/a.rs", 1, 16, 19);
+        // `sum` is colored, and the indentation with the word after it.
+        let span = |start, end| HighlightSpan {
+            start,
+            end,
+            highlight: flux_syntax::Highlight(0),
+        };
+        let colors = [vec![], vec![span(0, 7), span(16, 19)]];
+        let row = line_preview(&text, &Lines::new(&text), place, &colors);
+        assert_eq!(row.line, 2);
+        assert_eq!(row.text, "let total = sum(1, 2);");
+        assert_eq!(row.symbol, 12..15);
+        assert_eq!(&row.text[row.symbol.clone()], "sum");
+        assert_eq!(row.highlights, [span(0, 3), span(12, 15)]);
     }
 
     #[test]
     fn preview_of_crlf_line_and_range_past_the_line() {
         let text = Rope::from_str("a\r\n  bc\r\nd");
         let range = lsp_types::Range::new(Position::new(1, 2), Position::new(2, 1));
-        let (line, preview, symbol) = line_preview(&text, &Lines::new(&text), range);
-        assert_eq!((line, preview.as_str(), symbol), (1, "bc", 0..2));
+        let place = NavTarget {
+            path: PathBuf::from("/p/a.rs"),
+            range,
+        };
+        let row = line_preview(&text, &Lines::new(&text), place, &[]);
+        assert_eq!((row.line, row.text.as_str(), row.symbol), (2, "bc", 0..2));
     }
 
     #[test]
@@ -290,25 +364,25 @@ mod tests {
                 range: range(4, 0, 3),
             },
         ];
-        let rows = rows(targets, &texts, Some(&dir), Some(&other));
-        let summary: Vec<(&str, &str)> = rows
+        let rows = rows(targets, &texts, Some(&dir), Some(&other), &[]);
+        let summary: Vec<(&str, &str, usize, &str)> = rows
             .iter()
-            .map(|row| (row.place.as_str(), row.text.as_str()))
+            .map(|row| {
+                let (folder, name) = (row.folder.as_str(), row.file_name.as_str());
+                (folder, name, row.line, row.text.as_str())
+            })
             .collect();
-        // Places are shown in the system's separators.
-        let native = |place: &'static str| flux_platform::PathStyle::NATIVE.native(place);
         assert_eq!(
             summary,
             vec![
                 // The file the cursor is in goes first, by line.
-                (&*native("src/lib.rs:1"), "pub fn sum() {}"),
-                (&*native("src/lib.rs:3"), "fn x() { sum(); }"),
-                (&*native("src/main.rs:1"), "fn main() { sum(); }"),
-                (&*native("src/missing.rs:5"), ""),
+                ("src", "lib.rs", 1, "pub fn sum() {}"),
+                ("src", "lib.rs", 3, "fn x() { sum(); }"),
+                ("src", "main.rs", 1, "fn main() { sum(); }"),
+                ("src", "missing.rs", 5, ""),
             ]
         );
         assert_eq!(&rows[0].text[rows[0].symbol.clone()], "sum");
-        assert_eq!(rows[2].file_name, "main.rs");
         fs::remove_dir_all(&dir).ok();
     }
 

@@ -8,15 +8,14 @@ use gpui::{
 use super::areas::{DraggedTab, DropZone};
 use super::tabs::TabLook;
 use super::{
-    TabArea, TabItem, Workspace, close_button, document_name, label, moved_index, plugin_tab_icon,
-    tab_details, tab_face, tab_shell, terminal_details,
+    TabArea, TabItem, Workspace, document_name, label, moved_index, plugin_tab_icon, tab_details,
+    tab_face, tab_name, tab_shell, terminal_details,
 };
 use crate::base::components::{self as ui, GAP, RADIUS_MD};
 use crate::base::icons::{IconName, file_icon, icon, icon_at};
 use crate::base::motion::TransitionExt;
 use crate::base::theme::{Theme, UiColors};
 use crate::editor::diff_view::DiffView;
-use crate::editor::merge_view::MergeView;
 use crate::editor::{DraggedEditorTab, Editor};
 use crate::git::log::GitLogView;
 use crate::git::window::DraggedLogTab;
@@ -117,14 +116,11 @@ impl Workspace {
             .child(tab_strip_line(ui, cx))
             .child(highlight)
             .child(row)
-            .when(area != TabArea::Center, |bar| {
-                bar.child(
-                    div()
-                        .flex_none()
-                        .pr(px(TAB_STRIP_INSET))
-                        .child(self.close_area_button(area, ui, cx)),
-                )
-            })
+            .child(
+                self.strip_buttons(area, ui, cx)
+                    .pl(px(TAB_GAP))
+                    .pr(px(TAB_STRIP_INSET)),
+            )
     }
 
     /// What the ghosts of the tabs at `places` look like when they close.
@@ -156,7 +152,6 @@ impl Workspace {
                 .render_terminal_tab(index, group, detail, cx)
                 .into_any_element(),
             TabItem::Diff(view) => self.render_diff_tab(index, view, cx).into_any_element(),
-            TabItem::Merge(view) => self.render_merge_tab(index, view, cx).into_any_element(),
             TabItem::Log(view) => self.render_log_tab(index, view, cx).into_any_element(),
             TabItem::Agent(chat) => self.render_claude_tab(index, chat, cx).into_any_element(),
             TabItem::Image(view) => self.render_image_tab(index, view, cx).into_any_element(),
@@ -243,12 +238,17 @@ impl Workspace {
             editor: editor.clone(),
             name: title.clone().into(),
         };
-        let dot = document.is_modified().then_some(ui.modified);
+        let dot = document.is_modified().then_some(ui.accent);
         let status_color = document
             .path()
             .and_then(|path| crate::git::file_color(&self.git, path, &ui, cx));
         let menu_for = editor.clone();
+        let full = match document.path() {
+            Some(path) => flux_platform::paths::tilde(path),
+            None => title.clone(),
+        };
         tab_shell(editor.entity_id(), look, ui)
+            .tooltip(ui::tooltip(full, None))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -276,7 +276,7 @@ impl Workspace {
                     true => ui.foreground,
                     false => ui.text_muted,
                 };
-                label(&title).with_transition(
+                tab_name(&title).with_transition(
                     match look.in_sight() {
                         true => "label-active",
                         false => "label",
@@ -290,7 +290,7 @@ impl Workspace {
                 )
             })
             .children(detail.map(|detail| label(&detail).text_color(ui.dim)))
-            .child(close_button(TabItem::Editor(editor.clone()), look, dot, cx))
+            .child(self.close_button(TabItem::Editor(editor.clone()), look, dot, cx))
     }
 
     /// A diff tab: the diff icon, the file name, "diff"; a dot while the working copy it opened
@@ -307,12 +307,14 @@ impl Workspace {
         // A proposal reads "main.rs — Claude" (or a plugin's title), with its owner's mark.
         let proposal = view.read(cx).is_proposal();
         let proposal_icon = view.read(cx).proposal_icon();
+        let full = flux_platform::paths::tilde(view.read(cx).path());
         let dot = TabItem::Diff(view.clone())
             .is_modified(cx)
-            .then_some(ui.modified);
+            .then_some(ui.accent);
         let (activate, close) = (view.clone(), view.clone());
         let shell = Self::with_menu(tab_shell(view.entity_id(), look, ui), view.entity_id(), cx);
         self.with_drag(shell, index, cx)
+            .tooltip(ui::tooltip(full, None))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -335,11 +337,11 @@ impl Workspace {
                 Some(glyph) => icon(glyph, ui.accent_text).size(px(14.)),
                 None => icon(IconName::Diff, ui.vcs_modified).size(px(14.)),
             })
-            .child(label(&title))
+            .child(tab_name(&title))
             .when(!proposal, |tab| {
                 tab.child(label(tr("diff")).text_color(ui.dim))
             })
-            .child(close_button(TabItem::Diff(view.clone()), look, dot, cx))
+            .child(self.close_button(TabItem::Diff(view.clone()), look, dot, cx))
     }
 
     /// A tab of the Git window in the editor area: the log or a history; it can be dragged back.
@@ -385,8 +387,8 @@ impl Workspace {
                 )
                 .size(px(14.)),
             )
-            .child(label(&title))
-            .child(close_button(TabItem::Log(view.clone()), look, None, cx))
+            .child(tab_name(&title))
+            .child(self.close_button(TabItem::Log(view.clone()), look, None, cx))
     }
 
     /// A picture's tab: the file's icon and name (a chat's picture — its name).
@@ -399,6 +401,10 @@ impl Workspace {
         let ui = Theme::ui(cx);
         let look = self.tab_look(index);
         let title = view.read(cx).title();
+        let full = match view.read(cx).path() {
+            Some(path) => flux_platform::paths::tilde(path),
+            None => title.to_string(),
+        };
         // An SVG open as text too: the picture's tab says it is the preview.
         let preview = view
             .read(cx)
@@ -407,6 +413,7 @@ impl Workspace {
         let (activate, close) = (view.clone(), view.clone());
         let shell = Self::with_menu(tab_shell(view.entity_id(), look, ui), view.entity_id(), cx);
         self.with_drag(shell, index, cx)
+            .tooltip(ui::tooltip(full, None))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -426,11 +433,11 @@ impl Workspace {
                 }),
             )
             .child(file_icon(&title, &ui).render().size(px(14.)))
-            .child(label(&title))
+            .child(tab_name(&title))
             .when(preview, |tab| {
                 tab.child(div().text_color(ui.dim).child(tr("Preview")))
             })
-            .child(close_button(TabItem::Image(view.clone()), look, None, cx))
+            .child(self.close_button(TabItem::Image(view.clone()), look, None, cx))
     }
 
     /// A plugin window's tab: the window's icon (the plugin's own, else a puzzle piece) and its
@@ -447,10 +454,12 @@ impl Workspace {
         let title = view.read(cx).title();
         let plugins = self.plugins.read(cx);
         let tool = plugins.tool_window(key);
+        let full = title.clone();
         // The plugin's mark (`ui.set-badge`, API 0.5): an accent dot after the title.
         let dot = tool.and_then(|tool| tool.badge.as_ref()).map(|_| ui.accent);
         let shell = Self::with_menu(tab_shell(view.entity_id(), look, ui), view.entity_id(), cx);
         self.with_drag(shell, index, cx)
+            .tooltip(ui::tooltip(full, None))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -466,51 +475,8 @@ impl Workspace {
                 }),
             )
             .child(icon_at(plugin_tab_icon(plugins, key), ui.accent).size(px(14.)))
-            .child(label(&title))
-            .child(close_button(
-                TabItem::Plugin(key, view.clone()),
-                look,
-                dot,
-                cx,
-            ))
-    }
-
-    /// The merge tool's tab: the file name, "merge", a dot while the result isn't applied.
-    fn render_merge_tab(
-        &self,
-        index: usize,
-        view: &Entity<MergeView>,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
-        let ui = Theme::ui(cx);
-        let look = self.tab_look(index);
-        let title = view.read(cx).title();
-        let dot = view.read(cx).is_modified(cx).then_some(ui.modified);
-        let (activate, close) = (view.clone(), view.clone());
-        let shell = Self::with_menu(tab_shell(view.entity_id(), look, ui), view.entity_id(), cx);
-        self.with_drag(shell, index, cx)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                    let index = this
-                        .tabs
-                        .iter()
-                        .position(|tab| tab.item.merge() == Some(&activate));
-                    if let Some(index) = index {
-                        this.activate(index, window, cx);
-                    }
-                }),
-            )
-            .on_mouse_up(
-                MouseButton::Middle,
-                cx.listener(move |this, _: &MouseUpEvent, window, cx| {
-                    this.close_merge_tab(close.clone(), window, cx)
-                }),
-            )
-            .child(icon(IconName::Merge, ui.vcs_conflict).size(px(14.)))
-            .child(label(&title))
-            .child(label(tr("merge")).text_color(ui.dim))
-            .child(close_button(TabItem::Merge(view.clone()), look, dot, cx))
+            .child(tab_name(&title))
+            .child(self.close_button(TabItem::Plugin(key, view.clone()), look, dot, cx))
     }
 
     /// A terminal tab: the process of its active terminal, a mark when the bell rang while it was
@@ -552,14 +518,9 @@ impl Workspace {
         )
         .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
         .child(icon(IconName::Terminal, ui.green).size(px(14.)))
-        .child(label(&title))
+        .child(tab_name(&title))
         .children(detail.map(|detail| label(&detail).text_color(ui.dim)))
-        .child(close_button(
-            TabItem::Terminal(group.clone()),
-            look,
-            dot,
-            cx,
-        ))
+        .child(self.close_button(TabItem::Terminal(group.clone()), look, dot, cx))
     }
 
     // --- Dragging tabs ---
@@ -614,6 +575,7 @@ impl Workspace {
         tab.area = area;
         let to = to.min(self.tabs.len());
         self.tabs.insert(to, tab);
+        let to = self.pins_first(Some(to)).unwrap_or(to);
         self.activate(to, window, cx);
     }
 }

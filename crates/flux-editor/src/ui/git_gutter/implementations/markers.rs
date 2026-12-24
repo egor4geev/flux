@@ -11,40 +11,36 @@ use crate::element::LayoutCache;
 use crate::ui::git_gutter::{GitState, GutterPaint, open_popup};
 use flux_base::theme::UiColors;
 
-/// A marker: its width, wider under the mouse; its right edge keeps this gap from the text area.
+/// A marker at the left edge of the gutter: its width, wider under the mouse.
 const MARKER_WIDTH: f32 = 3.;
 
 const MARKER_HOVER_WIDTH: f32 = 5.;
 
-const MARKER_GAP: f32 = 3.;
-
 /// The deleted wedge: half its height and its depth.
 const WEDGE_HALF: f32 = 4.;
 
-const WEDGE_DEPTH: f32 = 5.;
+const WEDGE_DEPTH: f32 = 6.;
 
-/// The click area of a marker reaches this far left of the text area (over the line numbers'
-/// padding), and a deleted wedge this far above and below its line boundary.
-const HIT_LEFT: f32 = 12.;
+/// The click area of a marker reaches this far into the gutter, and a deleted wedge's this far above
+/// and below its line boundary.
+const HIT_WIDTH: f32 = 11.;
 
-const HIT_RIGHT: f32 = 2.;
-
-const HIT_WEDGE: f32 = 5.;
+const HIT_WEDGE: f32 = 6.;
 
 /// The click area of a block's marker.
-fn marker_area(hunk: &Hunk, layout: &LayoutCache, gutter_right: Pixels) -> Bounds<Pixels> {
+fn marker_area(hunk: &Hunk, layout: &LayoutCache, gutter_left: Pixels) -> Bounds<Pixels> {
     let top = layout.line_top(hunk.new.start as usize);
     let (top, bottom) = match hunk.kind() {
         HunkKind::Deleted => (top - px(HIT_WEDGE), top + px(HIT_WEDGE)),
-        _ => (top, layout.line_top(hunk.new.end as usize)),
+        _ => (top, layout.bottom_before(hunk.new.end as usize)),
     };
     Bounds::from_corners(
-        point(gutter_right - px(HIT_LEFT), top),
-        point(gutter_right + px(HIT_RIGHT), bottom),
+        point(gutter_left, top),
+        point(gutter_left + px(HIT_WIDTH), bottom),
     )
 }
 
-/// Markers for the blocks that touch the visible lines, at the right edge of the gutter.
+/// Markers for the blocks that touch the visible lines, at the left edge of the gutter.
 pub fn prepaint(
     state: &GitState,
     layout: &LayoutCache,
@@ -58,7 +54,7 @@ pub fn prepaint(
     if gutter.size.width <= px(0.) || state.hunks.is_empty() {
         return paint;
     }
-    let right = gutter.right() - px(MARKER_GAP);
+    let left = gutter.left();
     let mouse = window.mouse_position();
     let first = layout.first_line as u32;
     let last = last_line as u32;
@@ -66,7 +62,7 @@ pub fn prepaint(
         if hunk.new.end < first || hunk.new.start > last {
             continue;
         }
-        let area = marker_area(hunk, layout, gutter.right());
+        let area = marker_area(hunk, layout, left);
         let hovered = gutter.contains(&mouse) && area.contains(&mouse);
         let top = layout.line_top(hunk.new.start as usize);
         match hunk.kind() {
@@ -75,10 +71,9 @@ pub fn prepaint(
                     true => (WEDGE_HALF + 1.5, WEDGE_DEPTH + 2.),
                     false => (WEDGE_HALF, WEDGE_DEPTH),
                 };
-                let left = right - px(depth);
                 let mut wedge = PathBuilder::fill();
                 wedge.move_to(point(left, top - px(half)));
-                wedge.line_to(point(right, top));
+                wedge.line_to(point(left + px(depth), top));
                 wedge.line_to(point(left, top + px(half)));
                 wedge.close();
                 if let Ok(path) = wedge.build() {
@@ -90,13 +85,13 @@ pub fn prepaint(
                     true => MARKER_HOVER_WIDTH,
                     false => MARKER_WIDTH,
                 };
-                let height = layout.line_top(hunk.new.end as usize) - top;
+                let height = layout.bottom_before(hunk.new.end as usize) - top;
                 let color = match kind {
                     HunkKind::Added => ui.diff_added,
-                    _ => ui.diff_modified,
+                    _ => ui.accent,
                 };
                 paint.quads.push(fill(
-                    Bounds::new(point(right - px(width), top), size(px(width), height)),
+                    Bounds::new(point(left, top), size(px(width), height)),
                     color,
                 ));
             }
@@ -119,18 +114,19 @@ pub fn mouse_down(
     _window: &mut Window,
     cx: &mut Context<Editor>,
 ) -> bool {
-    if editor.message.is_some() || editor.git.hunks.is_empty() || event.click_count != 1 {
+    let marked = editor.message.is_none() && !editor.is_hosted();
+    if !marked || editor.git.hunks.is_empty() || event.click_count != 1 {
         return false;
     }
     let Some(layout) = &editor.layout else {
         return false;
     };
-    let gutter_right = layout.text_bounds.left();
+    let left = editor.git.gutter_left;
     let found = editor
         .git
         .hunks
         .iter()
-        .position(|hunk| marker_area(hunk, layout, gutter_right).contains(&event.position));
+        .position(|hunk| marker_area(hunk, layout, left).contains(&event.position));
     let Some(index) = found else {
         return false;
     };

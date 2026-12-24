@@ -1,18 +1,16 @@
-//! The commit pane of the Git window (part C of stage 6.3), as the one of JetBrains' log: on top the
-//! selected commit's changed files as a tree by directory (or a flat list), below the message, the
-//! hash (a click copies it), the author and the date, the committer when another, the parents (a
-//! click shows one in the log) and the branches that contain the commit ("In 3 branches: …", read
-//! after the rest). Several selected commits: the files of all of them, the messages one by one.
+//! The details of the commits chosen in the log or in a comparison: the message, the branches and tags, the author, the
+//! hash (with a button that copies it), the parents (a click shows one in the log), the branches that have the commit
+//! ("In 3 branches", read after the rest), and the changed files (`changed_files`) with the lines they gained and lost,
+//! read after them. Several chosen commits: the files of all of them and their subjects. Under the editor the files stand
+//! first, in a big window the message does ([`CommitDetailsView::set_files_first`]).
 //!
 //! A double click, ↵ or ⌘D on a file opens its diff with the parent (`git::OpenCompareDiff`); with
-//! several commits — from before the oldest one that touched it to the newest; F4 opens the file.
+//! several commits — from before the oldest one that touched it to the newest.
 //! Everything is read in the background; a newer selection drops the answers to an older one.
 //!
 //! Motion (`flux_base::motion`): a new selection keeps the commit shown on screen until its own details
-//! are read, then they fade in ("Reading…", late and fading in, only when nothing is shown yet);
-//! commits stepped through quickly follow without the fade. The directories the user opens and
-//! closes turn their chevrons and unfold their rows (a new commit's tree just appears); a selected
-//! row's color fades as focus leaves the pane and comes back.
+//! are read, then they fade in (a skeleton, late, only when nothing is shown yet);
+//! commits stepped through quickly follow without the fade.
 
 /// The structs, one per file.
 mod structs {
@@ -23,6 +21,7 @@ mod implementations {
     pub(super) mod commit_details;
     pub(super) mod commit_details_view;
     pub(super) mod details_keys;
+    mod info_view;
 }
 
 pub use implementations::details_keys::Collapse;

@@ -7,15 +7,18 @@ use gpui::{
 };
 
 use crate::Editor;
-use crate::model::blame::date_time;
+use crate::model::blame::full_day;
 use crate::ui::blame::{CommitPopup, copy_revision, show_diff, show_in_log};
+use crate::ui::popup::card;
 use flux_base::context_menu::ContextMenu;
 use flux_base::i18n::{tr, trf};
 use flux_base::motion;
 use flux_base::popup::{POPUP_GAP, WINDOW_MARGIN};
-use flux_base::theme::{self, Theme};
+use flux_base::theme::{self, Theme, UiColors};
+use flux_git::BlameCommit;
+use flux_platform::time::local_utc_offset;
 
-const POPUP_WIDTH: f32 = 460.;
+const POPUP_WIDTH: f32 = 440.;
 
 // --- Popups ---
 
@@ -118,102 +121,36 @@ fn panel(
     let annotations = editor.blame.annotations.as_ref()?;
     let commit = annotations.commits.get(popup.commit)?;
     let ui = Theme::ui(cx);
-    let index = popup.commit;
     let message = annotations
         .messages
-        .get(&index)
-        .cloned()
-        .unwrap_or_else(|| commit.summary.clone());
-    let short: String = commit.oid.chars().take(8).collect();
-    let link = |id: &'static str, label: &'static str| {
-        div()
-            .id(id)
-            .cursor_pointer()
-            .text_color(ui.accent_text)
-            .hover(|style| style.underline())
-            .child(label)
-    };
-    let header = div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .child(
-            div()
-                .font_family(theme::code_font())
-                .text_color(ui.accent_text)
-                .child(short),
-        )
-        .child(
-            div()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(ui.foreground)
-                .child(commit.author.clone()),
-        )
-        .child(
-            div()
-                .flex_1()
-                .text_color(ui.dim)
-                .child(date_time(commit.author_time)),
-        );
-    let email = (!commit.author_email.is_empty()).then(|| {
-        div()
-            .text_size(px(theme::TEXT_SM))
-            .text_color(ui.dim)
-            .child(commit.author_email.clone())
-    });
-    let path_note = (commit.path != annotations.relative).then(|| {
-        div()
-            .text_size(px(theme::TEXT_SM))
-            .text_color(ui.dim)
-            .child(trf("In {0}", &[&commit.path]))
-    });
+        .get(&popup.commit)
+        .unwrap_or(&commit.summary)
+        .clone();
     let body = div()
         .id("blame-message")
         .max_h(px(220.))
         .overflow_y_scroll()
+        .text_size(px(13.))
+        .line_height(px(19.))
         .text_color(ui.foreground)
         .whitespace_normal()
         .child(message);
-    let footer = div()
-        .flex()
-        .gap_3()
-        .text_size(px(theme::TEXT_SM))
-        .child(
-            link("blame-show-in-log", tr("Show in Git Log")).on_click(cx.listener(
-                move |editor, _: &ClickEvent, window, cx| show_in_log(editor, index, window, cx),
-            )),
-        )
-        .child(
-            link("blame-show-diff", tr("Show Diff")).on_click(cx.listener(
-                move |editor, _: &ClickEvent, window, cx| {
-                    if let Some(annotations) = editor.blame.annotations.as_mut() {
-                        annotations.popup = None;
-                    }
-                    show_diff(editor, index, window, cx)
-                },
-            )),
-        )
-        .child(link("blame-copy", tr("Copy Revision Number")).on_click(
-            cx.listener(move |editor, _: &ClickEvent, _, cx| copy_revision(editor, index, cx)),
-        ));
     let content = div()
         .flex()
         .flex_col()
-        .gap_1p5()
+        .gap(px(8.))
         .opacity(fade.unwrap_or(1.))
-        .child(header)
-        .children(email)
-        .children(path_note)
-        .child(div().h(px(1.)).bg(ui.divider))
+        .child(who(
+            commit,
+            (commit.path != annotations.relative).then_some(&*commit.path),
+            ui,
+        ))
         .child(body)
-        .child(footer);
-    let panel = flux_base::popup::panel(ui)
+        .child(links(popup.commit, ui, cx));
+    let panel = card(ui)
         .id("blame-popup")
-        .occlude()
         .w(px(POPUP_WIDTH))
-        .p_3()
-        .flex()
-        .flex_col()
+        .p(px(12.))
         .child(content);
     if fade.is_none() {
         return Some(panel);
@@ -237,4 +174,88 @@ fn panel(
                 }
             })),
     )
+}
+
+/// Who made the commit and when, its hash; `path` — the file had another name in it.
+fn who(commit: &BlameCommit, path: Option<&str>, ui: UiColors) -> Div {
+    let short: String = commit.oid.chars().take(8).collect();
+    let time = commit.author_time;
+    let when = full_day(time + i64::from(local_utc_offset(time)));
+    let note = |text: String| {
+        div()
+            .truncate()
+            .text_size(px(12.))
+            .text_color(ui.text_muted)
+            .child(text)
+    };
+    let head = div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(13.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(ui.foreground)
+                .child(commit.author.clone()),
+        )
+        .child(
+            div()
+                .flex_none()
+                .font_family(theme::code_font())
+                .text_size(px(12.))
+                .text_color(ui.accent_text)
+                .child(short),
+        );
+    let address = match commit.author_email.is_empty() {
+        true => when,
+        false => format!("{when} · {}", commit.author_email),
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .child(head)
+        .child(note(address))
+        .children(path.map(|path| note(trf("In {0}", &[&path]))))
+}
+
+/// The commit in the log, its diff, its hash.
+fn links(commit: usize, ui: UiColors, cx: &mut Context<Editor>) -> Div {
+    let link = |id: &'static str, label: &'static str| {
+        div()
+            .id(id)
+            .cursor_pointer()
+            .text_color(ui.accent_text)
+            .hover(|style| style.underline())
+            .child(label)
+    };
+    div()
+        .pt(px(8.))
+        .border_t_1()
+        .border_color(ui.divider)
+        .flex()
+        .gap(px(14.))
+        .text_size(px(12.))
+        .child(
+            link("blame-show-in-log", tr("Show in Git Log")).on_click(cx.listener(
+                move |editor, _: &ClickEvent, window, cx| show_in_log(editor, commit, window, cx),
+            )),
+        )
+        .child(
+            link("blame-show-diff", tr("Show Diff")).on_click(cx.listener(
+                move |editor, _: &ClickEvent, window, cx| {
+                    if let Some(annotations) = editor.blame.annotations.as_mut() {
+                        annotations.popup = None;
+                    }
+                    show_diff(editor, commit, window, cx)
+                },
+            )),
+        )
+        .child(link("blame-copy", tr("Copy Revision Number")).on_click(
+            cx.listener(move |editor, _: &ClickEvent, _, cx| copy_revision(editor, commit, cx)),
+        ))
 }

@@ -12,6 +12,7 @@ use gpui::{Context, Div, PromptLevel, SharedString, Window};
 
 use super::plugin_editor::editor_call;
 use crate::base::dialog::{ButtonRole, Dialog};
+use crate::base::icons::IconName;
 use crate::base::input_dialog::InputDialog;
 use crate::i18n::{tr, trf};
 use crate::plugins::actions::{DisablePlugin, RestartPlugin, RunCommand, ShowStopDetails};
@@ -266,11 +267,12 @@ fn ask_text(
     let (sender, receiver) = oneshot::channel::<String>();
     workspace.open_plugin_dialog(window, cx, move |window, cx| {
         let placeholder = question.placeholder.clone().unwrap_or_default();
-        let mut dialog = InputDialog::new(question.title.clone(), placeholder, window, cx)
+        let mut dialog = InputDialog::new(IconName::Puzzle, question.title.clone(), "", window, cx)
+            .placeholder(placeholder, cx)
             .text(&question.text, cx)
             .confirm_label(question.confirm.clone());
         if let Some(message) = &question.message {
-            dialog = dialog.subtitle(message.clone());
+            dialog = dialog.note(message.clone(), &[]);
         }
         // Dismissed, the dialog drops the sender: the answer is none.
         dialog.on_confirm(move |text, _, _, _| {

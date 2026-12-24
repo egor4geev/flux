@@ -1,7 +1,8 @@
 use flux_plugin::api::ui::{BadgeSpec, Tone};
 use gpui::prelude::*;
 use gpui::{
-    CursorStyle, ElementId, FontWeight, IntoElement, SharedString, TextRun, Window, div, px,
+    CursorStyle, ElementId, FontWeight, IntoElement, MouseButton, SharedString, TextRun, Window,
+    div, px,
 };
 
 use crate::base::components::{self as ui, GAP, RADIUS_SM};
@@ -42,6 +43,7 @@ pub(in crate::ui::view) fn resize_handle(
         .flex()
         .justify_center()
         .cursor(CursorStyle::ResizeLeftRight)
+        .on_mouse_down(MouseButton::Left, ui::keep_focus)
         .on_drag(DraggedEdge, |_, _, _, cx| cx.new(|_| DraggedEdge))
         .child(
             div()

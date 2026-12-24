@@ -16,6 +16,8 @@ impl Default for Settings {
             profile: PROFILE,
             auto_install_servers: true,
             update_method: UpdatePreference::default(),
+            log_branches: true,
+            group_changed_files: false,
             do_not_disturb: false,
             notification_displays: BTreeMap::new(),
             confirm_terminate: true,

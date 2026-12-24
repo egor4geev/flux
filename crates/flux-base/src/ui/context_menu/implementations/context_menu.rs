@@ -4,8 +4,8 @@ use std::time::Duration;
 use gpui::prelude::*;
 use gpui::{
     Action, AnyElement, App, ClickEvent, Context, DismissEvent, ElementId, Entity, EventEmitter,
-    FocusHandle, Focusable, MouseDownEvent, Pixels, Point, Render, SharedString, Window, anchored,
-    canvas, div, point, px,
+    FocusHandle, Focusable, MouseDownEvent, Pixels, Point, Render, ScrollHandle, SharedString,
+    Window, anchored, canvas, div, point, px,
 };
 
 use crate::components::{self as ui, RADIUS_POPUP};
@@ -15,12 +15,15 @@ use crate::popup;
 use crate::theme::Theme;
 use crate::ui::context_menu::{
     Cancel, Confirm, ContextMenu, Item, MenuSlot, Open, SelectChild, SelectNext, SelectParent,
-    SelectPrevious, ShownChild, Submenu, child_origin, has_switches, place, push_separator, step,
+    SelectPrevious, ShownChild, Submenu, child_origin, has_marks, place, push_separator,
+    set_danger, set_icon, step,
 };
 
-pub const MENU_MIN_WIDTH: f32 = 240.;
+pub const MENU_MIN_WIDTH: f32 = 216.;
 
-const ITEM_HEIGHT: f32 = 30.;
+const ITEM_HEIGHT: f32 = 28.;
+
+const ITEM_TEXT: f32 = 13.;
 
 /// An item's icon, a switch's check mark.
 const ITEM_ICON: f32 = 15.;
@@ -51,6 +54,8 @@ impl ContextMenu {
             hovered: None,
             hover_task: None,
             geometry: Rc::default(),
+            scroll: ScrollHandle::new(),
+            child_scroll: ScrollHandle::new(),
             focus_handle: cx.focus_handle(),
             previous_focus: window.focused(cx),
         }
@@ -69,18 +74,41 @@ impl ContextMenu {
     /// An item that is visible but unavailable when `!enabled` (for example, "Paste" with nothing
     /// copied).
     pub fn entry_if(
-        mut self,
+        self,
         enabled: bool,
         label: impl Into<SharedString>,
         action: impl Action,
     ) -> Self {
+        self.boxed_entry_if(enabled, label, Box::new(action))
+    }
+
+    /// [`Self::entry_if`] for an action chosen at run time.
+    pub fn boxed_entry_if(
+        mut self,
+        enabled: bool,
+        label: impl Into<SharedString>,
+        action: Box<dyn Action>,
+    ) -> Self {
         self.items.push(Item::Entry {
             label: label.into(),
-            action: Box::new(action),
+            action,
             enabled,
             checked: None,
             icon: None,
+            danger: false,
         });
+        self
+    }
+
+    /// The icon of the entry added last. A menu with icons keeps a column for them, so the labels line up.
+    pub fn icon(mut self, name: IconName) -> Self {
+        set_icon(&mut self.items, name);
+        self
+    }
+
+    /// The entry added last takes something away for good (Delete…): it is red.
+    pub fn danger(mut self) -> Self {
+        set_danger(&mut self.items);
         self
     }
 
@@ -97,7 +125,8 @@ impl ContextMenu {
             action: Box::new(action),
             enabled: true,
             checked: None,
-            icon: Some((glyph, color)),
+            icon: Some((glyph, Some(color))),
+            danger: false,
         });
         self
     }
@@ -115,6 +144,7 @@ impl ContextMenu {
             enabled: true,
             checked: Some(checked),
             icon: None,
+            danger: false,
         });
         self
     }
@@ -143,13 +173,23 @@ impl ContextMenu {
         color: gpui::Hsla,
         build: impl FnOnce(Submenu) -> Submenu,
     ) -> Self {
-        self.submenu_inner(label, Some((glyph, color)), build)
+        self.submenu_inner(label, Some((glyph, Some(color))), build)
+    }
+
+    /// Same as [`Self::submenu`], with an icon as muted as the entries' ([`Self::icon`]).
+    pub fn icon_submenu(
+        self,
+        label: impl Into<SharedString>,
+        glyph: IconName,
+        build: impl FnOnce(Submenu) -> Submenu,
+    ) -> Self {
+        self.submenu_inner(label, Some((glyph, None)), build)
     }
 
     fn submenu_inner(
         mut self,
         label: impl Into<SharedString>,
-        icon: Option<(IconName, gpui::Hsla)>,
+        icon: Option<(IconName, Option<gpui::Hsla>)>,
         build: impl FnOnce(Submenu) -> Submenu,
     ) -> Self {
         let mut items = build(Submenu::default()).items;
@@ -223,12 +263,18 @@ impl ContextMenu {
             && let Some(selected) = self.open.as_ref().and_then(|open| open.selected)
         {
             let next = step(items, Some(selected), forward);
+            if let Some(next) = next {
+                self.child_scroll.scroll_to_item(next);
+            }
             if let Some(open) = &mut self.open {
                 open.selected = next;
             }
         } else {
             self.open = None;
             self.selected = step(&self.items, self.selected, forward);
+            if let Some(selected) = self.selected {
+                self.scroll.scroll_to_item(selected);
+            }
         }
         cx.notify();
     }
@@ -291,6 +337,7 @@ impl ContextMenu {
         self.hover_task = None;
         self.selected = Some(index);
         self.open = Some(Open { index, selected });
+        self.child_scroll = ScrollHandle::new();
         cx.notify();
     }
 
@@ -402,54 +449,39 @@ impl ContextMenu {
         binding.map(|binding| ui::shortcut_label(&binding))
     }
 
-    /// An entry in its row ([`item_row`]): the label and the shortcut. In a menu with switches
-    /// (`check_room`), the label has room for a check mark before it.
-    #[allow(clippy::too_many_arguments)]
+    /// An entry in its row ([`item_row`]): the label and the shortcut. In a menu with switches or icons (`room`), the
+    /// label has a column for them before it.
     fn render_entry(
         &self,
         row: gpui::Stateful<gpui::Div>,
-        label: &SharedString,
-        action: &dyn Action,
-        enabled: bool,
-        checked: Option<bool>,
-        glyph: Option<(IconName, gpui::Hsla)>,
-        check_room: bool,
+        item: &Item,
+        room: bool,
         window: &Window,
         cx: &App,
     ) -> gpui::Stateful<gpui::Div> {
-        let ui = Theme::ui(cx);
-        let keys = self.keys_for(action, window, cx);
-        let label = if check_room {
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(ITEM_ICON))
-                        .when(checked == Some(true), |slot| {
-                            slot.child(icon(IconName::Check, ui.accent_text).size(px(ITEM_ICON)))
-                        })
-                        .when(checked.is_none() && glyph.is_some(), |slot| {
-                            let (name, color) = glyph.unwrap();
-                            slot.child(crate::icons::glyph(name, color, ITEM_ICON))
-                        }),
-                )
-                .child(label.clone())
-                .into_any_element()
-        } else if let Some((name, color)) = glyph {
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(crate::icons::glyph(name, color, ITEM_ICON))
-                .child(label.clone())
-                .into_any_element()
-        } else {
-            label.clone().into_any_element()
+        let Item::Entry {
+            label,
+            action,
+            enabled,
+            checked,
+            icon: glyph,
+            danger,
+        } = item
+        else {
+            return row;
         };
-        row.child(label)
+        let ui = Theme::ui(cx);
+        let mark = if *checked == Some(true) {
+            let check = icon(IconName::Check, ui.accent_text).size(px(ITEM_ICON));
+            Some(check.into_any_element())
+        } else {
+            let muted = if *danger { ui.error } else { ui.text_muted };
+            glyph.map(|(name, color)| crate::icons::glyph(name, color.unwrap_or(muted), ITEM_ICON))
+        };
+        let mark = mark.map(|mark| div().when(!enabled, |mark| mark.opacity(0.5)).child(mark));
+        let mark = mark.map(IntoElement::into_any_element);
+        let keys = self.keys_for(action.as_ref(), window, cx);
+        row.child(labeled(label, mark, room))
             .children(keys.map(|keys| ui::keys(&keys, ui).when(!enabled, |keys| keys.opacity(0.5))))
     }
 
@@ -469,7 +501,7 @@ impl ContextMenu {
         };
         let ui = Theme::ui(cx);
         let last = items.len().saturating_sub(1);
-        let check_room = has_switches(items);
+        let room = has_marks(items);
         let id = if live {
             "context-submenu-item"
         } else {
@@ -481,20 +513,12 @@ impl ContextMenu {
             .filter(|(child, item)| !(matches!(item, Item::Separator) && *child == last))
             .map(|(child, item)| match item {
                 Item::Entry {
-                    label,
-                    action,
-                    enabled,
-                    checked,
-                    icon: glyph,
+                    enabled, danger, ..
                 } => self
                     .render_entry(
-                        item_row((id, child), *enabled, selected == Some(child), cx),
-                        label,
-                        action.as_ref(),
-                        *enabled,
-                        *checked,
-                        *glyph,
-                        check_room,
+                        item_row((id, child), *enabled, *danger, selected == Some(child), cx),
+                        item,
+                        room,
                         window,
                         cx,
                     )
@@ -505,9 +529,11 @@ impl ContextMenu {
                     })
                     .into_any_element(),
                 // One level: a submenu inside a submenu is not offered.
-                Item::Separator | Item::Submenu { .. } => {
-                    ui::divider(ui).mx_1p5().my_1().into_any_element()
-                }
+                Item::Separator | Item::Submenu { .. } => ui::divider(ui)
+                    .flex_none()
+                    .mx_1p5()
+                    .my_1()
+                    .into_any_element(),
             })
             .collect()
     }
@@ -529,9 +555,11 @@ impl ContextMenu {
             })
             .min_w(px(MENU_MIN_WIDTH))
             .p(px(MENU_PADDING))
-            .flex()
-            .flex_col()
-            .children(self.child_rows(index, selected, live, window, cx))
+            .child(
+                scrolled_rows("context-submenu-rows", window)
+                    .when(live, |rows| rows.track_scroll(&self.child_scroll))
+                    .children(self.child_rows(index, selected, live, window, cx)),
+            )
     }
 
     /// The open submenu, next to its item: to the right of the menu, or to its left when the
@@ -637,13 +665,20 @@ impl ContextMenu {
 fn item_row(
     id: (&'static str, usize),
     enabled: bool,
+    danger: bool,
     selected: bool,
     cx: &App,
 ) -> gpui::Stateful<gpui::Div> {
     let ui = Theme::ui(cx);
+    let (quiet, lit) = if danger {
+        (ui.error, ui.error)
+    } else {
+        (ui.text_soft, ui.foreground)
+    };
     div()
         .id(id)
         .relative()
+        .flex_none()
         .h(px(ITEM_HEIGHT))
         .px_2p5()
         .flex()
@@ -652,18 +687,50 @@ fn item_row(
         .gap_6()
         .rounded(px(RADIUS_POPUP - MENU_PADDING))
         .whitespace_nowrap()
+        .text_size(px(ITEM_TEXT))
         .text_color(if enabled && selected {
-            ui.foreground
+            lit
         } else if enabled {
-            ui.text_soft
+            quiet
         } else {
             ui.text_disabled
         })
         .when(enabled && selected, |item| item.bg(ui.pressed))
         .when(enabled && !selected, |item| {
-            item.hover(|style| style.bg(ui.pressed).text_color(ui.foreground))
+            item.hover(|style| style.bg(ui.pressed).text_color(lit))
         })
         .when(enabled, |item| item.cursor_pointer())
+}
+
+/// The column of a menu's rows: a menu taller than the window (a low window, a large scale) scrolls in it.
+fn scrolled_rows(id: &'static str, window: &Window) -> gpui::Stateful<gpui::Div> {
+    let around = 2. * (popup::WINDOW_MARGIN + MENU_PADDING + 1.);
+    let room = (window.viewport_size().height - px(around)).max(px(2. * ITEM_HEIGHT));
+    div()
+        .id(id)
+        .max_h(room)
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+}
+
+/// An item's label after its `mark` (an icon, a switch's check); `room` — the menu has marks, and the labels line up.
+fn labeled(label: &SharedString, mark: Option<AnyElement>, room: bool) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(9.))
+        .when(room, |line| {
+            line.child(div().flex_none().w(px(ITEM_ICON)).children(mark))
+        })
+        .child(label.clone())
+}
+
+fn submenu_mark(
+    glyph: Option<(IconName, Option<gpui::Hsla>)>,
+    ui: crate::theme::UiColors,
+) -> Option<AnyElement> {
+    glyph.map(|(name, color)| crate::icons::glyph(name, color.unwrap_or(ui.text_muted), ITEM_ICON))
 }
 
 impl Focusable for ContextMenu {
@@ -672,39 +739,36 @@ impl Focusable for ContextMenu {
     }
 }
 
-impl Render for ContextMenu {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl ContextMenu {
+    /// The rows; a separator with nothing after it is left out.
+    fn render_items(&self, window: &Window, cx: &Context<Self>) -> Vec<AnyElement> {
         let ui = Theme::ui(cx);
         let last = self.items.len().saturating_sub(1);
         let open = self.open.as_ref().map(|open| open.index);
-        let check_room = has_switches(&self.items);
-        let items: Vec<AnyElement> = self
-            .items
+        let room = has_marks(&self.items);
+        self.items
             .iter()
             .enumerate()
             .filter(|(index, item)| !(matches!(item, Item::Separator) && *index == last))
             .map(|(index, item)| match item {
-                Item::Separator => ui::divider(ui).mx_1p5().my_1().into_any_element(),
+                Item::Separator => ui::divider(ui)
+                    .flex_none()
+                    .mx_1p5()
+                    .my_1()
+                    .into_any_element(),
                 Item::Entry {
-                    label,
-                    action,
-                    enabled,
-                    checked,
-                    icon: glyph,
+                    enabled, danger, ..
                 } => self
                     .render_entry(
                         item_row(
                             ("context-item", index),
                             *enabled,
+                            *danger,
                             self.selected == Some(index),
                             cx,
                         ),
-                        label,
-                        action.as_ref(),
-                        *enabled,
-                        *checked,
-                        *glyph,
-                        check_room,
+                        item,
+                        room,
                         window,
                         cx,
                     )
@@ -722,7 +786,7 @@ impl Render for ContextMenu {
                 } => {
                     let recorded = self.geometry.clone();
                     let highlighted = open == Some(index) || self.selected == Some(index);
-                    item_row(("context-item", index), true, highlighted, cx)
+                    item_row(("context-item", index), true, false, highlighted, cx)
                         .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                             this.hover_item(index, *hovered, cx)
                         }))
@@ -741,40 +805,19 @@ impl Render for ContextMenu {
                             .absolute()
                             .size_full(),
                         )
-                        .child(match (check_room, *glyph) {
-                            (true, Some((name, color))) => div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .flex_none()
-                                        .w(px(ITEM_ICON))
-                                        .child(crate::icons::glyph(name, color, ITEM_ICON)),
-                                )
-                                .child(label.clone())
-                                .into_any_element(),
-                            (true, None) => div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child(div().flex_none().w(px(ITEM_ICON)))
-                                .child(label.clone())
-                                .into_any_element(),
-                            (false, Some((name, color))) => div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child(crate::icons::glyph(name, color, ITEM_ICON))
-                                .child(label.clone())
-                                .into_any_element(),
-                            (false, None) => label.clone().into_any_element(),
-                        })
+                        .child(labeled(label, submenu_mark(*glyph, ui), room))
                         .child(icon(IconName::ChevronRight, ui.dim).size(px(12.)))
                         .into_any_element()
                 }
             })
-            .collect();
+            .collect()
+    }
+}
+
+impl Render for ContextMenu {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let ui = Theme::ui(cx);
+        let items = self.render_items(window, cx);
         let recorded = self.geometry.clone();
         let leaving_child = self.render_leaving_child(window, cx);
         let child = self.render_child(window, cx);
@@ -823,7 +866,11 @@ impl Render for ContextMenu {
                             .pb_1p5()
                             .child(ui::section_label(title, ui))
                     }))
-                    .children(items),
+                    .child(
+                        scrolled_rows("context-menu-rows", window)
+                            .track_scroll(&self.scroll)
+                            .children(items),
+                    ),
             )
             .children(leaving_child)
             .children(child)

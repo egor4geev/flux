@@ -2,14 +2,13 @@
 //! SVG's Text / Preview pair.
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
-    // The toolbar.
+    // The bar under the picture; the zoom reads "By window" while the picture fits it.
+    ("Fitted", "По окну"),
     ("Fit to Window", "По размеру окна"),
     ("Actual Size", "Реальный размер"),
     ("Zoom In", "Увеличить"),
     ("Zoom Out", "Уменьшить"),
     ("{0} × {1} px", "{0} × {1} пикс."),
-    ("{0} B", "{0} Б"),
-    ("{0} KB", "{0} КБ"),
     ("{0} MB", "{0} МБ"),
     // An SVG file: its text or its picture.
     ("Text", "Текст"),

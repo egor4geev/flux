@@ -1236,12 +1236,12 @@ impl<E: GitDocument> GitStore<E> {
     pub fn merge(
         &mut self,
         repo: usize,
-        rev: &str,
+        rev: String,
+        how: flux_git::MergeHow,
         cx: &mut Context<Self>,
     ) -> Task<Result<Outcome, GitError>> {
-        let rev = rev.to_string();
         self.run(repo, tr("Merging…"), cx, move |repo| {
-            flux_git::branch::merge(repo, &rev, true)
+            flux_git::branch::merge_as(repo, &rev, how)
         })
     }
 

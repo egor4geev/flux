@@ -1,13 +1,35 @@
+use crate::api::MergeHow;
 use crate::cli::GitError;
 use crate::ops::{Outcome, head_oid, integration_outcome, rev_parse};
 use crate::repo::Repo;
+use crate::services::branch::merge_squashed;
 
 /// Merges `rev` into the current branch (`git merge --no-edit`; with `autostash`, local changes are
 /// stashed for the merge and come back after it — also after a merge that stops on conflicts is
 /// committed or aborted).
 pub fn merge(repo: &Repo, rev: &str, autostash: bool) -> Result<Outcome, GitError> {
+    merge_with(repo, rev, &[], autostash)
+}
+
+/// [`merge`] the way `how` says, the local changes stashed around it. A squash that conflicts is taken back whole and
+/// is an error: it has nothing to continue or to abort.
+pub fn merge_as(repo: &Repo, rev: &str, how: MergeHow) -> Result<Outcome, GitError> {
+    match how {
+        MergeHow::Auto => merge_with(repo, rev, &[], true),
+        MergeHow::AlwaysCommit => merge_with(repo, rev, &["--no-ff"], true),
+        MergeHow::Squash => merge_squashed(repo, rev),
+    }
+}
+
+fn merge_with(
+    repo: &Repo,
+    rev: &str,
+    flags: &[&str],
+    autostash: bool,
+) -> Result<Outcome, GitError> {
     let before = head_oid(repo);
     let mut command = repo.git().no_editor().args(["merge", "--no-edit"]);
+    command = command.args(flags);
     if autostash {
         command = command.arg("--autostash");
     }
@@ -58,6 +80,13 @@ mod tests {
         git(&repo, &["switch", "-q", "main"]);
 
         assert_eq!(merge(&repo, "main", false).unwrap(), Outcome::UpToDate);
+        // Could move forward, and still gets a merge commit when it is asked for.
+        git(&repo, &["switch", "-q", "-c", "always"]);
+        assert_eq!(
+            merge_as(&repo, "feature", MergeHow::AlwaysCommit).unwrap(),
+            Outcome::Done
+        );
+        git(&repo, &["switch", "-q", "main"]);
         assert_eq!(
             merge(&repo, "feature", false).unwrap(),
             Outcome::FastForward

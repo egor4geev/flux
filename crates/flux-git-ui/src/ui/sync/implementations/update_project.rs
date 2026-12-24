@@ -3,6 +3,9 @@
 use flux_git::{GitError, UpdateMethod, UpdateResult};
 use gpui::{App, AsyncWindowContext, Entity, Window};
 
+use crate::model::sync::split_remote_branch;
+use crate::ui::failures::ask_again;
+
 use crate::model::sync::UpdateSummary;
 use crate::{GitEvent, GitStore};
 use flux_base::i18n::{tr, trf};
@@ -51,42 +54,68 @@ pub fn run_update(
         .iter()
         .map(|&repo| {
             let name = git.read(cx).repo_name(repo);
-            (name, git.update(cx, |git, cx| git.update(repo, method, cx)))
+            let remote = upstream_remote(git.read(cx), repo);
+            let task = git.update(cx, |git, cx| git.update(repo, method, cx));
+            (repo, name, remote, task)
         })
         .collect();
     let several = git.read(cx).repos().len() > 1;
     window
         .spawn(cx, async move |cx| {
             let mut results = Vec::new();
-            for (name, task) in tasks {
-                results.push((name, task.await));
+            let mut servers = Vec::new();
+            for (repo, name, remote, task) in tasks {
+                let result = task.await;
+                if matches!(&result, Err(err) if !matches!(err, GitError::NoUpstream(_))) {
+                    servers.push((repo, remote));
+                }
+                results.push((name, result));
             }
             let summary = UpdateSummary::new(&results, several);
-            report_update(&git, summary, results, cx);
+            report_update(&git, summary, &results, cx);
+            // What didn't work out is asked about once, whatever number of repositories it was.
+            let failed = results.into_iter().find_map(|(name, result)| match result {
+                Err(err) if !matches!(err, GitError::NoUpstream(_)) => Some((name, err)),
+                _ => None,
+            });
+            let Some((name, err)) = failed else {
+                return;
+            };
+            let remote = servers.first().and_then(|(_, remote)| remote.clone());
+            let again: Vec<usize> = servers.iter().map(|(repo, _)| *repo).collect();
+            let title = match several {
+                true => trf("Update of {0} failed", &[&name]),
+                false => tr("Update failed").to_string(),
+            };
+            cx.update(|window, cx| {
+                ask_again(
+                    &err,
+                    remote.as_deref(),
+                    &title,
+                    window,
+                    cx,
+                    move |window, cx| run_update(git, again, method, window, cx),
+                )
+            })
+            .ok();
         })
         .detach();
+}
+
+/// The server the current branch of a repository updates from.
+fn upstream_remote(git: &GitStore, repo: usize) -> Option<String> {
+    let upstream = git.repos().get(repo)?.status.branch.upstream.clone()?;
+    split_remote_branch(&upstream, &git.refs(repo).remotes).map(|(remote, _)| remote)
 }
 
 fn report_update(
     git: &Entity<GitStore>,
     summary: UpdateSummary,
-    results: Vec<(String, Result<UpdateResult, GitError>)>,
+    results: &[(String, Result<UpdateResult, GitError>)],
     cx: &mut AsyncWindowContext,
 ) {
-    let several = results.len() > 1;
     let any_ok = results.iter().any(|(_, result)| result.is_ok());
     git.update(cx, |git, cx| {
-        for (name, result) in &results {
-            if let Err(err) = result
-                && !matches!(err, GitError::NoUpstream(_))
-            {
-                let title = match several {
-                    true => trf("Update of {0} failed", &[name]),
-                    false => tr("Update failed").to_string(),
-                };
-                git.notify_error(&title, err, cx);
-            }
-        }
         if let Some(notification) = summary.notification(any_ok) {
             git.notify(notification, cx);
         }

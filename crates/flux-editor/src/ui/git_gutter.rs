@@ -1,7 +1,7 @@
 //! Git in the editor: the HEAD version of the document (from `GitStore`) and the changed blocks of
-//! the unsaved text against it, as markers in the gutter — added green, modified blue, deleted a gray
-//! wedge between lines, as in JetBrains IDEs. A click on a marker shows the change: what it
-//! replaced, with Previous / Next, Rollback, Show Diff and Copy. ⌥⌘Z rolls back the changes under the
+//! the unsaved text against it, as markers at the left edge of the gutter — added green, modified accent, deleted
+//! a red wedge between lines. A click on a marker shows the change: what it
+//! replaced, with Previous / Next (F7 around them), Rollback, Show Diff and Copy. ⌥⌘Z rolls back the changes under the
 //! cursors, ⌃⌥⇧↓ / ⌃⌥⇧↑ go to the next / previous change.
 //!
 //! The blocks are computed in the background, a moment after the last keystroke; meanwhile the old
@@ -52,6 +52,6 @@ use implementations::change_actions::{
 use implementations::change_tracking::compute;
 #[cfg(test)]
 use implementations::change_tracking::shift_hunks;
-use implementations::popup_display::{hide_popup, open_popup, show_at_cursor};
+use implementations::popup_display::{hide_popup, open_popup, show_at_cursor, step_popup};
 use structs::change_popup::ChangePopup;
 use structs::place::Place;

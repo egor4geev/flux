@@ -360,6 +360,6 @@ impl Element for ScrollbarElement {
         if geometry.kind == Kind::Document {
             window.set_cursor_style(CursorStyle::Arrow, &geometry.lane_hitbox);
         }
-        listen(&self.editor, geometry, window);
+        listen(&self.editor, geometry, window, cx);
     }
 }

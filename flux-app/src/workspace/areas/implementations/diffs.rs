@@ -6,7 +6,7 @@ use std::path::Path;
 use flux_core::Document;
 use gpui::{App, AppContext, Context, Window};
 
-use crate::editor::diff_view::{DiffView, DiffViewEvent};
+use crate::editor::diff_view::DiffView;
 use crate::project::state::SavedDiff;
 use crate::workspace::{OpenError, Tab, TabItem, Workspace, canonical, read_document};
 
@@ -42,6 +42,7 @@ impl Workspace {
                 index: index - 1,
                 active,
                 area: tab.area,
+                pinned: tab.pinned,
                 shown: !active && self.areas.is_shown(tab.area, tab.item.entity_id()),
             });
         }
@@ -60,8 +61,10 @@ impl Workspace {
         let was_empty = self.tabs.is_empty();
         let mut forward = None;
         for (saved, file) in saved.iter().zip(files) {
-            let Ok(document) = file else {
-                continue;
+            let document = match file {
+                Ok(document) => document,
+                Err(error) if error.binary => None,
+                Err(_) => continue,
             };
             let target = canonical(&saved.path);
             let open = self.tabs.iter().find_map(|tab| {
@@ -75,15 +78,7 @@ impl Workspace {
             let path = saved.path.clone();
             let git = self.git.clone();
             let view = cx.new(|cx| DiffView::new(path, git, working, owns, window, cx));
-            let subscriptions = vec![
-                cx.observe(&view, |_, _, cx| cx.notify()),
-                cx.subscribe_in(&view, window, |this, view, event, window, cx| match event {
-                    DiffViewEvent::OpenFile(location) => {
-                        this.open_location(location.clone(), true, window, cx)
-                    }
-                    DiffViewEvent::Close => this.close_diff_tab(view.clone(), window, cx),
-                }),
-            ];
+            let subscriptions = self.diff_tab_subscriptions(&view, window, cx);
             let id = view.entity_id();
             if saved.shown {
                 self.areas.show(saved.area, id);
@@ -97,6 +92,7 @@ impl Workspace {
                 Tab {
                     item: TabItem::Diff(view),
                     area: saved.area,
+                    pinned: saved.pinned,
                     _subscriptions: subscriptions,
                 },
             );
@@ -107,6 +103,7 @@ impl Workspace {
         let index = forward
             .and_then(|id| self.index_of_item(id))
             .or_else(|| self.come_into_sight(was_empty));
+        let index = self.pins_first(index);
         if let Some(index) = index {
             self.notice = None;
             self.activate_unless_covered(index, window, cx);

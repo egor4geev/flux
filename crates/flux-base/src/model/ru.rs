@@ -59,11 +59,16 @@ mod implementations {
     pub(super) mod motion;
     pub(super) mod native_areas;
     pub(super) mod native_branches;
+    pub(super) mod native_commit;
     pub(super) mod native_composer;
     pub(super) mod native_console;
+    pub(super) mod native_diff;
+    pub(super) mod native_editor;
     pub(super) mod native_frame;
+    pub(super) mod native_log;
     pub(super) mod native_new_project;
     pub(super) mod native_palettes;
+    pub(super) mod native_problems;
     pub(super) mod native_profile;
     pub(super) mod native_search;
     pub(super) mod native_settings;
@@ -72,6 +77,7 @@ mod implementations {
     pub(super) mod native_settings_look;
     pub(super) mod native_start;
     pub(super) mod native_subagents;
+    pub(super) mod native_terminal;
     pub(super) mod native_theme;
     pub(super) mod native_transcript;
     pub(super) mod native_typing;

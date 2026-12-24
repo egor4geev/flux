@@ -3,33 +3,37 @@
 
 use std::path::Path;
 use std::rc::Rc;
+use std::time::Duration;
 
-use flux_lsp::lsp_types::request::{
-    Formatting, GotoDefinition, PrepareRenameRequest, RangeFormatting, References,
-};
+use flux_lsp::lsp_types::request::{Formatting, GotoDefinition, RangeFormatting, References};
 use flux_lsp::lsp_types::{
     DocumentFormattingParams, DocumentRangeFormattingParams, FormattingOptions,
-    GotoDefinitionParams, OneOf, PrepareRenameResponse, ReferenceContext, ReferenceParams,
-    RenameOptions,
+    GotoDefinitionParams, ReferenceContext, ReferenceParams,
 };
 use flux_lsp::{LanguageServer, RequestError, position};
-use futures::future::Either;
+use futures::future::{Either, select};
 use gpui::prelude::*;
-use gpui::{AsyncWindowContext, Context, Div, WeakEntity, Window};
+use gpui::{AsyncWindowContext, Context, Div, Task, WeakEntity, Window};
 
 use super::Workspace;
 use super::lsp_edits;
 use crate::base::notification_center::NotificationGroup;
 use crate::base::notifications::Notification;
-use crate::base::picker::Picker;
 use crate::base::theme;
-use crate::editor::locations::{self, ListKind, LocationList, LocationRow, NavTarget};
+use crate::editor::locations::{self, ListKind, LocationRow, NavTarget};
 use crate::editor::navigation::{
     FindUsages, GoToDefinition, NavigateBack, NavigateForward, Place, ReformatCode, RenameSymbol,
     Request, apply_formatting, canonical, classify_error, current_place, is_at_cursor, supported,
     symbol_at,
 };
+use crate::editor::usages::{CARD_HEIGHT, UsagesCard};
 use crate::i18n::tr;
+
+/// How far the card of places starts to the left of the caret.
+const CARD_INSET: f32 = 8.;
+
+/// A server that hasn't named the usages by then is waited for in the card.
+const LOADING_DELAY: Duration = Duration::from_millis(250);
 
 /// Registers the window-level navigation and refactoring actions.
 pub(super) fn actions(root: Div, cx: &mut Context<Workspace>) -> Div {
@@ -49,6 +53,13 @@ pub(super) fn actions(root: Div, cx: &mut Context<Workspace>) -> Div {
                 go_to_place(this, place, window, cx);
             }
         }))
+}
+
+impl Workspace {
+    /// Whether Back and Forward lead somewhere.
+    pub(crate) fn navigation_ways(&self) -> (bool, bool) {
+        self.navigation.ways()
+    }
 }
 
 fn active_place(workspace: &Workspace, cx: &gpui::App) -> Option<Place> {
@@ -127,16 +138,17 @@ fn jump(
     });
 }
 
-/// Shows the rows as a list; Enter jumps to the chosen place.
+/// Opens the card with the places at the caret (`rows: None` — the server hasn't answered yet);
+/// Enter jumps to the chosen one.
 fn open_locations(
     workspace: &mut Workspace,
     kind: ListKind,
-    rows: Vec<LocationRow>,
-    origin: Option<Place>,
+    rows: Option<Vec<LocationRow>>,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) {
-    let anchor = Workspace::caret_point(workspace, window, cx);
+    let anchor = Workspace::caret_anchor(workspace, window, cx);
+    let origin = active_place(workspace, cx);
     let weak = cx.entity().downgrade();
     let on_confirm = Rc::new(
         move |target, origin, window: &mut Window, cx: &mut gpui::App| {
@@ -147,15 +159,9 @@ fn open_locations(
         },
     );
     workspace.toggle_modal(window, cx, move |window, cx| {
-        Picker::new(
-            LocationList::new(kind, rows, origin, on_confirm),
-            window,
-            cx,
-        )
+        UsagesCard::new(kind, rows, origin, on_confirm, window, cx)
     });
-    if let Some(anchor) = anchor {
-        workspace.anchor_modal(anchor);
-    }
+    workspace.anchor_modal_at_text(anchor, CARD_INSET, CARD_HEIGHT, window);
 }
 
 fn go_to_definition(
@@ -215,7 +221,13 @@ fn go_to_definition(
                 })
                 .ok();
             }
-            _ => show_list(this, ListKind::Definitions, targets, cx).await,
+            _ => {
+                let rows = rows_of(&this, targets, cx).await;
+                this.update_in(cx, |this, window, cx| {
+                    open_locations(this, ListKind::Definitions, Some(rows), window, cx)
+                })
+                .ok();
+            }
         }
     });
     workspace.navigation.set_pending(task);
@@ -236,7 +248,8 @@ fn find_usages(
     workspace.navigation.set_pending(task);
 }
 
-/// Asks for the usages of the symbol at the cursor and shows them in a list.
+/// Asks for the usages of the symbol at the cursor and shows them in a card. The card is there with
+/// "Loading…" if the server takes its time; closed before the answer, it doesn't come back.
 async fn usages(this: WeakEntity<Workspace>, request: Request, cx: &mut AsyncWindowContext) {
     let params = ReferenceParams {
         text_document_position: request.position_params(),
@@ -250,35 +263,67 @@ async fn usages(this: WeakEntity<Workspace>, request: Request, cx: &mut AsyncWin
         .update(|_, cx| symbol_at(request.editor.read(cx), request.cursor))
         .ok()
         .flatten();
-    let targets = match request.server.request::<References>(params).await {
-        Ok(locations) => locations::from_locations(locations.unwrap_or_default()),
-        Err(error) => {
-            this.update(cx, |this, cx| {
-                report(this, "Find usages failed: {0}", &error, &request.server, cx)
-            })
-            .ok();
-            return;
+    let kind = ListKind::Usages { symbol };
+    let mut own = cx.clone();
+    let answer = async {
+        match request.server.request::<References>(params).await {
+            Ok(locations) => {
+                let targets = locations::from_locations(locations.unwrap_or_default());
+                Ok(rows_of(&this, targets, &mut own).await)
+            }
+            Err(error) => Err(error),
         }
     };
-    if targets.is_empty() {
-        this.update(cx, |this, cx| {
-            this.show_message(tr("No usages found").into(), cx)
-        })
-        .ok();
-        return;
-    }
-    show_list(this, ListKind::Usages { symbol }, targets, cx).await;
+    futures::pin_mut!(answer);
+    let wait = cx.background_executor().timer(LOADING_DELAY);
+    let (answer, waiting) = match select(answer, wait).await {
+        Either::Left((answer, _)) => (answer, None),
+        Either::Right(((), answer)) => {
+            let card = this
+                .update_in(cx, |this, window, cx| {
+                    open_locations(this, kind.clone(), None, window, cx);
+                    this.modal_view::<UsagesCard>()
+                })
+                .ok()
+                .flatten();
+            (answer.await, card)
+        }
+    };
+    this.update_in(cx, |this, window, cx| {
+        let open = this.modal_view::<UsagesCard>();
+        if waiting.is_some() && waiting != open {
+            return;
+        }
+        match answer {
+            Ok(rows) if rows.is_empty() => {
+                if waiting.is_some() {
+                    this.dismiss_modal(window, cx);
+                }
+                this.show_message(tr("No usages found").into(), cx)
+            }
+            Ok(rows) => match waiting {
+                Some(card) => card.update(cx, |card, cx| card.set_rows(rows, cx)),
+                None => open_locations(this, kind, Some(rows), window, cx),
+            },
+            Err(error) => {
+                if waiting.is_some() {
+                    this.dismiss_modal(window, cx);
+                }
+                report(this, "Find usages failed: {0}", &error, &request.server, cx)
+            }
+        }
+    })
+    .ok();
 }
 
-/// Reads the lines of the places in the background (open documents as they are in the editor,
-/// other files from disk), then shows the list.
-async fn show_list(
-    this: WeakEntity<Workspace>,
-    kind: ListKind,
+/// Reads the lines of the places in the background: open documents as they are in the editor, other
+/// files from disk.
+async fn rows_of(
+    this: &WeakEntity<Workspace>,
     targets: Vec<NavTarget>,
     cx: &mut AsyncWindowContext,
-) {
-    let Ok((texts, root, origin)) = this.update(cx, |this, cx| {
+) -> Vec<LocationRow> {
+    let Ok((texts, root, first, scopes)) = this.update(cx, |this, cx| {
         let texts = this
             .editors(cx)
             .iter()
@@ -288,20 +333,15 @@ async fn show_list(
             })
             .collect();
         let root = this.root().map(Path::to_path_buf);
-        (texts, root, active_place(this, cx))
+        let first = active_place(this, cx).map(|place| canonical(&place.path));
+        (texts, root, first, crate::base::markdown::scopes(cx))
     }) else {
-        return;
+        return Vec::new();
     };
-    let first = origin.as_ref().map(|place| canonical(&place.path));
-    let rows = cx
-        .background_spawn(async move {
-            locations::rows(targets, &texts, root.as_deref(), first.as_deref())
-        })
-        .await;
-    this.update_in(cx, |this, window, cx| {
-        open_locations(this, kind, rows, origin, window, cx)
+    cx.background_spawn(async move {
+        locations::rows(targets, &texts, root.as_deref(), first.as_deref(), &scopes)
     })
-    .ok();
+    .await
 }
 
 fn reformat(
@@ -382,7 +422,8 @@ fn reformat(
     workspace.navigation.set_pending(task);
 }
 
-/// Renaming a symbol.
+/// Renaming a symbol: the form opens at once, a busy server is waited for in it. Until then what is
+/// typed would go into the code.
 fn rename_symbol(
     workspace: &mut Workspace,
     _: &RenameSymbol,
@@ -392,37 +433,7 @@ fn rename_symbol(
     let Some(request) = active_request(workspace, cx) else {
         return;
     };
-    let prepare = request.server.capabilities().is_some_and(|capabilities| {
-        matches!(
-            capabilities.rename_provider,
-            Some(OneOf::Right(RenameOptions {
-                prepare_provider: Some(true),
-                ..
-            }))
-        )
-    });
-    if !prepare {
-        return lsp_edits::open_rename(workspace, request, None, None, window, cx);
-    }
-    let response = request
-        .server
-        .request::<PrepareRenameRequest>(request.position_params());
-    let task = cx.spawn_in(window, async move |this, cx| {
-        let result = response.await;
-        this.update_in(cx, |this, window, cx| match result {
-            Ok(Some(PrepareRenameResponse::Range(range))) => {
-                lsp_edits::open_rename(this, request, Some(range), None, window, cx)
-            }
-            Ok(Some(PrepareRenameResponse::RangeWithPlaceholder { range, placeholder })) => {
-                lsp_edits::open_rename(this, request, Some(range), Some(placeholder), window, cx)
-            }
-            Ok(Some(PrepareRenameResponse::DefaultBehavior { .. })) => {
-                lsp_edits::open_rename(this, request, None, None, window, cx)
-            }
-            Ok(None) => this.show_message(tr("This symbol can't be renamed").into(), cx),
-            Err(error) => report(this, "Can't rename: {0}", &error, &request.server, cx),
-        })
-        .ok();
-    });
-    workspace.navigation.set_pending(task);
+    // A jump asked for before must not take the file from under the form.
+    workspace.navigation.set_pending(Task::ready(()));
+    lsp_edits::open_rename(workspace, request, window, cx);
 }

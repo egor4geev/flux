@@ -2,6 +2,7 @@
 //! takes them away, and what they are given to draw.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use flux_agent::UserInput;
@@ -16,6 +17,7 @@ use super::{ShowHome, Workspace};
 use crate::agents::{AgentStore, console::SessionRef};
 use crate::base::agent_registry;
 use crate::base::notifications::Notification;
+use crate::frame::api::NewFile;
 use crate::frame::start_screen::{self, AgentTask, StartPage, StartPageEvent, StartScreen};
 use crate::i18n::{tr, trf};
 
@@ -40,6 +42,7 @@ impl Workspace {
             && self.tabs.is_empty()
             && !self.terminal_open
             && !self.git_open
+            && !self.problems_open
             && !self.flows_open
             && self.right_tool.is_none()
             && self.left_tool().is_none()
@@ -100,11 +103,41 @@ impl Workspace {
     ) -> AnyElement {
         self.home.page_shown = false;
         self.redraw_with_shortcuts(window, cx);
+        self.render_empty_center(window, cx)
+    }
+
+    /// The center left without tabs beside open areas: the same screen, without its hold on the
+    /// strips, which the other areas still have.
+    pub(super) fn render_empty_center(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let empty_project = self
+            .tree_panel()
+            .is_some_and(|tree| tree.read(cx).is_empty_project());
+        let weak = cx.entity().downgrade();
+        let new_file = move |window: &mut Window, cx: &mut App| {
+            weak.update(cx, |this, cx| this.new_file_in_tree(window, cx))
+                .ok();
+        };
         let screen = StartScreen {
             notice: self.notice.as_ref(),
             loading: self.loading > 0,
+            new_file: empty_project.then(|| Rc::new(new_file) as NewFile),
         };
         start_screen::render_empty_editor(screen, window, cx)
+    }
+
+    /// "New File…" of an empty project: the tree with a field for the name.
+    fn new_file_in_tree(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(panel) = self.tree_panel() else {
+            return;
+        };
+        self.left.uncover_tree();
+        self.left.set_tree(true);
+        panel.update(cx, |panel, cx| panel.new_file(window, cx));
+        cx.notify();
     }
 
     /// Shortcut hints are looked up along the focus path of the last drawn frame. When the screen

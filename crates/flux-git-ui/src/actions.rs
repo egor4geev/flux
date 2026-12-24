@@ -5,6 +5,7 @@
 
 use std::path::PathBuf;
 
+use flux_editor::api::Location;
 use flux_git::RefKind;
 use gpui::Action;
 
@@ -123,6 +124,14 @@ pub struct CompareWithCurrent {
 pub struct DiffWithWorkingTree {
     pub repo: usize,
     pub name: String,
+}
+
+/// Another side of the open comparison; `None` on the right — the working copy.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = compare_dialog, no_json)]
+pub(crate) struct PickCompared {
+    pub(crate) left: bool,
+    pub(crate) name: Option<String>,
 }
 
 /// Continue / abort / skip in one repository (the commit window's banner).
@@ -248,6 +257,14 @@ pub struct InteractiveRebase {
     pub oid: String,
 }
 
+/// The interactive rebase of the current branch's own commits onto a branch ("Interactive…" of the Rebase window).
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = git, no_json)]
+pub struct InteractiveRebaseOnto {
+    pub repo: usize,
+    pub onto: String,
+}
+
 // The branch dialogs' action.
 
 /// "New Branch 'name'…" of the branches popup: the New Branch dialog with the name filled in.
@@ -315,6 +332,13 @@ pub struct CopyRevisionNumber {
 #[action(namespace = git, no_json)]
 pub struct OpenCommitFile {
     pub path: PathBuf,
+}
+
+/// Jump to Source of a diff beside a list (a file's history, a comparison): the file at that line.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = git, no_json)]
+pub struct OpenSource {
+    pub location: Location,
 }
 
 /// Skip of the commit a cherry-pick or a revert stopped on (the notification above).

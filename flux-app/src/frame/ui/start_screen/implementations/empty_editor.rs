@@ -1,7 +1,7 @@
 //! The editor area with no tab: a file to open, a new chat, the window's message.
 
 use gpui::prelude::*;
-use gpui::{Action, AnyElement, App, Stateful, Window, div, px};
+use gpui::{Action, AnyElement, App, SharedString, Stateful, Window, div, px};
 
 use crate::agents;
 use crate::base::components::{self as ui, NoticeKind, RADIUS_MD};
@@ -22,14 +22,40 @@ pub(crate) fn render_empty_editor(
     if screen.loading {
         return div().size_full().into_any_element();
     }
-    let open = action_row(
-        "empty-open",
-        IconName::Search,
-        tr("Open File"),
-        &file_finder::Toggle,
-        ui,
-        cx,
-    );
+    let open = match screen.new_file {
+        Some(new_file) => div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_1()
+            .child(
+                div()
+                    .mb_2()
+                    .text_size(px(theme::TEXT_MD))
+                    .text_color(ui.text_muted)
+                    .child(tr("No files in the project yet")),
+            )
+            .child(
+                row(
+                    "empty-new-file",
+                    IconName::FilePlus,
+                    tr("New File…"),
+                    None,
+                    ui,
+                )
+                .on_click(move |_, window, cx| new_file(window, cx)),
+            )
+            .into_any_element(),
+        None => action_row(
+            "empty-open",
+            IconName::Search,
+            tr("Open File"),
+            &file_finder::Toggle,
+            ui,
+            cx,
+        )
+        .into_any_element(),
+    };
     let chat = action_row(
         "empty-chat",
         IconName::Sparkle,
@@ -88,6 +114,18 @@ fn action_row(
 ) -> Stateful<gpui::Div> {
     let keys = ui::shortcut_for(action, cx);
     let action = action.boxed_clone();
+    row(id, glyph, label, keys, ui)
+        .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
+}
+
+/// A row of the empty editor: its icon, what it does, its keys.
+fn row(
+    id: &'static str,
+    glyph: IconName,
+    label: &'static str,
+    keys: Option<SharedString>,
+    ui: UiColors,
+) -> Stateful<gpui::Div> {
     div()
         .id(id)
         .w(px(204.))
@@ -111,7 +149,6 @@ fn action_row(
                 .text_color(ui.text_muted)
                 .child(keys)
         }))
-        .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
 }
 
 /// Window messages have no severity levels, so an error is recognized by its wording (Cannot

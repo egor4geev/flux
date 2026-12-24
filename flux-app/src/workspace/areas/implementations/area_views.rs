@@ -11,6 +11,7 @@ impl AreaViews {
             AreaStrip {
                 motion: TabStrip::new(scroll.clone()),
                 scroll,
+                views: Default::default(),
             }
         };
         Self {

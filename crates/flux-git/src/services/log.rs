@@ -11,6 +11,7 @@ mod structs {
 /// Methods by type and free functions by purpose.
 mod implementations {
     pub(super) mod details;
+    pub(super) mod line_counts;
     mod log_commit;
     pub(super) mod path_history;
     pub(super) mod query;
@@ -21,6 +22,7 @@ pub use crate::api::{CommitDetails, FileRevision, LogFilter};
 pub use implementations::details::branches_containing;
 pub use implementations::details::commit_details;
 pub use implementations::details::is_pushed;
+pub use implementations::line_counts::{LineCounts, commit_line_counts, line_counts};
 pub use implementations::path_history::file_history;
 pub use implementations::path_history::line_history;
 use implementations::query::LOG_FORMAT;

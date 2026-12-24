@@ -3,12 +3,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use flux_lsp::lsp_types::{self, MessageType};
+use flux_lsp::lsp_types::MessageType;
 use flux_lsp::{Health, LanguageServer, ServerLog, ServerStatus};
 use gpui::{Task, WeakEntity};
 
 use crate::Editor;
-use crate::model::lsp::store::{BackgroundDocument, Progress, Pull, ServerKey, Status};
+use crate::model::lsp::store::{BackgroundDocument, FileReport, Progress, Pull, ServerKey, Status};
 
 pub(in crate::model::lsp::store) struct Server {
     /// Unique per start: events of a server that was replaced are ignored.
@@ -19,12 +19,9 @@ pub(in crate::model::lsp::store) struct Server {
     pub(in crate::model::lsp::store) handle: Option<LanguageServer>,
     /// Editors whose documents this server serves; they are opened once it is initialized.
     pub(in crate::model::lsp::store) editors: Vec<WeakEntity<Editor>>,
-    /// Diagnostics published for files that are not open in an editor (`cargo check` reports the
-    /// whole crate): applied when such a file is opened.
-    pub(in crate::model::lsp::store) unopened: HashMap<PathBuf, Vec<lsp_types::Diagnostic>>,
-    /// The last diagnostics of every file as the server sent them (with `data`): the context of a
-    /// code action.
-    pub(in crate::model::lsp::store) published: HashMap<PathBuf, Vec<lsp_types::Diagnostic>>,
+    /// The problems of every file the server told of (`cargo check` reports the whole crate): a
+    /// document that opens takes its own.
+    pub(in crate::model::lsp::store) reports: HashMap<PathBuf, FileReport>,
     /// Files open on this server without an editor.
     pub(in crate::model::lsp::store) background: Vec<BackgroundDocument>,
     /// Pulled diagnostics (LSP 3.17), by file: the last `resultId` and the pull waiting or in

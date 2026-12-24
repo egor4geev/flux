@@ -5,6 +5,7 @@ use flux_lsp::LanguageServer;
 use flux_lsp::lsp_types::CodeActionOrCommand;
 use gpui::{App, FocusHandle, SharedString, Task};
 
+use crate::diagnostics::Severity;
 use crate::model::code_actions::Row;
 
 /// Runs a selected LSP code action or command in the active window.
@@ -22,6 +23,8 @@ pub struct ContextActions {
     pub(in crate::ui::code_actions) on_run: RunCodeActionFn,
     pub(in crate::ui::code_actions) on_message: CodeActionMessageFn,
     pub(in crate::ui::code_actions) rows: Vec<Row>,
+    /// Of the worst problem there: the color of its fixes' bulbs.
+    pub(in crate::ui::code_actions) severity: Option<Severity>,
     /// Servers still answering.
     pub(in crate::ui::code_actions) pending: usize,
     /// Why the document has no server to ask yet.

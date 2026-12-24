@@ -5,6 +5,7 @@ use flux_core::{Document, Selection};
 use gpui::{App, AppContext, Context, Window, point};
 
 use super::areas::read_working_copy;
+use super::islands::BottomTool;
 use super::structs::layout_key::LayoutKey;
 use super::windows::{other_project_windows, remember_open_projects};
 use super::{OpenError, Source, Tab, TabItem, Workspace, canonical, is_modified, read_document};
@@ -25,7 +26,11 @@ const STATE_SAVE_DELAY: Duration = Duration::from_millis(1500);
 fn read_tab(path: PathBuf) -> Result<Document, OpenError> {
     if image_view::is_image(&path) {
         let reason = "a picture".into();
-        return Err(OpenError { path, reason });
+        return Err(OpenError {
+            path,
+            reason,
+            binary: true,
+        });
     }
     read_document(path)
 }
@@ -130,12 +135,15 @@ impl Workspace {
             }
         }
         if state.terminal && !self.terminal_open {
-            self.terminal_open = true;
-            self.git_open = false;
+            self.open_bottom(BottomTool::Terminal);
             if self.terminal_panel.read(cx).is_empty() {
                 self.terminal_panel
                     .update(cx, |panel, cx| panel.new_terminal(window, cx));
             }
+        }
+        // Over the terminals: they are what it leaves when it hides.
+        if state.problems {
+            self.open_bottom(BottomTool::Problems);
         }
         if state.right == Some(RightIsland::Notifications) {
             self.open_journal(window, cx)
@@ -181,6 +189,7 @@ impl Workspace {
                 self.tabs.push(Tab {
                     item: TabItem::Image(view),
                     area: saved.area,
+                    pinned: saved.pinned,
                     _subscriptions: subscriptions,
                 });
                 if active == Some(index) {
@@ -217,6 +226,7 @@ impl Workspace {
             self.tabs.push(Tab {
                 item: TabItem::Editor(editor),
                 area: saved.area,
+                pinned: saved.pinned,
                 _subscriptions: subscriptions,
             });
             if active == Some(index) {
@@ -224,6 +234,7 @@ impl Workspace {
             }
         }
         let index = activate.or_else(|| self.areas.starting_tab(&self.tab_places(), first));
+        let index = self.pins_first(index);
         if let Some(index) = index.filter(|_| !chat_forward) {
             self.notice = None;
             self.activate_unless_covered(index, window, cx);
@@ -269,6 +280,7 @@ impl Workspace {
                 Tab {
                     item: TabItem::Plugin(key, view),
                     area: tab.area,
+                    pinned: tab.pinned,
                     _subscriptions: Vec::new(),
                 },
             );
@@ -279,6 +291,7 @@ impl Workspace {
         let index = activate
             .and_then(|key| self.index_of_plugin_tab(key))
             .or_else(|| self.come_into_sight(was_empty));
+        let index = self.pins_first(index);
         if let Some(index) = index {
             self.notice = None;
             self.activate_unless_covered(index, window, cx);
@@ -313,6 +326,7 @@ impl Workspace {
                         active: index == self.active,
                         area,
                         shown,
+                        pinned: tab.pinned,
                     });
                 }
                 continue;
@@ -326,6 +340,7 @@ impl Workspace {
                     path: path.to_path_buf(),
                     area,
                     shown,
+                    pinned: tab.pinned,
                     ..Default::default()
                 });
                 continue;
@@ -355,6 +370,7 @@ impl Workspace {
                 scroll: (editor.scroll_offset().y / theme::line_height()).max(0.),
                 area,
                 shown,
+                pinned: tab.pinned,
             });
         }
         let left_plugin = self.left.plugin().and_then(|key| {
@@ -377,6 +393,7 @@ impl Workspace {
             left_plugin: left_plugin.filter(|_| left == LeftIsland::Plugin),
             plugin_tabs,
             terminal: self.terminal_open && !self.git_open,
+            problems: self.problems_open,
             right,
             bounds: self.window_bounds.map(SavedBounds::from_window),
         }
@@ -488,6 +505,7 @@ impl Workspace {
     pub(super) fn layout_key(&self) -> LayoutKey {
         LayoutKey {
             tabs: self.tab_places(),
+            pinned: self.tabs.iter().map(|tab| tab.pinned).collect(),
             active: self.active,
             shown: self.areas.in_sight(),
             widths: self.areas.widths(),
@@ -497,6 +515,7 @@ impl Workspace {
                 self.left.console_open(),
                 self.terminal_open,
                 self.git_open,
+                self.problems_open,
             ],
             left: self.left.plugin(),
             right: self.right_tool,

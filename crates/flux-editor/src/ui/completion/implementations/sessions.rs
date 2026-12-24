@@ -16,7 +16,7 @@ use crate::Editor;
 use crate::model::completion::{
     Item, ItemEdit, ItemList, Mode, Origin, Source, Target, accept_with_session,
     additional_transaction, detect_indent_unit, documentation_blocks, invoked, query_at,
-    query_groups, rank, request_context, source_matches, word_start,
+    query_groups, rank, request_context, signature_of, source_matches, word_start,
 };
 use crate::ui::completion::{CompletionMenu, Ghost, PendingEdits, Request, Session};
 use flux_base::markdown;
@@ -422,7 +422,7 @@ pub(in crate::ui::completion) fn move_selection(
 }
 
 /// Resolves the selected item (if the server resolves lazily) and prepares its documentation for
-/// the side panel, in the background.
+/// the menu, in the background.
 fn load_details(editor: &mut Editor, cx: &mut Context<Editor>) {
     let language = editor.document.path().and_then(language_for_path);
     let Some(session) = session_mut(editor) else {
@@ -455,9 +455,10 @@ fn load_details(editor: &mut Editor, cx: &mut Context<Editor>) {
             None => current,
         };
         let documentation = lsp.documentation.clone();
+        let signature = signature_of(&lsp).map(str::to_string);
         let docs = cx
             .background_executor()
-            .spawn(async move { documentation_blocks(documentation, language, &scopes) })
+            .spawn(async move { documentation_blocks(signature, documentation, language, &scopes) })
             .await;
         this.update(cx, |editor, cx| {
             let Some(session) = session_mut(editor) else {

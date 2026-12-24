@@ -101,7 +101,7 @@ pub(in crate::project) fn context_json(saved: &Saved) -> Value {
                 "column": tab.column,
                 "scroll": tab.scroll,
             });
-            put_place(&mut value, tab.area, tab.shown);
+            put_place(&mut value, tab.area, tab.shown, tab.pinned);
             value
         })
         .collect();
@@ -141,10 +141,11 @@ fn parse_context(value: &Value) -> Option<Saved> {
         .into_iter()
         .flatten()
         .filter_map(|tab| {
-            let (area, shown) = parse_place(tab);
+            let (area, shown, pinned) = parse_place(tab);
             Some(SavedTab {
                 area,
                 shown,
+                pinned,
                 path: PathBuf::from(tab["path"].as_str()?),
                 line: tab["line"].as_u64().unwrap_or(0) as usize,
                 column: tab["column"].as_u64().unwrap_or(0) as usize,
@@ -199,6 +200,7 @@ pub(in crate::project::model::task_contexts) mod tests {
                     scroll: 3.5,
                     area: crate::project::api::TabArea::Left,
                     shown: true,
+                    pinned: false,
                 }],
                 active: Some(0),
                 chats: vec![SavedChat {

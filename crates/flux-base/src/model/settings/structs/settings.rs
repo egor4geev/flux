@@ -18,6 +18,10 @@ pub struct Settings {
     pub auto_install_servers: bool,
     /// How Update Project brings the incoming commits into the current branch.
     pub update_method: UpdatePreference,
+    /// The log shows the tree of branches beside the commits.
+    pub log_branches: bool,
+    /// The changed files of a commit, a comparison and a stash stand under their folders.
+    pub group_changed_files: bool,
     /// Notifications: cards off for every group (the journal still gets everything).
     pub do_not_disturb: bool,
     /// How each notification group is shown, by group key ("git", "plugin:claude"); a group not

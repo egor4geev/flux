@@ -114,6 +114,11 @@ pub fn empty_state(
 
 /// A message inside a page or a window, in the color of its kind. A button may be added as a child.
 pub fn notice(kind: NoticeKind, text: impl Into<SharedString>, ui: UiColors) -> Div {
+    notice_with(kind, text.into(), ui)
+}
+
+/// A [`notice`] that says more than a line: a title, what to do, the buttons under them.
+pub fn notice_with(kind: NoticeKind, content: impl IntoElement, ui: UiColors) -> Div {
     let (glyph, color) = kind.look(ui);
     div()
         .w_full()
@@ -134,5 +139,5 @@ pub fn notice(kind: NoticeKind, text: impl Into<SharedString>, ui: UiColors) -> 
                 .pt(px(2.))
                 .child(icon(glyph, color).size(px(16.))),
         )
-        .child(div().flex_1().min_w_0().child(text.into()))
+        .child(div().flex_1().min_w_0().child(content))
 }

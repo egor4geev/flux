@@ -1,9 +1,9 @@
-//! The commit window: the left island in place of the project tree (⌘0, ⌘K), as the Commit tool
-//! window of JetBrains IDEs.
+//! The commit panel: the left island in place of the project tree (⌘0, ⌘K), or the left half of the "Changes" window
+//! ([`crate::commit_window`]).
 //!
 //! - The changed files of every repository: "Changes" and "Unversioned Files" (with several
-//!   repositories — under a node per repository with its branch), grouped by directory (or flat,
-//!   with the directory dimmed after the name). Checkboxes decide what the commit takes: a file
+//!   repositories — under a node per repository with its branch), flat, with the directory dimmed
+//!   after the name (or grouped by directory). Checkboxes decide what the commit takes: a file
 //!   wholly, partly (only some of its changes — set in the diff viewer), or not at all; a group or a
 //!   directory checks everything inside. What is checked lives in `GitStore`, so the diff viewer and
 //!   this window agree.
@@ -11,10 +11,11 @@
 //!   ⌘↓ (open the file), ⌥⌘Z (rollback), ⇥ (to the message), Esc (back to the editor); the context
 //!   menu (right button, ⇧F10).
 //! - The message (the code font, history of recent messages), Amend (the last commit's message comes
-//!   into an empty field), "Commit" (⌘↵) and "Commit and Push…" (⌥⇧⌘K: the push dialog after).
+//!   into an empty field), "Commit 3" (⌘↵) and "Commit and Push…" (⌥⇧⌘K: the push dialog after). What stops a commit is
+//!   said under the field.
 //!
-//! - Two tabs, as in JetBrains IDEs: "Commit" and "Stash" (the stashes — [`crate::stash_panel`]);
-//!   each has its toolbar under the tabs.
+//! - Two tabs: "Commit" and "Stash" with their number (the stashes — [`crate::stash_panel`]); each has its toolbar under
+//!   the tabs; beside them, the "Changes" window and hiding.
 //! - "Merge Conflicts" first in a repository with conflicted files: no checkboxes (they can't be
 //!   committed until resolved), "Resolve" opens the Conflicts dialog, ↵ the merge tool; a banner
 //!   says what operation is in progress (merging, rebasing 2/5…) with Continue / Skip / Abort.
@@ -36,7 +37,7 @@
 //! Motion (`flux_base::motion`): a node the user opens turns its chevron and unfolds its rows; rows
 //! that arrive with a new status (a file entering a changelist, a new file) unfold one after
 //! another, and the empty state fades in. The rows are recycled, so their arrivals are kept here, by
-//! key and time. The tab's underline glides to the tab chosen and its content fades in; the
+//! key and time. The content of the tab chosen fades in; the
 //! selection's color fades when the list gains or loses focus (a selection moved with the keyboard
 //! is there at once); a message put into the field (Claude's, Amend's, the history's) fades in.
 
@@ -48,17 +49,28 @@ mod enums {
 mod structs {
     pub(super) mod commit_panel;
     pub(super) mod menu;
-    pub(super) mod tab_places;
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
+    pub(super) mod agent_lists;
+    pub(super) mod agent_rollback;
     pub(super) mod commit_keys;
     pub(super) mod commit_panel;
+    pub(super) mod commit_run;
     pub(super) mod committing;
+    pub(super) mod compose;
+    pub(super) mod conflict_actions;
+    pub(super) mod file_actions;
+    pub(super) mod generating;
+    pub(super) mod header;
+    pub(super) mod menus;
     pub(super) mod merge_commits;
+    pub(super) mod message;
     pub(super) mod panel_elements;
     pub(super) mod rollback;
-    pub(super) mod tab_places;
+    pub(super) mod rows_view;
+    pub(super) mod tree;
+    pub(super) mod view;
 }
 
 pub use enums::commit_tab::CommitTab;
@@ -79,6 +91,7 @@ pub use implementations::commit_keys::GenerateCommitMessage;
 pub use implementations::commit_keys::JumpToSource;
 pub use implementations::commit_keys::MergeFile;
 pub use implementations::commit_keys::MoveToChanges;
+pub use implementations::commit_keys::OpenChangesWindow;
 pub use implementations::commit_keys::Refresh;
 pub use implementations::commit_keys::Rollback;
 pub use implementations::commit_keys::SelectFirst;
@@ -95,16 +108,13 @@ pub use implementations::commit_keys::ToggleAmend;
 pub use implementations::commit_keys::ToggleChecked;
 pub use implementations::commit_keys::ToggleGroupByDirectory;
 pub use implementations::commit_keys::init;
-pub(crate) use implementations::panel_elements::selection;
 pub(crate) use implementations::rollback::confirm_rollback;
 pub use structs::commit_panel::CommitPanel;
 
-use implementations::commit_panel::{CHEVRON_WIDTH, LISTED_FILES};
 use implementations::committing::run_commit;
 use implementations::merge_commits::open_conflict;
-use implementations::panel_elements::{chevron, link, tab_underline};
+use implementations::panel_elements::ROW_INSET;
 use implementations::rollback::follow_rollback;
 use structs::menu::Menu;
-use structs::tab_places::TabPlaces;
 
 pub use crate::api::CommitPanelEvent;

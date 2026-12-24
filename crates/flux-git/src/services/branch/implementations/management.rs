@@ -14,19 +14,19 @@ pub fn check_branch_name(name: &str) -> Result<(), &'static str> {
         return Err("This name is reserved");
     }
     if name.starts_with('-') {
-        return Err("A branch name can't start with “-”");
+        return Err("A name can't start with “-”");
     }
     if name.starts_with('/') || name.ends_with('/') || name.contains("//") {
         return Err("Slashes can't start or end a name or come twice");
     }
     if name.ends_with('.') || name.contains("..") || name.contains("@{") {
-        return Err("A branch name can't contain “..”, “@{” or end with “.”");
+        return Err("A name can't contain “..”, “@{” or end with “.”");
     }
     if name
         .chars()
         .any(|c| c.is_control() || c.is_whitespace() || "~^:?*[\\".contains(c))
     {
-        return Err("A branch name can't contain spaces or ~ ^ : ? * [ \\");
+        return Err("A name can't contain spaces or ~ ^ : ? * [ \\");
     }
     if name
         .split('/')

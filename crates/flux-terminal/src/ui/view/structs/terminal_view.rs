@@ -5,6 +5,7 @@ use std::time::Instant;
 use flux_term::{Terminal, mouse};
 use gpui::{FocusHandle, Pixels, Point, SharedString, Subscription, Task};
 
+use crate::api::SpawnSpec;
 use crate::ui::element::TerminalLayout;
 use crate::ui::view::{Menu, ScrollGlide};
 
@@ -28,6 +29,14 @@ pub struct TerminalView {
     ///
     /// [`SpawnSpec::keep_on_exit`]: crate::api::SpawnSpec::keep_on_exit
     pub(in crate::ui::view) keep_on_exit: bool,
+    /// How it was started: Restart starts it so again.
+    pub(in crate::ui::view) spec: SpawnSpec,
+    /// Why the last Restart failed.
+    pub(in crate::ui::view) restart_error: Option<SharedString>,
+    /// The tab has other panes (set by the group).
+    pub(in crate::ui::view) in_split: bool,
+    /// A command runs in the shell, as last read with `process_name`.
+    pub(in crate::ui::view) running: bool,
     /// The tab's label set by whoever opened it, instead of the foreground process.
     pub(in crate::ui::view) fixed_title: Option<SharedString>,
     /// The geometry of the last frame: the mouse and the IME map points to cells with it.

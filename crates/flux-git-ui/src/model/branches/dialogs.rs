@@ -9,9 +9,6 @@ use gpui::SharedString;
 
 use flux_base::i18n::{tr, trf};
 
-/// How many files a question lists before "and N more".
-const LISTED_FILES: usize = 8;
-
 /// The most common prefixes of a repository's branches ("feature/", "bugfix/"), at most `limit`.
 pub(crate) fn common_prefixes<'a>(
     names: impl Iterator<Item = &'a str>,
@@ -98,18 +95,28 @@ pub(crate) fn short(oid: &str) -> String {
     oid.chars().take(7).collect()
 }
 
-/// Paths for a question: the first few, then "and N more".
-pub(crate) fn listed(paths: &[String]) -> String {
-    let mut lines: Vec<String> = paths.iter().take(LISTED_FILES).cloned().collect();
-    if paths.len() > LISTED_FILES {
-        lines.push(trf("and {0} more", &[&(paths.len() - LISTED_FILES)]));
+/// A revision in words: a branch or a tag by its name, a bare commit by its short hash.
+pub(crate) fn revision_label(rev: &str) -> String {
+    match is_hash(rev) {
+        true => short(rev),
+        false => rev.to_string(),
     }
-    lines.join("\n")
+}
+
+pub(crate) fn is_hash(rev: &str) -> bool {
+    rev.len() == 40 && rev.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bare_commit_is_named_by_its_short_hash() {
+        assert_eq!(revision_label(&"8d02755b".repeat(5)), "8d02755");
+        assert_eq!(revision_label("feature/palette"), "feature/palette");
+        assert_eq!(revision_label("8d02755"), "8d02755");
+    }
 
     fn names(list: &[&str]) -> HashSet<String> {
         list.iter().map(|name| name.to_string()).collect()
@@ -158,13 +165,5 @@ mod tests {
             ["feature/", "bugfix/"]
         );
         assert!(common_prefixes(["main", "dev"].iter().copied(), 4).is_empty());
-    }
-
-    #[test]
-    fn long_file_lists_are_cut() {
-        let files: Vec<String> = (0..10).map(|n| format!("f{n}.rs")).collect();
-        let text = listed(&files);
-        assert_eq!(text.lines().count(), LISTED_FILES + 1);
-        assert!(text.ends_with("and 2 more"));
     }
 }

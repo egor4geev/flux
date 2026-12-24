@@ -7,8 +7,6 @@ pub struct GraphRow {
     pub lane: usize,
     /// How many lanes the row occupies (its width in lanes).
     pub lanes: usize,
-    /// The node's color.
-    pub color: u32,
     /// From the top edge (lane `from`) to the node's level (lane `to`).
     pub top: Vec<Segment>,
     /// From the node's level (lane `from`) to the bottom edge (lane `to`).

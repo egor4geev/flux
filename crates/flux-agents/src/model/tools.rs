@@ -7,10 +7,6 @@
 mod enums {
     pub(super) mod query;
 }
-/// Structs, one per file.
-mod structs {
-    pub(super) mod problem;
-}
 /// Methods, trait implementations and free functions.
 mod implementations {
     pub(super) mod diagnostics;
@@ -19,17 +15,15 @@ mod implementations {
     pub(super) mod locations;
     pub(super) mod navigation;
     pub(super) mod open_files;
-    mod problem;
+    pub(super) mod problem_line;
     mod step_output;
     pub(super) mod subagent_tools;
     pub(super) mod symbols;
 }
 
 pub use enums::query::Query;
-use implementations::diagnostics::origin;
-pub use implementations::diagnostics::{
-    diagnostics_text, document_problems, one_file, sort_problems,
-};
+pub use flux_editor::diagnostics::{Problem, document_problems};
+pub use implementations::diagnostics::{diagnostics_text, one_file, sort_problems};
 pub use implementations::dispatch::specs;
 pub use implementations::edit_checks::new_errors_note;
 use implementations::locations::{MAX_CODE_CHARS, cut};
@@ -40,9 +34,9 @@ pub use implementations::navigation::{
     hover_text, places_heading, sorted_places, word_at, write_place,
 };
 pub use implementations::open_files::{open_request, write_open_file};
+use implementations::problem_line::problem_line;
 pub(crate) use implementations::subagent_tools::{NAMES as SUBAGENT_NAMES, specs_for};
 pub use implementations::subagent_tools::{
     agent_status, delegation, is_subagent_tool, messages, owns_child,
 };
 pub use implementations::symbols::{format_symbols, symbol_query};
-pub use structs::problem::Problem;

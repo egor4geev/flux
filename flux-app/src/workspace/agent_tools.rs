@@ -73,11 +73,6 @@ pub(super) fn call(
 /// How long `get_diagnostics` waits for the problems of a file it just opened.
 const DIAGNOSTICS_WAIT: Duration = Duration::from_secs(3);
 
-fn editor_problems(editor: &Editor) -> Vec<Problem> {
-    let text = editor.document().text();
-    document_problems(text, editor.diagnostics())
-}
-
 /// The problems known for every file: open documents, then the files only the servers checked.
 fn all_problems(workspace: &Workspace, cx: &App) -> Vec<(PathBuf, Vec<Problem>)> {
     let mut files: Vec<(PathBuf, Vec<Problem>)> = Vec::new();
@@ -85,11 +80,11 @@ fn all_problems(workspace: &Workspace, cx: &App) -> Vec<(PathBuf, Vec<Problem>)>
         crate::editor::diagnostics::known_files(workspace.editors(cx), &workspace.lsp, cx)
     {
         let problems: Vec<Problem> = match known {
-            KnownFile::Open(editor) => editor_problems(editor.read(cx)),
+            KnownFile::Open(editor) => document_problems(editor.read(cx)),
             KnownFile::Published(diagnostics) => diagnostics
                 .iter()
-                .map(Problem::from_lsp)
-                .filter(|problem| problem.severity() != Severity::Hint)
+                .map(Problem::published)
+                .filter(|problem| problem.severity != Severity::Hint)
                 .collect(),
         };
         if !problems.is_empty() {
@@ -123,7 +118,7 @@ fn get_diagnostics(
         if lsp.file_server(&path, cx).is_none() {
             return Err(server_problem(lsp, &path, &shown_path));
         }
-        let problems = editor_problems(editor.read(cx));
+        let problems = document_problems(editor.read(cx));
         return Ok(Task::ready(ToolOutput::text(one_file(
             &shown_path,
             &path,
@@ -133,16 +128,8 @@ fn get_diagnostics(
     }
     let lsp = workspace.lsp.clone();
     let opened_before = lsp.read(cx).file_server(&path, cx).is_some();
-    let known = || {
-        lsp.read(cx)
-            .unopened_diagnostics()
-            .into_iter()
-            .filter(|(known, ..)| *known == path)
-            .flat_map(|(_, _, diagnostics)| diagnostics)
-            .collect::<Vec<_>>()
-    };
     if opened_before {
-        let problems = known().iter().map(Problem::from_lsp).collect();
+        let problems = known_problems(&lsp, &path, cx);
         return Ok(Task::ready(ToolOutput::text(one_file(
             &shown_path,
             &path,
@@ -158,16 +145,13 @@ fn get_diagnostics(
         }
         let reported = wait(waiter, DIAGNOSTICS_WAIT, cx).await;
         let problems: Vec<Problem> = lsp
-            .read_with(cx, |lsp, _| {
-                lsp.unopened_diagnostics()
-                    .into_iter()
-                    .filter(|(known, ..)| *known == path)
-                    .flat_map(|(_, _, diagnostics)| diagnostics)
-                    .map(|diagnostic| Problem::from_lsp(&diagnostic))
-                    .filter(|problem| problem.severity() != Severity::Hint)
-                    .collect()
-            })
-            .unwrap_or_default();
+            .read_with(cx, |lsp, cx| lsp.closed_file_problems(&path, cx))
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|problem| problem.severity != Severity::Hint)
+            .collect();
         if !reported && problems.is_empty() {
             return ToolOutput::text(format!(
                 "The language server hasn't reported on {shown_path} yet (it may still be \
@@ -202,12 +186,12 @@ pub(super) fn count_errors_in_files(
         served_any = true;
         let norm = normalized(path);
         let problems = match editor_for(workspace, &norm, cx) {
-            Some(editor) => editor_problems(editor.read(cx)),
+            Some(editor) => document_problems(editor.read(cx)),
             None => known_problems(lsp, &norm, cx),
         };
         errors += problems
             .into_iter()
-            .filter(|p| p.severity() == Severity::Error)
+            .filter(|p| p.severity == Severity::Error)
             .count();
     }
     served_any.then_some(errors)
@@ -233,11 +217,11 @@ pub(super) fn after_edit(
     let editor = editor_for(workspace, &path, cx);
     // The errors of the text before the edit.
     let before: Vec<Problem> = match &editor {
-        Some(editor) => editor_problems(editor.read(cx)),
+        Some(editor) => document_problems(editor.read(cx)),
         None => known_problems(&lsp, &path, cx),
     }
     .into_iter()
-    .filter(|problem| problem.severity() == Severity::Error)
+    .filter(|problem| problem.severity == Severity::Error)
     .collect();
     // The new text reaches the servers: the open document takes it now (as `sync_documents`
     // would a moment later), a background copy is told, an unopened file is opened.
@@ -277,26 +261,22 @@ pub(super) fn after_edit(
         wait(second, SETTLE_WAIT, cx).await;
         let after: Vec<Problem> = this
             .update(cx, |workspace, cx| match editor_for(workspace, &path, cx) {
-                Some(editor) => editor_problems(editor.read(cx)),
+                Some(editor) => document_problems(editor.read(cx)),
                 None => known_problems(&lsp, &path, cx),
             })
             .ok()?
             .into_iter()
-            .filter(|problem| problem.severity() == Severity::Error)
+            .filter(|problem| problem.severity == Severity::Error)
             .collect();
         new_errors_note(&shown(&path, root.as_deref()), &before, &after)
     })
 }
 
-/// The problems the servers published for a file no editor has open.
+/// The problems the servers told of a file no editor has open.
 fn known_problems(lsp: &Entity<LspStore>, path: &Path, cx: &App) -> Vec<Problem> {
     lsp.read(cx)
-        .unopened_diagnostics()
-        .into_iter()
-        .filter(|(known, ..)| known == path)
-        .flat_map(|(_, _, diagnostics)| diagnostics)
-        .map(|diagnostic| Problem::from_lsp(&diagnostic))
-        .collect()
+        .closed_file_problems(path, cx)
+        .unwrap_or_default()
 }
 
 /// How long a tool waits for a file's language server: to start, to open the file, to report.

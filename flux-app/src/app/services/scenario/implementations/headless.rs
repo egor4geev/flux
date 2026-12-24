@@ -1,9 +1,9 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use gpui::{App, AsyncApp};
+use gpui::{AnyWindowHandle, App, AsyncApp};
 
-use crate::app::services::scenario::windows_title_bar;
+use crate::app::services::scenario::{current_target, windows_title_bar};
 use crate::base::theme;
 
 /// Headless: a frame every 16 ms, as the display would drive them; a shot a moment after its marker,
@@ -21,17 +21,22 @@ pub fn headless() -> bool {
 }
 
 /// Headless: drives the frames of every window, as the display link would (it stops for an
-/// occluded window, and a locked screen occludes all of them).
-pub(in crate::app::services::scenario) fn pump_frames(cx: &mut App) {
+/// occluded window, and a locked screen occludes all of them). The window the steps go to is the
+/// active one: menus and popups close when the keyboard leaves them, as on screen.
+pub(in crate::app::services::scenario) fn pump_frames(start: AnyWindowHandle, cx: &mut App) {
     cx.spawn(async move |cx| {
         loop {
             cx.background_executor().timer(HEADLESS_FRAME).await;
             let Ok(windows) = cx.update(|cx| cx.windows()) else {
                 break;
             };
-            for window in windows {
-                window
-                    .update(cx, |_, window, cx| window.headless_frame(cx))
+            let target = current_target(start, cx);
+            for handle in windows {
+                handle
+                    .update(cx, |_, window, cx| {
+                        window.headless_activate(handle == target, cx);
+                        window.headless_frame(cx)
+                    })
                     .ok();
             }
         }

@@ -10,12 +10,11 @@ pub(in crate::ui::completion) struct Placement {
     /// The window point of the corner on the word's side: the top left below the word, the bottom
     /// left above it.
     pub(in crate::ui::completion) position: Point<Pixels>,
+    pub(in crate::ui::completion) width: Pixels,
     /// Rows shown at once.
     pub(in crate::ui::completion) rows: usize,
-    /// The selected item's documentation, when it is drawn: on the left of the menu (true) or on
-    /// its right; and its height limit.
-    pub(in crate::ui::completion) docs_left: Option<bool>,
-    pub(in crate::ui::completion) docs_height: Pixels,
+    /// The height limit of the selected item's documentation; `None` — no room for it.
+    pub(in crate::ui::completion) docs_height: Option<Pixels>,
     /// The word's edge by the menu: what the menu grows out of and shrinks back into.
     pub(in crate::ui::completion) anchor: Point<Pixels>,
 }

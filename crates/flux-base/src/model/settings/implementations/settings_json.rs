@@ -110,7 +110,11 @@ pub(in crate::model::settings) fn known_json(settings: &Settings) -> Value {
     json!({
         "profile": settings.profile,
         "language_servers": { "auto_install": settings.auto_install_servers },
-        "git": { "update_method": settings.update_method.key() },
+        "git": {
+            "update_method": settings.update_method.key(),
+            "log_branches": settings.log_branches,
+            "group_changed_files": settings.group_changed_files,
+        },
         "notifications": {
             "do_not_disturb": settings.do_not_disturb,
             "groups": settings

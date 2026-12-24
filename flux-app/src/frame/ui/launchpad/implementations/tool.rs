@@ -1,8 +1,11 @@
 use gpui::Action;
 
 use crate::base::icons::IconName;
+use crate::editor::diagnostics;
 use crate::flows::view;
-use crate::frame::ui::launchpad::{ToggleClaude, ToggleCommit, ToggleTerminal, Tool};
+use crate::frame::ui::launchpad::{
+    ToggleClaude, ToggleCommit, ToggleProblems, ToggleTerminal, Tool,
+};
 use crate::frame::{notifications_panel, settings_view};
 use crate::git;
 use crate::i18n::tr;
@@ -21,6 +24,7 @@ impl Tool {
             "flows" => Tool::Flows,
             "terminal" => Tool::Terminal,
             "git" => Tool::Git,
+            "problems" => Tool::Problems,
             "notifications" => Tool::Notifications,
             "settings" => Tool::Settings,
             _ => return None,
@@ -34,6 +38,7 @@ impl Tool {
             Tool::FindInFiles => IconName::FindInFiles,
             Tool::Terminal => IconName::Terminal,
             Tool::Git => IconName::GitLog,
+            Tool::Problems => IconName::Warning,
             Tool::Agents => IconName::Agents,
             Tool::Flows => IconName::Flows,
             Tool::Notifications => IconName::Bell,
@@ -48,6 +53,7 @@ impl Tool {
             Tool::FindInFiles => tr("Find in Files"),
             Tool::Terminal => tr("Terminal"),
             Tool::Git => tr("Git"),
+            Tool::Problems => tr("Problems"),
             Tool::Agents => tr("Agents"),
             Tool::Flows => tr("Automations"),
             Tool::Notifications => tr("Notifications"),
@@ -63,6 +69,7 @@ impl Tool {
             Tool::FindInFiles => Box::new(project_search::Toggle),
             Tool::Terminal => Box::new(ToggleTerminal),
             Tool::Git => Box::new(git::ToggleGitWindow),
+            Tool::Problems => Box::new(ToggleProblems),
             Tool::Agents => Box::new(ToggleClaude),
             Tool::Flows => Box::new(view::Toggle),
             Tool::Notifications => Box::new(notifications_panel::Toggle),
@@ -75,6 +82,7 @@ impl Tool {
         match self {
             Tool::Commit => Box::new(git::ToggleCommitWindow),
             Tool::Terminal => Box::new(TogglePanel),
+            Tool::Problems => Box::new(diagnostics::ToggleProblems),
             Tool::Agents => Box::new(crate::agents::ToggleClaude),
             tool => tool.action(),
         }

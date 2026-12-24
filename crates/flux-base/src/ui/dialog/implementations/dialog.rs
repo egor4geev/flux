@@ -4,15 +4,18 @@ use gpui::{App, AsyncWindowContext, PromptButton, PromptLevel, SharedString, Win
 
 use crate::api::ButtonRole;
 use crate::icons::IconName;
-use crate::ui::dialog::{Dialog, DialogButton, DialogPoint, ask, ask_async};
+use crate::ui::dialog::{Dialog, DialogButton, DialogFile, DialogPoint, ask, ask_async};
 
 impl Dialog {
     pub fn new(level: PromptLevel, title: impl Into<SharedString>) -> Self {
         Self {
             level,
+            icon: None,
             title: title.into(),
             message: None,
             details: None,
+            folded: false,
+            files: Vec::new(),
             points: Vec::new(),
             buttons: Vec::new(),
             dont_ask_again: false,
@@ -32,6 +35,12 @@ impl Dialog {
         Self::new(PromptLevel::Critical, title)
     }
 
+    /// What the question is about, instead of the sign of its level.
+    pub fn icon(mut self, icon: IconName) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
     pub fn message(mut self, message: impl Into<SharedString>) -> Self {
         self.message = Some(message.into());
         self
@@ -39,6 +48,20 @@ impl Dialog {
 
     pub fn details(mut self, details: impl Into<SharedString>) -> Self {
         self.details = Some(details.into());
+        self
+    }
+
+    /// [`Self::details`] behind a "Details" line: what a program said, for those who want to read it.
+    pub fn folded_details(self, details: impl Into<SharedString>) -> Self {
+        Self {
+            folded: true,
+            ..self.details(details)
+        }
+    }
+
+    /// The files the question is about ([`DialogFile`]).
+    pub fn files(mut self, files: impl IntoIterator<Item = DialogFile>) -> Self {
+        self.files.extend(files);
         self
     }
 
@@ -149,6 +172,16 @@ impl Dialog {
         }
         right.extend(indices(ButtonRole::Primary));
         (left, right)
+    }
+
+    /// The destructive button of a dialog that has no main one ("Delete"): it is the dialog's action.
+    pub(in crate::ui::dialog) fn main_danger(&self) -> Option<usize> {
+        if self.has(ButtonRole::Primary) {
+            return None;
+        }
+        self.buttons
+            .iter()
+            .rposition(|button| button.role == ButtonRole::Danger)
     }
 
     /// The button focused first: the main one, else Cancel, else the rightmost.

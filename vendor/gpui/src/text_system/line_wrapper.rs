@@ -186,7 +186,9 @@ impl LineWrapper {
         // `2^3`, `a~b`, `a=1`, `Self::new`, etc.
         matches!(c, '-' | '_' | '.' | '\'' | '$' | '%' | '@' | '#' | '^' | '~' | ',' | '=' | ':') ||
         // `⋯` character is special used in Zed, to keep this at the end of the line.
-        matches!(c, '⋯')
+        matches!(c, '⋯') ||
+        // Flux patch: the no-break spaces and the word joiner hold what they join on one line.
+        matches!(c, '\u{00A0}' | '\u{2007}' | '\u{202F}' | '\u{2060}')
     }
 
     #[inline(always)]
@@ -648,6 +650,8 @@ mod tests {
         assert_word("a=1");
         assert_word("Self::is_word_char");
         assert_word("more⋯");
+        assert_word("14\u{a0}px");
+        assert_word("\u{202f}pill\u{202f}");
 
         // Space
         assert_not_word("foo bar");

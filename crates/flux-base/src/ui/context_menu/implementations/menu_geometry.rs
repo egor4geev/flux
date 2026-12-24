@@ -89,6 +89,7 @@ mod tests {
                     enabled: !label.starts_with('-'),
                     checked: None,
                     icon: None,
+                    danger: false,
                 },
                 None => Item::Separator,
             })

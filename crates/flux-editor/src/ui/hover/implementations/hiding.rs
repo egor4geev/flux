@@ -62,7 +62,7 @@ pub(in crate::ui::hover) fn is_visible(editor: &Editor, window: &Window) -> bool
     let Some(popup) = &editor.hover.popup else {
         return false;
     };
-    (!popup.blocks.is_empty() || !popup.diagnostics.is_empty() || !popup.link_blocks.is_empty())
+    (popup.has_content() || popup.loading)
         && popup.selection == *editor.document.selection()
         && editor.focus_handle.is_focused(window)
         && crate::popup::anchor(editor, popup.range.start).is_some()

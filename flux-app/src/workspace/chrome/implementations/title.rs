@@ -24,9 +24,6 @@ impl Workspace {
             Some(TabItem::Diff(view)) => {
                 trf("{0} (diff) — {1}", &[&view.read(cx).title(), &project])
             }
-            Some(TabItem::Merge(view)) => {
-                trf("{0} (merge) — {1}", &[&view.read(cx).title(), &project])
-            }
             Some(TabItem::Log(view)) => format!("{} — {project}", view.read(cx).title()),
             Some(TabItem::Agent(chat)) => {
                 format!("{} — {project}", chat.read(cx).session().read(cx).title())
@@ -39,7 +36,7 @@ impl Workspace {
             window.set_window_title(&title);
             self.title = title;
         }
-        let edited = self.tabs.iter().any(|tab| tab.item.is_modified(cx));
+        let edited = self.has_unsaved(cx);
         if edited != self.edited {
             window.set_window_edited(edited);
             self.edited = edited;

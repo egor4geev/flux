@@ -8,6 +8,7 @@ use crate::ui::branches::dialogs::{
 };
 use crate::{CheckoutMode, CheckoutTarget, GitStore};
 use flux_base::i18n::{tr, trf};
+use flux_base::icons::IconName;
 use flux_base::input_dialog::InputDialog;
 use flux_base::notifications::Notification;
 
@@ -21,6 +22,7 @@ pub fn checkout_revision_dialog(
     cx: &mut Context<InputDialog>,
 ) -> InputDialog {
     InputDialog::new(
+        IconName::Tag,
         tr("Checkout Tag or Revision"),
         tr("A tag, a branch or a commit hash"),
         window,

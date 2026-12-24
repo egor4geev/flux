@@ -27,7 +27,7 @@ pub fn file_history(
             "--no-color",
             LOG_FORMAT,
             &format!("--skip={skip}"),
-            &format!("--max-count={limit}"),
+            &max_count(limit),
             "HEAD",
             "--",
             path,
@@ -82,7 +82,7 @@ pub fn line_history(
             "--no-show-signature",
             "--no-color",
             LOG_FORMAT,
-            &format!("--max-count={limit}"),
+            &max_count(limit),
             &format!("-L{start},{end}:{path}"),
             "HEAD",
         ])
@@ -135,10 +135,21 @@ fn patch_path(name: &str, prefix: &str) -> Option<String> {
     Some(name.strip_prefix(prefix).unwrap_or(name).to_string())
 }
 
+/// git reads the number as a signed 32-bit one: a larger limit is no limit.
+fn max_count(limit: usize) -> String {
+    format!("--max-count={}", limit.min(i32::MAX as usize))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testing::{Sandbox, commit_all, git, write};
+
+    #[test]
+    fn a_limit_git_cannot_read_is_no_limit() {
+        assert_eq!(max_count(5), "--max-count=5");
+        assert_eq!(max_count(usize::MAX), "--max-count=2147483647");
+    }
 
     #[test]
     fn file_history_follows_renames() {

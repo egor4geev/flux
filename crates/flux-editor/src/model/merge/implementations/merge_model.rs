@@ -2,16 +2,28 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 
 use flux_core::{Assoc, Rope, TextChange};
+use flux_git::{Chunk, ChunkKind};
 
 use crate::model::merge::{
-    Block, MergeModel, Pane, Side, Take, block_text, char_of_line, end_line, join, line_count,
-    line_ranges, start_line, touches,
+    Block, MergeModel, Pane, Progress, Side, Spot, Take, block_text, char_of_line, end_line, join,
+    line_count, line_ranges, start_line, touches,
 };
 
 impl MergeModel {
     pub fn new(base: &str, ours: &str, theirs: &str) -> Self {
         let chunks = flux_git::merge3(base, ours, theirs);
-        let (initial, ranges) = flux_git::initial_result(base, ours, theirs, &chunks);
+        // A change of one side waits for a decision as a conflict does: the base is there meanwhile.
+        let undecided: Vec<Chunk> = chunks
+            .iter()
+            .map(|chunk| Chunk {
+                kind: match chunk.kind {
+                    ChunkKind::Both => ChunkKind::Both,
+                    _ => ChunkKind::Conflict,
+                },
+                ..chunk.clone()
+            })
+            .collect();
+        let (initial, ranges) = flux_git::initial_result(base, ours, theirs, &undecided);
         let blocks = chunks
             .into_iter()
             .zip(ranges)
@@ -55,16 +67,57 @@ impl MergeModel {
         text
     }
 
-    /// How many conflicts still need a decision.
+    pub fn progress(&self) -> Progress {
+        let waiting = || self.blocks.iter().filter(|block| block.pending());
+        let conflicts = waiting().filter(|block| block.is_conflict()).count();
+        match (conflicts, waiting().count()) {
+            (0, 0) => Progress::Done,
+            (0, changes) => Progress::Changes(changes),
+            (conflicts, _) => Progress::Conflicts(conflicts),
+        }
+    }
+
+    /// How many blocks still need a decision.
     pub fn unresolved(&self) -> usize {
         self.blocks.iter().filter(|block| block.pending()).count()
     }
 
-    pub fn conflicts(&self) -> usize {
-        self.blocks
-            .iter()
-            .filter(|block| block.is_conflict())
-            .count()
+    /// Something was decided, or typed into the result.
+    pub fn touched(&self, result: &Rope) -> bool {
+        let decided = self.blocks.iter().any(|block| {
+            block.edited
+                || [Side::Left, Side::Right].into_iter().any(|side| {
+                    block.changed_on(side)
+                        && block.chunk.kind != ChunkKind::Both
+                        && block.take(side) != Take::Pending
+                })
+        });
+        decided || *result != self.initial.as_str()
+    }
+
+    /// The block to go to from `spot`: the next (previous) one that waits, around; with everything decided, any.
+    pub fn step(&self, spot: Spot, forward: bool) -> Option<usize> {
+        let any = self.unresolved() == 0;
+        let stops = || (0..self.blocks.len()).filter(|&at| any || self.blocks[at].pending());
+        match forward {
+            true => stops()
+                .find(|&at| at > spot.index || at == spot.index && !spot.on)
+                .or_else(|| stops().next()),
+            false => stops()
+                .rev()
+                .find(|&at| at < spot.index)
+                .or_else(|| stops().next_back()),
+        }
+    }
+
+    /// Where the work starts: the first conflict, or the first change of one side.
+    pub fn first_stop(&self) -> Option<usize> {
+        let first = |conflict: bool| {
+            self.blocks
+                .iter()
+                .position(|block| block.pending() && block.is_conflict() == conflict)
+        };
+        first(true).or_else(|| first(false))
     }
 
     /// The edit that takes `side` of block `index` into the result: the characters of `result` to
@@ -77,7 +130,7 @@ impl MergeModel {
         result: &Rope,
     ) -> Option<(Range<usize>, String, Range<u32>)> {
         let block = self.blocks.get(index)?;
-        if block.take(side) != Take::Pending {
+        if !block.offers(side) {
             return None;
         }
         let text = self.side_text(block, side);
@@ -92,7 +145,40 @@ impl MergeModel {
             Some((end..end, insert, lines))
         } else {
             let lines = first..first + line_count(text);
-            Some((start..end, text.to_string(), lines))
+            Some((start..end, before_more(text, end, result), lines))
+        }
+    }
+
+    /// The edits that make every block what it is on `side`; what was typed between the blocks stays.
+    pub fn take_all_edits(&self, side: Side, result: &Rope) -> Vec<(Range<usize>, String)> {
+        self.blocks
+            .iter()
+            .filter_map(|block| {
+                let start = char_of_line(result, block.result.start);
+                let end = char_of_line(result, block.result.end).max(start);
+                let text = before_more(self.side_text(block, side), end, result);
+                (result.slice(start..end) != text.as_str()).then_some((start..end, text))
+            })
+            .collect()
+    }
+
+    /// Every block took `side` whole (its text is in the result already: [`Self::take_all_edits`]).
+    pub fn applied_all(&mut self, side: Side) {
+        let mut shift = 0i64;
+        for block in &mut self.blocks {
+            let count = block.lines(side).len() as i64;
+            let start = (i64::from(block.result.start) + shift).max(0) as u32;
+            shift += count - block.result.len() as i64;
+            block.result = start..start + count as u32;
+            block.merged = None;
+            block.edited = false;
+            if block.chunk.kind == ChunkKind::Both {
+                continue;
+            }
+            block.set_take(side.other(), Take::Ignored);
+            let taken = block.changed_on(side);
+            block.set_take(side, if taken { Take::Applied } else { Take::Ignored });
+            block.order = if taken { vec![side] } else { Vec::new() };
         }
     }
 
@@ -114,7 +200,7 @@ impl MergeModel {
         }
     }
 
-    /// The magic wand merged the block: its text is `merged` (in the result already).
+    /// The words of both sides were merged into the block: its text is `merged` (in the result already).
     pub fn merged(&mut self, index: usize, merged: String, lines: Range<u32>) {
         if let Some(block) = self.blocks.get_mut(index) {
             block.left = Take::Applied;
@@ -164,7 +250,7 @@ impl MergeModel {
         let Some(block) = self.blocks.get(index) else {
             return;
         };
-        if !block.is_conflict() {
+        if block.chunk.kind == ChunkKind::Both {
             return;
         }
         let current = block_text(text, &block.result);
@@ -173,6 +259,7 @@ impl MergeModel {
             None => self.expected(block, &block.order),
         };
         if current == now {
+            self.blocks[index].edited = false;
             return;
         }
         let candidates: [&[Side]; 5] = [
@@ -184,24 +271,31 @@ impl MergeModel {
         ];
         let found = candidates
             .iter()
+            .filter(|order| order.iter().all(|side| block.changed_on(*side)))
             .find(|order| self.expected(block, order) == current)
             .map(|order| order.to_vec());
         let Some(order) = found else {
+            // Something of the user's own.
+            self.blocks[index].edited = true;
             return;
         };
         let block = &mut self.blocks[index];
         for side in [Side::Left, Side::Right] {
             let take = if order.contains(&side) {
                 Take::Applied
-            } else if block.take(side) == Take::Ignored {
+            } else if !block.changed_on(side)
+                || block.take(side) == Take::Ignored && !order.is_empty()
+            {
                 Take::Ignored
             } else {
+                // Undone to the base: both sides are to be decided again.
                 Take::Pending
             };
             block.set_take(side, take);
         }
         block.order = order;
         block.merged = None;
+        block.edited = false;
     }
 
     /// The block at a line of a pane (in the result, or on a side), if any; an empty block counts at
@@ -217,21 +311,36 @@ impl MergeModel {
         })
     }
 
-    /// Line pairs to scroll a side along the result: `old` — the result's lines, `new` — the side's.
-    pub fn hunks(&self, side: Side) -> Vec<flux_git::Hunk> {
-        self.blocks
-            .iter()
-            .map(|block| flux_git::Hunk {
-                old: block.result.clone(),
-                new: block.lines(side).clone(),
-            })
-            .collect()
+    /// Where a line of a pane is among the blocks.
+    pub fn spot(&self, pane: Pane, line: u32) -> Spot {
+        match self.block_at(pane, line) {
+            Some(index) => Spot { index, on: true },
+            None => Spot {
+                index: self.blocks.partition_point(|block| {
+                    let range = match pane.side() {
+                        Some(side) => block.lines(side),
+                        None => &block.result,
+                    };
+                    range.start <= line
+                }),
+                on: false,
+            },
+        }
+    }
+}
+
+/// `text` as it goes before character `end` of the result: on lines of its own when more comes after it.
+fn before_more(text: &str, end: usize, result: &Rope) -> String {
+    match text.is_empty() || text.ends_with('\n') || end >= result.len_chars() {
+        true => text.to_string(),
+        false => format!("{text}\n"),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::merge::Tone;
     use flux_core::ChangeSet;
 
     /// Replaces characters `from..to` of `text` with `insert`: the change and the text after it.
@@ -314,7 +423,7 @@ mod tests {
         let (change, text) = edit(&text, inside, inside, "\n");
         model.follow_edits(&[change], &text);
         assert_eq!(model.blocks[0].result, 3..5);
-        assert!(model.blocks[0].pending());
+        assert_eq!(model.blocks[0].tone(), Tone::Done);
     }
 
     #[test]
@@ -337,11 +446,16 @@ mod tests {
         let (change, redone) = edit(&undone, start, end, "X\n");
         model.follow_edits(&[change], &redone);
         assert_eq!(model.blocks[0].left, Take::Applied);
-        // Typing something else keeps the decision.
+        // Typing something else is a decision of its own.
         let at = redone.line_to_char(1);
         let (change, typed) = edit(&redone, at, at, "// ");
         model.follow_edits(&[change], &typed);
         assert_eq!(model.blocks[0].left, Take::Applied);
+        assert!(model.blocks[0].edited && !model.blocks[0].pending());
+        // Undone, the other side waits again.
+        let (change, back) = edit(&typed, at, at + 3, "");
+        model.follow_edits(&[change], &back);
+        assert!(model.blocks[0].offers(Side::Right));
     }
 
     #[test]
@@ -374,5 +488,87 @@ mod tests {
         // Theirs deleted the line: the empty block is before line 1.
         assert_eq!(model.block_at(Pane::Right, 1), Some(0));
         assert_eq!(model.block_at(Pane::Left, 3), None);
+    }
+
+    /// A conflict, then a change of theirs, then one of ours.
+    fn mixed() -> MergeModel {
+        MergeModel::new(
+            "a\nb\nc\nd\ne\nf\ng\n",
+            "a\nX\nc\nd\ne\nF\ng\n",
+            "a\nY\nc\nD\ne\nf\ng\n",
+        )
+    }
+
+    #[test]
+    fn changes_of_one_side_wait_for_a_decision_too() {
+        let mut model = mixed();
+        assert_eq!(model.initial, "a\nb\nc\nd\ne\nf\ng\n");
+        assert_eq!(model.progress(), Progress::Conflicts(1));
+        let text = Rope::from_str(&model.initial);
+        assert!(!model.touched(&text));
+        assert!(model.blocks[1].offers(Side::Right) && !model.blocks[1].offers(Side::Left));
+        let text = take(&mut model, &text, 0, Side::Left);
+        model.ignore(0, Side::Right);
+        assert_eq!(model.progress(), Progress::Changes(2));
+        assert!(model.touched(&text));
+        let text = take(&mut model, &text, 1, Side::Right);
+        // Left out, the change leaves the base.
+        model.ignore(2, Side::Left);
+        assert_eq!(model.progress(), Progress::Done);
+        assert_eq!(text.to_string(), "a\nX\nc\nD\ne\nf\ng\n");
+        // The same change of both sides is in from the start.
+        let same = MergeModel::new("a\nb\n", "a\nX\n", "a\nX\n");
+        assert_eq!(
+            (same.progress(), same.initial.as_str()),
+            (Progress::Done, "a\nX\n")
+        );
+    }
+
+    #[test]
+    fn the_steps_go_around_what_waits() {
+        let mut model = mixed();
+        let on = |index| Spot { index, on: true };
+        let before = |index| Spot { index, on: false };
+        assert_eq!(model.first_stop(), Some(0));
+        assert_eq!(model.step(on(0), true), Some(1));
+        assert_eq!(model.step(before(1), true), Some(1));
+        assert_eq!(model.step(on(2), true), Some(0));
+        assert_eq!(model.step(on(0), false), Some(2));
+        assert_eq!(model.step(before(1), false), Some(0));
+        model.ignore(1, Side::Right);
+        assert_eq!(model.step(on(0), true), Some(2));
+        // The conflict first, wherever it is.
+        let model = MergeModel::new("a\nb\nc\n", "A\nb\nX\n", "a\nb\nY\n");
+        assert_eq!(model.first_stop(), Some(1));
+        assert_eq!(model.spot(Pane::Result, 1), before(1));
+        assert_eq!(model.spot(Pane::Result, 2), on(1));
+    }
+
+    #[test]
+    fn a_whole_side_goes_in_around_what_was_typed() {
+        for (side, whole) in [
+            (Side::Left, "new\na\nX\nc\nd\ne\nF\ng\n"),
+            (Side::Right, "new\na\nY\nc\nD\ne\nf\ng\n"),
+        ] {
+            let mut model = mixed();
+            let text = Rope::from_str(&model.initial);
+            let (change, text) = edit(&text, 0, 0, "new\n");
+            model.follow_edits(&[change], &text);
+            let edits = model.take_all_edits(side, &text);
+            let changes = edits
+                .into_iter()
+                .map(|(range, text)| (range.start, range.end, Some(text)));
+            let changes = ChangeSet::from_changes(text.len_chars(), changes);
+            let mut after = text.clone();
+            changes.apply(&mut after);
+            model.applied_all(side);
+            assert_eq!(after.to_string(), whole);
+            assert_eq!(model.progress(), Progress::Done);
+            let block = &model.blocks[1];
+            assert_eq!(
+                block_text(&after, &block.result),
+                model.side_text(block, side)
+            );
+        }
     }
 }

@@ -2,10 +2,6 @@
 
 pub(super) const STRINGS: &[(&str, &str)] = &[
     ("New Terminal", "Новый терминал"),
-    (
-        "Couldn't start the shell: {0}",
-        "Не удалось запустить оболочку: {0}",
-    ),
     ("No terminals", "Нет терминалов"),
     ("Try Again", "Повторить"),
     ("Hide", "Скрыть"),
@@ -26,14 +22,6 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     (
         "Terminate running processes?",
         "Завершить запущенные процессы?",
-    ),
-    (
-        "Still running in this tab: {0}.",
-        "В этой вкладке ещё работают: {0}.",
-    ),
-    (
-        "Still running in other tabs: {0}.",
-        "В других вкладках ещё работают: {0}.",
     ),
     ("Terminate", "Завершить"),
 ];

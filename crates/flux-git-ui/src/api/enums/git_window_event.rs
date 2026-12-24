@@ -1,4 +1,5 @@
-//! Tabs of the Git window: one dropped on its strip, or the last one gone.
+//! What the Git window asks of the workspace: to take a tab dropped on its strip, to show the tabs
+//! in another place, to hide it.
 
 use gpui::Entity;
 
@@ -14,6 +15,9 @@ pub enum GitWindowEvent {
         view: Entity<GitLogView>,
         index: usize,
     },
+    /// Into the big window, and back under the editor.
+    Enlarge,
+    Dock,
     /// The last tab left: the window hides the island.
     Empty,
 }

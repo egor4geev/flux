@@ -1,19 +1,28 @@
-//! The question before a running command is terminated.
+//! The question before running commands are terminated.
 
 use gpui::{App, Task, Window};
 
+use crate::model::closing::question;
 use flux_base::dialog::Dialog;
 use flux_base::i18n::tr;
+use flux_base::icons::IconName;
 
-/// Asks whether to terminate what runs in a terminal being closed (`dialog` — the question): Terminate
-/// or Cancel, with "Don't ask again" (Settings: `terminal.confirm_terminate`). `true` — terminate.
-pub(crate) fn confirm_terminate(dialog: Dialog, window: &mut Window, cx: &mut App) -> Task<bool> {
-    if !flux_base::settings::confirm_terminate(cx) {
+/// Asks whether to terminate the `commands` that run in what is being closed: Terminate or Cancel, with "Don't ask
+/// again" (Settings: `terminal.confirm_terminate`). `true` — terminate; with nothing running, at once.
+pub(crate) fn confirm_terminate(
+    commands: &[String],
+    window: &mut Window,
+    cx: &mut App,
+) -> Task<bool> {
+    if commands.is_empty() || !flux_base::settings::confirm_terminate(cx) {
         return Task::ready(true);
     }
+    let (title, message) = question(commands);
     let answer = flux_base::dialog::ask(
-        dialog
-            .danger(tr("Terminate"))
+        Dialog::info(title)
+            .icon(IconName::Terminal)
+            .message(message)
+            .primary(tr("Terminate"))
             .cancel(tr("Cancel"))
             .dont_ask_again(),
         window,

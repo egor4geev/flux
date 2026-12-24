@@ -192,6 +192,58 @@ impl Workspace {
             .map(|tool| tool.view.clone())
     }
 
+    /// Plugins came, went or turned off: what the window shows of theirs goes with them.
+    fn plugins_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A plugin that went away takes its tool window with it.
+        if let Some(RightTool::Plugin(key)) = self.right_tool
+            && self.plugin_tool_view(key, cx).is_none()
+        {
+            self.right_tool = None;
+            self.focus_active(window, cx);
+        }
+        if let Some(key) = self.left.plugin()
+            && self.plugin_tool_view(key, cx).is_none()
+        {
+            self.hide_left_plugin(window, cx);
+        }
+        // And its dialog (API 0.5).
+        if let Some(key) = super::plugin_dialog::shown(self, cx)
+            && self.plugin_tool_view(key, cx).is_none()
+        {
+            super::plugin_dialog::hide(self, key, window, cx);
+        }
+        // The window the project's state had on the left, once the plugins are found.
+        if self.plugins.read(cx).scanned()
+            && let Some((plugin, id)) = self.left.take_pending_plugin()
+            && self.left_tool().is_none()
+        {
+            let key = self
+                .plugins
+                .read(cx)
+                .tool_windows()
+                .iter()
+                .find(|tool| tool.plugin == plugin && tool.id == id && tool.on_left())
+                .map(|tool| tool.key);
+            // Hiding it brings the tree; a window that is gone leaves the tree.
+            self.left.set_tree(self.file_tree.is_some());
+            if let Some(key) = key {
+                self.show_left_plugin(key, false, window, cx);
+            }
+        }
+        // And its tabs in the editor (turned off, uninstalled, a window gone from the
+        // manifest of a plugin under development).
+        let gone: Vec<ToolKey> = self
+            .tabs
+            .iter()
+            .filter_map(|tab| tab.item.plugin_tool())
+            .filter(|key| self.plugin_tool_view(*key, cx).is_none())
+            .collect();
+        for key in gone {
+            self.hide_plugin_tab(key, window, cx);
+        }
+        cx.notify();
+    }
+
     /// What the plugins hub tells the window.
     pub(super) fn on_plugin_store_event(
         &mut self,
@@ -201,56 +253,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match event {
-            PluginStoreEvent::Changed => {
-                // A plugin that went away takes its tool window with it.
-                if let Some(RightTool::Plugin(key)) = self.right_tool
-                    && self.plugin_tool_view(key, cx).is_none()
-                {
-                    self.right_tool = None;
-                    self.focus_active(window, cx);
-                }
-                if let Some(key) = self.left.plugin()
-                    && self.plugin_tool_view(key, cx).is_none()
-                {
-                    self.hide_left_plugin(window, cx);
-                }
-                // And its dialog (API 0.5).
-                if let Some(key) = super::plugin_dialog::shown(self, cx)
-                    && self.plugin_tool_view(key, cx).is_none()
-                {
-                    super::plugin_dialog::hide(self, key, window, cx);
-                }
-                // The window the project's state had on the left, once the plugins are found.
-                if self.plugins.read(cx).scanned()
-                    && let Some((plugin, id)) = self.left.take_pending_plugin()
-                    && self.left_tool().is_none()
-                {
-                    let key = self
-                        .plugins
-                        .read(cx)
-                        .tool_windows()
-                        .iter()
-                        .find(|tool| tool.plugin == plugin && tool.id == id && tool.on_left())
-                        .map(|tool| tool.key);
-                    // Hiding it brings the tree; a window that is gone leaves the tree.
-                    self.left.set_tree(self.file_tree.is_some());
-                    if let Some(key) = key {
-                        self.show_left_plugin(key, false, window, cx);
-                    }
-                }
-                // And its tabs in the editor (turned off, uninstalled, a window gone from the
-                // manifest of a plugin under development).
-                let gone: Vec<ToolKey> = self
-                    .tabs
-                    .iter()
-                    .filter_map(|tab| tab.item.plugin_tool())
-                    .filter(|key| self.plugin_tool_view(*key, cx).is_none())
-                    .collect();
-                for key in gone {
-                    self.hide_plugin_tab(key, window, cx);
-                }
-                cx.notify();
-            }
+            PluginStoreEvent::Changed => self.plugins_changed(window, cx),
             // A dialog (API 0.5): over everything, Settings too.
             PluginStoreEvent::ShowToolWindow(key) if self.plugin_tool_in_dialog(*key, cx) => {
                 super::plugin_dialog::show(self, *key, window, cx)
@@ -285,6 +288,7 @@ impl Workspace {
                     self.hide_right(window, cx);
                 }
             }
+            PluginStoreEvent::ProblemsChanged(paths) => self.closed_files_checked(paths, cx),
             PluginStoreEvent::Call { plugin, call } => {
                 super::plugin_requests::handle_call(self, plugin, call, window, cx)
             }

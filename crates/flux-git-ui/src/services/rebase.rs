@@ -23,7 +23,26 @@ pub(crate) fn load_plan(repo: &flux_git::Repo, oid: &str) -> Result<Loaded, GitE
             time: details.commit.author_time,
         });
     }
-    Ok(Loaded { rows, onto })
+    Ok(Loaded {
+        rows,
+        onto,
+        onto_name: None,
+    })
+}
+
+/// The plan of the commits HEAD has and `onto` doesn't, to go on top of `onto`.
+pub(crate) fn load_plan_onto(repo: &flux_git::Repo, onto: &str) -> Result<Loaded, GitError> {
+    let own = repo
+        .git()
+        .read_only()
+        .args(["rev-list", "--reverse", "--topo-order"])
+        .arg(format!("{onto}..HEAD"))
+        .output_string()?;
+    let oldest = own.lines().next().unwrap_or("HEAD");
+    let mut loaded = load_plan(repo, oldest)?;
+    loaded.onto = flux_git::branch::resolve(repo, onto)?;
+    loaded.onto_name = Some(onto.to_string());
+    Ok(loaded)
 }
 
 pub(crate) fn ended(repo: &flux_git::Repo, outcome: Outcome) -> Ended {

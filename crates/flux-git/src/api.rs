@@ -8,6 +8,7 @@ mod enums {
     pub(super) mod file_status;
     pub(super) mod git_error;
     pub(super) mod hunk_kind;
+    pub(super) mod merge_how;
     pub(super) mod pull_mode;
     pub(super) mod rebase_action;
     pub(super) mod ref_kind;
@@ -52,6 +53,7 @@ pub use enums::conflict_side::ConflictSide;
 pub use enums::file_status::FileStatus;
 pub use enums::git_error::GitError;
 pub use enums::hunk_kind::HunkKind;
+pub use enums::merge_how::MergeHow;
 pub use enums::pull_mode::PullMode;
 pub use enums::rebase_action::RebaseAction;
 pub use enums::ref_kind::RefKind;

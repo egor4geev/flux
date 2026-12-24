@@ -32,6 +32,30 @@ pub fn set_update_method(method: UpdatePreference, cx: &mut App) {
     save(settings);
 }
 
+/// The log shows the tree of branches.
+pub fn log_branches(cx: &App) -> bool {
+    cx.try_global::<Settings>()
+        .is_none_or(|settings| settings.log_branches)
+}
+
+pub fn set_log_branches(on: bool, cx: &mut App) {
+    let settings = cx.default_global::<Settings>();
+    settings.log_branches = on;
+    save(settings);
+}
+
+/// The lists of changed files (a commit's, a comparison's, a stash's) are grouped by folder.
+pub fn group_changed_files(cx: &App) -> bool {
+    cx.try_global::<Settings>()
+        .is_some_and(|settings| settings.group_changed_files)
+}
+
+pub fn set_group_changed_files(on: bool, cx: &mut App) {
+    let settings = cx.default_global::<Settings>();
+    settings.group_changed_files = on;
+    save(settings);
+}
+
 pub fn do_not_disturb(cx: &App) -> bool {
     cx.try_global::<Settings>()
         .is_some_and(|settings| settings.do_not_disturb)

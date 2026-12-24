@@ -18,4 +18,6 @@ pub struct GitWindow {
     pub(in crate::ui::window) tab_strip: TabStrip,
     pub(in crate::ui::window) drop_index: Option<usize>,
     pub(in crate::ui::window) menu: Option<Menu>,
+    /// Shown in the big window, not in the island.
+    pub(in crate::ui::window) big: bool,
 }

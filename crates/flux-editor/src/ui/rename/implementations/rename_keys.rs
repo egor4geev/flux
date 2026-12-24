@@ -1,10 +1,12 @@
 //! The field's keys and target symbol resolution.
 
-use flux_lsp::{lsp_types, position};
-use gpui::{App, KeyBinding, Pixels, Point, actions};
+use flux_lsp::LanguageServer;
+use flux_lsp::lsp_types::{OneOf, RenameOptions};
+use gpui::{App, KeyBinding, actions};
 
 use crate::navigation::{Request, word_at};
-use crate::ui::rename::anchor_for;
+use crate::ui::popup;
+use flux_base::popup::Anchor;
 
 actions!(rename, [Confirm, Dismiss]);
 
@@ -18,25 +20,31 @@ pub fn init(cx: &mut App) {
     );
 }
 
-/// Computes the initial symbol name and popover anchor under the symbol, if the cursor is on one.
-pub fn prepare_target(
-    request: &Request,
-    range: Option<lsp_types::Range>,
-    placeholder: Option<String>,
-    cx: &App,
-) -> Option<(String, Option<Point<Pixels>>)> {
+/// What the form opens with: the word at the cursor and where it is on screen. A server that names
+/// symbols itself is asked at a sign too (`--accent`, from its first dash): the form opens empty and
+/// gets the name from the answer.
+pub fn prepare_target(request: &Request, cx: &App) -> Option<(String, Option<Anchor>)> {
     let editor = request.editor.read(cx);
     let text = editor.document.text();
-    let range = match range {
-        Some(range) => Some(position::range_from_lsp(text, range)),
-        None => word_at(text, request.cursor),
-    }?;
-    let name = placeholder.unwrap_or_else(|| text.slice(range.clone()).to_string());
-    // Under the symbol, if it is on screen; otherwise at the top, like other popovers.
-    let anchor = editor
-        .layout
-        .as_ref()
-        .and_then(|layout| layout.bounds_for_position(text, range.start))
-        .map(anchor_for);
-    Some((name, anchor))
+    let at_sign = || {
+        let sign = text.get_char(request.cursor)?;
+        (!sign.is_whitespace() && names_symbols(&request.server))
+            .then_some(request.cursor..request.cursor)
+    };
+    let word = word_at(text, request.cursor).or_else(at_sign)?;
+    let anchor = popup::anchor(editor, word.start);
+    Some((text.slice(word).to_string(), anchor))
+}
+
+/// Whether the server says what the symbol at the cursor is called, or that it can't be renamed.
+pub(in crate::ui::rename) fn names_symbols(server: &LanguageServer) -> bool {
+    server.capabilities().is_some_and(|capabilities| {
+        matches!(
+            capabilities.rename_provider,
+            Some(OneOf::Right(RenameOptions {
+                prepare_provider: Some(true),
+                ..
+            }))
+        )
+    })
 }

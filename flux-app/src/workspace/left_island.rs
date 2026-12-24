@@ -2,6 +2,7 @@ use gpui::{App, Context, Entity, Focusable, SharedString, Window, prelude::*};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use super::islands::BottomTool;
 use super::structs::left_island::LeftIsland;
 use super::structs::tree_panel::TreePanel;
 use super::{LeftTool, RightTool, TabItem, Workspace};
@@ -277,8 +278,9 @@ impl Workspace {
             Tool::Project => !self.covered() && self.left.tree_open() && self.file_tree.is_some(),
             Tool::Commit => !self.covered() && self.left.commit_open(),
             Tool::FindInFiles => self.project_search.read(cx).is_open(),
-            Tool::Terminal => !self.covered() && self.terminal_open && !self.git_open,
-            Tool::Git => !self.covered() && self.git_open,
+            Tool::Terminal => !self.covered() && self.bottom_tool() == Some(BottomTool::Terminal),
+            Tool::Git => !self.covered() && self.bottom_tool() == Some(BottomTool::Git),
+            Tool::Problems => self.problems_shown(),
             Tool::Agents => !self.covered() && self.left.console_open(),
             Tool::Flows => self.flows_open && !self.home.open,
             Tool::Notifications => self.journal_open,
@@ -286,11 +288,12 @@ impl Workspace {
         }
     }
 
-    /// A count on a launchpad tool: the number of changes on Commit, unread notifications, or
-    /// pending automation approvals.
+    /// A count on a launchpad tool: the number of changes on Commit, of errors on Problems, unread
+    /// notifications, or pending automation approvals.
     pub(crate) fn tool_badge(&self, tool: Tool, cx: &App) -> Option<usize> {
         match tool {
             Tool::Commit => Some(self.git.read(cx).change_count()).filter(|count| *count > 0),
+            Tool::Problems => Some(self.problems.read(cx).counts().0).filter(|errors| *errors > 0),
             Tool::Flows => {
                 Some(crate::flows::service::pending_approvals_count(cx)).filter(|count| *count > 0)
             }

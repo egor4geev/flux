@@ -16,7 +16,10 @@ use crate::base::theme::{Theme, UiColors};
 use crate::i18n::tr;
 use crate::plugins::{PluginStore, ToolKey};
 
-/// Long file and directory names on a tab are shortened in the middle.
+/// The widest a tab's name gets.
+const TAB_NAME_MAX: f32 = 210.;
+
+/// Long directory names after the name on a tab are shortened in the middle.
 pub(super) const TAB_LABEL_MAX_CHARS: usize = 32;
 
 /// Directory labels for tabs with identical file names: as many trailing components of the
@@ -60,6 +63,14 @@ pub(super) fn label(text: &str) -> gpui::Div {
     div()
         .whitespace_nowrap()
         .child(shorten(text, TAB_LABEL_MAX_CHARS))
+}
+
+/// A tab's name: whole up to [`TAB_NAME_MAX`], then with an ellipsis (the tab's tooltip has it all).
+pub(super) fn tab_name(text: &str) -> gpui::Div {
+    div()
+        .max_w(px(TAB_NAME_MAX))
+        .truncate()
+        .child(text.to_string())
 }
 
 /// What the left of the status bar says, fading in whenever it changes (`crate::base::motion::FADE`):
@@ -127,11 +138,6 @@ pub(super) fn tab_face(
             let kind = (!view.is_proposal()).then(|| tr("diff").to_string());
             (icon, view.title().to_string(), kind)
         }
-        TabItem::Merge(view) => (
-            FaceIcon::Glyph(IconName::Merge, ui.vcs_conflict),
-            view.read(cx).title().to_string(),
-            Some(tr("merge").to_string()),
-        ),
         TabItem::Log(view) => (
             FaceIcon::Glyph(IconName::History, ui.accent),
             view.read(cx).title().to_string(),
@@ -183,7 +189,7 @@ pub(super) fn tab_face(
             .text_color(look.text(ui))
             .when(look.in_sight(), |face| face.font_weight(FontWeight::MEDIUM))
             .child(glyph.draw(look))
-            .child(label(&title))
+            .child(tab_name(&title))
             .children(
                 detail
                     .as_deref()
@@ -224,50 +230,63 @@ pub(super) fn tab_shell(
         })
 }
 
-/// Right edge of a tab: a dot in `dot`'s color (unsaved changes, a terminal's bell), "×" on hover
-/// (always on a tab in sight without a dot). The dot pops in and shrinks away; under the pointer, it
-/// and the "×" crossfade (`crate::base::motion`).
-pub(super) fn close_button(
-    item: TabItem,
-    look: impl Into<TabLook>,
-    dot: Option<gpui::Hsla>,
-    cx: &Context<Workspace>,
-) -> impl IntoElement {
-    let ui = Theme::ui(cx);
-    // The color the dot keeps while it shrinks away.
-    let dot_color = dot.unwrap_or(match item {
-        TabItem::Terminal(_) => ui.warning,
-        TabItem::Plugin(..) => ui.accent,
-        _ => ui.modified,
-    });
-    let hidden = dot.is_some() || !look.into().in_sight();
-    let close = div()
-        .id("close")
-        .group("tab-close")
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(ui::RADIUS_XS))
-        .text_color(ui.dim)
-        .hover(move |style| style.bg(ui.pressed).text_color(ui.foreground))
-        // Clicking "×" must not activate the tab.
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-            this.close_item(item.clone(), window, cx)
-        }))
-        .child(
-            icon(IconName::Close, ui.dim)
-                .size(px(12.))
-                .group_hover("tab-close", move |style| style.text_color(ui.foreground)),
-        );
-    div()
-        .relative()
-        .flex_none()
-        .size(px(18.))
-        .child(crate::base::tab_strip::dot(dot.is_some(), dot_color, "tab"))
-        .child(crate::base::tab_strip::close_reveal(close, !hidden, "tab"))
+impl Workspace {
+    /// Right edge of a tab: a dot in `dot`'s color (unsaved changes, a terminal's bell), "×" on hover
+    /// (always on a tab in sight without a dot). A pinned tab has a star in place of the "×": it lets
+    /// the tab go. The dot pops in and shrinks away; under the pointer, it and the button crossfade
+    /// (`crate::base::motion`).
+    pub(super) fn close_button(
+        &self,
+        item: TabItem,
+        look: TabLook,
+        dot: Option<gpui::Hsla>,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let ui = Theme::ui(cx);
+        let id = item.entity_id();
+        let pinned = self.is_pinned(id);
+        // The color the dot keeps while it shrinks away.
+        let dot_color = dot.unwrap_or(match item {
+            TabItem::Terminal(_) => ui.warning,
+            _ => ui.accent,
+        });
+        let hidden = dot.is_some() || !(pinned || look.in_sight());
+        let (glyph, color) = match pinned {
+            true => (IconName::StarFilled, ui.accent),
+            false => (IconName::Close, ui.dim),
+        };
+        let button = div()
+            .id(if pinned { "unpin" } else { "close" })
+            .group("tab-close")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(ui::RADIUS_XS))
+            .hover(move |style| style.bg(ui.pressed))
+            // Clicking the button must not activate the tab.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                if pinned {
+                    this.set_pinned(id, false, cx)
+                } else {
+                    this.close_item(item.clone(), window, cx)
+                }
+            }))
+            .when(pinned, |button| {
+                button.tooltip(ui::tooltip(tr("Unpin Tab"), None))
+            })
+            .child(icon(glyph, color).size(px(12.)).when(!pinned, |glyph| {
+                glyph.group_hover("tab-close", move |style| style.text_color(ui.foreground))
+            }));
+        div()
+            .relative()
+            .flex_none()
+            .size(px(18.))
+            .child(crate::base::tab_strip::dot(dot.is_some(), dot_color, "tab"))
+            .child(crate::base::tab_strip::close_reveal(button, !hidden, "tab"))
+    }
 }
 
 /// The insertion point for a tab dropped at `x`: the number of tabs whose middle is to its left.

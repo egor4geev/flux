@@ -17,9 +17,5 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
         "Type a line number, or line:column",
         "Введите номер строки или строка:столбец",
     ),
-    (
-        "Line must be between 1 and {0}",
-        "Номер строки — от 1 до {0}",
-    ),
     ("Current line {0} of {1}", "Текущая строка {0} из {1}"),
 ];

@@ -19,16 +19,18 @@ mod implementations {
     pub(super) mod management;
     mod r#ref;
     mod refs;
+    pub(super) mod squash;
     pub(super) mod switching;
 }
 
-pub use crate::api::{DeletedBranch, RefKind};
+pub use crate::api::{DeletedBranch, MergeHow, RefKind};
 pub use implementations::comparison::compare_commits;
 pub use implementations::comparison::diff_changes;
 pub use implementations::comparison::diff_files;
 pub use implementations::comparison::resolve;
 pub use implementations::comparison::unmerged_commits;
 pub use implementations::integration::merge;
+pub use implementations::integration::merge_as;
 pub use implementations::integration::rebase;
 pub use implementations::listing::RECENT_LIMIT;
 pub use implementations::listing::refs;
@@ -41,6 +43,7 @@ pub use implementations::management::is_not_fully_merged;
 pub use implementations::management::rename_branch;
 pub use implementations::management::restore_branch;
 pub use implementations::management::restore_tag;
+use implementations::squash::merge_squashed;
 pub use implementations::switching::checkout;
 pub use implementations::switching::checkout_remote;
 pub use structs::r#ref::Ref;

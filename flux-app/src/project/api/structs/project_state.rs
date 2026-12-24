@@ -28,6 +28,8 @@ pub struct ProjectState {
     pub plugin_tabs: Vec<SavedPluginTab>,
     /// The terminal panel was shown.
     pub terminal: bool,
+    /// The Problems panel was shown.
+    pub problems: bool,
     /// The tool window in the island on the right.
     pub right: Option<RightIsland>,
     /// The window's frame.

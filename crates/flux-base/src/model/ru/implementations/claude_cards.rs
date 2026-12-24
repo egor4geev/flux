@@ -100,8 +100,8 @@ pub(super) const STRINGS: &[(&str, &str)] = &[
     // The proposal tab (`editor/diff_view.rs`); who proposes — "{0} proposes changes to {1}" and
     // "Proposed by {0}" in `plugins/review.rs`.
     (
-        "Edit the right side or reject changes with the arrows",
-        "Правьте справа или отклоняйте изменения стрелками",
+        "Edit the right side or reject changes one by one",
+        "Правьте справа или отклоняйте изменения по одному",
     ),
     (
         "Accept applies your version of the right side",

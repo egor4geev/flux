@@ -1,6 +1,7 @@
 //! Asking the servers for actions: which ones offer them, the problems in context, and
 //! constructing the popup view.
 
+use std::ops::Range;
 use std::path::Path;
 
 use flux_lsp::lsp_types::request::CodeActionRequest;
@@ -12,12 +13,14 @@ use flux_lsp::{LanguageServer, position};
 use gpui::{App, Context, Entity, SharedString, WeakEntity, Window};
 
 use crate::Editor;
-use crate::diagnostics::Severity;
+use crate::diagnostics::{Diagnostic, Severity};
 use crate::lsp::LspStore;
 use crate::model::code_actions::{
-    Group, Row, RowAction, offers_code_actions, overlapping, rows_of, same_problem,
+    Group, Row, RowAction, ServerFix, best_fix, offers_code_actions, overlapping, rows_of,
+    same_problem,
 };
 use crate::ui::code_actions::ContextActions;
+use crate::ui::code_actions::implementations::bulb::line_problems;
 use crate::ui::code_actions::structs::context_actions::{CodeActionMessageFn, RunCodeActionFn};
 use flux_base::actions;
 use flux_base::i18n::tr;
@@ -36,26 +39,40 @@ fn code_action_servers(editor: &Editor) -> Vec<(u64, LanguageServer, lsp_types::
         .collect()
 }
 
+/// Where the actions are asked for: the selection or the caret; with the caret away from the problems
+/// of its line, at the first of them too — the line's bulb promises its fixes.
+fn places(editor: &Editor) -> Vec<Range<usize>> {
+    let selection = editor.document.selection().primary();
+    let range = selection.from()..selection.to();
+    let mut places = vec![range.clone()];
+    if range.is_empty() && overlapping(line_problems(editor), range).next().is_none() {
+        let first = line_problems(editor)
+            .map(|problem| problem.range.start)
+            .min();
+        places.extend(first.map(|start| start..start));
+    }
+    places
+}
+
 /// The problems a code action request carries for server `owner`: those of the editor over
-/// `range` (the caret's when it is empty), as the server published them when they can be found
-/// (with `data`), with their current ranges.
+/// `range` (the caret's when it is empty), as the server sent them when they can be found (`data`
+/// with them), with their current ranges.
 fn context_diagnostics(
     editor: &Editor,
     owner: u64,
-    published: Option<&[lsp_types::Diagnostic]>,
-    range: std::ops::Range<usize>,
+    reported: &[&lsp_types::Diagnostic],
+    range: Range<usize>,
 ) -> Vec<lsp_types::Diagnostic> {
     let text = editor.document.text();
     overlapping(editor.diagnostics.iter(), range)
         .filter(|diagnostic| diagnostic.owner == owner)
         .map(|diagnostic| {
             let current = position::range_to_lsp(text, diagnostic.range.clone());
-            let original = published
-                .and_then(|published| published.iter().find(|raw| same_problem(raw, diagnostic)));
+            let original = reported.iter().find(|raw| same_problem(raw, diagnostic));
             match original {
                 Some(raw) => lsp_types::Diagnostic {
                     range: current,
-                    ..raw.clone()
+                    ..(*raw).clone()
                 },
                 None => lsp_types::Diagnostic {
                     range: current,
@@ -73,6 +90,50 @@ fn context_diagnostics(
             }
         })
         .collect()
+}
+
+fn params(
+    uri: lsp_types::Uri,
+    range: lsp_types::Range,
+    diagnostics: Vec<lsp_types::Diagnostic>,
+    trigger: CodeActionTriggerKind,
+) -> CodeActionParams {
+    CodeActionParams {
+        text_document: TextDocumentIdentifier { uri },
+        range,
+        context: CodeActionContext {
+            diagnostics,
+            only: None,
+            trigger_kind: Some(trigger),
+        },
+        work_done_progress_params: Default::default(),
+        partial_result_params: Default::default(),
+    }
+}
+
+/// Asks the server that told of `problem` for its best fix ([`best_fix`]); `None` if it is gone or
+/// offers no actions.
+pub(in crate::ui) fn request_fix(
+    editor: &Editor,
+    problem: &Diagnostic,
+) -> Option<impl Future<Output = Option<ServerFix>> + use<>> {
+    let (owner, server, uri) = code_action_servers(editor)
+        .into_iter()
+        .find(|(owner, _, _)| *owner == problem.owner)?;
+    let range = problem.range.clone();
+    let lsp_range = position::range_to_lsp(editor.document.text(), range.clone());
+    let diagnostics = context_diagnostics(editor, owner, &[], range);
+    let params = params(
+        uri,
+        lsp_range,
+        diagnostics,
+        CodeActionTriggerKind::AUTOMATIC,
+    );
+    let response = server.request::<CodeActionRequest>(params);
+    Some(async move {
+        let items = response.await.ok()??;
+        best_fix(items).map(|item| ServerFix { server, item })
+    })
 }
 
 fn agent_rows(has_problems: bool, cx: &App) -> Vec<Row> {
@@ -110,7 +171,8 @@ fn agent_rows(has_problems: bool, cx: &App) -> Vec<Row> {
     rows
 }
 
-/// Sends code action requests for `editor` at its primary selection and builds the popup view.
+/// Sends code action requests for `editor` at its primary selection ([`places`]) and builds the
+/// popup view.
 pub fn build_popup(
     editor: &Entity<Editor>,
     lsp: &Entity<LspStore>,
@@ -119,39 +181,31 @@ pub fn build_popup(
     window: &mut Window,
     cx: &mut Context<ContextActions>,
 ) -> ContextActions {
-    let (requests, has_problems, path) = {
+    let (requests, severity, path) = {
         let state = editor.read(cx);
-        let selection = state.document.selection().primary();
-        let range = selection.from()..selection.to();
         let text = state.document.text();
-        let lsp_range = position::range_to_lsp(text, range.clone());
         let path = state.document.path().map(Path::to_path_buf);
         let lsp_state = lsp.read(cx);
-        let requests: Vec<_> = code_action_servers(state)
-            .into_iter()
-            .map(|(owner, server, uri)| {
-                let published = path
+        let places = places(state);
+        let mut requests = Vec::new();
+        for range in &places {
+            let lsp_range = position::range_to_lsp(text, range.clone());
+            for (owner, server, uri) in code_action_servers(state) {
+                let reported = path
                     .as_deref()
-                    .and_then(|path| lsp_state.published(owner, path));
-                let diagnostics = context_diagnostics(state, owner, published, range.clone());
-                let params = CodeActionParams {
-                    text_document: TextDocumentIdentifier { uri },
-                    range: lsp_range,
-                    context: CodeActionContext {
-                        diagnostics,
-                        only: None,
-                        trigger_kind: Some(CodeActionTriggerKind::INVOKED),
-                    },
-                    work_done_progress_params: Default::default(),
-                    partial_result_params: Default::default(),
-                };
+                    .map_or_else(Vec::new, |path| lsp_state.reported(owner, path));
+                let diagnostics = context_diagnostics(state, owner, &reported, range.clone());
+                let params = params(uri, lsp_range, diagnostics, CodeActionTriggerKind::INVOKED);
                 let response = server.request::<CodeActionRequest>(params);
-                (server, response)
-            })
-            .collect();
-        let has_problems = overlapping(state.diagnostics.iter(), range)
-            .any(|diagnostic| diagnostic.severity <= Severity::Warning);
-        (requests, has_problems, path)
+                requests.push((server, response));
+            }
+        }
+        let severity = places
+            .into_iter()
+            .flat_map(|range| overlapping(state.diagnostics.iter(), range))
+            .map(|diagnostic| diagnostic.severity)
+            .min();
+        (requests, severity, path)
     };
     let waiting = if requests.is_empty() && path.is_some() {
         lsp.read(cx).waiting(editor.entity_id())
@@ -164,7 +218,11 @@ pub fn build_popup(
         previous_focus: window.focused(cx),
         on_run,
         on_message,
-        rows: agent_rows(has_problems, cx),
+        rows: agent_rows(
+            severity.is_some_and(|severity| severity <= Severity::Warning),
+            cx,
+        ),
+        severity,
         pending,
         waiting: waiting.map(SharedString::from),
         query: String::new(),

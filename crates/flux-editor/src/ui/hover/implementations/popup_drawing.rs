@@ -1,4 +1,4 @@
-//! Drawing the popup: its place, its blocks, the problem's actions.
+//! Drawing the popup: its place, its parts.
 
 use std::rc::Rc;
 use std::time::Instant;
@@ -9,28 +9,27 @@ use gpui::{
     anchored, canvas, deferred, div, point, px,
 };
 
-use crate::diagnostics::{Diagnostic, Severity};
-use crate::ui::hover::{Content, Shown, is_visible, render_link, watch_mouse};
-use crate::{Editor, code_actions};
+use crate::Editor;
+use crate::ui::hover::{Content, Shown, is_visible, problem_sections, render_link, watch_mouse};
+use crate::ui::popup::documentation;
 use flux_base::i18n::tr;
-use flux_base::icons::{IconName, icon};
+use flux_base::motion;
 use flux_base::popup::{self, POPUP_GAP, Side, WINDOW_MARGIN};
-use flux_base::theme::{self, Theme, UiColors};
-use flux_base::{components as ui, markdown, motion};
+use flux_base::theme::Theme;
 
-const MAX_WIDTH: f32 = 560.;
+const MAX_WIDTH: f32 = 520.;
 
 const MAX_HEIGHT: f32 = 360.;
 
-/// The popup goes above its line if there is this much room there (or more than below).
-const MIN_ROOM_ABOVE: f32 = 160.;
+/// The popup goes below its line if there is this much room there (or more than above).
+const MIN_ROOM_BELOW: f32 = 160.;
 
 /// The popup's text starts this far right of its left edge (border + padding): the popup is
 /// shifted left by it, so the text lines up with the symbol.
-const TEXT_INSET: f32 = 13.;
+const TEXT_INSET: f32 = 14.;
 
-/// The link under the mouse, and the popup above the symbol's line (below it when there is no
-/// room above).
+/// The link under the mouse, and the popup below the symbol's line (above it when there is no
+/// room below).
 pub fn render(
     editor: &mut Editor,
     window: &mut Window,
@@ -53,10 +52,10 @@ fn shown_popup(editor: &mut Editor, window: &Window) -> Option<(Shown, f32)> {
         window.request_animation_frame();
     }
     let (above, below) = popup::space(&anchor, window.viewport_size().height);
-    let side = if above >= px(MIN_ROOM_ABOVE) || above > below {
-        Side::Above
-    } else {
+    let side = if below >= px(MIN_ROOM_BELOW) || below > above {
         Side::Below
+    } else {
+        Side::Above
     };
     let room = match side {
         Side::Above => above,
@@ -72,6 +71,7 @@ fn shown_popup(editor: &mut Editor, window: &Window) -> Option<(Shown, f32)> {
         popup.link_blocks.len(),
         popup.diagnostics.len(),
         popup.blocks.len(),
+        popup.fixes.iter().flatten().count() + usize::from(popup.loading),
     );
     let content = match &editor.hover.content {
         Some(content) if content.key == key => content.clone(),
@@ -79,7 +79,9 @@ fn shown_popup(editor: &mut Editor, window: &Window) -> Option<(Shown, f32)> {
             key,
             link_blocks: popup.link_blocks.clone(),
             diagnostics: popup.diagnostics.clone(),
+            fixes: popup.fixes.clone(),
             blocks: popup.blocks.clone(),
+            loading: popup.loading,
             blocks_since: popup.blocks_since,
             link_since: popup.link_since,
         }),
@@ -159,7 +161,7 @@ pub(in crate::ui::hover) fn panel(
 ) -> Div {
     let content = &shown.content;
     let id = content.key.0;
-    let actions = problem_actions(editor, id, &content.diagnostics, cx);
+    let mut problems = problem_sections(editor, content, cx);
     let theme = Theme::get(cx);
     let ui = theme.ui;
     // A part that came later fades in.
@@ -170,41 +172,33 @@ pub(in crate::ui::hover) fn panel(
             .into_any_element(),
         _ => element,
     };
-    let link = (!content.link_blocks.is_empty()).then(|| {
-        arriving(
-            content.link_since,
-            markdown::render(&content.link_blocks, ui.foreground, theme).into_any_element(),
-        )
-    });
-    let blocks = (!content.blocks.is_empty()).then(|| {
-        arriving(
-            content.blocks_since,
-            markdown::render(&content.blocks, ui.foreground, theme).into_any_element(),
-        )
-    });
+    let mut sections = Vec::new();
+    if !content.link_blocks.is_empty() {
+        let link = documentation(&content.link_blocks, theme).into_any_element();
+        sections.push(arriving(content.link_since, link));
+    }
+    sections.append(&mut problems);
+    if !content.blocks.is_empty() {
+        let blocks = documentation(&content.blocks, theme).into_any_element();
+        sections.push(arriving(content.blocks_since, blocks));
+    } else if content.loading {
+        let loading = div().text_color(ui.text_muted).child(tr("Loading…"));
+        sections.push(loading.into_any_element());
+    }
+    // The parts one under another (blocks: a flex column would let a long line out of the width), a line from edge to edge between them.
     let body = div()
         .id(("hover", id))
         .max_w(px(MAX_WIDTH))
         .max_h(shown.max_height)
         .overflow_y_scroll()
-        .p_3()
-        .flex()
-        .flex_col()
-        .gap_2()
         .when_some(fade, |body, fade| body.opacity(fade))
-        .when_some(link, |body, link| {
-            body.child(link).when(
-                !content.diagnostics.is_empty() || !content.blocks.is_empty(),
-                |body| body.child(ui::divider(ui)),
-            )
-        })
-        .children(content.diagnostics.iter().map(|d| diagnostic_row(d, ui)))
-        .children(actions)
-        .when(
-            !content.diagnostics.is_empty() && !content.blocks.is_empty(),
-            |body| body.child(ui::divider(ui)),
-        )
-        .children(blocks);
+        .children(sections.into_iter().enumerate().map(|(index, section)| {
+            div()
+                .px(px(13.))
+                .py(px(10.))
+                .when(index > 0, |part| part.border_t_1().border_color(ui.divider))
+                .child(section)
+        }));
     let panel = popup::panel(ui)
         .occlude()
         .child(motion::glide_height("hover-height", body));
@@ -235,123 +229,4 @@ pub(in crate::ui::hover) fn panel(
     .absolute()
     .inset_0();
     panel.child(watcher)
-}
-
-/// Under the problems: "Fix with Claude" (while Claude Code is on and the document is a file) and
-/// "More actions… ⌥↵" — the context actions at the problem (the caret goes there first).
-fn problem_actions(
-    editor: &Editor,
-    id: usize,
-    diagnostics: &[Diagnostic],
-    cx: &mut Context<Editor>,
-) -> Option<AnyElement> {
-    let problems: Vec<&Diagnostic> = diagnostics
-        .iter()
-        .filter(|d| d.severity != Severity::Hint)
-        .collect();
-    let first = problems.first()?;
-    let ui = Theme::ui(cx);
-    let link = |name: &'static str| {
-        div()
-            .id((name, id))
-            .flex()
-            .items_center()
-            .gap_1()
-            .px_1()
-            .py_0p5()
-            .rounded(px(ui::RADIUS_SM))
-            .cursor_pointer()
-            .text_color(ui.accent_text)
-            .hover(move |style| style.bg(ui.hover))
-    };
-    let fix = editor
-        .document
-        .path()
-        .map(|path| path.to_path_buf())
-        .map(
-            |path| match flux_base::agent_registry::default_enabled_factory(cx) {
-                Some(factory) => {
-                    let desc = factory.descriptor();
-                    let glyph = flux_base::icons::agent_icon_name(&desc.icon);
-                    let brand = flux_base::icons::agent_brand_color(desc, ui);
-                    let label =
-                        flux_base::actions::label_for(flux_base::actions::Ask::Fix, &desc.name);
-                    let action = crate::actions::FixProblemsWithClaude {
-                        path,
-                        problems: problems
-                            .iter()
-                            .map(|d| crate::diagnostics::Problem::of(d, editor))
-                            .collect(),
-                    };
-                    link("hover-fix-with-claude")
-                        .child(flux_base::icons::glyph(glyph, brand, 13.))
-                        .child(label)
-                        .on_click(move |_, window, cx| {
-                            window.dispatch_action(Box::new(action.clone()), cx)
-                        })
-                }
-                None => link("hover-fix-with-claude")
-                    .child(icon(IconName::Agents, ui.text_muted).size(px(13.)))
-                    .child(tr("Connect an agent…"))
-                    .on_click(move |_, window, cx| {
-                        window.dispatch_action(Box::new(flux_base::actions::OpenSettings), cx)
-                    }),
-            },
-        );
-    let start = first.range.start;
-    let more = link("hover-more-actions")
-        .child(tr("More actions…"))
-        .child(ui::keys("⌥↵", ui))
-        .on_click(cx.listener(move |editor, _, window, cx| {
-            editor.hover.popup = None;
-            editor.select_range(start..start, cx);
-            window.dispatch_action(Box::new(code_actions::ShowContextActions), cx);
-        }));
-    Some(
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .ml(px(-4.))
-            .text_size(px(theme::TEXT_SM))
-            .children(fix)
-            .child(more)
-            .into_any_element(),
-    )
-}
-
-fn diagnostic_row(diagnostic: &Diagnostic, ui: UiColors) -> impl IntoElement {
-    let name = match diagnostic.severity {
-        Severity::Error => IconName::Error,
-        Severity::Warning => IconName::Warning,
-        Severity::Info | Severity::Hint => IconName::Info,
-    };
-    let color = diagnostic.severity.color(&ui).unwrap_or(ui.dim);
-    let source = match (&diagnostic.source, &diagnostic.code) {
-        (Some(source), Some(code)) => Some(format!("{source}({code})")),
-        (Some(source), None) => Some(source.clone()),
-        (None, Some(code)) => Some(code.clone()),
-        (None, None) => None,
-    };
-    div()
-        .flex()
-        .items_start()
-        .gap_2()
-        .child(icon(name, color).size(px(14.)).mt(px(2.)))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap_0p5()
-                .child(diagnostic.message.clone())
-                .children(source.map(|source| {
-                    div()
-                        .text_size(px(theme::TEXT_SM))
-                        .text_color(ui.dim)
-                        .child(source)
-                })),
-        )
 }

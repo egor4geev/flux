@@ -21,8 +21,13 @@ actions!(
         CloseOtherTabs,
         CloseTabsToTheRight,
         CloseAllTabs,
+        // The active tab stays first in its strip, or goes back among the others.
+        PinTab,
+        UnpinTab,
         // The active tab's file.
         ShowInProjectTree,
+        // The line with the file's folders under the tabs.
+        TogglePathToFile,
     ]
 );
 
@@ -86,8 +91,8 @@ pub(in crate::workspace) fn area_actions(
 ) -> Div {
     let places = workspace.tab_places();
     let area = places.get(workspace.active).map(|place| place.1);
-    let strip = workspace.focused_strip();
-    let at = strip.iter().position(|index| *index == workspace.active);
+    let closable = workspace.closable();
+    let pinned = workspace.tabs.get(workspace.active).map(|tab| tab.pinned);
     let with_file = area.is_some() && workspace.active_path(cx).is_some();
     let leads = |to: TabArea| area.is_some_and(|area| area != to);
     let root = root
@@ -117,25 +122,31 @@ pub(in crate::workspace) fn area_actions(
         .on_action(cx.listener(|this, action: &OpenInArea, window, cx| {
             this.open_in_area(action.path.clone(), action.area, None, window, cx)
         }));
-    root.when(at.is_some() && strip.len() > 1, |root| {
+    root.when(area.is_some() && !closable.others.is_empty(), |root| {
         root.on_action(cx.listener(|this, _: &CloseOtherTabs, window, cx| {
-            let mut others = this.focused_strip();
-            others.retain(|index| *index != this.active);
-            this.close_tabs(others, window, cx)
+            this.close_tabs(this.closable().others, window, cx)
         }))
     })
-    .when(at.is_some_and(|at| at + 1 < strip.len()), |root| {
+    .when(!closable.to_the_right.is_empty(), |root| {
         root.on_action(cx.listener(|this, _: &CloseTabsToTheRight, window, cx| {
-            let strip = this.focused_strip();
-            let right = strip.into_iter().skip_while(|index| *index != this.active);
-            this.close_tabs(right.skip(1).collect(), window, cx)
+            this.close_tabs(this.closable().to_the_right, window, cx)
         }))
     })
-    .when(!strip.is_empty(), |root| {
+    .when(!closable.all.is_empty(), |root| {
         root.on_action(cx.listener(|this, _: &CloseAllTabs, window, cx| {
-            this.close_tabs(this.focused_strip(), window, cx)
+            this.close_tabs(this.closable().all, window, cx)
         }))
     })
+    .when(pinned == Some(false), |root| {
+        root.on_action(cx.listener(|this, _: &PinTab, _, cx| this.pin_active(true, cx)))
+    })
+    .when(pinned == Some(true), |root| {
+        root.on_action(cx.listener(|this, _: &UnpinTab, _, cx| this.pin_active(false, cx)))
+    })
+    .on_action(cx.listener(|_, _: &TogglePathToFile, _, cx| {
+        crate::base::settings::update_panels(cx, |panels| panels.breadcrumbs = !panels.breadcrumbs);
+        cx.refresh_windows();
+    }))
     .when(with_file && workspace.tree_panel().is_some(), |root| {
         root.on_action(
             cx.listener(|this, _: &ShowInProjectTree, window, cx| this.show_in_tree(window, cx)),

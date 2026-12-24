@@ -37,6 +37,8 @@ const FIELD_HEIGHT: f32 = 30.;
 
 const COMPACT_HEIGHT: f32 = 22.;
 
+const DIALOG_HEIGHT: f32 = 34.;
+
 const ICON_SIZE: f32 = 14.;
 
 impl EventEmitter<InputEvent> for TextInput {}
@@ -56,8 +58,16 @@ impl TextInput {
             icon: None,
             borderless: false,
             large: false,
+            tall: false,
             masked: false,
         }
+    }
+
+    /// The field of a dialog ([`Sheet`](crate::sheet::Sheet)): a little taller, and Tab stops at it.
+    pub fn in_dialog(mut self) -> Self {
+        self.focus_handle = self.focus_handle.tab_index(0).tab_stop(true);
+        self.tall = true;
+        self
     }
 
     /// A password or a token: dots instead of the characters, no Copy or Cut.
@@ -93,6 +103,14 @@ impl TextInput {
             theme::TEXT_LG
         } else {
             INPUT_TEXT_SIZE
+        })
+    }
+
+    fn field_height(&self) -> Pixels {
+        px(if self.tall {
+            DIALOG_HEIGHT
+        } else {
+            FIELD_HEIGHT
         })
     }
 
@@ -507,7 +525,7 @@ impl Render for TextInput {
                 .bg(ui.input_background)
                 .border_1(),
             (false, false) => field
-                .h(px(FIELD_HEIGHT))
+                .h(self.field_height())
                 .px_2p5()
                 .rounded(px(ui::RADIUS_SM))
                 .bg(ui.input_background)

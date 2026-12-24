@@ -6,8 +6,8 @@ use gpui::{
 
 use super::areas::DropZone;
 use super::{IslandLook, TabArea, TabItem, Workspace};
-use crate::frame::start_screen::{self, StartScreen};
-use crate::{base::components as ui, git::window as git_window, terminal::actions};
+use crate::editor::element::Shown;
+use crate::{base::components as ui, editor, git::window as git_window, terminal::actions};
 
 impl Workspace {
     /// The editor area: an island for each open area of tabs, side by side — its strip, the
@@ -119,8 +119,9 @@ impl Workspace {
         }
     }
 
-    /// The tab in sight in an area: the tab strip, a plugin's banner, the SVG bar, the find bar and
-    /// the item; after the start screen, the area fades in.
+    /// The tab in sight in an area: the tab strip, the path to its file, a plugin's banner, the word of
+    /// a stopped language server, the find bar and the item; after the start screen, the area fades
+    /// in.
     fn render_tab_area(
         &mut self,
         area: TabArea,
@@ -136,7 +137,11 @@ impl Workspace {
         let suggestion = item.editor().cloned().and_then(|editor| {
             crate::plugins::suggestions::banner(&self.plugins, &editor, window, cx)
         });
-        let svg_bar = item.editor().and_then(|editor| self.svg_bar(editor, cx));
+        let stopped = item
+            .editor()
+            .and_then(|editor| editor::lsp::stopped_strip(self.lsp.read(cx), editor, cx));
+        let switch = self.view_switch(area, &item, cx);
+        let path_bar = self.path_bar(area, &item, switch, window, cx);
         // The find bar is the active tab's; it slides away after it closed, taking no input.
         let active = self.areas.folded() || area == self.areas.focused();
         let find_bar = (active && item.editor().is_some() && self.find_bar.read(cx).is_shown())
@@ -152,8 +157,9 @@ impl Workspace {
             .flex_col()
             .when_some(fade, |area, fade| area.opacity(fade))
             .child(self.render_tab_bar(area, window, cx))
+            .children(path_bar)
             .children(suggestion)
-            .children(svg_bar)
+            .children(stopped)
             .children(find_bar)
             .child(content(
                 div()
@@ -183,31 +189,26 @@ impl Workspace {
             ))
     }
 
-    /// The center left without tabs beside open areas: the start screen in it — without its hold on
-    /// the strips, which the other areas still have.
-    fn render_empty_center(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let screen = StartScreen {
-            notice: self.notice.as_ref(),
-            loading: self.loading > 0,
-        };
-        start_screen::render_empty_editor(screen, window, cx)
-    }
-
     /// What a tab shows; `fading` — the area fades in.
     fn tab_content(item: &TabItem, fading: bool) -> AnyElement {
         match item {
-            // Fading in, drawn anew each frame: a cached view keeps the opacity it was
-            // painted with.
-            TabItem::Editor(editor) if fading => editor.clone().into_any_element(),
-            // A cached view: drawn again only when notified, so that a frame for something
-            // else (a working session's pulse, streamed text) doesn't lay the editor out
-            // again (2026-10-16: ~18 % of such a frame).
-            TabItem::Editor(editor) => AnyView::from(editor.clone())
-                .cached(StyleRefinement::default().size_full())
-                .into_any_element(),
+            TabItem::Editor(editor) => {
+                let view = match fading {
+                    // Fading in, drawn anew each frame: a cached view keeps the opacity it was
+                    // painted with.
+                    true => editor.clone().into_any_element(),
+                    // A cached view: drawn again only when notified, so that a frame for something
+                    // else (a working session's pulse, streamed text) doesn't lay the editor out
+                    // again (2026-10-16: ~18 % of such a frame).
+                    false => AnyView::from(editor.clone())
+                        .cached(StyleRefinement::default().size_full())
+                        .into_any_element(),
+                };
+                // The file's own view: its diff beside it has another one.
+                Shown::new(editor.clone(), None, view).into_any_element()
+            }
             TabItem::Terminal(group) => group.clone().into_any_element(),
             TabItem::Diff(view) => view.clone().into_any_element(),
-            TabItem::Merge(view) => view.clone().into_any_element(),
             TabItem::Log(view) => view.clone().into_any_element(),
             TabItem::Agent(chat) => chat.clone().into_any_element(),
             TabItem::Image(view) => view.clone().into_any_element(),

@@ -11,6 +11,8 @@ pub struct Diagnostic {
     /// "rustc", "clippy", …
     pub source: Option<String>,
     pub code: Option<String>,
-    /// The server that published it (the hub's server id).
+    /// The server that told of it (the hub's server id).
     pub owner: u64,
+    /// The server answered it when asked (pull diagnostics), it didn't publish it by itself.
+    pub pulled: bool,
 }

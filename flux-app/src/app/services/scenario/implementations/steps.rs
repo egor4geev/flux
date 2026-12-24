@@ -5,7 +5,7 @@ use gpui::{AnyWindowHandle, App, AsyncApp, Keystroke, Modifiers};
 use crate::app::services::scenario::{
     ANSWERS, SHOT_PAUSE, TARGET, auto_prompt, background, capture_later, drag_files, drop_files,
     flows_step, frame_log, headless, hub_step, let_the_mouse_through, memory_report_step, pinch_at,
-    post_click, post_mouse, pump_frames, request_terminate, right_click, scroll_at, shift_drag,
+    pointer_step, post_click, post_mouse, pump_frames, request_terminate, scroll_at, shift_drag,
     target,
 };
 use crate::base::region_guard;
@@ -28,7 +28,7 @@ pub fn run(window: AnyWindowHandle, cx: &mut App) {
         });
     }
     if headless() {
-        pump_frames(cx);
+        pump_frames(window, cx);
     }
     if let Ok(answers) = std::env::var("FLUX_ANSWERS") {
         let answers = answers
@@ -54,7 +54,10 @@ pub fn run(window: AnyWindowHandle, cx: &mut App) {
 
 /// The window the next step goes to: the [`target`] while it is open, else the first window left
 /// (or the one the scenario started with).
-fn current_target(start: AnyWindowHandle, cx: &mut AsyncApp) -> AnyWindowHandle {
+pub(in crate::app::services::scenario) fn current_target(
+    start: AnyWindowHandle,
+    cx: &mut AsyncApp,
+) -> AnyWindowHandle {
     let windows = cx.update(|cx| cx.windows()).unwrap_or_default();
     let target = TARGET.lock().unwrap().unwrap_or(start);
     if windows.contains(&target) {
@@ -113,21 +116,8 @@ fn run_step(step: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration 
         );
         return STEP_PAUSE;
     }
-    if let Some(point) = step.strip_prefix("right-click:") {
-        return right_click(
-            point,
-            gpui::MouseButton::Right,
-            Modifiers::default(),
-            window,
-            cx,
-        );
-    }
-    if let Some(point) = step.strip_prefix("shift-click:") {
-        let shift = Modifiers {
-            shift: true,
-            ..Modifiers::default()
-        };
-        return right_click(point, gpui::MouseButton::Left, shift, window, cx);
+    if let Some(pause) = pointer_step(step, window, cx) {
+        return pause;
     }
     if let Some(points) = step.strip_prefix("shift-drag:") {
         return shift_drag(points, window, cx);
@@ -184,18 +174,15 @@ fn run_step(step: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration 
         return plugin_ui(target, Some(text.to_string()), window, cx);
     }
     if let Some(points) = step
-        .strip_prefix("move:")
-        .or_else(|| step.strip_prefix("drag:"))
+        .strip_prefix("drag:")
         .or_else(|| step.strip_prefix("press:"))
         .or_else(|| step.strip_prefix("release:"))
     {
         const LEFT_MOUSE_DOWN: usize = 1;
         const LEFT_MOUSE_UP: usize = 2;
-        const MOUSE_MOVED: usize = 5;
         const LEFT_MOUSE_DRAGGED: usize = 6;
         let numbers: Vec<f64> = points.split(',').filter_map(|n| n.parse().ok()).collect();
         let events: Vec<(usize, f64, f64)> = match numbers[..] {
-            [x, y] if step.starts_with("move:") => vec![(MOUSE_MOVED, x, y)],
             [x, y] if step.starts_with("press:") => vec![(LEFT_MOUSE_DOWN, x, y)],
             [x, y] if step.starts_with("release:") => vec![(LEFT_MOUSE_UP, x, y)],
             [x1, y1, x2, y2] => {
@@ -247,7 +234,7 @@ fn run_step(step: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration 
     let mut handled = true;
     for keystroke in keystrokes {
         handled &= window
-            .update(cx, |_, window, cx| window.dispatch_keystroke(keystroke, cx))
+            .update(cx, |_, window, cx| press_key(keystroke, window, cx))
             .unwrap_or(false);
     }
     println!(
@@ -255,6 +242,18 @@ fn run_step(step: &str, window: AnyWindowHandle, cx: &mut AsyncApp) -> Duration 
         if handled { "handled" } else { "ignored" }
     );
     STEP_PAUSE
+}
+
+/// The key goes down and comes up again, as under a finger: ↵ and Space press a focused control on the way up. With ⌘
+/// held, macOS says nothing of the way up.
+fn press_key(keystroke: Keystroke, window: &mut gpui::Window, cx: &mut gpui::App) -> bool {
+    let up = keystroke.clone();
+    let handled = window.dispatch_keystroke(keystroke, cx);
+    if !up.modifiers.platform {
+        let up = gpui::KeyUpEvent { keystroke: up };
+        window.dispatch_event(gpui::PlatformInput::KeyUp(up), cx);
+    }
+    handled
 }
 
 /// `x,y` in window pixels.

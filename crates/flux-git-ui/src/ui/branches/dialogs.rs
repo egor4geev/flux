@@ -16,19 +16,24 @@ mod enums {
 /// The structs, one per file.
 mod structs {
     pub(super) mod done;
+    pub(super) mod merge_dialog;
     pub(super) mod new_branch_dialog;
+    pub(super) mod rebase_onto_dialog;
 }
 /// The code: the types' methods and trait impls (named as their files) and the functions.
 mod implementations {
     pub(super) mod branch_keys;
     pub(super) mod checkout;
+    pub(super) mod choosing;
     pub(super) mod deleting_and_restoring;
     pub(super) mod done;
     pub(super) mod helpers;
     pub(super) mod merge_and_rebase;
+    pub(super) mod merge_dialog;
     pub(super) mod new_branch;
     pub(super) mod new_branch_dialog;
     pub(super) mod plugin_branches;
+    pub(super) mod rebase_onto_dialog;
     pub(super) mod renaming;
     pub(super) mod revision_checkout;
 }
@@ -36,8 +41,10 @@ mod implementations {
 pub use implementations::branch_keys::Confirm;
 pub use implementations::branch_keys::Dismiss;
 pub use implementations::branch_keys::init;
+pub use implementations::branch_keys::{SelectNext, SelectPrevious};
 pub use implementations::checkout::checkout_detached;
 pub use implementations::checkout::checkout_ref;
+pub use implementations::choosing::{choose_merge, choose_rebase};
 pub use implementations::deleting_and_restoring::delete_ref;
 pub use implementations::deleting_and_restoring::restore_ref;
 pub use implementations::done::DECLINED;
@@ -51,7 +58,9 @@ pub use implementations::plugin_branches::new_branch_for_plugin;
 pub use implementations::renaming::rename_dialog;
 pub use implementations::revision_checkout::checkout_revision_dialog;
 pub use structs::done::Done;
+pub use structs::merge_dialog::MergeDialog;
 pub use structs::new_branch_dialog::NewBranchDialog;
+pub use structs::rebase_onto_dialog::RebaseOntoDialog;
 
 use enums::integration::Integration;
 use enums::then::Then;

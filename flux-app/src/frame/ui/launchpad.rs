@@ -55,8 +55,8 @@ pub(crate) use implementations::menus::{
 pub(in crate::frame::ui) use implementations::placement::{before, drop_place, zones};
 use implementations::placement::{has_buttons, home, pinned_zone};
 pub(crate) use implementations::strip::{
-    RestorePanelLayout, ToggleClaude, ToggleCommit, ToggleSidebar, ToggleTerminal, all_hidden,
-    render,
+    RestorePanelLayout, ToggleClaude, ToggleCommit, ToggleProblems, ToggleSidebar, ToggleTerminal,
+    all_hidden, render,
 };
 pub(crate) use implementations::tools::placed_tools;
 use implementations::tools::{available, tools};

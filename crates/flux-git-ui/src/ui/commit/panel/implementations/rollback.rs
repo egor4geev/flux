@@ -6,11 +6,12 @@ use flux_git::FileStatus;
 use gpui::{App, AsyncApp, Entity, Window};
 
 use crate::model::commit::panel::file_name;
-use crate::ui::commit::panel::LISTED_FILES;
+use crate::ui::rows;
 use crate::{Change, GitStore};
 use flux_base::dialog::Dialog;
 use flux_base::i18n::{tr, trf, trn};
 use flux_base::notifications::Notification;
+use flux_base::theme::Theme;
 
 /// Asks about rolling back `changes` (untracked files are not rolled back) and does it: git puts
 /// the files back, the open documents follow them (one undoable edit each, then saved), and
@@ -39,17 +40,11 @@ pub(crate) fn confirm_rollback(
             &[&trn(changes.len(), "in {n} file", "in {n} files")],
         ),
     };
-    let mut files = changes
+    let ui = Theme::ui(cx);
+    let files = changes
         .iter()
-        .take(LISTED_FILES)
-        .map(|change| change.relative.clone())
-        .collect::<Vec<_>>()
-        .join("\n");
-    if changes.len() > LISTED_FILES {
-        files.push('\n');
-        files.push_str(&trf("and {0} more", &[&(changes.len() - LISTED_FILES)]));
-    }
-    let mut message = tr("The files return to their last committed state.").to_string();
+        .map(|change| rows::dialog_file(&change.relative, change.status, ui));
+    let mut message = tr("The last committed state comes back.").to_string();
     if added {
         message.push(' ');
         message.push_str(tr(
@@ -58,7 +53,7 @@ pub(crate) fn confirm_rollback(
     }
     let mut dialog = Dialog::warning(question)
         .message(message)
-        .details(files)
+        .files(files)
         .danger(tr("Rollback"));
     if added {
         dialog = dialog.danger(tr("Rollback and Delete Added"));

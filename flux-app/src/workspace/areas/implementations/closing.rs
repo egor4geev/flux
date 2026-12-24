@@ -3,8 +3,8 @@ use gpui::{Context, EntityId, Window};
 use crate::workspace::{CloseTab, Workspace};
 
 impl Workspace {
-    /// Closes several tabs. The documents with unsaved changes are asked about first, one by one,
-    /// as closing each would; canceled, all the tabs stay. The others ask for themselves (a merge,
+    /// Closes several tabs. The documents with unsaved changes are asked about first, all at
+    /// once; canceled, all the tabs stay. The others ask for themselves (a merge,
     /// a terminal with a running command).
     pub(in crate::workspace::areas) fn close_tabs(
         &mut self,

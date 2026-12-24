@@ -20,6 +20,9 @@ actions!(
         ToggleCommit,
         /// The Terminal icon toggles the visible panel regardless of focus.
         ToggleTerminal,
+        /// The Problems icon and the counts of the status bar toggle the visible panel regardless
+        /// of focus. Not in the command palette.
+        ToggleProblems,
         /// The window on the left goes, or the one last shown there comes back.
         ToggleSidebar,
         /// Every tool where it stands by default.

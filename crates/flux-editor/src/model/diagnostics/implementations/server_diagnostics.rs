@@ -28,7 +28,7 @@ pub fn known_files(
         open.push(crate::navigation::canonical(&path));
         files.push((path, KnownFile::Open(editor)));
     }
-    for (path, _, diagnostics) in lsp.read(cx).unopened_diagnostics() {
+    for (path, _, diagnostics) in lsp.read(cx).reported_files() {
         if open.contains(&crate::navigation::canonical(&path)) {
             continue;
         }
@@ -56,6 +56,7 @@ pub fn from_lsp(text: &Rope, diagnostics: &[lsp_types::Diagnostic]) -> Vec<Diagn
             source: d.source.clone(),
             code: code_from_lsp(d),
             owner: 0,
+            pulled: false,
         })
         .collect()
 }

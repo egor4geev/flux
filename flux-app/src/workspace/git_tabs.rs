@@ -1,14 +1,16 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use gpui::{Context, Entity, Focusable, Subscription, Window, prelude::*};
+use gpui::{App, Context, Entity, Focusable, Subscription, Window, prelude::*};
 
 use super::structs::commit_panel_handle::CommitPanelHandle;
 use super::{TabItem, Workspace, canonical, is_modified, owned_editor, read_document};
 use crate::editor::Editor;
 use crate::editor::diff_view::{DiffSide, DiffView, DiffViewEvent};
-use crate::editor::merge_view::{MergeView, MergeViewEvent};
 use crate::frame::launchpad::Tool;
+use crate::git::api::CommitWindowEvent;
 use crate::git::commit_panel::{CommitPanel, CommitPanelEvent};
+use crate::git::commit_window::CommitWindow;
+use crate::git::vcs_menu::rollback_file;
 use crate::i18n::tr;
 
 impl Workspace {
@@ -97,6 +99,7 @@ impl Workspace {
                         let editor = this.new_editor(document, window, cx);
                         this.add_diff_tab(path, Some(editor), true, window, cx)
                     }
+                    Err(error) if error.binary => this.add_diff_tab(path, None, false, window, cx),
                     Err(error) => this.report_dialog(vec![error], cx),
                 }
             })
@@ -115,15 +118,7 @@ impl Workspace {
     ) {
         let git = self.git.clone();
         let view = cx.new(|cx| DiffView::new(path, git, working, owns_working, window, cx));
-        let subscriptions = vec![
-            cx.observe(&view, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&view, window, |this, view, event, window, cx| match event {
-                DiffViewEvent::OpenFile(location) => {
-                    this.open_location(location.clone(), true, window, cx)
-                }
-                DiffViewEvent::Close => this.close_diff_tab(view.clone(), window, cx),
-            }),
-        ];
+        let subscriptions = self.diff_tab_subscriptions(&view, window, cx);
         self.insert_tab(TabItem::Diff(view), subscriptions, None, window, cx);
     }
 
@@ -147,8 +142,8 @@ impl Workspace {
         }
     }
 
-    /// A diff tab follows its view: redraws, Jump to Source, closing itself.
-    fn diff_tab_subscriptions(
+    /// A diff tab follows its view: redraws, Jump to Source, the file's rollback, closing itself.
+    pub(super) fn diff_tab_subscriptions(
         &mut self,
         view: &Entity<DiffView>,
         window: &mut Window,
@@ -159,6 +154,10 @@ impl Workspace {
             cx.subscribe_in(view, window, |this, view, event, window, cx| match event {
                 DiffViewEvent::OpenFile(location) => {
                     this.open_location(location.clone(), true, window, cx)
+                }
+                DiffViewEvent::RollBack => {
+                    let path = view.read(cx).path().to_path_buf();
+                    rollback_file(this.git.clone(), &path, window, cx)
                 }
                 DiffViewEvent::Close => this.close_diff_tab(view.clone(), window, cx),
             }),
@@ -246,6 +245,9 @@ impl Workspace {
                             cx,
                         )
                     }
+                    Err(error) if error.binary => {
+                        this.add_compare_tab(path, repo, left, right, None, false, window, cx)
+                    }
                     Err(error) => this.report_dialog(vec![error], cx),
                 }
             })
@@ -272,105 +274,8 @@ impl Workspace {
             view.set_owns_working(owns_working);
             view
         });
-        let subscriptions = vec![
-            cx.observe(&view, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&view, window, |this, view, event, window, cx| match event {
-                DiffViewEvent::OpenFile(location) => {
-                    this.open_location(location.clone(), true, window, cx)
-                }
-                DiffViewEvent::Close => this.close_diff_tab(view.clone(), window, cx),
-            }),
-        ];
+        let subscriptions = self.diff_tab_subscriptions(&view, window, cx);
         self.insert_tab(TabItem::Diff(view), subscriptions, None, window, cx);
-    }
-
-    /// Opens the merge tool for a conflicted file (or activates its tab).
-    pub fn open_merge(
-        &mut self,
-        repo: usize,
-        path: PathBuf,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let target = canonical(&path);
-        let open = self.tabs.iter().position(|tab| {
-            tab.item
-                .merge()
-                .is_some_and(|view| canonical(view.read(cx).path()) == target)
-        });
-        if let Some(index) = open {
-            return self.activate(index, window, cx);
-        }
-        // The user is resolving now: cards that only point at the conflicts go.
-        self.dismiss_notifications(&["git::ResolveConflicts"], cx);
-        let git = self.git.clone();
-        let view = cx.new(|cx| MergeView::new(repo, path, git, window, cx));
-        let subscriptions = vec![
-            cx.observe(&view, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&view, window, |this, view, event, window, cx| match event {
-                MergeViewEvent::Close => {
-                    if let Some(index) = this
-                        .tabs
-                        .iter()
-                        .position(|tab| tab.item.merge() == Some(view))
-                    {
-                        this.remove_tab_at(index, window, cx);
-                    }
-                }
-                MergeViewEvent::Resolved { repo, path, last } => {
-                    let back = crate::git::conflicts_dialog::opened_from_dialog(path, cx);
-                    if *last {
-                        let git = this.git.clone();
-                        crate::git::conflicts_dialog::notify_resolved(&git, *repo, cx);
-                    } else if back {
-                        // Opened from the Conflicts dialog: back to it, for the next file.
-                        window.dispatch_action(
-                            Box::new(flux_git_store::actions::ResolveConflicts),
-                            cx,
-                        );
-                    }
-                    if let Some(index) = this
-                        .tabs
-                        .iter()
-                        .position(|tab| tab.item.merge() == Some(view))
-                    {
-                        this.remove_tab_at(index, window, cx);
-                    }
-                }
-                MergeViewEvent::OpenFile(location) => {
-                    this.open_location(location.clone(), true, window, cx)
-                }
-            }),
-        ];
-        self.insert_tab(TabItem::Merge(view), subscriptions, None, window, cx);
-    }
-
-    /// Closes the merge tool; an unapplied result is asked about first.
-    pub(super) fn close_merge_tab(
-        &mut self,
-        view: Entity<MergeView>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.closing {
-            return;
-        }
-        let confirm = view.update(cx, |view, cx| view.confirm_close(window, cx));
-        cx.spawn_in(window, async move |this, cx| {
-            if confirm.await {
-                this.update_in(cx, |this, window, cx| {
-                    if let Some(index) = this
-                        .tabs
-                        .iter()
-                        .position(|tab| tab.item.merge() == Some(&view))
-                    {
-                        this.remove_tab_at(index, window, cx);
-                    }
-                })
-                .ok();
-            }
-        })
-        .detach();
     }
 
     /// The Stash tab of the commit window (Unstash Changes…).
@@ -453,8 +358,24 @@ impl Workspace {
         let panel = cx.new(|cx| CommitPanel::new(git, Box::new(claude), width, window, cx));
         let subscription =
             cx.subscribe_in(&panel, window, |this, _, event, window, cx| match event {
+                CommitPanelEvent::OpenWindow => this.open_commit_window(window, cx),
+                CommitPanelEvent::Hide => this.hide_commit_window(window, cx),
+                // The "Changes" window shows the diff itself.
+                CommitPanelEvent::OpenDiff(_) | CommitPanelEvent::OpenClaudeDiff { .. }
+                    if this.modal_is::<CommitWindow>() =>
+                {
+                    if let Some(view) = this.modal_view::<CommitWindow>() {
+                        view.update(cx, |view, cx| view.focus_diff(window, cx));
+                    }
+                }
                 CommitPanelEvent::OpenDiff(path) => this.open_diff(path.clone(), window, cx),
-                CommitPanelEvent::OpenFile(path) => this.open_file(path.clone(), true, window, cx),
+                CommitPanelEvent::OpenFile(path) => {
+                    this.dismiss_commit_window(window, cx);
+                    this.open_file(path.clone(), true, window, cx)
+                }
+                CommitPanelEvent::FocusEditor if this.modal_is::<CommitWindow>() => {
+                    this.dismiss_commit_window(window, cx)
+                }
                 CommitPanelEvent::FocusEditor => this.focus_active(window, cx),
                 CommitPanelEvent::Push => this.open_push(window, cx),
                 CommitPanelEvent::Removed(paths) => this.documents_removed(paths, window, cx),
@@ -480,5 +401,81 @@ impl Workspace {
             _subscription: subscription,
         });
         panel
+    }
+    /// "Changes": the commit window's panel with the diff of the chosen file beside it, over the workspace.
+    fn open_commit_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.modal_is::<CommitWindow>() {
+            return;
+        }
+        let panel = self.commit_panel(window, cx);
+        let git = self.git.clone();
+        self.toggle_dialog(window, cx, move |window, cx| {
+            CommitWindow::new(git, panel, window, cx)
+        });
+        let Some(view) = self.modal_view::<CommitWindow>() else {
+            return;
+        };
+        cx.subscribe_in(&view, window, |this, view, event, window, cx| match event {
+            CommitWindowEvent::Working(path) => {
+                let view = view.clone();
+                this.give_working_copy(
+                    path.clone(),
+                    window,
+                    cx,
+                    move |path, editor, owned, window, cx| {
+                        view.update(cx, |view, cx| {
+                            view.show_working(path, editor, owned, window, cx)
+                        })
+                    },
+                )
+            }
+            CommitWindowEvent::OpenFile(location) => {
+                this.dismiss_commit_window(window, cx);
+                this.open_location(location.clone(), true, window, cx)
+            }
+        })
+        .detach();
+    }
+
+    fn dismiss_commit_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.modal_is::<CommitWindow>() {
+            self.dismiss_modal(window, cx);
+        }
+    }
+
+    /// The editor of `path` for a big window (its `show_working` is `answer`): the one of its tab, otherwise a new one
+    /// the window holds (`owned`).
+    pub(super) fn give_working_copy(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        answer: impl FnOnce(&Path, Option<Entity<Editor>>, bool, &mut Window, &mut App) + 'static,
+    ) {
+        let target = canonical(&path);
+        let open = self.tabs.iter().find_map(|tab| {
+            let editor = tab.item.editor()?;
+            let path = editor.read(cx).document().path().map(canonical)?;
+            (path == target).then(|| editor.clone())
+        });
+        if open.is_some() {
+            return answer(&path, open, false, window, cx);
+        }
+        let read = cx.background_executor().spawn({
+            let path = path.clone();
+            async move { read_document(path) }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = read.await;
+            this.update_in(cx, |this, window, cx| {
+                let editor = result
+                    .ok()
+                    .map(|document| this.new_editor(document, window, cx));
+                let owned = editor.is_some();
+                answer(&path, editor, owned, window, cx);
+            })
+            .ok();
+        })
+        .detach();
     }
 }

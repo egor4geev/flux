@@ -1,5 +1,5 @@
-//! A small dialog with a text field: a title, the field, a line that says what is wrong with the
-//! text, optional checkboxes, Cancel and the main button (New Branch…, Rename…, Checkout Tag or
+//! A small dialog with a text field ([`crate::sheet`]): the field under its label, a line that says what is
+//! wrong with the text, optional checkboxes, Cancel and the main button (Rename…, New Tag…, Checkout Tag or
 //! Revision…, Unstash as Branch…). Shown as an overlay window
 //! (`Workspace::toggle_modal(window, cx, |window, cx| InputDialog::new(…)…)`); ↵ confirms when the
 //! text is valid, Esc cancels.

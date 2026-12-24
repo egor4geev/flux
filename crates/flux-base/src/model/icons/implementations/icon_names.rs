@@ -142,6 +142,7 @@ icons! {
     Stash => "stash",
     Stop => "stop",
     Sun => "sun",
+    Swap => "swap",
     Tag => "tag",
     Terminal => "terminal",
     Transcribe => "transcribe",

@@ -22,6 +22,7 @@ pub(crate) fn split_revisions(revisions: Vec<FileRevision>) -> (Vec<LogCommit>, 
 /// and at the commit.
 pub(crate) fn history_sides(commit: &LogCommit, revision: &FileRevision) -> (DiffSide, DiffSide) {
     let short = commit.short().to_string();
+    let parent = commit.parents.first();
     (
         DiffSide::Revision {
             rev: format!("{}^", commit.oid),
@@ -29,7 +30,10 @@ pub(crate) fn history_sides(commit: &LogCommit, revision: &FileRevision) -> (Dif
                 .orig_path
                 .clone()
                 .unwrap_or_else(|| revision.path.clone()),
-            label: format!("{short}^"),
+            label: match parent {
+                Some(parent) => parent.chars().take(short.len()).collect(),
+                None => format!("{short}^"),
+            },
         },
         DiffSide::Revision {
             rev: commit.oid.clone(),

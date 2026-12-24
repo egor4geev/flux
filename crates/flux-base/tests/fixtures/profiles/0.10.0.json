@@ -4,7 +4,9 @@
     "auto_install": true
   },
   "git": {
-    "update_method": "rebase"
+    "update_method": "rebase",
+    "log_branches": true,
+    "group_changed_files": false
   },
   "notifications": {
     "do_not_disturb": false,

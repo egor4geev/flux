@@ -5,27 +5,78 @@ use flux_core::{Assoc, ChangeSet};
 use crate::model::diagnostics::{Diagnostic, Diagnostics, Severity, is_plugin_owner};
 
 impl Diagnostics {
-    /// Fresh diagnostics from server `owner`: they replace that server's, the others stay.
+    /// Fresh diagnostics server `owner` published: they replace those it published before, the
+    /// others stay.
     pub fn set(&mut self, owner: u64, items: Vec<Diagnostic>) {
-        self.items.retain(|d| d.owner != owner);
+        self.replace(owner, false, items);
+    }
+
+    /// Server `owner` answered what is wrong in the document (pull diagnostics): its answer before
+    /// goes, what it published stays — rust-analyzer answers with its own analysis and publishes
+    /// what `cargo check` found.
+    pub fn set_pulled(&mut self, owner: u64, items: Vec<Diagnostic>) {
+        self.replace(owner, true, items);
+    }
+
+    fn replace(&mut self, owner: u64, pulled: bool, items: Vec<Diagnostic>) {
+        self.keep(|d| d.owner != owner || d.pulled != pulled);
         self.items
-            .extend(items.into_iter().map(|d| Diagnostic { owner, ..d }));
+            .extend(items.into_iter().map(|d| Diagnostic { owner, pulled, ..d }));
+        self.settle();
+    }
+
+    /// Those that stay, the repeated ones back among them: [`Self::settle`] comes after.
+    fn keep(&mut self, stays: impl Fn(&Diagnostic) -> bool) {
+        self.items.append(&mut self.repeated);
+        self.items.retain(stays);
+    }
+
+    /// Puts the problems in order, each once: of one the server both published and answered
+    /// (rust-analyzer: the compiler's error and its own of the same code) the published one shows,
+    /// it says more.
+    fn settle(&mut self) {
         self.items.sort_by_key(|d| (d.range.start, d.severity));
+        let twice = |d: &Diagnostic, published: &Diagnostic| {
+            !published.pulled
+                && published.owner == d.owner
+                && published.range == d.range
+                && published.code == d.code
+        };
+        let repeated: Vec<bool> = self
+            .items
+            .iter()
+            .map(|d| d.pulled && d.code.is_some() && self.items.iter().any(|p| twice(d, p)))
+            .collect();
+        if repeated.contains(&true) {
+            let mut repeated = repeated.into_iter();
+            (self.repeated, self.items) = std::mem::take(&mut self.items)
+                .into_iter()
+                .partition(|_| repeated.next().unwrap_or_default());
+        }
+        self.revision += 1;
     }
 
     pub fn clear(&mut self) {
-        self.items.clear();
+        self.keep(|_| false);
+        self.settle();
+    }
+
+    /// Grows with every change of the diagnostics or of their places.
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// The servers' diagnostics go (the document is opened on its servers again: they publish
     /// theirs anew); the plugins' stay.
     pub fn clear_servers(&mut self) {
-        self.items.retain(|d| is_plugin_owner(d.owner));
+        self.keep(|d| is_plugin_owner(d.owner));
+        self.settle();
     }
 
     /// Server `owner` is gone (exited, restarted): its diagnostics are stale.
     pub fn clear_owner(&mut self, owner: u64) {
-        self.items.retain(|d| d.owner != owner);
+        self.keep(|d| d.owner != owner);
+        self.settle();
     }
 
     /// Shifts the diagnostics by an edit. Text typed at the edges of a range stays outside it; a
@@ -34,6 +85,7 @@ impl Diagnostics {
         if self.items.is_empty() {
             return;
         }
+        self.keep(|_| true);
         #[derive(Clone, Copy)]
         enum Edge {
             Start,
@@ -65,6 +117,7 @@ impl Diagnostics {
         for d in &mut self.items {
             d.range.end = d.range.end.max(d.range.start);
         }
+        self.settle();
     }
 
     /// Diagnostics whose range contains `pos` (an empty range — when it starts at `pos`), most
@@ -141,6 +194,7 @@ mod tests {
             source: None,
             code: None,
             owner: 0,
+            pulled: false,
         }
     }
 
@@ -219,6 +273,56 @@ mod tests {
         // ruff restarted: only its diagnostics go.
         diagnostics.clear_owner(2);
         assert_eq!(ranges(&diagnostics), vec![20..21]);
+    }
+
+    #[test]
+    fn an_answer_leaves_what_the_server_published() {
+        let mut diagnostics = Diagnostics::default();
+        // rust-analyzer: `cargo check` published an error, its own analysis answers a question.
+        diagnostics.set(1, vec![diagnostic(10, 12, Severity::Error)]);
+        diagnostics.set_pulled(1, vec![diagnostic(3, 5, Severity::Warning)]);
+        assert_eq!(ranges(&diagnostics), vec![3..5, 10..12]);
+        diagnostics.set_pulled(1, Vec::new());
+        assert_eq!(ranges(&diagnostics), vec![10..12]);
+        // The error is fixed: `cargo check` takes it back, the answer stays.
+        diagnostics.set_pulled(1, vec![diagnostic(3, 5, Severity::Warning)]);
+        diagnostics.set(1, Vec::new());
+        assert_eq!(ranges(&diagnostics), vec![3..5]);
+        // The server is gone: both go.
+        diagnostics.set(1, vec![diagnostic(10, 12, Severity::Error)]);
+        diagnostics.clear_owner(1);
+        assert!(ranges(&diagnostics).is_empty());
+    }
+
+    #[test]
+    fn a_problem_told_twice_shows_once() {
+        let coded = |start, end, message: &str| Diagnostic {
+            code: Some("E0308".into()),
+            message: message.into(),
+            ..diagnostic(start, end, Severity::Error)
+        };
+        let shown = |diagnostics: &Diagnostics| -> Vec<String> {
+            diagnostics.iter().map(|d| d.message.clone()).collect()
+        };
+        let mut diagnostics = Diagnostics::default();
+        // rust-analyzer's own analysis comes first, then `cargo check` says the same.
+        diagnostics.set_pulled(1, vec![coded(10, 12, "expected u32")]);
+        assert_eq!(shown(&diagnostics), ["expected u32"]);
+        diagnostics.set(1, vec![coded(10, 12, "mismatched types")]);
+        assert_eq!(shown(&diagnostics), ["mismatched types"]);
+        assert_eq!(diagnostics.counts(), (1, 0));
+        // An edit before it moves both; the next answer doesn't bring the second one.
+        diagnostics.map(&change(20, vec![(0, 0, Some("ab"))]));
+        assert_eq!(shown(&diagnostics), ["mismatched types"]);
+        diagnostics.set_pulled(1, vec![coded(12, 14, "expected u32")]);
+        assert_eq!(shown(&diagnostics), ["mismatched types"]);
+        // `cargo check` starts anew and takes its errors back: the answer still stands.
+        diagnostics.set(1, Vec::new());
+        assert_eq!(shown(&diagnostics), ["expected u32"]);
+        assert_eq!(ranges(&diagnostics), vec![12..14]);
+        // The same from another server is another problem.
+        diagnostics.set(2, vec![coded(12, 14, "another server")]);
+        assert_eq!(diagnostics.counts(), (2, 0));
     }
 
     #[test]

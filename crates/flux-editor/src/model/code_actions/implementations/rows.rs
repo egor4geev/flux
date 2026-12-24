@@ -38,6 +38,16 @@ pub fn rows_of(server: &LanguageServer, items: Vec<CodeActionOrCommand>) -> Vec<
         .collect()
 }
 
+/// The same action of the same server: asked at two places, it may offer one twice.
+pub fn is_repeated(known: &Row, row: &Row) -> bool {
+    match (&known.action, &row.action) {
+        (RowAction::Lsp { server: first, .. }, RowAction::Lsp { server: second, .. }) => {
+            first.name() == second.name() && known.title == row.title
+        }
+        _ => false,
+    }
+}
+
 /// Rows by group, the servers' order within a group (a stable sort); disabled ones after the
 /// enabled ones of their group. Returns where each row was: `order[new] == old`.
 pub fn sort_rows(rows: &mut Vec<Row>) -> Vec<usize> {

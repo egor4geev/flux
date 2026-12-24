@@ -46,6 +46,7 @@ impl Workspace {
         let root = Self::window_actions(root, claude_chat, cx);
         let root = Self::editing_actions(root, cx);
         let root = Self::tool_window_actions(root, cx);
+        let root = super::problems::problem_actions(root, cx);
         let root = super::areas::area_actions(root, self, cx);
         self.preview_actions(root, cx)
     }
@@ -113,8 +114,13 @@ impl Workspace {
             .on_action(cx.listener(
                 |this, action: &crate::base::actions::OpenSettingsSection, window, cx| {
                     use crate::base::api::SettingsSection;
-                    use crate::frame::settings_view::Section;
+                    use crate::frame::settings_view::{Section, open_at};
                     let section = match &action.0 {
+                        SettingsSection::Editor => Section::Editor,
+                        SettingsSection::Terminal => {
+                            let first = "terminal.confirm_terminate".into();
+                            return open_at(this, Section::Editor, first, window, cx);
+                        }
                         SettingsSection::LanguageServers => Section::LanguageServers,
                         SettingsSection::Agents => Section::Agents,
                         SettingsSection::Plugins => Section::Plugins,

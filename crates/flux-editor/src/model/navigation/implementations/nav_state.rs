@@ -19,6 +19,11 @@ impl NavState {
         self.forward.clear();
     }
 
+    /// Whether there is a place to go back to, and one to go forward to.
+    pub fn ways(&self) -> (bool, bool) {
+        (!self.back.is_empty(), !self.forward.is_empty())
+    }
+
     /// The place to go back to; `current` goes to the forward list.
     pub fn back(&mut self, current: Option<Place>) -> Option<Place> {
         let place = self.back.pop()?;
@@ -57,6 +62,7 @@ mod tests {
         assert_eq!(nav.forward(Some(place("a.rs", 1))), Some(place("b.rs", 2)));
         assert_eq!(nav.forward(Some(place("b.rs", 2))), Some(place("c.rs", 3)));
         assert_eq!(nav.forward(Some(place("c.rs", 3))), None);
+        assert_eq!(nav.ways(), (true, false));
     }
 
     #[test]

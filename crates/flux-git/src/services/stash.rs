@@ -8,6 +8,7 @@
 
 pub use crate::api::{Stash, StashRequest};
 use crate::cli::GitError;
+use crate::log::{LineCounts, commit_line_counts, line_counts};
 use crate::ops::{Outcome, rev_parse, step_outcome};
 use crate::repo::Repo;
 use crate::status::{FileChange, FileStatus, parse_name_status};
@@ -99,6 +100,16 @@ pub fn stash_changes(repo: &Repo, oid: &str) -> Result<Vec<FileChange>, GitError
         );
     }
     Ok(files)
+}
+
+/// The lines the files of a stash add and remove, its untracked files (all added) included.
+pub fn stash_line_counts(repo: &Repo, oid: &str) -> Result<LineCounts, GitError> {
+    let mut counts = line_counts(repo, &stash_base(oid), Some(oid))?;
+    let untracked = untracked_commit(oid);
+    if rev_parse(repo, &untracked).is_some() {
+        counts.extend(commit_line_counts(repo, &untracked)?);
+    }
+    Ok(counts)
 }
 
 /// Stashes local changes; `false` — there were none to stash.

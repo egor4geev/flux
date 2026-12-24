@@ -1,42 +1,30 @@
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
-use flux_platform::paths::tilde;
 use gpui::prelude::*;
 use gpui::{
-    Action, AnyElement, App, Axis, ClickEvent, Context, DismissEvent, DragMoveEvent, Entity,
-    EventEmitter, FocusHandle, Focusable, FontWeight, MouseButton, MouseDownEvent, MouseUpEvent,
-    Pixels, Point, Render, ScrollHandle, SharedString, Window, div, px,
+    AnyElement, App, ClickEvent, Context, DismissEvent, Div, DragMoveEvent, Entity, EventEmitter,
+    FocusHandle, Focusable, Pixels, Point, Render, ScrollHandle, Window, div, px,
 };
 
 use crate::actions::{
-    CloseOtherTabs, CloseTab, HidePanel, MoveToEditor, NewTerminal, SplitDown, SplitRight,
+    CloseOtherTabs, CloseTab, MoveToEditor, NewTerminal, RenameTab, SplitDown, SplitRight,
 };
 use crate::api::{DraggedTerminal, TerminalGroupEvent, TerminalPanelEvent};
-use crate::ui::group::TerminalGroup;
-use crate::ui::panel::{
-    DraggedEdge, Menu, PanelTab, TerminalPanel, directory_name, resize_handle, tab_face,
-};
-use flux_base::components::{self as ui, GAP, RADIUS_MD};
+use crate::model::start_failure::StartFailure;
+use crate::ui::failure_card::failure_card;
+use crate::ui::group::{TerminalGroup, confirm_terminate};
+use crate::ui::panel::{Menu, PanelTab, TerminalPanel};
+use flux_base::components as ui;
 use flux_base::context_menu::ContextMenu;
-use flux_base::dialog::Dialog;
-use flux_base::i18n::{tr, trf};
+use flux_base::i18n::tr;
 use flux_base::icons::{IconName, icon};
-use flux_base::tab_strip::{self, NextTab, PrevTab, Room, TabStrip, shorten};
-use flux_base::theme::{self, Theme, UiColors};
-
-/// The tab strip at the top of the panel, and its pills.
-const HEADER_HEIGHT: f32 = 38.;
-
-const TAB_HEIGHT: f32 = 26.;
-
-/// Long tab labels are shortened in the middle.
-pub(in crate::ui::panel) const TAB_LABEL_MAX_CHARS: usize = 28;
+use flux_base::tab_strip::{NextTab, PrevTab, TabStrip};
+use flux_base::theme::{self, Theme};
 
 /// How long a new shell gets to start before text is typed into it.
 const SHELL_START: std::time::Duration = std::time::Duration::from_millis(700);
-
-/// Hover groups: a pill (its × shows) and the resize handle (its line lights up).
-const TAB_GROUP: &str = "terminal-tab";
 
 impl EventEmitter<TerminalPanelEvent> for TerminalPanel {}
 
@@ -55,9 +43,10 @@ impl TerminalPanel {
             height,
             resizing: false,
             focus_handle: cx.focus_handle(),
-            error: None,
+            failure: None,
             tab_strip: TabStrip::new(tab_scroll.clone()),
             tab_scroll,
+            header_width: Rc::new(Cell::new(f32::INFINITY)),
             drop_index: None,
             menu: None,
         }
@@ -80,21 +69,34 @@ impl TerminalPanel {
         self.tabs.get(self.active).map(|tab| tab.group.clone())
     }
 
-    fn index_of(&self, group: &Entity<TerminalGroup>) -> Option<usize> {
+    pub(in crate::ui::panel) fn index_of(&self, group: &Entity<TerminalGroup>) -> Option<usize> {
         self.tabs.iter().position(|tab| tab.group == *group)
     }
 
     /// ⌘T: a new terminal tab in the project root, focused.
     pub fn new_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match TerminalGroup::spawn(self.root.clone(), self.root.clone(), window, cx) {
+        self.new_terminal_in(self.root.clone(), window, cx);
+    }
+
+    /// A new terminal tab in `folder`, focused. If it can't start, a card says why (`false`).
+    pub fn new_terminal_in(
+        &mut self,
+        folder: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match TerminalGroup::spawn(folder.clone(), self.root.clone(), window, cx) {
             Ok(group) => {
-                self.error = None;
+                self.failure = None;
                 self.add_group(group, None, window, cx);
+                true
             }
             Err(err) => {
-                self.error = Some(trf("Couldn't start the shell: {0}", &[&err]).into());
+                self.failure = Some((StartFailure::of(&err), folder));
+                window.focus(&self.focus_handle);
                 cx.emit(TerminalPanelEvent::ShellFailed(err.to_string().into()));
                 cx.notify();
+                false
             }
         }
     }
@@ -109,7 +111,10 @@ impl TerminalPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.new_terminal(window, cx);
+        // Not into the terminal in sight when the new one didn't start.
+        if !self.new_terminal_in(self.root.clone(), window, cx) {
+            return;
+        }
         let Some(group) = self.active_group() else {
             return;
         };
@@ -170,6 +175,7 @@ impl TerminalPanel {
             self.activate(index, window, cx);
         } else {
             self.active = index;
+            self.failure = None;
             self.tab_strip.reveal(index);
             group.update(cx, |group, cx| group.clear_bell(cx));
             cx.notify();
@@ -213,12 +219,18 @@ impl TerminalPanel {
     }
 
     /// Makes a tab active and moves focus into it; its bell mark goes away.
-    fn activate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::ui::panel) fn activate(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(tab) = self.tabs.get(index) else {
             return;
         };
         let group = tab.group.clone();
         self.active = index;
+        self.failure = None;
         // Into view, gliding (`TabStrip::reveal`).
         self.tab_strip.reveal(index);
         group.update(cx, |group, cx| group.clear_bell(cx));
@@ -236,7 +248,7 @@ impl TerminalPanel {
     }
 
     /// Closes a tab: its terminals end. Asks first if a command runs in it.
-    fn close_tab(
+    pub(in crate::ui::panel) fn close_tab(
         &mut self,
         group: Entity<TerminalGroup>,
         window: &mut Window,
@@ -262,20 +274,9 @@ impl TerminalPanel {
             .iter()
             .flat_map(|group| group.read(cx).running_processes(cx))
             .collect();
-        let confirm = (!running.is_empty()).then(|| {
-            crate::ui::group::confirm_terminate(
-                Dialog::warning(tr("Terminate running processes?")).message(trf(
-                    "Still running in other tabs: {0}.",
-                    &[&running.join(", ")],
-                )),
-                window,
-                cx,
-            )
-        });
+        let confirm = confirm_terminate(&running, window, cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Some(answer) = confirm
-                && !answer.await
-            {
+            if !confirm.await {
                 return;
             }
             this.update_in(cx, |this, window, cx| {
@@ -332,7 +333,7 @@ impl TerminalPanel {
 
     /// Right-click on a tab: it becomes active and focused (the menu's commands go to it), then
     /// the menu opens at the cursor.
-    fn secondary_click(
+    pub(in crate::ui::panel) fn secondary_click(
         &mut self,
         index: usize,
         position: Point<Pixels>,
@@ -343,12 +344,20 @@ impl TerminalPanel {
         let several = self.tabs.len() > 1;
         let menu = cx.new(|cx| {
             ContextMenu::new(window, cx)
-                .entry(tr("Split Right"), SplitRight)
-                .entry(tr("Split Down"), SplitDown)
-                .separator()
+                .entry(tr("Rename…"), RenameTab)
+                .icon(IconName::Pencil)
                 .entry(tr("Move to Editor"), MoveToEditor)
+                .icon(IconName::LayoutEditor)
                 .separator()
-                .entry(tr("Close"), CloseTab)
+                .entry(tr("New Terminal"), NewTerminal)
+                .icon(IconName::Plus)
+                .entry(tr("Split Right"), SplitRight)
+                .icon(IconName::SplitRight)
+                .entry(tr("Split Down"), SplitDown)
+                .icon(IconName::SplitDown)
+                .separator()
+                .entry(tr("Close Tab"), CloseTab)
+                .icon(IconName::Close)
                 .entry_if(several, tr("Close Other Tabs"), CloseOtherTabs)
         });
         let focus = menu.focus_handle(cx);
@@ -392,7 +401,7 @@ impl TerminalPanel {
 
     /// A terminal tab is dragged over the pill at `index`: it would land before it, or after it in
     /// the pill's right half.
-    fn drag_over_tab(
+    pub(in crate::ui::panel) fn drag_over_tab(
         &mut self,
         index: usize,
         event: &DragMoveEvent<DraggedTerminal>,
@@ -407,14 +416,22 @@ impl TerminalPanel {
     }
 
     /// Outside the header: nowhere.
-    fn drag_over_header(&mut self, event: &DragMoveEvent<DraggedTerminal>, cx: &mut Context<Self>) {
+    pub(in crate::ui::panel) fn drag_over_header(
+        &mut self,
+        event: &DragMoveEvent<DraggedTerminal>,
+        cx: &mut Context<Self>,
+    ) {
         if !event.bounds.contains(&event.event.position) {
             self.set_drop_index(None, cx);
         }
     }
 
     /// Over the free space after the pills: at the end.
-    fn drag_over_tail(&mut self, event: &DragMoveEvent<DraggedTerminal>, cx: &mut Context<Self>) {
+    pub(in crate::ui::panel) fn drag_over_tail(
+        &mut self,
+        event: &DragMoveEvent<DraggedTerminal>,
+        cx: &mut Context<Self>,
+    ) {
         if event.bounds.contains(&event.event.position) {
             self.set_drop_index(Some(self.tabs.len()), cx);
         }
@@ -429,7 +446,12 @@ impl TerminalPanel {
 
     /// A terminal tab dropped on the strip: one of ours moves to its new place; one from the editor
     /// area is handed over by the window ([`TerminalPanelEvent::MoveToPanel`]).
-    fn drop_tab(&mut self, dragged: &DraggedTerminal, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::ui::panel) fn drop_tab(
+        &mut self,
+        dragged: &DraggedTerminal,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let index = self.drop_index.take().unwrap_or(self.tabs.len());
         // The tabs are at once where the drop put them.
         self.tab_strip.settle();
@@ -450,350 +472,51 @@ impl TerminalPanel {
 
     // --- Display ---
 
-    fn render_header(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// What is under the header: the card of a terminal that didn't start, the terminals of the active tab, or a way to
+    /// open one.
+    fn render_body(&self, cx: &mut Context<Self>) -> AnyElement {
         let ui = Theme::ui(cx);
-        let titles: Vec<SharedString> = self
-            .tabs
-            .iter()
-            .map(|tab| tab.group.read(cx).title(cx))
-            .collect();
-        let drop_index = self.drop_index.filter(|_| cx.has_active_drag());
-        // Tabs named alike tell themselves apart by their directory.
-        let details: Vec<Option<String>> = self
-            .tabs
-            .iter()
-            .enumerate()
-            .map(|(index, tab)| {
-                let repeated = titles
-                    .iter()
-                    .enumerate()
-                    .any(|(other, title)| other != index && *title == titles[index]);
-                repeated
-                    .then(|| tab.group.read(cx).cwd(cx))
-                    .flatten()
-                    .and_then(|cwd| directory_name(&cwd))
-            })
-            .collect();
-        let faces = self
-            .tabs
-            .iter()
-            .enumerate()
-            .map(|(index, tab)| {
-                let face = tab_face(&titles[index], &details[index], index == self.active, ui);
-                (tab.group.entity_id(), face)
-            })
-            .collect();
-        self.tab_strip.prepare(faces, window);
-        let count = self.tabs.len();
-        // One element per tab (the scroll handle counts them): it glides and pops in, and the tabs
-        // part where a dragged one would land.
-        let tabs: Vec<AnyElement> = self
-            .tabs
-            .iter()
-            .zip(details)
-            .enumerate()
-            .map(|(index, (tab, detail))| {
-                let element = self.render_tab(index, tab, titles[index].clone(), detail, cx);
-                let room = Room::at(index, count, drop_index);
-                self.tab_strip.tab(tab.group.entity_id(), room, element)
-            })
-            .collect();
-        // The highlight of the active tab and the marker of a dragged one, behind the tabs.
-        let highlight = self.tab_strip.highlight(
-            self.active_group().map(|group| group.entity_id()),
-            drop_index,
-            RADIUS_MD,
-            ui,
-        );
-        // The pills take what they need and scroll when they don't fit; "+" follows them, the
-        // free space after it also takes a dropped tab (to the end).
-        let strip = div()
-            .id("terminal-tabs")
-            .flex_initial()
-            .min_w_0()
-            .h_full()
-            .pl_1p5()
-            .pr_0p5()
-            .flex()
-            .items_center()
-            .gap_1()
-            .overflow_x_scroll()
-            .track_scroll(&self.tab_scroll)
-            .children(tabs)
-            .children(self.tab_strip.ghosts(window));
-        let new_terminal = ui::icon_button("terminal-new", IconName::Plus, ui)
-            .tooltip(ui::tooltip(
-                tr("New Terminal"),
-                ui::shortcut_for(&NewTerminal, cx),
-            ))
+        let body = div().flex_1().min_h_0();
+        // Without a terminal in focus its keys (a new one, hide the panel) still work.
+        let empty = |body: Div| body.key_context("Terminal");
+        if let Some((failure, _)) = &self.failure {
+            let retry = cx.listener(|this, _: &ClickEvent, window, cx| {
+                let folder = this.failure.as_ref().and_then(|(_, folder)| folder.clone());
+                this.new_terminal_in(folder, window, cx);
+            });
+            let close = (!self.tabs.is_empty()).then(|| {
+                cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.activate(this.active, window, cx)
+                })
+            });
+            return empty(body)
+                .child(failure_card(failure, ui, retry, close))
+                .into_any_element();
+        }
+        if let Some(group) = self.active_group() {
+            return body.child(group).into_any_element();
+        }
+        let keys = ui::shortcut_for(&NewTerminal, cx);
+        let button = ui::primary_button("terminal-open", tr("New Terminal"), true, ui)
+            .tooltip(ui::tooltip(tr("New Terminal"), keys))
             .on_click(
                 cx.listener(|this, _: &ClickEvent, window, cx| this.new_terminal(window, cx)),
             );
-        let tail = div()
-            .id("terminal-tabs-tail")
-            .flex_1()
-            .h_full()
-            .on_drag_move(
-                cx.listener(|this, event: &DragMoveEvent<DraggedTerminal>, _, cx| {
-                    this.drag_over_tail(event, cx)
-                }),
-            );
-
-        // Keys as in a terminal, even while focus is elsewhere.
-        let terminal_focus = self.active_group().map(|group| group.focus_handle(cx));
-        let keys = |action: &dyn Action| match &terminal_focus {
-            Some(focus) => ui::shortcut_in(action, focus, window, cx),
-            None => ui::shortcut_for(action, cx),
-        };
-        let error = (!self.tabs.is_empty())
-            .then(|| self.error.clone())
-            .flatten()
-            .map(|error| {
-                div()
-                    .flex_none()
-                    .max_w(px(320.))
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .text_color(ui.error)
-                    .child(icon(IconName::Warning, ui.error).size(px(13.)))
-                    .child(div().min_w_0().truncate().child(error))
-            });
-        let split = |id: &'static str, name: IconName, label: &'static str, axis: Axis| {
-            ui::icon_button(id, name, ui)
-                .tooltip(ui::tooltip(
-                    label,
-                    keys(if axis == Axis::Horizontal {
-                        &SplitRight
-                    } else {
-                        &SplitDown
-                    }),
-                ))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    if let Some(group) = this.active_group() {
-                        group.update(cx, |group, cx| group.split(axis, window, cx));
-                    }
-                }))
-        };
-        let has_tabs = !self.tabs.is_empty();
-        div()
-            .id("terminal-header")
-            .flex_none()
-            .h(px(HEADER_HEIGHT))
-            .pr(px(GAP - 2.))
-            .flex()
-            .items_center()
-            .gap_1()
-            .on_drag_move(
-                cx.listener(|this, event: &DragMoveEvent<DraggedTerminal>, _, cx| {
-                    this.drag_over_header(event, cx)
-                }),
-            )
-            .on_drop(cx.listener(|this, dragged: &DraggedTerminal, window, cx| {
-                this.drop_tab(dragged, window, cx)
-            }))
-            .child(highlight)
-            .child(strip)
-            .child(new_terminal)
-            .child(tail)
-            .children(error)
-            .when(has_tabs, |header| {
-                header
-                    .child(split(
-                        "terminal-split-right",
-                        IconName::SplitRight,
-                        tr("Split Right"),
-                        Axis::Horizontal,
-                    ))
-                    .child(split(
-                        "terminal-split-down",
-                        IconName::SplitDown,
-                        tr("Split Down"),
-                        Axis::Vertical,
-                    ))
-            })
-            .child(
-                ui::icon_button("terminal-hide", IconName::ChevronDown, ui)
-                    .tooltip(ui::tooltip(tr("Hide"), keys(&HidePanel)))
-                    .on_click(|_, window, cx| window.dispatch_action(HidePanel.boxed_clone(), cx)),
-            )
-    }
-
-    fn render_tab(
-        &self,
-        index: usize,
-        tab: &PanelTab,
-        title: SharedString,
-        detail: Option<String>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let ui = Theme::ui(cx);
-        let active = index == self.active;
-        let group = tab.group.clone();
-        let bell = !active && group.read(cx).has_bell();
-        let tooltip = group.read(cx).cwd(cx).map(|cwd| tilde(&cwd));
-        let dragged = DraggedTerminal {
-            group: group.clone(),
-            title: title.clone(),
-        };
-        let close = {
-            let group = group.clone();
-            div()
-                .id("close")
-                .group("terminal-tab-close")
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(ui::RADIUS_XS))
-                .hover(move |style| style.bg(ui.pressed))
-                // Clicking × must not activate the tab or start dragging it.
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    this.close_tab(group.clone(), window, cx)
-                }))
-                .child(
-                    icon(IconName::Close, ui.dim)
-                        .size(px(12.))
-                        .group_hover("terminal-tab-close", move |style| {
-                            style.text_color(ui.foreground)
-                        }),
-                )
-        };
-        let activate = group.clone();
-        let middle_close = group.clone();
-        div()
-            .id(("terminal-tab", group.entity_id()))
-            .group(TAB_GROUP)
-            .relative()
-            .flex_none()
-            .h(px(TAB_HEIGHT))
-            .pl_2()
-            .pr_1()
-            .flex()
-            .items_center()
-            .gap_1p5()
-            .rounded(px(RADIUS_MD))
-            .border_1()
-            .border_color(gpui::transparent_black())
-            .text_color(if active { ui.foreground } else { ui.text_muted })
-            // The active tab's highlight is the strip's, gliding from tab to tab
-            // (`TabStrip::highlight`).
-            .when(active, |tab| tab.font_weight(FontWeight::MEDIUM))
-            .when(!active, |tab| {
-                tab.hover(|style| style.bg(ui.hover).text_color(ui.foreground))
-            })
-            .when_some(tooltip, |tab, cwd| tab.tooltip(ui::tooltip(cwd, None)))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                    if let Some(index) = this.index_of(&activate) {
-                        this.activate(index, window, cx)
-                    }
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.secondary_click(index, event.position, window, cx)
-                }),
-            )
-            .on_mouse_up(
-                MouseButton::Middle,
-                cx.listener(move |this, _: &MouseUpEvent, window, cx| {
-                    this.close_tab(middle_close.clone(), window, cx)
-                }),
-            )
-            .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-            .on_drag_move(cx.listener(
-                move |this, event: &DragMoveEvent<DraggedTerminal>, _, cx| {
-                    this.drag_over_tab(index, event, cx)
-                },
-            ))
-            .child(icon(IconName::Terminal, ui.green).size(px(13.)))
-            .child(
-                div()
-                    .whitespace_nowrap()
-                    .child(shorten(&title, TAB_LABEL_MAX_CHARS)),
-            )
-            .children(detail.map(|detail| {
-                div()
-                    .whitespace_nowrap()
-                    .text_color(ui.dim)
-                    .child(shorten(&detail, TAB_LABEL_MAX_CHARS))
-            }))
-            // The bell's dot pops in and shrinks away; under the pointer, it and the × crossfade.
-            .child(
-                div()
-                    .relative()
-                    .flex_none()
-                    .size(px(18.))
-                    .child(tab_strip::dot(bell, ui.warning, TAB_GROUP))
-                    .child(tab_strip::close_reveal(close, !bell && active, TAB_GROUP)),
-            )
-            .into_any_element()
-    }
-
-    /// No tabs: why the last terminal didn't start (and a retry), or a way to open one.
-    fn render_empty(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let ui = Theme::ui(cx);
-        let (glyph, color, text) = match &self.error {
-            Some(error) => (IconName::Warning, ui.error, error.clone()),
-            None => (IconName::Terminal, ui.green, tr("No terminals").into()),
-        };
-        let button = if self.error.is_some() {
-            ui::text_button("terminal-retry", tr("Try Again"), false, ui)
-        } else {
-            ui::text_button("terminal-open", tr("New Terminal"), false, ui)
-        };
-        let keys = self
-            .error
-            .is_none()
-            .then(|| ui::shortcut_for(&NewTerminal, cx))
-            .flatten();
-        div()
-            .flex_1()
-            .min_h_0()
+        empty(body)
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
-            .gap_3()
+            .gap(px(10.))
+            .child(icon(IconName::Terminal, ui.dim).size(px(24.)))
             .child(
                 div()
-                    .size(px(36.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(RADIUS_MD))
-                    .bg(UiColors::tint(color, 0.14))
-                    .child(icon(glyph, color).size(px(18.))),
+                    .text_size(px(13.))
+                    .text_color(ui.text_muted)
+                    .child(tr("No terminals")),
             )
-            .child(
-                div()
-                    .max_w(px(520.))
-                    .text_center()
-                    .text_color(if self.error.is_some() {
-                        ui.error
-                    } else {
-                        ui.text_muted
-                    })
-                    .child(text),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                            this.new_terminal(window, cx)
-                        })),
-                    )
-                    .children(keys.map(|keys| ui::keys(&keys, ui))),
-            )
+            .child(button)
+            .into_any_element()
     }
 }
 
@@ -814,16 +537,7 @@ impl Render for TerminalPanel {
         let max_height =
             f32::from(window.viewport_size().height) * ui::BottomIslandHeight::MAX_SHARE;
         let height = self.height.get_within(max_height);
-        let body = match self.active_group() {
-            Some(group) => div()
-                .flex_1()
-                .min_h_0()
-                .pt_1()
-                .pb_1p5()
-                .child(group)
-                .into_any_element(),
-            None => self.render_empty(cx).into_any_element(),
-        };
+        let body = self.render_body(cx);
         div()
             .track_focus(&self.focus_handle)
             .relative()
@@ -842,13 +556,18 @@ impl Render for TerminalPanel {
                     this.close_tab(group, window, cx)
                 }
             }))
+            .on_action(cx.listener(|this, _: &RenameTab, _, cx| {
+                if let Some(group) = this.active_group() {
+                    cx.emit(TerminalPanelEvent::Rename(group));
+                }
+            }))
             .on_action(
                 cx.listener(|this, _: &CloseOtherTabs, window, cx| {
                     this.close_other_tabs(window, cx)
                 }),
             )
-            .on_drag_move(
-                cx.listener(move |this, event: &DragMoveEvent<DraggedEdge>, _, cx| {
+            .on_drag_move(cx.listener(
+                move |this, event: &DragMoveEvent<ui::DraggedBottomIslandEdge>, _, cx| {
                     // The handle sits in the gap above the edge: the edge follows the mouse
                     // without jumping.
                     let height = f32::from(event.bounds.bottom() - event.event.position.y)
@@ -856,12 +575,12 @@ impl Render for TerminalPanel {
                     this.height.set_within(height, max_height);
                     this.resizing = true;
                     cx.notify();
-                }),
-            )
+                },
+            ))
             .child(self.render_header(window, cx))
-            .child(ui::divider(ui).mx(px(GAP)))
             .child(body)
-            .child(resize_handle(
+            .child(ui::bottom_island_resize_handle(
+                "terminal-panel-resize",
                 self.resizing,
                 ui::resize_handle_center(ui::style(cx)),
                 ui,

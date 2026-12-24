@@ -11,6 +11,7 @@ impl Notification {
             body: None,
             actions: Vec::new(),
             sticky: kind == NotificationKind::Error,
+            quiet: false,
             group: NotificationGroup::General,
             progress: None,
         }
@@ -62,6 +63,12 @@ impl Notification {
         self
     }
 
+    /// Recorded without a card: the window says it itself.
+    pub fn quiet(mut self) -> Self {
+        self.quiet = true;
+        self
+    }
+
     /// Whether one of the card's links runs an action named so ("git::ResolveConflicts").
     pub fn offers(&self, names: &[&str]) -> bool {
         self.actions
@@ -82,6 +89,7 @@ impl Clone for Notification {
                 .map(|(label, action)| (label.clone(), action.boxed_clone()))
                 .collect(),
             sticky: self.sticky,
+            quiet: self.quiet,
             group: self.group.clone(),
             progress: self.progress,
         }

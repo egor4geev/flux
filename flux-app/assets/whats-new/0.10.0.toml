@@ -1,6 +1,6 @@
 # What's New in Flux 0.10
 version = "0.10.0"
-date = "2026-12-24"
+date = "2026-12-25"
 
 [[items]]
 icon = "logo"
@@ -10,6 +10,15 @@ title = "A new look"
 text = "Native: calm panels, one accent and a new mark. Four palettes, each light and dark, and an accent of your own. Pick a palette here; the rest is in Settings → Appearance."
 ru.title = "Новый облик"
 ru.text = "Native — спокойные панели, один акцент и новый знак. Четыре палитры, каждая светлая и тёмная, и акцент на ваш вкус. Палитру выберите здесь, остальное — в «Настройки → Оформление»."
+
+[[items]]
+icon = "branch"
+color = "green"
+action = "git::ToggleGitWindow"
+title = "Git from commit to merge"
+text = "Both sides of a diff stay level, a merge has three panes, and the log opens over the whole window. When the server refuses, Flux says why and what to do. The errors of the whole project are in Problems."
+ru.title = "Git от коммита до слияния"
+ru.text = "Стороны диффа идут вровень, слияние — в трёх панелях, лог открывается и во всё окно. Если сервер отказал, Flux говорит почему и что делать. Ошибки всего проекта собраны в «Проблемах»."
 
 [[items]]
 icon = "sparkle"
@@ -24,9 +33,9 @@ ru.text = "Опишите задачу на стартовом экране, в�
 icon = "split-right"
 color = "violet"
 title = "Tabs side by side"
-text = "Up to three columns: a file on the left, the chat in the center, a diff on the right. Drag a tab to the edge, or use its menu. The layout is there when you open the project again."
+text = "Up to three columns: a file on the left, the chat in the center, a diff on the right. Drag a tab to the edge, or use its menu. Search windows open on top and move nothing underneath."
 ru.title = "Вкладки рядом"
-ru.text = "До трёх колонок: файл слева, чат по центру, дифф справа. Перетащите вкладку к краю или откройте её меню. Раскладка вернётся, когда вы снова откроете проект."
+ru.text = "До трёх колонок: файл слева, чат по центру, дифф справа. Перетащите вкладку к краю или откройте её меню. Окна поиска открываются поверх и ничего под собой не сдвигают."
 
 [[items]]
 icon = "chat"
@@ -36,12 +45,3 @@ title = "Agents that are easy to follow"
 text = "The console says what each chat waits for, and you can answer right there. In the chat, answers are buttons, the recommended one stands out, and a message in the field answers too."
 ru.title = "За агентами легко следить"
 ru.text = "Консоль говорит, чего ждёт каждый чат, и ответить можно прямо в ней. В чате ответы — это кнопки, рекомендуемый выделен, а сообщение в поле ввода тоже считается ответом."
-
-[[items]]
-icon = "search"
-color = "green"
-action = "file_finder::Toggle"
-title = "Search over your work"
-text = "Files, the whole project and commands each open in a window of their own. Nothing moves underneath, and Esc puts the cursor back. Settings have a search too: it leads to any of them and shows what you changed."
-ru.title = "Поиск поверх работы"
-ru.text = "Файлы, весь проект и команды — три отдельных окна. Под ними ничего не сдвигается, Esc возвращает курсор на место. Поиск есть и в настройках: он ведёт к любому параметру и показывает, что вы изменили."

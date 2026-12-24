@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use std::sync::Arc;
 
 use flux_core::movement::Direction;
@@ -7,8 +8,8 @@ use flux_core::{Range, Rope, RopeSlice, TextChange};
 use gpui::{Font, Pixels, WindowTextSystem};
 
 use crate::model::wrap::{
-    LINES_PER_FRAME, LineWraps, Measure, RowSpan, Widths, WrapMap, WrapParams, char_advance,
-    line_chars, measure_line, wrap_items,
+    Gap, Gaps, LINES_PER_FRAME, LineWraps, Measure, RowSpan, Widths, WrapMap, WrapParams,
+    char_advance, line_chars, measure_line, wrap_items,
 };
 
 impl WrapMap {
@@ -19,6 +20,39 @@ impl WrapMap {
         self.pending = None;
         self.lines.clear();
         self.starts.clear();
+        self.place_gaps();
+    }
+
+    /// What the view's host draws apart ([`Gap`]). `true` — the rows changed.
+    pub fn set_gaps(&mut self, gaps: Rc<[Gap]>) -> bool {
+        if Rc::ptr_eq(&gaps, &self.gaps.list) || *gaps == *self.gaps.list {
+            return false;
+        }
+        self.gaps.list = gaps;
+        self.place_gaps();
+        true
+    }
+
+    /// The gaps, for drawing their empty rows.
+    pub fn gaps(&self) -> &Gaps {
+        &self.gaps
+    }
+
+    pub fn has_gaps(&self) -> bool {
+        !self.gaps.list.is_empty()
+    }
+
+    fn place_gaps(&mut self) {
+        if self.gaps.list.is_empty() {
+            self.gaps.placed.clear();
+            return;
+        }
+        let mut gaps = std::mem::take(&mut self.gaps);
+        gaps.place(|line| match line < self.line_count {
+            true => self.text_row(line),
+            false => self.text_rows(),
+        });
+        self.gaps = gaps;
     }
 
     /// Soft wraps on or off; turned on, the lines are wrapped at the next layout.
@@ -31,6 +65,7 @@ impl WrapMap {
         self.pending = None;
         self.lines = Vec::new();
         self.starts = Vec::new();
+        self.place_gaps();
     }
 
     /// Lays the rows out for `params` (the editor's width) with the code font: wraps the lines
@@ -64,7 +99,10 @@ impl WrapMap {
         params: WrapParams,
         focus: std::ops::Range<usize>,
     ) -> bool {
-        self.line_count = text.len_lines();
+        if self.line_count != text.len_lines() {
+            self.line_count = text.len_lines();
+            self.place_gaps();
+        }
         if !self.enabled {
             return false;
         }
@@ -148,6 +186,7 @@ impl WrapMap {
             row += wraps.breaks.len() + 1;
         }
         self.starts.push(row);
+        self.place_gaps();
     }
 
     /// The document changed: the lines the edit touched are wrapped again.
@@ -155,6 +194,7 @@ impl WrapMap {
         let laid_out = self.laid_out();
         self.line_count = text.len_lines();
         if !laid_out {
+            self.place_gaps();
             return;
         }
         let Some(params) = self.params else {
@@ -211,6 +251,7 @@ impl WrapMap {
             self.pending = None;
             self.lines.clear();
             self.starts.clear();
+            self.place_gaps();
             return;
         }
         self.count_rows();
@@ -226,8 +267,8 @@ impl WrapMap {
         self.enabled && self.params.is_some() && self.starts.len() == self.line_count + 1
     }
 
-    /// Display rows in the document, at least 1.
-    pub fn row_count(&self) -> usize {
+    /// The rows of the text alone, at least 1.
+    fn text_rows(&self) -> usize {
         if self.laid_out() {
             self.starts[self.line_count].max(1)
         } else {
@@ -235,17 +276,17 @@ impl WrapMap {
         }
     }
 
-    /// The first display row of `line`.
-    pub fn line_to_row(&self, line: usize) -> usize {
+    /// The first row of `line` in the text alone.
+    fn text_row(&self, line: usize) -> usize {
         if self.laid_out() {
             self.starts[line.min(self.line_count.saturating_sub(1))]
         } else {
-            line.min(self.row_count() - 1)
+            line.min(self.text_rows() - 1)
         }
     }
 
-    /// The line shown on display `row`; rows past the end give the last line.
-    pub fn row_to_line(&self, row: usize) -> usize {
+    /// The line on `row` of the text alone.
+    fn text_line(&self, row: usize) -> usize {
         let last = self.line_count.saturating_sub(1);
         if self.laid_out() {
             self.starts
@@ -257,8 +298,130 @@ impl WrapMap {
         }
     }
 
-    /// How many display rows `line` takes.
+    /// Display rows in the document, at least 1.
+    pub fn row_count(&self) -> usize {
+        self.text_rows()
+            .saturating_add_signed(self.gaps.total_shift())
+            .max(1)
+    }
+
+    /// The first display row of `line`; of a hidden one, where its gap is.
+    pub fn line_to_row(&self, line: usize) -> usize {
+        let line = line.min(self.line_count.saturating_sub(1));
+        match self.gaps.at_line(line) {
+            None => self.text_row(line),
+            Some((gap, placed)) if line < gap.line + gap.hides => placed.row,
+            Some((_, placed)) => self.text_row(line).saturating_add_signed(placed.shift),
+        }
+    }
+
+    /// The line shown on display `row`; rows past the end give the last line, an empty row the line
+    /// after it.
+    pub fn row_to_line(&self, row: usize) -> usize {
+        match self.gaps.at_row(row) {
+            None => self.text_line(row),
+            Some((gap, placed)) if row < placed.row + gap.rows => {
+                self.shown_line(gap.line + gap.hides)
+            }
+            Some((_, placed)) => self.text_line(row.saturating_add_signed(-placed.shift)),
+        }
+    }
+
+    /// The line that keeps `row` in its place when the rows change: of a fold, the first line it
+    /// hides — opened, it starts there.
+    pub fn line_at_top(&self, row: usize) -> usize {
+        match self.gaps.over(row) {
+            Some((gap, _)) if gap.hides > 0 => gap.line,
+            _ => self.row_to_line(row),
+        }
+    }
+
+    /// Whether the view's host hides `line`.
+    pub fn hides(&self, line: usize) -> bool {
+        self.gaps
+            .at_line(line)
+            .is_some_and(|(gap, _)| line < gap.line + gap.hides)
+    }
+
+    /// `line`, or the first one after it that is shown; past the end, the last one shown.
+    fn shown_line(&self, line: usize) -> usize {
+        let mut line = line;
+        while let Some((gap, _)) = self.gaps.at_line(line)
+            && line < gap.line + gap.hides
+        {
+            line = gap.line + gap.hides;
+        }
+        if line < self.line_count {
+            return line;
+        }
+        let mut line = self.line_count.saturating_sub(1);
+        while let Some((gap, _)) = self.gaps.at_line(line)
+            && line < gap.line + gap.hides
+            && gap.line > 0
+        {
+            line = gap.line - 1;
+        }
+        line
+    }
+
+    /// The runs of lines shown among `lines`.
+    pub fn shown_runs(&self, lines: std::ops::Range<usize>) -> Vec<std::ops::Range<usize>> {
+        let mut runs = Vec::new();
+        let mut start = lines.start;
+        for gap in self.gaps.list.iter().filter(|gap| gap.hides > 0) {
+            let hidden = gap.line..gap.line + gap.hides;
+            if hidden.end <= start {
+                continue;
+            }
+            if hidden.start >= lines.end {
+                break;
+            }
+            if hidden.start > start {
+                runs.push(start..hidden.start);
+            }
+            start = hidden.end;
+        }
+        if start < lines.end {
+            runs.push(start..lines.end);
+        }
+        runs
+    }
+
+    /// The row of the text `row` is, or the nearest one going `dir` when it is an empty one.
+    fn row_with_text(&self, row: usize, dir: Direction) -> usize {
+        let mut row = row;
+        while let Some((gap, placed)) = self.gaps.over(row) {
+            match dir {
+                Direction::Backward if placed.row > 0 => row = placed.row - 1,
+                // Nothing above: the first line shown below.
+                _ => return self.line_to_row(self.shown_line(gap.line + gap.hides)),
+            }
+        }
+        row
+    }
+
+    /// How many lines the caret on `line` moves by to go `count` rows up or down where every line
+    /// is one row, over the empty rows and the hidden lines. From the last row shown it goes on to
+    /// the next line, hidden or not: the host shows the caret's line.
+    pub fn lines_by_rows(&self, line: usize, dir: Direction, count: usize) -> usize {
+        let row = self.line_to_row(line);
+        let target = match dir {
+            Direction::Backward => row.saturating_sub(count),
+            Direction::Forward => (row + count).min(self.row_count() - 1),
+        };
+        let shown = self.row_to_line(self.row_with_text(target, dir));
+        let moved = match dir {
+            Direction::Backward => line.saturating_sub(shown),
+            Direction::Forward => shown.saturating_sub(line),
+        };
+        moved.max(1)
+    }
+
+    /// How many display rows `line` takes; a hidden one, none.
     pub fn line_rows(&self, line: usize) -> usize {
+        if self.hides(line) {
+            return 0;
+        }
         self.wraps(line).map_or(1, |wraps| wraps.breaks.len() + 1)
     }
 
@@ -282,7 +445,11 @@ impl WrapMap {
     pub fn row_of(&self, text: &Rope, pos: usize) -> usize {
         let pos = pos.min(text.len_chars());
         let line = text.char_to_line(pos);
-        self.line_to_row(line) + self.row_in_line(line, pos - line_start(text, line))
+        let row = self.line_to_row(line);
+        match self.hides(line) {
+            true => row,
+            false => row + self.row_in_line(line, pos - line_start(text, line)),
+        }
     }
 
     /// Row `row` of `line` (0 — its first).
@@ -379,20 +546,22 @@ impl WrapMap {
         let head = range.head.min(text.len_chars());
         let line = text.char_to_line(head);
         let column = head - line_start(text, line);
-        let row = self.line_to_row(line) + self.row_in_line(line, column);
+        let row = self.row_of(text, head);
         let goal = match range.goal_column {
             Some(goal) => goal as f32,
             None => self.x_of_column(text, line, column),
         };
-        let last_row = self.row_count() - 1;
+        let first_row = self.row_with_text(0, Direction::Forward);
+        let last_row = self.row_with_text(self.row_count() - 1, Direction::Backward);
         let target = match dir {
-            Direction::Backward if row == 0 => return range.put_cursor(0, extend),
+            Direction::Backward if row <= first_row => return range.put_cursor(0, extend),
             Direction::Forward if row >= last_row => {
                 return range.put_cursor(text.len_chars(), extend);
             }
             Direction::Backward => row.saturating_sub(count),
             Direction::Forward => (row + count).min(last_row),
         };
+        let target = self.row_with_text(target, dir);
         let target_line = self.row_to_line(target);
         let in_line = target - self.line_to_row(target_line);
         let column = self.column_for_x(text, target_line, in_line, goal);

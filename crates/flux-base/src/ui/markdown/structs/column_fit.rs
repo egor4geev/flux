@@ -3,7 +3,7 @@
 /// codes stays narrow, one of sentences takes the room and wraps them (the author's call,
 /// 2026-12-03: equal columns broke words in a narrow chat).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct ColumnFit {
+pub(in crate::ui::markdown) struct ColumnFit {
     /// The longest word, in characters (at most [`TABLE_WORD_CAP`](crate::ui::markdown::implementations::tables::TABLE_WORD_CAP)).
     pub(in crate::ui::markdown) word: usize,
     /// The longest cell, in characters.

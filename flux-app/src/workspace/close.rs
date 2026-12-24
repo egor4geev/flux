@@ -8,10 +8,10 @@ use super::{
     other_project_windows, start_quit,
 };
 use crate::base::dialog::Dialog;
+use crate::base::icons::IconName;
 use crate::editor::Editor;
-use crate::editor::merge_view::MergeView;
 use crate::frame::title_bar;
-use crate::i18n::{tr, trf};
+use crate::i18n::{tr, trf, trn};
 use crate::terminal::TerminalGroup;
 
 impl Workspace {
@@ -42,7 +42,6 @@ impl Workspace {
             TabItem::Editor(editor) => self.close_tab(editor, window, cx),
             TabItem::Terminal(group) => self.close_terminal_tab(group, window, cx),
             TabItem::Diff(view) => self.close_diff_tab(view, window, cx),
-            TabItem::Merge(view) => self.close_merge_tab(view, window, cx),
             TabItem::Log(view) => {
                 if let Some(index) = self.index_of_log(&view) {
                     self.remove_tab_at(index, window, cx);
@@ -143,7 +142,7 @@ impl Workspace {
         }
         if self.running_processes(cx).is_empty()
             && self.claude.read(cx).working_sessions(cx).is_empty()
-            && !self.tabs.iter().any(|tab| tab.item.is_modified(cx))
+            && !self.has_unsaved(cx)
         {
             self.window_closing(window, cx);
             return true;
@@ -161,8 +160,8 @@ impl Workspace {
     }
 
     /// Before the window closes or the app quits: one question about the commands running in the
-    /// window's terminals (the panel's and the tabs'), then the unsaved documents one by one, then
-    /// the merge results not applied yet. `true` means everything may go.
+    /// window's terminals (the panel's and the tabs'), then the unsaved documents, then
+    /// the merge result not applied yet. `true` means everything may go.
     pub(super) fn confirm_close_all(
         &mut self,
         processes: Processes,
@@ -170,38 +169,18 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Task<bool> {
         let documents = self.confirm_close_documents(processes, window, cx);
-        let merges: Vec<Entity<MergeView>> = self
-            .tabs
-            .iter()
-            .filter_map(|tab| tab.item.merge().cloned())
-            .filter(|view| view.read(cx).is_modified(cx))
-            .collect();
-        if merges.is_empty() {
+        let Some(merge) = self.merge_in_progress(cx) else {
             return documents;
-        }
-        cx.spawn_in(window, async move |this, cx| {
+        };
+        cx.spawn_in(window, async move |_, cx| {
             if !documents.await {
                 return false;
             }
-            for view in merges {
-                let shown = this.update_in(cx, |this, window, cx| {
-                    if let Some(index) = this
-                        .tabs
-                        .iter()
-                        .position(|tab| tab.item.merge() == Some(&view))
-                    {
-                        this.activate(index, window, cx);
-                    }
-                    view.update(cx, |view, cx| view.confirm_close(window, cx))
-                });
-                let Ok(confirm) = shown else {
-                    return false;
-                };
-                if !confirm.await {
-                    return false;
-                }
+            let confirm = merge.update_in(cx, |merge, window, cx| merge.confirm_close(window, cx));
+            match confirm {
+                Ok(confirm) => confirm.await,
+                Err(_) => true,
             }
-            true
         })
     }
 
@@ -261,8 +240,8 @@ impl Workspace {
             .collect()
     }
 
-    /// Asks about each modified document in `editors` in turn, showing its tab. `true` means all
-    /// are resolved (saved or discarded); `false` means canceled, a save error, or another review
+    /// Asks about the modified documents in `editors`, one question for all. `true` means all are
+    /// resolved (saved or discarded); `false` means canceled, a save error, or another review
     /// already in progress.
     pub(super) fn confirm(
         &mut self,
@@ -280,7 +259,7 @@ impl Workspace {
         self.closing = true;
         window.activate_window();
         cx.spawn_in(window, async move |this, cx| {
-            let confirmed = ask_each(&this, modified, cx).await;
+            let confirmed = ask_to_save(&this, modified, cx).await;
             this.update(cx, |this, _| this.closing = false).ok();
             confirmed
         })
@@ -289,52 +268,109 @@ impl Workspace {
 
 // --- Prompts about unsaved documents ---
 
-pub(super) async fn ask_each(
+/// One question about all the documents: "Save changes to “theme.rs”?", or "Save changes in
+/// 3 files?" with their names. `true` means they were saved or allowed to be discarded; `false` —
+/// canceled, or one of them could not be written.
+pub(super) async fn ask_to_save(
     this: &WeakEntity<Workspace>,
     editors: Vec<Entity<Editor>>,
     cx: &mut AsyncWindowContext,
 ) -> bool {
+    // By the time of the question a document may have been saved.
+    let mut unsaved = Vec::new();
     for editor in editors {
-        if !ask_to_save(this, editor, cx).await {
-            return false;
+        let name = editor.read_with(cx, |editor, _| {
+            let document = editor.document();
+            document.is_modified().then(|| document_name(document))
+        });
+        if let Ok(Some(name)) = name {
+            unsaved.push((editor, name));
         }
     }
-    true
-}
-
-/// Save / Don't Save / Cancel for a single document; Save on a document with no path becomes "Save
-/// As". `true` means the document was saved or it was allowed to be discarded.
-pub(super) async fn ask_to_save(
-    this: &WeakEntity<Workspace>,
-    editor: Entity<Editor>,
-    cx: &mut AsyncWindowContext,
-) -> bool {
-    // By the time the queue reached the document, it may have been saved.
-    let Ok(Some(name)) = editor.read_with(cx, |editor, _| {
-        let document = editor.document();
-        document.is_modified().then(|| document_name(document))
-    }) else {
+    let Some((first, _)) = unsaved.first() else {
         return true;
     };
     let shown = this.update_in(cx, |this, window, cx| {
-        this.activate_editor(&editor, window, cx)
+        let active = this.active_editor();
+        let in_sight = active.is_some_and(|active| unsaved.iter().any(|(it, _)| *it == active));
+        if !in_sight {
+            this.activate_editor(first, window, cx)
+        }
     });
     if shown.is_err() {
         return false;
     }
-    let answer = Dialog::warning(trf("Save changes to {0}?", &[&name]))
-        .message(tr("Your changes will be lost if you don’t save them."))
+    let names: Vec<&str> = unsaved.iter().map(|(_, name)| name.as_str()).collect();
+    let (title, message) = save_question(&names);
+    let answer = Dialog::info(title)
+        .icon(IconName::File)
+        .message(message)
         .primary(tr("Save"))
         .danger(tr("Don’t Save"))
         .cancel(tr("Cancel"))
         .show_async(cx)
         .await;
     match answer {
-        Some(0) => match editor.update(cx, |editor, cx| editor.save(cx)) {
-            Ok(saving) => saving.await,
-            Err(_) => false,
-        },
+        Some(0) => save_all(unsaved.into_iter().map(|(editor, _)| editor), cx).await,
         Some(1) => true,
         _ => false,
+    }
+}
+
+/// Saves the documents; a document with no path becomes "Save As". `false` — one of them is not on
+/// disk: its tab stays.
+async fn save_all(
+    editors: impl Iterator<Item = Entity<Editor>>,
+    cx: &mut AsyncWindowContext,
+) -> bool {
+    let mut saved = true;
+    for editor in editors {
+        saved &= match editor.update(cx, |editor, cx| editor.save(cx)) {
+            Ok(saving) => saving.await,
+            Err(_) => false,
+        };
+    }
+    saved
+}
+
+/// How many names the question about several files has; the rest are counted.
+const NAMED_FILES: usize = 6;
+
+/// The title and the message of the question about the unsaved `names`.
+fn save_question(names: &[&str]) -> (String, String) {
+    let lost = tr("Your changes will be lost if you don’t save them.");
+    if let [name] = names {
+        return (trf("Save changes to “{0}”?", &[name]), lost.to_string());
+    }
+    let title = trn(
+        names.len(),
+        "Save changes in {n} file?",
+        "Save changes in {n} files?",
+    );
+    let mut list = names[..names.len().min(NAMED_FILES)].join(", ");
+    if names.len() > NAMED_FILES {
+        let more = trf("and {0} more", &[&(names.len() - NAMED_FILES)]);
+        list = format!("{list} {more}");
+    }
+    (title, format!("{list}. {lost}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::save_question;
+
+    #[test]
+    fn several_files_are_asked_about_at_once_by_name() {
+        let (title, message) = save_question(&["theme.rs"]);
+        assert_eq!(title, "Save changes to “theme.rs”?");
+        assert!(message.starts_with("Your changes"), "{message}");
+        let (title, message) = save_question(&["a.rs", "b.rs", "c.rs"]);
+        assert_eq!(title, "Save changes in 3 files?");
+        assert!(message.starts_with("a.rs, b.rs, c.rs. Your"), "{message}");
+        let (_, message) = save_question(&["a"; 9]);
+        assert!(
+            message.starts_with("a, a, a, a, a, a and 3 more. "),
+            "{message}"
+        );
     }
 }

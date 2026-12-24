@@ -15,7 +15,7 @@ use crate::model::lsp::store::{LspDocument, LspStore, Server};
 use crate::{Editor, diagnostics};
 
 /// Sends `didOpen` for the editor's document and attaches it to the server (in rank order among
-/// the document's servers), with the diagnostics published before it was opened.
+/// the document's servers), with the problems the server already told of.
 pub(in crate::model::lsp::store) fn open_document(
     server: &mut Server,
     editor: &Entity<Editor>,
@@ -30,7 +30,7 @@ pub(in crate::model::lsp::store) fn open_document(
     let sync = sync::change_kind(&capabilities);
     let save = sync::save_include_text(&capabilities);
     let server_id = server.id;
-    let unopened = &mut server.unopened;
+    let reports = &server.reports;
     editor.update(cx, |editor, cx| {
         let Some(path) = editor.document.path().map(Path::to_path_buf) else {
             return;
@@ -61,9 +61,11 @@ pub(in crate::model::lsp::store) fn open_document(
                 save,
             },
         );
-        if let Some(published) = unopened.remove(&path) {
-            let items = diagnostics::from_lsp(editor.document.text(), &published);
-            editor.diagnostics.set(server_id, items);
+        if let Some(report) = reports.get(&path) {
+            let published = diagnostics::from_lsp(editor.document.text(), &report.published);
+            let pulled = diagnostics::from_lsp(editor.document.text(), &report.pulled);
+            editor.diagnostics.set(server_id, published);
+            editor.diagnostics.set_pulled(server_id, pulled);
             cx.notify();
         }
     });

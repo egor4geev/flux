@@ -2,14 +2,14 @@ use std::ops::Range;
 
 use flux_git::{Chunk, ChunkKind};
 
-use crate::model::merge::{Block, Side, Take};
+use crate::model::merge::{Block, Side, Take, Tone};
 
 impl Block {
     pub(in crate::model::merge) fn new(chunk: Chunk, result: Range<u32>) -> Self {
-        // Non-conflicting changes are in the result from the start.
+        // What both sides did alike is in the result from the start; everything else waits.
         let (left, right, order) = match chunk.kind {
-            ChunkKind::Ours => (Take::Applied, Take::Ignored, vec![Side::Left]),
-            ChunkKind::Theirs => (Take::Ignored, Take::Applied, vec![Side::Right]),
+            ChunkKind::Ours => (Take::Pending, Take::Ignored, Vec::new()),
+            ChunkKind::Theirs => (Take::Ignored, Take::Pending, Vec::new()),
             ChunkKind::Both => (Take::Applied, Take::Applied, vec![Side::Left]),
             ChunkKind::Conflict => (Take::Pending, Take::Pending, Vec::new()),
         };
@@ -20,6 +20,7 @@ impl Block {
             right,
             order,
             merged: None,
+            edited: false,
         }
     }
 
@@ -27,12 +28,30 @@ impl Block {
         self.chunk.kind == ChunkKind::Conflict
     }
 
-    /// A conflict that still needs a decision.
+    /// It still needs a decision.
     pub fn pending(&self) -> bool {
-        self.is_conflict() && (self.left == Take::Pending || self.right == Take::Pending)
+        !self.edited && (self.left == Take::Pending || self.right == Take::Pending)
     }
 
-    /// Whether the side changed these lines (a band joins them to the result).
+    /// The side still can be taken or left out.
+    pub fn offers(&self, side: Side) -> bool {
+        self.pending() && self.take(side) == Take::Pending
+    }
+
+    pub fn tone(&self) -> Tone {
+        match (self.pending(), self.is_conflict()) {
+            (false, _) => Tone::Done,
+            (true, true) => Tone::Conflict,
+            (true, false) => Tone::Change,
+        }
+    }
+
+    /// The side's lines were left out.
+    pub fn left_out(&self, side: Side) -> bool {
+        self.changed_on(side) && self.take(side) == Take::Ignored
+    }
+
+    /// Whether the side changed these lines.
     pub fn changed_on(&self, side: Side) -> bool {
         matches!(
             (side, self.chunk.kind),

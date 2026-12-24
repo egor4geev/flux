@@ -4,15 +4,17 @@ use std::time::Duration;
 
 use flux_git_store::actions as git;
 use gpui::prelude::*;
-use gpui::{Context, DismissEvent, Entity, Focusable, MouseDownEvent, MouseMoveEvent, Window};
+use gpui::{
+    Context, DismissEvent, Entity, Focusable, MouseDownEvent, MouseMoveEvent, Pixels, Point, Window,
+};
 
 use crate::Editor;
 use crate::ui::blame::{
-    CloseAnnotations, CommitPopup, CopyAnnotationRevision, GutterMenu, ShowAnnotationDiff,
-    ShowAnnotationInLog, hit, show_in_log,
+    CommitPopup, CopyAnnotationRevision, GutterMenu, ShowAnnotationDiff, ShowAnnotationInLog, hit,
 };
 use flux_base::context_menu::ContextMenu;
 use flux_base::i18n::tr;
+use flux_base::icons::IconName;
 
 /// The commit popup shows after the mouse rests on an annotation this long, and hides this long
 /// after it left (time to move onto the popup).
@@ -22,7 +24,7 @@ const POPUP_HIDE_DELAY: Duration = Duration::from_millis(250);
 
 // --- Mouse ---
 
-/// A left click on an annotation: its commit in the log. `true` — the click was taken.
+/// A left click on an annotation: what can be done with its commit. `true` — the click was taken.
 pub fn mouse_down(
     editor: &mut Editor,
     event: &MouseDownEvent,
@@ -32,8 +34,8 @@ pub fn mouse_down(
     let Some((_, commit)) = hit(editor, event.position) else {
         return false;
     };
-    if let Some(commit) = commit {
-        show_in_log(editor, commit, window, cx);
+    if commit.is_some() {
+        open_menu(editor, commit, event.position, window, cx);
     }
     true
 }
@@ -156,24 +158,59 @@ pub fn secondary_click(
         return;
     }
     let commit = hit(editor, event.position).and_then(|(_, commit)| commit);
+    open_menu(editor, commit, event.position, window, cx);
+}
+
+/// The menu of a commit in the column; `None` — of the gutter itself.
+fn open_menu(
+    editor: &mut Editor,
+    commit: Option<usize>,
+    position: Point<Pixels>,
+    window: &mut Window,
+    cx: &mut Context<Editor>,
+) {
+    let on = editor.blame.annotations.is_some();
+    let mut title = None;
     if let Some(annotations) = editor.blame.annotations.as_mut() {
         annotations.menu_commit = commit;
         annotations.popup = None;
+        annotations.popup_task = None;
+        title = commit
+            .and_then(|commit| annotations.commits.get(commit))
+            .map(|commit| {
+                let short: String = commit.oid.chars().take(7).collect();
+                format!("{short} · {}", commit.summary)
+            });
     }
-    let on = editor.blame.annotations.is_some();
+    let history = editor.document.path().map(|path| git::ShowHistory {
+        path: path.to_path_buf(),
+        lines: None,
+    });
     window.focus(&editor.focus_handle);
     let menu = cx.new(|cx| {
-        let menu = ContextMenu::new(window, cx);
-        match (on, commit) {
-            (true, Some(_)) => menu
-                .entry(tr("Copy Revision Number"), CopyAnnotationRevision)
-                .entry(tr("Show Diff"), ShowAnnotationDiff)
-                .entry(tr("Show in Git Log"), ShowAnnotationInLog)
-                .separator()
-                .entry(tr("Close Annotations"), CloseAnnotations),
-            (true, None) => menu.entry(tr("Close Annotations"), CloseAnnotations),
-            (false, _) => menu.entry(tr("Annotate with Git Blame"), git::Annotate),
+        let mut menu = ContextMenu::new(window, cx);
+        if !on {
+            return menu.entry(tr("Annotate with Git Blame"), git::Annotate);
         }
+        if let Some(title) = title {
+            menu = menu
+                .title(title)
+                .entry(tr("Copy Revision Number"), CopyAnnotationRevision)
+                .icon(IconName::Copy)
+                .entry(tr("Show Diff"), ShowAnnotationDiff)
+                .icon(IconName::Diff)
+                .entry(tr("Show in Git Log"), ShowAnnotationInLog)
+                .icon(IconName::GitLog);
+            if let Some(history) = history {
+                menu = menu
+                    .entry(tr("File History"), history)
+                    .icon(IconName::History);
+            }
+            menu = menu.separator();
+        }
+        // The action of ⌥⌘A: the menu shows its key.
+        menu.entry(tr("Close Annotations"), git::Annotate)
+            .icon(IconName::Hidden)
     });
     let focus = menu.focus_handle(cx);
     let subscriptions = [
@@ -190,7 +227,7 @@ pub fn secondary_click(
     window.focus(&focus);
     editor.blame.menu = Some(GutterMenu {
         menu,
-        position: event.position,
+        position,
         _subscriptions: subscriptions,
     });
     cx.notify();

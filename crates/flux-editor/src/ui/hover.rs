@@ -1,6 +1,7 @@
 //! Hover: the type and documentation of the symbol under the mouse (after a pause) or at the cursor
 //! (F1), with the diagnostics at that place on top. Under the problems, as in JetBrains' error
-//! tooltip: "Fix with Claude" (a new session) and "More actions… ⌥↵" (the context actions there).
+//! tooltip: the server's best fix, "Fix with Claude" (a new session) and "More actions · ⌥↵" (the
+//! context actions there).
 //! F2 / ⇧F2 show the problem they go to in the same popup, without the documentation.
 //!
 //! A mouse popup stays while the mouse is over its symbol or over the popup itself; when it leaves
@@ -33,6 +34,7 @@ mod implementations {
     pub(super) mod links;
     pub(super) mod popup;
     pub(super) mod popup_drawing;
+    pub(super) mod problems;
 }
 
 pub use implementations::editor_hooks::extend_key_context;
@@ -49,6 +51,7 @@ use enums::trigger::Trigger;
 use implementations::hiding::{is_visible, schedule_hide, watch_mouse};
 use implementations::hover_requests::{position_under, show, show_at_cursor};
 use implementations::links::{open_link_at_caret, render_link, request_link_tooltip, update_link};
+use implementations::problems::problem_sections;
 use structs::content::Content;
 use structs::pending::Pending;
 use structs::popup::Popup;

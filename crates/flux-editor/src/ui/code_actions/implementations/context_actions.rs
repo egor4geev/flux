@@ -6,24 +6,22 @@ use gpui::{
     KeyDownEvent, Render, SharedString, Window, div, px,
 };
 
-use crate::model::code_actions::{Group, Row, RowAction, is_divided, matches, sort_rows};
+use crate::model::code_actions::{
+    Group, Row, RowAction, is_divided, is_repeated, matches, sort_rows,
+};
 use crate::ui::code_actions::{Confirm, ContextActions, Dismiss, SelectNext, SelectPrevious};
+use crate::ui::popup::{self, ROW_HEIGHT};
 use flux_base::components::{self as ui, RADIUS_SM};
 use flux_base::i18n::{tr, trf};
 use flux_base::icons::{IconName, icon};
+use flux_base::motion;
 use flux_base::theme::{self, Theme};
-use flux_base::{motion, popup};
 
-const ROW_HEIGHT: f32 = 28.;
+const MIN_WIDTH: f32 = 250.;
 
-const MIN_WIDTH: f32 = 280.;
-
-const MAX_WIDTH: f32 = 560.;
+const MAX_WIDTH: f32 = 420.;
 
 const MAX_VISIBLE_ROWS: usize = 14;
-
-/// Inset of the rows from the popup edge, as the context menu's.
-const PADDING: f32 = 5.;
 
 /// The line between Claude's rows and the servers': 1 px and its margins (`my_1`).
 const DIVIDER_HEIGHT: f32 = 9.;
@@ -48,8 +46,12 @@ impl ContextActions {
             .flatten();
         self.pending = self.pending.saturating_sub(1);
         let arrived = motion::enabled().then(Instant::now);
-        self.rows
-            .extend(rows.into_iter().map(|row| Row { arrived, ..row }));
+        // Asked at two places, a server may say the same twice.
+        for row in rows {
+            if !self.rows.iter().any(|known| is_repeated(known, &row)) {
+                self.rows.push(Row { arrived, ..row });
+            }
+        }
         let order = sort_rows(&mut self.rows);
         let visible = self.visible();
         let chosen = chosen
@@ -232,7 +234,10 @@ impl Render for ContextActions {
             previous = Some(row);
             let fade = fade(row.arrived);
             let (glyph, color) = match row.group {
-                Group::PreferredFix | Group::QuickFix => (IconName::Bulb, ui.error),
+                Group::PreferredFix | Group::QuickFix => {
+                    let color = self.severity.and_then(|severity| severity.color(&ui));
+                    (IconName::Bulb, color.unwrap_or(ui.warning))
+                }
                 Group::Claude => match flux_base::agent_registry::default_enabled_factory(cx) {
                     Some(factory) => {
                         let desc = factory.descriptor();
@@ -248,23 +253,12 @@ impl Render for ContextActions {
             let enabled = row.disabled.is_none();
             let is_selected = position == selected;
             items.push(
-                div()
-                    .id(index)
-                    .h(px(ROW_HEIGHT))
-                    .px_2()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .rounded(px(RADIUS_SM))
-                    .whitespace_nowrap()
-                    .cursor_pointer()
+                popup::row(index, is_selected, ui)
                     .text_color(if enabled {
                         ui.foreground
                     } else {
                         ui.text_disabled
                     })
-                    .when(is_selected, |row| row.bg(ui.list_selected))
-                    .when(!is_selected, |row| row.hover(|style| style.bg(ui.hover)))
                     .when_some(fade, |row, opacity| row.opacity(opacity))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.run(index, window, cx)
@@ -300,7 +294,7 @@ impl Render for ContextActions {
             }
             _ => None,
         };
-        popup::panel(ui)
+        popup::card(ui)
             .key_context("ContextActions")
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::select_next))
@@ -310,9 +304,6 @@ impl Render for ContextActions {
             .on_key_down(cx.listener(Self::key_down))
             .min_w(px(MIN_WIDTH))
             .max_w(px(MAX_WIDTH))
-            .p(px(PADDING))
-            .flex()
-            .flex_col()
             .when(!self.query.is_empty(), |panel| {
                 panel.child(
                     div()

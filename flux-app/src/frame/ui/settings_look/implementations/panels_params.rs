@@ -94,7 +94,7 @@ fn console(panels: &PanelsSettings) -> Param {
     .hint(tr("The list of chats and folders beside the conversation."))
 }
 
-fn workspace(panels: &PanelsSettings) -> [Param; 3] {
+fn workspace(panels: &PanelsSettings) -> [Param; 4] {
     let heading = tr("Workspace area");
     [
         Param::switch(
@@ -128,6 +128,15 @@ fn workspace(panels: &PanelsSettings) -> [Param; 3] {
         )
         .heading(heading)
         .hint(tr("The line with the indicators at the bottom of the window.")),
+        Param::switch(
+            "panels.breadcrumbs",
+            tr("Path to File"),
+            panels.breadcrumbs,
+            true,
+            |on, _, cx| change(cx, |panels| panels.breadcrumbs = on),
+        )
+        .heading(heading)
+        .hint(tr("The folders of the open file under the tabs.")),
     ]
 }
 
@@ -260,6 +269,7 @@ mod tests {
             "panels.strips",
             "panels.title_button",
             "panels.status_bar",
+            "panels.breadcrumbs",
             "panels.tools.terminal",
             "panels.tools.plugin:ann.notes/main",
             "panels.status.branch",
@@ -268,13 +278,11 @@ mod tests {
         ] {
             assert!(ids.contains(&id), "{id}");
         }
-        // The switches of the memory and the limits are parameters of other pages; the path of a file waits
-        // for its beta.
+        // The switches of the memory and the limits are parameters of other pages.
         for id in [
             "memory.status_bar",
             "panels.status.memory",
             "panels.status.limits",
-            "panels.breadcrumbs",
             ORDER,
         ] {
             assert!(!ids.contains(&id), "{id}");

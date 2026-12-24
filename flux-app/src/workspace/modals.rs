@@ -1,9 +1,10 @@
+use std::any::TypeId;
 use std::path::PathBuf;
 
 use flux_agent::EntryId;
 use gpui::{
-    AnyElement, App, Context, Corner, DismissEvent, Entity, Focusable, ManagedView, MouseDownEvent,
-    Pixels, Point, Subscription, Window, anchored, deferred, div, prelude::*, px,
+    AnyElement, App, Context, Corner, DismissEvent, Div, Entity, Focusable, ManagedView,
+    MouseDownEvent, Pixels, Point, Subscription, Window, anchored, deferred, div, prelude::*, px,
 };
 
 use super::Workspace;
@@ -14,12 +15,13 @@ use crate::base::components::{self as ui, TITLE_BAR_HEIGHT};
 use crate::base::motion::TransitionExt;
 use crate::base::theme::{Theme, UiColors};
 use crate::editor::find_bar::FindBar;
+use crate::editor::merge_view::MergeView;
+use crate::git::commit_window::CommitWindow;
+use crate::git::compare_dialog::CompareDialog;
+use crate::git::window::LogWindow;
 
 use crate::search::project_search::{ProjectSearch, ProjectSearchEvent};
 use crate::search::recent_files;
-
-/// Offset of a dialog from the top of the window.
-const MODAL_TOP: f32 = TITLE_BAR_HEIGHT + 32.;
 
 /// Offset of a popup (the palette, the file finder, Quick Switch) from the top of the window: a
 /// share of its height, within the limits — under the title bar, and not too low in a tall window.
@@ -30,6 +32,18 @@ const POPUP_TOP_MIN: f32 = TITLE_BAR_HEIGHT + 4.;
 /// How far from the top a popup opens in a window `height` high.
 fn popup_top(height: f32) -> f32 {
     (height * POPUP_TOP_SHARE).clamp(POPUP_TOP_MIN, POPUP_TOP_MAX)
+}
+
+/// `V` is one of the big windows ([`Workspace::big_window_open`]): they take each other's place.
+fn is_big_window<V: 'static>() -> bool {
+    let window = TypeId::of::<V>();
+    [
+        TypeId::of::<LogWindow>(),
+        TypeId::of::<CompareDialog>(),
+        TypeId::of::<CommitWindow>(),
+        TypeId::of::<MergeView>(),
+    ]
+    .contains(&window)
 }
 
 impl Workspace {
@@ -47,8 +61,7 @@ impl Workspace {
         self.open_modal(ModalKind::Popup, window, cx, build)
     }
 
-    /// [`Self::toggle_modal`] for a dialog ([`ModalKind::Dialog`]): modal to the window, centered
-    /// under the title bar.
+    /// [`Self::toggle_modal`] for a dialog ([`ModalKind::Dialog`]): modal to the window, in the middle of it.
     pub fn toggle_dialog<V: ManagedView>(
         &mut self,
         window: &mut Window,
@@ -94,6 +107,15 @@ impl Workspace {
             && modal.view.clone().downcast::<V>().is_ok()
         {
             return self.dismiss_modal(window, cx);
+        }
+        // A dialog asked for in a big window (a new branch from the log, a stash from "Changes") opens
+        // over it: the window with its selection is still there after the answer.
+        if kind == ModalKind::Dialog && self.big_window_open() && !is_big_window::<V>() {
+            return self.open_over(kind, window, cx, build);
+        }
+        // Another big window would take the merge with it.
+        if kind == ModalKind::Dialog && self.merge_stays(window, cx) {
+            return;
         }
         // Behind a dialog, the window's shortcuts don't open popups (as behind a modal dialog of
         // JetBrains IDEs); a dialog may give way to the next dialog of a flow. A viewer opens over
@@ -165,6 +187,21 @@ impl Workspace {
         self.modal
             .as_ref()
             .is_some_and(|modal| modal.view.clone().downcast::<V>().is_ok())
+    }
+
+    /// A big window over the workspace is open: the log, a comparison, "Changes", the merge tool.
+    fn big_window_open(&self) -> bool {
+        self.modal_is::<LogWindow>()
+            || self.modal_is::<CompareDialog>()
+            || self.modal_is::<CommitWindow>()
+            || self.modal_is::<MergeView>()
+    }
+
+    /// Closes the big window, if one is open: what comes next is under it.
+    pub(super) fn dismiss_big_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.big_window_open() && !self.merge_stays(window, cx) {
+            self.dismiss_modal(window, cx);
+        }
     }
 
     /// Shows the open overlay window at a window point instead of the top center: a popover at the
@@ -408,6 +445,20 @@ impl Workspace {
         layers
     }
 
+    /// The shade under a dialog, over the whole window as under a question. It takes the clicks below
+    /// the title bar; the title bar itself stays in reach: the window is moved by it.
+    fn dialog_shade(ui: UiColors) -> Div {
+        div().absolute().inset_0().bg(ui.backdrop).child(
+            div()
+                .occlude()
+                .absolute()
+                .top(px(TITLE_BAR_HEIGHT))
+                .bottom_0()
+                .left_0()
+                .right_0(),
+        )
+    }
+
     /// The backdrop under dialogs and the veil under a viewer, each its own layer, fading in and
     /// out with the overlay windows over them.
     fn render_modal_backdrops(&self, ui: UiColors) -> Vec<AnyElement> {
@@ -424,13 +475,8 @@ impl Workspace {
             .is_some_and(|leaving| leaving.value.kind == ModalKind::Dialog);
         if dialog || dialog_leaving {
             let target = if dialog { 1. } else { 0. };
-            let backdrop = ui::modal_backdrop(ui)
+            let backdrop = Self::dialog_shade(ui)
                 .id("dialog-backdrop")
-                .absolute()
-                .top(px(TITLE_BAR_HEIGHT))
-                .bottom_0()
-                .left_0()
-                .right_0()
                 .with_transition_from(
                     "dialog-backdrop-fade",
                     0.,
@@ -499,23 +545,21 @@ impl Workspace {
             .or(self.leaving_over.as_ref().map(|leaving| &leaving.value))
             .is_some_and(|over| over.kind == ModalKind::Viewer);
         let backdrop = match viewer {
-            true => crate::media::image_popup::veil(ui),
-            false => ui::modal_backdrop(ui),
+            true => crate::media::image_popup::veil(ui)
+                .absolute()
+                .top(px(TITLE_BAR_HEIGHT))
+                .bottom_0()
+                .left_0()
+                .right_0(),
+            false => Self::dialog_shade(ui),
         };
-        let backdrop = backdrop
-            .id("over-backdrop")
-            .absolute()
-            .top(px(TITLE_BAR_HEIGHT))
-            .bottom_0()
-            .left_0()
-            .right_0()
-            .with_transition_from(
-                "over-backdrop-fade",
-                0.,
-                if open { 1. } else { 0. },
-                crate::base::motion::FADE,
-                |backdrop, opacity| backdrop.opacity(opacity),
-            );
+        let backdrop = backdrop.id("over-backdrop").with_transition_from(
+            "over-backdrop-fade",
+            0.,
+            if open { 1. } else { 0. },
+            crate::base::motion::FADE,
+            |backdrop, opacity| backdrop.opacity(opacity),
+        );
         layers.push(if open {
             backdrop.into_any_element()
         } else {
@@ -531,7 +575,7 @@ impl Workspace {
             let view = crate::base::motion::leaving_style(view, progress, Self::modal_origin(over));
             layers.push(Self::place_modal(
                 over,
-                MODAL_TOP,
+                POPUP_TOP_MIN,
                 crate::base::motion::inert(view),
             ));
         }
@@ -542,7 +586,7 @@ impl Workspace {
                 .child(over.view.clone());
             let view = crate::base::motion::Appear::dialog()
                 .apply(("over", over.view.entity_id().as_u64()), view);
-            layers.push(Self::place_modal(over, MODAL_TOP, view));
+            layers.push(Self::place_modal(over, POPUP_TOP_MIN, view));
         }
         layers
     }
@@ -559,9 +603,8 @@ impl Workspace {
         }
     }
 
-    /// An overlay window's place: a dialog under the title bar in the middle (over the backdrop),
-    /// a viewer over everything under the title bar, a popup at its anchor or `popup_top` from the
-    /// top of the window.
+    /// An overlay window's place: a dialog in the middle of the window (over the backdrop), a viewer over
+    /// everything under the title bar, a popup at its anchor or `popup_top` from the top of the window.
     pub(super) fn place_modal(modal: &Modal, popup_top: f32, view: impl IntoElement) -> AnyElement {
         if modal.kind == ModalKind::Viewer {
             return div()
@@ -576,13 +619,10 @@ impl Workspace {
         if modal.kind == ModalKind::Dialog {
             return div()
                 .absolute()
-                .top(px(TITLE_BAR_HEIGHT))
-                .bottom_0()
-                .left_0()
-                .right_0()
+                .inset_0()
                 .flex()
+                .items_center()
                 .justify_center()
-                .pt(px(MODAL_TOP - TITLE_BAR_HEIGHT))
                 .child(view)
                 .into_any_element();
         }

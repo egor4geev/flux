@@ -1,5 +1,4 @@
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
@@ -9,7 +8,7 @@ use gpui::{Entity, EntityId, FocusHandle, Subscription, Task, UniformListScrollH
 use crate::api::CommitAgentSource;
 use crate::model::commit::panel::{AgentGroups, AgentList, Row, RowKey};
 use crate::stash_panel::StashPanel;
-use crate::ui::commit::panel::{CommitTab, Menu, TabPlaces};
+use crate::ui::commit::panel::{CommitTab, Menu};
 use crate::{Change, GitStore};
 use flux_base::components as ui;
 use flux_base::motion::Disclosure;
@@ -19,8 +18,6 @@ pub struct CommitPanel {
     pub(in crate::ui::commit::panel) git: Entity<GitStore>,
     /// The tab shown: the commit or the stashes.
     pub(in crate::ui::commit::panel) tab: CommitTab,
-    /// Where the tabs are, for the underline gliding between them.
-    pub(in crate::ui::commit::panel) tab_places: Rc<TabPlaces>,
     /// When the tab was switched: its content fades in.
     pub(in crate::ui::commit::panel) tab_switched: Option<Instant>,
     pub(in crate::ui::commit::panel) stash: Entity<StashPanel>,
@@ -48,6 +45,10 @@ pub struct CommitPanel {
     /// The rows were built from a status read whole: from now on, new rows arrive.
     pub(in crate::ui::commit::panel) rows_settled: bool,
     pub(in crate::ui::commit::panel) selected: Option<RowKey>,
+    /// What stopped the commit: said under the message until it or the changes change.
+    pub(in crate::ui::commit::panel) problem: Option<&'static str>,
+    /// How many stashes there are, for the tab.
+    pub(in crate::ui::commit::panel) stashes: usize,
     /// A commit is running: the buttons wait.
     pub(in crate::ui::commit::panel) committing: bool,
     /// The list of changes; the message field has its own.
@@ -56,6 +57,8 @@ pub struct CommitPanel {
     /// Shared with the project tree: the left island keeps its width whichever is shown.
     pub(in crate::ui::commit::panel) width: ui::LeftIslandWidth,
     pub(in crate::ui::commit::panel) resizing: bool,
+    /// Drawn in the big window with the diff, not in the island: it fills the place it is given.
+    pub(in crate::ui::commit::panel) in_window: bool,
     pub(in crate::ui::commit::panel) menu: Option<Menu>,
     /// Recent messages, for the history menu ([`UseMessage`] picks by index).
     ///

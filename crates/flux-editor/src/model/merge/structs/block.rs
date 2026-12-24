@@ -14,6 +14,8 @@ pub struct Block {
     pub right: Take,
     /// The sides taken into the result, in order (the second goes after the first).
     pub order: Vec<Side>,
-    /// Resolved by the magic wand: the merged text.
+    /// The changes of both sides merged word by word: the text.
     pub merged: Option<String>,
+    /// Its text in the result was typed by hand: that is the decision.
+    pub edited: bool,
 }

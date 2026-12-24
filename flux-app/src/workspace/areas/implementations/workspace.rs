@@ -29,15 +29,16 @@ impl Workspace {
         self.areas.strip(&self.tab_places(), self.areas.focused())
     }
 
-    /// Where the chats stand, for the project's state: those out of the center, and those in sight.
+    /// Where the chats stand, for the project's state: those out of the center, in sight, or pinned.
     pub(in crate::workspace) fn chat_places(&self, cx: &App) -> Vec<SavedChatPlace> {
         let place = |tab: &Tab| {
             let session = tab.item.claude()?.read(cx).session().read(cx);
             let shown = self.areas.is_shown(tab.area, tab.item.entity_id());
-            (shown || tab.area != TabArea::Center).then_some(SavedChatPlace {
+            (shown || tab.pinned || tab.area != TabArea::Center).then_some(SavedChatPlace {
                 session: session.session_id()?.to_string(),
                 area: tab.area,
                 shown,
+                pinned: tab.pinned,
             })
         };
         self.tabs.iter().filter_map(place).collect()

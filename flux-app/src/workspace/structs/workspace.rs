@@ -14,6 +14,7 @@ use crate::base::notification_center::NotificationCenter;
 use crate::editor::Editor;
 use crate::editor::find_bar::FindBar;
 use crate::editor::lsp::LspStore;
+use crate::editor::problems::ProblemsPanel;
 use crate::frame::notifications_panel::NotificationsPanel;
 use crate::git::GitStore;
 use crate::plugins::{PluginStore, ToolKey};
@@ -106,6 +107,10 @@ pub struct Workspace {
     /// hub.
     pub(in crate::workspace) git_window: Option<GitWindowHandle>,
     pub(in crate::workspace) git_open: bool,
+    /// The Problems panel (⌘6), over the Git window and the terminals: it keeps the project's
+    /// problems whether it shows or not.
+    pub(in crate::workspace) problems: Entity<ProblemsPanel>,
+    pub(in crate::workspace) problems_open: bool,
     /// The notification center: the journal (the Notifications window) and the cards in the bottom
     /// right corner.
     pub(in crate::workspace) notification_center: Entity<NotificationCenter>,

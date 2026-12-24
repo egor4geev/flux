@@ -1,12 +1,11 @@
-//! Rewriting history from the log (part D of stage 6.3): the interactive rebase dialog, as
-//! JetBrains' "Rebasing Commits" (the plan from a commit up to HEAD: pick, edit, reword, squash,
-//! fixup, drop, the order), and the log's shortcuts built on it — Edit Commit Message…, Fixup…,
-//! Squash Into…, Drop Commits.
+//! Rewriting history from the log: the interactive rebase (the plan from a commit up to HEAD: pick, edit, reword,
+//! squash, fixup, drop, the order), and the log's shortcuts built on it — Edit Commit Message…, Fixup…, Squash Into…,
+//! Drop Commits.
 //!
-//! The dialog lists the commits newest first, as the log does (the crate's plan is oldest first).
-//! Keys in the list: ↑↓ (⇧ — extend the selection), P / E / R / S / F / D (⌫) — the action of the
-//! selected commits, ⌥⇧↑ / ⌥⇧↓ — move them (or drag a row), ⇥ — the message field; ⌘↵ starts,
-//! Esc cancels (in the message field — back to the list). Under the list: the selected commit's message — editable for a reword, and for a
+//! The dialog lists the commits oldest first, as they are replayed: a squashed one goes into the one above it. An action
+//! is chosen in the row's menu or by a key: P / E / R / S / F / D (⌫). ↑↓ (⇧ — extend the selection) walk the list,
+//! ⌥↑ / ⌥↓ move the selected commits (or drag a row), ⇥ goes to the message field; ⌘↵ starts, Esc cancels (in the
+//! message field — back to the list). On the right is the selected commit's message, editable for a reword, and for a
 //! squash the message of the commit the run becomes (prefilled with the messages joined).
 //!
 //! Rewriting commits that are already on a remote asks first (it will need a force push). A rebase
@@ -15,6 +14,7 @@
 
 /// The structs, one per file.
 mod structs {
+    pub(super) mod action_menu;
     pub(super) mod dragged_row;
     pub(super) mod message_dialog;
     pub(super) mod rebase_dialog;
@@ -27,6 +27,7 @@ mod implementations {
     pub(super) mod message_dialog;
     pub(super) mod rebase_dialog;
     pub(super) mod rebase_keys;
+    pub(super) mod rebase_view;
     pub(super) mod running;
 }
 
@@ -35,6 +36,7 @@ pub use implementations::flows::drop_commits;
 pub use implementations::flows::edit_message;
 pub use implementations::flows::meld;
 pub use implementations::flows::open_interactive;
+pub use implementations::flows::open_interactive_onto;
 pub use implementations::message_dialog::OnMessage;
 pub use implementations::rebase_keys::ConfirmMessage;
 pub use implementations::rebase_keys::Dismiss;
@@ -57,6 +59,7 @@ pub use implementations::rebase_keys::init;
 pub use structs::message_dialog::MessageDialog;
 pub use structs::rebase_dialog::RebaseDialog;
 
-use implementations::dialog_elements::action_badge;
+use implementations::dialog_elements::action_look;
 use implementations::running::{busy, notify_error, rewrite};
+use structs::action_menu::ActionMenu;
 use structs::dragged_row::DraggedRow;
